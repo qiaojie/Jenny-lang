@@ -47,7 +47,7 @@
 
 ### 1.4 `const`、`type`、`static` 声明与属性
 
-- **`const`（编译期常量）**：`[属性] [可见性] const 名: 类型 = 编译期常量表达式`。允许出现在模块顶层、`struct` 体内与 `impl` 块内；类型标注 `: T` 与机器可读初值 `= Expr` 在所有位置（含内建蓝图）一律必写，初值须满足 CTFE 子集（循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`，非常量表达式或整数常量除零 / 溢出报 `E0344_NON_CONST_EXPR`）。
+- **`const`（编译期常量）**：`[属性] [可见性] const 名: 类型 = 编译期常量表达式`。允许出现在模块顶层、`struct` 体内与 `impl` 块内；类型标注 `: T` 与机器可读初值 `= Expr` 在所有位置（含内建蓝图）一律必写。常量声明类型 `T` 必须满足可回填值域 **`(TrivialCopy ∧ ¬IsView) ∨ literal`**（含全部标量、`bool`、`char`、`literal`、可空 `T?`、定长数组 `[N]T`、元组，以及字段/载荷递归满足该条件的纯值 `struct` / `enum`；严禁 `String`、`[]T`、`mut []T`、`str` 及运行期存储域引用，违者报 `E0344_NON_CONST_EXPR`）。初值须满足统一 `ConstEval` 规则（含 `const fn` 调用与 `const { ... }`；循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`，非常量引用或不经 `const fn`/`const { ... }` 的直接标量常量除零 / 溢出报 `E0344_NON_CONST_EXPR`，进入 `const fn`/`const { ... }` 后的求值故障报 `E0355_SPIN_EVAL_ERROR`，详见 [`R19 §3`](./19_comptime_and_spin.md)）。
 - **`type`（顶层值类型别名、类型集别名与 Trait 约束别名）**：`[属性] [可见性] type 名[<泛型形参>] = ( TypeParamConstraint | TypeExpr )`。文法上 `TypeParamConstraint` 与 `TypeExpr` 在单名形式（如 `type E = Eq`、`type MyInt = SignedInt`）上重叠，**右侧归属按名字解析与递归分类结果判定，文法不区分**：
   1. **`ValueTypeAlias`（普通透明值类型别名）**：递归展开后既非类型集也非约束别名（含 `isize` / `usize` 平台字长透明别名），可用于任何值类型位置，允许带 `<泛型形参>`；
   2. **`TypeSetAlias`（类型集别名）**：语法上带 `|` 且无 `+`，或单目标递归指向另一 `TypeSetAlias`（如 `SignedInt`、`Numeric`、`type MyInt = SignedInt`），不允许带泛型形参（报 `E0343`），仅允许用于泛型约束 `<T: ...>`、关联类型约束或另一 `type` 右侧（误用于值位 / `dyn` / `impl` / 类型查询报 `E0343_TYPE_SET_IN_VALUE_POSITION`）；

@@ -1,0 +1,13 @@
+// case: E0355-N4
+// spec: R19 §3.2（const fn 禁读写全局 static）
+// expect: E0355
+// mode: run
+// milestone: M5
+// vnext: true
+
+@tls
+static G: i64 = 1
+
+const fn bad_static() -> i64 {
+    return G
+}

@@ -1,0 +1,13 @@
+// case: E0355-N8
+// spec: R19 §3.3（const fn 编译期整数除零）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_div(a: i64, b: i64) -> i64 {
+    return a / b
+}
+
+pub fn r1() -> i64 {
+    return const { bad_div(10, 0) }
+}

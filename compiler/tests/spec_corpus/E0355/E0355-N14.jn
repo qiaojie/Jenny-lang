@@ -1,0 +1,13 @@
+// case: E0355-N14
+// spec: R19 §3.2（const {} 产出视图类型 []i32 违背可回填值域）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+pub fn r1() -> isize {
+    val s: []i32 = const {
+        val a: [2]i32 = [1, 2]
+        a.as_slice()
+    }
+    return s.len()
+}

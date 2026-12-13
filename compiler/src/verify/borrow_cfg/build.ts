@@ -1043,6 +1043,9 @@ function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
       const cond = e.cond !== null ? buildBcExpr(bctx, e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
       return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, span: e.span };
     }
+    case "ConstBlockExpr": {
+      return { kind: "const_block", body: armStmts(bctx, e.body), span: e.span };
+    }
     default:
       return opaque(e.span);
   }

@@ -6,15 +6,18 @@
 
 pub fn scan_closed_sets() -> i64 {
     var acc: i64 = 0
-    // spin.target_os 全部 5 项封闭值
+    // spin.target_os 全部 6 项封闭值（G-65 含 freebsd）
     @spin if spin.target_os == "linux" { acc += 0 }
     @spin if spin.target_os == "macos" { acc += 0 }
     @spin if spin.target_os == "windows" { acc += 0 }
     @spin if spin.target_os == "wasi" { acc += 0 }
+    @spin if spin.target_os == "freebsd" { acc += 0 }
     @spin if spin.target_os == "freestanding" { acc += 0 }
-    // spin.target_arch 全部 4 项封闭值
+    // spin.target_arch 全部 6 项封闭值（G-65 含 x86、arm）
     @spin if spin.target_arch == "x86_64" { acc += 0 }
+    @spin if spin.target_arch == "x86" { acc += 0 }
     @spin if spin.target_arch == "aarch64" { acc += 0 }
+    @spin if spin.target_arch == "arm" { acc += 0 }
     @spin if spin.target_arch == "riscv64" { acc += 0 }
     @spin if spin.target_arch == "wasm32" { acc += 0 }
     // spin.target_endian 全部 2 项封闭值

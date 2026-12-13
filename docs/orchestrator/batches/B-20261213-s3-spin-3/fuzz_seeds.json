@@ -5,5 +5,12 @@
     821093000,
     821094000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 821093000,
+      "task_id": "T-20261213-s3-spin-3-const-fn-eval-g65",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-13T12:55:00Z"
+    }
+  ]
 }

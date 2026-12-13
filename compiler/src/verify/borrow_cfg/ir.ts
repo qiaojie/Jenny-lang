@@ -60,6 +60,12 @@ type BcExprNode =
       readonly body: readonly BcStmt[];
       readonly span: SourceSpan;
     }
+  /** S3-Spin-3：内联编译期求值块 `const { ... }`（在隔离作用域内检查内部借用，不污染外层状态，空 Origin） */
+  | {
+      readonly kind: "const_block";
+      readonly body: readonly BcStmt[];
+      readonly span: SourceSpan;
+    }
   | { readonly kind: "seq"; readonly exprs: readonly BcExpr[]; readonly op?: string; readonly span: SourceSpan }
   /**
    * 结构 / 记录变体字面量。`fields` 按书写顺序（即求值顺序）；记录变体的 `typeName` 是枚举名。

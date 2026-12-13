@@ -222,6 +222,81 @@ function substConstExprParams(
       const targetType = substTypeParamsStatic(e.targetType, params, args, projTraitLookup, opts);
       return targetType === e.targetType ? e : { ...e, targetType };
     }
+    case "CallExpr": {
+      const callee = substConstExprParams(e.callee, params, args, projTraitLookup, opts);
+      let changed = callee !== e.callee;
+      const nextArgs = e.args.map((a) => {
+        const v = substConstExprParams(a.value, params, args, projTraitLookup, opts);
+        if (v !== a.value) {
+          changed = true;
+          return { ...a, value: v };
+        }
+        return a;
+      });
+      const nextTypeArgs = e.typeArgs?.map((ta) => {
+        const s = substTypeParamsStatic(ta, params, args, projTraitLookup, opts);
+        if (s !== ta) changed = true;
+        return s;
+      });
+      return changed ? { ...e, callee, args: nextArgs, ...(nextTypeArgs !== undefined ? { typeArgs: nextTypeArgs } : {}) } : e;
+    }
+    case "CastExpr": {
+      const target = substConstExprParams(e.target, params, args, projTraitLookup, opts);
+      const toType = substTypeParamsStatic(e.toType, params, args, projTraitLookup, opts);
+      return target === e.target && toType === e.toType ? e : { ...e, target, toType };
+    }
+    case "FieldExpr": {
+      const target = substConstExprParams(e.target, params, args, projTraitLookup, opts);
+      return target === e.target ? e : { ...e, target };
+    }
+    case "ConstructExpr": {
+      let changed = false;
+      let head = e.head;
+      if (head.kind === "ArrayHead") {
+        const len = substConstExprParams(head.len, params, args, projTraitLookup, opts);
+        const elem = substTypeParamsStatic(head.elem, params, args, projTraitLookup, opts);
+        if (len !== head.len || elem !== head.elem) {
+          changed = true;
+          head = { ...head, len, elem };
+        }
+      } else if (head.kind === "RecordHead") {
+        const ty = substTypeParamsStatic(head.type, params, args, projTraitLookup, opts);
+        if (ty !== head.type && ty.kind === "TypeName") {
+          changed = true;
+          head = { ...head, type: ty };
+        }
+      }
+      let init = e.init;
+      if (init.kind === "PosInits") {
+        const items = init.items.map((it) => {
+          const v = substConstExprParams(it, params, args, projTraitLookup, opts);
+          if (v !== it) changed = true;
+          return v;
+        });
+        if (changed) init = { kind: "PosInits", items };
+      } else if (init.kind === "FillInit") {
+        const value = substConstExprParams(init.value, params, args, projTraitLookup, opts);
+        if (value !== init.value) {
+          changed = true;
+          init = { kind: "FillInit", value };
+        }
+      } else if (init.kind === "FieldInits") {
+        const items = init.items.map((fi) => {
+          const v = substConstExprParams(fi.value, params, args, projTraitLookup, opts);
+          if (v !== fi.value) {
+            changed = true;
+            return { ...fi, value: v };
+          }
+          return fi;
+        });
+        if (changed) init = { kind: "FieldInits", items };
+      }
+      return changed ? { ...e, head, init } : e;
+    }
+    case "ConstBlockExpr": {
+      const tail = e.body.tail !== null ? substConstExprParams(e.body.tail, params, args, projTraitLookup, opts) : null;
+      return tail === e.body.tail ? e : { ...e, body: { ...e.body, tail } };
+    }
     default:
       return e;
   }

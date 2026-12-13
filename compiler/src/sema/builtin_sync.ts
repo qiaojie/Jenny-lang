@@ -128,6 +128,8 @@ export interface BuiltinMethodEntry {
   readonly isTargetAlias?: boolean;
   /** P-23：`iter fn` 内建生成器（`next/10` 表 4 `形态` 列 = `iter`）——调用不是值，仅供 for 迭代源/`|>` 流源 */
   readonly isIter: boolean;
+  /** P-30 S3-Spin-3：`const fn` 编译期纯确定性内建方法（`R17` 表 4 `形态` 列 = `const`） */
+  readonly isConst?: boolean;
 }
 
 export interface ParsedBuiltinRegistry {
@@ -547,6 +549,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
     }
     const rawKind = stripBackticks(r[9]);
     const isIter = rawKind === "iter";
+    const isConst = rawKind === "const";
     const rawContracts = r[10];
     const contracts = parseContractsCell(rawContracts);
     const specRef = r[11];
@@ -596,6 +599,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
               specRef,
               isTargetAlias: !jniHostSet.has(h),
               isIter,
+              ...(isConst ? { isConst: true } : {}),
             });
           }
         }
@@ -1012,6 +1016,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly specRef: string;",
     "  readonly isTargetAlias?: boolean;",
     "  readonly isIter: boolean;",
+    "  readonly isConst?: boolean;",
     "}",
     "",
     `export const BUILTIN_TYPES: readonly GenBuiltinType[] = ${JSON.stringify(
@@ -2008,7 +2013,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       rawParams: `\`(${rawParamParts.join(", ")})\``,
       rawRet: `\`${retErr ? `${retOk} ! ${retErr}` : retOk}\``,
       retView,
-      rawKind: fn.isIter ? "iter" : "—",
+      rawKind: fn.isIter ? "iter" : fn.isConst === true ? "const" : "—",
       rawContracts: rawContractsStr,
       contracts,
       specRef,
@@ -2033,6 +2038,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
         specRef,
         isTargetAlias: false,
         isIter: fn.isIter,
+        ...(fn.isConst === true ? { isConst: true } : {}),
       });
     }
   };
@@ -2249,7 +2255,7 @@ export function renderNext10Tables(reg: ParsedBuiltinRegistry): {
   for (const m of reg.methodRows) {
     const methodsCell = m.rawMethods.map((x) => `\`${x}\``).join(", ");
     const rvCell = m.retView ? `\`${m.retView}\`` : "`—`";
-    const kindCell = m.rawKind === "iter" ? "`iter`" : "`—`";
+    const kindCell = m.rawKind === "iter" ? "`iter`" : m.rawKind === "const" ? "`const`" : "`—`";
     methodLines.push(
       `| ${m.rawHost} | ${methodsCell} | ${m.status} | ${m.stageText} | \`${m.jniFile}\` | ${m.rawTypeParams} | ${m.rawParams} | ${m.rawRet} | ${rvCell} | ${kindCell} | ${m.rawContracts} | ${m.specRef} |`,
     );

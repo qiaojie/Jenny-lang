@@ -90,6 +90,7 @@ import {
   stripOuterParen,
   unsignedCTypeForWidth,
 } from "./emit_common.ts";
+import { emitConstValC99 } from "./emit_const.ts";
 import {
   emitNullableIsSomeExpr,
   emitNullableNullExpr,
@@ -326,8 +327,12 @@ function emitExprRaw(
       throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", "await", "v0.4", "异步 await 留待 v0.4 实现", e.span);
     case "SpinExpr":
       return emitSpinIfExpr(ctx, e, expectedTy, discardResult);
-    case "ConstBlockExpr":
-      throw new C99UnsupportedError("C99_UNSUPPORTED_EXPR", "const {}", "v0.3", "编译期 const 块表达式暂不支持 C99 生成", e.span);
+    case "ConstBlockExpr": {
+      if (e.constVal === undefined) {
+        throw new C99CodegenError("UNFOLDED_CONST_BLOCK", "编译期 const {} 块缺少折叠后的 constVal", e.span);
+      }
+      return emitConstValC99(ctx, e.constVal, exprTypeOf(ctx, e, expectedTy), e.span);
+    }
     case "ErrorExpr":
       throw new C99CodegenError("AST_ERROR_NODE", `AST 含解析错误占位节点 ErrorExpr，拒绝生成代码`, e.span);
   }
@@ -410,6 +415,9 @@ export function emitIdentExpr(ctx: C99CodegenCtx, e: IdentExpr, expectedTy?: Typ
   // 2. 顶层 const 常量（已带 declKey 时严格按唯一名查表，绝不回退裸名防串台）
   const cd = e.declKey !== undefined ? ctx.constDecls.get(unameOfKey(e.declKey)) : ctx.constDecls.get(e.name);
   if (cd !== undefined) {
+    if (cd.constVal !== undefined) {
+      return emitConstValC99(ctx, cd.constVal, cd.type, e.span);
+    }
     return emitExpr(ctx, cd.value, cd.type, true);
   }
 

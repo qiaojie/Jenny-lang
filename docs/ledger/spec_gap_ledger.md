@@ -18,7 +18,7 @@
 | [**G-62**](#g-62) | `RT-Vol.1 §2.3` 规定 `StringBuf.into_string` 在 `len > 0` 时原地冻结、不看 `cap`；而 `§2.2` 的 `__jn_str_release` 按 `8 + byte_len` 释放。`cap > len` 时分配与释放尺寸不一致，`--rt-audit=alloc` 下会 `abort` | `T-20261211-p06v2-p23b-proposals-review` 对 `P-06 v2` 的独立红队评审 B-2（`ledger_seq.ts alloc G 1` 领号） | 跨卷冲突（运行期专卷内部） | RT-Vol.1 §2.2–§2.3 | 已拍板 | 按 `P06-Q11 = A` 修订：`cap > len` 时强制收缩到 `8 + byte_len`；随 `P06-2` 同批改 `RT-Vol.1 §2.3` 并实现 |
 | [**G-63**](#g-63) | 泛型可空目标 `impl<T: Tr> Tr for T?`：`R03 §1.5 IT-1(d)` 只禁裸形参 `T`，未提 `T?`；编译器把内层为裸形参的 `T?` 按裸形参报 `E0516`，而 `E0516` 修复建议又把“可空”列为合法目标。规范未表态是否开放把用户 trait 提升到可空类型 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q04`（`ledger_seq.ts alloc G 2` 领号） | 规范-编译器口径差 / 表达力缺口 | R03 §1.5 IT-1 / IT-2 / IT-4、R15（`E0516` 文案） | 已拍板 | 2026-12-12 拍板选 **A**（开放，限内层为单个形参）；前置 `G-64` 落地与 `D455`/`D456` 修复，排在 `std.json`（S2c）之前 |
 | [**G-64**](#g-64) | 嵌套可空 `(T?)?` 的语义未定义：检查器接受；`jrt` 把 `some(null)` 与 `null` 合成一层；C99 编译失败（`opt_opt_i64` 与 `opt_i64` 赋值不兼容） | `T-20261211-metaprog-proposals-review` 评审探针 `p01`/`p01b`/`p02`/`p02b`（`ledger_seq.ts alloc G 2` 领号） | 规范缺口（类型系统）+ 双后端不一致 | R02 §6、R14（`TypeExpr` 可空后缀）、R15 | 已拍板 | 2026-12-12 拍板选 **B**（允许嵌套且不合并：`some(null) != null`，源码仍不接受裸 `T??`）；同批改 `R02 §6` 与 `jrt`/C99 双后端，排在 `G-63` 与 S2a/S2c 前 |
-| [**G-65**](#g-65) | `R19` `spin.target_arch` / `spin.target_os` 封闭值集（`{"x86_64","aarch64","riscv64","wasm32"}` 与 `{"linux","macos","windows","wasi","freestanding"}`）未覆盖真 32 位 x86（`i686` / `x86`）、32 位 ARM（`armv7` / `arm`）及 `freebsd` 等目标，现行 `--target=i686-pc-windows-msvc` 等 32 位构建在求值 `spin.target_arch` 时只能失败关闭 | `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨平台目标封闭值集） | R19 §3（`P-30 §3.2.1`） | 已拍板 | 2026-12-12 拍板选 **A**：`target_arch` 增 `"x86"`/`"arm"`（归一 `i386`/`i686`/`ia32`、`armv7`），`target_os` 增 `"freebsd"`；待随后续 `R19` 切片落地 |
+| [**G-65**](#g-65) | `R19` `spin.target_arch` / `spin.target_os` 封闭值集（`{"x86_64","aarch64","riscv64","wasm32"}` 与 `{"linux","macos","windows","wasi","freestanding"}`）未覆盖真 32 位 x86（`i686` / `x86`）、32 位 ARM（`armv7` / `arm`）及 `freebsd` 等目标，现行 `--target=i686-pc-windows-msvc` 等 32 位构建在求值 `spin.target_arch` 时只能失败关闭 | `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨平台目标封闭值集） | R19 §3（`P-30 §3.2.1`） | 已回填 | `T-20261213-s3-spin-3-const-fn-eval-g65` 已同批回填 `R19 §3`、`target_config.ts`、`jenny_cli.ts` 与 `spin_if_tests.ts`，自检通过，待独立验收 |
 
 ## 条目详情
 
@@ -136,6 +136,7 @@
 - **状态轨迹**：
   - **待裁定**（2026-12-12 `agy-code` 按 `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充登记）
   - **已拍板**（2026-12-12 用户拍板选 **A**：向 `R19 §3` `spin.target_arch` 扩充 `"x86"`（三元组 `i386`/`i686`/`ia32` 归一）与 `"arm"`（`arm`/`armv7` 归一），`spin.target_os` 扩充 `"freebsd"`；待随后续 `R19` 切片或小单同步改 `R19 §3` 与 `target_config.ts` 落地）
+  - **已回填**（2026-12-13 `agy-code` 于 `T-20261213-s3-spin-3-const-fn-eval-g65` 同批落地：`R19 §3` 封闭集合、`compiler/src/sema/target_config.ts` 三元组/CLI 归一（`i386`/`i686`/`ia32`→`"x86"`、`arm`/`armv7`/`armv7a`/`armv7l`→`"arm"`、`freebsd`→`"freebsd"`）、`compiler/src/jenny_cli.ts` 帮助文案与 `compiler/tests/sema/spin_if_tests.ts` 测试；自检通过，待独立验收）
 
 ## 不入台账的已裁定项
 
@@ -153,9 +154,9 @@
 | 状态 | 条数 | 位置 |
 | :--- | :-: | :--- |
 | 已回填 / 已验收 / 已关闭 | 59 | [`spec_gap_ledger_archive.md`](./spec_gap_ledger_archive.md) |
-| 已拍板（待落地） | 6 | 本文件（`G-60`、`G-61`、`G-62`、`G-63`、`G-64`、`G-65`） |
+| 已拍板（待落地） | 5 | 本文件（`G-60`、`G-61`、`G-62`、`G-63`、`G-64`） |
 | 待裁定 | 0 | — |
-| 待验收（已回填落地） | 0 | 本文件 |
+| 待验收（已回填落地） | 1 | 本文件（`G-65`） |
 | **合计** | **65** | `G-01`～`G-65` |
 
 ## 变更记录

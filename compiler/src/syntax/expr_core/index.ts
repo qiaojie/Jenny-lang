@@ -326,14 +326,7 @@ export const feature: SyntaxFeature = {
       },
     },
   },
-  gate: [
-    {
-      nodeKind: "ConstBlockExpr",
-      production: "ConstBlockExpr",
-      reason: "`const { ... }` 内联编译期求值块暂未在当前版本开放（R19 §1，留待 S3-Spin-3）",
-      fixRecipe: "请将常量提取为模块级 `const` 声明",
-    },
-  ],
+  gate: [],
   corpusDir: "tests/parser/corpus",
 };
 

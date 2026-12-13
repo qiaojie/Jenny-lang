@@ -157,7 +157,7 @@ IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
                 | FnDecl | ConstFnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
 ConstFnDecl     = [ AttributeList ] , [ Visibility ] , "const" , "fn" , Ident , [ TypeParams ] ,
-                  "(" , [ ParamList ] , ")" , "->" , TypeExpr , { ContractClause } , Block ;   (* deferred：编译期纯常量函数，留待 S3-Spin-3 放开，见 R19 §1 *)
+                  "(" , [ ParamList ] , ")" , "->" , TypeExpr , { ContractClause } , [ Block ] ;   (* 编译期纯常量函数，.jni 仅声明无体签名、.jn 必带函数体，见 R19 §3 *)
 ConstDecl       = [ AttributeList ] , [ Visibility ] , "const" , Ident , ":" , TypeExpr , "=" , Expr ;   (* 编译期常量声明；类型与机器可读初值必写，R01 §1 *)
 TypeAliasDecl   = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , ( TypeParamConstraint | TypeExpr ) ;   (* 顶层值类型别名、类型集别名与 Trait 约束别名，右侧归类按名字解析与递归分类判定，R01 §1 *)
 StaticDecl      = [ AttributeList ] , [ Visibility ] , "static" , Ident , ":" , TypeExpr , "=" , Expr ;   (* static 为上下文关键字；类型与初始化式必写，R01 §1 *)
@@ -333,7 +333,7 @@ PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr | ConstBlockExpr
                 | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
                 | ArrayLit ;
-ConstBlockExpr  = "const" , Block ;   (* deferred：内联编译期求值块，取代已退役 @spin expr，留待 S3-Spin-3 放开，见 R19 §1 *)
+ConstBlockExpr  = "const" , Block ;   (* 内联编译期求值块，取代已退役 @spin expr，见 R19 §3 *)
 TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;
 Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
 ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;

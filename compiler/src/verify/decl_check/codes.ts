@@ -78,6 +78,8 @@ export const E0343 = "E0343_TYPE_SET_IN_VALUE_POSITION";
 
 export const E0344 = "E0344_NON_CONST_EXPR";
 
+export const E0355 = "E0355_SPIN_EVAL_ERROR";
+
 export const E0507 = "E0507_IMPL_PRECONDITION_STRENGTHENED";
 
 export const E0508 = "E0508_IMPL_POSTCONDITION_WEAKENED";
@@ -210,6 +212,7 @@ export const FIX = {
   [E0342]: "消除 type 别名展开图或 const 常量依赖图中的循环引用。",
   [E0343]: "类型集别名（如 Int / Numeric）、内联并集（A | B）、trait 名与约束别名（如 Eq + Hash）不可直接用作值类型，内建自动标记（NonView / Boxable / ArenaStorable / Send / Sync / TrivialCopy / SharedValue / UniqueMove）亦不可作 dyn 特征对象：泛型请写 <T: ...>，特征对象请写具体行为 trait。",
   [E0344]: "const 初始值、[Expr]T 数组长度与 const 泛型实参必须为编译期可求值常量表达式（禁止运行期调用、除零、整数溢出或非负越界）。",
+  [E0355]: "`const fn` 与 `const { ... }` 编译期求值须满足纯粹性、可提升类型集合 `(TrivialCopy ∧ ¬IsView) ∨ literal`、步数/递归上限及结构体 `invariant` 契约，且仅可调用带可见函数体的 `const fn`（R19 §3）。",
   [E0507]: "impl 方法的 requires 不得严于 trait 声明：删除新增前置条件或与 trait 保持一致。",
   [E0508]: "impl 方法的 ensures 必须蕴含 trait 声明：补齐 trait 的全部后置条件条款。",
   [E0511]: "impl Trait for Type 须提供 trait 要求的全部抽象方法（块内书写或类型自身方法签名全覆盖）。",

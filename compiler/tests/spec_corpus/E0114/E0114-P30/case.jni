@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+
+pub const fn f(x: i64) -> i64
+```

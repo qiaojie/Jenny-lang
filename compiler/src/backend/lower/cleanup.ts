@@ -235,9 +235,10 @@ function exprMayFailOrCall(e: Expr): boolean {
     case "ArrayLitExpr":
     case "TupleExpr":
       return true;
+    case "ConstBlockExpr":
+      return false;
     case "AwaitExpr":
     case "SpinExpr":
-    case "ConstBlockExpr":
       return true;
   }
 }
@@ -1074,7 +1075,10 @@ class CleanupBuilder {
       }
 
       case "ConstBlockExpr":
-        throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "清理计划不支持未求值 `const { ... }` 表达式", e.span);
+        if (e.constVal === undefined) {
+          throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "清理计划不支持未求值 `const { ... }` 表达式", e.span);
+        }
+        return;
     }
   }
 

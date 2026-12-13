@@ -1,0 +1,19 @@
+// case: E0355-P2
+// spec: R19 §3.3（跨模块 pub const fn 装载 .jn 体与 .jni pub const 初值求值）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib
+
+const LOCAL_C: i64 = lib.calc(5)
+
+pub fn r1() -> i64 {
+    val v: i64 = const { lib.calc(9) }
+    return lib.PRECOMPUTED + LOCAL_C + v
+}
+
+test "cross module const fn" {
+    assert(r1() == 66)
+}

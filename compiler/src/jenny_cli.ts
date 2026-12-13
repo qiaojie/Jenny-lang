@@ -77,8 +77,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     同目录同茎的 .jni 与 .jn 会配对。
                                     带 E0105 的段跳过语义，避免在残缺 AST 上误报；
                                     支持 --gc-policy=<cyclic|rc_only|forbid>、--allow-gc-self-cycles、--target-bits=<32|64>、
-                                    --target=<triple>、--target-os=<linux|macos|windows|wasi|freestanding>、
-                                    --target-arch=<x86_64|aarch64|riscv64|wasm32>、--target-endian=<little|big>、
+                                    --target=<triple>、--target-os=<linux|macos|windows|wasi|freebsd|freestanding>、
+                                    --target-arch=<x86_64|x86|aarch64|arm|riscv64|wasm32>、--target-endian=<little|big>、
                                     --build-profile=<debug|release|test> 与 --release
   node src/jenny.ts build <file>    C99 原生编译（C99-2a）：先跑 check，通过后生成纯 ISO C11 并链接原生二进制；
                                     支持 -o <out>、--release、--target-bits=<32|64>、--target=<triple>、--cc=<cc>、
@@ -287,7 +287,7 @@ function parseTargetCliArgs(
     if (a === "--target-os") {
       const next = args[i + 1];
       if (next === undefined || !isValidTargetOs(next)) {
-        return { ok: false, error: `参数错误：--target-os 取值 "${next ?? ""}" 非法（仅允许 linux、macos、windows、wasi 或 freestanding）` };
+        return { ok: false, error: `参数错误：--target-os 取值 "${next ?? ""}" 非法（仅允许 linux、macos、windows、wasi、freebsd 或 freestanding）` };
       }
       targetOs = next;
       consumed.add(i);
@@ -298,7 +298,7 @@ function parseTargetCliArgs(
     if (a.startsWith("--target-os=")) {
       const val = a.slice("--target-os=".length);
       if (!isValidTargetOs(val)) {
-        return { ok: false, error: `参数错误：--target-os 取值 "${val}" 非法（仅允许 linux、macos、windows、wasi 或 freestanding）` };
+        return { ok: false, error: `参数错误：--target-os 取值 "${val}" 非法（仅允许 linux、macos、windows、wasi、freebsd 或 freestanding）` };
       }
       targetOs = val;
       consumed.add(i);
@@ -307,7 +307,7 @@ function parseTargetCliArgs(
     if (a === "--target-arch") {
       const next = args[i + 1];
       if (next === undefined || !isValidTargetArch(next)) {
-        return { ok: false, error: `参数错误：--target-arch 取值 "${next ?? ""}" 非法（仅允许 x86_64、aarch64、wasm32 或 riscv64）` };
+        return { ok: false, error: `参数错误：--target-arch 取值 "${next ?? ""}" 非法（仅允许 x86_64、x86、aarch64、arm、wasm32 或 riscv64）` };
       }
       targetArch = next;
       consumed.add(i);
@@ -318,7 +318,7 @@ function parseTargetCliArgs(
     if (a.startsWith("--target-arch=")) {
       const val = a.slice("--target-arch=".length);
       if (!isValidTargetArch(val)) {
-        return { ok: false, error: `参数错误：--target-arch 取值 "${val}" 非法（仅允许 x86_64、aarch64、wasm32 或 riscv64）` };
+        return { ok: false, error: `参数错误：--target-arch 取值 "${val}" 非法（仅允许 x86_64、x86、aarch64、arm、wasm32 或 riscv64）` };
       }
       targetArch = val;
       consumed.add(i);

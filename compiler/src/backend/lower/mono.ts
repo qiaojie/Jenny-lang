@@ -2147,9 +2147,14 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
       return;
     }
 
-    case "ConstBlockExpr":
-      scanBlock(ctx, e.body, item);
+    case "ConstBlockExpr": {
+      if (e.constVal === undefined) {
+        throw new LowerUnsupportedError("MONO_UNSUPPORTED_EXPR", "单态化遇到未折叠的 `const { ... }` 表达式（缺少 constVal）", e.span);
+      }
+      const resTy = e.ty ?? expectedTy ?? null;
+      if (resTy !== null) recordTypeInstance(ctx, subTy(resTy), new Set());
       return;
+    }
   }
 }
 

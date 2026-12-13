@@ -1,0 +1,9 @@
+// case: E0105-N49
+// spec: R19 §3.1（trait 中禁止声明 const fn）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub trait Bad {
+    const fn f(self) -> i64
+}

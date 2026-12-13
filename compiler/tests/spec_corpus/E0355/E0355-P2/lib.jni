@@ -1,0 +1,6 @@
+```jenny_decl
+module lib
+
+pub const fn calc(k: i64) -> i64
+pub const PRECOMPUTED: i64 = calc(7)
+```

@@ -1375,7 +1375,8 @@ export function guardSources(ctx: OwnershipCtx, e: BcExpr): GuardSrc[] {
       return guardSources(ctx, e.inner);
     }
     case "unscopedOwn":
-      // 值是 bool（is 的结果），不携带 guard
+    case "const_block":
+      // 值是 bool（is 的结果）或已折叠编译期常量，不携带 guard
       return [];
     case "deref":
       // P-28：`*g` 取出的是 guard 指向的 T，不是 guard 本身；T 里装着 guard 时才随 e 传递

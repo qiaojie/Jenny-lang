@@ -1,0 +1,12 @@
+// case: E0355-N15
+// spec: R19 §3.2（const {} 块内禁止使用 return 语句）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = const {
+        return 42
+    }
+    return x
+}

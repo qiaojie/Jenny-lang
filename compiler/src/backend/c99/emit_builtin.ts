@@ -1991,8 +1991,8 @@ function emitFloatMethod(
     case "is_sign_negative": return `(signbit(${recvExpr}) != 0)`;
     case "abs": return `fabs${suf}(${recvExpr})`;
     case "copysign": return `copysign${suf}(${recvExpr}, ${args[0]!.expr})`;
-    case "min": return `fmin${suf}(${recvExpr}, ${args[0]!.expr})`;
-    case "max": return `fmax${suf}(${recvExpr}, ${args[0]!.expr})`;
+    case "min": return `__jn_fmin${suf}(${recvExpr}, ${args[0]!.expr})`;
+    case "max": return `__jn_fmax${suf}(${recvExpr}, ${args[0]!.expr})`;
     case "clamp": {
       const x = ctx.nextTmp("__fclx_");
       const lo = ctx.nextTmp("__fcll_");

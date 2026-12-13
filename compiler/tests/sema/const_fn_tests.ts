@@ -1,0 +1,258 @@
+// ============================================================================
+// tests/sema/const_fn_tests —— P-30 切片 3（S3-Spin-3）const fn / const {} 统一 ConstEval 引擎与 G-65 专项自检
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import { checkModuleReport } from "../../src/sema/check.ts";
+import { checkFile } from "../../src/check_file.ts";
+import { collectDecls, driveRet, load, parseSource } from "../../src/backend/js/run.ts";
+import { parseTargetTriple, resolveTargetConfig } from "../../src/sema/target_config.ts";
+
+function checkCodes(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false): string[] {
+  const { tokens, diagnostics: lexD } = lex(src, "const_fn_case.jn");
+  const { file, diagnostics: parseD } = parseTokens(tokens, "const_fn_case.jn");
+  if (lexD.length > 0 || parseD.length > 0) {
+    return [...lexD, ...parseD].map((d) => d.code ?? "PARSE_ERR");
+  }
+  const rep = checkModuleReport(file, [], null, null, allowVnext, undefined, targetPtrBytes);
+  return rep.diagnostics.filter((d) => !d.code.startsWith("W")).map((d) => d.code);
+}
+
+function runFnRet(src: string, fnName: string, targetPtrBytes: 4 | 8 = 8): string {
+  const target = resolveTargetConfig(targetPtrBytes, undefined, undefined, true);
+  const p = parseSource(src, "const_fn_run.jn", target);
+  assert.deepEqual(p.parseErrors, [], p.parseErrors.join("; "));
+  const ld = load(p.inputs);
+  const decls = collectDecls(p.inputs.map((i) => i.ast));
+  const fn = decls.fns.get(fnName);
+  assert.ok(fn !== undefined, `未找到函数 ${fnName}`);
+  const { outcome, value } = driveRet(ld, fn, decls);
+  assert.equal(outcome.kind, "pass", `${fnName} 应通过，实得 ${outcome.kind}: ${outcome.detail}`);
+  return value ?? "";
+}
+
+function withTempDir(fn: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-const-fn-"));
+  try {
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function runConstFnTests(): number {
+  let passed = 0;
+  const test = (name: string, fn: () => void): void => {
+    fn();
+    passed += 1;
+    console.log(`ok [const_fn] ${passed} - ${name}`);
+  };
+
+  test("1. const fn 递归、循环、局部可变切片、结构体 invariant、枚举与 [calc_len()]T 折叠", () => {
+    const src = `
+pub struct Duration {
+    pub secs: i64
+    pub nanos: u32
+    invariant self.nanos < 1_000_000_000
+}
+
+impl Duration {
+    pub const fn from_millis(ms: i64) -> Duration {
+        return Duration { secs: ms / 1000, nanos: ((ms % 1000) * 1_000_000).as<u32>() }
+    }
+    const fn bump(mut self, s: i64) -> void {
+        self.secs = self.secs + s
+    }
+}
+
+pub enum Tag {
+    Empty,
+    Val(i64),
+    Boxed { a: i64, b: i64 },
+}
+
+const fn fib(n: i32) -> i32 {
+    if n <= 1 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+const fn swap_halves(ms: mut []i64) -> void {
+    val (l, r) = ms.split_at_mut(2)
+    l.swap(0, 1)
+    r.swap(0, 1)
+}
+
+const fn slice_work() -> i64 {
+    var a: [4]i64 = [9, 3, 7, 1]
+    swap_halves(a.as_mut_slice())
+    return a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+const fn ilog2<T: UnsignedInt>(n: T) -> isize {
+    return (sizeof<T>().as<isize>() * 8) - 1 - n.leading_zeros()
+}
+
+const fn eval_tag(t: Tag) -> i64 {
+    return match t {
+        Tag.Empty -> 0
+        Tag.Val(v) -> v
+        Tag.Boxed { a, b } -> a * b
+    }
+}
+
+const N: isize = fib(5).as<isize>()
+const TAG_LIT: literal = "ok"
+
+pub fn r1() -> i64 {
+    val buf: [N]u8 = [5]u8 { fill: 2 }
+    val d: Duration = const {
+        var x: Duration = Duration.from_millis(2500)
+        x.bump(4)
+        x
+    }
+    val sw: i64 = const { slice_work() }
+    val lg: isize = const { ilog2(u32 { 32 }) + ilog2(u64 { 256 }) }
+    val tg: i64 = const { eval_tag(Tag.Empty) + eval_tag(Tag.Val(7)) + eval_tag(Tag.Boxed { a: 3, b: 5 }) }
+    return d.secs + sw + lg.as<i64>() + tg + buf.len().as<i64>() + TAG_LIT.len().as<i64>()
+}
+`;
+    assert.deepEqual(checkCodes(src), []);
+    // d.secs=6, sw=3917, lg=5+8=13, tg=0+7+15=22, buf.len=5, TAG_LIT.len=2 => 3965
+    assert.equal(runFnRet(src, "r1"), "3965");
+  });
+
+  test("2. E0355 纯粹性拦截：非 const 调用、new heap、mask、uncheck、try_as、ClosureExpr、非 const 内建、static", () => {
+    assert.ok(checkCodes(`fn rt() -> i64 { return 1 }\nconst fn f() -> i64 { return rt() }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f() -> i64 { val p: heap i64 = new heap 1; return *p }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f() -> i64 { mask [IO] { return 1 } }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f() -> i64 { val a: [2]i64 = [1, 2]; uncheck(a) { return a[0] } }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f(x: i64) -> i32 { val y: i32 = x.try_as<i32>() catch { 0 }; return y }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f() -> i64 { val g: fn() -> i64 = fn[]() -> i64 { return 1 }; return g() }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f(x: f64) -> f64 { return x.sin() }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn f() -> i64 { val s: String = i64 { 1 }.to_string(); return s.len().as<i64>() }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`@tls static G: i64 = 1\nconst fn f() -> i64 { return G }`, 8, true).includes("E0355_SPIN_EVAL_ERROR"));
+  });
+
+  test("3. E0355 运行期故障拦截：步数上限、递归深度、invariant 违背、clamp 越界、下标越界、非可提升返回、const {} 内 return", () => {
+    assert.ok(checkCodes(`const fn loop_inf() -> i64 { var i: i64 = 0; while true { i = i + 1 }; return i }\nconst X: i64 = loop_inf()`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn deep(n: i64) -> i64 { if n <= 0 { return 0 }; return deep(n - 1) + 1 }\nconst X: i64 = deep(200)`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`struct Pos { pub x: i64\n invariant self.x > 0 }\nconst fn mk(v: i64) -> Pos { return Pos { x: v } }\nconst P: Pos = mk(0)`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const X: f64 = const { f64 { 1.0 }.clamp(3.0, 1.0) }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const X: f32 = const { f32 { 1.0 }.clamp(f32.NAN, 2.0) }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn oob() -> i64 { val a: [2]i64 = [1, 2]; return a[5] }\nconst X: i64 = oob()`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`const fn bad_ret() -> String { return "hi" }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`pub fn f() -> isize { val s: []i32 = const { val a: [2]i32 = [1, 2]; a.as_slice() }; return s.len() }`).includes("E0355_SPIN_EVAL_ERROR"));
+    assert.ok(checkCodes(`pub fn f() -> i64 { val x: i64 = const { return 1 }; return x }`).includes("E0355_SPIN_EVAL_ERROR"));
+  });
+
+  test("4. E0344 / E0355 / E0342 / E0340 边界精确分流", () => {
+    // 直接非调用标量除零保持 E0344
+    const divDirect = checkCodes(`const Z: i64 = 10 / 0`);
+    assert.ok(divDirect.includes("E0344_NON_CONST_EXPR") && !divDirect.includes("E0355_SPIN_EVAL_ERROR"));
+    // const fn 内部除零报 E0355
+    const divFn = checkCodes(`const fn bad_div() -> i64 { return 10 / 0 }\nconst Z: i64 = bad_div()`);
+    assert.ok(divFn.includes("E0355_SPIN_EVAL_ERROR"));
+    // 顶层 const str 报 E0344
+    const badStr = checkCodes(`const S: str = "abc"`);
+    assert.ok(badStr.includes("E0344_NON_CONST_EXPR"));
+    // const {} 捕获外层运行期形参报 E0344
+    const cap = checkCodes(`const fn dbl(x: i32) -> i32 { return x * 2 }\npub fn f(rt: i32) -> i32 { return const { dbl(rt) } }`);
+    assert.deepEqual(cap, ["E0344_NON_CONST_EXPR"]);
+    // const <-> const fn 循环依赖报 E0342
+    const cyc = checkCodes(`const A: i64 = get_a()\nconst fn get_a() -> i64 { return A }`);
+    assert.ok(cyc.includes("E0342_CYCLIC_TYPE_OR_CONST"));
+    // 泛型函数内 const { sizeof<T>() } 报 E0340
+    const tq = checkCodes(`pub fn f<T>() -> usize { return const { sizeof<T>() } }`);
+    assert.deepEqual(tq, ["E0340_INVALID_TYPE_QUERY_TARGET"]);
+  });
+
+  test("5. 浮点边界规范化（NaN 静默正 NaN、-0.0 符号保留、精确单次舍入 FMA）", () => {
+    const src = `
+const fn f64_qnan_bits() -> u64 {
+    val n: f64 = f64.INFINITY - f64.INFINITY
+    return n.to_bits()
+}
+const fn f32_qnan_bits() -> u32 {
+    val n: f32 = f32.INFINITY - f32.INFINITY
+    return n.to_bits()
+}
+const fn neg_zero_sign() -> bool {
+    val z: f64 = -0.0
+    return z.is_sign_negative() && z.to_bits() == 0x8000_0000_0000_0000
+}
+const fn fma_exact() -> bool {
+    val a: f64 = f64.from_bits(0x3ff0_0000_0000_0001)
+    val r: f64 = a.mul_add(a, -1.0)
+    // (1 + 2^-52)^2 - 1 = 2^-51 + 2^-104；双次舍入失掉 2^-104，单次 FMA 结果为 0x3cc0_0000_0000_0000 ? 校验与运行期位相等
+    return r.to_bits() == 0x3cc0_0000_0000_0000
+}
+pub fn check_all() -> i64 {
+    val b64: u64 = const { f64_qnan_bits() }
+    val b32: u32 = const { f32_qnan_bits() }
+    val nz: bool = const { neg_zero_sign() }
+    val fm: bool = const { fma_exact() }
+    val fm_rt: bool = fma_exact()
+    if b64 == 0x7ff8_0000_0000_0000 && b32 == 0x7fc0_0000 && nz && fm && fm_rt {
+        return 1
+    }
+    return 0
+}
+`;
+    assert.deepEqual(checkCodes(src), []);
+    assert.equal(runFnRet(src, "check_all"), "1");
+  });
+
+  test("6. 跨模块 .jni/.jn 配对：const 签名不匹配 E0114、.jni 禁体/禁 const {} 报 E0105、无体外部 const fn 报 E0355、跨模块 pub const = f(...) 正例", () => {
+    withTempDir((dir) => {
+      writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "cm"\nversion = "0.1.0"\n`);
+      writeFileSync(join(dir, "lib.jni"), `\`\`\`jenny_decl\nmodule lib\npub const fn calc(x: i64) -> i64\npub const PRE: i64 = calc(6)\n\`\`\`\n`);
+      writeFileSync(join(dir, "lib.jn"), `module lib\nconst BASE: i64 = 4\nconst fn h(y: i64) -> i64 { return y * 3 + BASE }\npub const fn calc(x: i64) -> i64 { return h(x) }\n`);
+      const mainP = join(dir, "main.jn");
+      writeFileSync(mainP, `module main\nimport lib\npub fn r1() -> i64 { return lib.PRE + const { lib.calc(2) } }\n`);
+      const rOk = checkFile(mainP, false);
+      assert.equal(rOk.errors, 0, `跨模块 const fn 应零错，实得 ${rOk.errors}`);
+
+      // 无体外部 const fn -> E0355
+      writeFileSync(join(dir, "ext.jni"), `\`\`\`jenny_decl\nmodule ext\npub const fn ghost(x: i64) -> i64\n\`\`\`\n`);
+      const mainBad = join(dir, "main_bad.jn");
+      writeFileSync(mainBad, `module main_bad\nimport ext\nconst X: i64 = ext.ghost(1)\n`);
+      const rBad = checkFile(mainBad, false);
+      const badDiags = rBad.current.segs.flatMap((s) => s.diagnostics);
+      assert.ok(badDiags.some((d) => d.code === "E0355_SPIN_EVAL_ERROR"), "无体外部 const fn 应报 E0355");
+    });
+  });
+
+  test("7. G-65 TargetConfig 完整映射：x86 / arm / freebsd 推导与未知 triple 失败关闭", () => {
+    const tX86 = resolveTargetConfig(8, { targetTriple: "i686-pc-windows-msvc" });
+    assert.deepEqual(tX86.targetArch, { kind: "ok", value: "x86" });
+    assert.equal(tX86.targetPointerWidth, 32);
+    assert.deepEqual(tX86.targetOs, { kind: "ok", value: "windows" });
+
+    const tArm = resolveTargetConfig(8, { targetTriple: "armv7-unknown-linux-gnueabihf" });
+    assert.deepEqual(tArm.targetArch, { kind: "ok", value: "arm" });
+    assert.equal(tArm.targetPointerWidth, 32);
+    assert.deepEqual(tArm.targetOs, { kind: "ok", value: "linux" });
+
+    const tFbsd = resolveTargetConfig(8, { targetTriple: "x86_64-unknown-freebsd" });
+    assert.deepEqual(tFbsd.targetArch, { kind: "ok", value: "x86_64" });
+    assert.equal(tFbsd.targetPointerWidth, 64);
+    assert.deepEqual(tFbsd.targetOs, { kind: "ok", value: "freebsd" });
+
+    const tMips = parseTargetTriple("mips-unknown-linux-gnu");
+    assert.equal(tMips.arch?.kind, "unsupported");
+    const cfg = resolveTargetConfig(8, { targetTriple: "x86_64-unknown-solaris" });
+    assert.equal(cfg.targetOs.kind, "unsupported");
+  });
+
+  return passed;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const n = runConstFnTests();
+  console.log(`\n${n} 个 S3-Spin-3 const fn / const {} 专项自检用例全部通过。`);
+}

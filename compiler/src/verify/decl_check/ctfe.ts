@@ -1,22 +1,34 @@
 // decl_check/ctfe.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type ConstDecl, type Expr, type TypeExpr, type TypeName, typeChildren } from "../../core/ast.ts";
+import {
+  type Block,
+  type ConstBlockExpr,
+  type ConstDecl,
+  type Expr,
+  type FieldDecl,
+  type FnDecl,
+  type Stmt,
+  type TypeExpr,
+  type TypeName,
+  NON_CHILD_KEYS,
+  typeChildren,
+} from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
+import { BUILTIN_CONST_EXPR_MAP } from "../../sema/builtins.ts";
 import { displayName, identName, nomName, unameOfKey } from "../../sema/type_names.ts";
-import { isViewType } from "../../sema/predicates.ts";
+import { trivialCopyType, isViewType } from "../../sema/predicates.ts";
 import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import {
-  constIntRangeOf,
-  evalBuiltinIntConst,
-  evalConstIntBinary,
-  evalConstIntCast,
-  evalConstIntUnary,
+  evalConstBlock,
+  evalConstExpr,
   fitConstIntVal,
   resolveConstHostAlias,
   wrapConstInt as wrapConstIntNeutral,
+  type ConstEvalEnv,
+  type ConstEvalErr,
   type ConstIntErr,
 } from "../../sema/const_eval.ts";
-import { E0344, E0342, E0343, E0346 } from "./codes.ts";
+import { evalBuiltinConstVal, isBuiltinConstMethod } from "../../sema/const_eval_builtins.ts";
+import { E0344, E0342, E0343, E0346, E0355 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
 import {
@@ -25,22 +37,96 @@ import {
   intLitValue,
   isAbstractAssocProj,
   resolveImplTargetType,
+  substTypeParamsStatic,
 } from "../../sema/type_subst.ts";
 import { SCALARS, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { resolveAssocChain } from "./decl_index.ts";
-import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
+import {
+  expandTypeAlias,
+  type ConstVal,
+  commitConstVal,
+  diag,
+  effect,
+  errReportedAt,
+  scalarOfResolved,
+  hostNameOf,
+  uOf,
+  type DeclCheckCtx,
+} from "./context.ts";
 
-export const isValidConstType = (dc: DeclCheckCtx, t0: TypeExpr | null): boolean => {
+/** 递归判定类型是否包含当前泛型上下文中未实例化的类型形参（泛型 const fn 定义处据此推迟可提升性检查到具体实例化点） */
+export const typeContainsTypeParam = (dc: DeclCheckCtx, t0: TypeExpr | null, extraTps?: ReadonlySet<string>): boolean => {
   const t = expandTypeAlias(dc, t0);
   if (t === null) return false;
-    if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
-    const n = t.path[0]!;
-    return SCALARS.has(n) || n === "str" || n === "literal";
+  if (t.kind === "TypeName") {
+    if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+      const n = t.path[0]!;
+      if (dc.state.ctx.typeParams.has(n) || (extraTps !== undefined && extraTps.has(n))) return true;
     }
-    if (t.kind === "TypeArray") return isValidConstType(dc, t.elem);
-  if (t.kind === "TypeTuple") return t.items.every((it) => isValidConstType(dc, it));
+    return t.segArgs.some((sa) => sa.some((a) => typeContainsTypeParam(dc, a, extraTps)));
+  }
+  return typeChildren(t).some((ch) => typeContainsTypeParam(dc, ch, extraTps));
+};
+
+/**
+ * S3-Spin-3 编译期可回填/可提升类型判定（R01 §1.4、R19 §3.3）：
+ * 唯一真值公式 `(TrivialCopy ∧ ¬IsView) ∨ literal`，递归覆盖可空 `T?`、定长数组、元组、纯值结构体与枚举；
+ * 显式排除视图类型 `str`、`[]T`、`mut []T`、堆/托管/句柄类型 `String`、`Vec<T>`、`heap T`、`gc T` 等。
+ */
+export const isLiftableConstType = (
+  dc: DeclCheckCtx,
+  t0: TypeExpr | null,
+  seen: ReadonlySet<string> = new Set(),
+): boolean => {
+  const t = expandTypeAlias(dc, t0);
+  if (t === null) return false;
+  if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+    const n = t.path[0]!;
+    if (n === "literal") return true;
+    if (n === "str" || n === "String" || n === "void" || n === "never") return false;
+    if (SCALARS.has(n)) return true;
+  }
+  if (isViewType(dc.in.predIx, t) === "yes") return false;
+  if (trivialCopyType(dc.in.predIx, t) === "yes") return true;
+  // 处理嵌套 literal 字段/元素（例如 `(literal, i64)`、`[2]literal`、`literal?`、含 literal 字段的纯值 struct/enum）
+  if (t.kind === "TypeArray") return isLiftableConstType(dc, t.elem, seen);
+  if (t.kind === "TypeTuple") return t.items.every((it) => isLiftableConstType(dc, it, seen));
+  if (t.kind === "TypeNullable") return isLiftableConstType(dc, t.inner, seen);
+  if (t.kind === "TypeName") {
+    const k = nomName(t);
+    if (seen.has(k)) return false;
+    const nextSeen = new Set(seen);
+    nextSeen.add(k);
+    const st = dc.in.idx.structs.get(k);
+    if (st !== undefined) {
+      const fds = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
+      const args = t.segArgs.flat();
+      return fds.every((fd) =>
+        isLiftableConstType(dc, args.length > 0 ? substTypeParamsStatic(fd.type, st.typeParams, args) : fd.type, nextSeen),
+      );
+    }
+    const en = dc.in.idx.onlyEnums.get(k);
+    if (en !== undefined) {
+      const args = t.segArgs.flat();
+      return en.variants.every((v) => {
+        if (v.tuplePayload !== null) {
+          return v.tuplePayload.every((pt) =>
+            isLiftableConstType(dc, args.length > 0 ? substTypeParamsStatic(pt, en.typeParams, args) : pt, nextSeen),
+          );
+        }
+        if (v.recordPayload !== null) {
+          return v.recordPayload.every((fd) =>
+            isLiftableConstType(dc, args.length > 0 ? substTypeParamsStatic(fd.type, en.typeParams, args) : fd.type, nextSeen),
+          );
+        }
+        return true;
+      });
+    }
+  }
   return false;
 };
+
+export const isValidConstType = isLiftableConstType;
 
 export const wrapConstInt = (v: bigint, ty: string, ptrBytes: 4 | 8 = 8): bigint =>
   wrapConstIntNeutral(v, ty, ptrBytes);
@@ -79,7 +165,42 @@ const emitConstIntErr = (dc: DeclCheckCtx, err: ConstIntErr, emitDiag: boolean):
   return null;
 };
 
-export const fitConstInt = (dc: DeclCheckCtx,
+const emitConstEvalErr = (
+  dc: DeclCheckCtx,
+  err: ConstEvalErr,
+  emitDiag: boolean,
+  forceE0355 = false,
+): null => {
+  if (!emitDiag) return null;
+  if (err.errKind === "cycle") {
+    const key = err.detail?.key ?? err.message;
+    if (!dc.ledger.reportedConstCycles.has(key)) {
+      effect(() => {
+        dc.ledger.reportedConstCycles.add(key);
+        diag(dc, E0342, err.message, err.detail?.declSpan ?? err.span);
+      });
+    }
+    return null;
+  }
+  const useE0355 =
+    forceE0355 ||
+    err.isInsideConstFnOrBlock ||
+    err.errKind === "step_limit" ||
+    err.errKind === "depth_limit" ||
+    err.errKind === "invariant_failed" ||
+    err.errKind === "contract_violation" ||
+    err.errKind === "bodyless_const_fn" ||
+    err.errKind === "non_liftable" ||
+    err.errKind === "return_in_const_block" ||
+    err.errKind === "index_out_of_bounds";
+  if (!errReportedAt(dc, err.span)) {
+    diag(dc, useE0355 ? E0355 : E0344, err.message, err.span);
+  }
+  return null;
+};
+
+export const fitConstInt = (
+  dc: DeclCheckCtx,
   v: bigint,
   ty: string | null,
   span: SourceSpan,
@@ -93,29 +214,133 @@ export const fitConstInt = (dc: DeclCheckCtx,
 };
 
 export const evalBuiltinConst = (host: string, name: string, ptrBytes: 4 | 8 = 8): ConstVal | null => {
-  const cTy = BUILTIN_CONST_MAP[`${host}.${name}`];
-  if (cTy === undefined) return null;
-  const intVal = evalBuiltinIntConst(host, name, ptrBytes);
-  if (intVal !== null) return intVal;
-  if (host === "f32" || host === "f64") {
-    if (name === "MIN") return { kind: "float", v: host === "f32" ? -3.4028234663852886e38 : -Number.MAX_VALUE, ty: host };
-    if (name === "MAX") return { kind: "float", v: host === "f32" ? 3.4028234663852886e38 : Number.MAX_VALUE, ty: host };
-    if (name === "MIN_POSITIVE") return { kind: "float", v: host === "f32" ? 1.1754943508222875e-38 : 2.2250738585072014e-308, ty: host };
-    if (name === "EPSILON") return { kind: "float", v: host === "f32" ? 1.1920928955078125e-7 : Number.EPSILON, ty: host };
-    if (name === "INFINITY") return { kind: "float", v: Infinity, ty: host };
-    if (name === "NEG_INFINITY") return { kind: "float", v: -Infinity, ty: host };
-    if (name === "NAN") return { kind: "float", v: NaN, ty: host };
-  }
-  if (host === "char") {
-    if (name === "MIN") return { kind: "char", v: "\u0000" };
-    if (name === "MAX") return { kind: "char", v: "\u{10FFFF}" };
-    if (name === "REPLACEMENT_CHAR") return { kind: "char", v: "\uFFFD" };
-  }
   void BUILTIN_CONST_EXPR_MAP;
-  return null;
+  return evalBuiltinConstVal(host, name, ptrBytes);
 };
 
-export function evalConstDeclByKey(dc: DeclCheckCtx, 
+function makeDeclConstEvalEnv(
+  dc: DeclCheckCtx,
+  visiting: ReadonlySet<string>,
+  constParams: ReadonlyMap<string, TypeExpr>,
+  inConstFnOrBlock = false,
+): ConstEvalEnv {
+  const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+  // 把已成功的非空常量缓存透传给统一引擎（单次 check 局部缓存，零模块状态）
+  const okCache = new Map<string, ConstVal>();
+  for (const [k, v] of dc.cache.constValCache) {
+    if (v !== null) okCache.set(k, v);
+  }
+  return {
+    targetPtrBytes: pb,
+    typeAliases: dc.in.idx.typeAliases,
+    constCache: okCache,
+    initialVisitingConsts: visiting,
+    inConstFnOrBlock,
+    resolveConstParam: (name) => {
+      const cpTy = constParams.get(name);
+      if (cpTy === undefined) return null;
+      return { kind: "abstract", ty: scalarOfResolved(dc, cpTy) };
+    },
+    lookupTopConst: (declKey, bareName) => {
+      const key = declKey !== undefined ? unameOfKey(declKey) : bareName;
+      const d =
+        dc.in.idx.constDecls.get(key) ??
+        dc.in.idx.constPrivateConsts.get(key) ??
+        (declKey !== undefined ? dc.in.idx.constPrivateConsts.get(declKey) : undefined);
+      return d !== undefined ? { cycleKey: key, decl: d } : null;
+    },
+    resolveHostName: (target) => {
+      const hostRaw =
+        hostNameOf(dc, target) ??
+        (target.kind === "FieldExpr" && target.declKey !== undefined ? unameOfKey(target.declKey) : null);
+      if (hostRaw === null) return null;
+      return resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
+    },
+    lookupAssocConst: (target, memberName) => {
+      const hostRaw =
+        hostNameOf(dc, target) ??
+        (target.kind === "FieldExpr" && target.declKey !== undefined ? unameOfKey(target.declKey) : null);
+      if (hostRaw === null) return null;
+      const host = resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
+      const assocKey = `${host}.${memberName}`;
+      const d = dc.in.idx.constDecls.get(assocKey) ?? dc.in.idx.constPrivateConsts.get(assocKey);
+      return d !== undefined ? { cycleKey: assocKey, decl: d } : null;
+    },
+    lookupConstFn: (declKey, bareName) => {
+      const key = declKey !== undefined ? unameOfKey(declKey) : bareName;
+      const bodyFn =
+        dc.in.idx.constFnBodies.get(key) ??
+        (declKey !== undefined ? dc.in.idx.constFnBodies.get(declKey) : undefined);
+      if (bodyFn !== undefined) {
+        return { cycleKey: `fn:${key}`, decl: bodyFn, isConst: true };
+      }
+      const sigFn = dc.in.idx.fns.get(key);
+      if (sigFn !== undefined) {
+        return { cycleKey: `fn:${key}`, decl: sigFn, isConst: sigFn.isConst === true };
+      }
+      return null;
+    },
+    lookupConstMethod: (hostKey, methodName) => {
+      const effHost = resolveConstHostAlias(hostKey, dc.in.idx.typeAliases);
+      const uHost = unameOfKey(effHost);
+      const mk = `${uHost}.${methodName}`;
+      const bodyM = dc.in.idx.constMethodBodies.get(mk) ?? dc.in.idx.constMethodBodies.get(`${effHost}.${methodName}`);
+      if (bodyM !== undefined) {
+        return { cycleKey: `method:${mk}`, decl: bodyM, isConst: true, hostKey: uHost };
+      }
+      const sigM = dc.in.idx.methods.get(mk);
+      if (sigM !== undefined) {
+        const implDecl = dc.in.idx.methodImpls.get(mk);
+        if (implDecl !== undefined && implDecl.forType !== null) {
+          return { cycleKey: `method:${mk}`, decl: sigM, isConst: false, hostKey: uHost };
+        }
+        return { cycleKey: `method:${mk}`, decl: sigM, isConst: sigM.isConst === true, hostKey: uHost };
+      }
+      return null;
+    },
+    lookupStruct: (typeKey) => {
+      const eff = resolveConstHostAlias(typeKey, dc.in.idx.typeAliases);
+      const u = unameOfKey(eff);
+      const decl = dc.in.idx.structs.get(u) ?? dc.in.idx.constPrivateStructs.get(u);
+      if (decl === undefined) return null;
+      const invariants =
+        dc.in.idx.mergedStructInvariants.get(u) ??
+        decl.members.flatMap((m) =>
+          m.kind === "InvariantClause" ? [m.expr] : m.kind === "InvariantBlock" ? [...m.exprs] : [],
+        );
+      return { typeKey: u, decl, invariants };
+    },
+    lookupEnum: (typeKey) => {
+      const eff = resolveConstHostAlias(typeKey, dc.in.idx.typeAliases);
+      const u = unameOfKey(eff);
+      return dc.in.idx.onlyEnums.get(u) ?? dc.in.idx.constPrivateEnums.get(u) ?? null;
+    },
+    evalTypeQuery: (tq, typeSubst) => {
+      let targetTy = tq.targetType;
+      if (typeSubst.size > 0) {
+        const tps = [...typeSubst.keys()].map((name) => ({ kind: "TypeParam" as const, name, bounds: null, span: tq.span }));
+        targetTy = substTypeParamsStatic(targetTy, tps, [...typeSubst.values()], undefined, { substConstArgs: true });
+      }
+      const tpNames = new Set(constParams.keys());
+      if (tq.op === "typeid") {
+        if (isViewType(dc.in.predIx, targetTy) === "yes") return null;
+        try {
+          const r = evalTypeId(targetTy, dc.in.idx.typeQueryContext);
+          return { kind: "int", v: r.id, ty: "u64" };
+        } catch (err) {
+          if (err instanceof UnresolvedConstArgError) return null;
+          throw err;
+        }
+      }
+      const layout = evalLayout(targetTy, dc.in.idx.typeQueryContext, tpNames);
+      if (layout === null) return null;
+      return { kind: "int", v: BigInt(tq.op === "sizeof" ? layout.size : layout.align), ty: "usize" };
+    },
+  };
+}
+
+export function evalConstDeclByKey(
+  dc: DeclCheckCtx,
   key: string,
   visiting: Set<string>,
   emitDiag: boolean,
@@ -124,327 +349,308 @@ export function evalConstDeclByKey(dc: DeclCheckCtx,
   const decl = dc.in.idx.constDecls.get(key);
   if (decl === undefined) return null;
   if (visiting.has(key)) {
-    if (emitDiag && !dc.ledger.reportedConstCycles.has(key)) effect(() => {
+    if (emitDiag && !dc.ledger.reportedConstCycles.has(key)) {
+      effect(() => {
         dc.ledger.reportedConstCycles.add(key);
-      diag(dc, E0342, `编译期常量 \`const ${key}\` 的初始化依赖图存在循环引用`, decl.span);
-    });
+        diag(dc, E0342, `编译期常量 \`const ${key}\` 的初始化依赖图存在循环引用`, decl.span);
+      });
+    }
     return null;
   }
   const nextVisiting = new Set(visiting);
   nextVisiting.add(key);
   const val = evalConstVal(dc, decl.value, expandTypeAlias(dc, decl.type), nextVisiting, new Map(), emitDiag);
   dc.cache.constValCache.set(key, val);
+  if (val !== null) {
+    commitConstVal(dc, decl, val);
+  }
   return val;
 }
 
-export function evalConstVal(dc: DeclCheckCtx, 
+export function evalConstVal(
+  dc: DeclCheckCtx,
   e: Expr,
   expected: TypeExpr | null,
   visiting: Set<string>,
   constParams: ReadonlyMap<string, TypeExpr>,
   emitDiag: boolean,
 ): ConstVal | null {
-  const expResolved = expandTypeAlias(dc, expected);
-  const expScalar = scalarOf(expResolved);
-  switch (e.kind) {
-    case "LiteralExpr": {
-        if (e.litKind === "int") {
-        const v = intLitValue(e.value);
-        if (v === null) return null;
-        if (expScalar !== null && FLOATS.has(expScalar)) {
-            return { kind: "float", v: Number(v), ty: expScalar };
-        }
-        const targetIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
-        return fitConstInt(dc, v, targetIntTy, e.span, emitDiag);
-      }
-        if (e.litKind === "float") {
-        const v = Number(e.value.replace(/_/g, ""));
-        const targetFloatTy = expScalar !== null && FLOATS.has(expScalar) ? expScalar : null;
-        return { kind: "float", v: targetFloatTy === "f32" ? Math.fround(v) : v, ty: targetFloatTy };
-      }
-      if (e.litKind === "bool") return { kind: "bool", v: e.value === "true" };
-      if (e.litKind === "char") {
-        try {
-            return { kind: "char", v: JSON.parse(`"${e.value.slice(1, -1)}"`) as string };
-        } catch {
-            return { kind: "char", v: e.value.slice(1, -1) };
-        }
-      }
-        if (e.litKind === "string") {
-        try {
-          return { kind: "str", v: JSON.parse(e.value) as string };
-        } catch {
-          return { kind: "str", v: e.value.slice(1, -1) };
-        }
-      }
-      if (emitDiag) diag(dc, E0344, `字面量 \`${e.value}\` 不能作为编译期常量值`, e.span);
+  // 对 `typeid<T>()` 保留原 E0344 UnresolvedConstArgError 精确文案与视角
+  if (e.kind === "TypeQueryExpr" && e.op === "typeid") {
+    if (isViewType(dc.in.predIx, e.targetType) === "yes") return null;
+    try {
+      const r = evalTypeId(e.targetType, dc.in.idx.typeQueryContext);
+      const expScalar = scalarOf(expandTypeAlias(dc, expected));
+      const targetTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : "u64";
+      return fitConstInt(dc, r.id, targetTy, e.span, emitDiag);
+    } catch (err) {
+      if (!(err instanceof UnresolvedConstArgError)) throw err;
+      if (emitDiag) diag(dc, E0344, `\`typeid<${showType(dc, e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
       return null;
     }
-    case "IdentExpr": {
-      const cpTy = constParams.get(e.name);
-      if (cpTy !== undefined) {
-        return { kind: "abstract", ty: scalarOfResolved(dc, cpTy) };
-      }
-      const key = identName(e);
-      if (dc.in.idx.constDecls.has(key)) {
-        const v = evalConstDeclByKey(dc, key, visiting, emitDiag);
-        if (v !== null && v.kind === "int" && expScalar !== null && expScalar in INT_RANGES) {
-          return fitConstInt(dc, v.v, expScalar, e.span, emitDiag);
-        }
-        return v;
-      }
-        if (emitDiag) {
-          diag(dc, E0344, `标识符 \`${e.name}\` 不是编译期常量（const 表达式禁止引用运行期变量或函数）`, e.span);
-        }
-      return null;
-    }
-    case "FieldExpr": {
-      if (e.declKey !== undefined) {
-        const key = unameOfKey(e.declKey);
-        if (dc.in.idx.constDecls.has(key)) {
-          const v = evalConstDeclByKey(dc, key, visiting, emitDiag);
-          if (v !== null && v.kind === "int" && expScalar !== null && expScalar in INT_RANGES) {
-            return fitConstInt(dc, v.v, expScalar, e.span, emitDiag);
-          }
-          return v;
-        }
-      }
-      const hostRaw =
-        hostNameOf(dc, e.target) ??
-        (e.target.kind === "FieldExpr" && e.target.declKey !== undefined ? unameOfKey(e.target.declKey) : null);
-      if (hostRaw !== null) {
-        const host = resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
-        const bVal = evalBuiltinConst(host, e.name, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
-        if (bVal !== null) return bVal;
-        const assocKey = `${host}.${e.name}`;
-        if (dc.in.idx.constDecls.has(assocKey)) {
-          return evalConstDeclByKey(dc, assocKey, visiting, emitDiag);
-        }
-      }
-      if (emitDiag) {
-        diag(dc, E0344, `属性访问 \`.${e.name}\` 不是编译期关联常量`, e.span);
-      }
-      return null;
-    }
-    case "TypeQueryExpr": {
-      const tpNames = new Set(constParams.keys());
-      if (e.op === "typeid") {
-        if (isViewType(dc.in.predIx, e.targetType) === "yes") {
-          return null;
-        }
-        try {
-          const r = evalTypeId(e.targetType, dc.in.idx.typeQueryContext);
-          const targetTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : "u64";
-          return fitConstInt(dc, r.id, targetTy, e.span, emitDiag);
-        } catch (err) {
-          if (!(err instanceof UnresolvedConstArgError)) throw err;
-          if (emitDiag) diag(dc, E0344, `\`typeid<${showType(dc, e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
-          return null;
-        }
-      }
-      const layout = evalLayout(e.targetType, dc.in.idx.typeQueryContext, tpNames);
-      if (layout === null) return null;
-      const val = BigInt(e.op === "sizeof" ? layout.size : layout.align);
-      const targetTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : "usize";
-      return fitConstInt(dc, val, targetTy, e.span, emitDiag);
-    }
-    case "UnaryExpr": {
-      const opnd = evalConstVal(dc, e.operand, expResolved, visiting, constParams, emitDiag);
-      if (opnd === null) return null;
-      if (opnd.kind === "abstract") return opnd;
-      if (e.op === "-") {
-        if (opnd.kind === "int") {
-          const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-          const expIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
-          const res = evalConstIntUnary("-", opnd, expIntTy, e.span, pb);
-          return res.kind === "err" ? emitConstIntErr(dc, res, emitDiag) : res;
-        }
-        if (opnd.kind === "float") {
-          return { kind: "float", v: -opnd.v, ty: opnd.ty ?? (expScalar !== null && FLOATS.has(expScalar) ? expScalar : null) };
-        }
-      }
-      if (e.op === "~" && opnd.kind === "int") {
-        const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-        const expIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
-        const res = evalConstIntUnary("~", opnd, expIntTy, e.span, pb);
-        return res.kind === "err" ? emitConstIntErr(dc, res, emitDiag) : res;
-      }
-      if (e.op === "!" && opnd.kind === "bool") {
-        return { kind: "bool", v: !opnd.v };
-      }
-        if (emitDiag) diag(dc, E0344, `一元运算 \`${e.op}\` 不支持该编译期常量操作数`, e.span);
-      return null;
-      }
-    case "BinaryExpr": {
-      const isComparison = e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=";
-      const subWant = isComparison ? null : expResolved;
-      const lv = evalConstVal(dc, e.left, subWant, visiting, constParams, emitDiag);
-      const rv = evalConstVal(dc, e.right, subWant, visiting, constParams, emitDiag);
-      if (lv === null || rv === null) return null;
-      if (lv.kind === "abstract" || rv.kind === "abstract") {
-        return { kind: "abstract", ty: isComparison ? "bool" : (lv.kind === "abstract" ? lv.ty : rv.kind === "abstract" ? rv.ty : expScalar) };
-      }
-      if (lv.kind === "bool" && rv.kind === "bool") {
-        if (e.op === "&&") return { kind: "bool", v: lv.v && rv.v };
-        if (e.op === "||") return { kind: "bool", v: lv.v || rv.v };
-        if (e.op === "&") return { kind: "bool", v: lv.v && rv.v };
-        if (e.op === "|") return { kind: "bool", v: lv.v || rv.v };
-        if (e.op === "^") return { kind: "bool", v: lv.v !== rv.v };
-        if (e.op === "==") return { kind: "bool", v: lv.v === rv.v };
-        if (e.op === "!=") return { kind: "bool", v: lv.v !== rv.v };
-      }
-      if (lv.kind === "int" && rv.kind === "int") {
-        switch (e.op) {
-          case "+":
-          case "-":
-          case "*":
-          case "/":
-          case "%":
-          case "&":
-          case "|":
-          case "^":
-          case "<<":
-          case ">>": {
-            const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-            const expIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
-            const res = evalConstIntBinary(e.op, lv, rv, expIntTy, e.span, pb);
-            return res.kind === "err" ? emitConstIntErr(dc, res, emitDiag) : res;
-          }
-          case "==": return { kind: "bool", v: lv.v === rv.v };
-          case "!=": return { kind: "bool", v: lv.v !== rv.v };
-          case "<": return { kind: "bool", v: lv.v < rv.v };
-          case "<=": return { kind: "bool", v: lv.v <= rv.v };
-          case ">": return { kind: "bool", v: lv.v > rv.v };
-          case ">=": return { kind: "bool", v: lv.v >= rv.v };
-        }
-      }
-      if ((lv.kind === "float" || lv.kind === "int") && (rv.kind === "float" || rv.kind === "int")) {
-        const x = lv.kind === "float" ? lv.v : Number(lv.v);
-        const y = rv.kind === "float" ? rv.v : Number(rv.v);
-        const fTy = (lv.kind === "float" ? lv.ty : null) ?? (rv.kind === "float" ? rv.ty : null) ?? (expScalar !== null && FLOATS.has(expScalar) ? expScalar : null);
-        const norm = (n: number): number => (fTy === "f32" ? Math.fround(n) : n);
-        switch (e.op) {
-            case "+": return { kind: "float", v: norm(x + y), ty: fTy };
-            case "-": return { kind: "float", v: norm(x - y), ty: fTy };
-            case "*": return { kind: "float", v: norm(x * y), ty: fTy };
-            case "/": return { kind: "float", v: norm(x / y), ty: fTy };
-          case "%": return { kind: "float", v: norm(x % y), ty: fTy };
-          case "==": return { kind: "bool", v: x === y };
-          case "!=": return { kind: "bool", v: x !== y };
-          case "<": return { kind: "bool", v: x < y };
-          case "<=": return { kind: "bool", v: x <= y };
-            case ">": return { kind: "bool", v: x > y };
-            case ">=": return { kind: "bool", v: x >= y };
-        }
-        }
-      if (lv.kind === "char" && rv.kind === "char") {
-        if (e.op === "==") return { kind: "bool", v: lv.v === rv.v };
-          if (e.op === "!=") return { kind: "bool", v: lv.v !== rv.v };
-          if (e.op === "<") return { kind: "bool", v: lv.v < rv.v };
-          if (e.op === "<=") return { kind: "bool", v: lv.v <= rv.v };
-        if (e.op === ">") return { kind: "bool", v: lv.v > rv.v };
-        if (e.op === ">=") return { kind: "bool", v: lv.v >= rv.v };
-      }
-      if (lv.kind === "str" && rv.kind === "str") {
-        if (e.op === "==") return { kind: "bool", v: lv.v === rv.v };
-        if (e.op === "!=") return { kind: "bool", v: lv.v !== rv.v };
-      }
-      if (emitDiag) diag(dc, E0344, `二元运算 \`${e.op}\` 不支持该编译期常量操作数`, e.span);
-      return null;
-    }
-    case "CastExpr": {
-      if (e.checked) {
-        if (emitDiag) diag(dc, E0344, `\`.try_as<T>()\` 为可失败转换，不允许在编译期常量表达式中使用（请改用 \`.as<T>()\`）`, e.span);
-          return null;
-      }
-      const toSc = scalarOfResolved(dc, e.toType);
-      if (toSc === null || !SCALARS.has(toSc)) {
-        if (emitDiag) diag(dc, E0344, `编译期常量转换 \`.as<T>()\` 仅支持标量目标类型`, e.span);
-        return null;
-      }
-      const inner = evalConstVal(dc, e.target, null, visiting, constParams, emitDiag);
-        if (inner === null) return null;
-      if (inner.kind === "abstract") return { kind: "abstract", ty: toSc };
-      if (toSc in INT_RANGES) {
-        const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-        if (inner.kind === "int") return evalConstIntCast(inner.v, toSc, pb);
-        if (inner.kind === "char") return evalConstIntCast(BigInt(inner.v.codePointAt(0) ?? 0), toSc, pb);
-        if (inner.kind === "float") {
-          const [lo, hi] = constIntRangeOf(toSc, pb)!;
-          if (Number.isNaN(inner.v)) return { kind: "int", v: 0n, ty: toSc };
-          if (inner.v === Infinity) return { kind: "int", v: hi, ty: toSc };
-          if (inner.v === -Infinity) return { kind: "int", v: lo, ty: toSc };
-          const z = BigInt(Math.trunc(inner.v));
-          return { kind: "int", v: z < lo ? lo : z > hi ? hi : z, ty: toSc };
-        }
-      }
-      if (FLOATS.has(toSc)) {
-        const n = inner.kind === "int" ? Number(inner.v) : inner.kind === "float" ? inner.v : NaN;
-        return { kind: "float", v: toSc === "f32" ? Math.fround(n) : n, ty: toSc };
-      }
-        if (toSc === "char" && inner.kind === "int") {
-        const cp = Number(inner.v);
-        const valid = (cp >= 0 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0x10ffff);
-          return { kind: "char", v: valid ? String.fromCodePoint(cp) : "\uFFFD" };
-      }
-      if (emitDiag) diag(dc, E0344, `不支持的编译期常量类型转换`, e.span);
-      return null;
-    }
-    case "ArrayLitExpr":
-    case "TupleExpr": {
-      const items: ConstVal[] = [];
-      for (let i = 0; i < e.items.length; i++) {
-        const elemWant = expResolved?.kind === "TypeArray"
-          ? expResolved.elem
-          : expResolved?.kind === "TypeTuple"
-            ? (expResolved.items[i] ?? null)
-            : null;
-        const iv = evalConstVal(dc, e.items[i]!, elemWant, visiting, constParams, emitDiag);
-          if (iv === null) return null;
-        items.push(iv);
-      }
-      return { kind: "arr", items };
-    }
-    case "ConstructExpr": {
-      if (e.head.kind === "ScalarHead" && e.init.kind === "PosInits" && e.init.items.length === 1) {
-        const scType: TypeName = { kind: "TypeName", path: [e.head.name], segArgs: [[]], span: e.head.span };
-        return evalConstVal(dc, e.init.items[0]!, scType, visiting, constParams, emitDiag);
-        }
-      if (e.head.kind === "ArrayHead") {
-        const lenVal = evalConstVal(dc, e.head.len, ISIZE, visiting, constParams, emitDiag);
-        if (lenVal === null) return null;
-        if (e.init.kind === "FillInit") {
-          const fv = evalConstVal(dc, e.init.value, e.head.elem, visiting, constParams, emitDiag);
-          if (fv === null) return null;
-          return { kind: "arr", items: [fv] };
-        }
-        if (e.init.kind === "PosInits") {
-          const items: ConstVal[] = [];
-          for (const it of e.init.items) {
-            const iv = evalConstVal(dc, it, e.head.elem, visiting, constParams, emitDiag);
-            if (iv === null) return null;
-            items.push(iv);
-          }
-          return { kind: "arr", items };
-          }
-      }
-      if (emitDiag) diag(dc, E0344, `构造表达式 \`${e.head.kind}\` 不能作为编译期常量表达式`, e.span);
-      return null;
-    }
-    default:
-      if (emitDiag) {
-        diag(dc, E0344, `表达式不是合法的编译期常量表达式（禁止函数调用、动态控制流或堆分配）`, e.span);
-      }
-      return null;
   }
+  const env = makeDeclConstEvalEnv(dc, visiting, constParams, false);
+  const res = evalConstExpr(e, env, expandTypeAlias(dc, expected));
+  if (res.kind === "err") {
+    return emitConstEvalErr(dc, res, emitDiag, false);
+  }
+  return res.val;
 }
 
-// --- P-17：顶层与成员 ConstDecl 编译期求值验证（E0342 / E0344） ---
+/** S3-Spin-3：对 `const { ... }` 块执行统一 ConstEval 求值并提交 `e.constVal`（失败报 E0355） */
+export function evalConstBlockForCheck(
+  dc: DeclCheckCtx,
+  e: ConstBlockExpr,
+  expected: TypeExpr | null,
+  emitDiag: boolean,
+): ConstVal | null {
+  const env = makeDeclConstEvalEnv(dc, new Set(), dc.state.ctx.constParams, true);
+  const res = evalConstBlock(e.body, env, expandTypeAlias(dc, expected));
+  if (res.kind === "err") {
+    return emitConstEvalErr(dc, res, emitDiag, true);
+  }
+  commitConstVal(dc, e, res.val);
+  return res.val;
+}
+
+/**
+ * S3-Spin-3 单一纯粹性检查器（设计卡 FC-5；R19 §3.2 / §3.3）：
+ * 统一校验 `const fn` 签名/函数体 与 `const { ... }` 块的纯粹性禁令，违背一律报 `E0355_SPIN_EVAL_ERROR`。
+ */
+export function checkConstPurity(
+  dc: DeclCheckCtx,
+  target: FnDecl | ConstBlockExpr,
+  mode: "const_fn" | "const_block",
+): void {
+  const report = (msg: string, span: SourceSpan): void => {
+    if (!errReportedAt(dc, span)) {
+      diag(dc, E0355, msg, span);
+    }
+  };
+
+  if (mode === "const_fn") {
+    const fn = target as FnDecl;
+    if (fn.isAsync) report(`\`const fn ${fn.name}\` 不允许与 \`async\` 组合（R19 §3.2）`, fn.span);
+    if (fn.isIter) report(`\`const fn ${fn.name}\` 不允许与 \`iter\` 组合（R19 §3.2）`, fn.span);
+    if (fn.mask !== null && fn.mask.length > 0) {
+      report(`\`const fn ${fn.name}\` 禁止声明效果掩码 \`mask [${fn.mask.join(", ")}]\`（R19 §3.2）`, fn.span);
+    }
+    if (fn.ret !== null && fn.ret.error !== null) {
+      report(`\`const fn ${fn.name}\` 禁止声明可失败返回 \`! E\`（R19 §3.2）`, fn.ret.span);
+    }
+    if (fn.attrs.some((a) => a.name === "ffi" || a.name === "extern")) {
+      report(`\`const fn ${fn.name}\` 禁止标注外部 FFI 属性（R19 §3.2）`, fn.span);
+    }
+    if (fn.ret !== null) {
+      const retTy = expandTypeAlias(dc, fn.ret.type);
+      const isVoid = retTy !== null && retTy.kind === "TypeName" && retTy.path.length === 1 && retTy.path[0] === "void";
+      const fnTpSet = new Set(fn.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
+      if (!isVoid && retTy !== null && !typeContainsTypeParam(dc, retTy, fnTpSet) && !isLiftableConstType(dc, retTy)) {
+        report(
+          `\`const fn ${fn.name}\` 的返回类型 \`${showType(dc, fn.ret.type)}\` 不在编译期可回填值域 \`(TrivialCopy ∧ ¬IsView) ∨ literal\` 内（R19 §3.2）`,
+          fn.ret.type.span,
+        );
+      }
+    }
+    if (fn.body === null) return;
+  }
+
+  const rootBlock: Block = mode === "const_fn" ? (target as FnDecl).body! : (target as ConstBlockExpr).body;
+  const ctxLabel = mode === "const_fn" ? `\`const fn ${(target as FnDecl).name}\`` : "`const { ... }`";
+  const localNames = new Set<string>();
+  if (mode === "const_fn") {
+    for (const p of (target as FnDecl).params) localNames.add(p.name);
+  }
+
+  const checkResolvedCallee = (e: Expr): void => {
+    const c = e.inst?.callee;
+    if (c === undefined) return;
+    if (c.kind === "fn") {
+      if (c.fn.isConst !== true) {
+        report(`${ctxLabel} 禁止调用非 \`const\` 函数 \`${c.fn.name}\`（R19 §3.2）`, e.span);
+      }
+      return;
+    }
+    if (c.kind === "fns") {
+      const bad = c.fns.find((f) => f.isConst !== true);
+      if (bad !== undefined) {
+        report(`${ctxLabel} 禁止调用非 \`const\` 函数 \`${bad.name}\`（R19 §3.2）`, e.span);
+      }
+      return;
+    }
+    if (c.kind === "trait_method") {
+      report(`${ctxLabel} 禁止调用 trait 方法 \`${c.fn.name}\`（当前切片不支持 \`const trait\`，R19 §3.2）`, e.span);
+      return;
+    }
+    if (c.kind === "indirect") {
+      report(`${ctxLabel} 禁止间接函数值或闭包调用（R19 §3.2）`, e.span);
+      return;
+    }
+    if (c.kind === "builtin") {
+      // 二元/一元/下标内建算符在 CallExpr 之外，CallExpr 仅放行在 scalars.jni 标为 const fn 的内建方法
+      if (e.kind === "CallExpr") {
+        const dot = c.label.lastIndexOf(".");
+        if (dot > 0) {
+          const host = c.label.slice(0, dot);
+          const mName = c.label.slice(dot + 1);
+          if (isBuiltinConstMethod(host, mName)) return;
+        }
+        report(`${ctxLabel} 禁止调用非 \`const\` 内建函数/方法 \`${c.label}\`（R19 §3.2）`, e.span);
+      }
+    }
+  };
+
+  const walkNode = (node: unknown, locals: ReadonlySet<string>): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const it of node) walkNode(it, locals);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    const kind = typeof rec.kind === "string" ? rec.kind : "";
+
+    switch (kind) {
+      case "Block": {
+        const b = node as Block;
+        const inner = new Set(locals);
+        for (const st of b.stmts) {
+          walkNode(st, inner);
+          let cur: Stmt = st;
+          while (cur.kind === "AnnotatedStmt") cur = cur.stmt;
+          if (cur.kind === "VarStmt") inner.add(cur.name);
+          else if (cur.kind === "ValStmt") {
+            const collectPat = (p: unknown): void => {
+              if (p === null || typeof p !== "object") return;
+              const pr = p as Record<string, unknown>;
+              if (pr.kind === "PatternBinding" && typeof pr.name === "string") inner.add(pr.name);
+              for (const k of Object.keys(pr)) if (!NON_CHILD_KEYS.has(k)) collectPat(pr[k]);
+            };
+            collectPat(cur.pattern);
+          }
+        }
+        if (b.tail !== null) walkNode(b.tail, inner);
+        return;
+      }
+      case "NewExpr":
+        report(`${ctxLabel} 禁止堆/栈域 \`new\` 动态分配（R19 §3.2）`, (node as Expr).span);
+        return;
+      case "MaskStmt":
+        report(`${ctxLabel} 禁止使用 \`mask\` 效果声明（R19 §3.2）`, (node as Stmt).span);
+        return;
+      case "UncheckStmt":
+        report(`${ctxLabel} 禁止使用 \`uncheck\` 不安全块（R19 §3.2）`, (node as Stmt).span);
+        return;
+      case "RcheckStmt":
+        report(`${ctxLabel} 禁止使用运行期 \`rcheck\` 围栏（R19 §3.2）`, (node as Stmt).span);
+        return;
+      case "RaiseStmt":
+        report(`${ctxLabel} 禁止 \`raise\` 抛出运行期错误（R19 §3.2）`, (node as Stmt).span);
+        return;
+      case "YieldStmt":
+        report(`${ctxLabel} 禁止 \`yield\` 迭代器语句（R19 §3.2）`, (node as Stmt).span);
+        return;
+      case "PropagateExpr":
+        report(`${ctxLabel} 禁止使用可失败错误传播 \`?\`（R19 §3.2）`, (node as Expr).span);
+        return;
+      case "CatchExpr":
+        report(`${ctxLabel} 禁止使用 \`catch\` 运行期错误捕获（R19 §3.2）`, (node as Expr).span);
+        return;
+      case "AwaitExpr":
+        report(`${ctxLabel} 禁止使用 \`await\` 异步操作（R19 §3.2）`, (node as Expr).span);
+        return;
+      case "ClosureExpr":
+        report(`${ctxLabel} 禁止定义闭包表达式（R19 §3.2）`, (node as Expr).span);
+        return;
+      case "CastExpr": {
+        const ce = node as Extract<Expr, { kind: "CastExpr" }>;
+        if (ce.checked) {
+          report(`${ctxLabel} 禁止使用可失败转换 \`.try_as<T>()\`（请改用 \`.as<T>()\`，R19 §3.2）`, ce.span);
+        }
+        walkNode(ce.target, locals);
+        return;
+      }
+      case "ReturnStmt": {
+        const rs = node as Extract<Stmt, { kind: "ReturnStmt" }>;
+        if (mode === "const_block") {
+          report("`const { ... }` 块内禁止使用 `return` 穿透外层函数（R19 §3.3）", rs.span);
+        }
+        if (rs.value !== null) walkNode(rs.value, locals);
+        return;
+      }
+      case "DivergeExpr": {
+        const de = node as Extract<Expr, { kind: "DivergeExpr" }>;
+        if (mode === "const_block" && de.form === "return") {
+          report("`const { ... }` 块内禁止使用 `return` 穿透外层函数（R19 §3.3）", de.span);
+        }
+        if (de.value !== null) walkNode(de.value, locals);
+        return;
+      }
+      case "IdentExpr": {
+        const ie = node as Extract<Expr, { kind: "IdentExpr" }>;
+        if (!locals.has(ie.name)) {
+          const k = identName(ie);
+          if (dc.in.idx.statics.has(k)) {
+            report(`${ctxLabel} 禁止读写全局 \`static\` 变量 \`${ie.name}\`（R19 §3.2）`, ie.span);
+          }
+        }
+        return;
+      }
+      case "FieldExpr": {
+        const fe = node as Extract<Expr, { kind: "FieldExpr" }>;
+        if (fe.declKey !== undefined && dc.in.idx.statics.has(unameOfKey(fe.declKey))) {
+          report(`${ctxLabel} 禁止读写全局 \`static\` 变量 \`${fe.name}\`（R19 §3.2）`, fe.span);
+          return;
+        }
+        walkNode(fe.target, locals);
+        return;
+      }
+      case "AssignStmt": {
+        const as = node as Extract<Stmt, { kind: "AssignStmt" }>;
+        if (!locals.has(as.target.base) && dc.in.idx.statics.has(uOf(dc, as.target.base))) {
+          report(`${ctxLabel} 禁止修改全局 \`static\` 变量 \`${as.target.base}\`（R19 §3.2）`, as.span);
+        }
+        if (as.inst?.callee !== undefined) {
+          checkResolvedCallee({ ...as, kind: "CallExpr" } as unknown as Expr);
+        }
+        for (const seg of as.target.path) {
+          if (seg.kind === "index") walkNode(seg.index, locals);
+        }
+        walkNode(as.value, locals);
+        return;
+      }
+      case "CallExpr": {
+        const ce = node as Extract<Expr, { kind: "CallExpr" }>;
+        checkResolvedCallee(ce);
+        walkNode(ce.callee, locals);
+        for (const a of ce.args) walkNode(a.value, locals);
+        return;
+      }
+      case "BinaryExpr":
+      case "UnaryExpr":
+      case "IndexExpr": {
+        checkResolvedCallee(node as Expr);
+        break;
+      }
+      default:
+        break;
+    }
+
+    for (const k of Object.keys(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      walkNode(rec[k], locals);
+    }
+  };
+
+  walkNode(rootBlock, localNames);
+}
+
+// --- P-17 / S3-Spin-3：顶层与成员 ConstDecl 编译期求值验证（E0342 / E0344 / E0355） ---
 export const verifyConstDecl = (dc: DeclCheckCtx, key: string, d: ConstDecl): void => {
-  if (!isValidConstType(dc, d.type)) {
-    diag(dc, 
-        E0344,
-        `\`const ${d.name}\` 的类型 \`${showType(dc, d.type)}\` 不在编译期常量允许的标量/字节切片/定长数组/元组集合内`,
+  if (!isLiftableConstType(dc, d.type)) {
+    diag(
+      dc,
+      E0344,
+      `\`const ${d.name}\` 的类型 \`${showType(dc, d.type)}\` 不在编译期常量允许的可回填值域 \`(TrivialCopy ∧ ¬IsView) ∨ literal\` 内（禁止 \`str\` / 视图 / 堆或托管类型）`,
       d.type.span,
     );
     return;
@@ -826,6 +1032,12 @@ export function checkConstDecls(dc: DeclCheckCtx): void {
       for (const m of d.members) {
         if (m.kind === "ConstDecl") verifyConstDecl(dc, `${owner}.${m.name}`, m);
       }
+    }
+  }
+  // S3-Spin-3：对配对蓝图及导入依赖模块的 ConstDecl 静默补齐 constVal 折叠（供双后端零运行期调用直接回填）
+  for (const [key, decl] of dc.in.idx.constDecls) {
+    if (decl.constVal === undefined && isLiftableConstType(dc, decl.type)) {
+      evalConstDeclByKey(dc, key, new Set(), false);
     }
   }
 }

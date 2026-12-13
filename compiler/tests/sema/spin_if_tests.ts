@@ -567,27 +567,34 @@ pub fn f() -> i64 {
 `, "f"), "42");
   });
 
-  // 9. 单源 TargetConfig：不支持的 triple（i686 / armv7 / freebsd）对非 @spin 不报错，对 @spin if 失败关闭报 E0344
-  test("不支持的 triple（i686 / armv7 / freebsd）：非 @spin 正常通过，@spin if 求值该属性失败关闭报 E0344", () => {
+  // 9. 单源 TargetConfig（G-65 闭环）：x86/arm/freebsd 进封闭集合且推 32/64 位；不支持的 triple（mips / solaris）对非 @spin 不报错，对 @spin if 失败关闭报 E0344
+  test("G-65 封闭集合（x86/arm/freebsd）自动推导与未知 triple（mips/solaris）失败关闭报 E0344", () => {
     const plainSrc = `pub fn f() -> usize { return sizeof<usize>() }`;
-    assert.deepEqual(checkCodes(plainSrc, 8, { targetTriple: "i686-pc-windows-msvc" }), []);
-    assert.deepEqual(checkCodes(plainSrc, 8, { targetTriple: "armv7-unknown-linux-gnueabihf" }), []);
-    assert.deepEqual(checkCodes(plainSrc, 8, { targetTriple: "x86_64-unknown-freebsd" }), []);
+    assert.deepEqual(checkCodes(plainSrc, 8, { targetTriple: "mips-unknown-linux-gnu" }), []);
+    assert.deepEqual(checkCodes(plainSrc, 8, { targetTriple: "x86_64-unknown-solaris" }), []);
+
+    const x86Src = `pub fn f() -> i64 { return @spin if spin.target_arch == "x86" && spin.target_pointer_width == 32 && spin.target_os == "windows" { 32 } else { 0 } }`;
+    assert.deepEqual(checkCodes(x86Src, 8, { targetTriple: "i686-pc-windows-msvc" }), []);
+    assert.equal(runFnRet(x86Src, "f", 8, { targetTriple: "i686-pc-windows-msvc" }), "32");
+
+    const armSrc = `pub fn f() -> i64 { return @spin if spin.target_arch == "arm" && spin.target_pointer_width == 32 && spin.target_os == "linux" { 32 } else { 0 } }`;
+    assert.deepEqual(checkCodes(armSrc, 8, { targetTriple: "armv7-unknown-linux-gnueabihf" }), []);
+    assert.equal(runFnRet(armSrc, "f", 8, { targetTriple: "armv7-unknown-linux-gnueabihf" }), "32");
+
+    const fbsdSrc = `pub fn f() -> i64 { return @spin if spin.target_os == "freebsd" && spin.target_arch == "x86_64" && spin.target_pointer_width == 64 { 64 } else { 0 } }`;
+    assert.deepEqual(checkCodes(fbsdSrc, 8, { targetTriple: "x86_64-unknown-freebsd" }), []);
+    assert.equal(runFnRet(fbsdSrc, "f", 8, { targetTriple: "x86_64-unknown-freebsd" }), "64");
 
     const archSpin = `pub fn f() -> i64 { return @spin if spin.target_arch == "x86_64" { 1 } else { 2 } }`;
     assert.ok(
-      checkCodes(archSpin, 8, { targetTriple: "i686-pc-windows-msvc" }).includes("E0344_NON_CONST_EXPR"),
-      "i686 不得静默映射为 x86_64，求值 spin.target_arch 必须报 E0344",
-    );
-    assert.ok(
-      checkCodes(archSpin, 8, { targetTriple: "armv7-unknown-linux-gnueabihf" }).includes("E0344_NON_CONST_EXPR"),
-      "armv7 不得静默映射为 aarch64，求值 spin.target_arch 必须报 E0344",
+      checkCodes(archSpin, 8, { targetTriple: "mips-unknown-linux-gnu" }).includes("E0344_NON_CONST_EXPR"),
+      "mips 不得静默映射，求值 spin.target_arch 必须报 E0344",
     );
 
     const osSpin = `pub fn f() -> i64 { return @spin if spin.target_os == "linux" { 1 } else { 2 } }`;
     assert.ok(
-      checkCodes(osSpin, 8, { targetTriple: "x86_64-unknown-freebsd" }).includes("E0344_NON_CONST_EXPR"),
-      "freebsd 不得静默映射为 linux，求值 spin.target_os 必须报 E0344",
+      checkCodes(osSpin, 8, { targetTriple: "x86_64-unknown-solaris" }).includes("E0344_NON_CONST_EXPR"),
+      "solaris 不得静默映射，求值 spin.target_os 必须报 E0344",
     );
 
     // wasm32-wasi 自动推导 32-bit 指针宽度，与 sizeof<usize>() 单源一致
@@ -1208,6 +1215,46 @@ pub fn r_all() -> i64 {
 }`;
     assert.deepEqual(checkCodes(src), []);
     assert.equal(runFnRet(src, "r_all"), "349"); // 10 + 20 + 100 + 200 + 7 + 9 + 3
+  });
+
+  // S3-Spin-3：@spin if 条件调用本模块 const fn 与 const {} 块正例 + 跨模块 const fn 仍报 E0109 反例
+  test("S3-Spin-3：@spin if 条件支持本模块 const fn 与 const {}；跨模块 const fn 仍报 E0109", () => {
+    const posSrc = `
+const fn is_big(n: i64) -> bool {
+    var acc: i64 = 0
+    var i: i64 = 1
+    while i <= n {
+        acc = acc + i
+        i = i + 1
+    }
+    return acc > 10
+}
+
+@spin if is_big(5) {
+    pub fn pick() -> i64 { return 100 }
+} else {
+    pub fn pick() -> i64 { return 200 }
+}
+
+pub fn run_inline() -> i64 {
+    val a: i64 = @spin if const { is_big(4) } { 1 } else { 2 }
+    val b: i64 = @spin if is_big(5) { 10 } else { 20 }
+    return pick() + a + b
+}
+`;
+    assert.deepEqual(checkCodes(posSrc), []);
+    assert.equal(runFnRet(posSrc, "run_inline"), "112"); // 100 + 2 + 10
+
+    const negCrossSrc = `
+import other
+pub fn f() -> i64 {
+    return @spin if other.is_big(5) { 1 } else { 2 }
+}
+`;
+    assert.ok(
+      checkCodes(negCrossSrc).includes("E0109_DEFERRED_FEATURE_NOT_IN_MVP"),
+      "跨模块 const fn 在 @spin if 条件中仍应报 E0109",
+    );
   });
 
   return passed;

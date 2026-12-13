@@ -11,8 +11,9 @@
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Attribute, ImportCDecl, ImportDecl, ModuleDecl, RefCtorName, Visibility } from "../frontend/surface_ast.ts";
+import type { ConstVal } from "./const_val.ts";
 
-export type { Attribute, ImportCDecl, ImportDecl, ModuleDecl, RefCtorName, Visibility };
+export type { Attribute, ConstVal, ImportCDecl, ImportDecl, ModuleDecl, RefCtorName, Visibility };
 
 interface Node {
   readonly span: SourceSpan;
@@ -103,7 +104,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -672,10 +673,12 @@ export interface SpinExpr extends ExprBase {
   readonly then: Block;
   readonly elseBranch: Block | SpinExpr | null;
 }
-/** const { ... } 内联编译期求值块（deferred，S3-Spin-3；R19 §1） */
+/** const { ... } 内联编译期求值块（现行，S3-Spin-3；R19 §3） */
 export interface ConstBlockExpr extends ExprBase {
   readonly kind: "ConstBlockExpr";
   readonly body: Block;
+  /** 编译期统一 ConstEval 求值折叠后的具体可提升常量值（不含 abstract；由 decl_check 写入） */
+  readonly constVal?: ConstVal;
 }
 /** 解析失败的占位节点（错误恢复后继续收集诊断，不首错即死） */
 export interface ErrorExpr extends ExprBase {
@@ -949,6 +952,8 @@ export interface ConstDecl extends Node {
   readonly name: string;
   readonly type: TypeExpr;
   readonly value: Expr;
+  /** 编译期统一 ConstEval 求值折叠后的具体可提升常量值（不含 abstract；由 decl_check 写入） */
+  readonly constVal?: ConstVal;
 }
 /** [属性] [可见性] type 名[<泛型形参>] = TypeExpr {"|" TypeExpr}（P-17 §2.4） */
 export interface TypeAliasDecl extends Node {

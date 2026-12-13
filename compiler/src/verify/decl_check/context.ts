@@ -1,6 +1,8 @@
 // decl_check/context.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { declKeyOfDecl, identName, nomName, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import {
+  type ConstBlockExpr,
+  type ConstDecl,
   type Expr,
   type FieldDecl,
   type FnDecl,
@@ -18,6 +20,8 @@ import {
   typeChildren,
   type ModuleFile,
 } from "../../core/ast.ts";
+import { isConcreteConstVal, type ConstVal } from "../../core/const_val.ts";
+export type { ConstVal };
 import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing } from "../skip_audit.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../sema/builtins.ts";
@@ -201,10 +205,11 @@ export function createDeclCheckCtx(
   allowVnext = false,
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
+  constFnImplFiles: readonly ModuleFile[] = [],
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
-const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter, targetPtrBytes);
+const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter, targetPtrBytes, constFnImplFiles);
 
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记）；无清单单文件 `.jni` 的 `jenny_test` 段无 `module` 头时沿用同文件蓝图段的模块键 */
 const sameFileBp = file.pkgModKey === undefined && file.module === null
@@ -519,15 +524,13 @@ export const expandTypeAlias = (dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr 
 export const scalarOfResolved = (dc: DeclCheckCtx, t: TypeExpr | null): string | null =>
   scalarOf(expandTypeAlias(dc, t));
 
-// --- P-17：CTFE 编译期常量求值器与 const 依赖环检测（E0342 / E0344） ---
-export type ConstVal =
-  | { readonly kind: "int"; readonly v: bigint; readonly ty: string | null }
-  | { readonly kind: "float"; readonly v: number; readonly ty: string | null }
-  | { readonly kind: "bool"; readonly v: boolean }
-  | { readonly kind: "char"; readonly v: string }
-  | { readonly kind: "str"; readonly v: string }
-  | { readonly kind: "arr"; readonly items: readonly ConstVal[] }
-  | { readonly kind: "abstract"; readonly ty: string | null };
+// --- S3-Spin-3：编译期常量值写回 AST（绝不写入 abstract 占位） ---
+export const commitConstVal = (_dc: DeclCheckCtx, node: ConstBlockExpr | ConstDecl, val: ConstVal): void => {
+  if (!isConcreteConstVal(val)) return;
+  effect(() => {
+    (node as { constVal?: ConstVal }).constVal = val;
+  });
+};
 
 // ================= 语句/表达式遍历 =================
 
@@ -550,6 +553,8 @@ export interface FnCtx {
   readonly selfTraitKey?: string | null;
   /** 正在检查的 `rcheck` 围栏（由外向内）。闭包 / 函数体另起 `ctx`，围栏随之“挂起”（闭包体里的 `return` 是闭包的出口，不是围栏的出口） */
   readonly fences?: readonly Fence[];
+  /** S3-Spin-3：是否正处于 `const { ... }` 块内（使块内对未实例化泛型形参 T 执行 sizeof/alignof/typeid 报 E0340，禁止 return 穿透） */
+  readonly inConstBlock?: boolean;
 }
 
 /**

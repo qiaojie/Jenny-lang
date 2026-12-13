@@ -1759,9 +1759,7 @@ function walkExprGuards(b: GuardBodyCtx, e: Expr, inBoxedNewClosure = false): vo
       }
       break;
     case "ConstBlockExpr":
-      b.scopes.push(new Map());
-      walkBlockGuards(b, e.body);
-      b.scopes.pop();
+      // S3-Spin-3：已折叠的编译期常量块在运行期零 GC 守卫
       break;
     case "IdentExpr":
     case "SelfExpr":

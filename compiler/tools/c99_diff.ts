@@ -1853,7 +1853,9 @@ type DiffTask =
         | "ptr_width_64_vs_32"
         | "gc_policy_modes"
         | "generic_pred_matrix"
-        | "generic_own_join_and_gc";
+        | "generic_own_join_and_gc"
+        | "const_fn_and_primitives"
+        | "const_fn_cross_module_pkg";
       readonly tmpRoot: string;
       readonly has32: boolean;
     };
@@ -3602,7 +3604,7 @@ function executeDiffTask(task: DiffTask, opts: CliOptions, nmCache: { val: strin
 
 function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boolean): DiffTask[] {
   const specs: readonly (readonly [
-    "top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes" | "generic_pred_matrix" | "generic_own_join_and_gc",
+    "top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes" | "generic_pred_matrix" | "generic_own_join_and_gc" | "const_fn_and_primitives" | "const_fn_cross_module_pkg",
     string,
   ])[] = [
     ["top_stmt_expr", "G8:spin_if:top_stmt_expr"],
@@ -3610,6 +3612,8 @@ function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boole
     ["gc_policy_modes", "G8:spin_if:gc_policy_modes"],
     ["generic_pred_matrix", "G8:spin_if:generic_pred_matrix"],
     ["generic_own_join_and_gc", "G8:spin_if:generic_own_join_and_gc"],
+    ["const_fn_and_primitives", "G8:const_fn:const_fn_and_primitives"],
+    ["const_fn_cross_module_pkg", "G8:const_fn:const_fn_cross_module_pkg"],
   ];
   const tasks: DiffTask[] = [];
   for (const [subKind, id] of specs) {
@@ -3956,6 +3960,241 @@ pub fn run_gc_and_hosts() -> i64 {
       "utf8",
     );
     const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_own_join", "run_gc_and_hosts"], {}, task.has32);
+    return { result: r };
+  }
+
+  if (task.subKind === "const_fn_and_primitives") {
+    const fPath = join(dir, "const_fn_and_primitives.jn");
+    writeFileSync(
+      fPath,
+      `pub struct Duration {
+    pub secs: i64
+    pub nanos: u32
+    invariant self.nanos < 1_000_000_000
+}
+
+impl Duration {
+    pub const fn from_millis(ms: i64) -> Duration {
+        val s: i64 = ms / 1000
+        val ns: u32 = ((ms % 1000) * 1_000_000).as<u32>()
+        return Duration { secs: s, nanos: ns }
+    }
+    const fn add_secs(mut self, delta: i64) -> void {
+        self.secs = self.secs + delta
+    }
+}
+
+pub enum Shape {
+    Unit,
+    Pair(i32, i32),
+    Rect { w: i32, h: i32 },
+}
+
+const fn shape_area(s: Shape) -> i32 {
+    return match s {
+        Shape.Unit -> 1
+        Shape.Pair(a, b) -> a + b
+        Shape.Rect { w, h } -> w * h
+    }
+}
+
+const fn fib(n: i32) -> i32 {
+    if n <= 1 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+const fn ilog2<T: UnsignedInt>(n: T) -> isize {
+    return (sizeof<T>().as<isize>() * 8) - 1 - n.leading_zeros()
+}
+
+const fn swap_halves(s: mut []i64) -> void {
+    val (left, right) = s.split_at_mut(2)
+    left.swap(0, 1)
+    right.swap(0, 1)
+}
+
+const fn slice_sort_sum() -> i64 {
+    var arr: [4]i64 = [40, 10, 30, 20]
+    swap_halves(arr.as_mut_slice())
+    var total: i64 = 0
+    for x in arr.as_slice() {
+        total = total + x
+    }
+    val sub: []i64 = arr.as_slice().slice(1, 3)
+    val opt_v: i64 = sub.get_opt(0) ?? -1
+    val opt_oob: i64 = sub.get_opt(99) ?? 7
+    return total * 100 + arr[0] + opt_v + opt_oob
+}
+
+const fn int_primitives_digest() -> u64 {
+    val a: i32 = i32.MAX
+    val wa: i32 = a.wrapping_add(1)
+    val sa: i32 = a.saturating_add(10)
+    val ca: i32 = a.checked_add(1) ?? -7
+    val (oa, oflag) = a.overflowing_add(1)
+    val u: u32 = 0x1234_5678
+    val (wlo, whi) = u.widening_mul(0x0001_0001)
+    val (cadd, cflag) = u32.MAX.carrying_add(5, true)
+    val (bsub, bflag) = u32 { 2 }.borrowing_sub(5, false)
+    val bs: [4]u8 = u.to_le_bytes()
+    val u_rt: u32 = u32.from_le_bytes(bs)
+    val be: [4]u8 = u.to_be_bytes()
+    val u_be: u32 = u32.from_be_bytes(be)
+    val rl: u32 = u.rotate_left(8)
+    val rr: u32 = rl.rotate_right(8)
+    val rb: u32 = u.reverse_bits().reverse_bits()
+    val sb: u32 = u.swap_bytes().swap_bytes()
+    val ua: u32 = i32.MIN.unsigned_abs()
+    val cl: i32 = i32 { -50 }.wrapping_abs()
+    val pop: isize = u.count_ones() + u.count_zeros() + u.leading_zeros() + u.trailing_zeros() + u.leading_ones() + u.trailing_ones()
+    var acc: u64 = 0
+    acc = acc.wrapping_add(wa.as<u64>())
+    acc = acc.wrapping_add(sa.as<u64>())
+    acc = acc.wrapping_add(ca.as<u64>())
+    acc = acc.wrapping_add(oa.as<u64>())
+    if oflag { acc = acc.wrapping_add(1) }
+    acc = acc.wrapping_add(wlo.as<u64>()).wrapping_add(whi.as<u64>())
+    acc = acc.wrapping_add(cadd.as<u64>())
+    if cflag { acc = acc.wrapping_add(2) }
+    acc = acc.wrapping_add(bsub.as<u64>())
+    if bflag { acc = acc.wrapping_add(4) }
+    acc = acc.wrapping_add(u_rt.as<u64>()).wrapping_add(u_be.as<u64>())
+    acc = acc.wrapping_add(rr.as<u64>()).wrapping_add(rb.as<u64>()).wrapping_add(sb.as<u64>())
+    acc = acc.wrapping_add(ua.as<u64>()).wrapping_add(cl.as<u64>()).wrapping_add(pop.as<u64>())
+    return acc
+}
+
+const fn fma_f64_case() -> u64 {
+    val one_plus_eps: f64 = f64.from_bits(0x3ff0_0000_0000_0001)
+    val r: f64 = one_plus_eps.mul_add(one_plus_eps, -1.0)
+    return r.to_bits()
+}
+
+const fn fma_f32_case() -> u32 {
+    val one_plus_eps: f32 = f32.from_bits(0x3f80_0001)
+    val r: f32 = one_plus_eps.mul_add(one_plus_eps, -1.0)
+    return r.to_bits()
+}
+
+const fn float_non_nan_bits() -> (u64, u64, u64, u64, u32, u32) {
+    val neg0: f64 = f64.from_bits(0x8000_0000_0000_0000)
+    val subn: f64 = f64.from_bits(1)
+    val r1: u64 = neg0.copysign(1.0).to_bits()
+    val r2: u64 = f64 { 2.5 }.round().to_bits() ^ f64 { 2.5 }.round_ties_even().to_bits() ^ f64 { 3.5 }.round_ties_even().to_bits()
+    val r3: u64 = f64 { -3.75 }.floor().to_bits() ^ f64 { -3.75 }.ceil().to_bits() ^ f64 { -3.75 }.trunc().to_bits() ^ f64 { -3.75 }.fract().to_bits()
+    val r4: u64 = f64 { 2.0 }.sqrt().to_bits() ^ f64 { 5.0 }.clamp(1.0, 3.0).to_bits() ^ f64.INFINITY.min(subn).to_bits() ^ neg0.max(0.0).to_bits()
+    val f32_sub: f32 = f32.from_bits(1)
+    val f32_bs: [4]u8 = f32_sub.to_le_bytes()
+    val r5: u32 = f32.from_le_bytes(f32_bs).to_bits() ^ f32 { -2.5 }.round().to_bits() ^ f32 { -2.5 }.round_ties_even().to_bits()
+    val r6: u32 = f32 { 2.0 }.sqrt().to_bits() ^ f32 { -0.0 }.abs().to_bits()
+    return (r1, r2, r3, r4, r5, r6)
+}
+
+const fn float_nan_f64() -> f64 {
+    return f64.INFINITY - f64.INFINITY
+}
+
+const fn float_nan_f32() -> f32 {
+    return f32.INFINITY - f32.INFINITY
+}
+
+const fn char_primitives_digest() -> i64 {
+    val c1: char = char.from_u32(0x41) ?? 'X'
+    val c2: char = char.from_u32(0xD800) ?? 'Z'
+    val c3: char = '中'
+    val vt: char = char.from_u32(0x0B) ?? '!'
+    var n: i64 = c1.len_utf8().as<i64>() + c2.len_utf8().as<i64>() + c3.len_utf8().as<i64>()
+    if c1.is_ascii() && c1.is_ascii_alphabetic() { n = n + 10 }
+    if '7'.is_ascii_digit() { n = n + 20 }
+    if ' '.is_ascii_whitespace() && !vt.is_ascii_whitespace() { n = n + 40 }
+    return n
+}
+
+const fn dur_mut_test() -> Duration {
+    var d: Duration = Duration.from_millis(1250)
+    d.add_secs(3)
+    return d
+}
+
+const BUF_N: isize = fib(6).as<isize>()
+
+pub fn run_const_eq_runtime() -> i64 {
+    val arr: [BUF_N]u8 = [8]u8 { fill: 3 }
+    val ct_fib: i32 = const { fib(10) }
+    val rt_fib: i32 = fib(10)
+    val ct_slice: i64 = const { slice_sort_sum() }
+    val rt_slice: i64 = slice_sort_sum()
+    val ct_int: u64 = const { int_primitives_digest() }
+    val rt_int: u64 = int_primitives_digest()
+    val ct_fma64: u64 = const { fma_f64_case() }
+    val rt_fma64: u64 = fma_f64_case()
+    val ct_fma32: u32 = const { fma_f32_case() }
+    val rt_fma32: u32 = fma_f32_case()
+    val (cf0, cf1, cf2, cf3, cf4, cf5) = const { float_non_nan_bits() }
+    val (rf0, rf1, rf2, rf3, rf4, rf5) = float_non_nan_bits()
+    val ct_nan64: f64 = const { float_nan_f64() }
+    val rt_nan64: f64 = float_nan_f64()
+    val ct_nan32: f32 = const { float_nan_f32() }
+    val rt_nan32: f32 = float_nan_f32()
+    val ct_ch: i64 = const { char_primitives_digest() }
+    val rt_ch: i64 = char_primitives_digest()
+    val ct_dur: Duration = const { dur_mut_test() }
+    val rt_dur: Duration = dur_mut_test()
+    val ct_sh: i32 = const { shape_area(Shape.Unit) + shape_area(Shape.Pair(3, 4)) + shape_area(Shape.Rect { w: 5, h: 6 }) }
+    val rt_sh: i32 = shape_area(Shape.Unit) + shape_area(Shape.Pair(3, 4)) + shape_area(Shape.Rect { w: 5, h: 6 })
+    val ct_lg: isize = const { ilog2(u64 { 1024 }) + ilog2(u32 { 64 }) }
+    val rt_lg: isize = ilog2(u64 { 1024 }) + ilog2(u32 { 64 })
+
+    var ok: i64 = 0
+    var fail_mask: i64 = 0
+    if ct_fib == rt_fib { ok = ok + 1 } else { fail_mask = fail_mask | 1 }
+    if ct_slice == rt_slice { ok = ok + 1 } else { fail_mask = fail_mask | 2 }
+    if ct_int == rt_int { ok = ok + 1 } else { fail_mask = fail_mask | 4 }
+    if ct_fma64 == rt_fma64 { ok = ok + 1 } else { fail_mask = fail_mask | 8 }
+    if ct_fma32 == rt_fma32 { ok = ok + 1 } else { fail_mask = fail_mask | 16 }
+    if cf0 == rf0 && cf1 == rf1 && cf2 == rf2 && cf3 == rf3 && cf4 == rf4 && cf5 == rf5 { ok = ok + 1 } else { fail_mask = fail_mask | 32 }
+    if ct_nan64.is_nan() && rt_nan64.is_nan() && ct_nan64.to_bits() == 0x7ff8_0000_0000_0000 { ok = ok + 1 } else { fail_mask = fail_mask | 64 }
+    if ct_nan32.is_nan() && rt_nan32.is_nan() && ct_nan32.to_bits() == 0x7fc0_0000 { ok = ok + 1 } else { fail_mask = fail_mask | 128 }
+    if ct_ch == rt_ch { ok = ok + 1 } else { fail_mask = fail_mask | 256 }
+    if ct_dur.secs == rt_dur.secs && ct_dur.nanos == rt_dur.nanos { ok = ok + 1 } else { fail_mask = fail_mask | 512 }
+    if ct_sh == rt_sh { ok = ok + 1 } else { fail_mask = fail_mask | 1024 }
+    if ct_lg == rt_lg { ok = ok + 1 } else { fail_mask = fail_mask | 2048 }
+    if arr.len() == 8 && arr[7] == 3 { ok = ok + 1 } else { fail_mask = fail_mask | 4096 }
+    if fail_mask != 0 { return -fail_mask }
+    return ok * 1000 + ct_fib.as<i64>() + ct_sh.as<i64>() + ct_dur.secs
+}
+`,
+      "utf8",
+    );
+    const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_const_eq_runtime"], {}, task.has32);
+    return { result: r };
+  }
+
+  if (task.subKind === "const_fn_cross_module_pkg") {
+    const pkgDir = join(dir, "const_pkg");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "Tapestry.toml"),
+      `[package]\nname = "const_pkg"\nversion = "0.1.0"\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(pkgDir, "lib.jni"),
+      `\`\`\`jenny_decl\nmodule lib\n\npub const fn calc(x: i64) -> i64\npub const PRECOMPUTED: i64 = calc(7)\n\`\`\`\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(pkgDir, "lib.jn"),
+      `module lib\n\nconst SECRET: i64 = 10\n\nconst fn helper(y: i64) -> i64 {\n    return y * y + SECRET\n}\n\npub const fn calc(x: i64) -> i64 {\n    return helper(x)\n}\n`,
+      "utf8",
+    );
+    const mainPath = join(pkgDir, "main.jn");
+    writeFileSync(
+      mainPath,
+      `module main\nimport lib\n\npub fn run_cross() -> i64 {\n    val ct: i64 = const { lib.calc(3) }\n    val rt: i64 = lib.calc(7)\n    if lib.PRECOMPUTED == rt {\n        return lib.PRECOMPUTED + ct\n    }\n    return -1\n}\n`,
+      "utf8",
+    );
+    const r = diffSingleFileAllFns("G8", task.id, mainPath, opts, {}, ["run_cross"], {}, task.has32);
     return { result: r };
   }
 
