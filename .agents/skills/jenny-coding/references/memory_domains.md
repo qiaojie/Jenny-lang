@@ -33,6 +33,7 @@ Jenny organizes memory along a spectrum from **static zero-cost ownership** to *
 | `arena str` | `a.alloc_str(s)` | **Built-in `null`** (`arena(mut) str` is `E0323`) | `s == null` / `s != null` | C15 pointer identity `Eq` | — |
 | `gc T` | `new gc T { ... }` or `g.clone()` | `gc? T` (`gc T?` is `E0304`) | `g == null`, `if g is some(r)` | Pointer identity `Eq` + `Hash` (no `Ord`; value compare: `*a == *b`) | Concrete `T: Boxable` (`gc dyn`/`gc fn` allowed) |
 | `gc(weak) T` | `g.weak()` or `null` *(upgrade via `w.upgrade() -> gc? T`, probe via `w.is_alive() -> bool`)* | **Built-in `null`** (`gc(weak)? T` is `E0353`) | `w == null` / `w != null` | C15 identity `Eq` (no `Hash`/`Ord`) | `T: Boxable` |
+| `raw T` / `raw(mut) T` (`RawPtr<T>` / `RawMutPtr<T>`) | FFI / pointer methods (`new raw` is `E0307`; `raw(mut) T ⪯ raw T`) | `raw? T` / `raw(mut)? T` (`0x0` null, `Default = null`; bare `raw U?` warns `W0304`) | `p == null` / `if p is some(q)` | Address `Eq` + `Hash` + `Clone` (no `Ord`; no `*p` `E0345`; `read`/`write`/`offset` need `mask [Unsafe]` `E0611`) | `T: NonView` (or `void`; `TrivialCopy ∧ ArenaStorable ∧ ¬Send ∧ ¬Sync`) |
 
 > **No Direct Nesting (`E0304`)**: Reference constructors cannot directly wrap another reference constructor or `T?` (e.g., `heap heap T`, `handle arena T`, `Vec<str>`). Wrap cross-domain pointers in a named `struct` field instead (`Vec<handle(own) Node>` IS allowed because `Vec` is a value container and `handle(own) Node` satisfies `NonView`!).
 

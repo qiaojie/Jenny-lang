@@ -8,7 +8,8 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
 
 - **Integers**: `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `isize`, `usize` (unconstrained integer literals default to `i64`).
   - Associated constants: `<Int>.MIN`, `<Int>.MAX`, `<Int>.BITS` (`u32`; `isize`/`usize` inherit target width `32` or `64`).
-  - Conversions: `x.as<U>()` (infallible/truncating cast), `x.try_as<U>() -> U ! CastError` (range-checked), `x.to_string() -> String`.
+  - Conversions: `x.as<U>()` (infallible/truncating cast — **`const`-callable**), `x.try_as<U>() -> U ! CastError` (range-checked, runtime-only), `x.to_string() -> String` (runtime-only).
+  - **`const fn` qualification (`S3-Spin-3`, `library/builtin/scalars.jni`)**: Every pure integer method below (all four arithmetic families, signed abs, unsigned widening/carry/borrow, bit manipulation, and endian byte methods) is declared **`pub const fn`** and can be called directly inside `const fn` / `const { ... }`! *(Trait methods like `.cmp()`/`.eq()`/`.clone()` are NOT `const fn`—use `<`/`<=`/`>`/`>=`/`==`/`!=` operators inside `const fn`.)*
   - **Four arithmetic families** *(plain `+ - * / %` fault on overflow or divide-by-zero)*:
     - Wrapping (`-> Self`): `wrapping_add/sub/mul(rhs: Self)`, `wrapping_neg()`, `wrapping_shl/shr(rhs: u32)`.
     - Saturating (`-> Self`): `saturating_add/sub/mul(rhs: Self)`.
@@ -28,10 +29,13 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
     `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)`, `swap_bytes()`.
 - **Floats**: `f32`, `f64` (unconstrained float literals default to `f64`).
   - Constants: `MIN`, `MAX`, `MIN_POSITIVE`, `EPSILON`, `INFINITY`, `NEG_INFINITY`, `NAN`, `BITS` (`u32`).
-  - Conversions & bit/byte layout: `as<U>()`, `try_as<U>() -> U ! CastError`, `to_string()`, `is_nan()`, `is_infinite()`, `is_finite()`, `total_cmp(other: Self) -> Ordering`, `to_bits()`, `T.from_bits(bits)`, `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)`.
-  - Math, sign & hardware FMA (`P-37` & `P-42`): `is_sign_positive()`, `is_sign_negative()`, `abs()`, `copysign(sign: Self)`, `min(other: Self)`, `max(other: Self)`, `clamp(min_val: Self, max_val: Self)` (`requires min_val <= max_val`), `floor()`, `ceil()`, `trunc()`, `round()` *(away from zero)*, **`round_ties_even(self) -> Self` (`P-42`, IEEE 754 `roundTiesToEven`, preserves `-0.0`)**, **`mul_add(self, a: Self, b: Self) -> Self` (`P-42`, IEEE 754 single-rounding hardware FMA `(self * a) + b`)**, `fract()`, `sqrt()`, `cbrt()`, `hypot(other)`, `exp()`, `exp2()`, `ln()`, `log2()`, `log10()`, `powf(n)`, `powi(n: i32)`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2(other)`.
+  - Conversions & bit/byte layout: `as<U>()` (`const`), `try_as<U>() -> U ! CastError` (runtime), `to_string()` (runtime), `is_nan()`, `is_infinite()`, `is_finite()`, `total_cmp(other: Self) -> Ordering`, `to_bits()`, `T.from_bits(bits)`, `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)` *(all bit/byte/classification methods are `const fn`)*.
+  - Math, sign & hardware FMA (`P-37` & `P-42`):
+    - **`const fn`-qualified**: `is_sign_positive()`, `is_sign_negative()`, `abs()`, `copysign(sign: Self)`, `min(other: Self)`, `max(other: Self)`, `clamp(min_val: Self, max_val: Self)` (`requires min_val <= max_val`; violation in `const` is `E0355`), `floor()`, `ceil()`, `trunc()`, `round()` *(away from zero)*, **`round_ties_even(self) -> Self` (`P-42`, IEEE 754 `roundTiesToEven`, preserves `-0.0`)**, **`mul_add(self, a: Self, b: Self) -> Self` (`P-42`, IEEE 754 single-rounding hardware FMA `(self * a) + b`)**, `fract()`, `sqrt()`.
+    - **Runtime-only (not `const fn`)**: `cbrt()`, `hypot(other)`, `exp()`, `exp2()`, `ln()`, `log2()`, `log10()`, `powf(n)`, `powi(n: i32)`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2(other)`.
   - **Constraint note**: `f32`/`f64` support `==`/`<` expressions, `Default`, and `Clone`, but do **not** satisfy `Eq`, `Ord`, or `Hash` trait bounds (`E0515`).
-- **`bool` & `char`**: `bool.to_string()`; `char.MIN`, `char.MAX`, `char.REPLACEMENT_CHAR`, `char.BITS`, `char.from_u32(v: u32) -> char?`, `c.as<u32>()`, `n.try_as<char>()`, `c.to_string()`, `c.len_utf8() -> isize`, `c.encode_utf8(dst: mut []u8) -> isize`, `c.is_ascii()`, `c.is_ascii_digit()`, `c.is_ascii_alphabetic()`, `c.is_ascii_whitespace()`.
+- **`bool` & `char`**: `bool.to_string()` (runtime); `char.MIN`, `char.MAX`, `char.REPLACEMENT_CHAR`, `char.BITS`, `char.from_u32(v: u32) -> char?` (`const`), `c.as<u32>()` (`const`), `n.try_as<char>()` (runtime), `c.to_string()` (runtime), `c.len_utf8() -> isize` (`const`), `c.encode_utf8(dst: mut []u8) -> isize` (runtime), `c.is_ascii()`, `c.is_ascii_digit()`, `c.is_ascii_alphabetic()`, `c.is_ascii_whitespace()` *(all `is_ascii*` are `const fn`)*.
+- **Local slice/array/range `const fn` methods** (usable inside `const fn` on non-escaping local arrays/slices): `[]T.{len, is_empty, slice, get_opt}`, `mut []T.{len, is_empty, as_slice, slice, slice_mut, split_at_mut, get_opt, swap}`, `[N]T.{len, get_opt, swap, as_slice, as_mut_slice}`, `Range`/`RangeInclusive.{is_empty, contains}`.
 - **Compile-time type queries**: `sizeof<T>() -> usize`, `alignof<T>() -> usize`, `typeid<T>() -> u64` (also `d.dyn_type_id() -> u64` on `dyn Trait`).
 - **Built-in Type Sets & Generic Idioms** (valid **only** in generic bounds `<T: ...>` or `type` alias RHS, never as value types `E0343`):
   `SignedInt` (`i8..i64, isize`), `UnsignedInt` (`u8..u64, usize`), `Int`, `Float` (`f32, f64`), `Numeric`.
@@ -44,19 +48,20 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
   - Primitive extension trait associated type projections (`T.Unsigned` passed into `<U: UnsignedInt>`):
 
 ```jenny
-pub fn ilog2<T: UnsignedInt>(n: T) -> isize {
-  assert(n > T.default())
+pub const fn ilog2<T: UnsignedInt>(n: T) -> isize {
   return T.BITS.as<isize>() - 1 - n.leading_zeros()
 }
 
-pub fn wide_square_hi<T: UnsignedInt>(x: T) -> T {
+pub const fn wide_square_hi<T: UnsignedInt>(x: T) -> T {
   val (_, hi) = x.widening_mul(x)
   return hi
 }
 
-pub fn lerp<T: Float>(a: T, b: T, t: T) -> T {
+pub const fn lerp<T: Float>(a: T, b: T, t: T) -> T {
   return (b - a).mul_add(t, a)
 }
+
+const LOG2_1024: isize = ilog2(u64 { 1024 }) // 10, folded at compile time!
 
 pub trait SignedExt {
   type Unsigned: UnsignedInt
@@ -170,8 +175,8 @@ pub fn p42_demo() -> void {
 ## 4. Built-in Traits, Operators & Errors
 
 - **Auto-derived Marker Traits** (compiler-synthesized, **never** `impl` manually `E0513`, **never** `dyn` `E0343`):
-  `NonView`, `Boxable` (`: NonView`), `ArenaStorable` (`: TrivialCopy`), `TrivialCopy` (`: NonView`), `SharedValue` (`: NonView`), `UniqueMove`, `Send` (`: NonView`), `Sync` (`: NonView`).
-  *(User traits cannot declare general super-traits, except `pub trait MyTrait: NonView` / `: Boxable` / `: ArenaStorable`; use `type MyBound = NonView + Eq + Hash` for bound aliases!)*
+  `NonView`, `Boxable` (`: NonView`), `ArenaStorable` (`: TrivialCopy`), `TrivialCopy` (`: NonView`), `SharedValue` (`: NonView`), `UniqueMove`, `Send` (`: NonView`), `Sync` (`: NonView`), **`FfiSafe` (`: TrivialCopy`, `FFI-1`)**.
+  *(Zero-sized type marker: `Phantom<T: NonView>` (`TrivialCopy`). User traits cannot declare general super-traits, except `pub trait MyTrait: NonView` / `: Boxable` / `: ArenaStorable`; use `type MyBound = NonView + Eq + Hash` for bound aliases!)*
 - **Protocol Traits**:
   - `Eq`: `pub fn eq(self, other: Self) -> bool` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq`)
   - `Ord: Eq`: `pub fn cmp(self, other: Self) -> Ordering` (`Ordering.Less` / `Ordering.Equal` / `Ordering.Greater`; **must** also explicitly implement `Eq` if manually implementing `Ord` or `Hash` `E0511`! Overriding `Eq` disables auto-`Hash`!)
@@ -204,11 +209,15 @@ Maturity tiers tracked in `library/std/CHECKLIST.md`: `Stub` (effect-gate placeh
 - **Internal `__jn_mem_*` visibility (`Std-Found-1`, `R-Std-5`)**: Compiler-internal white-box primitives (`__jn_mem_swap`, `__jn_mem_replace`, `__jn_mem_take`) are strictly visible **only inside the official `library/std/` (`std` package)**. Calling them from any non-`std` package or standalone file is rejected statically with **`E0347_UNDECLARED_NAME` (`E0347`)**; user code must import `std.mem`.
 
 Pure modules currently in `library/std/` (work in single-file manifest-less mode with `allow_effects = []`):
-- `import std.mem` (`Prototype`):
-  `swap<T>(mut a: T, mut b: T)`, `replace<T>(mut dest: T, own src: T) -> T`, `take<T>(mut dest: T?) -> T?`.
-- `import std.cmp` (`Prototype`):
+- `import std.mem` (`Frozen-Blueprint` · Batch S0 verified):
+  `swap<T>(mut a: T, mut b: T)`, `replace<T>(mut dest: T, own src: T) -> T`, `take<T>(mut dest: T?) -> T?` (`max_allocs = 0`).
+- `import std.slice` (`Frozen-Blueprint` · Batch S0 verified; re-exports `ops`/`search`/`sort` + dot-call extension traits on `[]T` and `mut []T`):
+  - `SearchResult`: `Found(isize)` / `NotFound(isize)`.
+  - Read-only algorithms & `[]T` extensions (`SliceExt<T>`, `SliceCloneExt<T: Clone>`, `SliceEqExt<T: Eq>`, `SliceOrdExt<T: Ord>`): `first`, `last`, `contains`, `starts_with`, `ends_with`, `mismatch`, `strip_prefix`, `strip_suffix`, `split_at`, `position`, `rposition`, `position_by`, `rposition_by`, `count_eq`, `binary_search`, `binary_search_by`, `binary_search_by_key`, `partition_point`, `lower_bound`, `upper_bound`, `is_sorted`, `is_sorted_by`, `is_sorted_by_key`.
+  - Exclusive mutable algorithms & `mut []T` extensions (`MutSliceExt<T>`, `MutSliceCloneExt<T: Clone>`, `MutSliceEqExt<T: Eq>`, `MutSliceOrdExt<T: Ord>`): `split_first_mut`, `chunks_mut`, `reverse`, `rotate_left`, `rotate_right`, `fill`, `copy_from_slice`, `dedup_in_place`, `dedup_by_in_place`, `sort_unstable`, `sort_unstable_by`, `sort_unstable_by_key`, `sort`, `sort_by`, `sort_by_key`.
+- `import std.cmp` (`Prototype` → Batch S1 `const fn` upgrade next):
   `Reverse<T>` (`Eq`/`Ord`/`Hash`/`Default`/`Clone`), `min<T: Ord>(own v1: T, own v2: T) -> T`, `max<T: Ord>(...)`, `clamp<T: Ord>(own v: T, own min_val: T, own max_val: T) -> T` (`requires min_val <= max_val`), `min_by`, `max_by`, `min_by_key`, `max_by_key`, `then_ordering(first: Ordering, second: Ordering) -> Ordering`, `then_with(first: Ordering, f: fn() -> Ordering) -> Ordering`.
-- `import std.math` (`Prototype` facade: `abs_i64`, `min_i64`, `max_i64`, `clamp_i64`) and `std.math.int` (`Prototype` monomorphic integer ops — being replaced by type-set generic `std.math` in Production Group A).
+- `import std.math` (`Prototype` facade: `abs_i64`, `min_i64`, `max_i64`, `clamp_i64`) and `std.math.int` (`Prototype` monomorphic integer ops — being replaced by type-set generic `const fn` `std.math` in Batch S1).
 
 Effectful host `Stub` modules (**require** `Tapestry.toml` with matching `[package] allow_effects` and `[dependencies] std = { ..., allow_effects = [...] }`, otherwise `E0204`; currently effect-gate placeholders awaiting `M0.3.1` FFI + host OS PAL):
 - `std.io` (`IO`): `print(s: str)`, `println(s: str)`, `eprintln(s: str)`, `read_line() -> String ! IoError`

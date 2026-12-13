@@ -19,8 +19,9 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 
 1. ```` ```jenny_decl ```` — Public/package contract surface:
    - `module <path>` and `import` / `pub import`
-   - `pub` or `pkg` types (`struct`, `enum`, `error`, `trait`, `type`), `const`, `static`, `impl` headers, and function/method **signatures without bodies**.
+   - `pub` or `pkg` types (`struct`, `enum`, `error`, `trait`, `type`), `const`, `static`, `impl` headers, and function/method **signatures without bodies** (including bodyless `pub const fn` / `pkg const fn`, `@verify`, and `@unsafe_api("...")`).
    - **No private top-level items** (`E0118`; private fields inside a `pub`/`pkg` `struct` ARE allowed so layout and auto-traits are known).
+   - **Forbidden in `.jni`** (`E0105` / `E0112`): `@spin if`, `const fn` bodies, `const { ... }` blocks, and `@trusted("...")` (keep `.jni` contracts 100% platform-invariant; put `@spin if` and `@trusted` in `.jn`).
    - Hoare contracts on signatures/structs:
      - `invariant <expr>` or `invariant { <expr>... }` inside `struct`
      - `requires <cond> [else ErrType.Variant]` (auto-woven at entry; do **not** duplicate manual check if `else ErrType.Variant` is declared)
@@ -39,7 +40,7 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 ### `.jn` Implementation
 - Contains **only** function/method bodies and module-private helper types/functions.
 - **Do NOT re-declare `.jni` items**: Omit `.jni`'s `pub`/`pkg` `struct`, `enum`, `error`, `trait`, and `type` declarations in `.jn` (they are paired automatically), and **never** re-state `const` or `static` from `.jni` (`E0317`).
-- **Exact parity (`E0114`)**: Every implemented function/method's parameter **names**, modes (`mut`/`own`/default), types, return type, and `! ErrorSpec` must match `.jni`. Contracts (`requires`/`ensures`/`invariant`) are inherited automatically—omit them in `.jn`.
+- **Exact parity (`E0114`)**: Every implemented function/method's parameter **names**, modes (`mut`/`own`/default), `const` modifier, types, return type, and `! ErrorSpec` must match `.jni` (`@verify` and `@unsafe_api` may be omitted in `.jn` to inherit from `.jni`, or repeated identically). Contracts (`requires`/`ensures`/`invariant`) are inherited automatically—omit them in `.jn`.
 - **No undeclared `pub` items (`E0115`)**: Any `pub` item in `.jn` must exist in `.jni`.
 
 ---
@@ -63,6 +64,9 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 | `()` unit type, `pair.0`, `pair.1` | `void` return, tuple `(A, B)` ($\ge 2$ items), **`pair.p0`**, **`pair.p1`** | Tuples use `.p0`, `.p1` or `val (a, b) = pair` (`P-29`) |
 | Passing `Vec<T>` / `[N]T` / `InlineBuf<T, N>` to `[]T`, `String` to `str` | `v.as_slice()`, `v.as_mut_slice()`, `b.as_slice()`, `b.as_mut_slice()`, `arr.as_slice()`, `arr.as_mut_slice()`, `s.as_str()` | No implicit container-to-view coercion (`P-25`/`P-39`; `"lit"` subtypes `str`/`String`, never `mut []u8`) |
 | Writing elements through `[]T` (`s[i] = v`) | Use explicit `mut []T` (`val m: mut []i64 = v.as_mut_slice(); m[i] = v`) | `[]T` is **always read-only** (`E0106`, `P-38`); `mut []T` is the exclusive mutable slice view |
+| `@spin expr { ... }` | `const { ... }` | `@spin expr` is retired (`E0105`); use `const { ... }` (`R19`) |
+| `const fn` in `trait` / `impl Trait`, or `.cmp()`/`.eq()`/`.clone()` inside `const fn` | Only top-level free `const fn` & inherent `impl` `const fn`; compare with `<`/`==`/`!=` inside `const fn` | `trait` / `impl Trait` forbids `const fn` (`E0105`); trait methods are non-`const` (`E0355`) |
+| `@spin if` in `.jni`, `@spin if ... else if ...`, or value `@spin if` without `else` | Put `@spin if` in `.jn`; write `else @spin if`; value position **must** end with `else { ... }` | `.jni` forbids `@spin if` (`E0105`); missing `else` in value position is `E0345` (`R19`) |
 
 ---
 
@@ -147,6 +151,35 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
   - Function type annotations never write `[...]`: `action: fn(i64) -> void`.
 - **Pipe `|>`**: `x |> f(a)` $\Rightarrow$ `f(x, a)`; placeholder `x |> g(a, _)` $\Rightarrow$ `g(a, x)`.
 
+### 3.5 Compile-Time Evaluation (`const fn` / `const {}`) & `@spin if` (`R19`)
+- **`const fn` & inline `const { ... }`** (dual-use: folds at compile time in `const`, `[N]T`, `const {}`, and module-local `@spin if`; executes normally at runtime in `jrt` & `C99`):
+  - **Allowed positions**: Top-level free functions and inherent `impl` methods (including generic/type-set `pub const fn ilog2<T: UnsignedInt>(n: T) -> isize`). Explicit pure return type required (**no** `! E`, `mask [...]`, or `decreases`; **forbidden** in `trait` / `impl Trait` `E0105`). `.jni` declares bodyless `pub const fn` signatures (never bodies or `const {}`).
+  - **Purity & capture barrier**: Zero external effects (`Net`/`FileSystem`/`Env`/`Process`/`IO`/`Unsafe`), no non-`const` calls (only `const fn` and `const`-qualified built-ins in [builtins_and_stdlib.md](./references/builtins_and_stdlib.md)), no domain allocs (`new heap`/`gc`/`arena`/`handle`/`stack`), no `static`/`dyn`/`fiber`/`?`/`raise`/`catch` (`E0355_SPIN_EVAL_ERROR`). `const { ... }` **cannot** capture outer runtime params or `val`/`var` bindings (`E0344_NON_CONST_EXPR`).
+  - **Liftable value types**: Top-level `const`, `const {}` results, and concrete `const fn` return types must satisfy **`(TrivialCopy ∧ ¬IsView) ∨ literal`** (scalars, `bool`, `char`, `literal`, liftable `T?`, `[N]T`, tuples, pure value `struct`/`enum` — **never** `String`, `[]T`, `mut []T`, `str`). Inside a `const fn` body, local `var`, loops (`while`/`for`), `if`/`match`/`guard`, and non-escaping local fixed-array slices ARE allowed!
+  - **Compile-time invariants & limits**: Constructing a `struct` with `invariant` inside `const fn`/`const {}` enforces the `invariant` at compile time (`E0355`). Hard caps: `1_000_000` steps, `128` call depth. Overflow, div-by-0, OOB, bad shift, or invalid float `clamp` inside `const fn`/`const {}` reports `E0355` (direct scalar consts like `const Z: i64 = 1 / 0` report `E0344`).
+- **Static / Platform `@spin if` (`.jn` only; forbidden in `.jni`)**:
+  - Top-level `@spin if <Cond> { ... } else @spin if ... else { ... }` transparently merges selected declarations (`import`, `fn`, `const`, etc.) without a new scope (no `pub`/`pkg` prefix on `@spin if`; unselected branches are syntax-checked only and never enter the module graph/resolver).
+  - Statement/expression `@spin if` creates a block scope; **value position must have `else { ... }`** (`E0345`).
+  - **6 closed `spin.*` properties** (comparing against values outside the closed set is `E0344`):
+    - `spin.target_os`: `"linux" | "macos" | "windows" | "wasi" | "freebsd" | "freestanding"`
+    - `spin.target_arch`: `"x86_64" | "x86" | "aarch64" | "arm" | "riscv64" | "wasm32"`
+    - `spin.target_pointer_width`: `usize` (`32` or `64`, synced with `--target-bits`)
+    - `spin.target_endian`: `"little" | "big"`
+    - `spin.profile`: `"debug" | "release" | "test"`
+    - `spin.gc_policy`: `"cyclic" | "rc_only" | "forbid"`
+- **Generic Predicate `@spin if T is <Pred>`** (inside generic `fn`/`impl`/`trait` default bodies):
+  - Queries 10 closed built-in predicates on an in-scope type parameter `T`: `TrivialCopy`, `UniqueMove`, `SharedValue`, `NeedsDrop`, `GcTrace`, `Send`, `Sync`, `ArenaStorable`, `TreeOnly`, `DomainBound` (combinable with `!`/`&&`/`||` and static booleans; `T is MyTrait` or concrete `S is ...` is `E0344`).
+  - Both branches are fully type/ownership-checked at definition site; `T is TrivialCopy` / `T is SharedValue` soundly refine ownership in-branch (De Morgan rules) so copying `x: T` compiles without `E0211`. Lowered via `JnTypeDict.pred_mask` (`jrt`) and compile-time dead-branch elimination (`C99`).
+  - *(`@spin fn<T>`, `@spin for`, `@spin error`, `spin.feature(...)` remain gated under `E0109` until `S3-Spin-4`.)*
+
+### 3.6 Unsafe FFI Boundary (`FFI-1`) & Formal Verification Contracts (`P-41` MVP)
+- **`Unsafe` & Raw Pointers (`FFI-1`)**:
+  - `raw T` (`RawPtr<T>`) and `raw(mut) T` (`RawMutPtr<T>`) are `1P` `TrivialCopy` non-null pointers (`raw? T` / `raw(mut)? T` for nullable; `raw(mut) T ⪯ raw T`; inner `NonView ∨ void`; never auto-deref). Calling `read`/`write`/`offset`/`byte_offset` or any `@unsafe_api("precondition")` function **must** sit inside a lexical `mask [Unsafe] { ... }` block (`E0611`) in a package granting `"Unsafe"` (`E0612`).
+  - `Phantom<T: NonView>` is a zero-sized `TrivialCopy` type marker; `FfiSafe: TrivialCopy` marks C-ABI-safe types.
+- **Loop Contracts & `@verify` / `@trusted` (`P-41` MVP)**:
+  - Loops accept `invariant <bool_expr>` (repeatable) and `decreases <int_expr>` (`while cond invariant ... decreases ... { ... }`; `for i in lo..hi invariant ... { ... }`); recursive functions also accept `decreases <int_expr>`. Spec expressions must be pure (`E0801_IMPURE_SPEC_EXPR`).
+  - `@verify` / `@verify("panic_free" | "contracts" | "full")` (default `"contracts"`) marks a `fn` or `struct` for `jenny verify`; `@trusted("audit reason")` marks a `.jn` `fn` or simple statement as a TCB boundary (forbidden in `.jni` `E0112`). Both are completely erased during normal `jenny check`/`run`/`test`. *(Current `FVM-2` verifies scalar & control-flow targets via Z3; aggregate/slice verification lands in `FVM-3a`/`3b`.)*
+
 ---
 
 ## 4. Standard Library Production Discipline (`library/std/`, `R-Std-1`–`R-Std-7`)
@@ -191,9 +224,11 @@ node tools/std_test.ts <target_module> --stage <coding|preflight|accepting> \
    ```bash
    jenny check <mod>.jn --ai-json
    ```
-3. Run dual-backend verification (`jrt` checks contracts, leaks, UAF, `EXCLUSIVE_VIOLATION`, and runtime borrows; `--backend=c99` verifies native C99 codegen & ABI):
+3. Run dual-backend verification (`jrt` checks contracts, leaks, UAF, `EXCLUSIVE_VIOLATION`, and runtime borrows; `--backend=c99` verifies native C99 codegen & ABI; `--target-bits=32|64` checks 32/64-bit word sizes):
    ```bash
    jenny run <mod>.jn && jenny run --backend=c99 --all <mod>.jn
    # For paired .jni + .jn blueprints:
    jenny test <mod>.jni && jenny test --backend=c99 <mod>.jni
+   # Optional formal verification (requires z3 >= 4.12.0; currently scalar/control-flow MVP):
+   jenny verify <mod>.jn [--target-bits=32|64]
    ```
