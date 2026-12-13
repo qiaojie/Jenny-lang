@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.m | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P02 | T-20261213-fvm-2-scalar-loop-smt-z3 | 完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fv | 低 | 待处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 范围变更：完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro | 待拍板 | — | [decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md](decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -57,7 +58,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-12-13 18:28:25 +09:00）
+
+- **做了什么**：第 0 步已经把宿主机 Z3 版本与增量资源上限行为、for 区间端点单次求值以及双字长类型检查接口全部实测跑通，完整设计卡和失败关闭防线清单也已落盘提交。不过扫描现有回归测试时发现一个硬冲突：解析器常驻门禁里还留着 FVM-1 写死的占位检查，一旦本单把真正的验证器接上线，那条旧测试就会直接报错导致回归不通过。由于本单为了和并发批次零重叠被限制只能改动验证器专属目录，不能擅自改那条解析器测试，所以先停下来请您拍板是否放行顺带更新那一处测试。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m33s · 测试耗时 0s · Token 332.5k（in 279.7k / out 52.8k / think 20.5k / cache 4.84M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,9 +70,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（范围变更：完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro）。
+- **总耗时拆解**：总 8m33s（Agent 8m33s + 测试 0s）
+- **累计 Token 与费用**：agy 332.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md §0/§2.2 严禁修改 compiler/src/fv/** 与 compiler/tests/fv/** 之外的文件，同时 §4 #1 要求 regress.ts --full 全绿，但 FVM-1 遗留在 compiler/tests/parser/run_tests.ts:546-564（E8）的占位断言在真实 runVerifyCli 上线后必红，导致两条要求无法同时满足；已按协作规范停单上报 NEED_HUMAN(SCOPE_CHANGE)。
 <!-- ORCH:END:human_summary -->
