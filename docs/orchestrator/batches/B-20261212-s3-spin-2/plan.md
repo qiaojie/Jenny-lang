@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-s3-spin-2-generic-pred-mask | P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261212-s3-spin-2-generic-pred-mask | [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md) |
+| T-20261212-s3-spin-2-generic-pred-mask | P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261212-s3-spin-2-generic-pred-mask | [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261212-s3-spin-2-generic-pred-mask | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4.2 要求 E50 做 jrt↔C99 的 64 位加 32 位全矩阵差分， | 低 | 已处理 | [issues/T-20261212-s3-spin-2-generic-pred-mask.md](issues/T-20261212-s3-spin-2-generic-pred-mask.md) | — |
+| P02 | T-20261212-s3-spin-2-generic-pred-mask | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.3 第 3 条要求“发射 jn_type_dict_t 静态初始化器时填入 | 低 | 待处理 | [issues/T-20261212-s3-spin-2-generic-pred-mask.md](issues/T-20261212-s3-spin-2-generic-pred-mask.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -61,6 +62,12 @@
 - **做了什么**：这一步只做开工前摸底和方案定稿，没有改一行业务代码。我们把普通泛型 10 项内建谓词的裁剪、类型检查、分支所有权放行，以及双后端 10 位掩码对齐的全部链路都盘清了，顺带提前揪出两处基线隐患：JS 字典生成漏了原生指针类型，以及 GC 安全点判断会跳过条件块内部。另外确认了两个老探针写的是静态常量条件、按现行规范本就会裁掉死分支，并锁死了与并行任务完全不撞车的修改边界，设计卡已落盘提交，可以进入核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m13s · 测试耗时 0s · Token 539.6k（in 477.6k / out 62.1k / think 32.4k / cache 13.55M） · 1 轮
 - **相关产出**：提交 `46eec2d9` · [docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md](../../../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-13 12:17:17 +09:00）
+
+- **做了什么**：这张单要开放普通泛型函数里的 `@spin if T is <内建谓词>`：在 TrivialCopy 或 SharedValue 分支里允许多次复制泛型值，同时给类型字典加一个 10 位谓词掩码，jrt 和 C99 两个后端要结果一致。实施方的方案路子是对的：掩码只在一处计算、两个后端共用；防线清单齐全；影响面预测和现有语料对得上；也没有需要您拍板的事项，所以放行进入编码。我补了几条要求，主要四点：一是“谓词 && false”这类右侧常量不能自作主张裁掉分支，要按规范写明的四条短路规则来；二是 C99 后端只输出选中分支时，汇合点该做的析构不能漏；三是几个降级遍历器不能把条件里的类型名 T 当成变量处理；四是 32 位原生差分在这台 aarch64 机器上跑不了，要如实写成“未覆盖”，不能当作已覆盖。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m7s · 测试耗时 0s · Token 5.37M（in 96 / out 49.7k / think 30.7k / cache 5.15M） · $3.44 · 49 轮
+- **相关产出**：提交 `bdbfe9cf` · [docs/handoff/T-20261212-s3-spin-2-generic-pred-mask.md](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -68,9 +75,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-s3-spin-2-generic-pred-mask · P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 10m13s（Agent 10m13s + 测试 0s）
-- **累计 Token 与费用**：agy 539.6k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 18m19s（Agent 18m19s + 测试 0s）
+- **累计 Token 与费用**：agy 539.6k · claude 5.37M ($3.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md) · [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [详细流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4.2 要求 E50 做 jrt↔C99 的 64 位加 32 位全矩阵差分，但编排运行的 Linux aarch64 宿主没有 32 位工具链（MEMORY.md §5 有记录），c99_diff --bits32 在此宿主上会严格失败关闭。实施方只能在设计卡里自行改为间接验证。我在 step0_notes 里要求写成“未覆盖（环境限制）”，交 ACCEPTING 阶段决定补测还是豁免。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.3 第 3 条要求“发射 jn_type_dict_t 静态初始化器时填入 .pred_mask”，§4.2 又把 p03/p04 当作泛型双检探针，两处都和现行代码或探针内容对不上。说明交接单起草时没有对照基线核对，只能由第 0 步核对按铁律 1 逐条裁断后放行。
 <!-- ORCH:END:human_summary -->
