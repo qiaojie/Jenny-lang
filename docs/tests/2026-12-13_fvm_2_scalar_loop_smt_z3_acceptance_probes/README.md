@@ -7,6 +7,8 @@
 - `w/`：语句级 `@trusted` 写入集，其中 `w04` / `w06` 锁缺陷 B（`mut` 实参写入漏 havoc）；
 - `u1/`：成员导入、模块限定、同名异源（带 `Tapestry.toml`）；
 - `v/`：`v01` 可击杀撤回变异 MB（BitVec 无符号比较）；
+- `rw/`：返工复核新增（缺陷 A/B 变体与不误伤正例，`rw08` 可杀撤回变异 RB3）；
 - `jrt/`：`s03rt` / `s08rt` 为台账 `D474` 的 `jrt` 运行复现（`node compiler/src/jenny.ts run <file> --all`），不在 `expect.tsv` 中。
 
 待验 `ab3bc9cc` 实测：通过 87，失败 5（即缺陷 A、B 的 5 条）。
+复核轮待验 `eeba1fc6` 实测：通过 104，失败 0。

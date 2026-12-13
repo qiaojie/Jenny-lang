@@ -161,3 +161,12 @@
   - 导出副本撤回变异 MB / MF / MG：**3 / 3 全部击杀**；
   - 主控自检 `node tools/orchestrator.ts verify`（钉定 `e0469666`，耗时 `1022.5s`）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 净增 0、`regress` **50 / 50**、`regress --catalog` 一致；
   - `cd compiler && node tools/docs_audit.ts`：退出码 `0`。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance`，2026-12-13；报告 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md)（PASS_WITH_NOTES）
+- **修复核对**：缺陷 A（`ensures` 锚定签名层形参，遮蔽时失败关闭）、缺陷 B（`@trusted` 全部表达式位经唯一穷尽闸门检查）均为根本修复；MB/MF/MG 变异锁补齐；双层套件 8/8 + 31/31、留出探针 104/104 实测通过；本轮 `soundness_defects = 0`。
+- **遗留（不阻塞）**：撤回变异 RB3（`@trusted` 内 `if` 值表达式分支块尾调用的检查）在套件中存活，探针 `rw08` 可杀，已记为 `todo.md` 待办，建议随 `FVM-4` 补锁；`D474` 仍开放，待用户裁定契约名字作用域口径。

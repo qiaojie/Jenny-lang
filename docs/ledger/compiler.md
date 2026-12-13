@@ -1855,6 +1855,7 @@
 - **修法 / 关闭条件**：先请用户裁定契约名字作用域（推荐：`requires` / `ensures` 中的非 `result` 名字一律解析到函数签名层形参绑定，不受函数体遮蔽影响）；拍板后在 `jrt` 与 C99 后端统一实现（返回点对形参另存稳定引用，或对遮蔽绑定改名），补 `s03rt` / `s08rt` 反例语料，并同步放宽 `src/fv` 中按本口径设置的失败关闭。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单根因独立，不计入本单 `soundness_defects`；规范口径待用户裁定）
+  - → 本单范围已验收（报告 2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md），条目仍开放：`src/fv` 侧 `ensures` 已锚定签名层形参，返回点被遮蔽且被引用的形参按 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭（`vir_lower.ts` `emitReturnEnsures`），口径裁定后须同步放宽；`jrt` 侧未改
 
 ## 临时措施
 

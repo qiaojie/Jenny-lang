@@ -22,6 +22,7 @@
 - [ ] **穿插开发线：用户级形式化验证器 Phase 1 MVP（`FVM-1`～`FVM-4`，已整案拍板 `2c7d7315`）**（规范见 [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)，工程架构见 [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)）：
   - **`FVM-1`**：✅ 已验收合入（`186857289`）；
   - **`FVM-2`**：已起草 **`B-20261213-fvm-2`**（标量与控制流验证核 + Z3 驱动，仅触及 `compiler/src/fv/**` 与 `compiler/tests/fv/**`，依赖远端验收机预装 `z3 >= 4.12.0`）；
+  - [ ] **`FVM-2` 验收遗留（并入 `FVM-4` 的 `E51`/`E52` 接入）**：`compiler/tests/fv/` 补语句级 `@trusted` 内 `if` 值表达式分支块尾含 `mut` 实参调用的反例锁（撤回变异 RB3 在现套件存活，留出探针 `rw08` 可杀），见 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md)
   - **后续接力**：**`FVM-3a`**（聚合体/`struct invariant`/调用摘要/私有无契约助手有界内联）→ **`FVM-3b`**（视图别名描述符 `(root, off, len)`/`Elem_T` 透明泛型/`compiler/tests/fv/` 副本实证 `std.slice.ops`）→ **`FVM-4`**（`E51`+`E52` 双门禁硬化与 Skill 刷新）。
 - [ ] **提案定稿轨（Wave 0/1 与 `P-41` 已全线拍板；余下零星裁定 + Wave 2 间隙评审）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
   - [x] [`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 F/J 校订 + [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) + [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md) + [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) + [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md)：✅ 2026-12-11 全部经多轮独立复核整案拍板，就绪进 Wave 1/2B；

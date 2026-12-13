@@ -1,0 +1,12 @@
+// expect: !verified
+@verify("contracts")
+fn f(n: i64) -> i64
+    requires n >= 0 && n <= 5
+    ensures result == n
+{
+    if n == 0 {
+        return 0
+    }
+    val n: i64 = 9
+    return n
+}

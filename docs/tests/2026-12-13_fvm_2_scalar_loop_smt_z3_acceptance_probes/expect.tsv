@@ -91,3 +91,16 @@ w/w04_trusted_assign_call.jn	-	!verified	【缺陷 B】@trusted z = g(mut x) 漏
 w/w05_trusted_val_call.jn	-	static_error	E0311
 w/w06_trusted_var_call.jn	-	!verified	【缺陷 B】@trusted var w = g(mut x) 漏 havoc x
 w/w07_trusted_plain_assign_ok.jn	-	verified	@trusted 写 z 不影响 x
+# —— 返工复核新增（2026-12-13，claude-acceptance）——
+rw/rw01_shadow_in_loop_return.jn	-	!verified	缺陷 A 变体：循环体内遮蔽 + 循环内 return
+rw/rw02_shadow_body_toplevel_void.jn	-	falsified	函数体顶层遮蔽 + void 落尾：按形参 x == 7 判证伪（jrt 落尾同样按形参，见报告）
+rw/rw03_other_param_shadowed_ok.jn	-	verified	遮蔽的是 ensures 未引用的形参，不误伤
+rw/rw04_old_shadow.jn	-	!verified	old(x) 引用被遮蔽形参
+rw/rw05_closed_inner_shadow_ok.jn	-	verified	已出作用域的内层遮蔽不误伤
+rw/rw06_closed_inner_shadow_bad.jn	-	falsified	同上反例
+rw/rw07_rec_shadow.jn	-	!verified	函数体内遮蔽只读形参 n
+rw/rw08_trusted_ifexpr_call.jn	-	!verified	缺陷 B 变体：@trusted if 值表达式分支块尾调用（杀 RB3）
+rw/rw09_trusted_compound_call.jn	-	!verified	缺陷 B 变体：复合赋值右侧调用
+rw/rw10_trusted_cast_call.jn	-	!verified	缺陷 B 变体：转型内层调用
+rw/rw11_trusted_val_div_ok.jn	-	verified	@trusted 纯标量除法放行
+rw/rw12_trusted_havoc_still.jn	-	falsified	@trusted 写入仍 havoc
