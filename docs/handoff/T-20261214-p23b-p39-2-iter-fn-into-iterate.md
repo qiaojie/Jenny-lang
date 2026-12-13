@@ -175,3 +175,12 @@
   - `spec_corpus.ts --cross-check`（因触及 `jenny_cli.ts` 补跑）：**`3505 条 × 5 遍 + CLI 16 条差异 0`**（耗时 `124.7s`）；
   - `node tools/orchestrator.ts verify`（`5d66cdb5`，耗时 `468.0s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
   - `p23b_p39_2_iter_fn_tests.ts`：**10 / 10 通过**；`typed_core_tests.ts`：**22 / 22 通过**。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance`，2026-12-14（返工轮 1 的复核）；验收对象 `d52b3d39`；报告 [`2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md`](../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md)
+- **概况**：首轮 F1、F2、F3 都已根本修复。撤回变异 4 刀（MA2、MF、MG、MH）全部被 T20_8、T20_9、T20_10 以及 typed_core #21 击杀，首轮 52 个留出探针全绿。主控门禁全绿（`regress --full` 50/50、fuzz `372486004` / `372486005` 健全性缺陷 0）。本单健全性缺陷为 0。
+- **必改清单**（本单范围内、根因清晰的局部修复；完成后请在文末追加 `## 完成情况汇总（返工）`，标明是返工轮 2）：
+  1. **F4**：C99 多 TU 下，跨模块三层委托会让外提循环体函数落进错误的 TU。复现形态：模块 `lib` 的 `pub iter fn twice_each` 用隐式协议 `for x in r` 调 `Ring.iterate`，`Ring.iterate` 里先内建 `for`、再委托私有单 yield 的 `iter fn base`，主模块调 `lib.twice_each`。结果 `C_COMPILE_FAILED`（`lib.c` 中 env 类型未知、`__jn_ybody_…` 未声明）；jrt 正确得 16；同样代码单模块时 C99 也正确。根因：`compiler/src/backend/c99/emit_stmt.ts` 约 2245 行按 `activeUnitKey` 写 env typedef 和前向声明，而外提函数定义按 `yBodyState.modKey = callerFn.modKey` 写（约 3031 行）。跨模块展开时 `callerFn.modKey` 被临时切到定义模块，两边就落进了不同的 TU。修法：外提的 typedef、前向声明、定义统一写进调用方所在 TU，名字解析用的 `modKey` 与输出 TU 分成两个字段；补 T20 双端用例和一刀撤回变异。修完后留出探针应 56/56（含 `m08_cross_module_delegate`），`c99_diff --full` 应 0 失败。
+- **台账 / 提案**：本轮不追加“已验收”。D476 留待复核通过时追加。

@@ -1,0 +1,24 @@
+// H21（复核轮）本地：外层 iter fn 的调用方循环体内又遍历同一 iter fn 与另一单 yield 委托（展开栈截断后重入），结果双端一致
+// expect: -
+// ret: 133
+iter fn one(x: i64) -> i64 {
+  yield x
+}
+iter fn wrap(x: i64) -> i64 {
+  for y in one(x) {
+    for z in one(y + 1) {
+      yield y * 10 + z
+    }
+  }
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for a in wrap(1) {
+    for b in wrap(a) {
+      for c in one(b) {
+        s = s + c
+      }
+    }
+  }
+  return s
+}
