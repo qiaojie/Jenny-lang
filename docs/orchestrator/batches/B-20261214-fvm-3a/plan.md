@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -98,6 +98,12 @@
 - **做了什么**：这一单给形式化验证器加上了结构体、枚举、元组、可空类型、char、结构体不变式、跨函数调用和信任账本。绝大部分经实测是对的：14 组盲测探针里 12 组和参考执行结果一致，我额外做的 6 刀撤回实验也杀掉了 5 刀。但找到一个真漏洞：内层类型自己写了“相等”的判断、外层结构体（或元组、可空、枚举）用自动生成的相等时，验证器把相等当成逐字段比较，于是“证明”了一个实际运行必然失败的结论（参考执行和 C 后端都会报错）。另外“构造结构体时检查不变式”这条规则没有专门的测试锁住。两处根因都清楚、都在本单范围内，所以退回实施线修复后再验。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m14s · 测试耗时 2m6s · Token 9.78M（in 130 / out 51.7k / think 17.8k / cache 9.51M） · $4.64 · 67 轮
 - **相关产出**：提交 `137b5ef8` · [docs/tests/2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance.md](../../../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance.md) · [docs/tests/2026-12-13_fvm_3a_aggregates_invariant_calls_probes/README.md](../../../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_probes/README.md)（共 19 个探针文件） · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-14 04:27:43 +09:00）
+
+- **做了什么**：已彻底修复本轮返工指出的两项问题：一是对结构体、枚举、元组和可空类型的相等比较按类型递归检查所有分量（包括泛型实例化后的类型），只要任一分量带有用户自定义的相等实现就严格失败关闭，不再误用结构相等；二是补齐了四种外层形态和私有函数构造点专属负例锁，并在导出副本上撤回构造点检验与递归相等检查验证了两刀变异均被立刻击杀。全套纯节点单元测试 12 项、真实 Z3 健全性测试 42 项、主控统一回归 50 项和预检门禁已全部通过，可以交给验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m3s · 测试耗时 11m29s · Token 181.8k（in 148.7k / out 33.2k / think 17.8k / cache 12.06M） · 4 轮
+- **相关产出**：提交 `d27e928c` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -105,15 +111,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h18m（Agent 56m19s + 测试 21m45s）
-- **累计 Token 与费用**：agy 1.08M · claude 12.80M ($6.78)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h39m（Agent 1h6m + 测试 33m15s）
+- **累计 Token 与费用**：agy 1.26M · claude 12.80M ($6.78)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议由验收线/排期评估是否入台账跟踪。
   - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，不提前放宽。
   - 无需更新台账（交接单未点名既有台账编号；P-41 提案覆盖 FVM-1..FVM-4 全线且本单严格不改规范目录）。
   - 无需更新台账（交接单仅要求保留 D474 失败关闭防线，不关闭或改写 D474；P-41 提案覆盖 FVM-1..FVM-4 全线且本单严格不改规范目录）。
+  - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议评估是否入台账跟踪。
+  - 排查附带发现 sema/const_eval.ts:758 对 @operator("==") 使用带引号原串比较（x.text === "=="），因本单严禁触碰 compiler/src/sema/** 未越界改动，本单在 fv/adt.ts 中改经 core/operator_attr.ts#operatorOf 完整兜底，建议后续单排查 const_eval。
+  - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，且无需更新台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接单对 D474 仅声明“保留失败关闭防线、不提前放宽”被 extractNamedLedgerIds 误判为需更新台账，且 hasStructuredLedgerExemption 拒绝带自定义加粗前缀 `- **台账与提案更新说明**：无需更新台账（...）` 的行格式 / 改为独立结构化行 `- 台账闭环：无需更新台账：...` 后重跑 preflight 全部通过。
 <!-- ORCH:END:human_summary -->
