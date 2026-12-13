@@ -130,6 +130,20 @@
 
 ---
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方 / 日期**：`claude-acceptance`，2026-12-13；报告 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md)
+- **核对属实**：双层套件 8/8 + 26/26、非线性 5 目标 4/1/0、撤回变异 M1/M3 复跑击杀、Q1 改动范围合规、`patch_census` 净增 0。
+- **健全性缺陷 2 个（本单引入）**：
+  - A：`ensures` 里的形参名在返回点按名字重查，会被函数体内层的同名局部变量劫持（`mut` 形参实写 7、`ensures x == 2` 仍判证毕；`.jni` 配对同样）；
+  - B：语句级 `@trusted` 写入集漏掉赋值右侧和 `var`/`val` 初始值里通过 `mut` 实参的写入（`@trusted z = g(mut x)` 之后 `x` 没被 havoc，判证毕）。
+- **测试锁缺口**：撤回变异 MB（BitVec 无符号比较）、MF（`void` 落尾 `ensures`）、MG（半开 `for` 隐含不变式上界）存活。
+- **返工清单**：见报告 §7。
+- **新登记台账**：`D474`（`jrt` 返回点 `ensures` 名字劫持，基线既有，口径待用户裁定）。
+
+---
+
 ## 完成情况汇总（返工）
 
 - **状态**：🔎 **自检通过，待独立验收**
@@ -147,17 +161,3 @@
   - 导出副本撤回变异 MB / MF / MG：**3 / 3 全部击杀**；
   - 主控自检 `node tools/orchestrator.ts verify`（钉定 `e0469666`，耗时 `1022.5s`）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 净增 0、`regress` **50 / 50**、`regress --catalog` 一致；
   - `cd compiler && node tools/docs_audit.ts`：退出码 `0`。
-
----
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收方 / 日期**：`claude-acceptance`，2026-12-13；报告 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md)
-- **核对属实**：双层套件 8/8 + 26/26、非线性 5 目标 4/1/0、撤回变异 M1/M3 复跑击杀、Q1 改动范围合规、`patch_census` 净增 0。
-- **健全性缺陷 2 个（本单引入）**：
-  - A：`ensures` 里的形参名在返回点按名字重查，会被函数体内层的同名局部变量劫持（`mut` 形参实写 7、`ensures x == 2` 仍判证毕；`.jni` 配对同样）；
-  - B：语句级 `@trusted` 写入集漏掉赋值右侧和 `var`/`val` 初始值里通过 `mut` 实参的写入（`@trusted z = g(mut x)` 之后 `x` 没被 havoc，判证毕）。
-- **测试锁缺口**：撤回变异 MB（BitVec 无符号比较）、MF（`void` 落尾 `ensures`）、MG（半开 `for` 隐含不变式上界）存活。
-- **返工清单**：见报告 §7。
-- **新登记台账**：`D474`（`jrt` 返回点 `ensures` 名字劫持，基线既有，口径待用户裁定）。
