@@ -1,0 +1,8 @@
+fn f<T>(own x: T) -> T {
+    @spin if T is TrivialCopy || T is SharedValue {
+        val a: T = x
+        return x
+    } else {
+        return own x
+    }
+}

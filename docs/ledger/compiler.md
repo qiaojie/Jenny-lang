@@ -134,6 +134,7 @@
 | [**D468**](#d468) | 普通泛型 `@spin if T is ArenaStorable` / `Send` / `Sync` 分支内，`decl_check` 尚未将谓词约束精化下推至 `bounds.ts`（分支内调用 `<U: ArenaStorable>` / `<U: Send>` / `<U: Sync>` 泛型或使用 `arena T` 仍保守报 `E0515`）；所有权层 `TrivialCopy` / `SharedValue`（及 `NonView`）精化已由 `S3-Spin-2` 落地 | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #4） | `verify/decl_check/bounds.ts` + `check.ts` | ⚪ 能力缺口 | 开放 | 待排期（需在类型约束层接入分支临时 `typeParamBounds` 精化） |
 | [**D469**](#d469) | `core/safe_scope.ts` `isForbiddenExprStmt` 仅排除 `IfExpr` / `MatchExpr` 未含 `SpinExpr`，导致语句级 `@safe("...") @spin if T is <Pred> { ... }` 会为整个 `@spin if` 语句建立语句级 `@safe` 作用域，与 `@safe("...") if ...` 语义口径不一致 | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #8） | `compiler/src/core/safe_scope.ts`（`isForbiddenExprStmt`） | 🟡 Minor | 开放 | 待排期（是否将 `SpinExpr` 并入 `isForbiddenExprStmt` 待独立排期统一对齐 `IfExpr`） |
 | [**D470**](#d470) | `compiler/runtime/jrt.ts` `nameStorage` 未覆盖 `handle(own)<...>` / `borrow<...>` / `borrow(mut)<...>`，按名构造字典时其 `trivialCopy` / `needsDrop` 字段回落为 `"trivial"`（`pred_mask` 走 `typeQuery.predMask` 唯一真值不受影响） | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #11） | `compiler/runtime/jrt.ts`（`nameStorage`） | 🟡 Minor | 开放 | 待排期（与 `S3-Spin-2` 谓词位图根因独立，可并入 Minor 清债池） |
+| [**D472**](#d472) | C99 后端 `Vec<T>` 辅助函数族按元素 C 类型名起前缀（`__jn_vec_<cTypeName>`），而缓存键按布局键区分：同一程序里同时出现 `Vec<gc Node>` 与 `Vec<heap i64>`（两者 `cTypeName` 都是 `void*`）时生成两份同名 `__jn_vec_void__*` 定义，C 编译报 `redefinition`，整程序无法构建（失败关闭，不产生运行期违例） | `T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)，`r6` / `r7`），merge-base `54cb428a` 基线 1:1 复现 | `compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`：前缀取 `sanitizeCIdent(elemDesc.cTypeName)`，缓存键取 `elemDesc.key`） | 🟡 Minor | 开放 | 待排期（基线既有，与 `S3-Spin-2` 根因独立） |
 
 ## 条目详情
 
@@ -1790,6 +1791,19 @@
 - **修法 / 关闭条件**：在 `jrt.ts#nameStorage` 显式将 `handle(own)<` / `borrow<` / `borrow(mut)<` / `BumpArena` 归为 `"unique"`，或直接从 `withTy` 算得的 `pred_mask` 同步回写 `trivialCopy` / `needsDrop`（单一真值源），并补 `jrt` 单测
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-13 `agy-code` 按 `S3-Spin-2` 第 0 步核对补充 #11 经发号器领号登记；基线既有，与 `S3-Spin-2` `pred_mask` 根因独立）
+
+### D472
+
+> **C99 `Vec<T>` 辅助函数族前缀按 C 类型名生成，`Vec<gc Node>` 与 `Vec<heap i64>` 同存时 `__jn_vec_void__*` 重复定义**
+
+- **来源**：`T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md) H-RT 组 `r6` / `r7`，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`）
+- **运行违例**：否（C 编译期报 `redefinition of '__jn_vec_void__with_cap'` 等，整程序构建失败，失败关闭）
+- **现象**：`ensureVecHelperPrefix` 以 `elemDesc.key` 作缓存键、以 `__jn_vec_${sanitizeCIdent(elemDesc.cTypeName)}` 作函数族前缀；`gc Node` 与 `heap i64` 的布局键不同但 `cTypeName` 都是 `void*`，两次生成同一前缀 `__jn_vec_void`，`jn_common.c` 出现 9 组重复定义。
+- **复现**：同一文件内 `pub fn s2() -> i64 { var out: Vec<gc Node> = Vec.new() … }` 与 `pub fn s4() -> i64 { var out: Vec<heap i64> = Vec.new() … }`，`jenny run --backend=c99 --all` 报 `redefinition`；merge-base `54cb428a` 基线同样复现（与是否使用 `@spin if` 无关）。
+- **修法 / 关闭条件**：函数族前缀改由布局键（或类型指纹）派生、保证与缓存键一一对应；补 C99 回归（`Vec<gc T>` + `Vec<heap U>` + `Vec<String>` 同程序）。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与 `S3-Spin-2` 根因独立，不阻塞本单）
 
 ## 临时措施
 

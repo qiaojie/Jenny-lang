@@ -1,0 +1,8 @@
+pub fn f<T>(x: T) -> i64 {
+    @spin if T is TrivialCopy && spin.target_os == "windows" { return 1 } else { return 0 }
+}
+pub fn g<T>(x: T) -> i64 {
+    @spin if spin.target_os == "windows" && T is TrivialCopy { return nope } else { return 0 }
+}
+pub fn r1() -> i64 { return f<i64>(1) * 10 + g<i64>(1) }
+test "t" { assert(r1() == 0) }

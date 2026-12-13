@@ -1,0 +1,23 @@
+module case.lib
+
+pub fn g<T>(own x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        return 1
+    } else @spin if T is SharedValue {
+        val a: T = x
+        return 2
+    } else {
+        return 3
+    }
+}
+
+pub fn h<T>(own x: T) -> T {
+    @spin if !(!(T is TrivialCopy) || T is UniqueMove) {
+        val a: T = x
+        return a
+    } else {
+        return own x
+    }
+}

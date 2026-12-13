@@ -1,0 +1,10 @@
+pub fn put<T: NonView>(own x: T) -> i64 {
+    var out: Vec<T> = Vec.new()
+    @spin if T is TrivialCopy {
+        out.push(own x)
+    } else {
+        out.push(own x)
+    }
+    return out.len().as<i64>()
+}
+pub fn s1() -> i64 { return put<String>("abc") }

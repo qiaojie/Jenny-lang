@@ -1,0 +1,66 @@
+pub struct Wrap<T> {
+    pub v: T,
+}
+
+pub fn code<T>() -> i64 {
+    var m: i64 = 0
+    @spin if T is TrivialCopy { m = m + 1 }
+    @spin if T is UniqueMove { m = m + 2 }
+    @spin if T is SharedValue { m = m + 4 }
+    @spin if T is NeedsDrop { m = m + 8 }
+    @spin if T is GcTrace { m = m + 16 }
+    @spin if T is Send { m = m + 32 }
+    @spin if T is Sync { m = m + 64 }
+    @spin if T is ArenaStorable { m = m + 128 }
+    @spin if T is TreeOnly { m = m + 256 }
+    @spin if T is DomainBound { m = m + 512 }
+    return m
+}
+
+pub fn via_wrap<T>() -> i64 {
+    return code<Wrap<T>>()
+}
+
+pub fn via_vec<T: NonView>() -> i64 {
+    return code<Vec<T>>()
+}
+
+pub fn via_heap<T: Boxable>() -> i64 {
+    return code<heap T>()
+}
+
+pub fn via_opt<T>() -> i64 {
+    return code<T?>()
+}
+
+pub fn fwd<T>() -> i64 {
+    return code<T>()
+}
+
+pub struct Node {
+    pub v: i64,
+}
+
+pub fn wi() -> i64 { return via_wrap<i64>() }
+pub fn ws() -> i64 { return via_wrap<String>() }
+pub fn wg() -> i64 { return via_wrap<gc Node>() }
+pub fn vi() -> i64 { return via_vec<i64>() }
+pub fn hs() -> i64 { return via_heap<String>() }
+pub fn fg() -> i64 { return fwd<gc Node>() }
+pub fn oi() -> i64 { return via_opt<i64>() }
+pub fn os() -> i64 { return via_opt<String>() }
+pub fn di() -> i64 { return code<Wrap<i64>>() }
+pub fn ds() -> i64 { return code<Wrap<String>>() }
+
+test "nested dict pred masks" {
+    assert(wi() == 225)
+    assert(ws() == 108)
+    assert(wg() == 540)
+    assert(vi() == 106)
+    assert(hs() == 106)
+    assert(fg() == 540)
+    assert(oi() == 225)
+    assert(os() == 108)
+    assert(di() == 225)
+    assert(ds() == 108)
+}

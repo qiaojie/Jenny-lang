@@ -1,0 +1,89 @@
+pub struct P { pub x: i64 }
+pub struct Q { pub s: String }
+pub struct D { pub tag: i64 }
+impl D { pub fn drop(own self) -> void { val k: i64 = self.tag } }
+pub enum E { A, B(i64) }
+pub enum ES { A, B(String) }
+pub struct Node { pub v: i64 }
+pub trait Tag { fn tag(self) -> i64 }
+impl Tag for P { pub fn tag(self) -> i64 { return self.x } }
+
+pub fn code<T>() -> i64 {
+    var m: i64 = 0
+    @spin if T is TrivialCopy { m = m + 1 }
+    @spin if T is UniqueMove { m = m + 2 }
+    @spin if T is SharedValue { m = m + 4 }
+    @spin if T is NeedsDrop { m = m + 8 }
+    @spin if T is GcTrace { m = m + 16 }
+    @spin if T is Send { m = m + 32 }
+    @spin if T is Sync { m = m + 64 }
+    @spin if T is ArenaStorable { m = m + 128 }
+    @spin if T is TreeOnly { m = m + 256 }
+    @spin if T is DomainBound { m = m + 512 }
+    return m
+}
+pub fn m_i64() -> i64 { return code<i64>() }
+pub fn m_bool() -> i64 { return code<bool>() }
+pub fn m_f64() -> i64 { return code<f64>() }
+pub fn m_String() -> i64 { return code<String>() }
+pub fn m_tup_ii() -> i64 { return code<(i64, i64)>() }
+pub fn m_tup_is() -> i64 { return code<(i64, String)>() }
+pub fn m_arr_i() -> i64 { return code<[3]i64>() }
+pub fn m_arr_s() -> i64 { return code<[2]String>() }
+pub fn m_opt_i() -> i64 { return code<i64?>() }
+pub fn m_opt_s() -> i64 { return code<String?>() }
+pub fn m_P() -> i64 { return code<P>() }
+pub fn m_Q() -> i64 { return code<Q>() }
+pub fn m_D() -> i64 { return code<D>() }
+pub fn m_E() -> i64 { return code<E>() }
+pub fn m_ES() -> i64 { return code<ES>() }
+pub fn m_heap() -> i64 { return code<heap i64>() }
+pub fn m_gcN() -> i64 { return code<gc Node>() }
+pub fn m_gcw() -> i64 { return code<gc(weak) Node>() }
+pub fn m_handle() -> i64 { return code<handle P>() }
+pub fn m_handle_own() -> i64 { return code<handle(own) P>() }
+pub fn m_phantom() -> i64 { return code<Phantom<i64>>() }
+pub fn m_raw() -> i64 { return code<raw i64>() }
+pub fn m_ibuf() -> i64 { return code<InlineBuf<i64, 4>>() }
+pub fn m_vec() -> i64 { return code<Vec<i64>>() }
+pub fn m_fnv() -> i64 { return code<fn(i64) -> i64>() }
+pub fn m_dyn() -> i64 { return code<dyn Tag>() }
+pub fn m_slice() -> i64 { return code<[]i64>() }
+pub fn m_str() -> i64 { return code<str>() }
+pub fn m_errA() -> i64 { return code<AnyError>() }
+pub fn m_dynh() -> i64 { return code<heap dyn Tag>() }
+pub fn m_gcdyn() -> i64 { return code<gc dyn Tag>() }
+
+test "x" {
+    assert(m_i64() == 225)
+    assert(m_bool() == 225)
+    assert(m_f64() == 225)
+    assert(m_String() == 108)
+    assert(m_tup_ii() == 225)
+    assert(m_tup_is() == 108)
+    assert(m_arr_i() == 225)
+    assert(m_arr_s() == 108)
+    assert(m_opt_i() == 225)
+    assert(m_opt_s() == 108)
+    assert(m_P() == 225)
+    assert(m_Q() == 108)
+    assert(m_D() == 106)
+    assert(m_E() == 225)
+    assert(m_ES() == 108)
+    assert(m_heap() == 106)
+    assert(m_gcN() == 540)
+    assert(m_gcw() == 641)
+    assert(m_handle() == 641)
+    assert(m_handle_own() == 522)
+    assert(m_phantom() == 225)
+    assert(m_raw() == 129)
+    assert(m_ibuf() == 106)
+    assert(m_vec() == 106)
+    assert(m_fnv() == 792)
+    assert(m_dyn() == 784)
+    assert(m_slice() == 0)
+    assert(m_str() == 0)
+    assert(m_errA() == 106)
+    assert(m_dynh() == 538)
+    assert(m_gcdyn() == 540)
+}

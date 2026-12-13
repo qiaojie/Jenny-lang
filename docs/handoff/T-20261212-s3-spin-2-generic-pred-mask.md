@@ -156,3 +156,15 @@
   - 导出副本 6 项撤回变异（`M1`–`M6`，含 `ty_coverage` 放宽与 `computePredMask` `deferred->0`）全部击杀；`docs_audit` 与 `spec_audit` 退出码均为 `0`（`D1=0`/`D2=0`）；
   - 严格遵守车道 C 隔离红线（零触碰 `R14`/`R15`/`R16`、`*-sync` 生成物、`library/builtin/*.jni`、`frontend/{lexer,rd_parser,surface_ast,ast_printer}.ts`、`core/ast.ts`、`src/fv/`、`lower_import_guard.ts`、`library/std/`、`formal/`）。
 - **台账与后续交接**：新登记 `D468`（`decl_check` 分支约束精化下推）、`D469`（`core/safe_scope.ts` 语句级 `@safe @spin if` 对齐）、`D470`（`jrt.ts` `nameStorage` 补齐 `handle(own)`/`borrow`）；全部修法均为根本解决、零临时补丁。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance`，2026-12-13；验收对象 `3ab947d5`（merge-base `54cb428a`）
+- **报告**：[`docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md`](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)；留出探针 [`docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/`](../tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/)
+- **门禁（主控实测）**：`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `418049001` / `418049002`（`--gc-fault`）健全性缺陷 0/0、GC 审计 0；`patch_census` S+1 / W+2 均为新语法节点的正当遍历或构造
+- **留出探针**：五维 + 运行期对拍共 50 余例全部符合期望；31 类型谓词分流与具体类型所有权判定逐类一致，jrt / C99（64 位与 32 位）完整掩码逐格相同；C99 ASan/UBSan/LSan 与 `live_allocs=0` 全过
+- **撤回变异**：4 刀（`!` 不翻转、假分支授予精化、C99 反转选中分支、去遮蔽判定）全部击杀
+- **修法性质**：全部根本解决，无临时措施
+- **台账**：本单不关闭既有条目；`D468`/`D469`/`D470` 维持开放；验收线新登基线既有 [`D472`](../ledger/compiler.md#d472)（C99 `Vec<gc T>` 与 `Vec<heap U>` 同程序时辅助函数重名，构建失败关闭，与本单无关）
+- **提案**：`P-30` 卷首切片 2 状态行与提案总表追加“本单部分已验收”

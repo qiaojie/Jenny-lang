@@ -1,0 +1,5 @@
+pub trait Marker {}
+type TC = Marker
+fn f<T>(x: T) -> i64 {
+    @spin if T is TC { return 1 } else { return 0 }
+}
