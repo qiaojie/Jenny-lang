@@ -428,7 +428,9 @@
    - `formal`（第 9 项）：未触及 `formal/`，跳过；
    - **`regress`**：**50 / 50 通过**（`E8` 35/35、`E19` tsc 0 错、`E37` src 9/9 / runtime 0/0、`E43` 144 文件 0 违规 / 47/47 自检）；
    - **`regress --catalog`**：一致。
-6. **文档审计（`cd compiler && node tools/docs_audit.ts`）**：退出码 `0`（0 失效链接）。
+6. **完整提交态预检（含第 2 项三件套闭环）与文档审计**：
+   - 将交接单 `## 完成情况汇总（返工）` 调整至 `## 验收结论` 之后（提交 `c5aa91404`），重跑 `node tools/preflight.ts --task T-20261213-fvm-2-scalar-loop-smt-z3 --base develop`（耗时 `14.0s`）：第 1～8 项全通过（`impact_scan` 9763 个可比文件 0 预期外变化、`patch_census` 净增 0）、第 9 项跳过，退出码 `0`；
+   - `cd compiler && node tools/docs_audit.ts`：退出码 `0`（0 失效链接，293 个文件）。
 
 - **当前状态**：🔎 **自检通过，待独立验收**（最终实现提交 `e0469666f`）。
 
