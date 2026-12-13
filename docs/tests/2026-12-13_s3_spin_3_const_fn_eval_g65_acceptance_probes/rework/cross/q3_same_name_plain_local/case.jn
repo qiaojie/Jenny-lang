@@ -1,0 +1,24 @@
+module case
+
+import lib
+
+struct V {
+    x: i64
+}
+
+const fn eqv(a: V, b: V) -> bool {
+    return a == b
+}
+
+pub fn c() -> bool {
+    return const { eqv(V { x: 1 }, V { x: 1 }) }
+}
+
+pub fn r(a: V) -> bool {
+    return eqv(a, V { x: 1 })
+}
+
+pub fn t() {
+    assert(c() == r(V { x: 1 }))
+    assert(c())
+}

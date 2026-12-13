@@ -1,0 +1,15 @@
+module q9b_own_in_const_fn
+
+struct Wr<T> {
+    v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn make(own x: T) -> Wr<T> {
+        return Wr<T> { v: own x }
+    }
+}
+
+pub fn r() -> i64 {
+    return const { Wr.make(i64 { 40 }) }.v
+}

@@ -1,0 +1,42 @@
+module q12_literal_vs_fill
+
+struct S {
+    arr: [3]i64
+}
+
+const fn lit() -> i64 {
+    var s: S = S { arr: [3]i64 { 4, 4, 4 } }
+    s.arr[2] = 9
+    return s.arr[2]
+}
+
+const fn fil() -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 } }
+    s.arr[2] = 9
+    return s.arr[2]
+}
+
+const fn fil_read_after(k: i64) -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 } }
+    s.arr[2] = k
+    s.arr[2] = s.arr[2] + 1
+    return s.arr[2]
+}
+
+const LIT: i64 = lit()
+const FIL: i64 = fil()
+const FRA: i64 = fil_read_after(9)
+const BUF: [fil()]u8 = [4]u8 { fill: 1 }
+pub fn a4() -> isize { return BUF.len() }
+pub fn b4() -> i64 { return fil() }
+
+pub fn a1() -> i64 { return LIT }
+pub fn a2() -> i64 { return FIL }
+pub fn a3() -> i64 { return FRA }
+
+pub fn t() {
+    assert(a1() == lit())
+    assert(a2() == fil())
+    assert(a3() == fil_read_after(9))
+    assert(a4().as<i64>() == b4())
+}

@@ -39,3 +39,11 @@ for f in "$D"/defect/*.jn; do
   b=$(basename "$f")
   echo "defect/$b check: $(codes "$f")  $(grep -q '^pub fn t()' "$f" && $J run --fn t "$f" 2>&1 | tail -1)"
 done
+# ---- 返工复核轮（2026-12-14）新增：rework/ ----
+R="$D/rework"
+if [ -d "$R" ]; then
+  for f in "$R"/pos/*.jn; do echo "rework/pos/$(basename "$f") check: $(codes "$f")  $(grep -q '^pub fn t()' "$f" && runall "$f")"; done
+  for f in "$R"/neg/*.jn; do echo "rework/neg/$(basename "$f") check: $(codes "$f")"; done
+  for d in "$R"/cross/*/; do echo "rework/cross/$(basename "$d") check: $(codes "$d/case.jn")  $(grep -q 'pub fn t()' "$d/case.jn" && runall "$d/case.jn")"; done
+  for f in "$R"/defect/*.jn; do echo "rework/defect/$(basename "$f") check: $(codes "$f")  $(grep -q '^pub fn t()' "$f" && runall "$f")"; done
+fi

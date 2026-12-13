@@ -206,3 +206,14 @@
   - `regress`：**50 / 50 全部通过**；
   - `regress --catalog`：**一致**。
 - **专项与 48 条验收探针**：`E0355` 语料 **22/22**、`const_fn_tests` **7/7**、`c99_diff --filter G8:const_fn` **2/2（64/32 位 `NATIVE_OK`）**、`tsc` **0 错**、`lower_import_guard` **147 文件 0 违规 / 47/47**、`state_guard` **27/27 + 9/9**、`run_probes.sh` **48/48 全部符合期望**。
+
+## 复核结论
+
+- **结论：** 不通过（待用户裁定）
+- **复核方**：`claude-acceptance`，2026-12-14；复核对象 `dba0e286`（返工代码 `137ddccd`）；报告 [`2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework.md`](../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework.md)
+- **上一轮 A–E 与小修**：全部合格。首轮 48 条探针全部复跑，结论均符合预期；撤回变异 M_eq、MA 均变红；修法均为根本修复，`patch_census` 与首轮相同
+- **本轮新发现（硬熔断原因）**：
+  - **F（本单健全性缺陷）**：`const fn` 内对嵌套在结构体字段、元组分量或数组元素中的 `[N]T { fill: x }` 数组做元素写入时，`ConstEval` 静默丢弃写入，编译期结果与运行期不一致（例如 `s.arr[2] = 9` 编译期得 4、运行期得 9），且零诊断。错值能进入类型层：`[fil()]u8` 被定型为 `[4]u8`，而运行期 `fil()` 为 9。根因是 `sema/const_eval.ts` `AssignStmt` 物化惰性 `arr_fill` 后只在路径首段写回。首轮提交已存在，属首轮漏检，不是返工引入
+  - **G（误拒）**：`const fn` 中的 `own` 表达式一律报 `E0355`，泛型构造器 `make(own x: T) -> Wr<T>` 写不出来
+- **裁定请求**：见回执 `human_gate`。推荐退回实施线修 F + G，并补“`const { f() } == f()` 自动差分”守卫
+- **台账**：`D475` 修法本轮复核合格，因本单不通过，暂不追加“已验收”；未新增台账

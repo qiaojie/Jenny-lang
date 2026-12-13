@@ -1,0 +1,11 @@
+module lib
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+pub const fn same<T: Eq>(a: T, b: T) -> bool {
+    return a == b
+}

@@ -1,0 +1,66 @@
+module q13_alias
+
+struct S {
+    arr: [3]i64
+}
+
+const fn set1(m: mut []i64) -> void {
+    m[1] = 5
+}
+
+const fn copy_arr() -> i64 {
+    var a: [3]i64 = [3]i64 { fill: 0 }
+    var b: [3]i64 = a
+    b[0] = 1
+    return a[0] * 10 + b[0]
+}
+
+const fn copy_struct() -> i64 {
+    var s: S = S { arr: [3]i64 { 0, 0, 0 } }
+    var tt: S = s
+    tt.arr[0] = 1
+    return s.arr[0] * 10 + tt.arr[0]
+}
+
+const fn slice_write() -> i64 {
+    var a: [3]i64 = [3]i64 { 0, 0, 0 }
+    set1(a.as_mut_slice())
+    return a[1]
+}
+
+const fn slice_write_fill() -> i64 {
+    var a: [3]i64 = [3]i64 { fill: 0 }
+    a.as_mut_slice().swap(0, 2)
+    set1(a.as_mut_slice())
+    return a[1] * 10 + a[2]
+}
+
+const fn by_val_param(x: [3]i64) -> i64 {
+    var y: [3]i64 = x
+    y[0] = 100
+    return x[0]
+}
+
+const fn caller() -> i64 {
+    val a: [3]i64 = [3]i64 { 1, 2, 3 }
+    return by_val_param(a) * 10 + a[0]
+}
+
+pub fn a1() -> i64 { return const { copy_arr() } }
+pub fn b1() -> i64 { return copy_arr() }
+pub fn a2() -> i64 { return const { copy_struct() } }
+pub fn b2() -> i64 { return copy_struct() }
+pub fn a3() -> i64 { return const { slice_write() } }
+pub fn b3() -> i64 { return slice_write() }
+pub fn a4() -> i64 { return const { slice_write_fill() } }
+pub fn b4() -> i64 { return slice_write_fill() }
+pub fn a5() -> i64 { return const { caller() } }
+pub fn b5() -> i64 { return caller() }
+
+pub fn t() {
+    assert(a1() == b1())
+    assert(a2() == b2())
+    assert(a3() == b3())
+    assert(a4() == b4())
+    assert(a5() == b5())
+}

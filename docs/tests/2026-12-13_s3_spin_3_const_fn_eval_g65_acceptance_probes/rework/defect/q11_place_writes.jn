@@ -1,0 +1,74 @@
+module q11_place_writes
+
+struct S {
+    arr: [3]i64
+    inner: In
+}
+
+struct In {
+    k: i64
+    arr: [2]i64
+}
+
+const fn tup_arr() -> i64 {
+    var tp: (i64, [3]i64) = (1, [3]i64 { fill: 4 })
+    tp.p1[2] = 9
+    return tp.p1[2]
+}
+
+const fn st_arr() -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    s.arr[2] = 9
+    return s.arr[2]
+}
+
+const fn st_nested() -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    s.inner.k = 7
+    s.inner.arr[1] = 11
+    return s.inner.k * 100 + s.inner.arr[1]
+}
+
+const fn arr_of_st() -> i64 {
+    var a: [2]In = [2]In { fill: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    a[1].k = 5
+    a[1].arr[0] = 3
+    return a[1].k * 10 + a[1].arr[0]
+}
+
+const fn arr_of_tup() -> i64 {
+    var a: [2](i64, i64) = [2](i64, i64) { fill: (0, 0) }
+    a[1].p1 = 6
+    return a[1].p1
+}
+
+const fn compound() -> i64 {
+    var tp: (i64, [3]i64) = (1, [3]i64 { fill: 4 })
+    tp.p0 += 10
+    tp.p1[1] += 10
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    s.arr[0] *= 3
+    return tp.p0 * 10000 + tp.p1[1] * 100 + s.arr[0]
+}
+
+pub fn a1() -> i64 { return const { tup_arr() } }
+pub fn b1() -> i64 { return tup_arr() }
+pub fn a2() -> i64 { return const { st_arr() } }
+pub fn b2() -> i64 { return st_arr() }
+pub fn a3() -> i64 { return const { st_nested() } }
+pub fn b3() -> i64 { return st_nested() }
+pub fn a4() -> i64 { return const { arr_of_st() } }
+pub fn b4() -> i64 { return arr_of_st() }
+pub fn a5() -> i64 { return const { arr_of_tup() } }
+pub fn b5() -> i64 { return arr_of_tup() }
+pub fn a6() -> i64 { return const { compound() } }
+pub fn b6() -> i64 { return compound() }
+
+pub fn t() {
+    assert(a1() == b1())
+    assert(a2() == b2())
+    assert(a3() == b3())
+    assert(a4() == b4())
+    assert(a5() == b5())
+    assert(a6() == b6())
+}

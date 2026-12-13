@@ -1,0 +1,9 @@
+module r03_negate_min_overflow
+
+const fn negate(c: i8) -> i8 {
+    return -c
+}
+
+pub fn r() -> i8 {
+    return const { negate(-128) }
+}

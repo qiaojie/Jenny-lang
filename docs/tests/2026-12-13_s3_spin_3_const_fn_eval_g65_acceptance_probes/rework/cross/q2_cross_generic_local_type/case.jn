@@ -1,0 +1,17 @@
+module case
+
+import lib.{same}
+
+struct W {
+    x: i64
+}
+
+impl Eq for W {
+    pub fn eq(self, other: W) -> bool {
+        return self.x != other.x
+    }
+}
+
+pub fn c() -> bool {
+    return const { same(W { x: 1 }, W { x: 1 }) }
+}

@@ -1,0 +1,6 @@
+module r06_rt_paren
+
+pub fn r() -> i8 {
+    val x: i8 = -(128)
+    return x
+}

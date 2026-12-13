@@ -1,0 +1,7 @@
+module case
+
+import lib
+
+pub fn c() -> bool {
+    return const { lib.same(lib.V { x: 1 }, lib.V { x: 1 }) }
+}

@@ -1,0 +1,5 @@
+module r05_const_block_paren
+
+pub fn r() -> i8 {
+    return const { -(128) }
+}

@@ -1,0 +1,9 @@
+```jenny_decl
+module lib
+
+pub struct V {
+    pub x: i64
+}
+
+pub const fn eqv(a: V, b: V) -> bool
+```
