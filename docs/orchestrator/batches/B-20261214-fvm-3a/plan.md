@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261214-fvm-3a-aggregates-invariant-calls |         \| `backend/lower/abi.ts` \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| /        | 低 | 待处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -73,6 +73,11 @@
 - **做了什么**：已经完成了形式化验证器的 FVM-3a 阶段功能，现在验证器能直接处理结构体、枚举、可空类型、元组和字符的精确值域，并严格把关结构体不变式边界、模块化函数调用摘要、私有助手有界内联、互递归拦截和可信基审计报告。第 0 步核对提出的有效契约复用、标 @verify 破除内联超深链、以及低档位调用同模块公开方法补记可信基等补充项已全部落实，所有修改都严守验证器独立目录边界、没有触碰编译器其他通道。实测下来纯节点单元测试 12 项和真实 Z3 健全性测试 40 项全部通过，5 组撤回变异测试全部被立刻拦截，主控统一自检回归 50 项也全部通过，可以交给验收线独立复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m41s · 测试耗时 10m46s · Token 591.0k（in 415.8k / out 175.2k / think 36.6k / cache 13.79M） · 2 轮
 - **相关产出**：提交 `c67a9f13` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 4：主控预检未通过（2026-12-14 03:39:49 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,8 +85,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 51m51s（Agent 41m4s + 测试 10m46s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 51m56s（Agent 41m4s + 测试 10m52s）
 - **累计 Token 与费用**：agy 1.05M · claude 3.02M ($2.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 3 项）**：
