@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-fvm-2
-- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：9c67be2b
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 1h50m（Agent 1h9m + 测试 40m41s）；消耗：agy 1.29M · claude 10.87M ($5.28)
+- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：4fe4653e
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 1h53m（Agent 1h12m + 测试 40m41s）；消耗：agy 1.41M · claude 10.87M ($5.28)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-12-13 19:38:31 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 2 个，自主返工） |
 | 2026-12-13 20:11:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6bb733bb |
 | 2026-12-13 20:11:27 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
+| 2026-12-13 20:14:41 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c082d3bf |
 
 ## 主控实测
 
@@ -43,6 +44,8 @@
 - 在 D474（jrt 返回点按当前作用域求值 ensures）口径裁定前，本轮对返回点被内层局部变量遮蔽且被 ensures 引用的形参统一报 FV_UNSUPPORTED_CONSTRUCT 失败关闭，保证任意口径下绝不误判证毕。
 - 验收报告可选项 #4（w02：语句级 @trusted 声明局部绑定 val y = ... 后在后续语句读取 y 报 FV_UNSUPPORTED_CONSTRUCT）属完备性缺口而非健全性漏洞，已按建议在任务日志注明留待 FVM-3a 统一补齐。
 - 本轮无需更新台账（D474 属基线 jrt 既有缺陷，由验收线登记待用户裁定）。
+- D474（jrt 返回点 ensures 名字劫持）属基线既有缺陷且待用户裁定，本单在裁定前对返回点遮蔽形参保持 FV_UNSUPPORTED_CONSTRUCT 失败关闭。
+- 可选完备性缺口 w02（语句级 @trusted val 声明后在后续语句读取）按返工清单第 4 条允许继续保持失败关闭，留待 FVM-3a 一并补齐。
 
 ## 流程摩擦
 
