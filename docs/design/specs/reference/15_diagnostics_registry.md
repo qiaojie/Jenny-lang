@@ -19,6 +19,7 @@
 | `E05xx` | 模块、包、契约差分、FFI 桥接 |
 | `E06xx` | 外源内存 `raw`、块级 `mask [Unsafe]`、`@unsafe_api`、C ABI 布局 `@repr(C)` 与 FFI 互操作门禁 |
 | `E07xx` | 并发、锁、`.await`、边界证明 |
+| `E08xx` | 形式化验证（规约纯度、可证子集、目标证伪与求解器诊断；提示类警告归 `W08xx`） |
 | `E09xx` | AI 工程纪律（盲测与工具链门禁） |
 | `W0xxx` | 结构化警告，按所属码族编号，不计 `jenny check` 退出码（`R02 §8`） |
 
@@ -174,6 +175,7 @@
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | R04 §5 | `uncheck` 围栏内访问未证明在界内 |
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | R06 §6.3、C01 §7.2、R13 §9 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle(own)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽；`handle(own) U` 入 `DomainBound`，`P20-R7`） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | C01 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
+| `E0801` | `E0801_IMPURE_SPEC_EXPR` | E | 现行 | R01 §3.1、R05 §2.2 | 循环 `invariant` / `decreases` 或函数 `decreases` 规约表达式含副作用（赋值/复合赋值、`drop`、控制流跳转、堆/域分配、`mut`/`own` 实参、调用含 `mut`/`own` 形参或非空 `EffectSummary` 的函数、间接调用未知函数值）或误用仅限函数 `ensures` 的 `result` / `old(...)`（`P-41` `P41-Q6`，2026-12-13 `FVM-1` 落地；已实现） |
 | `W0201` | `W0201_GUARD_ESCAPE` | W | 现行 | R12 §5 | 句柄 guard（经弱柄、临时、函数返回等无法词法判定主柄位置的 guard；主柄位置锁能判的走 `E0202`）被 `return`、存入更长寿的树形结构、经 `own` 实参交给被调函数（2026-11-14 裁定）、被闭包捕获或跨 `.await` 存活；**可由 `@safe("…")` 消除**。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | R04 §5.1；R09 §4.1 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补，台账 `D130`）；**`@safe` 不可消** |
 | `W0203` | `W0203_REDUNDANT_OWN` | W | 现行 | R08 §2.1、§3.1 | 多写的 `own`：`own` 只作用于具名位置上的 `NeedsDrop` 值或未定泛型 `T`；写在 `TrivialCopy`、视图或临时值（字面量、构造表达式、调用返回值）上是空操作——值照常复制或原地构造，具名位置仍是 `Alive`、之后照常可用；不影响 `jenny check` 退出码（2026-11-15 用户裁定 D114；规范已落地，编译器随 `T-20261115-own-callsite-d114-d115` 落地）。`mut` 实参传给 `own` 形参、`own` 实参传给非 `own` 形参不属于本码，仍是 `E0211`；**`@safe` 不可消** |

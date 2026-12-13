@@ -145,7 +145,8 @@ pub fn clamp_score(raw: i32) -> i32 {
 1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；`for i in (0..n)` 同判（括号透明，§2.7）；
 2. **容器遍历**：`for item in c`（借用绑定，冻结公理见 [`R08 §4.4`](./08_ownership_and_borrowing.md)）、`for own item in own c`（消费式遍历，见 [`R08 §4.5`](./08_ownership_and_borrowing.md)）、`for i, item in c.enumerate()`（双绑定）。借用遍历 `for ... in c` 在类型层按内建 `iter fn` 协议脱糖为 `for ... in c.iterate()`，带序号遍历等价 `for i, x in c.enumerate()`（[`R17 §4`](./17_builtins_registry.md) 形态列登记 `iter` 的宿主才支持显式调用写法）；
 3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别，享有与专用 `loop` 等同的到达性分析与 `never` 推导——其 MIR 等价性为**目标值（待实测）**）；
-4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出或继续写 `break :outer` / `continue :outer`。
+4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出或继续写 `break :outer` / `continue :outer`；
+5. **循环不变式与停机测度（`invariant` / `decreases`）**：`while` 与 `for` 循环头在条件或迭代源之后、循环体 `{` 之前可附零条或多条 `invariant <expr>` 与至多一条 `decreases <expr>, ...`（`decreases` 为上下文关键字；循环头子句之间及循环头与 `{` 之间由解析器吸收换行，见 [`R14 §1.4`](./14_grammar_reference.md) 与附录 A；重复 `decreases` 或空列表报 `E0105`）。每条 `invariant` 在循环体作用域内（`for` 含迭代绑定，`while x is P` 含模式绑定）必须定型为 `bool`，`decreases` 列表每一项必须定型为整型（否则报 `E0345_TYPE_MISMATCH`）；所有循环 `invariant` / `decreases` 表达式必须纯且无副作用、不得使用 `result` 或 `old(...)`（违者报 `E0801_IMPURE_SPEC_EXPR`）。在普通 `jenny check` / `run` / `build`（`jrt` 与 C99 后端）中，循环 `invariant` / `decreases` 与 `@verify` / `@trusted` 一并在代码生成阶段完全透明擦除、零运行期开销，供独立形式化验证通道（`jenny verify`）消费。
 
 迭代冻结与三态遍历的语义权威（冻结公理、`for own` 消费移交、提前 `break` 的剩余元素析构）为 [`R08 §4.4`](./08_ownership_and_borrowing.md)–[`§4.5`](./08_ownership_and_borrowing.md)。
 

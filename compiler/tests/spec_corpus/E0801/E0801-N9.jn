@@ -1,0 +1,14 @@
+// case: E0801-N9
+// spec: R05 §2.2、R15 §2：函数 decreases 误用 old(...)（仅允许在函数 ensures 中）报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64
+    decreases old(n)
+{
+    if n <= 0 {
+        return 0
+    }
+    return bad(n - 1)
+}

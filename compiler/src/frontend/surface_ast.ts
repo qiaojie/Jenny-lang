@@ -576,12 +576,16 @@ export interface ForStmt extends Node {
   readonly secondType: TypeExpr | null;
   readonly iterMode: "own" | null; // in own c
   readonly iter: Expr;
+  readonly invariants?: readonly Expr[];
+  readonly decreases?: readonly Expr[];
   readonly body: Block;
 }
 export interface WhileStmt extends Node {
   readonly kind: "WhileStmt";
   readonly label: string | null;
   readonly cond: Expr;
+  readonly invariants?: readonly Expr[];
+  readonly decreases?: readonly Expr[];
   readonly body: Block;
 }
 export interface ReturnStmt extends Node {
@@ -781,6 +785,7 @@ export interface FnDecl extends Node {
   readonly ret: ReturnSpec | null;
   readonly mask: readonly string[] | null; // mask [...]
   readonly contracts: readonly ContractClause[];
+  readonly decreases?: readonly Expr[];
   readonly body: Block | null;
 }
 export type TraitMember = AssocTypeDecl | FnDecl;

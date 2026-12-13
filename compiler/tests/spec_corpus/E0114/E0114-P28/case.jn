@@ -1,0 +1,23 @@
+// case: E0114-P28
+// spec: R05 §2.2、R16 §2：.jni @verify 在 .jn 可省略，或显式写等价的 @verify("contracts")
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+pub fn f_omit(x: i64) -> i64 {
+    return x + 1
+}
+
+@verify("contracts")
+pub fn f_explicit(x: i64) -> i64 {
+    return x + 2
+}
+
+fn good() -> i64 {
+    val b: BoxVal = BoxVal { v: 10 }
+    val r: i64 = b.v + f_omit(1) + f_explicit(2)
+    assert(r == 16)
+    return r
+}

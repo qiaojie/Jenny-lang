@@ -1,0 +1,10 @@
+// case: E0105-N45
+// spec: R14 附录 A（DecreasesClause）：无函数体的 trait 抽象方法禁止写 decreases
+// expect: E0105
+// mode: run
+// milestone: M5
+
+trait Stepper {
+    fn step(self, n: i64) -> i64
+        decreases n
+}

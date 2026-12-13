@@ -1,0 +1,22 @@
+// case: E0105-P6
+// spec: R14 §1.4（D466，Q1=B）：块结尾 } 语句同行后接下一语句允许省分号，非块语句同行带显式分号合法，括号内多行闭包合法
+// expect: -
+// mode: run
+// milestone: M5
+
+fn apply(x: i64, f: fn(i64) -> i64) -> i64 {
+    return f(x)
+}
+
+fn good() -> i64 {
+    var s: i64 = 0; var k: i64 = 0
+    if s == 0 { s = 1 } k = 2
+    while k > 0 { s = s + 1; k = k - 1 } s = s + 10
+    for i in 0..3 { s = s + i } s = s + 100
+    val r: i64 = apply(s, fn(v: i64) -> i64 {
+        val t: i64 = v + 1
+        return t
+    })
+    assert(r == 117)
+    return r
+}

@@ -35,8 +35,8 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 150 条产生式（P-30 S3-Spin-1 增 ConstFnDecl / ConstBlockExpr / TopSpinIf / TopDeclBlock / SpinIfExpr / MetaIdent；此前 144）", () => {
-  assert.equal(analysis.productions.length, 150);
+await test("附录 A 解析出 151 条产生式（2026-12-13 FVM-1 / P-41 增 DecreasesClause；此前 150：P-30 S3-Spin-1 增 6 条）", () => {
+  assert.equal(analysis.productions.length, 151);
 });
 await test("§1.2 关键字表 = 49 项（2026-11-02 P-07 删 try），且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 49);

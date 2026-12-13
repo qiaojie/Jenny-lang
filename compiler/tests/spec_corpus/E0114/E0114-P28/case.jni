@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+@verify
+pub struct BoxVal {
+    v: i64
+}
+
+@verify
+pub fn f_omit(x: i64) -> i64
+
+@verify
+pub fn f_explicit(x: i64) -> i64
+```

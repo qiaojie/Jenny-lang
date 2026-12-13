@@ -1,0 +1,12 @@
+// case: E0105-N46
+// spec: R14 附录 A（DecreasesClause）：const fn 禁止写 decreases
+// expect: E0105
+// mode: run
+// milestone: M5
+// vnext: true
+
+const fn bad(n: i64) -> i64
+    decreases n
+{
+    return n
+}

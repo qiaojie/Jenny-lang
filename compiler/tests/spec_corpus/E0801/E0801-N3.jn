@@ -1,0 +1,20 @@
+// case: E0801-N3
+// spec: R01 §3.1、R05 §2.2、R15 §2：循环 invariant 调用含 mut 形参/实参的函数报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+fn bump(mut x: i64) -> bool {
+    x = x + 1
+    return x >= 0
+}
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant bump(mut i)
+    {
+        i = i + 1
+    }
+    return i
+}

@@ -1,0 +1,10 @@
+// case: E0112-N34
+// spec: R16 §2（@trusted）：@trusted 挂于块尾表达式报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+fn bad(x: i64) -> void {
+    @trusted("不能挂块尾表达式")
+    x + 1
+}

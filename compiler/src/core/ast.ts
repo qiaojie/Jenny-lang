@@ -815,6 +815,8 @@ export interface ForStmt extends Node {
   readonly secondType: TypeExpr | null;
   readonly iterMode: "own" | null; // in own c
   readonly iter: Expr;
+  readonly invariants?: readonly Expr[];
+  readonly decreases?: readonly Expr[];
   readonly body: Block;
   /** S5c-3：检查器判定迭代源是 `iter fn` 调用时写入（`binary`：二元负载）；取代 sema_notes 的 forIter */
   readonly iterFn?: { readonly binary: boolean };
@@ -829,6 +831,8 @@ export interface WhileStmt extends Node {
   readonly kind: "WhileStmt";
   readonly label: string | null;
   readonly cond: Expr;
+  readonly invariants?: readonly Expr[];
+  readonly decreases?: readonly Expr[];
   readonly body: Block;
 }
 export interface ReturnStmt extends Node {
@@ -1008,6 +1012,7 @@ export interface FnDecl extends Node {
   readonly ret: ReturnSpec | null;
   readonly mask: readonly string[] | null; // mask [...]
   readonly contracts: readonly ContractClause[];
+  readonly decreases?: readonly Expr[];
   readonly body: Block | null;
 }
 export type TraitMember = AssocTypeDecl | FnDecl;

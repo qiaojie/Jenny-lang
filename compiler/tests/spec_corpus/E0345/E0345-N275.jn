@@ -8,4 +8,4 @@ trait Tr { fn t(self) -> i64 }
 struct S { v: i64 }
 impl Tr for S { fn t(self) -> i64 { return self.v } }
 struct H { a: i64 }
-fn f(c: dyn Tr) -> i64 { val h = H { a: c }  return h.a }
+fn f(c: dyn Tr) -> i64 { val h = H { a: c }; return h.a }

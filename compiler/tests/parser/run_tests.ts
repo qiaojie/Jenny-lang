@@ -51,10 +51,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（150 条产生式无一遗漏；P-30 S3-Spin-1 增 ConstFnDecl / ConstBlockExpr / TopSpinIf / TopDeclBlock / SpinIfExpr / MetaIdent） ---------
-test("覆盖表条目 = 150 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（151 条产生式无一遗漏；2026-12-13 FVM-1 增 DecreasesClause；此前 150） ---------
+test("覆盖表条目 = 151 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 150);
+  assert.equal(all.size, 151);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -514,6 +514,53 @@ test("P-32 打印器往返：约束别名 + 与 2B 混写（A | B + Tr）往返�
     const r = parse(M(bad), "<p32-neg>");
     assert.ok(r.diagnostics.length > 0 && r.diagnostics.some((d) => (!d.code || d.code.startsWith("E0105")) && d.message.includes("+")), `${bad} 应报 E0105`);
   }
+});
+
+test("FVM-1 打印器往返：while/for invariant/decreases、fn decreases 与 @verify/@trusted 往返恒等", () => {
+  const src = M(
+    `@verify("full")\n` +
+      `struct Counter {\n  v: i64\n}\n` +
+      `@verify("contracts")\n` +
+      `@trusted("审计算法")\n` +
+      `fn sum(n: i64) -> i64\n  requires n >= 0\n  decreases n, n + 1\n{\n` +
+      `  var i: i64 = 0\n` +
+      `  var acc: i64 = 0\n` +
+      `  while i < n\n    invariant 0 <= i && i <= n\n    invariant acc >= 0\n    decreases n - i\n  {\n` +
+      `    @trusted("已知不溢出")\n    acc = acc + i\n    i = i + 1\n  }\n` +
+      `  for k in 0..n\n    invariant 0 <= k\n    decreases n - k\n  {\n` +
+      `    acc = acc + k\n  }\n` +
+      `  return acc\n}`,
+  );
+  const first = parse(src, "<fvm1-1>");
+  assert.deepEqual(first.diagnostics, [], fmtDiags(first.diagnostics));
+  const printed = printModule(first.ast);
+  const second = parse(printed, "<fvm1-2>");
+  assert.deepEqual(second.diagnostics, [], `打印成 ${printed}：${fmtDiags(second.diagnostics)}`);
+  assert.ok(astEquivalent(first.ast, second.ast), `往返后 AST 不同：打印成\n${printed}`);
+  assert.ok(printed.includes("invariant 0 <= i && i <= n"), printed);
+  assert.ok(printed.includes("decreases n, n + 1"), printed);
+  assert.ok(printed.includes("decreases n - i"), printed);
+  assert.ok(printed.includes("decreases n - k"), printed);
+});
+
+test("FVM-1 CLI：jenny verify 占位入口懒加载返回退出码 2（含 --json 结构化输出）", () => {
+  let status = 0;
+  let out = "";
+  try {
+    out = execFileSync(process.execPath, [join(compilerDir, "src", "jenny.ts"), "verify", "--json", "demo.jn"], {
+      cwd: compilerDir,
+      encoding: "utf8",
+    });
+  } catch (e) {
+    status = (e as { status: number }).status;
+    out = (e as { stdout: string }).stdout;
+  }
+  assert.equal(status, 2, "FVM-1 占位 verify 子命令应返回退出码 2");
+  const report = JSON.parse(out);
+  assert.equal(report.status, "unimplemented");
+  assert.equal(report.phase, "FVM-1");
+  assert.equal(report.plannedPhase, "FVM-2");
+  assert.equal(report.target, "demo.jn");
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

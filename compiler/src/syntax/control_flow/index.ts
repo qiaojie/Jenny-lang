@@ -105,6 +105,7 @@ function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["pee
   p.expect("in");
   const iterMode = p.at("own") ? (p.next(), "own" as const) : null;
   const iter = p.parseCondExpr();
+  const { invariants, decreases } = p.parseLoopClauses();
   p.loopLabels.push(label);
   let body: Block;
   try {
@@ -124,6 +125,8 @@ function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["pee
     secondType: second?.type ?? null,
     iterMode,
     iter,
+    ...(invariants !== undefined ? { invariants } : {}),
+    ...(decreases !== undefined ? { decreases } : {}),
     body,
     span: mergeSpans(start, body.span),
   };
@@ -132,6 +135,7 @@ function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["pee
 function parseWhile(p: Parser, label: string | null, start: ReturnType<Parser["peek"]>["span"]): Stmt {
   p.expect("while");
   const cond = p.parseCondExpr();
+  const { invariants, decreases } = p.parseLoopClauses();
   p.loopLabels.push(label);
   let body: Block;
   try {
@@ -139,7 +143,15 @@ function parseWhile(p: Parser, label: string | null, start: ReturnType<Parser["p
   } finally {
     p.loopLabels.pop();
   }
-  return { kind: "WhileStmt", label, cond, body, span: mergeSpans(start, body.span) };
+  return {
+    kind: "WhileStmt",
+    label,
+    cond,
+    ...(invariants !== undefined ? { invariants } : {}),
+    ...(decreases !== undefined ? { decreases } : {}),
+    body,
+    span: mergeSpans(start, body.span),
+  };
 }
 
 export const feature: SyntaxFeature = {

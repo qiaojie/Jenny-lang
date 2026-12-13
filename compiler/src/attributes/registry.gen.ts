@@ -28,6 +28,8 @@ export const ATTRIBUTES: readonly AttrSpec[] = [
   { name: "unsafe_api", status: "现行", category: "声明", positions: ["FnDecl"], arg: "string" },
   { name: "safe_send", status: "现行", category: "声明", positions: ["StructDecl"], arg: "string" },
   { name: "safe_sync", status: "现行", category: "声明", positions: ["StructDecl"], arg: "string" },
+  { name: "verify", status: "现行", category: "声明", positions: ["FnDecl", "StructDecl"], arg: "opt_string" },
+  { name: "trusted", status: "现行", category: "实现", positions: ["FnDecl", "Stmt"], arg: "string" },
   { name: "export_c", status: "vnext", category: "声明", positions: ["FnDecl"], arg: "opt_string" },
   { name: "extern", status: "vnext", category: "声明", positions: ["FnDecl"], arg: "string" },
   { name: "example", status: "预留", category: null, positions: [], arg: null },

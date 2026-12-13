@@ -1,0 +1,15 @@
+// case: E0345-N456
+// spec: R01 §3.1：while 循环 invariant 表达式类型必须为 bool，非 bool 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant i + 1
+    {
+        i = i + 1
+    }
+    return i
+}

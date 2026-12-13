@@ -3044,6 +3044,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           w.itemTy = elemTy !== null && !tyHasOpaque(elemTy) ? (normalizeTy(dc, elemTy) ?? elemTy) : undefined;
           w.secondTy = undefined;
         });
+        checkLoopSpecs(dc, s.invariants, s.decreases, inner);
         blockLits(dc, s.body, null, inner);
         return;
       }
@@ -3086,6 +3087,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         w.itemTy = s.item !== null ? tyOfBind(s.item) : undefined;
         w.secondTy = s.second !== null ? tyOfBind(s.second) : undefined;
       });
+      checkLoopSpecs(dc, s.invariants, s.decreases, inner);
       blockLits(dc, s.body, null, inner);
       return;
     }
@@ -3094,6 +3096,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       check(dc, s.cond, BOOL, env, "while 条件");
       const bodyEnv = new Map(env);
       bindCond(dc, s.cond, bodyEnv); // `while x is P` 绑定在循环体可见
+      checkLoopSpecs(dc, s.invariants, s.decreases, bodyEnv);
       blockLits(dc, s.body, null, bodyEnv);
       return;
     }
@@ -3115,6 +3118,44 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       return;
     default: return;
   }
+}
+
+/** 校验循环 / 函数 decreases 表达式列表：每项须定型为整型（R01 §3.1、R05 §2.2，违者报 E0345） */
+export function checkDecreasesExprs(
+  dc: DeclCheckCtx,
+  exprs: readonly Expr[] | undefined,
+  env: Map<string, TypeExpr>,
+  where: string,
+): void {
+  if (exprs === undefined || exprs.length === 0) return;
+  for (const e of exprs) {
+    check(dc, e, null, env, where);
+    const rawTy = e.ty ?? synth(dc, e, env);
+    if (rawTy === null) continue;
+    const ty = expandTypeAlias(dc, rawTy) ?? rawTy;
+    if (tyHasOpaque(ty)) continue;
+    if (!satisfiesCandidateSet(dc, ty, INT_SET, dc.state.ctx.typeParamSets)) {
+      diag(
+        dc,
+        E0345,
+        `${where} 表达式必须为整型（i8..i64 / u8..u64 / isize / usize），得到 \`${showType(dc, ty)}\``,
+        e.span,
+      );
+    }
+  }
+}
+
+/** 校验循环头 invariant（bool）与 decreases（整型） */
+function checkLoopSpecs(
+  dc: DeclCheckCtx,
+  invariants: readonly Expr[] | undefined,
+  decreases: readonly Expr[] | undefined,
+  env: Map<string, TypeExpr>,
+): void {
+  for (const inv of invariants ?? []) {
+    check(dc, inv, BOOL, env, "循环 invariant");
+  }
+  checkDecreasesExprs(dc, decreases, env, "循环 decreases");
 }
 
 /**

@@ -506,11 +506,18 @@ function printStmt(stmt: Stmt, ind: string): string {
       s += " in ";
       if (stmt.iterMode !== null) s += `${stmt.iterMode} `;
       s += printCond(stmt.iter, ind);
-      return `${s} ${printBlock(stmt.body, ind)}`;
+      const clauses = printLoopClauses(stmt.invariants, stmt.decreases, `${ind}    `);
+      return clauses.length === 0
+        ? `${s} ${printBlock(stmt.body, ind)}`
+        : `${s}\n${clauses.join("\n")}\n${ind}${printBlock(stmt.body, ind)}`;
     }
     case "WhileStmt": {
       const label = stmt.label !== null ? `:${stmt.label} ` : "";
-      return `${ind}${label}while ${printCond(stmt.cond, ind)} ${printBlock(stmt.body, ind)}`;
+      const head = `${ind}${label}while ${printCond(stmt.cond, ind)}`;
+      const clauses = printLoopClauses(stmt.invariants, stmt.decreases, `${ind}    `);
+      return clauses.length === 0
+        ? `${head} ${printBlock(stmt.body, ind)}`
+        : `${head}\n${clauses.join("\n")}\n${ind}${printBlock(stmt.body, ind)}`;
     }
     case "ReturnStmt":
       return stmt.value === null ? `${ind}return` : `${ind}return ${printExpr(stmt.value, 0, ind)}`;
@@ -598,13 +605,30 @@ function printContract(c: ContractClause, ind: string): string {
   return `${ind}ensures ${printCond(c.expr, ind)}`;
 }
 
-/** FnHeader（含契约换行布局）+ 可选块体；trait 方法无块 = 纯签名 */
+/** 打印循环头 invariant / decreases 子句行（空 = 无子句） */
+function printLoopClauses(
+  invariants: readonly Expr[] | undefined,
+  decreases: readonly Expr[] | undefined,
+  ind: string,
+): string[] {
+  const lines: string[] = [];
+  for (const inv of invariants ?? []) lines.push(`${ind}invariant ${printCond(inv, ind)}`);
+  if (decreases !== undefined && decreases.length > 0) {
+    lines.push(`${ind}decreases ${decreases.map((e) => printCond(e, ind)).join(", ")}`);
+  }
+  return lines;
+}
+
+/** FnHeader（含契约与 decreases 换行布局）+ 可选块体；trait 方法无块 = 纯签名 */
 function printFnDecl(d: Extract<TopDecl, { kind: "FnDecl" }>, ind: string): string {
   let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${d.isConst ? "const " : ""}${d.isIter ? "iter " : ""}${d.isAsync ? "async " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
   head += `(${printParams(d.params, d.variadic, ind)})`;
   if (d.ret !== null) head += ` -> ${printReturnSpec(d.ret)}`;
   if (d.mask !== null) head += ` mask [${d.mask.join(", ")}]`;
   const lines = [head, ...d.contracts.map((c) => printContract(c, `${ind}    `))];
+  if (d.decreases !== undefined && d.decreases.length > 0) {
+    lines.push(`${ind}    decreases ${d.decreases.map((e) => printCond(e, `${ind}    `)).join(", ")}`);
+  }
   if (d.body !== null) lines[lines.length - 1] += ` ${printBlock(d.body, lines.length > 1 ? `${ind}    ` : ind)}`;
   return lines.join("\n");
 }

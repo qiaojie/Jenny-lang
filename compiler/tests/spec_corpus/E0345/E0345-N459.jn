@@ -1,0 +1,13 @@
+// case: E0345-N459
+// spec: R05 §2.2：函数 decreases 表达式类型必须为整型，结构体报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Pair { a: i64, b: i64 }
+
+fn bad(p: Pair) -> i64
+    decreases p
+{
+    return p.a
+}

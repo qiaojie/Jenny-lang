@@ -63,7 +63,7 @@ import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
 import { checkReturnExits, synth, probeType, resolveExprType } from "./synth.ts";
 import { probeInvariantCheck, probeSelfCheck } from "./probe_guard.ts";
-import { checkGuardParamModes, check, blockLits } from "./check.ts";
+import { checkGuardParamModes, check, blockLits, checkDecreasesExprs } from "./check.ts";
 import { settlePostInstantiations } from "./post_inst.ts";
 
 /** 无实参的单段类型名；`W<T>` 与 `Self.X` 都不是。 */
@@ -441,6 +441,7 @@ export const visitFn = (dc: DeclCheckCtx,
     check(dc, c.expr, BOOL, env, "契约子句");
       if (c.kind === "RequiresClause" && c.elseExpr) check(dc, c.elseExpr, null, env, "requires else");
   }
+  checkDecreasesExprs(dc, d.decreases, env, "函数 decreases");
   if (d.body !== null) {
     checkReturnExits(dc, d.name, d.ret?.type ?? null, d.body, d.span, env, d.isIter === true);
     blockLits(dc, d.body, null, env);

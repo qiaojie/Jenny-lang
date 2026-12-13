@@ -12,13 +12,21 @@
 //   按规范化后的 compiler 相对路径判定六类目录/文件的导入方向约束，区分值导入与纯类型导入
 //   （仅 `import type` / `export type` / `ImportTypeNode` 视作纯类型导入，符合 verbatimModuleSyntax）。
 //
-// 规则矩阵（设计卡 §3.4）：
+// 规则矩阵（设计卡 §3.4；C99-0 增 7/8；FVM-1 增 9）：
 //   1. src/backend/lower/**
 //   2. runtime/{gc_rt,gc_audit,golden_stream,profiler}.ts
 //   3. runtime/arena_rt.ts
 //   4. runtime/jrt.ts
 //   5. src/core/**
 //   6. src/backend/js/**（含 gen.ts 精确到“文件 -> 目标”的两条显式白名单）
+//   7. src/backend/c99/**（零白名单禁 verify/、backend/js/、sema/check.ts 与 runtime/）
+//   8. 中立 sema 纯数据模块反向约束（const_eval / drop_eff / param_placement）
+//   9. src/fv/** 边界与反向隔离（FVM-1 / MVP-Q5）：
+//      - 9a：src/fv/** 仅允许导入 node:*、src/fv/**、src/core/**、src/sema/**、
+//        src/check_file.ts、src/frontend/span.ts；严禁 verify/、backend/、runtime/、jenny*
+//      - 9b：src/frontend/**、src/sema/**、src/verify/**、src/backend/**、runtime/**、
+//        src/check_file.ts、src/jenny.ts 严禁以任何方式反向导入 src/fv/**
+//      - 9c：src/jenny_cli.ts 对 src/fv/** 仅允许静态字符串字面量动态 import("./fv/index.ts")
 //
 // 用法（在 compiler/ 下运行）：
 //   node tools/lower_import_guard.ts [--self-test] [--root <compilerDir>]
@@ -232,16 +240,24 @@ export function normalizeTarget(
   return resolveTarget(relFile, specifier, compilerRoot).target;
 }
 
+function isFvReverseBannedFile(file: string): boolean {
+  return (
+    file.startsWith("src/frontend/") ||
+    file.startsWith("src/sema/") ||
+    file.startsWith("src/verify/") ||
+    file.startsWith("src/backend/") ||
+    file.startsWith("runtime/") ||
+    file === "src/check_file.ts" ||
+    file === "src/jenny.ts"
+  );
+}
+
 function isManagedFile(file: string): boolean {
   return (
-    file.startsWith("src/backend/lower/") ||
-    file.startsWith("src/backend/c99/") ||
-    NEUTRAL_SEMA_GUARDED_FILES.has(file) ||
-    RT_ISOLATED_FILES.has(file) ||
-    file === "runtime/arena_rt.ts" ||
-    file === "runtime/jrt.ts" ||
-    file.startsWith("src/core/") ||
-    file.startsWith("src/backend/js/")
+    file.startsWith("src/fv/") ||
+    isFvReverseBannedFile(file) ||
+    file === "src/jenny_cli.ts" ||
+    file.startsWith("src/core/")
   );
 }
 
@@ -266,6 +282,46 @@ export function checkSingleImport(
     return { ok: false, rule: `受管文件禁止导入 compiler 根之外的路径（${resolved.target}）` };
   }
   const target = resolved.target;
+
+  // 9a. compiler/src/fv/** 出向白名单（FVM-1 / MVP-Q5）
+  if (file.startsWith("src/fv/")) {
+    if (target.startsWith("src/verify/")) return { ok: false, rule: "fv/ 禁止导入 verify/（含 import type）" };
+    if (target.startsWith("src/backend/")) return { ok: false, rule: "fv/ 禁止导入 backend/（含 import type）" };
+    if (target.startsWith("runtime/")) return { ok: false, rule: "fv/ 禁止导入 runtime/（含 import type）" };
+    if (target === "src/jenny.ts" || target === "src/jenny_cli.ts") {
+      return { ok: false, rule: "fv/ 禁止导入 jenny.ts / jenny_cli.ts" };
+    }
+    const allowed =
+      target.startsWith("node:") ||
+      target.startsWith("src/fv/") ||
+      target.startsWith("src/core/") ||
+      target.startsWith("src/sema/") ||
+      target === "src/check_file.ts" ||
+      target === "src/frontend/span.ts";
+    if (!allowed) {
+      return { ok: false, rule: "fv/ 仅允许导入 node:*、src/fv/**、src/core/**、src/sema/**、src/check_file.ts 与 src/frontend/span.ts" };
+    }
+    return { ok: true };
+  }
+
+  // 9c. compiler/src/jenny_cli.ts 懒加载专规：仅允许静态字符串字面量动态 import("./fv/index.ts")
+  if (file === "src/jenny_cli.ts") {
+    if (target.startsWith("src/fv/")) {
+      if (imp.kind === "dynamic_import" && target === "src/fv/index.ts") {
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        rule: 'jenny_cli.ts 对 src/fv/** 仅允许静态字符串字面量动态 import("./fv/index.ts")，禁止顶层静态导入或导入非入口模块',
+      };
+    }
+    return { ok: true };
+  }
+
+  // 9b. 常规通道反向隔离禁令（禁止任何方式导入 src/fv/**）
+  if (isFvReverseBannedFile(file) && target.startsWith("src/fv/")) {
+    return { ok: false, rule: `${file} 禁止反向导入 src/fv/**（含 import type 与动态 import()）` };
+  }
 
   // 1. compiler/src/backend/lower/**
   if (file.startsWith("src/backend/lower/")) {
@@ -440,15 +496,21 @@ function collectTsFiles(dir: string, acc: string[]): void {
   }
 }
 
-/** 收集磁盘上六类受管目标文件（尚未创建的目录或文件自动跳过，不报错） */
+/** 收集磁盘上九类受管目标文件（尚未创建的目录或文件自动跳过，不报错） */
 export function collectManagedFiles(compilerRoot: string): Map<string, string> {
   const paths: string[] = [];
-  collectTsFiles(join(compilerRoot, "src", "backend", "lower"), paths);
-  collectTsFiles(join(compilerRoot, "src", "backend", "c99"), paths);
+  collectTsFiles(join(compilerRoot, "src", "fv"), paths);
+  collectTsFiles(join(compilerRoot, "src", "frontend"), paths);
+  collectTsFiles(join(compilerRoot, "src", "sema"), paths);
+  collectTsFiles(join(compilerRoot, "src", "verify"), paths);
+  collectTsFiles(join(compilerRoot, "src", "backend"), paths);
   collectTsFiles(join(compilerRoot, "src", "core"), paths);
-  collectTsFiles(join(compilerRoot, "src", "backend", "js"), paths);
+  collectTsFiles(join(compilerRoot, "runtime"), paths);
   for (const rel of [
     ...NEUTRAL_SEMA_GUARDED_FILES,
+    "src/check_file.ts",
+    "src/jenny.ts",
+    "src/jenny_cli.ts",
     "runtime/gc_rt.ts",
     "runtime/gc_audit.ts",
     "runtime/golden_stream.ts",
@@ -863,6 +925,91 @@ const SELF_TESTS: readonly SelfTestCase[] = [
       `export const dynDoc = "import('../../verify/foo.ts')";`,
       `import type { TypeExpr } from "../../core/ast.ts";`,
       `export type Ok = TypeExpr;`,
+    ].join("\n"),
+    expectViolations: 0,
+  },
+
+  // ---- 第 9 条规则（FVM-1 / MVP-Q5）：src/fv/** 边界与反向隔离 ----
+  {
+    name: "规则 9a 反例 1：fv/ 导入 verify/（含 import type）必拦",
+    file: "src/fv/vcgen.ts",
+    code: [
+      `import { checkOwnership } from "../verify/ownership_checker.ts";`,
+      `import type { DeclIndex } from "../verify/decl_check/decl_index.ts";`,
+      `export const ok = checkOwnership;`,
+      `export type D = DeclIndex;`,
+    ].join("\n"),
+    expectViolations: 2,
+    expectRuleSubstr: "fv/ 禁止导入 verify/",
+  },
+  {
+    name: "规则 9a 反例 2：fv/ 导入 backend/、runtime/、jenny.ts、jenny_cli.ts 必拦",
+    file: "src/fv/driver.ts",
+    code: [
+      `import { lowerProgram } from "../backend/lower/index.ts";`,
+      `import { run } from "../../runtime/jrt.ts";`,
+      `import "../jenny.ts";`,
+      `import { runJennyCli } from "../jenny_cli.ts";`,
+      `export const x = [lowerProgram, run, runJennyCli];`,
+    ].join("\n"),
+    expectViolations: 4,
+  },
+  {
+    name: "规则 9a 正例：fv/ 合法导入 core/、sema/、check_file.ts、frontend/span.ts、node:* 与 fv 内部",
+    file: "src/fv/index.ts",
+    code: [
+      `import { readFileSync } from "node:fs";`,
+      `import type { ModuleFile } from "../core/ast.ts";`,
+      `import { checkSema } from "../sema/check.ts";`,
+      `import { checkFile } from "../check_file.ts";`,
+      `import type { SourceSpan } from "../frontend/span.ts";`,
+      `import type { VerifyOptions } from "./types.ts";`,
+      `export const ok = [readFileSync, checkSema, checkFile];`,
+      `export type T = [ModuleFile, SourceSpan, VerifyOptions];`,
+    ].join("\n"),
+    expectViolations: 0,
+  },
+  {
+    name: "规则 9b 反例 1：check_file.ts 与 jenny.ts 静态或动态导入 fv/ 必拦",
+    file: "src/check_file.ts",
+    code: [
+      `import type { VerifyOptions } from "./fv/types.ts";`,
+      `export async function bad() { return await import("./fv/index.ts"); }`,
+      `export type T = VerifyOptions;`,
+    ].join("\n"),
+    expectViolations: 2,
+    expectRuleSubstr: "禁止反向导入 src/fv/**",
+  },
+  {
+    name: "规则 9b 反例 2：frontend/、sema/、verify/、backend/、runtime/ 反向导入 fv/ 必拦",
+    file: "src/sema/check.ts",
+    code: `import type { VerifyOptions } from "../fv/types.ts";\nexport type T = VerifyOptions;\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "禁止反向导入 src/fv/**",
+  },
+  {
+    name: "规则 9c 反例：jenny_cli.ts 顶层静态 import（含 import type）./fv/ 或导入非入口 ./fv/types.ts 必拦",
+    file: "src/jenny_cli.ts",
+    code: [
+      `import { runVerifyCli } from "./fv/index.ts";`,
+      `import type { VerifyOptions } from "./fv/types.ts";`,
+      `export async function badDyn() { return await import("./fv/types.ts"); }`,
+      `export const ok = runVerifyCli;`,
+      `export type T = VerifyOptions;`,
+    ].join("\n"),
+    expectViolations: 3,
+    expectRuleSubstr: '仅允许静态字符串字面量动态 import("./fv/index.ts")',
+  },
+  {
+    name: "规则 9c 正例：jenny_cli.ts 静态字符串字面量动态 import(\"./fv/index.ts\") 放行",
+    file: "src/jenny_cli.ts",
+    code: [
+      `import { frontendRun } from "./check_file.ts";`,
+      `export async function runVerify(args: readonly string[]) {`,
+      `  const { runVerifyCli } = await import("./fv/index.ts");`,
+      `  return runVerifyCli(args);`,
+      `}`,
+      `export const ok = frontendRun;`,
     ].join("\n"),
     expectViolations: 0,
   },

@@ -1,0 +1,33 @@
+// case: E0345-P129
+// spec: R01 §3.1、R05 §2.2：for/while invariant 为 bool、for/while/fn decreases 各项为整型（含无符号与多分量字典序）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn ack_like(m: u64, n: i64) -> i64
+    decreases m, n
+{
+    if m == 0 || n <= 0 {
+        return n
+    }
+    return ack_like(m - 1, n - 1)
+}
+
+fn sum_for(n: i64) -> i64 {
+    var acc: i64 = 0
+    for i in 0..n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        acc = acc + i
+    }
+    return acc
+}
+
+fn good() -> i64 {
+    val a: i64 = ack_like(2, 5)
+    val b: i64 = sum_for(5)
+    assert(a == 3)
+    assert(b == 10)
+    return a + b
+}

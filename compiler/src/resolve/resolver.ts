@@ -858,6 +858,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
             bind(inner, s.second, "value", s.span);
           }
         }
+        for (const inv of s.invariants ?? []) walkExpr(inner, inv);
+        for (const dec of s.decreases ?? []) walkExpr(inner, dec);
         walkBlock(inner, s.body);
         return;
       }
@@ -865,6 +867,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkExpr(stack, s.cond);
         const inner: Scope[] = [...stack, { names: new Map() }];
         for (const p of isPatterns(s.cond)) bindPattern(inner, p);
+        for (const inv of s.invariants ?? []) walkExpr(inner, inv);
+        for (const dec of s.decreases ?? []) walkExpr(inner, dec);
         walkBlock(inner, s.body);
         return;
       }
@@ -942,6 +946,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     for (const c of fn.contracts) {
       walkExpr(inner, c.expr);
       if (c.kind === "RequiresClause") walkExpr(inner, c.elseExpr);
+    }
+    if (fn.kind === "FnDecl") {
+      for (const dec of fn.decreases ?? []) walkExpr(inner, dec);
     }
     if (fn.body !== null) walkBlock(inner, fn.body);
   };

@@ -103,6 +103,7 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "sizeof", // TypeQueryExpr（上下文关键字，2026-10-31 S1.4c-2 / P-15）
   "alignof",
   "typeid",
+  "decreases", // DecreasesClause（上下文关键字，2026-12-13 FVM-1 / P-41）
   "e",
   "E",
   "n",
@@ -127,7 +128,7 @@ const UNDEFINED_REF_WHITELIST: ReadonlyMap<string, string> = new Map([
 
 const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "(", ")", "[", "]", "{", "}", // 分组 / 块 / 下标 / 列表括号
-  ",", ":", // 分隔（路径分隔符 "." 属 §1.5 第 1 级后缀访问；"::" 已删除）
+  ",", ":", ";", // 分隔（路径分隔符 "." 属 §1.5 第 1 级后缀访问；"::" 已删除；";" 见 Block 同行语句分隔）
   "->", "=>", // 返回类型 / match 臂 / 闭包单行体 / 蓝图断言
   "...", // VariadicParam
   "_", // 管道占位 / 通配模式

@@ -31,7 +31,7 @@
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（见 `R05 §4`）；
 - **创建、释放与构造**：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）；`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)`、`arena(mut)`、`raw(mut)` 中的 `mut` 仍是保留字；
-- **其他**：`c`（仅 `import c "..." as X`）；`to`（`delegate ... to`）；`copy`（闭包捕获）；`await`（`.await` 后缀，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`async`（仅 `fn` 之前，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`static`（仅顶层声明开头，含属性之后）；`rcheck`（仅语句开头且紧跟 `(`，运行期借用围栏，见 `R12 §5`）；`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，见 `R03 §2.2`）；
+- **其他**：`c`（仅 `import c "..." as X`）；`to`（`delegate ... to`）；`copy`（闭包捕获）；`await`（`.await` 后缀，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`async`（仅 `fn` 之前，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`static`（仅顶层声明开头，含属性之后）；`rcheck`（仅语句开头且紧跟 `(`，运行期借用围栏，见 `R12 §5`）；`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，见 `R03 §2.2`）；`decreases`（仅在 `while` / `for` 循环头完整条件/迭代源之后的子句位与 `.jn` 函数头契约区生效；其余所有位置均为普通标识符，可作变量、字段、参数与行首赋值目标）；
 - **结果与可空构造**：`some` / `ok` / `err` 仅在模式位置与构造表达式位置（其后紧跟 `(`）为终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
 **未放开（`vnext`）关键字门禁**：表中 `iter`、`yield`（用户定义生成器，见 `R01 §6.2`）、`delegate`（见 `R03 §1`）及上下文关键字 `async`、`await`（见 [`C01 §1`](../candidate/01_concurrency_and_fiber.md)）当前受特性门禁保护，在现行版本中使用报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`。
@@ -55,23 +55,25 @@
 
 ### 1.4 分号省略与续行（ASI）
 
-语句以换行符 `\n` 自然终结；同一行书写多条语句时才使用 `;` 分隔。当且仅当满足以下任一条件时，换行**不触发**语句终结：
+语句以换行符 `\n` 自然终结；同一行书写多条语句时须使用 `;` 分隔（非块语句同一行相邻无 `;` 报 `E0105_PARSE_ERROR`；以 `}` 结尾的块语句——`guard` / `for` / `while` / `mask` / `uncheck` / `rcheck` 与顶层 `if` / `match` / `@spin if` 表达式语句——自身以 `}` 终结，同一行后接下一条语句允许省略 `;`）。当且仅当满足以下任一条件时，换行**不触发**语句终结：
 
 1. 当前行最后一个有效 Token 为二元中缀运算符、管道符 `|>`、逗号 `,`、冒号 `:` 或箭头 `->` / `=>`；
 2. 当前行处于未闭合的 `(...)`、`[...]` 内部（词法器只跟踪 `(` / `[` 深度，不跟踪 `<...>` 深度；泛型实参列表跨行由第 1 条的逗号续行覆盖）；
 3. 下一行第一个有效 Token 为 `.`、`|>` 或契约/分支衔接关键字（`mask`、`requires`、`ensures`、`else`）；
 4. 当前行以属性标注（`Attribute`，如 `@safe("...")`）结尾时，换行不断句，该属性附着于下一行的声明或语句。
 
+> **头部子句与块起始 `{` 的解析器层换行吸收**：函数头（`mask` / `requires` / `ensures` / `decreases`）与循环头（`while` / `for` 后的 `invariant` / `decreases`）的各子句之间，以及函数头 / 循环头与块起始 `{` 之间，由解析器层吸收换行（不扩展词法续行集 `LINE_START_CONTINUE`），确保行首普通标识符 `decreases = ...` 永不被吞入上一行语句。
+
 > **前缀 `*` 与续行**：括号内换行不插分号（第 2 条），因此 `foo(a\n *p)` 在上一行漏写逗号时按中缀乘法 `a * p` 解析；多行实参每行应以 `,` 结尾。括号外上一行以标识符、字面量或右括号结尾时自动补分号，下一行开头的 `*b` 解析为独立的前缀解引用语句，丢弃型 `*e` 报 `W0305_UNUSED_VALUE`（见 `R01 §2`），提示检查上一行乘法是否被换行截断或漏写了 `= rhs`。
 
 #### 1.4.1 块尾值与关键解析消歧规则
 
 1. **块尾值与 ASI 交互**：仅显式书写的 `;` 才将块尾表达式贬为语句（此时块值为 `void`）；块尾表达式之后若仅由 ASI 注入隐式分号即遇闭合 `}`，该表达式仍按块尾值解析（见 `R01 §2`）。
-2. **条件位一律抑制构造表达式**：在 `if`、`while`、`guard`、`for`、`match` 条件位、`@spin if` 条件位以及契约子句（`requires` / `ensures` / `invariant`）中，`{` 一律视为块起始而不解析为 `ConstructExpr`（覆盖点分路径记录字面量、类型构造、数组构造与 `new ... { ... }`；确需在条件位书写构造表达式时须外加圆括号）。
+2. **条件位一律抑制构造表达式**：在 `if`、`while`、`guard`、`for`、`match` 条件位、`@spin if` 条件位以及规约子句（`requires` / `ensures` / `invariant` / `decreases`）中，`{` 一律视为块起始而不解析为 `ConstructExpr`（覆盖点分路径记录字面量、类型构造、数组构造与 `new ... { ... }`；确需在条件位书写构造表达式时须外加圆括号）。
 3. **裸标识符模式消歧**：模式位置的裸 `Ident` 一律按绑定模式消歧；`some` / `ok` / `err` 仅在模式位与紧跟 `(` 的构造表达式位作终结符。
 4. **`is TypePath { ... }` 字段模式与块起始消歧**：
    - `guard` 条件位在 `is TypePath` 后出现的 `{ ... }`，凡按字段模式语法成立即无条件采纳为字段模式（`else` 已显式分隔分支块）；
-   - `if` / `while` 条件位仅当 `{ ... }` 解析为**非空** `FieldPatternList`、其闭合 `}` 后紧跟 `{`、`&&`、`||` 或 `)`，且整体条件最终仍接分支块 `{` 时才采纳为字段模式，否则 `{` 回退解释为分支块起始。
+   - `if` / `while` 条件位仅当 `{ ... }` 解析为**非空** `FieldPatternList`、其闭合 `}` 后（跳过可选换行）紧跟 `{`、`&&`、`||`、`)` 或（在 `while` 条件位中）`invariant` / `decreases`，且整体条件最终仍接分支/循环块 `{` 时才采纳为字段模式，否则 `{` 回退解释为分支/循环块起始。
 
 ### 1.5 运算符优先级与结合律全表（14 级，高 → 低）
 
@@ -142,7 +144,7 @@
 
 ## 附录 A：完整 ISO EBNF
 
-> 本围栏为全语言 150 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
+> 本围栏为全语言 151 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -192,7 +194,7 @@ AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* impl 内关联类型�
 FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;
 FnHeader        = [ Visibility ] , [ "async" | "iter" ] , "fn" , [ Ident ] , [ TypeParams ] ,
                   "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
-                  [ MaskClause ] , { ContractClause } ;
+                  [ MaskClause ] , { ContractClause } , [ DecreasesClause ] ;
                 (* 函数名只在内建蓝图的 @operator / builtin_op 函数上可省略；用户代码仍必填 *)
                 (* 注：签名无 EffectClause（采用效果推导制）；"iter" 与 "async"（上下文关键字，C01 §1.1）为 deferred *)
 ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
@@ -205,6 +207,7 @@ ErrorSpec       = TypePath | "(" , TypePath , { "|" , TypePath } , ")" | (* 空�
 MaskClause      = "mask" , "[" , IdentList , "]" ;
 ContractClause  = "requires" , Expr , [ "else" , Expr ]
                 | "ensures" , Expr ;
+DecreasesClause = "decreases" , Expr , { "," , Expr } ;   (* 仅允许写于 .jn 有函数体的函数实现与 while/for 循环头；至多一条，不参与 E0114 配对；decreases 为上下文关键字 *)
 
 (* ==================== A.4 类型表达式 ==================== *)
 TypeParams      = "<" , GenericParam , { "," , GenericParam } , ">" ;
@@ -249,11 +252,11 @@ ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
                 (* i128 / u128 / f16 deferred：保留于文法，受 E0109 门禁 *)
 
 (* ==================== A.5 语句与控制流 ==================== *)
-Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块值，仅值位置有意义，R01 §2 *)
+Block           = "{" , { Stmt , [ ";" | "\n" ] } , [ Expr , [ ";" ] ] , "}" ;   (* 尾表达式即块值，仅值位置有意义，R01 §2；非块语句同一行相邻须以 ";" 分隔，块结尾 "}" 语句同行可省 ";"；缺分隔报 E0105 *)
 Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
                 | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | AnnotatedStmt | ExprStmt ;
-AnnotatedStmt   = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;   (* 语句级属性，如 @safe *)
+AnnotatedStmt   = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;   (* 语句级属性，如 @safe、@trusted *)
 ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注位复用 TypeArg：TypeExpr ("!" ErrorSpec)?，允许 val r: T ! E *)
 VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
@@ -262,9 +265,9 @@ LValue          = "*" , LValue
                 | ( "self" | Ident | "(" , LValue , ")" ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* 前缀 "*" 是显式顶层解引用：*p = v、*p.next = v（即 *(p.next)）、*arr[i] = v、(*p).f = v、*h.get_mut()? = v、*p += v；DropStmt 不接受（drop *p 是 E0105） *)
 PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义与白名单见 R08 §3.5 *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338 *)
-ForStmt         = [ Label ] , "for" , ( ForBinding , [ "," , ForBinding ] | [ "own" ] , TuplePattern ) , "in" , [ "own" ] , Expr , Block ;
+ForStmt         = [ Label ] , "for" , ( ForBinding , [ "," , ForBinding ] | [ "own" ] , TuplePattern ) , "in" , [ "own" ] , Expr , { InvariantClause } , [ DecreasesClause ] , Block ;
 ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略；消费式遍历仅限单绑定，双绑定任何绑定位均不带 own：语义层判定 E0211，R08 §4.5 *)
-WhileStmt       = [ Label ] , "while" , Expr , Block ;
+WhileStmt       = [ Label ] , "while" , Expr , { InvariantClause } , [ DecreasesClause ] , Block ;
 Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
 ReturnStmt      = "return" , [ Expr ] ;
 RaiseStmt       = "raise" , Expr ;

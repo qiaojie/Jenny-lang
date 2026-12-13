@@ -345,9 +345,7 @@
 ```json impact-predict
 {
   "expected_new_accept": [
-    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/b2_loop_invariant_newline.jn",
-    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/b3_verify_attr.jn",
-    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/x1_brace_on_own_line.jn"
+    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/b3_verify_attr.jn"
   ],
   "expected_new_reject": [
     "docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/adv2/h10_same_stmt.jn",
@@ -387,7 +385,9 @@
     "docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/d02_typeset_neg_unsigned.jn",
     "docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r07_nonnull_arg_into_nullable_param.jn",
     "docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r08_nonnull_arg_dict_run.jn",
-    "docs/tests/2026-12-11_p06_p23b_review_probes/b2.jn"
+    "docs/tests/2026-12-11_p06_p23b_review_probes/b2.jn",
+    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/b2_loop_invariant_newline.jn",
+    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/x1_brace_on_own_line.jn"
   ]
 }
 ```

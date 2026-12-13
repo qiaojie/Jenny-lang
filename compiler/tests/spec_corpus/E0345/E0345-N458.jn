@@ -1,0 +1,15 @@
+// case: E0345-N458
+// spec: R01 §3.1：for 循环 decreases 表达式类型必须为整型，bool 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var acc: i64 = 0
+    for i in 0..n
+        decreases i < n
+    {
+        acc = acc + i
+    }
+    return acc
+}

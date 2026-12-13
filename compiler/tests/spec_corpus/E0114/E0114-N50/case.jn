@@ -1,0 +1,13 @@
+// case: E0114-N50
+// spec: R05 §2.2、R16 §2：.jni 未声明 @verify 而 .jn 同键公开声明单方面新增 @verify 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+@verify
+pub fn f(x: i64) -> i64 {
+    return x
+}

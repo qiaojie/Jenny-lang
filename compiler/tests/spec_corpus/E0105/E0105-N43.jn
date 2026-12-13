@@ -1,0 +1,15 @@
+// case: E0105-N43
+// spec: R14 附录 A（FnHeader）：同一函数至多一条 decreases 子句
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64
+    decreases n
+    decreases n
+{
+    if n <= 0 {
+        return 0
+    }
+    return bad(n - 1)
+}

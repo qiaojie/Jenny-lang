@@ -1,0 +1,22 @@
+// case: E0801-N5
+// spec: R01 §3.1、R05 §2.2、R15 §2：循环 invariant 调用含非空 EffectSummary（IO）的函数报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+import std.io
+
+fn noisy(x: i64) -> bool {
+    io.println("hi")
+    return x >= 0
+}
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant noisy(i)
+    {
+        i = i + 1
+    }
+    return i
+}

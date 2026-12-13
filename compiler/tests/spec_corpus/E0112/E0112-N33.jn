@@ -1,0 +1,14 @@
+// case: E0112-N33
+// spec: R16 §2（@trusted）：@trusted 挂于 while 控制流语句（非 6 类简单语句）报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    @trusted("不能挂控制流")
+    while i < n {
+        i = i + 1
+    }
+    return i
+}

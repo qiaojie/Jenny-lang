@@ -1,0 +1,15 @@
+// case: E0801-N6
+// spec: R01 §3.1、R05 §2.2、R15 §2：循环 invariant 内含 new heap 分配报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant if i >= 0 { val p: heap i64 = new heap i; true } else { true }
+    {
+        i = i + 1
+    }
+    return i
+}

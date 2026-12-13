@@ -1,0 +1,22 @@
+// case: E0801-N4
+// spec: R01 §3.1、R05 §2.2、R15 §2：decreases 含 own 实参/形参调用报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+struct Tok { v: i64 }
+
+fn consume(own t: Tok) -> i64 {
+    return t.v
+}
+
+fn bad(n: i64) -> i64 {
+    val t: Tok = Tok { v: n }
+    var i: i64 = 0
+    while i < n
+        decreases consume(own t)
+    {
+        i = i + 1
+    }
+    return i
+}
