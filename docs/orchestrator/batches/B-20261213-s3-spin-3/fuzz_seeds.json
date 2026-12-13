@@ -35,6 +35,18 @@
       "task_id": "T-20261213-s3-spin-3-const-fn-eval-g65",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-13T15:26:53.302Z"
+    },
+    {
+      "seed": 821093005,
+      "task_id": "T-20261213-s3-spin-3-const-fn-eval-g65",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T16:38:54.542Z"
+    },
+    {
+      "seed": 821093006,
+      "task_id": "T-20261213-s3-spin-3-const-fn-eval-g65",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T16:39:40.483Z"
     }
   ]
 }
