@@ -310,8 +310,86 @@
 
 - 宿主机已预装 `Z3 5.4.1`（`/home/ubuntu/.local/bin/z3`，且 `JENNY_SMT_BIN` 已指向该路径），满足 `>= 4.12.0` 要求；实测 Z3 5.4.1 中 `(set-option :rlimit N)` 为单次 `check-sat` 增量预算，`(pop 1)` 后自动重置不跨目标污染。
 - `S3-Spin-1` 已在 `compiler/src/jenny_cli.ts`（`check`/`run`/`build`/`test`）与 `compiler/src/check_file.ts#prepareCheckedCoreProgram` 落地 `--target-bits=32|64` 单源支持，且 `jenny_cli.ts:1473-1476` 已将 `verify` 全部参数原样透传给 `fv/index.ts#runVerifyCli`，因此本单零需改动 `jenny_cli.ts` 或 `check_file.ts`。
-- 触点扫描发现 `compiler/tests/parser/run_tests.ts:546-564`（`regress` `E8`）硬绑定了 `FVM-1` 占位返回值，与本单文件范围限制存在硬冲突，已列为 §7 待用户裁定项 #1 并停单交用户拍板。
+- 依用户决策 Q1 选 A（[`T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md`](../../orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md)），本单同步更新了 `compiler/tests/parser/run_tests.ts:546-564` 的 `FVM-1` 占位断言为 `FVM-2` 真实 CLI 懒加载冒烟断言（仅改该 19 行）；与并发批次 `B-20261213-s3-spin-3` 保持其余文件零重叠。
+- 本单未改动任何编译器台账（`compiler.md` / `spec_gap_ledger.md`）或提案正文（交接单范围限定在 `compiler/src/fv/**` 与 `compiler/tests/fv/**`），**无需更新台账**；`E51`/`E52` 常驻门禁接入与 `jenny-coding` Skill 刷新按路线留待 `FVM-4`。
 
 ## 10. 流程摩擦
 
-- 交接单范围限制与 `E8` 存量占位测试冲突：`docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md` §0/§2.2 严禁修改 `compiler/src/fv/**` 与 `compiler/tests/fv/**` 之外的任何文件，但 §4 #1 同时要求 `regress.ts --full` 全绿，而 `FVM-1` 在 `compiler/tests/parser/run_tests.ts:546-564`（`E8`）留下了强断言 `status === "unimplemented"` / `phase === "FVM-1"` 的占位测试，导致无范围授权无法同时满足两条交接要求；已按规则通过 `NEED_HUMAN(SCOPE_CHANGE)` 停单上报用户裁定。
+- （第 0 步已报、本轮已由用户 Q1 拍板解决）交接单范围限制与 `E8` 存量占位测试冲突：用户决策 Q1 选 A 批准更新 `compiler/tests/parser/run_tests.ts:546-564` 后已根本闭环。
+
+---
+
+## 11. 实施与提交态自检实测（IMPLEMENTING，🔎 自检通过，待独立验收）
+
+### 11.1 做了什么与修法性质
+
+| 交付项 | 落点文件 | 行数 | 修法性质 | 说明 |
+| :--- | :--- | --: | :-: | :--- |
+| 公共 Schema 与错误码 | `compiler/src/fv/types.ts` | 157 | **根本** | 完整 `VerificationReport` / `FunctionVerifyReport` / `GoalReport` / `TcbEntry` / `CounterexampleModel` 不可变接口，含 `z3Version` / `targetBits` / `unknownCount` / `tcb_assumptions[]` |
+| VIR 不可变表示 | `compiler/src/fv/vir.ts` | 223 | **根本** | 对齐设计文档 §3.2 + `MC1` + `MC3`（含 `RootId`/`VirRootStorage`/`VirViewDesc` 预留与 `slice_bad_length`/`slice_index_bounds` 分账） |
+| 标量与控制流降级 + 失败关闭 | `compiler/src/fv/vir_lower.ts` | 1,994 | **根本** | `.jni`/`.jn` 契约合并、32/64 位整数映射、隐式算术/除零/移位目标、`.as<U>()` 零溢出、短路降分支、自递归 `requires`/`decreases`、语句级 `@trusted` 写集保留、全 AST 消费点 exhaustive 失败关闭 |
+| 四步循环剪切与 `for` 去糖 | `compiler/src/fv/loop_cut.ts` | 747 | **根本** | 单次端点求值、`lo..=hi` 完成标志零伪溢出、`for continue` 先跳 `loop_step` 再进 `loop_latch`、递归写入集含嵌套循环并集、无环 CFG Kahn 拓扑排序 |
+| 线性被动化 SSA / VCGen | `compiler/src/fv/vcgen.ts` | 384 | **根本** | Barnett-Leino $O(\|CFG\|)$ 被动化、按 `curReach` 守卫赋值与 `assume`（零背景污染）、Havoc 值域强制重注入、SSA 反向表与目标处可见变量快照 |
+| 双档 SMT-LIB2 编码器 | `compiler/src/fv/smt_emit.ts` | 352 | **根本** | 默认 `Int` 档 `(set-logic ALL)` + 无量词向零截断 `jn_tdiv`/`jn_trem` + 常量模截断 `.as<U>()`；含位运算整函数切 `BitVec` 档（130 位有符号数学溢出/度量扩展 + `bvsdiv`/`bvshl`/`bvashr`） |
+| Z3 驱动与看门狗 | `compiler/src/fv/solver_proc.ts` | 423 | **根本** | 四级探测 + `>= 4.12.0` 校验、增量 `(push 1)`/`(pop 1)`、`:random-seed 0`/`:timeout`/`:rlimit`、墙钟看门狗超时 `SIGKILL` 后重启重发公共前导（按 `this.proc !== proc` 隔离旧进程延迟 exit 事件） |
+| S-expr 模型解码与反例还原 | `compiler/src/fv/counterexample.ts` | 247 | **根本** | 零第三方依赖 S-expr 解析器、兼容 `(model ...)` 与 Z3 5.4.1 直接列表、还原 `Int` 负数与 `BitVec` 补码、映射源码入参与失败点状态 |
+| `jenny verify` CLI 与入口 | `compiler/src/fv/index.ts` | 683 | **根本** | 完整 CLI 选项解析、单文件/目录输入、`prepareCheckedCoreProgram(..., { targetPtrBytes })` 双字长前置检查、退出码 `0/1/2` 与文本/`--json`/`--tcb-report` 输出 |
+| 双层验证测试套件 | `compiler/tests/fv/{unit_tests,z3_soundness_tests,run_tests}.ts` | 1,402 | **根本** | 纯 Node 单元与 SMT-LIB2 快照 8 组 + 真实 Z3 健全性正反例与变异锁 26 组（无 Z3 显式打印 `SKIPPED(no z3)`） |
+| `E8` 占位测试同步（Q1 授权） | `compiler/tests/parser/run_tests.ts:546-564` | 19 | **根本** | 将 FVM-1 占位断言升级为 FVM-2 真实 `jenny verify --json` 懒加载冒烟断言 |
+
+- **修法性质汇总**：根本 **11 项** / 补丁 **0 项** / 临时措施 **0 项**（`TEMP = 0`）。
+- **实现提交**：
+  - `98aed6739`：`feat(compiler)` — 落地 9 个 `compiler/src/fv/*.ts` 核心模块、3 个 `compiler/tests/fv/*.ts` 测试套件与 Q1 授权的 `compiler/tests/parser/run_tests.ts:546-564`；
+  - `1a73bbea6`：`feat(compiler)` — 加固 `S3` 嵌套内层循环外层出口 Havoc 负例锁（撤回变异 M4 暴露外层 `invariant` 掩盖了出口路径）。
+
+### 11.2 必做失败关闭防线（`FC-1`～`FC-16`）落地对照表
+
+| 编号 | 落地 `文件:行号` |
+| :-: | :--- |
+| `FC-1` | `compiler/src/fv/vir_lower.ts:172-212`（`lowerVirType` 穷尽 10 种 `TypeExpr`） |
+| `FC-2` | `compiler/src/fv/vir_lower.ts:460-844`（`lowerExprRaw` 穷尽 30 种 `Expr`） |
+| `FC-3` | `compiler/src/fv/vir_lower.ts:482-565`（`IdentExpr` 拒 `staticKeys` / `FieldExpr` 仅放行 `evalBuiltinIntConst`） |
+| `FC-4` | `compiler/src/fv/vir_lower.ts:518-550`、`1331-1340`、`1577-1594`（`ResultExpr`/`OldExpr`/`ReturnStmt` 与 `ensures`） |
+| `FC-5` | `compiler/src/fv/vir_lower.ts:575-780`（一元 `-` 溢出、`+`/`-`/`*` 溢出、`/`/`%` 除零与 `MIN/-1`、`<<`/`>>` `shift_bounds` 与零值溢出） |
+| `FC-6` | `compiler/src/fv/vir_lower.ts:370-399`、`782-796`（`applyCoercions` 穷尽 8 种 `Coercion`；`.as<U>()` 模截断；`.try_as` 拒） |
+| `FC-7` | `compiler/src/fv/vir_lower.ts:872-1009`（`lowerSelfRecursiveCall` 仅放行直接自递归，其余全部 `FV_UNSUPPORTED_CONSTRUCT`） |
+| `FC-8` | `compiler/src/fv/vir_lower.ts:798-811`、`1068-1102`、`1287-1300`（`IfExpr` 值/语句位与 `GuardStmt`） |
+| `FC-9` | `compiler/src/fv/vir_lower.ts:1224-1255`（`ValStmt`/`VarStmt` 仅放行 `PatternBinding`/`PatternWildcard`） |
+| `FC-10` | `compiler/src/fv/vir_lower.ts:1257-1285`、`1381-1463`（`AssignStmt` 仅放行空 `path` 局部标量与内建复合赋值，拒 `opCall`） |
+| `FC-11` | `compiler/src/fv/vir_lower.ts:1310-1329`、`1465-1499`；`compiler/src/fv/loop_cut.ts:104-154`、`227-370`（无标签 `break`/`continue`、嵌套写集并集、四步剪切） |
+| `FC-12` | `compiler/src/fv/vir_lower.ts:1501-1575`；`compiler/src/fv/loop_cut.ts:376-490`（`for lo..hi`/`lo..=hi` 单次求值、完成标志、`continue` 先跳 `loop_step`） |
+| `FC-13` | `compiler/src/fv/vir_lower.ts:1105-1200`、`1342-1363`（语句级 `@trusted` 写集收集 + `havoc` + `tcbEntries`） |
+| `FC-14` | `compiler/src/fv/vir_lower.ts:1372-1379`（`RaiseStmt`/`YieldStmt`/`MaskStmt`/`UncheckStmt`/`RcheckStmt`/`DropStmt` 全拒） |
+| `FC-15` | `compiler/src/fv/vir_lower.ts:1632-1680`、`1910-1955`（泛型/变参/async/iter/mask/`T ! E`/`self`/`own`/`@verify struct` 全拒） |
+| `FC-16` | `compiler/src/fv/solver_proc.ts:88-167`、`210-360`；`compiler/src/fv/index.ts:335-580`（前置错退出码 `1`、Z3 缺失/低版本/超时/`unknown` 退出码 `2`、看门狗重启重发前导） |
+
+### 11.3 G2 先红与提交态实测记录（提交 `1a73bbea6`）
+
+1. **G2 先写用例跑红实测**：在实现前的 FVM-1 占位基线上运行 `cd compiler && node tests/fv/z3_soundness_tests.ts`，实测 **0 通过 / 25 失败（25 / 25 全红）**。
+2. **FVM-2 双层测试套件实测（`cd compiler && node tests/fv/run_tests.ts`）**：
+   - 纯 Node 单元与 SMT-LIB2 快照套件（`tests/fv/unit_tests.ts`）：**8 / 8 通过**（0 失败）；
+   - 真实 Z3 健全性套件（`tests/fv/z3_soundness_tests.ts`，`Z3 version 5.4.1 - 64 bit - build hashcode 145c0c51570a357cc558ce898ce77573ba9d4fbf`）：**26 / 26 通过**（0 失败），总耗时 ~45s；
+   - **两变量非线性乘除实测**：目标 `5` 个，证毕 `4`、证伪 `1`、`unknown = 0`（**`unknown` 率 `0%`**），总耗时 `2,291 ms`。
+3. **导出副本 4 刀撤回变异验证（在 `git archive HEAD` 临时副本上执行，零污染工作区）**：
+   - **M1（撤回 `smt_emit.ts` `jn_tdiv` 改为欧几里得 `div`）**：✅ **击杀**（退出码 `1`，`S1` 立即变红）；
+   - **M2（撤回 `loop_cut.ts` `for continue` 先步进改为直跳 `latchBlock`）**：✅ **击杀**（退出码 `1`，`S10` 立即变红）；
+   - **M3（撤回 `vir_lower.ts` 语句级 `@trusted` 写入集 `havoc`）**：✅ **击杀**（退出码 `1`，`S8` 立即变红）；
+   - **M4（撤回 `loop_cut.ts` 嵌套 `while` 写入集并入外层）**：首轮实测发现原 `S3` 仅测外层 `invariant`（内层自身 havoc 掩盖了外层漏算），遂在 `1a73bbea6` 补齐外层出口 `s3_nested_exit` 负例，复测 ✅ **击杀**（退出码 `1`，`S3` 立即变红）。
+4. **主控自检实测（`node tools/orchestrator.ts verify`，钉定提交 `1a73bbea`，耗时 `1234.9s`）**：
+   - `preflight`：通过（已跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
+   - `impact_scan`（第 6 项）：通过，预期外变化 **0**（与 §6 `impact-predict` 全空一致）；
+   - `patch_census`（第 8 项）：当前树 vs 基准树合计 `S=101 F=42 T=5 R=214 W=165 K=33 G=13`（净增 **0**）；
+   - `formal`（第 9 项）：未触及 `formal/`，跳过；
+   - **`regress`**：**50 / 50 通过**（含 `E8` 35/35、`E19` tsc 0 错、`E37` src 9/9 / runtime 0/0、`E38` 零退化、`E43` 144 文件 0 违规 / 47/47 自检）；
+   - **`regress --catalog`**：一致（314 / 314）。
+5. **文档审计（`cd compiler && node tools/docs_audit.ts`）**：退出码 `0`（0 失效链接）。
+
+### 11.4 没做 / 交接
+
+- **当前状态**：🔎 **自检通过，待独立验收**（最终实现提交 `1a73bbea6`）。
+- **明确未做（按路线留待后续切片）**：
+  - `struct`/`enum`/`T?`/元组/`char`/`struct invariant`/跨函数调用摘要与私有助手有界内联（留待 `FVM-3a`）；
+  - `[]T`/`mut []T`/`[N]T` 视图别名描述符、`Elem_T` 透明泛型与封闭 `R17` 内建建模表（留待 `FVM-3b`）；
+  - `compiler/tools/regress.ts` 接入常驻门禁 `E51`/`E52` 与刷新 `jenny-coding` Skill（留待 `FVM-4`）；
+  - 本单无需更新台账（`docs/ledger/` 零变更）。
+

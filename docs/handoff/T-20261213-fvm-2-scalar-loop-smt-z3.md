@@ -111,3 +111,19 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-13 18:29:08 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **执行方**：`agy-code`
+- **实现提交**：`98aed6739`（9 个 `compiler/src/fv/*.ts` 核心模块 + 3 个 `compiler/tests/fv/*.ts` 双层测试套件 + 用户 Q1 授权更新 `compiler/tests/parser/run_tests.ts:546-564`）、`1a73bbea6`（加固 `S3` 嵌套内层循环外层出口 Havoc 负例锁）
+- **详细任务日志**：[`docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md`](../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+- **交付与修法性质**：全部 **11 项均为根本解决**（补丁 0 / 临时措施 0；`patch_census` 净增 0：`S=101 F=42 T=5 R=214 W=165 K=33 G=13`；`E37` 零模块级可变状态；`E43` 第 9 条 0 违规；无需更新台账）。
+- **提交态实测结果（提交 `1a73bbea6`，Z3 版本 `Z3 version 5.4.1 - 64 bit`）**：
+  - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元与 SMT-LIB2 快照 **8 / 8 通过** + 真实 Z3 健全性套件 **26 / 26 通过**（合计 **34 / 34 通过**；非线性两变量乘除 5 目标：证毕 4、证伪 1、`unknown = 0`〔`0%`〕，耗时 `2,291 ms`）；
+  - 导出副本 4 刀撤回变异：**4 / 4 全部击杀**（M1 `jn_tdiv` → `S1`；M2 `for continue` → `S10`；M3 语句级 `@trusted` havoc → `S8`；M4 嵌套 `while` 写入集 → `S3`）；
+  - 主控自检 `node tools/orchestrator.ts verify`（钉定 `1a73bbea`，耗时 `1234.9s`）：`preflight` 通过、`impact_scan` 0 预期外变化、`regress` **50 / 50 通过**（含 `E8` 35/35、`E19` tsc 0 错、`E37`/`E38`/`E43` 全绿）、`regress --catalog` 一致（314/314）；
+  - `cd compiler && node tools/docs_audit.ts`：退出码 `0`（0 失效链接）。
+- **未做 / 后续交接**：`struct`/`enum`/`T?`/元组/`char`/`struct invariant`/跨函数摘要留待 `FVM-3a`；切片视图描述符/`Elem_T`/封闭 `R17` 内建建模表留待 `FVM-3b`；`regress.ts` `E51`/`E52` 接入与 `jenny-coding` Skill 刷新留待 `FVM-4`。
