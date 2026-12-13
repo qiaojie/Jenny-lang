@@ -312,13 +312,13 @@
 - **`D474` 失败关闭防线继续保留**：虽然 `D474` 已于 2026-12-14 拍板按签名层形参解析契约，但 `jrt`/C99 尚未同步修改；按交接单 §1 要求，本单完整保留返回点遮蔽形参时的 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭防线，不提前放宽。
 - **自定义 `impl Eq` 实测坑点**：实测确认用户手写 `impl Eq for S` 时，`BinaryExpr("==")` 的 `inst.opCall` 为 `undefined`、由 `inst.callee = { kind: "fn" }` 承载（自动派生结构相等则为 `undefined` 或 `builtin`）；实现已在 `vir_lower.ts:730` 同时检查两者，防止将自定义 `Eq` 误降级为 SMT 结构相等。
 - **`fuzz` 种子号段核对**：本单严格只改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`（不碰前端检查器、`jrt` 或既有后端），未触发需自跑 fuzz 的改动；本批次 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json` 号段 `[382505000, 382506000]` 与全局 `docs/tests/fuzz_seeds.json` 零重叠。
-- **台账与提案更新说明**：无需更新台账（交接单未点名既有台账编号；`P-41` 提案覆盖 `FVM-1..FVM-4` 全线且本单严禁修改 `docs/design/specs/**`）。
+- 台账闭环：无需更新台账：交接单仅要求保留 D474 失败关闭防线（不提前放宽，不关闭或改写 D474），未点名需更新的台账编号；P-41 提案覆盖 FVM-1..FVM-4 全线且本单严禁修改规范目录。
 
 ---
 
 ## 11. 流程摩擦
 
-- 无。
+- `tools/preflight.ts`（第 2 项三件套闭环核对）/ 提示词仅要求在任务日志写“无需更新台账” / 交接单对 `D474` 仅声明“保留失败关闭防线、不提前放宽”却被 `extractNamedLedgerIds` 误判为需更新台账，且 `hasStructuredLedgerExemption` 拒绝了带自定义加粗前缀 `- **台账与提案更新说明**：无需更新台账（...）` 的行格式 / 改为独立结构化行 `- 台账闭环：无需更新台账：...` 后重跑 preflight 通过。
 
 ---
 
