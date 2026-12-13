@@ -1,0 +1,9 @@
+// expect: falsified
+@verify("contracts")
+fn f(a: i64, b: i64) -> i64
+    ensures result == 0
+{
+    @trusted("ext")
+    val y: i64 = a / b
+    return y
+}

@@ -1,0 +1,6 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: u8, b: u8) -> u8 {
+    val m: u8 = a & 255
+    return m - b
+}

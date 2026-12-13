@@ -1,0 +1,8 @@
+// expect: exit 2
+@verify("contracts")
+fn f(a: i64, b: i64, c: i64) -> i64
+    requires a > 1 && b > 1 && c > 1 && a < 2000 && b < 2000 && c < 2000
+    ensures result != 1000000007
+{
+    return a * b * c
+}

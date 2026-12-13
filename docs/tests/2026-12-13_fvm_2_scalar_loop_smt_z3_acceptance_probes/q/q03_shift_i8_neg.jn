@@ -1,0 +1,7 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: u64, k: i8) -> u64
+    requires k < 0
+{
+    return a << k
+}

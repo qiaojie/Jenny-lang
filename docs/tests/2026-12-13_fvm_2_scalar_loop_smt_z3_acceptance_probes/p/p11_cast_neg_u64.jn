@@ -1,0 +1,8 @@
+// expect: verified
+@verify("contracts")
+fn f() -> u64
+    ensures result == 18446744073709551615
+{
+    val a: i8 = -1
+    return a.as<u64>()
+}

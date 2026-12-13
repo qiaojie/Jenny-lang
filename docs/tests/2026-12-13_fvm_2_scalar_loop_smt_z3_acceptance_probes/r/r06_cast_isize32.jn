@@ -1,0 +1,8 @@
+// expect: verified@32 / falsified@64
+@verify("contracts")
+fn f() -> isize
+    ensures result == 0
+{
+    val x: i64 = 4294967296
+    return x.as<isize>()
+}

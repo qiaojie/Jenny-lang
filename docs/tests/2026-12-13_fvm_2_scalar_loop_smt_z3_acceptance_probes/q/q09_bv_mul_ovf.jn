@@ -1,0 +1,8 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: u64) -> u64
+    requires a >= 4294967296
+{
+    val m: u64 = a | 0
+    return m * m
+}

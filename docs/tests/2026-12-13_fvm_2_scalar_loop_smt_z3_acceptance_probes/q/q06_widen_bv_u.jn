@@ -1,0 +1,10 @@
+// expect: verified
+@verify("contracts")
+fn f(a: u32) -> u64
+    requires a == 4294967295
+    ensures result == 4294967295
+{
+    val m: u32 = a & 4294967295
+    val b: u64 = m
+    return b
+}

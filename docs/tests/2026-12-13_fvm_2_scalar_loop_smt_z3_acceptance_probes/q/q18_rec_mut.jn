@@ -1,0 +1,13 @@
+// expect: falsified
+@verify("contracts")
+fn f(mut x: i64, n: i64) -> i64
+    requires x >= 0 && x <= 10 && n >= 0 && n <= 3
+    ensures x == old(x)
+{
+    if n == 0 {
+        return 0
+    }
+    val r: i64 = f(mut x, n - 1)
+    x = 5
+    return r
+}

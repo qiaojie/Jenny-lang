@@ -1,0 +1,10 @@
+// expect: verified
+@verify("contracts")
+fn f(mut x: i64) -> i64
+    requires x == 1
+    ensures x == 5 && old(x) == 1 && result == 2
+{
+    x = 5
+    val y: i64 = 2
+    return y
+}

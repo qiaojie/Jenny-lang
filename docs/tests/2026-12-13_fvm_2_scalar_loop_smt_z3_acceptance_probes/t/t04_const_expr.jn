@@ -1,0 +1,5 @@
+const N: i64 = i64.MAX - 1
+@verify("panic_free")
+fn f() -> i64 {
+    return N + 2
+}

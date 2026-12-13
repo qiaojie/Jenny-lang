@@ -1,0 +1,7 @@
+// expect: falsified
+@verify("panic_free")
+fn f(x: u8) -> u8 {
+    var y: u8 = x
+    y *= 2
+    return y
+}

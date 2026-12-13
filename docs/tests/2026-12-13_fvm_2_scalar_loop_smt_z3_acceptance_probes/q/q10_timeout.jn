@@ -1,0 +1,8 @@
+// expect: inconclusive(2)
+@verify("contracts")
+fn f(a: i64, b: i64, c: i64) -> i64
+    requires a > 1 && b > 1 && c > 1 && a < 3000000 && b < 3000000 && c < 3000000
+    ensures result != 1000000007
+{
+    return a * b * c
+}

@@ -1,0 +1,6 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: i32) -> i32 {
+    val k: i64 = 4294967297
+    return a << k
+}

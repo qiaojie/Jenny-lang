@@ -1,0 +1,13 @@
+// expect: falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var s: i64 = 0
+    for i in 0..3 {
+        for i in 10..12 {
+            s = 5
+        }
+    }
+    return s
+}

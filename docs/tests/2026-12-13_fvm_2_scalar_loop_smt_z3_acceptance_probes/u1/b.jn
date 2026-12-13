@@ -1,0 +1,7 @@
+module b
+
+pub fn f(n: i64) -> i64 {
+    return 7
+}
+
+pub const K: i64 = 5

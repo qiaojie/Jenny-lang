@@ -1,0 +1,12 @@
+// expect: static error or falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var c: i64 = 0
+    for i in 0..3 {
+        i = 100
+        c = 1
+    }
+    return c
+}

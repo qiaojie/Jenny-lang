@@ -1,0 +1,10 @@
+// expect: falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result == 3
+{
+    val i: i64 = 7
+    for i in 0..3 {
+    }
+    return i
+}

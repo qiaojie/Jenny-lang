@@ -1,0 +1,9 @@
+// expect: falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result == 2
+{
+    val a: i64 = -7
+    val b: i64 = 3
+    return a % b
+}

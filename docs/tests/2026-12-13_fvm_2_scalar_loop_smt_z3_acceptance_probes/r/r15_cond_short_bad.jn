@@ -1,0 +1,13 @@
+// expect: falsified
+@verify("panic_free")
+fn f(n: i64) -> i64
+    requires n >= 0 && n <= 100
+{
+    var i: i64 = 0
+    while i <= n && 100 / (n - i) > 0
+        invariant 0 <= i && i <= n + 1
+    {
+        i += 1
+    }
+    return i
+}

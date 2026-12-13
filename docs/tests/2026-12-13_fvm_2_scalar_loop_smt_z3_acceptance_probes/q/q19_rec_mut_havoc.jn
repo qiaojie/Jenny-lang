@@ -1,0 +1,13 @@
+// expect: falsified
+@verify("panic_free")
+fn f(mut x: i64, n: i64) -> i64
+    requires n >= 0 && n <= 3 && x == 0
+{
+    if n == 0 {
+        x = 1000
+        return 0
+    }
+    val r: i64 = f(mut x, n - 1)
+    val q: i64 = 10 / (x - 1000)
+    return r
+}

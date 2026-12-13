@@ -1,0 +1,7 @@
+const K: usize = usize.MAX
+@verify("contracts")
+fn f() -> usize
+    ensures result == 4294967295
+{
+    return K
+}

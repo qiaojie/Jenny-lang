@@ -1,0 +1,20 @@
+module c
+
+import b.{f, K}
+
+@verify("contracts")
+fn g() -> i64
+    ensures result == 5
+{
+    return K
+}
+
+@verify("contracts")
+fn h(n: i64) -> i64
+    ensures result == 1
+{
+    if n > 0 {
+        return f(n)
+    }
+    return 1
+}

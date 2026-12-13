@@ -1,0 +1,10 @@
+// expect: verified
+@verify("contracts")
+fn f() -> i64
+    ensures result == -1
+{
+    val a: i8 = -128
+    val k: u8 = 7
+    val r: i8 = a >> k
+    return r.as<i64>()
+}

@@ -1,0 +1,12 @@
+// expect: falsified (ensures x refers to param)
+@verify("contracts")
+fn f(x: i64) -> i64
+    requires x == 1
+    ensures result == x
+{
+    if true {
+        val x: bool = true
+        return 1
+    }
+    return x
+}
