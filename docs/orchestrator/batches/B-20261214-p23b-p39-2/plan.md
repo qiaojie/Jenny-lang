@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
+| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version:  | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
-| P02 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 § | 低 | 待处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
+| P02 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 § | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -74,6 +74,12 @@
 - **做了什么**：本次全栈落地了用户自定义借用迭代器与消费式迭代协议，打通了规范真值源、语法与静态检查、所有权及托管堆读保护，以及解释执行与 C99 原生双后端的单点和多点展开。实施中顺带暴露并根治了基线 C99 消费迭代在提前返回或运行期故障时漏析构剩余元素的缺陷（已入账 D476），以及托管堆临时复合根未解绑的小问题。主控自检 50 项回归与目录校验全部通过，两轮独立新种子模糊测试零健全性缺陷，4 项撤回变异自证全部击杀，现可转入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h33m · 测试耗时 19m33s · Token 1.94M（in 1.55M / out 394.3k / think 125.4k / cache 102.79M） · 2 轮
 - **相关产出**：提交 `080ff218` · [docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-14 04:57:03 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 9c25a797 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+- **相关产出**：提交 `8b1062a3`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p23b-p39-2-iter-fn-into-iterate · Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h10m（Agent 1h50m + 测试 19m33s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h10m（Agent 1h50m + 测试 19m39s）
 - **累计 Token 与费用**：agy 2.84M · claude 5.11M ($2.88)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [详细流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **需你留意的任务事项（共 5 项）**：
