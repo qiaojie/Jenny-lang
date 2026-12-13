@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261212-fvm-1
-- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：fe3addb1
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h33m（Agent 48m48s + 测试 44m25s）；消耗：agy 1.31M
+- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：b6d74ee2
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h47m（Agent 48m48s + 测试 58m44s）；消耗：agy 1.31M
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-13 12:10:05 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261212-fvm-1/decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md |
 | 2026-12-13 12:11:51 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 B，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-13 13:33:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 bd0f2520 |
+| 2026-12-13 13:47:36 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261212-fvm-1-frontend-attrs-guards-d466 |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 4m54s · regress 12m51s · regress --catalog 0s；合计 17m44s
 - verify：通过 @044631cf（第 2 次，1953.7s；regress 50/50）
+- 预检分步耗时：preflight 14s · regress --catalog 0s；合计 15s
+- preflight：退出码 0；regress 50/50（复用 044631cf）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ：本单需同步闭环已拍板选 A 的 D46 | 低 | 待处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
+| P01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ：本单需同步闭环已拍板选 A 的 D46 | 低 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -74,6 +74,12 @@
 - **做了什么**：已按拍板后的设计卡和用户对 D466 的 Q1=B 裁定完成 FVM-1 全量落地：补齐了循环 invariant/decreases 与 .jn 专属函数 decreases 语法、@verify/@trusted 属性登记与配对校验、E08xx 码族及 E0801 单源纯度检查、E43 第 9 条架构隔离守卫与 jenny verify 懒加载占位入口，并彻底关闭 D466（块结尾语句同行免分号，非块语句同行漏分号严报 E0105）。主控统一自检（50/50 回归、预测外影响 0、补丁计数增量 0）、3401 条语料 5 遍交叉校验、3000 轮新种子模糊测试（0 健全性缺陷）、双后端擦除对拍与 4 刀撤回变异均全部通过。台账 D466 与 P-41 提案状态已同步，现交付独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 36m43s · 测试耗时 44m25s · Token 717.5k（in 567.2k / out 150.3k / think 38.9k / cache 32.75M） · 2 轮
 - **相关产出**：提交 `bd0f2520` · [docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-13 13:47:36 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 044631cf 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261212-fvm-1-frontend-attrs-guards-d466。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14m19s
+- **相关产出**：提交 `b6d74ee2`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h33m（Agent 48m48s + 测试 44m25s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h47m（Agent 48m48s + 测试 58m44s）
 - **累计 Token 与费用**：agy 1.31M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 - **需你留意的任务事项（共 4 项）**：
