@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ：本单需同步闭环已拍板选 A 的 D46 | 低 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
+| P02 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 验收线退回（含健全性缺陷 1 个，自主返工）：R1（E0801 漏报）：verify/spec_purity.ts 的方法调用解析落空时静默放行。跨模块/跨包用 | 高 | 待处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -80,6 +81,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 044631cf 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261212-fvm-1-frontend-attrs-guards-d466。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14m19s
 - **相关产出**：提交 `b6d74ee2`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-13 14:12:09 +09:00）
+
+- **做了什么**：这一单给 Jenny 加了形式化验证的前端：循环和函数可以写 invariant/decreases，新增 @verify/@trusted 属性，规约表达式要做纯度检查，另外按你拍板的 B 方案收紧了“同一行两条语句不写分号”的规则。分号规则、属性、类型检查、jrt 与 C99 双后端擦除、导入守卫都实测通过；撤回关键代码做变异测试，每处都能被测试抓到。退回的原因有两点。一是新写的纯度检查有个漏洞：调用别的模块里的类型的“会改自身”的方法、泛型约束上的这类方法、dyn 对象上的这类方法时，都不报错，它自己另写了一套方法查找，查不到就放行了。二是编译器接受把 decreases 写在 invariant/requires 前面，而文法规定 decreases 必须放最后。这两处都是本单范围内的局部修复，退回实施线修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m31s · 测试耗时 5m50s · Token 10.85M（in 156 / out 67.8k / think 19.9k / cache 10.58M） · $5.11 · 80 轮
+- **相关产出**：提交 `67b1e530` · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md) · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md)（共 79 个探针文件） · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,9 +94,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h47m（Agent 48m48s + 测试 58m44s）
-- **累计 Token 与费用**：agy 1.31M
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h11m（Agent 1h7m + 测试 1h4m）
+- **累计 Token 与费用**：agy 1.31M · claude 10.85M ($5.11)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 - **需你留意的任务事项（共 4 项）**：
   - 基线编译器尚无既有的 R05 §2.2 契约纯度检查路径，本单新建单源模块 verify/spec_purity.ts 并顺排登记 E0801_IMPURE_SPEC_EXPR（现行），首期覆盖本单新增的循环 invariant/decreases 与函数 decreases，不回溯收紧存量 requires/ensures/struct invariant。
