@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-s3-spin-3
-- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：0c8dc03f
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 2h49m（Agent 1h36m + 测试 1h13m）；消耗：agy 2.09M · claude 20.40M ($9.46)
+- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：8a8667fa
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 3h30m（Agent 1h54m + 测试 1h36m）；消耗：agy 2.42M · claude 20.40M ($9.46)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-13 23:13:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 04abd703 |
 | 2026-12-13 23:13:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261213-s3-spin-3-const-fn-eval-g65 |
 | 2026-12-13 23:39:33 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-14 00:21:00 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a843985d |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 5m41s · regress 16m8s · regress --catalog 0s；合计 21m49s
-- verify：通过 @83cd4299（第 4 次，1309.0s；regress 50/50）
+- 自检分步耗时：preflight 6m6s · regress 17m30s · regress --catalog 0s；合计 23m37s
+- verify：通过 @137ddccd（第 1 次，1416.9s；regress 50/50）
 - 预检分步耗时：preflight 15s · regress --catalog 0s；合计 15s
 - preflight：退出码 0；regress 50/50（复用 83cd4299）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -41,6 +42,8 @@
 - M1a 撤回变异暴露 checkConstPurity 伪造 CallExpr 误将 const fn 内 +=/-= 内建复合赋值拦报 E0355，已于 83cd4299a 根本修复并补单测锁定。
 - ClosureExpr 闭包字面量与 const {} 内 return 语句在现行规范尚无独立直文条款，本单按失败关闭边界报 E0355；现行 library/builtin/scalars.jni 不含 div_euclid/rem_euclid/midpoint/整型 abs（且 i8/u8/isize/usize 无 to_le_bytes/from_le_bytes），本单不臆造新方法。
 - 单独传入 --target-arch=x86/arm 未配 --target-bits=32 时沿用现有指针宽默认口径；verify/decl_check/type_utils.ts 已含 ConstBlockExpr 无需修改；预解析 @spin if 仅放开本模块 const fn/const {}，跨模块仍报 E0109。
+- 经共用 evalNegIntLiteral 同根修复基线既有缺陷 D475（顶层 const 负号整数字面量最小值误报 E0344），已按只追加规则在 docs/ledger/compiler.md 推进 D475 为“已修，待独立验收”并纳入 E0355-P3 与 impact-predict。
+- 修复泛型 T: Eq 失败关闭时一并补齐了 neg/n08_composite_eq.jn 中此前漏拦的可空 V? == V? 分支，该探针现稳定对数组与可空两处均报 E0355；同时保留直接 == null 标签判空与内建 Ordering 比较不受影响。
 
 ## 流程摩擦
 
