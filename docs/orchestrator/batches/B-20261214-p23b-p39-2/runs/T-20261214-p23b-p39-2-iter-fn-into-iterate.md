@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：f87a3d0e
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h54m（Agent 2h25m + 测试 29m4s）；消耗：agy 3.04M · claude 20.26M ($9.04)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：c4bfcd82
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2h54m（Agent 2h25m + 测试 29m9s）；消耗：agy 3.04M · claude 20.26M ($9.04)
 
 ## 状态迁移
 
@@ -20,14 +20,15 @@
 | 2026-12-14 04:57:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
 | 2026-12-14 05:20:36 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-14 05:41:11 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a490dae3 |
+| 2026-12-14 05:41:19 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m6s · regress 5m42s · regress --catalog 0s；合计 7m48s
 - verify：通过 @5d66cdb5（第 1 次，468.0s；regress 50/50）
-- 预检分步耗时：preflight 5s · regress --catalog 0s；合计 6s
-- preflight：退出码 0；regress 50/50（复用 9c25a797）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 6s；合计 6s
+- preflight：退出码 1
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 55s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 22s · fuzz --gc-fault 18s；合计 1m37s
 - regress --full --fast：50/50（全量复用 PREFLIGHT 在 9c25a797 上的实测；E16x --full --fast 本次实跑通过）
 - patch_census：| 合计 | 108（+6） | 45（+2） | 7（+2） | 214 | 171（+5） | 37（+4） | 13 |
