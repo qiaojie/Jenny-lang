@@ -537,10 +537,26 @@ export class Parser {
     const open = this.expect("{", "块起始 `{`");
     const stmts: Stmt[] = [];
     let tail: Expr | null = null;
+    let prevStmt: { endLine: number; blockEnded: boolean } | null = null;
     for (;;) {
-      this.skipSemis();
+      let hadSep = false;
+      while (this.peek().kind === "semi") {
+        hadSep = true;
+        this.next();
+      }
       if (this.atEof()) this.error("未闭合的块（缺少 `}`）", open.span);
       if (this.at("}")) break;
+      const startTok = this.peek();
+      // D466（用户决策 Q1=B，R14 §1.4）：同一行非块结尾语句后无 `;` 直接接下一条语句严报 E0105；
+      // 以 `}` 结尾的块语句（guard/for/while/mask/uncheck/rcheck 及顶层 if/match/@spin if）自终结可省 `;`；
+      // 词法器未注入 ASI 的合法跨行（括号内多行闭包、换行接 mask）由 newlineBefore / 行号差识别放行。
+      const missingSameLineSemi =
+        prevStmt !== null &&
+        !hadSep &&
+        !prevStmt.blockEnded &&
+        !startTok.newlineBefore &&
+        startTok.span.startLine <= prevStmt.endLine;
+      const diagBefore = this.diagnostics.length;
       let stmt: Stmt | null = null;
       try {
         stmt = this.parseStmt();
@@ -549,7 +565,30 @@ export class Parser {
         const before = this.pos;
         this.synchronize();
         if (this.pos === before && !this.atEof()) this.next(); // 无进展时强制前进，防死循环
+        prevStmt = null;
         continue;
+      }
+      if (missingSameLineSemi) {
+        // 仅当后续语句起始点本身未报解析错时补报缺 `;`（避免对 `{`/`)` 等非法残余记号在同一列级联重报两次 E0105）
+        let alreadyErrAtStart = false;
+        for (let di = diagBefore; di < this.diagnostics.length; di++) {
+          const d = this.diagnostics[di]!;
+          if (
+            (d.code === null || d.code.startsWith("E0105")) &&
+            d.span.startLine === startTok.span.startLine &&
+            d.span.startCol === startTok.span.startCol
+          ) {
+            alreadyErrAtStart = true;
+            break;
+          }
+        }
+        if (!alreadyErrAtStart) {
+          this.noteParseError(
+            "同一行多条语句之间必须用 `;` 分隔（R14 §1.4）",
+            "在两条语句之间插入 `;` 或换行分隔。",
+            startTok.span,
+          );
+        }
       }
       // 尾值判定：ExprStmt 之后至多跟 ASI 注入 semi 即 `}`（显式 `;` 则贬为语句）
       if (stmt.kind === "ExprStmt") {
@@ -583,25 +622,17 @@ export class Parser {
         this.pos = save;
       }
       stmts.push(stmt);
-      // D466（用户决策 Q1=B，R14 §1.4）：同一行非块结尾语句后无 `;` 直接接下一条语句严报 E0105；
-      // 以 `}` 结尾的块语句（guard/for/while/mask/uncheck/rcheck 及顶层 if/match/@spin if）自终结可省 `;`；
-      // 词法器未注入 ASI 的合法跨行（括号内多行闭包、换行接 mask）由 newlineBefore / 行号差识别放行。
-      const nxt = this.peek();
-      if (
-        nxt.kind !== "semi" &&
-        nxt.value !== "}" &&
-        nxt.kind !== "eof" &&
-        !nxt.newlineBefore &&
-        nxt.span.startLine <= stmt.span.endLine &&
-        !isBlockEndedStmt(stmt) &&
-        !(stmt.kind === "ExprStmt" && stmt.expr.kind === "ErrorExpr")
-      ) {
-        this.noteParseError(
-          "同一行多条语句之间必须用 `;` 分隔（R14 §1.4）",
-          "在两条语句之间插入 `;` 或换行分隔。",
-          nxt.span,
-        );
+      let hadStmtParseErr = false;
+      for (let di = diagBefore; di < this.diagnostics.length; di++) {
+        const c = this.diagnostics[di]!.code;
+        if (c === null || c.startsWith("E0105")) {
+          hadStmtParseErr = true;
+          break;
+        }
       }
+      prevStmt = hadStmtParseErr || (stmt.kind === "ExprStmt" && stmt.expr.kind === "ErrorExpr")
+        ? null
+        : { endLine: stmt.span.endLine, blockEnded: isBlockEndedStmt(stmt) };
     }
     const close = this.expect("}");
     return { kind: "Block", stmts, tail, span: mergeSpans(open.span, close.span) };
