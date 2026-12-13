@@ -546,7 +546,7 @@ function parseC99CliArgs(
 }
 
 function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
-  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--release]`;
+  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freebsd|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--release]`;
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
@@ -819,7 +819,7 @@ function formatProfileSummary(outcomes: readonly TestOutcome[]): string {
 
 function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug"): number {
   const runUsage =
-    "用法：node src/jenny.ts run <file.jn|.jni> [--backend=<js|c99>] [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--release] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--sanitize=<list>]";
+    "用法：node src/jenny.ts run <file.jn|.jni> [--backend=<js|c99>] [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freebsd|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--release] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--sanitize=<list>]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
@@ -1049,7 +1049,7 @@ function resolveDefaultBinPath(entryFile: string): string {
 
 function cmdBuild(args: readonly string[]): number {
   const buildUsage =
-    "用法：node src/jenny.ts build <file.jn|.jni> [-o <out>] [--release] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+    "用法：node src/jenny.ts build <file.jn|.jni> [-o <out>] [--release] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freebsd|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) { console.error(gcCli.error); console.error(buildUsage); return 1; }
   const runCli = parseGcRunCliArgs(args);
@@ -1219,7 +1219,7 @@ function cmdRunC99(
 
 function cmdTest(args: readonly string[]): number {
   const testUsage =
-    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<js|c99>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<js|c99>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<linux|macos|windows|wasi|freebsd|freestanding>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) { console.error(gcCli.error); console.error(testUsage); return 1; }
   const runCli = parseGcRunCliArgs(args);

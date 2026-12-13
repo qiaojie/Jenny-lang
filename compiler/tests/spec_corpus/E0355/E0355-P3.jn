@@ -1,0 +1,63 @@
+// case: E0355-P3
+// spec: R19 §3.2 / §3.3 & R02 §1.1 第 3 条（元组分量 .p0/.p1 读写与 overflowing_*/widening_mul、泛型 impl<T> const fn 返回 T、以及直接 const 与 const fn/const {} 中的负号整数字面量最小值，关闭 D475）
+// expect: -
+// mode: run
+// milestone: M5
+
+const MIN_I8: i8 = -128
+const MIN_I16: i16 = -32768
+const MIN_I32: i32 = -2_147_483_648
+const MIN_I64: i64 = -9_223_372_036_854_775_808
+const MIN_ISIZE_32: isize = -2_147_483_648
+
+struct Wr<T> {
+    v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn get(self) -> T {
+        return self.v
+    }
+
+    pub const fn elem_size(self) -> usize {
+        return sizeof<T>()
+    }
+}
+
+const fn tup_ops(d: u32) -> i64 {
+    var tp: (i64, bool) = (5, true)
+    tp.p0 += 2
+    val ov: (u32, bool) = d.overflowing_mul(d)
+    val wm: (u32, u32) = u32 { 0x8000_0000 }.widening_mul(u32 { 4 })
+    val ca: (u8, bool) = u8 { 250 }.carrying_add(u8 { 10 }, carry: true)
+    val ov_flag: i64 = if ov.p1 { 1 } else { 0 }
+    val ca_flag: i64 = if ca.p1 { 1 } else { 0 }
+    return tp.p0 + ov.p0.as<i64>() + ov_flag + wm.p1.as<i64>() + ca.p0.as<i64>() + ca_flag
+}
+
+const fn neg_i8(c: i8) -> i8 {
+    return c
+}
+
+const fn min_i64_fn() -> i64 {
+    return -9_223_372_036_854_775_808
+}
+
+pub fn r1() -> i64 {
+    val t: i64 = const { tup_ops(3) }
+    val w: i64 = const { Wr<i64> { v: 41 }.get() }
+    val ws: usize = const { Wr<i32> { v: 1 }.elem_size() }
+    val a: i8 = const { neg_i8(-128) }
+    val b: i8 = const { -128 }
+    val c: i64 = const { min_i64_fn() }
+    assert(t == 24)
+    assert(w == 41)
+    assert(ws == 4)
+    assert(a == MIN_I8)
+    assert(b == MIN_I8)
+    assert(c == MIN_I64)
+    assert(MIN_I16 == -32768)
+    assert(MIN_I32 == -2_147_483_648)
+    assert(MIN_ISIZE_32 == -2_147_483_648)
+    return t + w + ws.as<i64>()
+}

@@ -111,9 +111,9 @@ export function resolveEffectiveGcPolicyCore(
 
 /**
  * 封闭集合目标属性取值：
- * - `kind: "ok"` 表示落在 R19 §3.1 封闭集合内；
- * - `kind: "unsupported"` 表示宿主或 `--target=<triple>` 超出当前封闭集合（如 `i686`/`armv7`/`freebsd`），
- *   按失败关闭原则记录原值，仅当 `@spin if` 条件实际求值该属性时才报 E0344，不影响非 `@spin` 构建（台账 G-65）。
+ * - `kind: "ok"` 表示落在 R19 §4 封闭集合内；
+ * - `kind: "unsupported"` 表示宿主或 `--target=<triple>` 超出当前封闭集合（如 `mips`/`riscv32`/`solaris`），
+ *   按失败关闭原则记录原值，仅当 `@spin if` 条件实际求值该属性时才报 E0344，不影响非 `@spin` 构建。
  */
 export type SpinTargetValue<T extends string> =
   | { readonly kind: "ok"; readonly value: T }

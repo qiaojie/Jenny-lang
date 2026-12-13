@@ -754,7 +754,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             if (d.forType !== null) {
               diag(dc, E0355, `\`impl Trait for Type\` 中暂不支持 \`const fn ${m.name}\`（R19 §3.1）`, m.span);
             } else {
-              checkConstPurity(dc, m, "const_fn");
+              checkConstPurity(dc, m, "const_fn", d.typeParams);
             }
           }
         } else if (m.kind === "ConstDecl") {

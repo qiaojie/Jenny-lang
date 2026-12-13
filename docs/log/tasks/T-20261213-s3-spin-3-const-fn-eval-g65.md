@@ -388,9 +388,16 @@
 
 ```json impact-predict
 {
-  "expected_new_reject": [],
+  "expected_new_reject": [
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d1_generic_eq_struct_fold.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d1b_generic_eq_enum_fold.jn"
+  ],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn"
+    "docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d2_tuple_field_proj.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d3_generic_impl_ret_T.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d4_neg_literal_min_const_eval.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/l01_d475_neg_lit_direct_const.jn"
   ],
   "expected_other_change": [
     "compiler/tests/spec_corpus/E0105/E0105-N46.jn",

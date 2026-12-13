@@ -31,6 +31,7 @@ import {
   type TypeAliasDecl,
   type TypeExpr,
   type TypeName,
+  type TypeParam,
   moduleKeyOf,
 } from "../core/ast.ts";
 import {
@@ -351,6 +352,7 @@ export interface ResolvedConstFn {
   readonly decl: FnDecl;
   readonly isConst: boolean;
   readonly hostKey?: string;
+  readonly implTypeParams?: readonly TypeParam[];
 }
 
 export interface ResolvedConstStruct {
@@ -373,6 +375,22 @@ export interface ConstIntEvalEnv {
   readonly resolveIntType?: (t: TypeExpr) => string | null;
   readonly evalTypeQuery?: (e: Extract<Expr, { kind: "TypeQueryExpr" }>) => ConstIntVal | null;
   readonly fallbackLeaf?: (e: Expr) => ConstIntVal | null;
+}
+
+/**
+ * R02 §1.1 第 3 条 & R01 §2.7（关闭 D475）：一元负号直接作用于未加括号的整数字面量时，
+ * 先在任意精度整数域取负再按目标类型检查范围（`-128: i8`、`-9_223_372_036_854_775_808: i64` 合法；`-(128)` 仍走常规取负）。
+ */
+function evalNegIntLiteral(
+  expr: Extract<Expr, { kind: "UnaryExpr" }>,
+  expTy: string | null,
+  ptrBytes: 4 | 8,
+): ConstIntVal | ConstIntErr | null {
+  if (expr.op !== "-" || expr.operand.kind !== "LiteralExpr" || expr.operand.litKind !== "int") return null;
+  if ((expr.operand as { readonly grouped?: boolean }).grouped === true) return null;
+  const bv = intLitValue(expr.operand.value);
+  if (bv === null) return null;
+  return fitConstIntVal(-bv, expTy, expr.span, ptrBytes);
 }
 
 /**
@@ -414,6 +432,8 @@ export function evalConstIntExpr(
       if (expr.op !== "-" && expr.op !== "~") {
         return makeErr("unsupported_op", expr.span, { op: expr.op });
       }
+      const negLit = evalNegIntLiteral(expr, expTy, ptrBytes);
+      if (negLit !== null) return negLit;
       const opnd = evalConstIntExpr(expr.operand, env, expTy, visiting);
       if (opnd.kind === "err") return opnd;
       return evalConstIntUnary(expr.op, opnd, expTy, expr.span, ptrBytes);
@@ -527,6 +547,11 @@ export interface ConstIntIndex {
   /** S3-Spin-3：固有 impl const fn 方法（键为 `${hostKey}.${methodName}`） */
   readonly inherentConstMethodsByKey: ReadonlyMap<string, FnDecl>;
   readonly inherentConstMethodsByShort: ReadonlyMap<string, FnDecl | null>;
+  /** S3-Spin-3：固有 impl const fn 对应的外层 ImplDecl 类型参数表 */
+  readonly inherentConstMethodImplsByKey: ReadonlyMap<string, readonly TypeParam[]>;
+  readonly inherentConstMethodImplsByShort: ReadonlyMap<string, readonly TypeParam[] | null>;
+  /** S3-Spin-3：显式声明 impl Eq 或 @operator("==") 的名义类型集合 */
+  readonly explicitEqTypes: ReadonlySet<string>;
   /** S3-Spin-3：结构体定义及合并 invariant */
   readonly structsByKey: ReadonlyMap<string, ResolvedConstStruct>;
   readonly structsByShort: ReadonlyMap<string, ResolvedConstStruct | null>;
@@ -560,7 +585,10 @@ export function buildConstIntIndex(
 
   const inherentConstMethodsByKey = new Map<string, FnDecl>();
   const inherentConstMethodsByShort = new Map<string, FnDecl | null>();
+  const inherentConstMethodImplsByKey = new Map<string, readonly TypeParam[]>();
+  const inherentConstMethodImplsByShort = new Map<string, readonly TypeParam[] | null>();
   const inherentMethodShortOwner = new Map<string, string>();
+  const explicitEqTypes = new Set<string>();
 
   const structsByKey = new Map<string, ResolvedConstStruct>();
   const structsByShort = new Map<string, ResolvedConstStruct | null>();
@@ -600,25 +628,37 @@ export function buildConstIntIndex(
     rawHostKey: string | undefined,
     shortHost: string,
     m: FnDecl,
+    implTps: readonly TypeParam[],
   ): void => {
     const prefer = (prev: FnDecl | undefined): boolean =>
       prev === undefined || (prev.body === null && m.body !== null);
     const k1 = `${hostKey}.${m.name}`;
-    if (prefer(inherentConstMethodsByKey.get(k1))) inherentConstMethodsByKey.set(k1, m);
+    if (prefer(inherentConstMethodsByKey.get(k1))) {
+      inherentConstMethodsByKey.set(k1, m);
+      inherentConstMethodImplsByKey.set(k1, implTps);
+    }
     if (rawHostKey !== undefined) {
       const kRaw = `${rawHostKey}.${m.name}`;
-      if (prefer(inherentConstMethodsByKey.get(kRaw))) inherentConstMethodsByKey.set(kRaw, m);
+      if (prefer(inherentConstMethodsByKey.get(kRaw))) {
+        inherentConstMethodsByKey.set(kRaw, m);
+        inherentConstMethodImplsByKey.set(kRaw, implTps);
+      }
     }
     const kShort = `${shortHost}.${m.name}`;
     const prevOwner = inherentMethodShortOwner.get(kShort);
     if (prevOwner === undefined) {
       inherentMethodShortOwner.set(kShort, hostKey);
       inherentConstMethodsByShort.set(kShort, m);
+      inherentConstMethodImplsByShort.set(kShort, implTps);
     } else if (prevOwner === hostKey) {
       const cur = inherentConstMethodsByShort.get(kShort);
-      if (cur !== null && prefer(cur)) inherentConstMethodsByShort.set(kShort, m);
+      if (cur !== null && prefer(cur)) {
+        inherentConstMethodsByShort.set(kShort, m);
+        inherentConstMethodImplsByShort.set(kShort, implTps);
+      }
     } else {
       inherentConstMethodsByShort.set(kShort, null);
+      inherentConstMethodImplsByShort.set(kShort, null);
     }
   };
 
@@ -702,11 +742,21 @@ export function buildConstIntIndex(
         const hostKey = nomName(resolved);
         const rawHostKey = resolved.declKey;
         const shortHost = resolved.path[resolved.path.length - 1] ?? hostKey;
+        if (item.forType !== null && nomName(item.target) === "Eq") {
+          explicitEqTypes.add(hostKey);
+          explicitEqTypes.add(shortHost);
+        }
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
             registerAssoc(hostKey, rawHostKey, shortHost, m, isImplFile);
-          } else if (m.kind === "FnDecl" && m.isConst === true && item.forType === null) {
-            registerConstMethod(hostKey, rawHostKey, shortHost, m);
+          } else if (m.kind === "FnDecl") {
+            if (m.isConst === true && item.forType === null) {
+              registerConstMethod(hostKey, rawHostKey, shortHost, m, item.typeParams);
+            }
+            if (m.attrs.some((a) => a.name === "operator" && a.args.some((x) => x.kind === "string" && x.text === "==")) && m.params.length === 2) {
+              explicitEqTypes.add(hostKey);
+              explicitEqTypes.add(shortHost);
+            }
           }
         }
       }
@@ -722,6 +772,9 @@ export function buildConstIntIndex(
     topConstFnsByBare,
     inherentConstMethodsByKey,
     inherentConstMethodsByShort,
+    inherentConstMethodImplsByKey,
+    inherentConstMethodImplsByShort,
+    explicitEqTypes,
     structsByKey,
     structsByShort,
     enumsByKey,
@@ -828,7 +881,17 @@ export function makeConstEvalEnvFromIndex(
         index.inherentConstMethodsByShort.get(`${uHost}.${methodName}`) ??
         undefined;
       if (decl === undefined || decl === null) return null;
-      return { cycleKey: `method:${uHost}.${methodName}`, decl, isConst: decl.isConst === true, hostKey: uHost };
+      const implTypeParams =
+        index.inherentConstMethodImplsByKey.get(`${uHost}.${methodName}`) ??
+        index.inherentConstMethodImplsByKey.get(`${effHost}.${methodName}`) ??
+        index.inherentConstMethodImplsByShort.get(`${uHost}.${methodName}`) ??
+        undefined;
+      return { cycleKey: `method:${uHost}.${methodName}`, decl, isConst: decl.isConst === true, hostKey: uHost, implTypeParams };
+    },
+    hasExplicitEq: (typeKey) => {
+      const eff = resolveConstHostAlias(typeKey, index.typeAliases);
+      const u = unameOfKey(eff);
+      return index.explicitEqTypes.has(u) || index.explicitEqTypes.has(eff);
     },
     lookupStruct: (typeKey) => {
       const eff = resolveConstHostAlias(typeKey, index.typeAliases);
@@ -869,6 +932,8 @@ export interface ConstEvalEnv {
   readonly lookupConstMethod?: (hostKey: string, methodName: string) => ResolvedConstFn | null;
   readonly lookupStruct?: (typeKey: string) => ResolvedConstStruct | null;
   readonly lookupEnum?: (typeKey: string) => EnumDecl | null;
+  /** 可选：判断名义结构体/枚举是否显式实现了 `impl Eq` 或 `@operator("==")`；未提供时对非内建类型保守失败关闭 */
+  readonly hasExplicitEq?: (typeKey: string) => boolean;
   readonly resolveHostName?: (target: Expr) => string | null;
   readonly evalTypeQuery?: (e: Extract<Expr, { kind: "TypeQueryExpr" }>, typeSubst: ReadonlyMap<string, TypeExpr>) => ConstIntVal | null;
   /** 可选：调用方传入的顶层常量值缓存（单次检查期局部 Map，零模块级状态） */
@@ -1043,7 +1108,7 @@ function freezeToConstVal(v: RtVal, span: SourceSpan, inside: boolean): ConstEva
         kind: "err",
         errKind: "non_liftable",
         span,
-        message: "编译期求值结果包含切片视图（`Slice` / `MutSlice`），视图类型不可提升到运行期常量（R19 §3.3）",
+        message: "编译期求值结果包含切片视图（`Slice` / `MutSlice`），视图类型不可提升到运行期常量（R19 §3.2）",
         isInsideConstFnOrBlock: inside,
       };
     case "some": {
@@ -1279,6 +1344,61 @@ function formatIntErr(err: ConstIntErr): string {
       return `编译期常量移位位数 \`${err.detail?.v}\` 超出 \`${err.detail?.ty}\` 位宽范围 [0, ${err.detail?.bitWidth})`;
     default:
       return `编译期常量整型求值失败（${err.errKind}）`;
+  }
+}
+
+/** 解析元组分量字段名 `.p0` / `.p1` / ...（R02 §5，禁止前导零与裸数字） */
+function parseTupleFieldIndex(name: string): number | null {
+  const m = /^p(0|[1-9]\d*)$/.exec(name);
+  return m !== null ? Number(m[1]) : null;
+}
+
+/**
+ * 递归检查运行期常量值是否包含显式自定义 `impl Eq` / `@operator("==")` 的结构体或枚举。
+ * 若 `env.hasExplicitEq` 未提供，则对除内建 `Ordering` 外的一切结构体/枚举保守失败关闭。
+ */
+function rtValContainsExplicitEq(sess: ConstEvalSession, v: RtVal): boolean {
+  switch (v.kind) {
+    case "struct": {
+      const hasCustom = sess.env.hasExplicitEq === undefined ? true : sess.env.hasExplicitEq(v.typeKey);
+      if (hasCustom) return true;
+      for (const fv of Object.values(v.fields)) {
+        if (rtValContainsExplicitEq(sess, fv)) return true;
+      }
+      return false;
+    }
+    case "enum": {
+      if (v.typeKey !== "Ordering") {
+        const hasCustom = sess.env.hasExplicitEq === undefined ? true : sess.env.hasExplicitEq(v.typeKey);
+        if (hasCustom) return true;
+      }
+      if (v.payloadKind === "tuple") {
+        for (const it of v.tupleItems ?? []) {
+          if (rtValContainsExplicitEq(sess, it)) return true;
+        }
+      } else if (v.payloadKind === "record") {
+        for (const fv of Object.values(v.recordFields ?? {})) {
+          if (rtValContainsExplicitEq(sess, fv)) return true;
+        }
+      }
+      return false;
+    }
+    case "some":
+      return rtValContainsExplicitEq(sess, v.inner);
+    case "tuple":
+      return v.items.some((it) => rtValContainsExplicitEq(sess, it));
+    case "arr":
+      return v.items.some((it) => rtValContainsExplicitEq(sess, it));
+    case "arr_fill":
+      return rtValContainsExplicitEq(sess, v.elem);
+    case "slice_ref": {
+      for (let i = 0; i < v.len; i++) {
+        if (rtValContainsExplicitEq(sess, v.backing.items[v.start + i]!)) return true;
+      }
+      return false;
+    }
+    default:
+      return false;
   }
 }
 
@@ -1654,8 +1774,33 @@ function inferCallTypeSubst(
   expectedRet: TypeExpr | null,
   callerFrame: EvalFrame,
   env: ConstEvalEnv,
+  implTypeParams?: readonly TypeParam[],
+  recvTyHint?: TypeExpr | null,
 ): Map<string, TypeExpr> {
   const subst = new Map<string, TypeExpr>();
+  // 0. 绑定外层泛型 impl<T> 的类型实参与 Self（优先复用 inst.call.implArgs / recvTy）
+  const effRecvTy = callExpr?.inst?.call?.recvTy ?? recvTyHint ?? null;
+  if (effRecvTy !== null) {
+    const resolvedRecv = resolveType(effRecvTy, env, callerFrame.typeSubst) ?? effRecvTy;
+    subst.set("Self", resolvedRecv);
+  }
+  if (implTypeParams !== undefined && implTypeParams.length > 0) {
+    const implArgs = callExpr?.inst?.call?.implArgs;
+    if (implArgs !== undefined && implArgs.length > 0) {
+      for (let i = 0; i < implTypeParams.length && i < implArgs.length; i++) {
+        const tp = implTypeParams[i]!;
+        const ta = implArgs[i]!;
+        subst.set(tp.name, resolveType(ta, env, callerFrame.typeSubst) ?? ta);
+      }
+    } else if (effRecvTy !== null && effRecvTy.kind === "TypeName") {
+      const segA = effRecvTy.segArgs[effRecvTy.segArgs.length - 1] ?? [];
+      for (let i = 0; i < implTypeParams.length && i < segA.length; i++) {
+        const tp = implTypeParams[i]!;
+        const ta = segA[i]!;
+        subst.set(tp.name, resolveType(ta, env, callerFrame.typeSubst) ?? ta);
+      }
+    }
+  }
   // 1. 优先复用 decl_check 写入的 inst.call.dictArgs
   if (callExpr?.inst?.call?.dictArgs !== undefined) {
     const dArgs = callExpr.inst.call.dictArgs;
@@ -1675,13 +1820,14 @@ function inferCallTypeSubst(
       subst.set(tp.name, resolved);
     }
   }
+  const allTps = implTypeParams !== undefined && implTypeParams.length > 0 ? [...implTypeParams, ...fnDecl.typeParams] : fnDecl.typeParams;
   // 3. 按实参值推导未定泛型参数（如 ilog2(64u32) -> T = u32）
   const nonSelfParams = fnDecl.params.filter((p) => !p.isSelf);
   const matchParamType = (pat: TypeExpr | null, val: RtVal, span: SourceSpan): void => {
     if (pat === null) return;
     if (pat.kind === "TypeName" && pat.path.length === 1 && (pat.segArgs[0]?.length ?? 0) === 0) {
       const pName = pat.path[0]!;
-      if (fnDecl.typeParams.some((tp) => tp.name === pName) && !subst.has(pName)) {
+      if (allTps.some((tp) => tp.name === pName) && !subst.has(pName)) {
         const inferred = typeExprOfRtVal(val, span);
         if (inferred !== null) subst.set(pName, inferred);
       }
@@ -1697,7 +1843,7 @@ function inferCallTypeSubst(
   // 5. 若返回类型为裸泛型形参且仍未绑定，使用 expectedRet 补全
   if (expectedRet !== null && fnDecl.ret !== null && fnDecl.ret.type.kind === "TypeName" && fnDecl.ret.type.path.length === 1) {
     const rn = fnDecl.ret.type.path[0]!;
-    if (fnDecl.typeParams.some((tp) => tp.name === rn) && !subst.has(rn)) {
+    if (allTps.some((tp) => tp.name === rn) && !subst.has(rn)) {
       subst.set(rn, resolveType(expectedRet, env, callerFrame.typeSubst) ?? expectedRet);
     }
   }
@@ -1713,6 +1859,8 @@ function invokeConstFn(
   expectedRet: TypeExpr | null,
   callSpan: SourceSpan,
   callerFrame: EvalFrame,
+  implTypeParams?: readonly TypeParam[],
+  recvTyHint?: TypeExpr | null,
 ): FlowSignal {
   if (fnDecl.isConst !== true) {
     return sess.err(
@@ -1740,7 +1888,7 @@ function invokeConstFn(
   }
 
   const rawArgVals = argCellsOrVals.map((a) => ("cell" in a ? a.cell.val : a.val));
-  const typeSubst = inferCallTypeSubst(fnDecl, callExpr, rawArgVals, expectedRet, callerFrame, sess.env);
+  const typeSubst = inferCallTypeSubst(fnDecl, callExpr, rawArgVals, expectedRet, callerFrame, sess.env, implTypeParams, recvTyHint);
   const paramScope: Scope = new Map();
   const calleeFrame: EvalFrame = {
     scopes: [paramScope],
@@ -1959,8 +2107,13 @@ function evalStmtRt(sess: ConstEvalSession, stmt0: Stmt, frame: EvalFrame): Flow
         if (seg.kind === "field") {
           if (container.kind === "struct" && seg.name in container.fields) {
             container = container.fields[seg.name]!;
-          } else if (container.kind === "tuple" && /^\d+$/.test(seg.name)) {
-            container = container.items[Number(seg.name)]!;
+          } else if (container.kind === "tuple") {
+            const tIdx = parseTupleFieldIndex(seg.name);
+            if (tIdx !== null && tIdx >= 0 && tIdx < container.items.length) {
+              container = container.items[tIdx]!;
+            } else {
+              return sess.err("unresolved_field", `编译期无法沿字段 \`.${seg.name}\` 写入`, seg.span, frame.inConstFnOrBlock);
+            }
           } else {
             return sess.err("unresolved_field", `编译期无法沿字段 \`.${seg.name}\` 写入`, seg.span, frame.inConstFnOrBlock);
           }
@@ -2017,9 +2170,9 @@ function evalStmtRt(sess: ConstEvalSession, stmt0: Stmt, frame: EvalFrame): Flow
           container.fields[last.name] = next.val;
           return { kind: "normal", val: { kind: "void" } };
         }
-        if (container.kind === "tuple" && /^\d+$/.test(last.name)) {
-          const idx = Number(last.name);
-          if (idx >= 0 && idx < container.items.length) {
+        if (container.kind === "tuple") {
+          const idx = parseTupleFieldIndex(last.name);
+          if (idx !== null && idx >= 0 && idx < container.items.length) {
             const next = applyWrite(container.items[idx]!);
             if (next.kind !== "normal") return next;
             container.items[idx] = next.val;
@@ -2317,6 +2470,21 @@ function evalBinaryValues(
     if (op === "!=") return { kind: "normal", val: { kind: "bool", v: lv.v !== rv.v } };
   }
   if (op === "==" || op === "!=") {
+    // R02 §6：任一侧为 null 时是可空标签判空，不经过 Eq.eq 分派
+    if (lv.kind === "null" || rv.kind === "null") {
+      const isEq = lv.kind === rv.kind;
+      return { kind: "normal", val: { kind: "bool", v: op === "==" ? isEq : !isEq } };
+    }
+    // R19 §3.1：带自定义 impl Eq / @operator("==") 的类型及其复合值不得以结构比较替代，一律失败关闭
+    if (rtValContainsExplicitEq(sess, lv) || rtValContainsExplicitEq(sess, rv)) {
+      return sess.err(
+        "unsupported_op",
+        `编译期求值禁止对带自定义 \`impl Eq\` 或 \`@operator("==")\` 的类型执行 \`${op}\`（当前切片不支持 \`const trait\`，R19 §3.1）`,
+        span,
+        frame.inConstFnOrBlock,
+        { op },
+      );
+    }
     const eq = rtValEquals(lv, rv);
     if (eq !== null) return { kind: "normal", val: { kind: "bool", v: op === "==" ? eq : !eq } };
   }
@@ -2518,9 +2686,9 @@ function evalExprRt(
           return { kind: "normal", val: cloneRtVal(tv.val.fields[expr.name]!) };
         }
       }
-      if (tv.val.kind === "tuple" && /^\d+$/.test(expr.name)) {
-        const idx = Number(expr.name);
-        if (idx >= 0 && idx < tv.val.items.length) {
+      if (tv.val.kind === "tuple") {
+        const idx = parseTupleFieldIndex(expr.name);
+        if (idx !== null && idx >= 0 && idx < tv.val.items.length) {
           return { kind: "normal", val: cloneRtVal(tv.val.items[idx]!) };
         }
       }
@@ -2571,6 +2739,16 @@ function evalExprRt(
     }
 
     case "UnaryExpr": {
+      if (expr.op === "-" && expScalar !== "f32" && expScalar !== "f64") {
+        const expIntTy = expScalar !== null && isConstIntType(expScalar) ? expScalar : null;
+        const negLit = evalNegIntLiteral(expr, expIntTy, sess.env.targetPtrBytes);
+        if (negLit !== null) {
+          if (negLit.kind === "err") {
+            return sess.err(negLit.errKind, formatIntErr(negLit), negLit.span, frame.inConstFnOrBlock, negLit.detail);
+          }
+          return { kind: "normal", val: negLit };
+        }
+      }
       const opndSig = evalExprRt(sess, expr.operand, expResolved, frame);
       if (opndSig.kind !== "normal") return opndSig;
       const opnd = opndSig.val;
@@ -2900,7 +3078,7 @@ function evalExprRt(
       };
       const r = evalBlockRt(sess, expr.body, expResolved, isoFrame);
       if (r.kind === "return") {
-        return sess.err("return_in_const_block", "`const { ... }` 块内不允许使用 `return` 穿透外层函数（R19 §3.3）", r.span, true);
+        return sess.err("return_in_const_block", "`const { ... }` 块内不允许使用 `return` 穿透外层函数（R19 §3.2）", r.span, true);
       }
       if (r.kind !== "normal") return r;
       const frozen = freezeToConstVal(r.val, expr.span, true);
@@ -3069,12 +3247,23 @@ function evalCallExprRt(
         return { kind: "normal", val: { kind: "enum", typeKey: staticHost, variant: methodName, payloadKind: "tuple", tupleItems: items } };
       }
 
-      // B2. 固有 impl 静态关联 const fn（如 Duration.from_millis(500)）
+      // B2. 固有 impl 静态关联 const fn（如 Duration.from_millis(500) / Wr<i64>.make(41)）
       const hitMethod = sess.env.lookupConstMethod?.(staticHost, methodName) ?? null;
       if (hitMethod !== null) {
         const args = evalCallArgs(sess, expr, frame);
         if (!Array.isArray(args)) return args;
-        return invokeConstFn(sess, hitMethod.decl, null, args, expr, expected, expr.span, frame);
+        return invokeConstFn(
+          sess,
+          hitMethod.decl,
+          null,
+          args,
+          expr,
+          expected,
+          expr.span,
+          frame,
+          hitMethod.implTypeParams,
+          targetExpr.ty ?? null,
+        );
       }
 
       // B3. 内建标量静态 const 方法（u32.from_le_bytes / f64.from_bits / char.from_u32）
@@ -3123,13 +3312,24 @@ function evalCallExprRt(
       if (arrRes !== null) return arrRes;
     }
 
-    // 用户固有 impl const fn 实例方法（支持 mut self 回写）
+    // 用户固有 impl const fn 实例方法（支持 mut self 回写与泛型 impl<T> 代入）
     const hitInstMethod = sess.env.lookupConstMethod?.(recvHost, methodName) ?? null;
     if (hitInstMethod !== null) {
       const args = evalCallArgs(sess, expr, frame);
       if (!Array.isArray(args)) return args;
       const cellToPass = recvCell ?? { val: recvVal };
-      return invokeConstFn(sess, hitInstMethod.decl, cellToPass, args, expr, expected, expr.span, frame);
+      return invokeConstFn(
+        sess,
+        hitInstMethod.decl,
+        cellToPass,
+        args,
+        expr,
+        expected,
+        expr.span,
+        frame,
+        hitInstMethod.implTypeParams,
+        targetExpr.ty ?? null,
+      );
     }
 
     // 内建标量 / char / Range / RangeInclusive 实例 const 方法
@@ -3216,7 +3416,7 @@ export function evalConstBlock(
       kind: "err",
       errKind: "return_in_const_block",
       span: sig.span,
-      message: "`const { ... }` 块内不允许使用 `return` 穿透外层函数（R19 §3.3）",
+      message: "`const { ... }` 块内不允许使用 `return` 穿透外层函数（R19 §3.2）",
       isInsideConstFnOrBlock: true,
     };
   }

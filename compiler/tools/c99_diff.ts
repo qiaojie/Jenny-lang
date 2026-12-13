@@ -4116,6 +4116,37 @@ const fn dur_mut_test() -> Duration {
     return d
 }
 
+pub struct Wr<T> {
+    pub v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn get(self) -> T {
+        return self.v
+    }
+    pub const fn elem_bytes(self) -> usize {
+        return sizeof<T>()
+    }
+}
+
+const fn tuple_proj_and_min(d: u32) -> i64 {
+    var tp: (i64, bool) = (5, true)
+    tp.p0 += 2
+    val ov_mul: (u32, bool) = d.overflowing_mul(d)
+    val ov_add: (i32, bool) = i32.MAX.overflowing_add(1)
+    val wm: (u32, u32) = u32 { 0x8000_0000 }.widening_mul(u32 { 4 })
+    val ca: (u8, bool) = u8 { 250 }.carrying_add(u8 { 10 }, carry: true)
+    val n8: i8 = -128
+    val n64: i64 = -9_223_372_036_854_775_808
+    var acc: i64 = tp.p0 + ov_mul.p0.as<i64>() + wm.p1.as<i64>() + ca.p0.as<i64>() + n8.as<i64>()
+    if ov_mul.p1 { acc = acc + 1 }
+    if ov_add.p1 { acc = acc + 2 }
+    if ca.p1 { acc = acc + 4 }
+    if n64 == i64.MIN { acc = acc + 8 }
+    return acc
+}
+
+const MIN_DIRECT_I8: i8 = -128
 const BUF_N: isize = fib(6).as<isize>()
 
 pub fn run_const_eq_runtime() -> i64 {
@@ -4144,6 +4175,11 @@ pub fn run_const_eq_runtime() -> i64 {
     val rt_sh: i32 = shape_area(Shape.Unit) + shape_area(Shape.Pair(3, 4)) + shape_area(Shape.Rect { w: 5, h: 6 })
     val ct_lg: isize = const { ilog2(u64 { 1024 }) + ilog2(u32 { 64 }) }
     val rt_lg: isize = ilog2(u64 { 1024 }) + ilog2(u32 { 64 })
+    val ct_tup: i64 = const { tuple_proj_and_min(3) }
+    val rt_tup: i64 = tuple_proj_and_min(3)
+    val ct_wr: i64 = const { Wr<i64> { v: 41 }.get() } + const { Wr<i32> { v: 1 }.elem_bytes() }.as<i64>()
+    val rt_wr: i64 = Wr<i64> { v: 41 }.get() + Wr<i32> { v: 1 }.elem_bytes().as<i64>()
+    val ct_n8: i8 = const { -128 }
 
     var ok: i64 = 0
     var fail_mask: i64 = 0
@@ -4160,6 +4196,7 @@ pub fn run_const_eq_runtime() -> i64 {
     if ct_sh == rt_sh { ok = ok + 1 } else { fail_mask = fail_mask | 1024 }
     if ct_lg == rt_lg { ok = ok + 1 } else { fail_mask = fail_mask | 2048 }
     if arr.len() == 8 && arr[7] == 3 { ok = ok + 1 } else { fail_mask = fail_mask | 4096 }
+    if ct_tup == rt_tup && ct_wr == rt_wr && ct_wr == 45 && ct_n8 == MIN_DIRECT_I8 { ok = ok + 1 } else { fail_mask = fail_mask | 8192 }
     if fail_mask != 0 { return -fail_mask }
     return ok * 1000 + ct_fib.as<i64>() + ct_sh.as<i64>() + ct_dur.secs
 }

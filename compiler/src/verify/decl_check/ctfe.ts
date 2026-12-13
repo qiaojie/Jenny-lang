@@ -9,6 +9,7 @@ import {
   type Stmt,
   type TypeExpr,
   type TypeName,
+  type TypeParam,
   NON_CHILD_KEYS,
   typeChildren,
 } from "../../core/ast.ts";
@@ -69,7 +70,7 @@ export const typeContainsTypeParam = (dc: DeclCheckCtx, t0: TypeExpr | null, ext
 };
 
 /**
- * S3-Spin-3 编译期可回填/可提升类型判定（R01 §1.4、R19 §3.3）：
+ * S3-Spin-3 编译期可回填/可提升类型判定（R01 §1.4、R19 §3.2）：
  * 唯一真值公式 `(TrivialCopy ∧ ¬IsView) ∨ literal`，递归覆盖可空 `T?`、定长数组、元组、纯值结构体与枚举；
  * 显式排除视图类型 `str`、`[]T`、`mut []T`、堆/托管/句柄类型 `String`、`Vec<T>`、`heap T`、`gc T` 等。
  */
@@ -290,7 +291,14 @@ function makeDeclConstEvalEnv(
       const mk = `${uHost}.${methodName}`;
       const bodyM = dc.in.idx.constMethodBodies.get(mk) ?? dc.in.idx.constMethodBodies.get(`${effHost}.${methodName}`);
       if (bodyM !== undefined) {
-        return { cycleKey: `method:${mk}`, decl: bodyM, isConst: true, hostKey: uHost };
+        const implDecl = dc.in.idx.constMethodImpls.get(mk) ?? dc.in.idx.constMethodImpls.get(`${effHost}.${methodName}`);
+        return {
+          cycleKey: `method:${mk}`,
+          decl: bodyM,
+          isConst: true,
+          hostKey: uHost,
+          implTypeParams: implDecl?.typeParams,
+        };
       }
       const sigM = dc.in.idx.methods.get(mk);
       if (sigM !== undefined) {
@@ -298,9 +306,25 @@ function makeDeclConstEvalEnv(
         if (implDecl !== undefined && implDecl.forType !== null) {
           return { cycleKey: `method:${mk}`, decl: sigM, isConst: false, hostKey: uHost };
         }
-        return { cycleKey: `method:${mk}`, decl: sigM, isConst: sigM.isConst === true, hostKey: uHost };
+        return {
+          cycleKey: `method:${mk}`,
+          decl: sigM,
+          isConst: sigM.isConst === true,
+          hostKey: uHost,
+          implTypeParams: implDecl?.typeParams,
+        };
       }
       return null;
+    },
+    hasExplicitEq: (typeKey) => {
+      const eff = resolveConstHostAlias(typeKey, dc.in.idx.typeAliases);
+      const u = unameOfKey(eff);
+      return (
+        dc.in.idx.explicitEq.has(u) ||
+        dc.in.idx.explicitEq.has(eff) ||
+        dc.in.idx.constPrivateExplicitEq.has(u) ||
+        dc.in.idx.constPrivateExplicitEq.has(eff)
+      );
     },
     lookupStruct: (typeKey) => {
       const eff = resolveConstHostAlias(typeKey, dc.in.idx.typeAliases);
@@ -425,6 +449,7 @@ export function checkConstPurity(
   dc: DeclCheckCtx,
   target: FnDecl | ConstBlockExpr,
   mode: "const_fn" | "const_block",
+  enclosingTypeParams?: readonly TypeParam[],
 ): void {
   const report = (msg: string, span: SourceSpan): void => {
     if (!errReportedAt(dc, span)) {
@@ -448,7 +473,12 @@ export function checkConstPurity(
     if (fn.ret !== null) {
       const retTy = expandTypeAlias(dc, fn.ret.type);
       const isVoid = retTy !== null && retTy.kind === "TypeName" && retTy.path.length === 1 && retTy.path[0] === "void";
-      const fnTpSet = new Set(fn.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
+      const encTps = (enclosingTypeParams ?? []).filter((tp) => !tp.isConst).map((tp) => tp.name);
+      const fnTpSet = new Set([
+        ...fn.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
+        ...encTps,
+        ...(encTps.length > 0 ? ["Self"] : []),
+      ]);
       if (!isVoid && retTy !== null && !typeContainsTypeParam(dc, retTy, fnTpSet) && !isLiftableConstType(dc, retTy)) {
         report(
           `\`const fn ${fn.name}\` 的返回类型 \`${showType(dc, fn.ret.type)}\` 不在编译期可回填值域 \`(TrivialCopy ∧ ¬IsView) ∨ literal\` 内（R19 §3.2）`,
@@ -576,7 +606,7 @@ export function checkConstPurity(
       case "ReturnStmt": {
         const rs = node as Extract<Stmt, { kind: "ReturnStmt" }>;
         if (mode === "const_block") {
-          report("`const { ... }` 块内禁止使用 `return` 穿透外层函数（R19 §3.3）", rs.span);
+          report("`const { ... }` 块内禁止使用 `return` 穿透外层函数（R19 §3.2）", rs.span);
         }
         if (rs.value !== null) walkNode(rs.value, locals);
         return;
@@ -584,7 +614,7 @@ export function checkConstPurity(
       case "DivergeExpr": {
         const de = node as Extract<Expr, { kind: "DivergeExpr" }>;
         if (mode === "const_block" && de.form === "return") {
-          report("`const { ... }` 块内禁止使用 `return` 穿透外层函数（R19 §3.3）", de.span);
+          report("`const { ... }` 块内禁止使用 `return` 穿透外层函数（R19 §3.2）", de.span);
         }
         if (de.value !== null) walkNode(de.value, locals);
         return;

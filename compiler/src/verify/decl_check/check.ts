@@ -2721,7 +2721,7 @@ function checkConstBlockNode(
         diag(
           dc,
           E0344,
-          `\`const { ... }\` 块禁止捕获外层运行期局部变量或形参 \`${cap.name}\`（R19 §3.3）`,
+          `\`const { ... }\` 块禁止捕获外层运行期局部变量或形参 \`${cap.name}\`（R19 §3.2）`,
           cap.span,
         );
       }
@@ -2758,7 +2758,7 @@ function checkConstBlockNode(
     diag(
       dc,
       E0355,
-      `\`const { ... }\` 块的求值结果类型 \`${showType(dc, resTy)}\` 不在编译期可回填值域 \`(TrivialCopy ∧ ¬IsView) ∨ literal\` 内（R19 §3.3）`,
+      `\`const { ... }\` 块的求值结果类型 \`${showType(dc, resTy)}\` 不在编译期可回填值域 \`(TrivialCopy ∧ ¬IsView) ∨ literal\` 内（R19 §3.2）`,
       e.span,
     );
     return;

@@ -117,6 +117,8 @@ export interface DeclIndex {
   readonly constFnBodies: ReadonlyMap<string, FnDecl>;
   /** S3-Spin-3：编译期求值专用的固有 impl const fn 方法体表（键 `${hostKey}.${methodName}`） */
   readonly constMethodBodies: ReadonlyMap<string, FnDecl>;
+  /** S3-Spin-3：固有 impl const fn 对应的外层 ImplDecl（用于泛型 impl<T> 调用点代入） */
+  readonly constMethodImpls: ReadonlyMap<string, ImplDecl>;
   /** S3-Spin-3：跨模块依赖 .jn 私有 const 声明表（仅在求值该依赖模块 const fn 体时按 DeclKey 查找，不泄漏到 idx.constDecls） */
   readonly constPrivateConsts: ReadonlyMap<string, ConstDecl>;
   /** S3-Spin-3：合并 .jni 与 .jn 的结构体 invariant 表达式表（键为结构体唯一名） */
@@ -124,6 +126,8 @@ export interface DeclIndex {
   /** S3-Spin-3：跨模块依赖 .jn 私有结构体与枚举（仅在求值该依赖模块 const fn 体时可见） */
   readonly constPrivateStructs: ReadonlyMap<string, StructDecl>;
   readonly constPrivateEnums: ReadonlyMap<string, EnumDecl>;
+  /** S3-Spin-3：跨模块依赖 .jn 私有显式 Eq / @operator("==") 类型集合（供 ConstEval 失败关闭判定） */
+  readonly constPrivateExplicitEq: ReadonlySet<string>;
 }
 
 export function buildIndex(
@@ -178,10 +182,12 @@ export function buildIndex(
   const declAttrs = new Map<string, Attribute[]>();
   const constFnBodies = new Map<string, FnDecl>();
   const constMethodBodies = new Map<string, FnDecl>();
+  const constMethodImpls = new Map<string, ImplDecl>();
   const constPrivateConsts = new Map<string, ConstDecl>();
   const mergedStructInvariants = new Map<string, Expr[]>();
   const constPrivateStructs = new Map<string, StructDecl>();
   const constPrivateEnums = new Map<string, EnumDecl>();
+  const constPrivateExplicitEq = new Set<string>();
   const mergeDeclAttrs = (key: string, attrs: readonly Attribute[] | undefined): void => {
     if (attrs === undefined || attrs.length === 0) return;
     const cur = declAttrs.get(key) ?? [];
@@ -246,10 +252,12 @@ export function buildIndex(
     typeQueryContext,
     constFnBodies,
     constMethodBodies,
+    constMethodImpls,
     constPrivateConsts,
     mergedStructInvariants,
     constPrivateStructs,
     constPrivateEnums,
+    constPrivateExplicitEq,
   };
   // P-31 2A：直接从只读冻结内建底座 BASE_BUILTIN_INDEX.decls 装入内建声明（仅用于签名与变体索引，绝不原地写脏）
   for (const sName of ["Range", "RangeInclusive", "Phantom"] as const) {
@@ -440,11 +448,23 @@ export function buildIndex(
           for (const m of d.members) {
             if (m.kind === "FnDecl" && m.isConst === true && m.body !== null) {
               const mk = `${owner}.${m.name}`;
-              if (!constMethodBodies.has(mk)) constMethodBodies.set(mk, m);
+              if (!constMethodBodies.has(mk)) {
+                constMethodBodies.set(mk, m);
+                constMethodImpls.set(mk, d);
+              }
             } else if (m.kind === "ConstDecl" && isExtraImpl) {
               const mk = `${owner}.${m.name}`;
               if (!constPrivateConsts.has(mk)) constPrivateConsts.set(mk, m);
             }
+            if (isExtraImpl && m.kind === "FnDecl" && operatorOf(m, null) === "==" && m.params.length === 2) {
+              constPrivateExplicitEq.add(owner);
+            }
+          }
+        } else if (d.kind === "ImplDecl" && d.forType !== null && isExtraImpl) {
+          const ownerT = resolveImplTargetType(d, idx.typeAliases);
+          const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : d.forType.kind === "TypeName" ? nomName(d.forType) : null;
+          if (owner !== null && nomName(d.target) === "Eq") {
+            constPrivateExplicitEq.add(owner);
           }
         }
       }

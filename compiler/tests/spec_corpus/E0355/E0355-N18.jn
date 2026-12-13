@@ -1,0 +1,14 @@
+// case: E0355-N18
+// spec: R19 §3.2（const fn 内禁止闭包字面量；单一成因：仅定义不调用，也不触发编译期求值，撤回 MB 必红）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_closure_only() -> i64 {
+    val g: fn(i64) -> i64 = fn[](x: i64) -> i64 { return x + 1 }
+    return 1
+}
+
+pub fn r1() -> i64 {
+    return 0
+}

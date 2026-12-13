@@ -136,7 +136,7 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
     if (rec.kind === "ConstBlockExpr") {
       diags.push({
         code: E0105_JNI,
-        message: "`.jni` 蓝图文件禁止使用 `const { ... }` 内联求值块（R05 §2.1 / R19 §3.3）",
+        message: "`.jni` 蓝图文件禁止使用 `const { ... }` 内联求值块（R05 §1 / R19 §3.1）",
         fixRecipe: "请将内联编译期求值块移入配对的 `.jn` 实现文件，或在 `.jni` 中仅声明 `pub const` / `pub const fn` 签名。",
         span: rec.span as SourceSpan,
       });

@@ -13,14 +13,21 @@ import { checkFile } from "../../src/check_file.ts";
 import { collectDecls, driveRet, load, parseSource } from "../../src/backend/js/run.ts";
 import { parseTargetTriple, resolveTargetConfig } from "../../src/sema/target_config.ts";
 
-function checkCodes(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false): string[] {
+function checkDiags(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false): { code: string; message: string }[] {
   const { tokens, diagnostics: lexD } = lex(src, "const_fn_case.jn");
   const { file, diagnostics: parseD } = parseTokens(tokens, "const_fn_case.jn");
   if (lexD.length > 0 || parseD.length > 0) {
-    return [...lexD.map(() => "E0105_JN_PARSE_ERROR"), ...parseD.map((d) => d.code ?? "PARSE_ERR")];
+    return [
+      ...lexD.map((d) => ({ code: "E0105_JN_PARSE_ERROR", message: d.message })),
+      ...parseD.map((d) => ({ code: d.code ?? "PARSE_ERR", message: d.message })),
+    ];
   }
   const rep = checkModuleReport(file, [], null, null, allowVnext, undefined, targetPtrBytes);
-  return rep.diagnostics.filter((d) => !d.code.startsWith("W")).map((d) => d.code);
+  return rep.diagnostics.filter((d) => !d.code.startsWith("W")).map((d) => ({ code: d.code, message: d.message }));
+}
+
+function checkCodes(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false): string[] {
+  return checkDiags(src, targetPtrBytes, allowVnext).map((d) => d.code);
 }
 
 function runFnRet(src: string, fnName: string, targetPtrBytes: 4 | 8 = 8): string {
@@ -138,16 +145,26 @@ pub fn r1() -> i64 {
     assert.equal(runFnRet(src, "r1"), "3980");
   });
 
-  test("2. E0355 纯粹性拦截：非 const 调用、new heap、mask、uncheck、try_as、ClosureExpr、非 const 内建、static", () => {
+  test("2. E0355 纯粹性拦截：非 const 调用、new heap、mask、uncheck、try_as、单一成因 ClosureExpr / 间接调用、非 const 内建、static、泛型 T: Eq 自定义 impl", () => {
     assert.ok(checkCodes(`fn rt() -> i64 { return 1 }\nconst fn f() -> i64 { return rt() }`).includes("E0355_SPIN_EVAL_ERROR"));
     assert.ok(checkCodes(`const fn f() -> i64 { val p: heap i64 = new heap 1; return *p }`).includes("E0355_SPIN_EVAL_ERROR"));
     assert.ok(checkCodes(`const fn f() -> i64 { mask [IO] { return 1 } }`).includes("E0355_SPIN_EVAL_ERROR"));
     assert.ok(checkCodes(`const fn f() -> i64 { val a: [2]i64 = [1, 2]; uncheck(a) { return a[0] } }`).includes("E0355_SPIN_EVAL_ERROR"));
     assert.ok(checkCodes(`const fn f(x: i64) -> i32 { val y: i32 = x.try_as<i32>() catch { 0 }; return y }`).includes("E0355_SPIN_EVAL_ERROR"));
-    assert.ok(checkCodes(`const fn f() -> i64 { val g: fn() -> i64 = fn[]() -> i64 { return 1 }; return g() }`).includes("E0355_SPIN_EVAL_ERROR"));
+    // 单一成因（撤回 MB 必红）：仅定义闭包字面量不调用，并钉住诊断文案
+    const closureOnly = checkDiags(`const fn f() -> i64 { val g: fn() -> i64 = fn[]() -> i64 { return 1 }; return 1 }`);
+    assert.ok(closureOnly.some((d) => d.code === "E0355_SPIN_EVAL_ERROR" && d.message.includes("禁止定义闭包表达式")), JSON.stringify(closureOnly));
+    // 单一成因（撤回 MA 必红）：经 fn 形参间接调用、不含闭包字面量，并钉住诊断文案
+    const indirectOnly = checkDiags(`const fn f(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }`);
+    assert.ok(indirectOnly.some((d) => d.code === "E0355_SPIN_EVAL_ERROR" && d.message.includes("禁止间接函数值或闭包调用")), JSON.stringify(indirectOnly));
     assert.ok(checkCodes(`const fn f(x: f64) -> f64 { return x.sin() }`).includes("E0355_SPIN_EVAL_ERROR"));
     assert.ok(checkCodes(`const fn f() -> i64 { val s: String = i64 { 1 }.to_string(); return s.len().as<i64>() }`).includes("E0355_SPIN_EVAL_ERROR"));
     assert.ok(checkCodes(`@tls static G: i64 = 1\nconst fn f() -> i64 { return G }`, 8, true).includes("E0355_SPIN_EVAL_ERROR"));
+    // 泛型 T: Eq 分派到用户 impl Eq（struct / enum）失败关闭报 E0355，不得按结构比较折叠错值
+    const eqStruct = checkDiags(`struct V { x: i64 }\nimpl Eq for V { pub fn eq(self, o: V) -> bool { return self.x != o.x } }\nconst fn same<T: Eq>(a: T, b: T) -> bool { return a == b }\npub fn r() -> bool { return const { same(V { x: 1 }, V { x: 1 }) } }`);
+    assert.ok(eqStruct.some((d) => d.code === "E0355_SPIN_EVAL_ERROR"), JSON.stringify(eqStruct));
+    const eqEnum = checkDiags(`enum E { A\n B }\nimpl Eq for E { pub fn eq(self, o: E) -> bool { return false } }\nconst fn same<T: Eq>(a: T, b: T) -> bool { return a == b }\npub fn r() -> bool { return const { same(E.A, E.A) } }`);
+    assert.ok(eqEnum.some((d) => d.code === "E0355_SPIN_EVAL_ERROR"), JSON.stringify(eqEnum));
   });
 
   test("3. E0355 运行期故障拦截：步数上限、递归深度、invariant 违背、clamp 越界、下标越界、非可提升返回、const {} 内 return", () => {
