@@ -513,3 +513,34 @@
 
 - 严格遵守并发隔离红线，零修改 `R03`、`R19`、`library/builtin/`、`spin_meta/`、`verify/ownership/`、`backend/lower/`、`backend/c99/`、`compiler/runtime/`、`runtime/c99/`、`library/std/`、`formal/` 与全局 `docs/tests/fuzz_seeds.json`；
 - VIR / Loop Cut / VCGen / SMT-LIB2 / Z3 求解核留待 `FVM-2`～`FVM-3b`；`E51`/`E52` 回归门禁拆分留待 `FVM-4`；Phase 2 语法（`spec fn`、`forall`/`exists`、`==>`、`ghost`/`proof`/`assume`、`ensures_err`、`@refines`、`@verify` on `TraitDecl`、`--runtime-checks`）归 `v0.4`。
+
+---
+
+## 13. 返工轮 1 记录（`REWORK`，`agy-code`）
+
+### 13.1 返工修复项与修法性质
+
+| 返工项 | 根因与根本解决改动 | 涉及文件 | 修法性质 |
+| :-: | :--- | :--- | :-: |
+| **R1** | `verify/spec_purity.ts` 原以 `target.ty` 与 `idx.methods`/`idx.memberAll` 平行查表且未命中时静默放行，导致跨模块/跨包同名冲突类型方法（`e01`/`e02`）、trait 约束类型形参方法（`d14`）与 `dyn Trait` 方法（`d18`）漏报 `E0801`。改为在 `core/ast.ts` 的 `Inst`（已在 `NON_CHILD_KEYS`）新增 `callee?: ResolvedCallee`，由 `decl_check/call_sig.ts#sigOf`（及 `typeSetMethodSig` / `typeSetAssocFuncSig`）在全部被调分支写入 `SigResult.callee`，在 `decl_check/check.ts:1731` 经 `putCallCallee` 单源落盘；`verify/spec_purity.ts` 删除全部平行查表函数（净减 84 行），仅单源消费 `callNode?.inst?.callee`，并对 `IdentExpr` 与 `FieldExpr` 未解析到明确声明（非构造器）的分支一律失败关闭报 `E0801`。 | `compiler/src/core/ast.ts`、`compiler/src/verify/decl_check/{context,call_sig,check}.ts`、`compiler/src/verify/spec_purity.ts` | **根本解决** |
+| **R2** | `rd_parser.ts#parseLoopClauses` 与 `parseFnDecl` 原循环允许 `decreases` 先于 `invariant` / `requires` / `ensures`，宽于 `R14` 附录 A（`{ InvariantClause } [ DecreasesClause ]`、`{ ContractClause } [ DecreasesClause ]`）。收紧为出现 `decreases` 后再遇 `invariant` 或 `requires`/`ensures` 消费残余并精确报 `E0105`。 | `compiler/src/frontend/rd_parser.ts` | **根本解决** |
+| **R3** | `R01 §2.3` 第 87 行条件位构造抑制规约子句列表遗漏 `decreases`，与 `R14 §1.4.1` 第 2 条对齐补齐。 | `docs/design/specs/reference/01_declarations_expressions_and_control_flow.md` | **根本解决** |
+
+> 本轮返工全部为**根本解决**，零临时补丁（`TEMP` 登记 0 条），零新增平行状态表，并发隔离红线文件全部零修改。
+
+### 13.2 本轮提交清单
+
+| 提交哈希 | 内容摘要 |
+| :--- | :--- |
+| `e65dd0c57` | 返工修复 R1（`Inst.callee` 单源被调解析 + `spec_purity.ts` 失败关闭）、R2（`parseLoopClauses`/`parseFnDecl` 子句顺序收紧报 `E0105`）、R3（`R01 §2.3` 补 `decreases`）及 7 条 `spec_corpus` 正反例（`E0801-N11/N12/N13`、`E0801-P2/P3`、`E0105-N47/N48`，含 Tapestry 跨包依赖） |
+
+### 13.3 返工提交态实测验证记录（对照提交 `e65dd0c57`）
+
+| 门禁 / 实验 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| **G2 先红后绿（7 条新增语料）** | `cd compiler && node tools/spec_corpus.ts --only=E0801-N11,E0801-N12,E0801-N13,E0801-P2,E0801-P3,E0105-N47,E0105-N48 --verbose` | 改前跑红 `2/7`（5 条反例 `E0801-N11/N12/N13`、`E0105-N47/N48` 全部红灯缺诊断）；改后定向 `E0801` + `E0105` 28 条语料 **`28/28` 全部通过** |
+| **验收留出探针全量复测** | `bash docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/run_probes.sh .` | 全部 6 组退回探针精确修复：`e01` `E0801×5`、`e02` `E0801×5`（均捕获 `c.tick()`）、`d14` `E0801×1`、`d18` `E0801×1`、`b06` `E0105×1`、`b07` `E0105×1`；正例探针 `d07`/`b08`/`f01`/`f04`/`f05`/`g02`/`h01` 全部 `∅` 零误报 |
+| **双后端对拍（新增正例）** | `jenny run --backend=js/c99 --fn good` × `E0801-P2/case.jn`、`E0801-P3.jn` | `E0801-P2`（`js=5` / `c99=5`）、`E0801-P3`（`js=7` / `c99=7`）双端全部通过且返回值一致 |
+| **导出副本撤回变异（4 刀）** | 在 `git archive HEAD` 临时副本上逐刀撤回后清理 | **M-R1a** 撤回 `trait_method` 分支 → `E0801-N12/N13` `0/2` 红（exit 1）；**M-R1b** 撤回 `memberCallSig` `callee`（保留失败关闭）→ `E0801-P2` `0/1` 红（多 `E0801`，exit 1）；**M-R1c** 同撤 `memberCallSig` `callee` 与失败关闭 → `E0801-N11` `0/1` 红（exit 1）；**M-R2** 撤回 `parseLoopClauses`/`parseFnDecl` 顺序检查 → `E0105-N47/N48` `0/2` 红（exit 1） |
+| **TypeScript / 单测 / 守卫 / 审计** | `npm run typecheck`、`tests/{parser,grammar,diagnostics}/run_tests.ts`、`lower_import_guard.ts`、`state_guard.ts`、`spec_audit.ts`、`docs_audit.ts` | 全部 **通过（退出码 0）**：typecheck 0 错、parser `35/35`、grammar `17/17`、diagnostics `24/24`、`docs_audit` 失效链接 0 |
+| **主控统一自检（入账 `e65dd0c5`）** | `node tools/orchestrator.ts verify` | **✅ 通过（退出码 0，耗时 958.2s，已由主控入账）**：`preflight` 通过（第 6 项 `impact_scan` 预测外变化 **0**；第 8 项 `patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`，较基准 `+0`；第 9 项 `formal/` 未触及跳过）；**`regress` 50/50 通过**；**`regress --catalog` 一致** |

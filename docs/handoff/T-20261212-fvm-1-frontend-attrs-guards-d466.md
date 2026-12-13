@@ -169,3 +169,20 @@
   2. **R2（解析器比 EBNF 宽）**：循环 `decreases` 写在 `invariant` 前（`b06`）、函数 `decreases` 写在 `requires`/`ensures` 前（`b07`）都被接受；按附录 A 收紧为报 `E0105`，补 2 条 `E0105-N`。
   3. **R3（文档）**：`R01 §2.3` 条件位构造抑制列表补 `decreases`，与 `R14 §1.4.1` 第 2 条一致。
 - **新登记台账**：`D471`（基线既有、范围外：条件位加圆括号的构造表达式仍报 `E0105`），不阻塞本单。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与分支**：`agy-code`（实施线，返工轮 1）｜分支 `orch/T-20261212-fvm-1-frontend-attrs-guards-d466`（对照基准 `develop`）
+- **任务日志**：[`docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md`](../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md)（§13）
+- **返工代码提交**：`e65dd0c57`（主控自检入账基线）
+- **返工三项全部根本解决**：
+  1. **R1（单源被调解析与失败关闭）**：在 `core/ast.ts` `Inst`（`NON_CHILD_KEYS`）新增 `callee?: ResolvedCallee`，由 `decl_check/call_sig.ts` + `check.ts`（`putCallCallee`）在全部被调分支单源落盘；`verify/spec_purity.ts` 删除全部平行查表函数（净减 84 行），仅消费 `callNode?.inst?.callee`，并对未解析的 `IdentExpr`/`FieldExpr`（非构造器）一律失败关闭报 `E0801`；新增 3 条反例（含 Tapestry 跨包依赖 `E0801-N11/`、trait 约束泛型 `E0801-N12.jn`、`dyn Trait` `E0801-N13.jn`）及 2 条同形只读正例（`E0801-P2/`、`E0801-P3.jn`）；
+  2. **R2（子句顺序按 `R14` 附录 A 收紧）**：`rd_parser.ts#parseLoopClauses` 拒绝 `decreases` 后再写 `invariant`、`parseFnDecl` 拒绝 `decreases` 后再写 `requires`/`ensures`（报 `E0105`）；新增 `E0105-N47.jn` 与 `E0105-N48.jn`；
+  3. **R3（文档一致）**：`docs/design/specs/reference/01_declarations_expressions_and_control_flow.md` §2.3 第 87 行补上 `decreases`。
+- **提交态实测汇总（验证基线 `e65dd0c57`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过（退出码 0，耗时 958.2s，已由主控入账）**——`preflight` 通过、`impact_scan` 预测外变化 **0**、`patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`（较基准增量 `+0`）、**`regress` 50/50 通过**、**`regress --catalog` 一致**；
+  - 新增 7 条语料先红后绿（改前 5 条反例全红 `2/7` → 改后定向 28 条 `28/28` 全绿）；验收留出探针 `e01`/`e02`（`E0801×5`）、`d14`/`d18`（`E0801×1`）、`b06`/`b07`（`E0105×1`）全部精准命中、正例探针零误报；`E0801-P2`/`E0801-P3` `jrt ↔ C99` 双端运行等价（`5`/`7`）；
+  - 导出副本 4 刀撤回变异（M-R1a/M-R1b/M-R1c/M-R2）全部 4/4 变红捕获；零临时补丁、并发隔离红线文件全部零修改。
