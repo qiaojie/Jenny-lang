@@ -170,7 +170,7 @@
 - **结论：** 退回返工
 - **验收方**：`claude-acceptance`，2026-12-13；验收对象 `1038bca6`；报告 [`2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance.md`](../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance.md)
 - **门禁**：主控事实块 `regress --full` 50/50、`--catalog` 一致、`impact_scan` 预测外 0；新种子 fuzz `821093001` 的唯一类型缺陷是既有 `D364`，不计入本单
-- **留出探针**：45 条五维探针中 40 条符合期望（含 `jrt` / C99 64 / C99 32 三端差分），5 条暴露本单缺陷：
+- **留出探针**：48 条五维探针中 42 条符合期望（含 `jrt` / C99 64 / C99 32 三端差分），6 条暴露缺陷（5 条属本单，1 条为基线既有 `D475`）：
   - **A（必修，编译期折叠错值）**：泛型 `const fn same<T: Eq>(a, b) { a == b }` 以带用户 `impl Eq` 的结构体或枚举实例化时，`ConstEval` 按结构比较，`const { same(..) }` 与运行期 `same(..)` 结果相反。须失败关闭报 `E0355`（与非泛型 `==`、泛型 `<` 口径一致）
   - **B（必修，误拒）**：`ConstEval` 的元组分量判断用 `/^\d+$/`，匹配不到 `.p0`，`const fn` 中 `tp.p0`、`x.overflowing_mul(y).p0` 误报 `E0355`
   - **C（必修，误拒）**：`impl<T> Wr<T> { pub const fn get(self) -> T }` 定义处误报“返回类型不可回填”（外层 `impl` 的类型形参没算作未实例化形参）
