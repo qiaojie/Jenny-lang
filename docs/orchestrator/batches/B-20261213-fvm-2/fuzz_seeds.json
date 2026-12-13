@@ -11,6 +11,12 @@
       "task_id": "T-20261213-fvm-2-scalar-loop-smt-z3",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-13T10:14:18.454Z"
+    },
+    {
+      "seed": 412084001,
+      "task_id": "T-20261213-fvm-2-scalar-loop-smt-z3",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T11:29:19.135Z"
     }
   ]
 }
