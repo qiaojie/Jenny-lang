@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -87,6 +87,12 @@
 - **做了什么**：这一单给 Jenny 加了形式化验证的前端：循环和函数可以写 invariant/decreases，新增 @verify/@trusted 属性，规约表达式要做纯度检查，另外按你拍板的 B 方案收紧了“同一行两条语句不写分号”的规则。分号规则、属性、类型检查、jrt 与 C99 双后端擦除、导入守卫都实测通过；撤回关键代码做变异测试，每处都能被测试抓到。退回的原因有两点。一是新写的纯度检查有个漏洞：调用别的模块里的类型的“会改自身”的方法、泛型约束上的这类方法、dyn 对象上的这类方法时，都不报错，它自己另写了一套方法查找，查不到就放行了。二是编译器接受把 decreases 写在 invariant/requires 前面，而文法规定 decreases 必须放最后。这两处都是本单范围内的局部修复，退回实施线修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m31s · 测试耗时 5m50s · Token 10.85M（in 156 / out 67.8k / think 19.9k / cache 10.58M） · $5.11 · 80 轮
 - **相关产出**：提交 `67b1e530` · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md) · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md)（共 79 个探针文件） · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-13 14:46:11 +09:00）
+
+- **做了什么**：已按验收返工清单一次性根治全部 3 项问题：规约纯度检查改为直接复用类型检查器已解析出的被调信息，删掉原有平行查表并对查不到声明的调用一律失败关闭，彻底堵住跨包用户类型、泛型 trait 约束和动态分派方法的漏报，同时放行同形只读调用；循环与函数头部的子句顺序也按附录 A 收紧，并补齐了 R01 条件位说明中的 decreases。全套 7 条新增正反例（含跨包依赖）、全部验收留出探针、4 刀撤回变异和主控自检（50/50 回归、预测外 0、补丁计数增量 0）均已实测通过，现可进入独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m53s · 测试耗时 15m58s · Token 470.7k（in 378.7k / out 92.1k / think 32.9k / cache 15.12M） · 3 轮
+- **相关产出**：提交 `732bc078` · [docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,13 +100,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h11m（Agent 1h7m + 测试 1h4m）
-- **累计 Token 与费用**：agy 1.31M · claude 10.85M ($5.11)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h45m（Agent 1h25m + 测试 1h20m）
+- **累计 Token 与费用**：agy 1.78M · claude 10.85M ($5.11)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 5 项）**：
   - 基线编译器尚无既有的 R05 §2.2 契约纯度检查路径，本单新建单源模块 verify/spec_purity.ts 并顺排登记 E0801_IMPURE_SPEC_EXPR（现行），首期覆盖本单新增的循环 invariant/decreases 与函数 decreases，不回溯收紧存量 requires/ensures/struct invariant。
   - D466 按用户决策 Q1=B 落地（块结尾 } 语句自终结免 ;，非块语句同行无 ; 报 E0105），同步修复 17 个历史同行漏 ; 的 E0345 语料，并将 D466 台账与 P-41 提案状态更新为“待独立验收”。
   - 历史评审探针 b2_loop_invariant_newline.jn 与 x1_brace_on_own_line.jn 落地后解析错清零，但因探针调用未导入的 print(i) 报 E0347，在 impact_scan 中归为 expected_other_change（非 new_accept）；b3_verify_attr.jn 零诊断通过，x17 精确报 E0105。
   - 本批次 fuzz 种子 741214000（3000 轮、0 健全性缺陷）已登记至 docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json，未触碰全局 docs/tests/fuzz_seeds.json 与任何并发隔离红线文件。
+  - 纯度检查已彻底移除 verify/spec_purity.ts 平行方法查表（净减 84 行），改为在 core/ast.ts Inst（NON_CHILD_KEYS）写入 decl_check 解析的 callee 单源摘要并对未解析调用一律失败关闭，patch_census 全 7 列增量为 +0。
 <!-- ORCH:END:human_summary -->

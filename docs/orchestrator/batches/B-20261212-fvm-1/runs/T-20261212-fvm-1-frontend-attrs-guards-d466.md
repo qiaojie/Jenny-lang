@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261212-fvm-1
-- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：67b1e530
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h11m（Agent 1h7m + 测试 1h4m）；消耗：agy 1.31M · claude 10.85M ($5.11)
+- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：432c6ec9
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h45m（Agent 1h25m + 测试 1h20m）；消耗：agy 1.78M · claude 10.85M ($5.11)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-13 13:33:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 bd0f2520 |
 | 2026-12-13 13:47:36 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261212-fvm-1-frontend-attrs-guards-d466 |
 | 2026-12-13 14:12:09 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-13 14:46:11 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 732bc078 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 4m54s · regress 12m51s · regress --catalog 0s；合计 17m44s
-- verify：通过 @044631cf（第 2 次，1953.7s；regress 50/50）
+- 自检分步耗时：preflight 4m5s · regress 11m53s · regress --catalog 0s；合计 15m58s
+- verify：通过 @e65dd0c5（第 1 次，958.2s；regress 50/50）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 15s
 - preflight：退出码 0；regress 50/50（复用 044631cf）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -39,3 +40,4 @@
 - D466 按用户决策 Q1=B 落地（块结尾 } 语句自终结免 ;，非块语句同行无 ; 报 E0105），同步修复 17 个历史同行漏 ; 的 E0345 语料，并将 D466 台账与 P-41 提案状态更新为“待独立验收”。
 - 历史评审探针 b2_loop_invariant_newline.jn 与 x1_brace_on_own_line.jn 落地后解析错清零，但因探针调用未导入的 print(i) 报 E0347，在 impact_scan 中归为 expected_other_change（非 new_accept）；b3_verify_attr.jn 零诊断通过，x17 精确报 E0105。
 - 本批次 fuzz 种子 741214000（3000 轮、0 健全性缺陷）已登记至 docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json，未触碰全局 docs/tests/fuzz_seeds.json 与任何并发隔离红线文件。
+- 纯度检查已彻底移除 verify/spec_purity.ts 平行方法查表（净减 84 行），改为在 core/ast.ts Inst（NON_CHILD_KEYS）写入 decl_check 解析的 callee 单源摘要并对未解析调用一律失败关闭，patch_census 全 7 列增量为 +0。
