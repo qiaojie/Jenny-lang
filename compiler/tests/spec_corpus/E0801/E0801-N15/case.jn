@@ -1,0 +1,29 @@
+// case: E0801-N15
+// spec: R01 §3.1、R05 §2.2、R15 §2：包 allow_effects=IO 下，循环 invariant 中调用含 IO 副作用的用户一元算符 @operator("-") 报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+module case
+import std.io
+
+struct V { x: i64 }
+
+impl V {
+    @operator("-")
+    fn neg(self) -> V {
+        io.println("neg")
+        return V { x: -self.x }
+    }
+}
+
+pub fn bad(n: i64) -> i64 {
+    val a: V = V { x: 1 }
+    var i: i64 = 0
+    while i < n
+        invariant (-a).x <= 0
+    {
+        i = i + 1
+    }
+    return i
+}

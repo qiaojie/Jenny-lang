@@ -1,0 +1,3 @@
+[package]
+name = "case"
+allow_effects = ["IO"]

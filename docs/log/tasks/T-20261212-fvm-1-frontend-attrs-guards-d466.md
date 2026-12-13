@@ -359,7 +359,9 @@
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r09_null_int_cmp_nullablepeer.jn",
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r10_null_coal_int.jn",
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a8_coal_ctx_variants.jn",
-    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn"
+    "docs/tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn",
+    "docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/own/p5_loop_then.jn",
+    "docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/own/p6_join_after_trivial_moves.jn"
   ],
   "expected_other_change": [
     "docs/tests/2026-11-15_spec_pending_markers_census_probes/a4_arr_field.jn",
@@ -544,3 +546,39 @@
 | **导出副本撤回变异（4 刀）** | 在 `git archive HEAD` 临时副本上逐刀撤回后清理 | **M-R1a** 撤回 `trait_method` 分支 → `E0801-N12/N13` `0/2` 红（exit 1）；**M-R1b** 撤回 `memberCallSig` `callee`（保留失败关闭）→ `E0801-P2` `0/1` 红（多 `E0801`，exit 1）；**M-R1c** 同撤 `memberCallSig` `callee` 与失败关闭 → `E0801-N11` `0/1` 红（exit 1）；**M-R2** 撤回 `parseLoopClauses`/`parseFnDecl` 顺序检查 → `E0105-N47/N48` `0/2` 红（exit 1） |
 | **TypeScript / 单测 / 守卫 / 审计** | `npm run typecheck`、`tests/{parser,grammar,diagnostics}/run_tests.ts`、`lower_import_guard.ts`、`state_guard.ts`、`spec_audit.ts`、`docs_audit.ts` | 全部 **通过（退出码 0）**：typecheck 0 错、parser `35/35`、grammar `17/17`、diagnostics `24/24`、`docs_audit` 失效链接 0 |
 | **主控统一自检（入账 `e65dd0c5`）** | `node tools/orchestrator.ts verify` | **✅ 通过（退出码 0，耗时 958.2s，已由主控入账）**：`preflight` 通过（第 6 项 `impact_scan` 预测外变化 **0**；第 8 项 `patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`，较基准 `+0`；第 9 项 `formal/` 未触及跳过）；**`regress` 50/50 通过**；**`regress --catalog` 一致** |
+
+---
+
+## 14. 返工轮 2 结构方案与记录（铁律 5：`spec_purity` 全部被调路径单源化 + N1 / N2 / MR2）
+
+> 本节响应用户决策 Q2（选 A：再修一轮）与铁律 5 要求，先完成 `spec_purity` 全部被调/求值路径单源化的完整真值表与结构方案，再写红用例与落地实现。
+> 同步补记：`impact-predict` 的 `expected_new_reject` 已补录合并 `develop`（`1d12944f`）新带入的 2 个 `S3-Spin-2` 探针（`own/p5_loop_then.jn`、`own/p6_join_after_trivial_moves.jn`，同行多条 `assert` 缺 `;`，属 `D466` Q1=B 预期拒收，复核报告 §3 已核认）。
+
+### 14.1 `spec_purity` 全部被调路径单源化结构真值表
+
+核心不变量：**`verify/spec_purity.ts` 绝不对任何调用或算符自行重做方法/提供者/算符查找（零平行查表）**；`decl_check` 在唯一解析入口（`call_sig.ts#sigOf` 与 `operators.ts#opCallOf` / `check.ts` 内建标量与切片/数组分支）统一把结果写入 Core AST 的 `e.inst.callee: ResolvedCallee`（`Inst` 已在 `NON_CHILD_KEYS`）。`spec_purity.ts` 仅消费 `e.inst.callee`、`e.inst.callParamModes`、`declRefs`、`EffectReport` 与 `LoadedPackage.grants`；任何可调用/可重载节点在消费处缺少单源结果时一律**失败关闭报 `E0801_IMPURE_SPEC_EXPR`**。
+
+| # | AST 节点与语法路径 | `decl_check` 唯一解析入口 | 写入 `e.inst` 的单源结果 | `spec_purity.ts` 消费规则 | 缺失 / 查不到时的失败关闭行为 |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `CallExpr`（`IdentExpr` 被调：自由函数 / 成员导入 / 内建函数 / 变体构造 / 局部 `fn` 值） | `call_sig.ts#sigOf` → `check.ts` `putCallCallee` + `putCallParamModes` | `e.inst.callee`（`fn` / `builtin` / `ctor` / `indirect`）+ `e.inst.callParamModes` | 纯构造器白名单（`some`/`ok`/`err`、`idx.variants`）放行；拦 `std.{io,fs,net,env,proc}`；消费 `e.inst.callee` 交 `checkResolvedCallee` 核查形参模态（`mut`/`own`）、`@unsafe_api`、`EffectSummary` 及内建 `impure`/`recvMode` | `e.inst.callee === undefined`（非构造器）→ `IdentExpr` 末尾兜底失败关闭报 `E0801` |
+| 2 | `CallExpr`（`FieldExpr` 被调：模块限定函数 / C FFI / 关联函数 / 实例方法 / 泛型 trait 方法 / `dyn` 方法 / 类型集方法 / 结构体 `fn` 字段） | `call_sig.ts#sigOf`（含 `memberCallSig`、`typeSetMethodSig`、`typeSetAssocFuncSig`）→ `check.ts` `putCallCallee` + `putCallParamModes` | `e.inst.callee`（`fn` / `fns` / `trait_method` / `builtin` / `ctor` / `indirect`）+ `e.inst.callParamModes` | 拦 `import c` 与 `std.{io,fs,net,env,proc}`、放行变体构造、递归检查非静态前缀接收者 `target`；消费 `e.inst.callee` 交 `checkResolvedCallee`；其中 `trait_method` 除检查方法签名与默认体效果外，按 **N2 口径**检查 trait 声明包 `allow_effects` 上限（非空即报 `E0801`） | `e.inst.callee === undefined`（非变体构造）→ `FieldExpr` 2f 兜底失败关闭报 `E0801`（由 `E0801-N19` 锁定） |
+| 3 | `CallExpr`（其余任意表达式被调，如 `a[0](x)`、`mk()(x)`、闭包立即调用） | `call_sig.ts#sigOf`（`resolveCalleeFnValue`） | `e.inst.callee = { kind: "indirect" }`（或未写） | 递归检查 `callee` 表达式后，一律视为间接调用未知函数值 | 无条件失败关闭报 `E0801` |
+| 4 | `BinaryExpr`（算术/位/移位/比较 `+ - * / % & | ^ << >> == != < <= > >=`；不含纯控制流/区间 `&& || .. ..=`） | `operators.ts#opCallOf`（`check.ts:1110`、`synth.ts:673`）+ `check.ts` 标量/空值/`arena`/`gc` 内建路径 | `e.inst.callee`：用户 `@operator` 写 `{ kind: "fn", fn: sig.fn }`；显式 `impl Eq`/`impl Ord`（无 `@operator` 标）写 `{ kind: "fn", fn: eqOrCmpFn }`；trait 约束算符写 `{ kind: "trait_method", fn: bound, traitKey, isDyn: false }`；类型集 `tpOk` 聚合全部候选写 `builtin` 或 `fns`（任一不可解析不写）；确认纯内建/标量/自动结构 `Eq` 写 `{ kind: "builtin", recvMode: null, label: e.op }`；`declBad`/`missing`/`opaque` 不写（保留 `e.inst.opCall` 给 `effect_inferencer` 读 `tyMapping`） | 递归检查 `left`/`right`；对上述全部非 `&&`/`||`/`..`/`..=` 的二元运算符，单源读取 `e.inst.callee` 交 `checkResolvedCallee`（彻底删除 `idx.opCands` 平行遍历与 `implId` 字符串比对） | `e.inst.callee === undefined` → `checkOpCallee` 失败关闭报 `E0801` |
+| 5 | `UnaryExpr`（`-` / `~`；`!` 与 `*` 不可重载且无副作用） | `operators.ts#unaryOp` → `opCallOf`（`check.ts:1617`、`synth.ts:649`）+ `check.ts` `postUnary` 字面量标量定型 | `-`/`~` 写入 `e.inst.callee`（`fn` / `trait_method` / `fns` / `builtin`）；`declBad`/`missing`/未定型不写 | 递归检查 `operand`；若 `e.op === "-" || e.op === "~"`，单源读取 `e.inst.callee` 交 `checkResolvedCallee` | `e.inst.callee === undefined` → `checkOpCallee` 失败关闭报 `E0801` |
+| 6 | `IndexExpr`（`target[index]`） | `operators.ts#opCallOf(..., "[]", 2, ...)`（`check.ts:2110`、`synth.ts:812`）+ `check.ts` 切片/数组/`arena`/`borrow` 内建下标路径 | 写入 `e.inst.callee`（用户 `@operator("[]")` 写 `fn`，trait 约束写 `trait_method`，类型集写 `builtin`/`fns`，内建容器/切片/数组/arena 写 `builtin`）；`declBad`/`missing`/未定型不写 | 递归检查 `target` 与 `index`；单源读取 `e.inst.callee` 交 `checkResolvedCallee` | `e.inst.callee === undefined` → `checkOpCallee` 失败关闭报 `E0801` |
+| 7 | `AssignStmt`（含普通 `=`、复合赋值 `op=`、下标赋值 `a[i] = v`） | `spec_purity.ts#checkStmtInSpec` 直接拦截（不依赖 `opCallOf`） | N/A | 规约表达式块内禁止一切赋值语句 | 无条件失败关闭报 `E0801` |
+| 8 | `ForStmt` 迭代源 / `WhileStmt` / 其余控制流与声明语句（`Var`/`Drop`/`Return`/`Raise`/`Break`/`Continue`/`Yield`/`Guard`/`Mask`/`Uncheck`/`Rcheck`） | `spec_purity.ts#checkStmtInSpec` 直接拦截 | N/A | 规约表达式块内禁止循环（含 `ForStmt` 迭代源调用）、围栏、变量声明、析构与控制流跳转 | 无条件失败关闭报 `E0801` |
+| 9 | 其余有副作用表达式（`NewExpr`、`OwnExpr`、`DivergeExpr`、`AwaitExpr`、`PropagateExpr`、`ResultExpr`、`OldExpr`、`ClosureExpr` 含 `mut`/`own` 捕获、模式含 `own`） | `spec_purity.ts#checkExpr` 按 AST 节点直接拦截 | N/A | AST 结构级直接拒收 | 无条件失败关闭报 `E0801` |
+
+### 14.2 N2 口径设计（Trait 约束 / `dyn` 分派方法效果上界）
+
+- **依据**：`R05 §3.4`（导出 `pub trait` 的库包以其 `[package] allow_effects` 作为抽象 Trait 方法的效果上限）与 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT`，以及用户决策 Q2（选 A 采纳“trait 所在包允许的效果集非空即报 `E0801`”）。
+- **判定逻辑**（接入 `checkResolvedCallee` 的 `case "trait_method"`，与 `effect_inferencer.ts` `E0506` 共用 `LoadedPackage.grants` 真值源）：
+  1. 先执行 `checkFnDeclPure(rc.fn, ...)`（拦 `mut self` / `own self` / `mut`/`own` 形参 / `@unsafe_api` / 非空默认体效果）；
+  2. 再核查 `rc.traitKey` 声明包的 `allow_effects` 上限：
+     - 内建 trait（`BUILTIN_TRAITS.has(rc.traitKey)`）：属主包 `<builtin>` 授予集恒空 → 允许；
+     - 无清单单文件模式（`pkg === null`）：隐式 `allow_effects = []`（`R05 §3.1`），查到 `idx.traits.has(rc.traitKey)` → 允许，查不到 → 失败关闭报 `E0801`；
+     - 包模式（`pkg !== null`）：按 `tr = idx.traits.get(rc.traitKey)` 的声明文件路径在 `pkg.modules` 定位 `traitMod`，取 `tGrant = pkg.grants.get(packageOf(traitMod))`；找不到 `tr` 或 `traitMod` 一律**失败关闭报 `E0801`**；若 `tGrant.size > 0`，静态无法保证实现无副作用，报 **`E0801`**；若 `tGrant.size === 0`（例如纯依赖包声明的 `pub trait`，即使调用方根包允许 `IO`），受 `E0506` 保证所有合法实现均无能力副作用 → 允许。
+- **规范与既有语料同步**：
+  - 修订 [`R05 §2.2`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md) 第 87 行，明确写明“对经 Trait 约束泛型（`T: Tr`）或 `dyn Tr` 静态/动态分派调用的只读方法，若 `Tr` 声明包的 `allow_effects` 允许效果集非空，静态无法保证实现无副作用，一律报 `E0801_IMPURE_SPEC_EXPR`（无清单单文件模式与内建 Trait 隐式为空集）”；
+  - `E0801-P3.jn` 为无清单单文件模式（隐式 `allow_effects = []`），继续保留为纯只读正例并补注明 `R05 §2.2` 口径；另增 `E0801-N17/`、`E0801-N18/`（包 `allow_effects = ["IO"]` 下泛型/dyn 分派报 `E0801`）与 `E0801-P4/`（调用方包 `allow_effects = ["IO"]` 但调用纯依赖包 `allow_effects = []` 声明的 trait + 纯用户算符 `==`/`-`/`[]` 合法）。

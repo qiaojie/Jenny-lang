@@ -1,0 +1,17 @@
+// case: E0801-N19
+// spec: R01 §3.1、R05 §2.2、R15 §2：点分方法调用经 decl_check 解析落空（e.inst.callee 缺失）时，FieldExpr 分支 2f 兜底必须失败关闭报 E0801
+// expect: E0339, E0801
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+
+fn bad(s: S, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant s.no_such_method()
+    {
+        i = i + 1
+    }
+    return i
+}

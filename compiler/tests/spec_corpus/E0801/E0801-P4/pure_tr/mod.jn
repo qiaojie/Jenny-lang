@@ -1,0 +1,5 @@
+module pure_tr
+
+pub trait Reader {
+    fn get(self) -> i64
+}

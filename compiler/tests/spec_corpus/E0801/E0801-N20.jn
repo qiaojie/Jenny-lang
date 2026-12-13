@@ -1,0 +1,24 @@
+// case: E0801-N20
+// spec: R01 §3.1、R05 §2.2、R15 §2：循环 invariant 中调用带 own self 形参的用户二元算符 @operator("+") 报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+struct Num { x: i64 }
+
+impl Num {
+    @operator("+")
+    fn add(own self, o: Num) -> Num {
+        return Num { x: self.x + o.x }
+    }
+}
+
+fn bad(a: Num, b: Num, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant (a + b).x > 0
+    {
+        i = i + 1
+    }
+    return i
+}

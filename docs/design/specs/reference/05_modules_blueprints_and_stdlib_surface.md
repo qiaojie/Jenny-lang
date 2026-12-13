@@ -84,7 +84,7 @@
   - `@verify`（`声明` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `FnDecl` 或 `StructDecl`，可选档位 `"panic_free"` / `"contracts"`（缺省）/ `"full"`；在配对 `.jni`/`.jn` 中按声明属性参与 `E0114` 比较，仅存于 `.jn` 的私有函数/结构体允许直接标注；
   - `@trusted("非空理由")`（`实现` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `.jn` 的 `FnDecl` 或 6 类简单语句，用于声明形式化验证 TCB 信任边界，禁写于 `.jni` 与控制流/块尾表达式（违者报 `E0112`），不触发 `W0307`；
   - 函数头 `decreases <expr>, ...` 仅允许写于有函数体的 `.jn` 函数实现（至多一条，不参与 `E0114` 配对），列表每项须定型为整型（否则报 `E0345_TYPE_MISMATCH`）；
-  - 函数 `decreases` 与循环 `invariant` / `decreases` 须为纯表达式（禁止赋值、控制流跳转、`drop`、堆/域分配、`mut`/`own` 实参、调用含 `mut`/`own` 形参或非空 `EffectSummary` 的函数、间接调用未知函数值，亦禁止使用仅限函数 `ensures` 的 `result` / `old(...)`，违者报 `E0801_IMPURE_SPEC_EXPR`）；在普通 `jenny check` / `run` / `build` 的 `jrt` 与 C99 后端中，`@verify`、`@trusted`、循环 `invariant` / `decreases` 与函数 `decreases` 均完全透明擦除、不改变运行期语义。
+  - 函数 `decreases` 与循环 `invariant` / `decreases` 须为纯表达式（禁止赋值、控制流跳转、`drop`、堆/域分配、`mut`/`own` 实参、调用含 `mut`/`own` 形参或非空 `EffectSummary` 的函数或用户重载算符、间接调用未知函数值，亦禁止使用仅限函数 `ensures` 的 `result` / `old(...)`；对经 Trait 约束泛型（`T: Tr`）或 `dyn Tr` 分派调用的只读方法，若 `Tr` 声明包的 `allow_effects` 允许效果集非空，静态无法保证实现无副作用，一律按非纯拒收，无清单单文件模式与内建 Trait 隐式为空集；违者均报 `E0801_IMPURE_SPEC_EXPR`）；在普通 `jenny check` / `run` / `build` 的 `jrt` 与 C99 后端中，`@verify`、`@trusted`、循环 `invariant` / `decreases` 与函数 `decreases` 均完全透明擦除、不改变运行期语义。
 - **两阶段验证与内建故障例外**：用户契约在 Debug 构建织入**运行期断言**（违例触发可恢复级故障 `CONTRACT_VIOLATION`，见 [`R04 §6.5`](./04_errors_and_effects.md)）；编译期仅做朴素区间静态求证，证不出不报错；Release 构建可关闭用户运行期断言（性能收益归**目标值（待实测）**）。**内建尺寸 / 下标前置条件例外**：语言内建 `.jni` 蓝图上的尺寸 / 下标 `requires` 保留作前置条件说明与静态证明依据，但其运行期违例按 [`R04 §6.5`](./04_errors_and_effects.md) 报专用故障（尺寸类报 `BAD_LENGTH`，下标类报 `INDEX_OUT_OF_BOUNDS`）且始终检查（Release 不关闭，静态可证时省去），**不报 `CONTRACT_VIOLATION`**。
 
 ---

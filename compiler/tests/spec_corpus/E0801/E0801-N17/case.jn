@@ -1,0 +1,35 @@
+// case: E0801-N17
+// spec: R05 §2.2、R15 §2（Q2 裁定）：trait 声明包 allow_effects 非空时，泛型约束 T: Peek 分派只读方法 t.peek() 报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+module case
+import std.io
+
+trait Peek {
+    fn peek(self) -> bool
+}
+
+struct C { n: i64 }
+
+impl Peek for C {
+    fn peek(self) -> bool {
+        io.println("x")
+        return self.n >= 0
+    }
+}
+
+fn g<T: Peek>(t: T, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant t.peek()
+    {
+        i = i + 1
+    }
+    return i
+}
+
+pub fn bad() -> i64 {
+    return g(C { n: 1 }, 3)
+}

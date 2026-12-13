@@ -430,6 +430,7 @@ export function checkModuleReport(
     idx: declRes.idx,
     declRefs: resolved.declRefs,
     effects: specPurityEffects,
+    pkg,
   });
 
   const rawDiags: SemaDiagnostic[] = [

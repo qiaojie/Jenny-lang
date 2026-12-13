@@ -1,5 +1,5 @@
 // case: E0801-P3
-// spec: R01 §3.1、R15 §2（对照 E0801-N12/N13）：带 trait 约束的类型形参与 dyn Trait 接收者调用只读 self 方法在循环 invariant / decreases 中合法
+// spec: R01 §3.1、R05 §2.2、R15 §2（对照 E0801-N12/N13/N17/N18）：无清单单文件模式（trait 声明包隐式 allow_effects = []）下，带 trait 约束的类型形参与 dyn Trait 接收者调用只读 self 方法在循环 invariant / decreases 中合法
 // expect: -
 // mode: run
 // milestone: M5

@@ -1,5 +1,5 @@
 // decl_check/operators.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type CallInst, type Expr, type FnDecl, type Inst, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
+import { type CallInst, type Expr, type FnDecl, type Inst, type ResolvedCallee, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
@@ -376,11 +376,29 @@ export function providerShapeBad(dc: DeclCheckCtx, p: ImplProvider, op: string):
  * 本函数自身不报诊断；唯一的诊断是 memberCallSig 的 E0515，`opts.probe` 时也关掉（附录 C `C-m1`，候选判定只判不报）。
  */
 export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, arity: 1 | 2 | 3, span: SourceSpan, opts?: { probe?: boolean; node?: { inst?: Inst } }): OpResolution {
+  const putOpCallee = (callee: ResolvedCallee): void => {
+    const node = opts?.node;
+    if (node !== undefined && opts?.probe !== true) {
+      effect(() => { node.inst = { ...node.inst, callee }; });
+    }
+  };
   if (recv0 === null) return { k: "opaque" };
   const r1 = recv0.kind === "TypeRef" && recv0.ctor === "heap" ? recv0.inner : recv0;
   const recv = expandTypeAlias(dc, r1) ?? r1;
-    const lop = op === "!=" ? "==" : op;
-    if (recv.kind !== "TypeName" || !ALLOWED_OPERATORS.has(lop)) return { k: "builtin", recv };
+  const lop = op === "!=" ? "==" : op;
+  if (recv.kind !== "TypeName" || !ALLOWED_OPERATORS.has(lop)) {
+    if (recv.kind === "TypeName" && (op === "<" || op === "<=" || op === ">" || op === ">=")) {
+      const cmpSel = pickProvider(dc.in.idx, { kind: "member", name: "cmp" }, recv);
+      if (cmpSel !== null) {
+        putOpCallee({ kind: "fn", fn: cmpSel.prov.fn });
+      } else {
+        putOpCallee({ kind: "builtin", recvMode: null, label: op });
+      }
+    } else {
+      putOpCallee({ kind: "builtin", recvMode: null, label: op });
+    }
+    return { k: "builtin", recv };
+  }
   const sel = pickProvider(dc.in.idx, { kind: "op", op: lop, arity }, recv);
   if (sel !== null) {
     if (providerShapeBad(dc, sel.prov, lop)) return { k: "declBad" };
@@ -388,10 +406,13 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
     if (sel.prov.fn.typeParams.length > 0) throw new Error(`内部错误：算符提供者 ${sel.prov.fn.name} 带方法级类型形参，签名形态谓词未拒绝`);
     const sig = memberCallSig(dc, sel, { ty: recv }, { node: null, typeArgs: undefined, argTys: () => [], expected: null }, span, opts?.probe !== true);
     if (sig === null) return { k: "missing", recv, why: "bound" };
-    // 台账 D133 返工 B2：算符调用点的 impl 实例化记在 `inst.opCall`（效果推导的泛型调用边由它取 tyMapping；与 `call` 分开，发射不读）
+    // 台账 D133 返工 B2：算符调用点的 impl 实例化记在 `inst.opCall`（效果推导的泛型调用边由它取 tyMapping；与 `call` 分开，发射不读）；
+    // 同时将单源选中的提供者写入 `inst.callee`，供规约纯度检查直接消费（零平行查表）
     const inst: CallInst = { recvTy: recv, implArgs: implInstOf(sel, span).implArgs, dictArgs: [], recvDicts: true, implId: implIdOf(sel.prov.entity) };
     const node = opts?.node;
-    if (node !== undefined && opts?.probe !== true) effect(() => { node.inst = { ...node.inst, opCall: inst }; });
+    if (node !== undefined && opts?.probe !== true) {
+      effect(() => { node.inst = { ...node.inst, opCall: inst, callee: { kind: "fn", fn: sig.fn } }; });
+    }
     return { k: "user", fn: sig.fn, params: sig.params, ret: sig.ret, inst };
   }
   const name = nomName(recv);
@@ -404,14 +425,34 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
       const bAttr = bound.attrs.find((x) => x.name === "operator");
       if (operatorShapeError(dc, bound, lop, bAttr?.span ?? bound.span, null, "Self") !== null) return { k: "declBad" };
       const s = boundMemberSig(bound, recv, boundHit.traitKey);
+      putOpCallee({ kind: "trait_method", fn: bound, traitKey: boundHit.traitKey, isDyn: false });
       return { k: "user", fn: bound, params: s.params, ret: fullRet(bound.ret !== null ? { ...bound.ret, type: s.ret ?? bound.ret.type } : null, span) };
     }
     if (!absRecv.isProj && name === "Self") return { k: "opaque" };
-    if (CMP_OPS.has(op)) return { k: "builtin", recv };
+    if (CMP_OPS.has(op)) {
+      putOpCallee({ kind: "builtin", recvMode: null, label: op });
+      return { k: "builtin", recv };
+    }
     if (lop === "[]" || lop === "[]=") return hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) ? { k: "opaque" } : { k: "missing", recv, why: "tp" };
+    const resolveCandCallee = (candList: readonly TypeExpr[]): void => {
+      if (opts?.node === undefined || opts?.probe === true) return;
+      const userFns: FnDecl[] = [];
+      for (const c of candList) {
+        const cr = opCallOf(dc, c, lop, arity, span, { probe: true });
+        if (cr.k === "user") userFns.push(cr.fn);
+        else if (cr.k !== "builtin") return; // 任一候选未明确解析则留空失败关闭
+      }
+      putOpCallee(userFns.length > 0 ? { kind: "fns", fns: userFns } : { kind: "builtin", recvMode: null, label: op });
+    };
     const cands = !absRecv.isProj ? dc.state.ctx.typeParamSets.get(name) : undefined;
-    if (cands !== undefined && cands.size > 0 && [...cands.values()].every((c) => candOk(dc, c, lop, arity, span))) return { k: "tpOk" };
-    if (absRecv.isProj && absRecv.rawUnionTypes !== null && absRecv.rawUnionTypes.length > 0 && absRecv.rawUnionTypes.every((c) => candOk(dc, c, lop, arity, span))) return { k: "tpOk" };
+    if (cands !== undefined && cands.size > 0 && [...cands.values()].every((c) => candOk(dc, c, lop, arity, span))) {
+      resolveCandCallee([...cands.values()]);
+      return { k: "tpOk" };
+    }
+    if (absRecv.isProj && absRecv.rawUnionTypes !== null && absRecv.rawUnionTypes.length > 0 && absRecv.rawUnionTypes.every((c) => candOk(dc, c, lop, arity, span))) {
+      resolveCandCallee(absRecv.rawUnionTypes);
+      return { k: "tpOk" };
+    }
     return hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) ? { k: "opaque" } : { k: "missing", recv, why: "tp" };
   }
     if (name === "<opaque>" || name === "Self") return { k: "opaque" };
@@ -419,6 +460,16 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
     const b = recvBucketOf(recv, dc.in.idx.typeAliases);
     const anyImpl = (b !== null && (dc.in.idx.opCands.get(`${b}.${lop}.${arity}`)?.length ?? 0) > 0) || (dc.in.idx.opCands.get(`*.${lop}.${arity}`)?.length ?? 0) > 0;
     return { k: "missing", recv, why: anyImpl ? "inst" : "none" };
+  }
+  if ((op === "==" || op === "!=") && (dc.in.idx.structs.has(name) || dc.in.idx.enums.has(name))) {
+    const eqSel = pickProvider(dc.in.idx, { kind: "member", name: "eq" }, recv);
+    if (eqSel !== null) {
+      putOpCallee({ kind: "fn", fn: eqSel.prov.fn });
+    } else {
+      putOpCallee({ kind: "builtin", recvMode: null, label: op });
+    }
+  } else {
+    putOpCallee({ kind: "builtin", recvMode: null, label: op });
   }
   return { k: "builtin", recv };
 }

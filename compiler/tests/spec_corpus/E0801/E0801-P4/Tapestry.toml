@@ -1,0 +1,6 @@
+[package]
+name = "case"
+allow_effects = ["IO"]
+
+[dependencies]
+pure_tr = { path = "pure_tr" }

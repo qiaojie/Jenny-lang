@@ -1,0 +1,75 @@
+// case: E0801-P4
+// spec: R01 §3.1、R05 §2.2、R15 §2（对照 N14–N18）：调用方包 allow_effects=IO 但 trait 声明包 allow_effects=[] 时泛型/dyn 只读调用合法，且纯用户算符 == / - / [] 合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver count_dyn 带 dyn 形参驱动合成不出实参（good 已真执行全部路径）
+
+module case
+import pure_tr.{Reader}
+
+struct V { x: i64 }
+
+impl Reader for V {
+    fn get(self) -> i64 {
+        return self.x
+    }
+}
+
+impl V {
+    @operator("==")
+    fn eq(self, o: V) -> bool {
+        return self.x == o.x
+    }
+
+    @operator("-")
+    fn neg(self) -> V {
+        return V { x: -self.x }
+    }
+
+    @operator("[]")
+    fn at(self, idx: i64) -> i64 {
+        return self.x + idx
+    }
+}
+
+fn count_gen<T: Reader>(x: T) -> i64 {
+    var i: i64 = 0
+    while i < x.get()
+        invariant 0 <= i && i <= x.get()
+        decreases x.get() - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn count_dyn(d: dyn Reader) -> i64 {
+    var i: i64 = 0
+    while i < d.get()
+        invariant 0 <= i && i <= d.get()
+        decreases d.get() - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+pub fn good() -> i64 {
+    val a: V = V { x: 3 }
+    val b: V = V { x: 3 }
+    var i: i64 = 0
+    while i < 3
+        invariant a == b && (-a).x == -3 && a[i] >= 3
+        decreases 3 - i
+    {
+        i = i + 1
+    }
+    val r1: i64 = count_gen(a)
+    val h: heap dyn Reader = new heap V { x: 4 }
+    val r2: i64 = count_dyn(h)
+    assert(i == 3)
+    assert(r1 == 3)
+    assert(r2 == 4)
+    return i + r1 + r2
+}

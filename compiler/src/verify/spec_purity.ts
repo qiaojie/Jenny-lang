@@ -6,8 +6,8 @@
 // 职责边界：
 //   - 检查当前模块中所有循环 `invariant` / `decreases` 与函数 `decreases` 表达式；
 //   - 零模块级可变状态（E37 合规），不维护平行查表，直接单源消费 `decl_check`
-//     在调用点写入的 `e.inst.callee` / `e.inst.callParamModes` / `e.inst.opCall`、
-//     `declRefs` 与 `EffectReport`；解析落空一律失败关闭报 E0801；
+//     在调用点与算符点写入的 `e.inst.callee` / `e.inst.callParamModes`、
+//     `declRefs`、`EffectReport` 与 `LoadedPackage.grants`；解析落空一律失败关闭报 E0801；
 //   - 失败关闭拦截全部副作用与非法规约锚点：
 //     1. 表达式块内写/控制流语句（AssignStmt/VarStmt/DropStmt/ReturnStmt/RaiseStmt/
 //        BreakStmt/ContinueStmt/YieldStmt/GuardStmt/MaskStmt/UncheckStmt/RcheckStmt/
@@ -36,8 +36,9 @@ import type {
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
-import { BUILTIN_FUNCS } from "../sema/builtins.ts";
+import { BUILTIN_FUNCS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { identName } from "../sema/type_names.ts";
+import { packageOf, type LoadedPackage } from "../module/package.ts";
 import type { DeclIndex } from "./decl_check/decl_index.ts";
 import type { EffectReport } from "./effect_inferencer.ts";
 
@@ -153,14 +154,17 @@ export interface SpecPurityOptions {
   readonly idx: DeclIndex;
   readonly declRefs: ReadonlyMap<object, DeclRef>;
   readonly effects?: EffectReport;
+  readonly pkg?: LoadedPackage | null;
 }
+
+const EMPTY_EFFECT_SET: ReadonlySet<string> = new Set();
 
 /**
  * 单源规约纯度检查入口（`E0801_IMPURE_SPEC_EXPR`）。
- * 必须在 `checkDeclRulesWithIndex` 定型完成后调用（单源消费 `e.inst.callee`、`e.inst.callParamModes`、`e.inst.opCall`、`declRefs` 与 `EffectReport`）。
+ * 必须在 `checkDeclRulesWithIndex` 定型完成后调用（单源消费 `e.inst.callee`、`e.inst.callParamModes`、`declRefs`、`EffectReport` 与 `LoadedPackage.grants`）。
  */
 export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
-  const { file, idx, declRefs, effects } = opts;
+  const { file, idx, declRefs, effects, pkg } = opts;
   const diags: SemaDiagnostic[] = [];
 
   // 索引已知函数的 EffectSummary（同时按 FnDecl 对象引用与物理位置键兜底，对齐 sema/check.ts）
@@ -215,6 +219,26 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
     }
   };
 
+  /**
+   * 查询 trait 声明包允许的效果集上界（与 E0506 共用 LoadedPackage.grants 真值源）：
+   * - 内建 trait 属主为 <builtin>，允许效果集恒空；
+   * - 无清单单文件模式（pkg === null）隐式 allow_effects = []；
+   * - 包模式下定位 trait 声明文件所在包并返回 pkg.grants；查不到时返回 null 触发失败关闭。
+   */
+  const traitDeclGrantOf = (traitKey: string): ReadonlySet<string> | null => {
+    if (BUILTIN_TRAITS.has(traitKey)) return EMPTY_EFFECT_SET;
+    const tr = idx.traits.get(traitKey);
+    if (tr === undefined) return null;
+    if (pkg === undefined || pkg === null) return EMPTY_EFFECT_SET;
+    const trFile = resolvePath(tr.span.file);
+    const traitMod = pkg.modules.find((m) => {
+      const files = [m.file, m.bpFile, m.implFile];
+      return files.some((f) => f != null && resolvePath(f.span.file) === trFile);
+    });
+    if (traitMod === undefined) return null;
+    return pkg.grants.get(packageOf(traitMod)) ?? EMPTY_EFFECT_SET;
+  };
+
   const checkResolvedCallee = (
     rc: ResolvedCallee,
     fallbackLabel: string,
@@ -233,14 +257,22 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
           checkFnDeclPure(fn, fn.name || fallbackLabel, callSpan, where);
         }
         return;
-      case "trait_method":
-        checkFnDeclPure(
-          rc.fn,
-          rc.isDyn ? `dyn ${rc.traitKey}.${rc.fn.name}` : `${rc.traitKey}.${rc.fn.name}`,
-          callSpan,
-          where,
-        );
+      case "trait_method": {
+        const label = rc.isDyn ? `dyn ${rc.traitKey}.${rc.fn.name}` : `${rc.traitKey}.${rc.fn.name}`;
+        checkFnDeclPure(rc.fn, label, callSpan, where);
+        const tGrant = traitDeclGrantOf(rc.traitKey);
+        if (tGrant === null) {
+          pushImpure(`${where} 禁止经 trait/dyn 分派调用 \`${label}\`（无法定位 trait 声明包的效果上界）`, callSpan);
+          return;
+        }
+        if (tGrant.size > 0) {
+          pushImpure(
+            `${where} 禁止经 trait/dyn 分派调用 \`${label}\`：trait 声明包允许的效果集 [${[...tGrant].sort().join(", ")}] 非空，静态无法保证实现无副作用（R05 §2.2）`,
+            callSpan,
+          );
+        }
         return;
+      }
       case "builtin":
         if (rc.impure === true) {
           pushImpure(`${where} 禁止调用含副作用的内建函数或方法 \`${rc.label}\``, callSpan);
@@ -410,17 +442,14 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
     }
   };
 
-  const checkOpInst = (e: Expr, opLabel: string, where: string): void => {
-    const opCall = e.inst?.opCall;
-    if (opCall === undefined || opCall.implId === undefined) return;
-    for (const providers of idx.opCands.values()) {
-      for (const p of providers) {
-        if (`impl#${p.entity.id}` === opCall.implId || p.entity.head === opCall.implId) {
-          checkFnDeclPure(p.fn, `@operator("${opLabel}")`, e.span, where);
-          return;
-        }
-      }
+  /** 算符节点（BinaryExpr / UnaryExpr / IndexExpr）单源消费 decl_check 写入的 e.inst.callee；缺失一律失败关闭 */
+  const checkOpCallee = (e: Expr, opLabel: string, where: string): void => {
+    const rc = e.inst?.callee;
+    if (rc !== undefined) {
+      checkResolvedCallee(rc, `@operator("${opLabel}")`, e.span, null, where);
+      return;
     }
+    pushImpure(`${where} 禁止执行无法静态确认纯度的运算符 \`${opLabel}\``, e.span);
   };
 
   const checkExpr = (e: Expr, where: string): void => {
@@ -452,12 +481,14 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
         return;
       case "UnaryExpr":
         checkExpr(e.operand, where);
-        checkOpInst(e, e.op, where);
+        if (e.op === "-" || e.op === "~") checkOpCallee(e, e.op, where);
         return;
       case "BinaryExpr":
         checkExpr(e.left, where);
         checkExpr(e.right, where);
-        checkOpInst(e, e.op, where);
+        if (e.op !== "&&" && e.op !== "||" && e.op !== ".." && e.op !== "..=") {
+          checkOpCallee(e, e.op, where);
+        }
         return;
       case "IsTestExpr":
         checkExpr(e.target, where);
@@ -471,7 +502,7 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
       case "IndexExpr":
         checkExpr(e.target, where);
         checkExpr(e.index, where);
-        checkOpInst(e, "[]", where);
+        checkOpCallee(e, "[]", where);
         return;
       case "FieldExpr":
       case "OptChainExpr":
