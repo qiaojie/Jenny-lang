@@ -1,0 +1,27 @@
+module case.calls
+import case.a
+import case.a.{inc}
+type AR = a.R
+
+@verify("contracts")
+fn f1(x: i64) -> i64
+    requires x < 100
+    ensures result == x + 1
+{
+    return a.inc(x)
+}
+
+@verify("contracts")
+fn f2(x: i64) -> i64
+    requires x < 100
+    ensures result == x + 1
+{
+    return inc(x)
+}
+
+@verify("full")
+pub fn g(r: AR) -> i64
+    ensures result >= 0
+{
+    return r.width()
+}

@@ -1,0 +1,23 @@
+struct T {
+    x: i64
+    invariant self.x >= 0
+}
+struct S {
+    t: T
+    y: i64
+    invariant self.y >= 0
+}
+impl S {
+    @verify("contracts")
+    pub fn bad(mut self)
+        ensures true
+    {
+        self.t.x = -1
+    }
+    @verify("contracts")
+    pub fn good(self) -> i64
+        ensures result >= 0
+    {
+        return self.t.x
+    }
+}

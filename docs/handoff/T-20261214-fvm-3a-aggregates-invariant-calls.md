@@ -135,3 +135,19 @@
   - G4 导出副本撤回变异自证（M1 `x13`、M2 `x16`、M3 `S3` `mut`、M4 Tarjan SCC、M5 模块内 `pub` 调用点）：**5/5 立即击杀**；
   - 主控自检 `node tools/orchestrator.ts verify`（耗时 646.4s，已入账）：`preflight` 通过、`impact_scan` 0 预期外、`patch_census` 合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`、`regress` **50/50**、`regress --catalog` **一致**。
 - **台账更新**：无需更新台账（详见任务日志 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` §10 & §12）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线**：`claude-acceptance`（2026-12-14，首轮）；验收对象 `4575b3ae`；报告 [`2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance.md`](../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance.md)；留出探针 [`2026-12-13_fvm_3a_aggregates_invariant_calls_probes/`](../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_probes/README.md)。
+- **门禁**：主控事实块 `regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `382505000` 健全性缺陷 0；验收线复测 fv 双层套件单元 12/12、Z3 40/40（Z3 5.4.1），与实施方自报一致。
+- **通过的部分**：ADT 双档编码、`char` 值域与内建、模式匹配、`x13` / `x16`、`S3`（含循环条件里的 `mut` 调用）、跨档 TCB、SCC、内联深度均经留出探针与 jrt 对拍确认；验收线 6 刀撤回变异击杀 5 刀。
+- **退回原因**：
+  1. **健全性缺陷（本单引入，1 个根因）**：外层结构体 / 元组 / `T?` / 枚举自动合成 `Eq`、分量有用户 `impl Eq` 时，fv 把 `==` 编码成 SMT 结构相等，证毕了 jrt 与 C99 都会违例的 `ensures`（H01 / H01b）。基线对同样程序失败关闭。规范依据 `R03 §1.2` 第 2 条。
+  2. **漏测**：撤回构造点 `struct_invariant` 目标（V4）后套件仍全绿。
+- **返工方须做**（详见报告 §7）：
+  1. 聚合体 `==` / `!=` 按类型递归检查全部分量，任一分量有用户 `Eq`（`impl Eq` 或 `@operator("==")`）即 `FV_UNSUPPORTED_CONSTRUCT`，复用 sema 已有 trait 实现索引；补 H01 / H01b 四种外层形态的 Z3 失败关闭锁，并保留全自动合成 `Eq` 的正例；
+  2. 补只能由构造点抓住的负例（私有 `@verify` 函数构造坏 `S` 后不经 `pub` 出口），并实测击杀 V4；
+  3. 任务日志追加返工记录（逐项标根本 / 临时），本文末追加 `## 完成情况汇总（返工）`。

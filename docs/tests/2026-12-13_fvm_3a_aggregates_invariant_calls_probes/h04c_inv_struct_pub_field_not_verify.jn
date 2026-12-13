@@ -1,0 +1,11 @@
+struct P {
+    pub a: i64
+    b: i64
+    invariant self.a <= self.b
+}
+@verify("contracts")
+pub fn use_p(p: P) -> i64
+    ensures result >= 0
+{
+    return p.b - p.a
+}

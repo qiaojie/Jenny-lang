@@ -1,0 +1,75 @@
+@verify("contracts")
+fn c1() -> bool
+    ensures result == true
+{
+    val a: char? = char.from_u32(0xD800)
+    val b: char? = char.from_u32(0x110000)
+    val c: char? = char.from_u32(0xDFFF)
+    val d: char? = char.from_u32(0xE000)
+    return a == null && b == null && c == null && d != null
+}
+
+@verify("contracts")
+fn c2() -> bool
+    ensures result == true
+{
+    return 'A'.len_utf8() == 1 && '\u{7F}'.len_utf8() == 1 && '\u{80}'.len_utf8() == 2 && '\u{7FF}'.len_utf8() == 2 && '\u{800}'.len_utf8() == 3 && '\u{FFFF}'.len_utf8() == 3 && '\u{10000}'.len_utf8() == 4
+}
+
+@verify("contracts")
+fn c3() -> bool
+    ensures result == true
+{
+    return !'\u{0B}'.is_ascii_whitespace() && '\u{0C}'.is_ascii_whitespace() && ' '.is_ascii_whitespace() && !'\u{80}'.is_ascii() && '\u{7F}'.is_ascii() && 'z'.is_ascii_alphabetic() && !'['.is_ascii_alphabetic() && !'@'.is_ascii_alphabetic() && '9'.is_ascii_digit() && !':'.is_ascii_digit()
+}
+
+@verify("contracts")
+fn c4() -> i64
+    ensures result == 233
+{
+    val c: char = '\u{E9}'
+    return c.as<u8>().as<i64>()
+}
+
+@verify("contracts")
+fn c5() -> i64
+    ensures result == 0x0170
+{
+    val c: char = '\u{1F600}'
+    return c.as<u16>().as<i64>() - 0xF490
+}
+
+@verify("contracts")
+fn c6(x: u32) -> bool
+    ensures result == true
+{
+    val o: char? = char.from_u32(x)
+    if o is some(c) {
+        return c.as<u32>() == x
+    }
+    return (x >= 0xD800 && x <= 0xDFFF) || x > 0x10FFFF
+}
+
+@verify("contracts")
+fn c7() -> i64
+    ensures result == -23
+{
+    val c: char = '\u{E9}'
+    return c.as<i8>().as<i64>()
+}
+
+@verify("contracts")
+fn c8() -> bool
+    ensures result == true
+{
+    return char.MAX.as<u32>() == 0x10FFFF && char.MIN.as<u32>() == 0 && char.REPLACEMENT_CHAR.as<u32>() == 0xFFFD && char.BITS == 32
+}
+
+fn p1() -> i64 { if c1() { return 1 } return 0 }
+fn p2() -> i64 { if c2() { return 1 } return 0 }
+fn p3() -> i64 { if c3() { return 1 } return 0 }
+fn p4() -> i64 { return c4() }
+fn p5() -> i64 { return c5() }
+fn p6() -> i64 { if c6(0xDA00) && c6(65) && c6(0x110005) { return 1 } return 0 }
+fn p7() -> i64 { return c7() }
+fn p8() -> i64 { if c8() { return 1 } return 0 }
