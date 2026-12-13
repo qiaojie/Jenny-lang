@@ -149,6 +149,17 @@
   - 按实施 SOP §5 由验收线运行 `regress.ts --full` / `--cross-check` 并补齐独立留出探针；
   - Linux `aarch64` 宿主无 `-m32` 工具链，32 位覆盖 `targetPtrBytes: 4` 的代码生成与布局单测（64 位覆盖原生运行 + ASan/UBSan/LSan + `E46`）。
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance`，2026-12-14；验收对象 `673c5b5a`；报告 [`2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance.md`](../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance.md)
+- **概况**：主控门禁全绿（`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、两组新种子 fuzz 健全性缺陷 0）。本单健全性缺陷为 0。撤回变异 5 刀里击杀 4 刀（E0114、E0120、消费 `yield own` 的 E0211、D476 剩余元素析构）。留出探针 52 个，通过 48 个。D476 经基线实测属实，本单修法为根本修复。
+- **必改清单**（三项都是本单范围内、根因清晰的局部修复；完成后请在文末追加 `## 完成情况汇总（返工）`）：
+  1. **F1**：`compiler/src/backend/js/gen.ts` 的 m = 1 单 yield 直联路径，在发射调用方循环体时没有把 `iterExpandStack` 栈顶切回调用方的展开上下文。结果是“iter fn 用 for 委托另一个单 yield iter fn 再 yield”（含 iter fn 体内隐式协议 `for x in s`、多 yield 包单 yield、深度 1～16 的委托链）在 jrt 上报 `unrunnable：yield 不在 iter fn 展开上下文内`，而 C99 结果正确。需要修复，并把这几种形态加进 T20 做双端对拍（对应探针 `h13` / `h17` / `h18`）。
+  2. **F2**：C99 的 `all_fns` 种子枚举（`compiler/src/backend/c99/context.ts` 约 1012 行）、`emitAllFnsEntry`，以及 jrt 的 `jenny run --all` 驱动，都把 `iter fn` 当成可调用的自由函数，导致 C99 编译失败、jrt 报 unrunnable。`node tools/c99_diff.ts --full` 在本单语料 `E0114-P31`、`E0354-P1` 上失败 2 项，基线是 0 项。需要排除 `iter fn` 并补用例锁住（对应探针 `h08`）。
+  3. **F3**：`ty_coverage.ts` 只豁免显式 iter 调用的改动没有被锁住：撤回后 T20、E31、E36 仍全绿。需要补一个经 `tyCoverageGaps` 的断言（第 0 步核对补充 #1）。
+- **台账 / 提案**：本轮不追加“已验收”。D476 留待复核通过时追加。
+
 ---
 
 ## 完成情况汇总（返工）
@@ -164,14 +175,3 @@
   - `spec_corpus.ts --cross-check`（因触及 `jenny_cli.ts` 补跑）：**`3505 条 × 5 遍 + CLI 16 条差异 0`**（耗时 `124.7s`）；
   - `node tools/orchestrator.ts verify`（`5d66cdb5`，耗时 `468.0s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
   - `p23b_p39_2_iter_fn_tests.ts`：**10 / 10 通过**；`typed_core_tests.ts`：**22 / 22 通过**。
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线 / 日期**：`claude-acceptance`，2026-12-14；验收对象 `673c5b5a`；报告 [`2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance.md`](../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance.md)
-- **概况**：主控门禁全绿（`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、两组新种子 fuzz 健全性缺陷 0）。本单健全性缺陷为 0。撤回变异 5 刀里击杀 4 刀（E0114、E0120、消费 `yield own` 的 E0211、D476 剩余元素析构）。留出探针 52 个，通过 48 个。D476 经基线实测属实，本单修法为根本修复。
-- **必改清单**（三项都是本单范围内、根因清晰的局部修复；完成后请在文末追加 `## 完成情况汇总（返工）`）：
-  1. **F1**：`compiler/src/backend/js/gen.ts` 的 m = 1 单 yield 直联路径，在发射调用方循环体时没有把 `iterExpandStack` 栈顶切回调用方的展开上下文。结果是“iter fn 用 for 委托另一个单 yield iter fn 再 yield”（含 iter fn 体内隐式协议 `for x in s`、多 yield 包单 yield、深度 1～16 的委托链）在 jrt 上报 `unrunnable：yield 不在 iter fn 展开上下文内`，而 C99 结果正确。需要修复，并把这几种形态加进 T20 做双端对拍（对应探针 `h13` / `h17` / `h18`）。
-  2. **F2**：C99 的 `all_fns` 种子枚举（`compiler/src/backend/c99/context.ts` 约 1012 行）、`emitAllFnsEntry`，以及 jrt 的 `jenny run --all` 驱动，都把 `iter fn` 当成可调用的自由函数，导致 C99 编译失败、jrt 报 unrunnable。`node tools/c99_diff.ts --full` 在本单语料 `E0114-P31`、`E0354-P1` 上失败 2 项，基线是 0 项。需要排除 `iter fn` 并补用例锁住（对应探针 `h08`）。
-  3. **F3**：`ty_coverage.ts` 只豁免显式 iter 调用的改动没有被锁住：撤回后 T20、E31、E36 仍全绿。需要补一个经 `tyCoverageGaps` 的断言（第 0 步核对补充 #1）。
-- **台账 / 提案**：本轮不追加“已验收”。D476 留待复核通过时追加。
