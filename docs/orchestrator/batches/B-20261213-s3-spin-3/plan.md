@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261213-s3-spin-3-const-fn-eval-g65 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 #2 让实施方「核对 E0354 是否空闲」，但 R15 只登记现行码 | 低 | 待处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -62,6 +62,12 @@
 - **做了什么**：这一步已完成全部触点排查和设计卡撰写，确认可以只升级一套统一的编译期求值引擎来同时覆盖常量声明、内联常量块、泛型纯标量计算和平台条件判断，不需要另起第二套求值逻辑。我们还逐条核对了内建标量原语清单和 32 位目标扩充方案，确认没有待用户拍板的规范分歧，只留了四条细节口径请核对线顺手确认，并且严格避开了形式化验证和标准库目录防止并行冲突。下一步待核对线确认设计卡后即可进入正式编码实现。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m34s · 测试耗时 0s · Token 541.6k（in 467.3k / out 74.3k / think 38.5k / cache 14.34M） · 1 轮
 - **相关产出**：提交 `99492c9e` · [docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-13 21:07:44 +09:00）
+
+- **做了什么**：实施方给 const fn / const {} 编译期求值出的整体方案方向正确：只用一套求值引擎，三处入口都接到它上面；内建标量方法用 `pub const fn` 直接在蓝图里标注，没有另建平行表；双后端常量传递和 G-65 目标平台扩充也都覆盖到了。核对中发现一个硬伤：新诊断码 E0354 已经在 12 月 11 日拍板的 iter fn 提案里被预定了（迭代函数递归超限），只是还没写进诊断登记表，所以这次要改用 E0355。另外补了几处小要求：命令行帮助文字也要加上 x86/arm/freebsd；泛型 const fn 不要在定义处就因为“T 可能是 String”而报错；浮点 NaN 不能要求编译期结果和运行期结果逐位相同。这些都是工程层面的补充，不涉及新的语言裁定，可以直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m33s · 测试耗时 0s · Token 4.37M（in 76 / out 32.7k / think 22.0k / cache 4.18M） · $2.72 · 40 轮
+- **相关产出**：提交 `8ee58617` · [docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -69,9 +75,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 12m34s（Agent 12m34s + 测试 0s）
-- **累计 Token 与费用**：agy 541.6k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 18m7s（Agent 18m7s + 测试 0s）
+- **累计 Token 与费用**：agy 541.6k · claude 4.37M ($2.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 #2 让实施方「核对 E0354 是否空闲」，但 R15 只登记现行码，已拍板未落地提案预定的码号（P-23b 的 E0120/E0229/E0354）不在任何统一登记处；实施方只查了 R15，误判 E0354 空闲。核对线靠全仓 grep 提案才发现，已在 step0_notes 中裁定改用 E0355。
 <!-- ORCH:END:human_summary -->
