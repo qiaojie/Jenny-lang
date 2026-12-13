@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-s3-spin-3
-- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：e86061f8
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：8ca069d2
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 2h23m（Agent 1h16m + 测试 1h7m）；消耗：agy 2.09M · claude 4.37M ($2.72)
 
 ## 状态迁移
@@ -17,11 +17,15 @@
 | 2026-12-13 21:02:05 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 99492c9e 并推送 |
 | 2026-12-13 21:07:44 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-13 23:13:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 04abd703 |
+| 2026-12-13 23:13:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261213-s3-spin-3-const-fn-eval-g65 |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m41s · regress 16m8s · regress --catalog 0s；合计 21m49s
 - verify：通过 @83cd4299（第 4 次，1309.0s；regress 50/50）
+- 预检分步耗时：preflight 15s · regress --catalog 0s；合计 15s
+- preflight：退出码 0；regress 50/50（复用 83cd4299）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

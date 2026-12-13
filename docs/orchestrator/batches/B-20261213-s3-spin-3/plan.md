@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261213-s3-spin-3-const-fn-eval-g65 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 #2 让实施方「核对 E0354 是否空闲」，但 R15 只登记现行码 | 低 | 已处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
-| P02 | T-20261213-s3-spin-3-const-fn-eval-g65 | 【流程摩擦·agy-code·编码与自检】node tools/orchestrator.ts verify 在 preflight 因 impact_scan | 低 | 待处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
+| P02 | T-20261213-s3-spin-3-const-fn-eval-g65 | 【流程摩擦·agy-code·编码与自检】node tools/orchestrator.ts verify 在 preflight 因 impact_scan | 低 | 已处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -75,6 +75,12 @@
 - **做了什么**：本次完成了编译期常量函数与内联常量块的全链路落地，把原先分散的常量折叠收拢为统一求值引擎，并为标量原语统一打通了编译期资格与双后端比特级一致折叠，同时按拍板方案补全了真三十二位架构与新操作系统的目标平台识别。全量五十项回归、双后端六十四位与三十二位差分、三千次新种子模糊测试以及七刀撤回变异验证均已通过，且在差分与变异验证中顺手根治了三十二位下浮点最大值带符号零不一致和常量函数内复合赋值误拦两个真实问题。整单未触碰形式化验证目录与标准库，现已自检收口，可交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 57m57s · 测试耗时 1h7m · Token 1.55M（in 1.23M / out 319.3k / think 84.3k / cache 93.20M） · 2 轮
 - **相关产出**：提交 `04abd703` · [docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-13 23:13:30 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 83cd4299 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261213-s3-spin-3-const-fn-eval-g65。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
+- **相关产出**：提交 `8ca069d2`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,7 +88,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：进行中（当前阶段：主控预检）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 2h23m（Agent 1h16m + 测试 1h7m）
 - **累计 Token 与费用**：agy 2.09M · claude 4.37M ($2.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)
