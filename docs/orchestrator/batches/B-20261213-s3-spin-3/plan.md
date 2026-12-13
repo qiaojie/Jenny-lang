@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -132,6 +132,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 5cd0d1f5 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261213-s3-spin-3-const-fn-eval-g65。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
 - **相关产出**：提交 `4b313b45`
+
+#### 步骤 13：独立返工复核（PASS）（2026-12-14 02:26:38 +09:00）
+
+- **做了什么**：The implementation team fixed the problem you ruled on last time: writing to an array nested inside a struct, tuple or another array now gives the same result at compile time as at runtime. I attacked the fix with 2D arrays, copies, method-based writes, slice writes, cross-module writes and more, and everything matched on all three backends. I also deliberately broke the code in a test copy so that it quietly produced a wrong value, and the new automatic check that compares compile-time and runtime results caught it. Accepted; the related ledger entries D475 and G-65 are closed.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 46m30s · 测试耗时 5m31s · Token 713.3k（in 8 / out 1.2k / think 72 / cache 710.0k） · $2.84 · 3 轮
+- **相关产出**：提交 `271bb6ee` · [docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/defect/q12_literal_vs_fill.jn](../../../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/defect/q12_literal_vs_fill.jn)（共 8 个探针文件） · [docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md](../../../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md) · [docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+
+#### 步骤 14：合入本地 develop 并关闭（2026-12-14 02:26:41 +09:00）
+
+- **做了什么**：独立验收通过（PASS），已自动合入本地 develop（b47eb3d4，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b47eb3d4`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -139,11 +151,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 4h32m（Agent 2h26m + 测试 2h5m）
-- **累计 Token 与费用**：agy 2.76M · claude 29.53M ($12.56)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 5h24m（Agent 3h13m + 测试 2h11m）
+- **累计 Token 与费用**：agy 2.76M · claude 30.25M ($15.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 按第 0 步核对补充将 SPIN_EVAL_ERROR 登记为 E0355_SPIN_EVAL_ERROR（不占用已拍板 P-23b 的 E0354）。
   - 同源根治 C99 32 位 -O0 下标准库 fmax(-0.0, +0.0) 返回 -0.0 导致与 64 位/jrt/ConstEval 不一致的问题，在 emit_decl.ts 与 emit_builtin.ts 改用严格遵守 IEEE 754 -0.0 < +0.0 的内联 __jn_fmin/__jn_fmax 辅助函数。
   - M1a 撤回变异暴露 checkConstPurity 伪造 CallExpr 误将 const fn 内 +=/-= 内建复合赋值拦报 E0355，已于 83cd4299a 根本修复并补单测锁定。
@@ -153,6 +165,9 @@
   - 修复泛型 T: Eq 失败关闭时一并补齐了 neg/n08_composite_eq.jn 中此前漏拦的可空 V? == V? 分支，该探针现稳定对数组与可空两处均报 E0355；同时保留直接 == null 标签判空与内建 Ordering 比较不受影响。
   - rework/defect/q12_literal_vs_fill.jn 原文件 L29 故意将 [4]u8 赋给 [fil()]u8 以复现缺陷 F，修复后 [fil()]u8 正确定型为 [9]u8 故原文件静态报 E0345_TYPE_MISMATCH（已入 impact-predict expected_new_reject），临时改写为 [9]u8 后在 jrt/C99-64/C99-32 三端 --fn t 全通且等价正例已固化进 E0355-P4.jn。
   - 本次统一 evalLValueCell 与 ensureBacking 父槽位写回机制，连带修复嵌套 arr_fill 上的 as_mut_slice().swap、arr.swap 与 mut self 方法写回并一并纳入 E0355-P4.jn 与系统性双后端差分守卫。
+  - Ledger entries D475 (negative integer literal minimum mistakenly reported as overflow) and G-65 (adding x86/arm/freebsd to the spin.target_* closed sets) are closed by this slice's acceptance; P-30 only lands slice 3, so it is marked as partially accepted.
+  - The acceptance line changed probe rework/defect/q12_literal_vs_fill.jn: `[fil()]u8 = [4]u8` was written against the old wrong value and now asserts the correct `[9]u8`; the change is confined to the acceptance probe directory.
+  - Coverage reminder: the new systematic differential guard only auto-scans single-file E0355-P* positive corpus files and const_fn_tests; multi-file packages are outside its scan, and nested cross-module writes are currently covered by the acceptance probe rework2/cross/s03_cross_fill.
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 #2 让实施方「核对 E0354 是否空闲」，但 R15 只登记现行码，已拍板未落地提案预定的码号（P-23b 的 E0120/E0229/E0354）不在任何统一登记处；实施方只查了 R15，误判 E0354 空闲。核对线靠全仓 grep 提案才发现，已在 step0_notes 中裁定改用 E0355。
   - 【流程摩擦·agy-code·编码与自检】node tools/orchestrator.ts verify 在 preflight 因 impact_scan 预测外变化返回退出码 2 时，终端仅截出尾部约 60 行被 patch_census 长表占满而截断了第 6 项预测外文件列表，实施方不得不另跑一次 preflight.ts --skip-census 读取缓存结果才定位到具体差异文件。
