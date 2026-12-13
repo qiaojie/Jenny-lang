@@ -102,3 +102,71 @@
 3. **文档闭环**：
    - 任务日志 `docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md` 逐项标明“根本解决 / 临时补丁”，如实填写 Z3 版本、求解耗时、变量乘除 `unknown` 率及全量实测结果；
    - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro）
+
+- **选择：** A（(Recommended) 批准本单额外更新 compiler/tests/parser/run_tests.ts:546-564 后进入实施）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-13 18:29:08 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **执行方**：`agy-code`
+- **实现提交**：`98aed6739`（9 个 `compiler/src/fv/*.ts` 核心模块 + 3 个 `compiler/tests/fv/*.ts` 双层测试套件 + 用户 Q1 授权更新 `compiler/tests/parser/run_tests.ts:546-564`）、`1a73bbea6`（加固 `S3` 嵌套内层循环外层出口 Havoc 负例锁）
+- **详细任务日志**：[`docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md`](../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+- **交付与修法性质**：全部 **11 项均为根本解决**（补丁 0 / 临时措施 0；`patch_census` 净增 0：`S=101 F=42 T=5 R=214 W=165 K=33 G=13`；`E37` 零模块级可变状态；`E43` 第 9 条 0 违规；无需更新台账）。
+- **提交态实测结果（提交 `1a73bbea6`，Z3 版本 `Z3 version 5.4.1 - 64 bit`）**：
+  - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元与 SMT-LIB2 快照 **8 / 8 通过** + 真实 Z3 健全性套件 **26 / 26 通过**（合计 **34 / 34 通过**；非线性两变量乘除 5 目标：证毕 4、证伪 1、`unknown = 0`〔`0%`〕，耗时 `2,291 ms`）；
+  - 导出副本 4 刀撤回变异：**4 / 4 全部击杀**（M1 `jn_tdiv` → `S1`；M2 `for continue` → `S10`；M3 语句级 `@trusted` havoc → `S8`；M4 嵌套 `while` 写入集 → `S3`）；
+  - 主控自检 `node tools/orchestrator.ts verify`（钉定 `1a73bbea`，耗时 `1234.9s`）：`preflight` 通过、`impact_scan` 0 预期外变化、`regress` **50 / 50 通过**（含 `E8` 35/35、`E19` tsc 0 错、`E37`/`E38`/`E43` 全绿）、`regress --catalog` 一致（314/314）；
+  - `cd compiler && node tools/docs_audit.ts`：退出码 `0`（0 失效链接）。
+- **未做 / 后续交接**：`struct`/`enum`/`T?`/元组/`char`/`struct invariant`/跨函数摘要留待 `FVM-3a`；切片视图描述符/`Elem_T`/封闭 `R17` 内建建模表留待 `FVM-3b`；`regress.ts` `E51`/`E52` 接入与 `jenny-coding` Skill 刷新留待 `FVM-4`。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方 / 日期**：`claude-acceptance`，2026-12-13；报告 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md)
+- **核对属实**：双层套件 8/8 + 26/26、非线性 5 目标 4/1/0、撤回变异 M1/M3 复跑击杀、Q1 改动范围合规、`patch_census` 净增 0。
+- **健全性缺陷 2 个（本单引入）**：
+  - A：`ensures` 里的形参名在返回点按名字重查，会被函数体内层的同名局部变量劫持（`mut` 形参实写 7、`ensures x == 2` 仍判证毕；`.jni` 配对同样）；
+  - B：语句级 `@trusted` 写入集漏掉赋值右侧和 `var`/`val` 初始值里通过 `mut` 实参的写入（`@trusted z = g(mut x)` 之后 `x` 没被 havoc，判证毕）。
+- **测试锁缺口**：撤回变异 MB（BitVec 无符号比较）、MF（`void` 落尾 `ensures`）、MG（半开 `for` 隐含不变式上界）存活。
+- **返工清单**：见报告 §7。
+- **新登记台账**：`D474`（`jrt` 返回点 `ensures` 名字劫持，基线既有，口径待用户裁定）。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **执行方**：`agy-code`（返工轮 #1）
+- **返工实现提交**：`e0469666f`（`compiler/src/fv/vir_lower.ts` + `compiler/tests/fv/z3_soundness_tests.ts`）
+- **详细任务日志**：[`docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md`](../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) §12
+- **返工修复与修法性质（全根本解决，0 补丁 / 0 临时措施）**：
+  1. **缺陷 A（根本）**：`ensures` 经唯一入口 `buildSignatureParamSubst(ctx)` 锚定函数签名层形参（含 `.jni` 配对契约），`IdentExpr` 在契约代入模式下禁穿透 `lookupLocal`；在 `D474` 口径裁定前，对返回点被内层遮蔽且被 `ensures` 引用的形参统一报 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭；
+  2. **缺陷 B（根本）**：`collectTrustedWrites` 全部表达式位（`ValStmt`/`VarStmt`/`AssignStmt` 含复合赋值/`ExprStmt`/`IfExpr`/`WhileStmt`/`ForStmt`/`Block.tail`）收敛至唯一 exhaustive 入口 `checkTrustedExpr`（全 30 种 `Expr`），拦截所有调用/重载/未知副作用；
+  3. **测试锁 MB / MF / MG（根本）**：新增 3 组自包含变异锁及缺陷 A/B 反例锁；
+  4. **可选完备性缺口 `w02`**：`@trusted val y = ...` 后续读取保持失败关闭，留待 `FVM-3a` 处理；本单无需更新台账（`D474` 属基线 `jrt` 既有缺陷）。
+- **提交态实测结果（提交 `e0469666f`，Z3 `5.4.1`）**：
+  - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元 **8 / 8** + 真实 Z3 健全性 **31 / 31**（合计 **39 / 39 通过**；非线性两变量乘除 5 目标：证毕 4、证伪 1、`unknown = 0`）；
+  - 独立验收留出探针 `run_probes.sh`：**92 / 92 通过**（0 失败）；
+  - 导出副本撤回变异 MB / MF / MG：**3 / 3 全部击杀**；
+  - 主控自检 `node tools/orchestrator.ts verify`（钉定 `e0469666`，耗时 `1022.5s`）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 净增 0、`regress` **50 / 50**、`regress --catalog` 一致；
+  - `cd compiler && node tools/docs_audit.ts`：退出码 `0`。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance`，2026-12-13；报告 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md)（PASS_WITH_NOTES）
+- **修复核对**：缺陷 A（`ensures` 锚定签名层形参，遮蔽时失败关闭）、缺陷 B（`@trusted` 全部表达式位经唯一穷尽闸门检查）均为根本修复；MB/MF/MG 变异锁补齐；双层套件 8/8 + 31/31、留出探针 104/104 实测通过；本轮 `soundness_defects = 0`。
+- **遗留（不阻塞）**：撤回变异 RB3（`@trusted` 内 `if` 值表达式分支块尾调用的检查）在套件中存活，探针 `rw08` 可杀，已记为 `todo.md` 待办，建议随 `FVM-4` 补锁；`D474` 仍开放，待用户裁定契约名字作用域口径。

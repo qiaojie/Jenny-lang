@@ -1,0 +1,7 @@
+// expect: verified@64 / falsified@32
+@verify("panic_free")
+fn f(a: usize) -> usize
+    requires a <= 4294967295
+{
+    return a + 1
+}

@@ -1,0 +1,7 @@
+// expect: falsified
+@verify("contracts")
+fn g(mut x: i64)
+    ensures x == 1
+{
+    x = 2
+}

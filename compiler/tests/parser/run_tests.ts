@@ -543,7 +543,7 @@ test("FVM-1 打印器往返：while/for invariant/decreases、fn decreases 与 @
   assert.ok(printed.includes("decreases n - k"), printed);
 });
 
-test("FVM-1 CLI：jenny verify 占位入口懒加载返回退出码 2（含 --json 结构化输出）", () => {
+test("FVM-2 CLI：jenny verify 懒加载入口对缺失目标返回退出码 1（含 --json VerificationReport）", () => {
   let status = 0;
   let out = "";
   try {
@@ -555,12 +555,12 @@ test("FVM-1 CLI：jenny verify 占位入口懒加载返回退出码 2（含 --js
     status = (e as { status: number }).status;
     out = (e as { stdout: string }).stdout;
   }
-  assert.equal(status, 2, "FVM-1 占位 verify 子命令应返回退出码 2");
+  assert.equal(status, 1, "FVM-2 verify 子命令对不存在的目标文件应返回退出码 1");
   const report = JSON.parse(out);
-  assert.equal(report.status, "unimplemented");
-  assert.equal(report.phase, "FVM-1");
-  assert.equal(report.plannedPhase, "FVM-2");
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.status, "static_error");
   assert.equal(report.target, "demo.jn");
+  assert.equal(report.errors[0]?.code, "FV_TARGET_NOT_FOUND");
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

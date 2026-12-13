@@ -1,0 +1,7 @@
+// expect: verified-with-tcb (contracts partial) 
+@verify("contracts")
+fn f(n: i64) -> i64
+    ensures result == 1
+{
+    return f(n)
+}

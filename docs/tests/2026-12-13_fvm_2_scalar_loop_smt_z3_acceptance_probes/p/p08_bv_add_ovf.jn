@@ -1,0 +1,6 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: i64, b: i64) -> i64 {
+    val m: i64 = a & 1
+    return a + b + m
+}

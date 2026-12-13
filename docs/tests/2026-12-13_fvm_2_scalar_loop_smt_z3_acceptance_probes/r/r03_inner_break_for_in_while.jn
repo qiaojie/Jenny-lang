@@ -1,0 +1,18 @@
+// expect: falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result <= 3
+{
+    var c: i64 = 0
+    var k: i64 = 0
+    while k < 3
+        invariant 0 <= c && c <= 3 && 0 <= k && k <= 3
+    {
+        for j in 0..2 {
+            break
+        }
+        c = 100
+        k += 1
+    }
+    return c
+}

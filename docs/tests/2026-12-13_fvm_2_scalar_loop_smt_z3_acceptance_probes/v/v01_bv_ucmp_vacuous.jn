@@ -1,0 +1,8 @@
+// expect: falsified
+@verify("contracts")
+fn f(x: u64) -> u64
+    requires x < 9223372036854775808
+    ensures result == 0
+{
+    return x | 0
+}

@@ -1,0 +1,9 @@
+// expect: !verified
+@verify("contracts")
+fn g(mut x: i64)
+    requires x == 1
+    ensures x == 2
+{
+    x = 7
+    val x: i64 = 2
+}

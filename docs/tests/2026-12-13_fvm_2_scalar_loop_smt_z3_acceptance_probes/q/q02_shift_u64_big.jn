@@ -1,0 +1,7 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: i64, k: u64) -> i64
+    requires k >= 9223372036854775808
+{
+    return a >> k
+}

@@ -1,0 +1,17 @@
+// expect: falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result >= 10
+{
+    var i: i64 = 0
+    while i < 10
+        invariant 0 <= i && i <= 10
+    {
+        @trusted("x")
+        if i == 3 {
+            break
+        }
+        i += 1
+    }
+    return i
+}

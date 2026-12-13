@@ -1,0 +1,14 @@
+// expect: falsified
+fn g(mut y: i64) {
+    y = 42
+}
+
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    @trusted("ext")
+    g(mut x)
+    return x
+}

@@ -1,0 +1,10 @@
+module s10_ensures_shadow_jni
+
+pub fn bump(mut x: i64) -> i64 {
+    x = 9
+    if x > 0 {
+        val x: i64 = 2
+        return 0
+    }
+    return 0
+}

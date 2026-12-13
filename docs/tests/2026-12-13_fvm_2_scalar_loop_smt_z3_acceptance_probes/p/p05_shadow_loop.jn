@@ -1,0 +1,16 @@
+// expect: falsified
+@verify("contracts")
+fn f() -> i64
+    ensures result == 9
+{
+    var x: i64 = 0
+    var k: i64 = 0
+    while k < 3
+        invariant 0 <= k && k <= 3
+    {
+        var x: i64 = 9
+        x = 9
+        k += 1
+    }
+    return x
+}

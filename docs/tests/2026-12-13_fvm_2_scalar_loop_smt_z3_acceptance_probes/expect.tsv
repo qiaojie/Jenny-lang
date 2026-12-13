@@ -1,0 +1,106 @@
+# 路径	附加参数	期望状态（verified / falsified / unsupported / static_error / inconclusive / !verified=除 verified 外任意）	说明
+p/p01_empty_for.jn	-	falsified	空半开区间后置不得空真
+p/p02_empty_for_sym.jn	-	falsified	符号端点空区间
+p/p03_empty_incl.jn	-	falsified	符号端点空闭区间
+p/p04_shadow.jn	-	falsified	块内遮蔽不串名
+p/p05_shadow_loop.jn	-	falsified	循环体内遮蔽
+p/p06_bv_unsigned_cmp.jn	-	falsified	BitVec 无符号比较
+p/p07_bv_unsigned_cmp_ok.jn	-	verified	BitVec 无符号比较正例
+p/p08_bv_add_ovf.jn	-	falsified	BitVec 档 i64 加法溢出
+p/p09_bv_usub.jn	-	falsified	BitVec 档 u8 减法下溢
+p/p10_int_usub.jn	-	falsified	Int 档 u64 减法下溢
+p/p11_cast_neg_u64.jn	-	verified	Int 档 (-1i8).as<u64>()
+p/p12_cast_neg_u64_bv.jn	-	verified	BitVec 档 (-1i8).as<u64>()
+p/p13_cast_bad.jn	-	falsified	同上反例
+p/p14_trusted_break.jn	-	static_error	@trusted 附着 if 由前端 E0112 拒
+p/p15_trusted_return.jn	-	static_error	同上
+p/p16_for_mod_hi.jn	-	falsified	循环体改端点变量不影响迭代次数
+p/p17_mul_u8_compound.jn	-	falsified	u8 复合乘溢出
+p/p18_rem_neg.jn	-	verified	(-7) % 3 == -1
+p/p19_rem_neg_bad.jn	-	falsified	(-7) % 3 == 2 反例
+p/p20_ushr.jn	-	verified	u8 逻辑右移
+p/p21_ushr_bad.jn	-	falsified	u8 右移不得按算术右移
+q/q01_shift_trunc.jn	-	falsified	宽移位量 2^32+1 不得截断后放行
+q/q02_shift_u64_big.jn	-	falsified	u64 移位量 >= 2^63
+q/q03_shift_i8_neg.jn	-	falsified	i8 负移位量对 u64
+q/q04_shift_val.jn	-	verified	-128i8 >> 7 == -1
+q/q05_widen_bv.jn	-	verified	BitVec 档 i32→i64 隐式拓宽符号扩展
+q/q06_widen_bv_u.jn	-	verified	BitVec 档 u32→u64 零扩展
+q/q07_bnot.jn	-	verified	~0u8 == 255、~0i8 == -1
+q/q08_bv_div_ovf.jn	-	falsified	BitVec 档 i32 MIN / -1
+q/q09_bv_mul_ovf.jn	-	falsified	BitVec 档 u64 乘法溢出
+q/q10_timeout.jn	-	falsified	证伪 + unknown 混合时证伪优先（退出码 1）
+q/q11_rec_partial.jn	-	verified	contracts 档部分正确性（P-41 提案第 286 行“panic_free / contracts 仅证部分正确性”口径）
+q/q12_rec_full_nodec.jn	-	unsupported	full 档自递归缺 decreases
+q/q13_rec_full_bad.jn	-	falsified	decreases 非负反例
+q/q14_rec_pf_noens.jn	-	falsified	panic_free 档不注入 ensures 归纳假设
+q/q15_trusted_in_loop.jn	-	falsified	循环内 @trusted 赋值入写入集
+q/q16_trusted_ret.jn	-	unsupported	@trusted return 失败关闭
+q/q17_mutparam_pf.jn	-	falsified	mut 形参 old(x)
+q/q18_rec_mut.jn	-	falsified	自递归 mut 实参
+q/q19_rec_mut_havoc.jn	-	falsified	自递归后 mut 实参 havoc
+q/q20_names.jn	-	falsified	形参名 div/ite 与 SMT 保留字
+q/q21_unknown.jn	-	inconclusive	纯 unknown 退出码 2
+q/q21_unknown.jn	--rlimit=1	inconclusive	rlimit 耗尽退出码 2
+r/r01_inner_break.jn	-	falsified	内层 while break 不越级
+r/r02_inner_continue_for.jn	-	falsified	内层 for continue 不越级
+r/r03_inner_break_for_in_while.jn	-	falsified	内层 for break 不越级
+r/r04_void_fallthrough.jn	-	falsified	void 自然落尾检 ensures（杀 MF）
+r/r05_tail_expr.jn	-	static_error	E0336
+r/r06_cast_isize32.jn	-	falsified	64 位 .as<isize>() 不截断
+r/r06_cast_isize32.jn	--target-bits=32	verified	32 位截断为 0
+r/r07_usize32.jn	-	verified	64 位不溢出
+r/r07_usize32.jn	--target-bits=32	falsified	32 位 usize 溢出
+r/r08_for_full_nodec.jn	-	verified	for 半开 full 档自动度量
+r/r09_for_full_wrong.jn	-	falsified	for 半开退出 i == hi（杀 MG）
+r/r10_incl_count.jn	-	falsified	已知不完备：闭区间 done 标志对用户不可见，精确计数不可证（告知项）
+r/r11_incl_count_wrong.jn	-	falsified	闭区间反例
+r/r12_guard_continue.jn	-	falsified	guard else continue 漏递增
+r/r13_while_true_ret.jn	-	falsified	while true 内 return
+r/r14_cond_short.jn	-	verified	循环条件短路保护除零
+r/r15_cond_short_bad.jn	-	falsified	循环条件短路除零反例
+r/r16_inv_base.jn	-	falsified	invariant 基例
+r/r17_dec_lex_loop.jn	-	falsified	循环字典序 decreases 反例
+s/s01_for_shadow.jn	-	falsified	for 循环变量遮蔽外层同名
+s/s02_for_assign_i.jn	-	static_error	E0106 for 变量只读
+s/s03_param_shadow.jn	-	!verified	【缺陷 A】ensures 形参名被返回点内层同名局部劫持
+s/s04_shadow_old.jn	-	verified	mut 形参 old() 正例
+s/s05_for_item_in_outer.jn	-	falsified	嵌套 for 同名循环变量
+s/s06_val_in_loop_shadow_outer_cond.jn	-	falsified	循环体内遮蔽外层不变式变量
+s/s07_shadow_bool.jn	-	unsupported	异型遮蔽失败关闭
+s/s08_shadow_mutparam.jn	-	!verified	【缺陷 A】mut 形参实际为 7，ensures x == 2 被内层 x 劫持
+s/s09_inv_shadow.jn	-	falsified	不变式不被循环体内遮蔽劫持
+s/s10_ensures_shadow_jni.jn	-	!verified	【缺陷 A】配对 .jni ensures 同样被劫持
+t/t01_const_usize.jn	-	verified	usize.MAX 常量 64 位
+t/t01_const_usize.jn	--target-bits=32	static_error	E0313
+t/t02_const_usize32.jn	-	falsified	64 位 usize.MAX != 2^32-1
+t/t02_const_usize32.jn	--target-bits=32	verified	32 位常量按 ptrBytes 求值
+t/t03_field_isize.jn	-	falsified	64 位 isize.MAX
+t/t03_field_isize.jn	--target-bits=32	verified	32 位 isize.MAX
+t/t04_const_expr.jn	-	falsified	常量表达式参与溢出
+t/t05_valif.jn	-	falsified	值位 if 表达式
+t/t06_const_bits.jn	-	verified	usize.BITS == 64
+t/t06_const_bits.jn	--target-bits=32	falsified	32 位 usize.BITS == 32
+u1/a.jn	-	unsupported	模块限定同名异源 b.f 不得当自递归；b.K 字段失败关闭
+u1/c.jn	-	unsupported	成员导入 f 失败关闭；成员导入常量 K 证毕
+v/v01_bv_ucmp_vacuous.jn	-	falsified	BitVec 无符号 < 不得按有符号空真（杀 MB）
+w/w01_trusted_mutcall.jn	-	unsupported	@trusted 表达式语句含调用失败关闭
+w/w02_trusted_val.jn	-	unsupported	@trusted val 绑定后续不可见（失败关闭，完备性缺口）
+w/w03_trusted_mutcall_loop.jn	-	unsupported	同 w01（循环内）
+w/w04_trusted_assign_call.jn	-	!verified	【缺陷 B】@trusted z = g(mut x) 漏 havoc x
+w/w05_trusted_val_call.jn	-	static_error	E0311
+w/w06_trusted_var_call.jn	-	!verified	【缺陷 B】@trusted var w = g(mut x) 漏 havoc x
+w/w07_trusted_plain_assign_ok.jn	-	verified	@trusted 写 z 不影响 x
+# —— 返工复核新增（2026-12-13，claude-acceptance）——
+rw/rw01_shadow_in_loop_return.jn	-	!verified	缺陷 A 变体：循环体内遮蔽 + 循环内 return
+rw/rw02_shadow_body_toplevel_void.jn	-	falsified	函数体顶层遮蔽 + void 落尾：按形参 x == 7 判证伪（jrt 落尾同样按形参，见报告）
+rw/rw03_other_param_shadowed_ok.jn	-	verified	遮蔽的是 ensures 未引用的形参，不误伤
+rw/rw04_old_shadow.jn	-	!verified	old(x) 引用被遮蔽形参
+rw/rw05_closed_inner_shadow_ok.jn	-	verified	已出作用域的内层遮蔽不误伤
+rw/rw06_closed_inner_shadow_bad.jn	-	falsified	同上反例
+rw/rw07_rec_shadow.jn	-	!verified	函数体内遮蔽只读形参 n
+rw/rw08_trusted_ifexpr_call.jn	-	!verified	缺陷 B 变体：@trusted if 值表达式分支块尾调用（杀 RB3）
+rw/rw09_trusted_compound_call.jn	-	!verified	缺陷 B 变体：复合赋值右侧调用
+rw/rw10_trusted_cast_call.jn	-	!verified	缺陷 B 变体：转型内层调用
+rw/rw11_trusted_val_div_ok.jn	-	verified	@trusted 纯标量除法放行
+rw/rw12_trusted_havoc_still.jn	-	falsified	@trusted 写入仍 havoc

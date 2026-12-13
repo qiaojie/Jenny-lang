@@ -1,0 +1,7 @@
+const B: u32 = usize.BITS
+@verify("contracts")
+fn f() -> u32
+    ensures result == 64
+{
+    return B
+}

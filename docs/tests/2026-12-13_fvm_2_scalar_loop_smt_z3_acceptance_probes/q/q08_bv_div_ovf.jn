@@ -1,0 +1,8 @@
+// expect: falsified
+@verify("panic_free")
+fn f(a: i32, b: i32) -> i32
+    requires b != 0
+{
+    val m: i32 = a | 0
+    return m / b
+}

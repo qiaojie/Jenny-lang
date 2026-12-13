@@ -1,0 +1,7 @@
+[package]
+name = "case"
+
+[modules]
+a = { path = "a.jn", vis = "pkg" }
+b = { path = "b.jn", vis = "pkg" }
+c = { path = "c.jn", vis = "pkg" }

@@ -1,0 +1,12 @@
+// expect: falsified
+@verify("full")
+fn f(n: i64) -> i64
+    requires n <= 100
+    ensures result == 1
+    decreases n
+{
+    if n < 0 {
+        return f(n - 1)
+    }
+    return 1
+}

@@ -1,0 +1,12 @@
+// expect: verified
+@verify("contracts")
+fn f(a: i64, b: i64) -> i64
+    requires a == 1
+    ensures result == a + 1
+{
+    if true {
+        val b: i64 = 5
+        return a + 1
+    }
+    return a + 1
+}

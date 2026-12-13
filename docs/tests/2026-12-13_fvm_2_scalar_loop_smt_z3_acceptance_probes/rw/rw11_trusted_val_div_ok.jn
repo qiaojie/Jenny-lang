@@ -1,0 +1,11 @@
+// expect: verified
+@verify("contracts")
+fn f(a: i64, b: i64) -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    var z: i64 = 0
+    @trusted("b nonzero by caller")
+    z = a / b
+    return x
+}

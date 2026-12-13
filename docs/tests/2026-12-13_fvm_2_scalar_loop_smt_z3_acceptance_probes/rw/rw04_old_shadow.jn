@@ -1,0 +1,13 @@
+// expect: !verified
+@verify("contracts")
+fn f(mut x: i64) -> i64
+    requires x == 1
+    ensures old(x) == 3
+{
+    x = 3
+    if true {
+        val x: i64 = 3
+        return 0
+    }
+    return 0
+}

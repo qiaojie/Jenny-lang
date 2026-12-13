@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 待开工 | 待开工 | — | — | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,10 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.m | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P02 | T-20261213-fvm-2-scalar-loop-smt-z3 | 完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fv | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P03 | T-20261213-fvm-2-scalar-loop-smt-z3 | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A（vir_lower.ts emitReturnEnsures 与 IdentExpr 的 lookupL | 高 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P04 | T-20261213-fvm-2-scalar-loop-smt-z3 |         \| `backend/js/gen.ts` \| 9 \| 5 \| 0 \| 47 \| 14 \| 14 \| 1 \| /        | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +34,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 范围变更：完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro | 已拍板 | 选 A：按推荐 | [decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md](decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -57,5 +60,78 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-*尚未开始执行。*
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-12-13 18:28:25 +09:00）
+
+- **做了什么**：第 0 步已经把宿主机 Z3 版本与增量资源上限行为、for 区间端点单次求值以及双字长类型检查接口全部实测跑通，完整设计卡和失败关闭防线清单也已落盘提交。不过扫描现有回归测试时发现一个硬冲突：解析器常驻门禁里还留着 FVM-1 写死的占位检查，一旦本单把真正的验证器接上线，那条旧测试就会直接报错导致回归不通过。由于本单为了和并发批次零重叠被限制只能改动验证器专属目录，不能擅自改那条解析器测试，所以先停下来请您拍板是否放行顺带更新那一处测试。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m33s · 测试耗时 0s · Token 332.5k（in 279.7k / out 52.8k / think 20.5k / cache 4.84M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-13 18:29:08 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md](decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md)
+
+#### 步骤 3：编码与自检（2026-12-13 19:12:03 +09:00）
+
+- **做了什么**：本次已经把 FVM-2 标量与控制流形式化验证引擎的 9 个核心模块和双层测试套件全部落地，涵盖 32/64 位双字长前置重检、四步循环剪切、线性被动化 SSA、Int/BitVec 双档 SMT-LIB2 编码、Z3 自动探测与超时重启看门狗以及可读反例还原。全部 34 组新建单元与真实 Z3 健全性用例一次全绿，4 刀撤回变异验证也 100% 精准击杀（期间还顺带发现并补强了嵌套循环出口写集的测试盲区），主控自检全量回归 50/50 与目录校验一致。目前已按要求补齐任务日志与交接汇总，工作区干净，等待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m15s · 测试耗时 20m35s · Token 786.1k（in 666.8k / out 119.3k / think 24.2k / cache 21.55M） · 2 轮
+- **相关产出**：提交 `1a633530` · [docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-13 19:12:24 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 1a73bbea 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261213-fvm-2-scalar-loop-smt-z3。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
+- **相关产出**：提交 `0ff9bc2e`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-13 19:38:31 +09:00）
+
+- **做了什么**：这一单写出了 jenny verify 的标量验证核。实施方报的测试结果我都复现了，87 条对抗探针也符合预期。但发现两种情况下验证器会把违反契约的函数判成“证毕”：一是函数体里用同名局部变量遮蔽了形参，ensures 会去读那个局部变量；二是 @trusted 语句里通过 mut 参数调用别的函数改了变量，这个修改没被计入。两处都是局部修复，所以退回返工；另外补 3 处测试锁。jrt 运行期也有第一种问题（基线就有），已登记 D474，等你裁定契约里的名字到底指形参还是返回点的变量。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 23m23s · 测试耗时 2m33s · Token 10.87M（in 142 / out 71.4k / think 28.3k / cache 10.58M） · $5.28 · 73 轮
+- **相关产出**：提交 `391614c8` · [docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md](../../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md) · [docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/README.md)（共 93 个探针文件） · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-13 20:11:05 +09:00）
+
+- **做了什么**：本轮返工已经从根因修掉了验收查出的两处健全性漏洞：一是把函数后置条件里的形参查找锁定在函数签名层并在存在内层同名遮蔽时按失败关闭处理，彻底防止返回点局部变量劫持契约；二是把语句级受信任块的副作用扫描扩展到赋值、变量初始化和复合赋值等全部表达式位置，凡含未知调用一律失败关闭。同时补齐了无符号位向量比较、无返回值落尾后置和半开循环退出边界三组变异锁，在导出副本上三刀撤回变异 100% 击杀，全部 39 组单测与 92 条独立验收探针全绿，主控自检全量回归 50/50 与目录校验一致，已补齐日志和交接汇总待复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m26s · 测试耗时 17m2s · Token 170.5k（in 135.5k / out 35.0k / think 14.8k / cache 13.45M） · 3 轮
+- **相关产出**：提交 `6bb733bb` · [docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 7：主控预检未通过（2026-12-13 20:11:27 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-13 20:14:41 +09:00）
+
+- **做了什么**：这次预检没过是因为上一轮把“返工完成情况汇总”插在了“验收结论”前面，触发了三件套闭环校验。现已把返工汇总移到交接单最末尾的“验收结论”之后并同步补记了完整预检实测，未动任何代码，完整预检（含三件套闭环与文档审计）均已全部通过，工作区干净，可以进入主控预检与独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m9s · 测试耗时 0s · Token 116.6k（in 103.9k / out 12.8k / think 4.4k / cache 1.50M） · 4 轮
+- **相关产出**：提交 `c082d3bf` · [docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-13 20:27:26 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261213-fvm-2-scalar-loop-smt-z3。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12m37s
+- **相关产出**：提交 `ea635e29`
 <!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+#### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h6m（Agent 1h12m + 测试 53m19s）
+- **累计 Token 与费用**：agy 1.41M · claude 10.87M ($5.28)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+- **需你留意的任务事项（共 8 项）**：
+  - 依用户决策 Q1 选 A，本单同步更新了 compiler/tests/parser/run_tests.ts:546-564 的 FVM-1 占位测试为 FVM-2 真实 CLI 懒加载冒烟断言，其余改动严格限定在 compiler/src/fv/** 与 compiler/tests/fv/**。
+  - 在 Z3 5.4.1 上实测两变量乘除非线性用例 5 个目标：证毕 4、证伪 1、unknown 0（unknown 率 0%），耗时 2,291ms；导出副本 M4 撤回变异暴露 S3 原用例漏测外层出口路径，已在 1a73bbea6 补齐 s3_nested_exit 负例锁并 100% 击杀。
+  - 本单未触碰台账、规范卷与 E51/E52 门禁，无需更新台账；聚合体/调用摘要、视图别名描述符/内建表、E51/E52 常驻门禁接入分别按路线留待 FVM-3a、FVM-3b 与 FVM-4。
+  - 在 D474（jrt 返回点按当前作用域求值 ensures）口径裁定前，本轮对返回点被内层局部变量遮蔽且被 ensures 引用的形参统一报 FV_UNSUPPORTED_CONSTRUCT 失败关闭，保证任意口径下绝不误判证毕。
+  - 验收报告可选项 #4（w02：语句级 @trusted 声明局部绑定 val y = ... 后在后续语句读取 y 报 FV_UNSUPPORTED_CONSTRUCT）属完备性缺口而非健全性漏洞，已按建议在任务日志注明留待 FVM-3a 统一补齐。
+  - 本轮无需更新台账（D474 属基线 jrt 既有缺陷，由验收线登记待用户裁定）。
+  - D474（jrt 返回点 ensures 名字劫持）属基线既有缺陷且待用户裁定，本单在裁定前对返回点遮蔽形参保持 FV_UNSUPPORTED_CONSTRUCT 失败关闭。
+  - 可选完备性缺口 w02（语句级 @trusted val 声明后在后续语句读取）按返工清单第 4 条允许继续保持失败关闭，留待 FVM-3a 一并补齐。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md §0/§2.2 严禁修改 compiler/src/fv/** 与 compiler/tests/fv/** 之外的文件，同时 §4 #1 要求 regress.ts --full 全绿，但 FVM-1 遗留在 compiler/tests/parser/run_tests.ts:546-564（E8）的占位断言在真实 runVerifyCli 上线后必红，导致两条要求无法同时满足；已按协作规范停单上报 NEED_HUMAN(SCOPE_CHANGE)。
+<!-- ORCH:END:human_summary -->

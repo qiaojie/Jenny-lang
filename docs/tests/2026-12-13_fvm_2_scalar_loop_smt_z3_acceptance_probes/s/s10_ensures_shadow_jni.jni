@@ -1,0 +1,8 @@
+```jenny_decl
+module s10_ensures_shadow_jni
+
+@verify("contracts")
+pub fn bump(mut x: i64) -> i64
+    requires x == 1
+    ensures x == 2
+```

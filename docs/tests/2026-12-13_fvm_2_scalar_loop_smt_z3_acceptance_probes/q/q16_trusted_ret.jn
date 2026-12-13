@@ -1,0 +1,8 @@
+// expect: ? (trusted return)
+@verify("contracts")
+fn f() -> i64
+    ensures result == 1
+{
+    @trusted("ext")
+    return 2
+}

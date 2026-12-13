@@ -1,0 +1,15 @@
+fn f(mut x: i64) -> i64
+    requires x == 1
+    ensures x == 2
+{
+    x = 7
+    if true {
+        val x: i64 = 2
+        return 0
+    }
+    return 0
+}
+fn n_call() -> i64 {
+    var a: i64 = 1
+    return f(mut a)
+}

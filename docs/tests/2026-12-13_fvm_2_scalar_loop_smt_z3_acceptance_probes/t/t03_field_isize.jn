@@ -1,0 +1,6 @@
+@verify("contracts")
+fn f() -> isize
+    ensures result == 2147483647
+{
+    return isize.MAX
+}

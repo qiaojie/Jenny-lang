@@ -1,0 +1,9 @@
+// expect: verified
+@verify("contracts")
+fn f() -> u8
+    ensures result == 100
+{
+    val a: u8 = 200
+    val k: u8 = 1
+    return a >> k
+}

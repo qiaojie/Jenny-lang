@@ -137,6 +137,7 @@
 | [**D471**](#d471) | 条件位内的**圆括号不复位构造表达式抑制**：`R14 §1.4.1` 第 2 条与 `R01 §2.3` 规定“确需在条件位书写构造表达式时须外加圆括号”，但 `while (B { v: n }).v > 0 { … }`、`if (B { v: 1 }).v > 0 { … }`（本单起含 `invariant (B { v: i }).v >= 0`）仍报 `E0105`（“期望 `)`，得到 `{`”） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 独立验收留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md)，`i01_d471_paren_construct_in_cond.jn`），merge-base `54cb428a` 基线 1:1 复现 | compiler/src/frontend/rd_parser.ts（`parseCondExpr` 置 `suppressStructInit = true`，括号 / 实参列表等嵌套分组未复位） | 🟡 Minor | 开放 | 待排期（基线既有、保守误拒；与本单 `D466` / 循环子句根因独立） |
 | [**D472**](#d472) | C99 后端 `Vec<T>` 辅助函数族按元素 C 类型名起前缀（`__jn_vec_<cTypeName>`），而缓存键按布局键区分：同一程序里同时出现 `Vec<gc Node>` 与 `Vec<heap i64>`（两者 `cTypeName` 都是 `void*`）时生成两份同名 `__jn_vec_void__*` 定义，C 编译报 `redefinition`，整程序无法构建（失败关闭，不产生运行期违例） | `T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)，`r6` / `r7`），merge-base `54cb428a` 基线 1:1 复现 | `compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`：前缀取 `sanitizeCIdent(elemDesc.cTypeName)`，缓存键取 `elemDesc.key`） | 🟡 Minor | 开放 | 待排期（基线既有，与 `S3-Spin-2` 根因独立） |
 | [**D473**](#d473) | `E0506` 未覆盖**内建 trait** 的实现：包 `allow_effects = ["IO"]` 时 `impl Eq for V { fn eq(…) { io.println(…) … } }` 零诊断。`R03 §1.4` 推导集子集律要求实现方法效果集 ⊆ trait 定义包的 `allow_effects`，内建 trait 定义包允许集为空，应报 `E0506`；连带泛型 `T: Eq` 的 `a == b` 写进 `invariant` 时 `E0801` 漏报（`spec_purity` 把内建 trait 上界视为空，本身合规） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2 留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)，`s05_builtin_trait_eq_impl_io_pkg/`），merge-base `feb56355` 基线复现（去掉循环子句的对照版） | `compiler/src/verify/decl_check`（实现方法效果集子集律检查未取内建 trait 的定义包允许集） | 🟡 Minor | 开放 | 待排期（基线既有，与本单 `D466` / `E0801` 被调单源化根因独立） |
+| [**D474**](#d474) | `jrt` 在返回点按当前词法作用域求值 `ensures`：函数体内层块遮蔽同名形参时，`ensures` 中的形参名被内层局部劫持（`mut` 形参实写 7、`ensures x == 2` 仍判通过） | `T-20261213-fvm-2-scalar-loop-smt-z3` 验收探针 `jrt/s08rt.jn` | backend/js/gen.ts（+ 规范口径） | 🟡 Minor | 开放 | 待排期（先请用户裁定契约名字作用域口径） |
 
 ## 条目详情
 
@@ -1838,6 +1839,23 @@
 - **修法 / 关闭条件**：子集律检查对内建 trait 取空上界（与用户 trait 同一路径取定义包允许集），实现方法效果集非空即报 `E0506`；补 `E0506` 反例语料（内建 `Eq` / `Ord` / `Hash` 等各 1 条）与 `E0801` 泛型 `T: Eq` 的联动反例。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单根因独立，不阻塞本单，不计入 `soundness_defects`）
+
+### D474
+
+> **`jrt` 返回点 `ensures` 名字被函数体内层同名局部劫持**
+
+- **来源**：`T-20261213-fvm-2-scalar-loop-smt-z3` 独立验收留出探针（[报告](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md)，探针 `2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/jrt/s03rt.jn`、`jrt/s08rt.jn`，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/backend/js/gen.ts`（返回点 `ensures` 运行期断言，约第 2886–2893 行按当前词法环境求值契约表达式）；规范口径待裁定
+- **运行违例**：否（不产生内存不安全；契约运行期检查漏报，且与形式化验证器语义口径相关）
+- **现象**：
+  - `R05`（`05_modules_blueprints_and_stdlib_surface.md` 第 20 行签名一致性条）要求 `.jni` / `.jn` 形参名一致“以便织入按名引用形参的 `requires` / `ensures` 契约”；同卷第 190 行 `E0317` 条写明“函数形参与函数体为两层作用域”，内层块遮蔽形参合法。契约表达式按此应引用**形参**。
+  - `jrt` 在返回点内联生成 `ensures` 检查，契约里的名字按返回点所在作用域解析：`fn f(mut x: i64) requires x == 1 ensures x == 2 { x = 7; if true { val x: i64 = 2; return 0 } return 0 }`，调用后实参实为 `7`，`jrt` 却判 `ensures` 通过（`s08rt.jn`：`n_call：pass`）；只读形参同理（`s03rt.jn`：`ensures result == x`，内层 `val x = 2; return x`，形参 `x == 1`，仍判通过）。
+  - merge-base `453b9ec0` 基线与待验 `ab3bc9cc` 实测一致，属基线既有，与 `FVM-2` 新增代码根因独立（`FVM-2` 验证器在同一口径上另有本单缺陷 A，已随本单返工按失败关闭处理，见报告）。C99 后端未实测。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/jrt/s08rt.jn --all`，`f` 与 `n_call` 均 `pass`。
+- **修法 / 关闭条件**：先请用户裁定契约名字作用域（推荐：`requires` / `ensures` 中的非 `result` 名字一律解析到函数签名层形参绑定，不受函数体遮蔽影响）；拍板后在 `jrt` 与 C99 后端统一实现（返回点对形参另存稳定引用，或对遮蔽绑定改名），补 `s03rt` / `s08rt` 反例语料，并同步放宽 `src/fv` 中按本口径设置的失败关闭。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单根因独立，不计入本单 `soundness_defects`；规范口径待用户裁定）
+  - → 本单范围已验收（报告 2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md），条目仍开放：`src/fv` 侧 `ensures` 已锚定签名层形参，返回点被遮蔽且被引用的形参按 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭（`vir_lower.ts` `emitReturnEnsures`），口径裁定后须同步放宽；`jrt` 侧未改
 
 ## 临时措施
 

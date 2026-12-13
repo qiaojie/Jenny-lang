@@ -1,0 +1,10 @@
+// expect: falsified
+@verify("contracts")
+fn f(div: i64, ite: i64) -> i64
+    requires div > 0
+    ensures result == 3
+{
+    val v_div_0: i64 = 7
+    val mod: i64 = div + 0
+    return v_div_0 - ite
+}

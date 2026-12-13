@@ -1,0 +1,384 @@
+// ============================================================================
+// fv/vcgen —— Barnett-Leino 线性被动化 SSA 与逐目标 VCGen（FVM-2；设计文档 §4.2）
+//
+// 核心性质：
+//   1. 输入拓扑有序无环 CFG，严格 O(|CFG|) 线性公式规模（无分支指数膨胀）；
+//   2. 顶层背景公理恒可满足：所有 assign 按 (=> reach_B (= v_next e)) 守卫，
+//      所有 assume 与 assumeAfter 断言均汇入可达布尔链 reach_B，绝不把不可达分支矛盾
+//      泄漏到顶层导致后续目标假通过；
+//   3. 对全部入参与 havoc 整型变量显式登记值域约束（封堵 S6）；
+//   4. 完整记录 SSA 变量名 -> 源码变量名/行号/入口标记反向表与每个目标处的可见变量快照，
+//      供 counterexample.ts 精准还原入参与失败点状态；
+//   5. 验证目标按源码起止行号升序确定性输出。
+//
+// 仅依赖 frontend/span.ts 与 fv/{types,vir}.ts，零模块级可变状态（E37 / E43 第 9 条合规）。
+// ============================================================================
+
+import type { SourceSpan } from "../frontend/span.ts";
+import type { GoalKind } from "./types.ts";
+import {
+  type VirCfg,
+  type VirExpr,
+  type VirFn,
+  type VirType,
+} from "./vir.ts";
+
+export interface SsaVarDecl {
+  readonly ssaName: string;
+  readonly ty: VirType;
+  readonly sourceName: string | null;
+  readonly isInput: boolean;
+  readonly line: number | null;
+  /** 是否需要顶层值域约束（入参、havoc 变量；assign/phi 由定义保证） */
+  readonly enforceRange: boolean;
+}
+
+export interface VcGoalQuery {
+  readonly id: string;
+  readonly kind: GoalKind;
+  readonly span: SourceSpan;
+  readonly label: string;
+  /** 该目标处的可达性布尔 SSA 变量名 */
+  readonly reachVar: string;
+  /** 已替换为当前 SSA 变量名的待证布尔公式 */
+  readonly expr: VirExpr;
+  /** 该目标处源码可见变量名 -> SSA 变量名快照（供反例解码还原失败点状态） */
+  readonly visibleVars: ReadonlyMap<string, string>;
+}
+
+export interface PassiveVcProgram {
+  readonly fn: VirFn;
+  readonly vars: readonly SsaVarDecl[];
+  readonly varMap: ReadonlyMap<string, SsaVarDecl>;
+  /** 顶层路径/赋值/phi 等式与守卫公理（不含待证目标的否定） */
+  readonly axioms: readonly VirExpr[];
+  /** 按源码行号、列号升序排列的逐目标查询列表 */
+  readonly goals: readonly VcGoalQuery[];
+  /** 函数入参：源码参数名 -> 入口 SSA 变量名 */
+  readonly inputVars: ReadonlyMap<string, string>;
+}
+
+interface IncomingEdge {
+  readonly condVar: string;
+  readonly env: ReadonlyMap<string, string>;
+}
+
+function substExpr(expr: VirExpr, env: ReadonlyMap<string, string>): VirExpr {
+  switch (expr.kind) {
+    case "int_lit":
+    case "math_int":
+    case "bool_lit":
+      return expr;
+    case "var": {
+      const mapped = env.get(expr.name);
+      return mapped !== undefined ? { kind: "var", name: mapped, ty: expr.ty } : expr;
+    }
+    case "unary":
+      return {
+        kind: "unary",
+        op: expr.op,
+        operand: substExpr(expr.operand, env),
+        ty: expr.ty,
+      };
+    case "binary":
+      return {
+        kind: "binary",
+        op: expr.op,
+        left: substExpr(expr.left, env),
+        right: substExpr(expr.right, env),
+        ty: expr.ty,
+        ...(expr.mathOnly ? { mathOnly: true } : {}),
+      };
+    case "cast":
+      return {
+        kind: "cast",
+        operand: substExpr(expr.operand, env),
+        fromTy: expr.fromTy,
+        toTy: expr.toTy,
+        ty: expr.ty,
+      };
+    case "ite":
+      return {
+        kind: "ite",
+        cond: substExpr(expr.cond, env),
+        thenExpr: substExpr(expr.thenExpr, env),
+        elseExpr: substExpr(expr.elseExpr, env),
+        ty: expr.ty,
+      };
+  }
+}
+
+function boolVar(name: string): VirExpr {
+  return { kind: "var", name, ty: { kind: "bool" } };
+}
+
+function makeImplies(a: VirExpr, b: VirExpr): VirExpr {
+  return {
+    kind: "binary",
+    op: "||",
+    left: { kind: "unary", op: "!", operand: a, ty: { kind: "bool" } },
+    right: b,
+    ty: { kind: "bool" },
+  };
+}
+
+function makeAnd(a: VirExpr, b: VirExpr): VirExpr {
+  return { kind: "binary", op: "&&", left: a, right: b, ty: { kind: "bool" } };
+}
+
+function makeOrList(items: readonly VirExpr[]): VirExpr {
+  if (items.length === 0) return { kind: "bool_lit", value: false };
+  let cur = items[0]!;
+  for (let i = 1; i < items.length; i += 1) {
+    cur = { kind: "binary", op: "||", left: cur, right: items[i]!, ty: { kind: "bool" } };
+  }
+  return cur;
+}
+
+function sanitizeSsaBase(name: string): string {
+  return name.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+function buildVisibleSnapshot(
+  env: ReadonlyMap<string, string>,
+  sourceNames: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const [virName, ssaName] of env.entries()) {
+    const src = sourceNames.get(virName);
+    if (src !== undefined) {
+      out.set(src, ssaName);
+    }
+  }
+  return out;
+}
+
+export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
+  const fn = cfg.fn;
+  const vars: SsaVarDecl[] = [];
+  const varMap = new Map<string, SsaVarDecl>();
+  const axioms: VirExpr[] = [];
+  const goals: VcGoalQuery[] = [];
+  const inputVars = new Map<string, string>();
+  const varTypes = new Map<string, VirType>();
+  const versionMap = new Map<string, number>();
+
+  const allocSsa = (
+    baseName: string,
+    ty: VirType,
+    sourceName: string | null,
+    isInput: boolean,
+    line: number | null,
+    enforceRange: boolean,
+  ): string => {
+    const clean = sanitizeSsaBase(baseName);
+    const n = versionMap.get(clean) ?? 0;
+    versionMap.set(clean, n + 1);
+    const ssaName = `v_${clean}_${n}`;
+    const decl: SsaVarDecl = { ssaName, ty, sourceName, isInput, line, enforceRange };
+    vars.push(decl);
+    varMap.set(ssaName, decl);
+    return ssaName;
+  };
+
+  // 1. 声明函数入参（enforceRange = true）
+  const entryEnv = new Map<string, string>();
+  for (const p of fn.params) {
+    varTypes.set(p.name, p.ty);
+    const ssa = allocSsa(p.name, p.ty, p.name, true, p.span.startLine, true);
+    entryEnv.set(p.name, ssa);
+    inputVars.set(p.name, ssa);
+  }
+
+  // 2. 按拓扑序遍历无环 CFG
+  const incoming = new Map<string, IncomingEdge[]>();
+  for (const b of cfg.blocks) incoming.set(b.id, []);
+
+  for (const block of cfg.blocks) {
+    let curReach: string;
+    const env = new Map<string, string>();
+
+    if (block.id === cfg.entry) {
+      curReach = allocSsa(`reach_${block.id}`, { kind: "bool" }, null, false, null, false);
+      axioms.push({
+        kind: "binary",
+        op: "==",
+        left: boolVar(curReach),
+        right: { kind: "bool_lit", value: true },
+        ty: { kind: "bool" },
+      });
+      for (const [k, v] of entryEnv.entries()) env.set(k, v);
+    } else {
+      const preds = incoming.get(block.id) ?? [];
+      curReach = allocSsa(`reach_${block.id}`, { kind: "bool" }, null, false, null, false);
+      if (preds.length === 0) {
+        axioms.push({
+          kind: "binary",
+          op: "==",
+          left: boolVar(curReach),
+          right: { kind: "bool_lit", value: false },
+          ty: { kind: "bool" },
+        });
+      } else {
+        axioms.push({
+          kind: "binary",
+          op: "==",
+          left: boolVar(curReach),
+          right: makeOrList(preds.map((p) => boolVar(p.condVar))),
+          ty: { kind: "bool" },
+        });
+
+        // 收集所有前驱已知的 VIR 变量，并在版本不同处发射线性 Phi 守卫等式
+        const allVarNames = new Set<string>();
+        for (const p of preds) {
+          for (const k of p.env.keys()) allVarNames.add(k);
+        }
+        for (const varName of [...allVarNames].sort()) {
+          const versions: { readonly pred: IncomingEdge; readonly ssa: string }[] = [];
+          for (const p of preds) {
+            const s = p.env.get(varName);
+            if (s !== undefined) versions.push({ pred: p, ssa: s });
+          }
+          if (versions.length === 0) continue;
+          const firstSsa = versions[0]!.ssa;
+          const allSame = versions.length === preds.length && versions.every((v) => v.ssa === firstSsa);
+          if (allSame) {
+            env.set(varName, firstSsa);
+          } else {
+            const ty = varTypes.get(varName) ?? varMap.get(firstSsa)?.ty ?? { kind: "int", signed: true, bits: 64 };
+            const src = fn.sourceNames.get(varName) ?? null;
+            const merged = allocSsa(`phi_${varName}`, ty, src, false, null, false);
+            env.set(varName, merged);
+            for (const v of versions) {
+              axioms.push(
+                makeImplies(boolVar(v.pred.condVar), {
+                  kind: "binary",
+                  op: "==",
+                  left: { kind: "var", name: merged, ty },
+                  right: { kind: "var", name: v.ssa, ty },
+                  ty: { kind: "bool" },
+                }),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // 3. 顺次被动化基本块内操作
+    for (const op of block.ops) {
+      switch (op.kind) {
+        case "assign": {
+          varTypes.set(op.target, op.ty);
+          const rhs = substExpr(op.value, env);
+          const src = fn.sourceNames.get(op.target) ?? null;
+          const nextVar = allocSsa(op.target, op.ty, src, false, op.span.startLine, false);
+          env.set(op.target, nextVar);
+          // 按 curReach 守卫赋值等式：避免不可达死分支的算术冲突污染顶层背景
+          axioms.push(
+            makeImplies(boolVar(curReach), {
+              kind: "binary",
+              op: "==",
+              left: { kind: "var", name: nextVar, ty: op.ty },
+              right: rhs,
+              ty: { kind: "bool" },
+            }),
+          );
+          break;
+        }
+        case "havoc": {
+          varTypes.set(op.target, op.ty);
+          const src = fn.sourceNames.get(op.target) ?? null;
+          // enforceRange = true：Havoc 后强制重注入整型值域约束（封堵 S6）
+          const nextVar = allocSsa(op.target, op.ty, src, false, op.span.startLine, true);
+          env.set(op.target, nextVar);
+          break;
+        }
+        case "assume": {
+          const cond = substExpr(op.expr, env);
+          const nextReach = allocSsa(`reach_${block.id}_a`, { kind: "bool" }, null, false, null, false);
+          axioms.push({
+            kind: "binary",
+            op: "==",
+            left: boolVar(nextReach),
+            right: makeAnd(boolVar(curReach), cond),
+            ty: { kind: "bool" },
+          });
+          curReach = nextReach;
+          break;
+        }
+        case "assert": {
+          const goalExpr = substExpr(op.goal.expr, env);
+          goals.push({
+            id: op.goal.id,
+            kind: op.goal.kind,
+            span: op.goal.span,
+            label: op.goal.label,
+            reachVar: curReach,
+            expr: goalExpr,
+            visibleVars: buildVisibleSnapshot(env, fn.sourceNames),
+          });
+          // 设计文档 §4.2：“断言 = 检查 + 之后假设”
+          if (op.goal.assumeAfter) {
+            const nextReach = allocSsa(`reach_${block.id}_g`, { kind: "bool" }, null, false, null, false);
+            axioms.push({
+              kind: "binary",
+              op: "==",
+              left: boolVar(nextReach),
+              right: makeAnd(boolVar(curReach), goalExpr),
+              ty: { kind: "bool" },
+            });
+            curReach = nextReach;
+          }
+          break;
+        }
+      }
+    }
+
+    // 4. 派发出边路径条件与环境快照
+    const endEnv = new Map(env);
+    if (block.term.kind === "goto") {
+      const targetEdges = incoming.get(block.term.target);
+      if (targetEdges !== undefined) {
+        targetEdges.push({ condVar: curReach, env: endEnv });
+      }
+    } else if (block.term.kind === "branch") {
+      const condSsa = substExpr(block.term.cond, endEnv);
+      const thenCond = allocSsa(`edge_${block.id}_t`, { kind: "bool" }, null, false, null, false);
+      const elseCond = allocSsa(`edge_${block.id}_f`, { kind: "bool" }, null, false, null, false);
+      axioms.push({
+        kind: "binary",
+        op: "==",
+        left: boolVar(thenCond),
+        right: makeAnd(boolVar(curReach), condSsa),
+        ty: { kind: "bool" },
+      });
+      axioms.push({
+        kind: "binary",
+        op: "==",
+        left: boolVar(elseCond),
+        right: makeAnd(boolVar(curReach), { kind: "unary", op: "!", operand: condSsa, ty: { kind: "bool" } }),
+        ty: { kind: "bool" },
+      });
+      incoming.get(block.term.thenTarget)?.push({ condVar: thenCond, env: endEnv });
+      incoming.get(block.term.elseTarget)?.push({ condVar: elseCond, env: endEnv });
+    }
+  }
+
+  // 5. 按源码行号、列号升序确定性排序目标（同位置保生成序）
+  const indexed = goals.map((g, idx) => ({ g, idx }));
+  indexed.sort((a, b) => {
+    if (a.g.span.startLine !== b.g.span.startLine) return a.g.span.startLine - b.g.span.startLine;
+    if (a.g.span.startCol !== b.g.span.startCol) return a.g.span.startCol - b.g.span.startCol;
+    return a.idx - b.idx;
+  });
+
+  return {
+    fn,
+    vars,
+    varMap,
+    axioms,
+    goals: indexed.map((x) => x.g),
+    inputVars,
+  };
+}

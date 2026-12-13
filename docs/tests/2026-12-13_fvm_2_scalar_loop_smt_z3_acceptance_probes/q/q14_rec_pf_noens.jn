@@ -1,0 +1,12 @@
+// expect: falsified
+@verify("panic_free")
+fn f(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result >= 0 && result <= 10
+{
+    if n == 0 {
+        return 0
+    }
+    val r: i64 = f(n - 1)
+    return r + 1
+}
