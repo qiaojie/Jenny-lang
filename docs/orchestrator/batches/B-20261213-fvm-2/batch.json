@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261213-fvm-2",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 5400,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261213-fvm-2-scalar-loop-smt-z3",
+      "title": "FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证",
+      "handoff_path": "docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}
