@@ -17,6 +17,18 @@
       "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-14T04:22:00Z"
+    },
+    {
+      "seed": 372486002,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T19:58:02.190Z"
+    },
+    {
+      "seed": 372486003,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T19:58:24.667Z"
     }
   ]
 }
