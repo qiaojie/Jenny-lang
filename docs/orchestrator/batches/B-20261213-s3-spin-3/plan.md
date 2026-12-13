@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -36,7 +36,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261213-s3-spin-3-const-fn-eval-g65 | 健全性红线：Rework review of S3-Spin-3: the first round's A–E and minor  | 待拍板 | — | [decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md](decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md) |
+| Q01 | T-20261213-s3-spin-3-const-fn-eval-g65 | 健全性红线：Rework review of S3-Spin-3: the first round's A–E and minor  | 已拍板 | 选 A：按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排 | [decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md](decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +114,12 @@
 - **做了什么**：Everything I flagged last round has been fixed properly. Generic equality on user types is now refused, tuple `.p0`, generic impls and `-128` all work, and the missing tests were added. This round's adversarial probes found a new, serious problem. Inside a `const fn`, if an array written as "N copies of a value" sits inside a struct, a tuple, or another array, assignments to its elements are silently dropped. So the compile-time result is different from the runtime result (4 instead of 9, for example), with no error at all, and the wrong value can even feed into an array length. The bug already existed in the first round (I missed it then); the rework did not introduce it. The cause is clear and small to fix, but this is the second round in a row of "wrong value with zero diagnostics", so the rules require you to decide. My recommendation is to send it back for one more fix round and add an automatic check that compares compile-time and runtime results.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m19s · 测试耗时 5m49s · Token 9.13M（in 66 / out 37.5k / think 8.1k / cache 9.03M） · $3.10 · 34 轮
 - **相关产出**：提交 `95b0563b` · [docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/cross/q1_cross_eq/Tapestry.toml](../../../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/cross/q1_cross_eq/Tapestry.toml)（共 30 个探针文件） · [docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework.md](../../../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework.md) · [docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+
+#### 步骤 10：人工决策 Q1（选 A）（2026-12-14 00:55:16 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排查），支持 OwnExpr，并补齐 const { f() } == f() 双后端系统性差分守卫。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261213-s3-spin-3/decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md](decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,7 +127,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：当前等待你拍板（健全性红线：Rework review of S3-Spin-3: the first round's A–E and minor ）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 3h53m（Agent 2h10m + 测试 1h42m）
 - **累计 Token 与费用**：agy 2.42M · claude 29.53M ($12.56)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)

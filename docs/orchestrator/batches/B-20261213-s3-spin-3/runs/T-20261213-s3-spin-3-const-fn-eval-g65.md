@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-s3-spin-3
-- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：95b0563b
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：ca6d95af
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
 - 耗时拆解：总 3h53m（Agent 2h10m + 测试 1h42m）；消耗：agy 2.42M · claude 29.53M ($12.56)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-12-14 00:21:00 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a843985d |
 | 2026-12-14 00:21:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261213-s3-spin-3-const-fn-eval-g65 |
 | 2026-12-14 00:43:40 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261213-s3-spin-3/decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md |
+| 2026-12-14 00:55:16 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排查），支持 OwnExpr，并补齐 const { f() } == f() 双后端系统性差分守卫 |
 
 ## 主控实测
 

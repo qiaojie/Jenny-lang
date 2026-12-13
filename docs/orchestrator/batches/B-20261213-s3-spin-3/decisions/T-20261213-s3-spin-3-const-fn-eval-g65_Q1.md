@@ -1,15 +1,15 @@
 # T-20261213-s3-spin-3-const-fn-eval-g65 · 决策单 Q1：健全性红线 · Rework review of S3-Spin-3: the first round's A–E and minor 
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261213-s3-spin-3
 - 任务：T-20261213-s3-spin-3-const-fn-eval-g65 · Rework review of S3-Spin-3: the first round's A–E and minor 
-- 当前阶段：ACCEPTING（独立验收与对齐基准）
-- 分支与最新提交：orch/T-20261213-s3-spin-3-const-fn-eval-g65 @ 95b0563b
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261213-s3-spin-3-const-fn-eval-g65 @ ca6d95af
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@ Probes are under docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_pr
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排查），支持 OwnExpr，并补齐 const { f() } == f() 双后端系统性差分守卫
+- 拍板人：human，2026-12-14 00:55:16 +09:00

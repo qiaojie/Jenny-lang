@@ -217,3 +217,12 @@
   - **G（误拒）**：`const fn` 中的 `own` 表达式一律报 `E0355`，泛型构造器 `make(own x: T) -> Wr<T>` 写不出来
 - **裁定请求**：见回执 `human_gate`。推荐退回实施线修 F + G，并补“`const { f() } == f()` 自动差分”守卫
 - **台账**：`D475` 修法本轮复核合格，因本单不通过，暂不追加“已验收”；未新增台账
+
+---
+
+## 人工决策记录（Q1：Rework review of S3-Spin-3: the first round's A–E and minor ）
+
+- **选择：** A（Send back to the implementation line for one more local-fix round (recommended): fix F's arr_fill write-back at any depth, support OwnExpr for G, and add a systematic `const { f() } == f()` differential guard on jrt and C99 64/32）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排查），支持 OwnExpr，并补齐 const { f() } == f() 双后端系统性差分守卫
+- **拍板人与时间：** human，2026-12-14 00:55:16 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261213-s3-spin-3/decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md`
