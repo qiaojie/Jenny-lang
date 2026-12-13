@@ -661,9 +661,9 @@ fn srem(a: i64, b: i64) -> i64
     assert.ok(findGoal(resRem.report, "arith_overflow", "falsified") !== undefined);
   });
 
-  test("负例 S3：循环体直接赋值 + 嵌套内层循环修改外层变量，外层 invariant 假定不变必证伪", () => {
-    const res = runVerify({
-      "s3_nested.jn": `
+  test("负例 S3：循环体直接赋值 + 嵌套内层循环修改外层变量，外层 invariant 与出口 ensures 均必证伪", () => {
+    const resInv = runVerify({
+      "s3_nested_inv.jn": `
 @verify("contracts")
 fn nested_modifies(n: i64) -> i64
     requires n >= 0 && n <= 10
@@ -686,9 +686,39 @@ fn nested_modifies(n: i64) -> i64
     return x
 }
 `,
-    }, "s3_nested.jn");
-    assert.equal(res.status, 1);
-    assert.ok(findGoal(res.report, "loop_inv_inductive", "falsified") !== undefined);
+    }, "s3_nested_inv.jn");
+    assert.equal(resInv.status, 1);
+    assert.ok(findGoal(resInv.report, "loop_inv_inductive", "falsified") !== undefined);
+
+    // 关键出口路径锁：外层 invariant 不提 x，仅靠外层 Havoc(Modifies) 覆盖嵌套内层循环写入集，
+    // 防止退出边沿用循环前初值 x = 0 把 ensures result == 0 误证毕！
+    const resExit = runVerify({
+      "s3_nested_exit.jn": `
+@verify("contracts")
+fn nested_modifies_exit(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result == 0
+{
+    var x: i64 = 0
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        var j: i64 = 0
+        while j < 2
+            invariant 0 <= j && j <= 2
+        {
+            x = 1
+            j += 1
+        }
+        i += 1
+    }
+    return x
+}
+`,
+    }, "s3_nested_exit.jn");
+    assert.equal(resExit.status, 1, "嵌套内层循环写入 x 后，外层出口断言 result == 0 必证伪");
+    assert.ok(findGoal(resExit.report, "fn_ensures", "falsified") !== undefined);
   });
 
   test("负例 S4：while 中 continue 漏递增必报 decreases_strict 反例", () => {
