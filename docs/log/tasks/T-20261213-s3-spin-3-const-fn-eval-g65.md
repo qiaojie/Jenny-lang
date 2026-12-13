@@ -566,3 +566,47 @@
 5. **本轮告知项与流程摩擦**：
    - 告知项：顺手经共用 `evalNegIntLiteral` 根治基线既有缺陷 [`D475`](../../ledger/compiler.md#d475) 并推进其台账状态为 `已修，待独立验收`；修复 `[A]` 同时补齐了 `neg/n08_composite_eq.jn` 中此前漏拦的 `V? == V?` 分支（该探针现稳定报 2 处 `E0355`）。
    - 流程摩擦：本返工轮无新增流程摩擦（前序轮已上报的 `verify` 截断摩擦不重复上报）。
+
+---
+
+## 16. 验收返工轮 2 记录（Q1 = A，2026-12-14）
+
+### 16.1 返工清单逐项处理（全部为根本解决，0 项临时补丁）
+
+| 返工条目 | 修复落点与核心实现 | 性质 |
+| :--- | :--- | :---: |
+| **[F] 任意深度 `arr_fill` 槽位写回与同源排查** | 重构 `compiler/src/sema/const_eval.ts`：`materializeArr(sess, cell, span, inside)` 统一带步数上限检查并通过带父槽位 getter/setter 的 `Cell`（`cell.val = arr`）立即回写父槽位；新增 `stepSlotField`（结构体字段 + 元组 `.pN`）与 `stepSlotIndex`（`arr` / 惰性 `arr_fill` / 可变 `slice_ref`）；升级 `evalLValueCell` 递归穿透 `IdentExpr` / `SelfExpr` / `FieldExpr` / `IndexExpr`，使 `s.arr.as_mut_slice().swap(...)`、`s.arr.swap(...)`、`a[1].bump(5)`（`mut self`）与 `mut` 传参全路径共享实时父槽位写回；`AssignStmt` 合并中段与末段逻辑为单循环统一经 `stepSlotField`/`stepSlotIndex` 写入；同步排查 `evalSliceOrArrMethod` 内 `ensureBacking` 统一走 `materializeArr`，确认无其他未写回物化点 | **根本解决** |
+| **[F 配套] 系统性 `const { f(...) } == f(...)` 双后端差分守卫** | 新增正例语料 `compiler/tests/spec_corpus/E0355/E0355-P4.jn`（覆盖元组/结构体/嵌套结构体/结构体数组/元组数组中的 `arr_fill` 写入、复合赋值、`.pN` 写入、嵌套 `as_mut_slice().swap`、`mut self` 方法、`[st_arr()]u8` 类型定型与 `OwnExpr`）；`compiler/tests/sema/const_fn_tests.ts` 导出 `collectSystematicConstParityPrograms()`，自动解析全部单文件 `E0355-P*` 与 `const_fn_tests`（`CONST_FN_TEST1_SRC` / `CONST_FN_FLOAT_SRC`）中的非泛型 0 参 `const fn`、顶层非常量字面量 `const` 声明以及带类型标注的 `val x: T = const { ... }`（跳过 NaN 比特位函数），生成 `__const_parity_entry()` 对全部 **5 个程序 / 25+ 条 `const { E } == E`** 在 64/32 位 `jrt` 断言一致（用例 8）；`compiler/tools/c99_diff.ts` 新增 `G8:const_fn:const_fn_systematic_parity`，对全部收集程序在 `jrt`、C99-64、C99-32 三端自动对拍 | **根本解决** |
+| **[G] `ConstEval` 支持 `OwnExpr`** | `compiler/src/sema/const_eval.ts` 在第 1 层 `evalConstIntExpr` 与第 3 层 `evalExprRt` 均补充 `case "OwnExpr":`，对可提升值按值语义直接求值 `expr.inner`（遵循 `R19 §3.2`） | **根本解决** |
+| **[impact-predict]** | 更新 §9 `impact-predict`：`rework/defect/q12_literal_vs_fill.jn` 计入 `expected_new_reject`（见下方说明），`rework/defect/q9b_own_in_const_fn.jn` 计入 `expected_new_accept`，并补充说明 `q10`/`q11` 运行期转通过 | **根本解决** |
+
+### 16.2 返工轮 2 提交与提交态实测结果（代码终版 `5cd0d1f59`）
+
+1. **返工轮 2 代码提交**：`5cd0d1f59`（`[agy-code] fix(sema): 统一 ConstEval 任意深度 arr_fill 槽位写回、支持 OwnExpr 与系统性双后端差分（返工轮 2）`），后续仅提交纯文档 `docs/log/tasks/` 与 `docs/handoff/` 保留 `verify` 缓存供 `PREFLIGHT` 秒级复用。
+2. **主控统一自检 `node tools/orchestrator.ts verify`（提交 `5cd0d1f5`，耗时 `1354.1s`，退出码 `0`，已入账）**：
+   - `preflight`：通过（`impact_scan` **0 处预测外变化**；`patch_census` 合计 **`S=102(+1) F=43(+1) T=5 R=214 W=166(+1) K=33 G=13`**，返工轮 2 全部 7 列 0 新增；第 9 项未触及 `formal/` 跳过）；
+   - `regress`：**50 / 50 全部通过**；
+   - `regress --catalog`：**一致**。
+3. **专项与 `rework/` 探针实测（提交 `5cd0d1f59`）**：
+   - `spec_corpus --only E0355`：**23 / 23 通过**（含新增 `E0355-P4.jn`）；
+   - `tests/sema/const_fn_tests.ts`：**8 / 8 通过**（含用例 8 系统性差分 64/32 位 `jrt`）；
+   - `tools/c99_diff.ts --filter G8:const_fn`：**3 / 3 通过**（`bits32_native=NATIVE_OK`，含 `G8:const_fn:const_fn_systematic_parity` 在 `jrt` / C99-64 / C99-32 对拍全部 5 个程序）；
+   - `tsc --noEmit`：**0 错误**；`lower_import_guard`：**147 文件 0 违规 / 47/47**；`state_guard`：**27/27 + 9/9**；
+   - `rework/defect/` 4 条探针：
+     - `q10_tuple_edges.jn`：0 诊断，`--fn t` 在 `jrt`、C99-64、C99-32 全部 `pass`；
+     - `q11_place_writes.jn`：0 诊断，`--fn t` 在 `jrt`、C99-64、C99-32 全部 `pass`；
+     - `q12_literal_vs_fill.jn`：原文件 L29 为 `const BUF: [fil()]u8 = [4]u8 { fill: 1 }`，修复后 `[fil()]u8` 正确定型为 `[9]u8`，故静态严格报 `E0345_TYPE_MISMATCH`（`[4]u8` 不能进入 `[9]u8` 位置）；在临时副本中将 L29 `[4]u8` 修正为 `[9]u8` 后，`--fn t` 在 `jrt`、C99-64、C99-32 全部 `pass`（且等价场景已固化进 `E0355-P4.jn`）；
+     - `q9b_own_in_const_fn.jn`：0 诊断，`--fn r` 在 `jrt`、C99-64、C99-32 均返回 `40`；
+   - `rework/pos/`（3 条）全部 0 诊断，`rework/neg/`（6 条）全部命中预期诊断码。
+4. **导出副本返工轮 2 撤回变异（`git archive HEAD` 临时副本，完毕清理）**：
+   - **M_fill**（注释 `const_eval.ts` `materializeArr` 中 `cell.val = arr;` 写回）：`spec_corpus --only E0355` 变红、`const_fn_tests.ts` 变红、`c99_diff --filter const_fn_systematic_parity` 变红；
+   - **M_own**（撤回 `const_eval.ts` `evalExprRt` 中 `case "OwnExpr"`）：`spec_corpus --only E0355` 变红、`const_fn_tests.ts` 变红、`c99_diff --filter const_fn_systematic_parity` 变红。
+
+## 需留意事项（告知）
+
+- `rework/defect/q12_literal_vs_fill.jn` 原文件第 29 行故意写了 `const BUF: [fil()]u8 = [4]u8 { fill: 1 }` 用于复现修复前 `[fil()]u8` 被误算为 `[4]u8` 的缺陷；修复 F 后 `[fil()]u8` 正确定型为 `[9]u8`，因此原文件静态报 `E0345_TYPE_MISMATCH`（`[4]u8` 不能进入 `[9]u8` 位置），已记入 §9 `impact-predict` 的 `expected_new_reject`，并已实测临时将第 29 行改为 `[9]u8` 时 `--fn t` 在 `jrt` / C99-64 / C99-32 三端全通（等价正例已固化至 `E0355-P4.jn`）。
+- 本轮同步统一了 `evalLValueCell` 与 `ensureBacking` 的父槽位写回机制，连带覆盖嵌套 `arr_fill` 上的 `s.arr.as_mut_slice().swap(...)`、`s.arr.swap(...)` 与 `a[1].bump(...)`（`mut self`）写回，全部纳入 `E0355-P4.jn` 与系统性差分守卫。
+
+## 流程摩擦
+
+无（前序轮已上报项不重复上报）。

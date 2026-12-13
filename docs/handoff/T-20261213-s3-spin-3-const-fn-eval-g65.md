@@ -226,3 +226,27 @@
 - **说明：** 按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排查），支持 OwnExpr，并补齐 const { f() } == f() 双后端系统性差分守卫
 - **拍板人与时间：** human，2026-12-14 00:55:16 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261213-s3-spin-3/decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（工作分支 `orch/T-20261213-s3-spin-3-const-fn-eval-g65`，依据 Q1 = A 执行返工轮 2）
+- **返工轮 2 代码提交**：`5cd0d1f59`（已通过主控 `orchestrator.ts verify` 入账；全部为根本解决，0 项临时补丁）
+- **任务日志**：[`docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md`](../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md)（§16 返工轮 2 记录）
+
+### 返工轮 2 清单处理结果（Q1 = A）
+
+1. **[F] 任意深度 `arr_fill` 槽位写回（含 `evalLValueCell` / `ensureBacking` 同源排查）**：将 `compiler/src/sema/const_eval.ts` 中 `AssignStmt`、`evalLValueCell` 与 `ensureBacking` 统一收口到带父槽位 getter/setter 的 `Cell` + `stepSlotField` / `stepSlotIndex` / `materializeArr` 机制；任何深度的嵌套 `arr_fill`（结构体字段、元组 `.pN`、外层数组元素、可变切片与 `mut self` 方法）物化后均立刻写回父槽位；确认 `const_eval.ts` 无其他未写回物化分支。`rework/defect/q10_tuple_edges.jn`、`q11_place_writes.jn` 在 `jrt` / C99-64 / C99-32 `--fn t` 全通；`q12_literal_vs_fill.jn` 的 `[fil()]u8` 已正确定型为 `[9]u8`（原文件 L29 `= [4]u8 { fill: 1 }` 严格报 `E0345_TYPE_MISMATCH`，临时改为 `[9]u8` 后三端 `--fn t` 全通）。
+2. **[F 配套] 系统性 `const { f(...) } == f(...)` 双后端差分守卫**：新增正例语料 `compiler/tests/spec_corpus/E0355/E0355-P4.jn`（覆盖嵌套 `arr_fill` 写入、复合赋值、`.pN` 写入、嵌套 `as_mut_slice().swap`、`mut self`、`[st_arr()]u8` 与 `OwnExpr`）；`compiler/tests/sema/const_fn_tests.ts` 新增导出 `collectSystematicConstParityPrograms()` 与用例 8，自动扫描全部单文件 `E0355-P*` 正例与 `const_fn_tests` 的 `const fn` / `const {}` / 顶层 `const` 调用在 64/32 位 `jrt` 对拍；`compiler/tools/c99_diff.ts` 新增 `G8:const_fn:const_fn_systematic_parity` 在 `jrt` / C99-64 / C99-32 自动对拍全部收集程序。
+3. **[G] `ConstEval` 支持 `OwnExpr`**：`const_eval.ts` 的 `evalConstIntExpr` 与 `evalExprRt` 均补充 `OwnExpr` 按值语义求值内部表达式；`rework/defect/q9b_own_in_const_fn.jn` 零诊断且三端 `--fn r` 均返回 `40`。
+4. **[`impact-predict`]**：已在任务日志 §9 更新纳入 `rework/defect/q12_literal_vs_fill.jn`（`expected_new_reject`：`E0345`）、`q9b_own_in_const_fn.jn`（`expected_new_accept`：0 诊断）并注明 `q10`/`q11` 运行期转通过。
+
+### 返工轮 2 提交态实测（提交 `5cd0d1f59`）
+
+- **`node tools/orchestrator.ts verify`**：**通过（耗时 `1354.1s`，已入账）**
+  - `preflight`：通过（`impact_scan` **0 处预测外变化**；`patch_census` **`S=102(+1) F=43(+1) T=5 R=214 W=166(+1) K=33 G=13`**，返工轮 2 全部 7 列 0 新增；`formal/` 未触及跳过）；
+  - `regress`：**50 / 50 全部通过**；
+  - `regress --catalog`：**一致**。
+- **专项与撤回变异**：`E0355` 语料 **23/23**、`const_fn_tests` **8/8**、`c99_diff --filter G8:const_fn` **3/3（64/32 位 `NATIVE_OK`）**、`tsc` **0 错**、`lower_import_guard` **147 文件 0 违规 / 47/47**、`state_guard` **27/27 + 9/9**；导出副本撤回变异 **M_fill** 与 **M_own** 均在 `E0355`、`const_fn_tests` 与 `c99_diff --filter const_fn_systematic_parity` 三处精确翻红。
