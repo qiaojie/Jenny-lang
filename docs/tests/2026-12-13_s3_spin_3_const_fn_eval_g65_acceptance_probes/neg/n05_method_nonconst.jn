@@ -1,0 +1,18 @@
+module n05_method_nonconst
+
+struct S {
+    x: i64
+}
+
+impl S {
+    pub fn get(self) -> i64 {
+        return self.x
+    }
+    pub const fn cget(self) -> i64 {
+        return self.get()
+    }
+}
+
+pub fn r() -> i64 {
+    return const { S { x: 1 }.cget() }
+}

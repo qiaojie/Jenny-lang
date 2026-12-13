@@ -1,0 +1,31 @@
+module d1_generic_eq_struct_fold
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+const fn same<T: Eq>(a: T, b: T) -> bool {
+    return a == b
+}
+
+pub fn rt_same(a: V, b: V) -> bool {
+    return same(a, b)
+}
+
+pub fn c() -> bool {
+    return const { same(V { x: 1 }, V { x: 1 }) }
+}
+
+pub fn r() -> bool {
+    return rt_same(V { x: 1 }, V { x: 1 })
+}
+
+pub fn t() {
+    assert(c() == r())
+}

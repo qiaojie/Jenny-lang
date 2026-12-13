@@ -1,0 +1,27 @@
+module n06_nongeneric_eq
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+const fn same(a: V, b: V) -> bool {
+    return a == b
+}
+
+pub fn c() -> bool {
+    return const { same(V { x: 1 }, V { x: 1 }) }
+}
+
+pub fn r(a: V) -> bool {
+    return same(a, V { x: 1 })
+}
+
+pub fn t() {
+    assert(c() == r(V { x: 1 }))
+}

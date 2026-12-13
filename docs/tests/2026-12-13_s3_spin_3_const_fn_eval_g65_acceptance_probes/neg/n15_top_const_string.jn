@@ -1,0 +1,7 @@
+module n15_top_const_string
+
+const fn lit() -> literal {
+    return "abc"
+}
+
+const S: String = lit()

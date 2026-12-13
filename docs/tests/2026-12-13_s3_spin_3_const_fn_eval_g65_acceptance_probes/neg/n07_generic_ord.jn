@@ -1,0 +1,39 @@
+module n07_generic_ord
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x == other.x
+    }
+}
+
+impl Ord for V {
+    pub fn cmp(self, other: V) -> Ordering {
+        if self.x < other.x {
+            return Ordering.Greater
+        }
+        if self.x > other.x {
+            return Ordering.Less
+        }
+        return Ordering.Equal
+    }
+}
+
+const fn lt<T: Ord>(a: T, b: T) -> bool {
+    return a < b
+}
+
+pub fn c() -> bool {
+    return const { lt(V { x: 1 }, V { x: 2 }) }
+}
+
+pub fn r(a: V) -> bool {
+    return lt(a, V { x: 2 })
+}
+
+pub fn t() {
+    assert(c() == r(V { x: 1 }))
+}

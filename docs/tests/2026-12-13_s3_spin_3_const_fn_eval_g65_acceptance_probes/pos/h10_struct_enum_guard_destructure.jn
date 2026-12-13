@@ -1,0 +1,54 @@
+module h10_struct_enum_guard_destructure
+
+struct P {
+    x: i64
+    y: i64
+}
+
+enum Sh {
+    Circle(i64)
+    Rect(i64, i64)
+    Empty
+}
+
+const fn area(s: Sh) -> i64 {
+    match s {
+        Sh.Circle(rr) -> { return 3 * rr * rr }
+        Sh.Rect(w, h) -> { return w * h }
+        Sh.Empty -> { return 0 }
+    }
+}
+
+const fn sum_p(p: P) -> i64 {
+    return p.x + p.y
+}
+
+const fn opt(v: i64) -> i64 {
+    val o: i64? = v.checked_add(1)
+    guard o is some(z) else {
+        return -1
+    }
+    return z
+}
+
+const fn mk() -> [2]P {
+    return [2]P { P { x: 1, y: 2 }, P { x: 3, y: 4 } }
+}
+
+const fn tsum(tp: (i64, i64)) -> i64 {
+    val (a, b) = tp
+    return a + b
+}
+
+pub fn r() -> i64 {
+    val a: i64 = const { area(Sh.Rect(3, 4)) + area(Sh.Circle(2)) + area(Sh.Empty) }
+    val b: i64 = const { sum_p(P { x: 5, y: 6 }) }
+    val c: i64 = const { opt(41) + opt(i64.MAX) }
+    val d: i64 = const { mk()[1].y }
+    val e: i64 = const { tsum((7, 8)) }
+    return a * 10000 + b * 1000 + c * 100 + d * 10 + e
+}
+
+pub fn t() {
+    assert(r() == 240000 + 11000 + 4100 + 40 + 15)
+}

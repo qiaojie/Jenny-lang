@@ -1,0 +1,6 @@
+module n10_capture_closure_param
+
+pub fn r() -> i64 {
+    val f: fn(i64) -> i64 = fn(q: i64) -> i64 { return const { q * 2 } }
+    return f(3)
+}

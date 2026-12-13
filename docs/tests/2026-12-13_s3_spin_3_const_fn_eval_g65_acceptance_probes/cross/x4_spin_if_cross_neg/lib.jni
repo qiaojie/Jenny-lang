@@ -1,0 +1,17 @@
+```jenny_decl
+module lib
+
+pub struct Dur {
+    pub secs: i64
+    pub nanos: u32
+    invariant self.nanos < 1_000_000_000
+}
+
+impl Dur {
+    pub const fn from_ms(ms: i64) -> Dur
+}
+
+pub const fn calc(k: i64) -> i64
+pub const fn ilog2<T: UnsignedInt>(n: T) -> isize
+pub const fn bad_dur(s: i64) -> Dur
+```

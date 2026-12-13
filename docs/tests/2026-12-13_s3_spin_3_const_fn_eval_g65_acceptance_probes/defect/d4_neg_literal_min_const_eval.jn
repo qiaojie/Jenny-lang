@@ -1,0 +1,15 @@
+module d4_neg_literal_min_const_eval
+
+const fn neg(c: i8) -> i8 {
+    return c
+}
+
+const fn lo() -> i64 {
+    return -9_223_372_036_854_775_808
+}
+
+pub fn r() -> i64 {
+    val a: i8 = const { neg(-128) }
+    val e: i8 = const { -128 }
+    return a.as<i64>() + e.as<i64>() + const { lo() }.wrapping_add(0)
+}

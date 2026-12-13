@@ -1,0 +1,6 @@
+module n14_generic_arr_len_sizeof
+
+const fn sz<T>(x: T) -> isize {
+    val buf: [sizeof<T>()]u8 = [8]u8 { fill: 0 }
+    return buf.len()
+}

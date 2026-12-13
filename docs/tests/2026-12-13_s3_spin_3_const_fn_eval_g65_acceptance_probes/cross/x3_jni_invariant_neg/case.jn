@@ -1,0 +1,7 @@
+module case
+
+import lib
+
+pub fn r() -> i64 {
+    return const { lib.bad_dur(3) }.secs
+}

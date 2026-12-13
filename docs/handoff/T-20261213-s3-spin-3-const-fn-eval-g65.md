@@ -164,3 +164,19 @@
 
 - 严格未触碰 `compiler/src/fv/**`、`compiler/tests/fv/**`、`library/std/` 与全局 `docs/tests/fuzz_seeds.json`；
 - `@spin fn<T>`、`@spin for $k`、`@spin error`、`.spun/` 与 `spin.feature(...)` 继续保持 `E0109` 门禁，留待 `S3-Spin-4`。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方**：`claude-acceptance`，2026-12-13；验收对象 `1038bca6`；报告 [`2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance.md`](../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance.md)
+- **门禁**：主控事实块 `regress --full` 50/50、`--catalog` 一致、`impact_scan` 预测外 0；新种子 fuzz `821093001` 的唯一类型缺陷是既有 `D364`，不计入本单
+- **留出探针**：45 条五维探针中 40 条符合期望（含 `jrt` / C99 64 / C99 32 三端差分），5 条暴露本单缺陷：
+  - **A（必修，编译期折叠错值）**：泛型 `const fn same<T: Eq>(a, b) { a == b }` 以带用户 `impl Eq` 的结构体或枚举实例化时，`ConstEval` 按结构比较，`const { same(..) }` 与运行期 `same(..)` 结果相反。须失败关闭报 `E0355`（与非泛型 `==`、泛型 `<` 口径一致）
+  - **B（必修，误拒）**：`ConstEval` 的元组分量判断用 `/^\d+$/`，匹配不到 `.p0`，`const fn` 中 `tp.p0`、`x.overflowing_mul(y).p0` 误报 `E0355`
+  - **C（必修，误拒）**：`impl<T> Wr<T> { pub const fn get(self) -> T }` 定义处误报“返回类型不可回填”（外层 `impl` 的类型形参没算作未实例化形参）
+  - **D（必修，误拒）**：`const { -128 }`（`i8`）、`neg(-128)`、`const fn` 返回 `i64` 最小值时误报 `E0355` 溢出（`R02 §1.1` 第 3 条）；直接常量路径的同根问题属基线既有，已登记 `D475`，建议一并根治
+  - **E（必修，漏测）**：撤回闭包禁令、撤回间接调用禁令后，`spec_corpus` 与 `const_fn_tests` 都仍然全绿；两条禁令须各补一条单一成因的语料
+  - **小修**：`jenny_cli.ts` 第 549 / 822 / 1052 / 1222 行用法串补 `freebsd`；`target_config.ts` 第 115 行注释过期；报错文案中的 `R19 §3.3` 应为 `§3.2`
+- **撤回变异**：验收线 4 刀，MC（`G-65` `i686` 归一）、MD（`impl Trait` 禁 `const fn`）变红，MA、MB 全绿（即缺陷 E）
+- **台账**：新登记 `D475`（基线既有）；`G-65` 与 `P-30` 不追加验收状态
+- **返工须知**：返工方在文末追加 `## 完成情况汇总（返工）`；报告 `defect/` 探针在返工后结论会变，须写进 `impact-predict`（见报告 §7 第 7 条）

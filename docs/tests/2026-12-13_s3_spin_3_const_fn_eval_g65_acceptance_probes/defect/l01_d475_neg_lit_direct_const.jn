@@ -1,0 +1,9 @@
+module l01_d475_neg_lit_direct_const
+
+const M: i8 = -128
+const M3: i64 = -9_223_372_036_854_775_808
+
+pub fn r() -> i64 {
+    val e: i8 = -128
+    return e.as<i64>() + M.as<i64>()
+}

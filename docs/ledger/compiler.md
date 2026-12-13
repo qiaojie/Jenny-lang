@@ -138,6 +138,7 @@
 | [**D472**](#d472) | C99 后端 `Vec<T>` 辅助函数族按元素 C 类型名起前缀（`__jn_vec_<cTypeName>`），而缓存键按布局键区分：同一程序里同时出现 `Vec<gc Node>` 与 `Vec<heap i64>`（两者 `cTypeName` 都是 `void*`）时生成两份同名 `__jn_vec_void__*` 定义，C 编译报 `redefinition`，整程序无法构建（失败关闭，不产生运行期违例） | `T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)，`r6` / `r7`），merge-base `54cb428a` 基线 1:1 复现 | `compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`：前缀取 `sanitizeCIdent(elemDesc.cTypeName)`，缓存键取 `elemDesc.key`） | 🟡 Minor | 开放 | 待排期（基线既有，与 `S3-Spin-2` 根因独立） |
 | [**D473**](#d473) | `E0506` 未覆盖**内建 trait** 的实现：包 `allow_effects = ["IO"]` 时 `impl Eq for V { fn eq(…) { io.println(…) … } }` 零诊断。`R03 §1.4` 推导集子集律要求实现方法效果集 ⊆ trait 定义包的 `allow_effects`，内建 trait 定义包允许集为空，应报 `E0506`；连带泛型 `T: Eq` 的 `a == b` 写进 `invariant` 时 `E0801` 漏报（`spec_purity` 把内建 trait 上界视为空，本身合规） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2 留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)，`s05_builtin_trait_eq_impl_io_pkg/`），merge-base `feb56355` 基线复现（去掉循环子句的对照版） | `compiler/src/verify/decl_check`（实现方法效果集子集律检查未取内建 trait 的定义包允许集） | 🟡 Minor | 开放 | 待排期（基线既有，与本单 `D466` / `E0801` 被调单源化根因独立） |
 | [**D474**](#d474) | `jrt` 在返回点按当前词法作用域求值 `ensures`：函数体内层块遮蔽同名形参时，`ensures` 中的形参名被内层局部劫持（`mut` 形参实写 7、`ensures x == 2` 仍判通过） | `T-20261213-fvm-2-scalar-loop-smt-z3` 验收探针 `jrt/s08rt.jn` | backend/js/gen.ts（+ 规范口径） | 🟡 Minor | 开放 | 待排期（先请用户裁定契约名字作用域口径） |
+| [**D475**](#d475) | 顶层 / 成员 `const` 初值中一元负号直接作用于整数字面量的类型最小值（`const M: i8 = -128`、`const M3: i64 = -9_223_372_036_854_775_808`）被直接常量求值误报 `E0344` 溢出；`R02 §1.1` 第 3 条规定先在任意精度域组合负值再查范围（运行期 `val e: i8 = -128` 合法） | `T-20261213-s3-spin-3-const-fn-eval-g65` 独立验收探针 `defect/l01_d475_neg_lit_direct_const.jn`（merge-base `a569bf44` 基线 1:1 复现） | sema/const_eval.ts（`evalConstIntExpr` 的 `UnaryExpr` 分支先按目标类型拟合字面量再取负） | 🟡 Minor | 开放 | 待排期（与本单 `ConstEval` 新路径同根，本单返工若在共用助手根治可一并关闭） |
 
 ## 条目详情
 
@@ -1856,6 +1857,20 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单根因独立，不计入本单 `soundness_defects`；规范口径待用户裁定）
   - → 本单范围已验收（报告 2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md），条目仍开放：`src/fv` 侧 `ensures` 已锚定签名层形参，返回点被遮蔽且被引用的形参按 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭（`vir_lower.ts` `emitReturnEnsures`），口径裁定后须同步放宽；`jrt` 侧未改
+
+### D475
+
+> **直接常量求值对“负号 + 整数字面量”的类型最小值误报 `E0344` 溢出**
+
+- **来源**：`T-20261213-s3-spin-3-const-fn-eval-g65` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance.md)，探针 [`defect/l01_d475_neg_lit_direct_const.jn`](../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/l01_d475_neg_lit_direct_const.jn)）
+- **归属**：`compiler/src/sema/const_eval.ts` `evalConstIntExpr` 的 `UnaryExpr` 分支（先以目标类型 `fitConstIntVal` 拟合操作数字面量 `128`，再取负）
+- **运行违例**：否（保守误拒，失败关闭）
+- **现象**：`const M: i8 = -128` 报 `E0344_NON_CONST_EXPR`“`128` 超出 `i8` 表示范围”，`const M3: i64 = -9_223_372_036_854_775_808` 同样误报；同一文件中运行期 `val e: i8 = -128` 零诊断。`R02 §1.1` 第 3 条：一元负号直接作用于整数字面量时先在任意精度整数域组合为负值再检查范围（`val x: i8 = -128`、`i64` 最小值均合法）
+- **基线对照**：merge-base `a569bf44` 基线副本与待验 `1038bca6` 对两条顶层 `const` 报同样的 `E0344`，属基线既有。本单新增的 `ConstEval` 解释器（`evalExprRt` 的 `UnaryExpr` 分支）照搬了同一写法，`const fn` 实参与 `const { ... }` 内的同形写法改报 `E0355`，那部分已列入本单返工清单
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/l01_d475_neg_lit_direct_const.jn`
+- **修法 / 关闭条件**：`UnaryExpr("-", LiteralExpr int)` 先取负再按目标类型拟合（与 `R02 §1.1` 第 3 条口径一致，`-(128)` 括号形式按 `R01 §2.7` 仍按取负运算处理）；补 `i8` / `i16` / `i32` / `i64` / `isize` 最小值正例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 验收 `T-20261213-s3-spin-3-const-fn-eval-g65` 登记；基线既有，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
 
 ## 临时措施
 

@@ -1,0 +1,15 @@
+module h08_generic_runtime_string
+
+const fn id<T>(x: T) -> T {
+    return x
+}
+
+pub fn r() -> isize {
+    val s: String = id(String.from_str("hey"))
+    val k: literal = const { id("abc") }
+    return s.len() + const { id(4) }
+}
+
+pub fn t() {
+    assert(r() == 7)
+}

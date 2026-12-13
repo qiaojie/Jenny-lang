@@ -1,0 +1,82 @@
+module h03_float_diff
+
+const fn f64ops(a: f64, b: f64, c: f64) -> u64 {
+    var h: u64 = 0
+    h = h.wrapping_mul(31).wrapping_add((a + b).to_bits())
+    h = h.wrapping_mul(31).wrapping_add((a * b - c).to_bits())
+    h = h.wrapping_mul(31).wrapping_add((a / b).to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.mul_add(b, c).to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.sqrt().abs().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.round().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.round_ties_even().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.floor().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.ceil().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.trunc().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.fract().to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.min(b).to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.max(b).to_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.copysign(b).to_bits())
+    h = h.wrapping_mul(31).wrapping_add(f64.from_bits(a.to_bits() ^ 1).to_bits())
+    if a.is_sign_negative() {
+        h = h + 1
+    }
+    return h
+}
+
+const fn f32ops(a: f32, b: f32, c: f32) -> u64 {
+    var h: u64 = 0
+    h = h.wrapping_mul(31).wrapping_add((a + b).to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add((a * b - c).to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add((a / b).to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.mul_add(b, c).to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.round().to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.round_ties_even().to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.fract().to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.min(b).to_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.max(b).to_bits().as<u64>())
+    return h
+}
+
+const fn casts(a: f64) -> i64 {
+    return a.as<f32>().to_bits().as<i64>()
+}
+
+pub fn rt64(a: f64, b: f64, c: f64) -> u64 { return f64ops(a, b, c) }
+pub fn rt32(a: f32, b: f32, c: f32) -> u64 { return f32ops(a, b, c) }
+pub fn rtc(a: f64) -> i64 { return casts(a) }
+
+pub fn t() {
+    assert(const { f64ops(0.1, 0.2, 0.3) } == rt64(0.1, 0.2, 0.3))
+    assert(const { f64ops(2.5, -0.0, 1e308) } == rt64(2.5, -0.0, 1e308))
+    assert(const { f64ops(-2.5, 0.0, -1e-310) } == rt64(-2.5, 0.0, -1e-310))
+    assert(const { f64ops(-0.0, 1.0, 0.0) } == rt64(-0.0, 1.0, 0.0))
+    assert(const { f64ops(0.0, -2.0, -0.0) } == rt64(0.0, -2.0, -0.0))
+    assert(const { f64ops(1e-320, 3.5, 1.0) } == rt64(1e-320, 3.5, 1.0))
+    assert(const { f64ops(4503599627370497.0, 0.5, 0.25) } == rt64(4503599627370497.0, 0.5, 0.25))
+    assert(const { f64ops(0.49999999999999994, 3.0, 1e16) } == rt64(0.49999999999999994, 3.0, 1e16))
+    assert(const { f64ops(1.0000000000000002, 1.0000000000000002, -1.0000000000000004) } == rt64(1.0000000000000002, 1.0000000000000002, -1.0000000000000004))
+    assert(const { f32ops(0.1, 0.2, 0.3) } == rt32(0.1, 0.2, 0.3))
+    assert(const { f32ops(2.5, -0.0, 1e38) } == rt32(2.5, -0.0, 1e38))
+    assert(const { f32ops(-3.5, 1.0000001, -3.5000002) } == rt32(-3.5, 1.0000001, -3.5000002))
+    assert(const { f32ops(1.0e-40, 3.0, 0.0) } == rt32(1.0e-40, 3.0, 0.0))
+    assert(const { f32ops(16777217.0, 0.5, 8388609.5) } == rt32(16777217.0, 0.5, 8388609.5))
+    assert(const { casts(0.1) } == rtc(0.1))
+    assert(const { casts(3.4028235677973366e38) } == rtc(3.4028235677973366e38))
+    assert(const { casts(1e-46) } == rtc(1e-46))
+}
+
+const fn nan64(a: f64, b: f64) -> f64 {
+    return a / b
+}
+
+const fn nan32(a: f32, b: f32) -> f32 {
+    return (a - b) * 0.0
+}
+
+pub fn tnan() {
+    assert(const { nan64(0.0, -0.0) }.to_bits() == 0x7ff8_0000_0000_0000)
+    assert(const { nan32(f32.INFINITY, f32.INFINITY) }.to_bits() == 0x7fc0_0000)
+    assert(nan64(0.0, -0.0).is_nan())
+    assert(const { f64.NAN.min(-0.0) }.to_bits() == 0x8000_0000_0000_0000)
+    assert(const { nan64(-0.0, 1.0).max(0.0) }.to_bits() == 0)
+}

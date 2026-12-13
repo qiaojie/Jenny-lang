@@ -1,0 +1,7 @@
+module case
+
+impl S {
+    pub fn m(self) -> i64 {
+        return self.x
+    }
+}
