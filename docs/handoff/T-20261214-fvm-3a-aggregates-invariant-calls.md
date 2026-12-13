@@ -116,3 +116,22 @@
 - 【确认项 1 答复】同意：设计 §3.5 #3 第 4 条写的是“要求全部字段私有”，pkg 字段不算私有（R05 §1.1 FV-4：同包其他模块可以直接写），所以 pub 和 pkg 字段都失败关闭，包括 .jni 写了修饰符、.jn 省略的配对情形。放行。
 - 【确认项 2 答复（带补充）】同意先做 x16 检查，再自动纳入 impl S 的 pub 方法和 pub 关联函数。但 P-41 §3.1 要求 @verify StructDecl 的“构造点、全部 pub 方法出口与模块内 pub 调用点”都静态证毕，设计 §3.5 #3 第 3 条也覆盖“每个 pub fn 出口的全部 S 型输出”。因此本模块内凡是构造 S、以 pub fn 出口输出含 S 值（包括 pub 自由函数），或在模块内以含 S 的实参调用 pub fn 的函数，都必须纳入同档验证；做不到时（不支持的构造、被 --fn 过滤等），该 struct 的报告结论不得写成已证毕，要在报告里点名列出。补 Z3 锁：同模块里一个没标 @verify 的 pub 自由函数构造出不满足不变式的 S，@verify struct 的整体结论不得是 verified。
 - 【确认项 3、4 答复】确认项 3 同意：panic_free 档既不发 struct_invariant 目标，也不自动 assume 不变式（另见补充 3）。确认项 4 同意：trait_method、fns、间接调用，以及 opCall 或 BinaryExpr 上 callee.kind 不是 builtin 的自定义算符，一律失败关闭；具体 trait impl 方法按补充 1 处理。另外请在日志里写明 `drop(own self)` 析构钩子和不写 pub 的 `impl Trait for S` 方法按私有语义处理（入口不假设、出口不检），与中立层 isDropHook / structInvariantWeavePolicy 的显式 pub 判据对齐，并在“需留意事项”里登记“trait 实现方法和 pkg 函数不算不变式边界”的规范灰区（见 unexpected_notes），建议入台账。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施提交**：
+  - 第 0 步设计卡：`e868e0916`
+  - 代码与测试实现：`86fc68fdc`（仅改动/新增 `compiler/src/fv/**` 与 `compiler/tests/fv/**`，严格零越界，零模块级可变状态）
+- **核心交付与第 0 步补充闭环**（全部 8 项为**根本解决**，0 项临时补丁）：
+  1. **纯值聚合体 ADT + `char` 标量域**：新增 `adt.ts` / `vir_pat.ts` / `vir_ctx.ts`，完整支持 `struct`/`enum`/`T?`/元组拓扑 `declare-datatype`（`Int`/`BitVec` 双档无混用）、`match` 守卫、`is` 绑定传递、`guard is`、`??` 短路、嵌套字段纯函数式写回、`char` Unicode 标量值域与 S6 递归范围重注入及封闭 6 项 `char` 标量方法；
+  2. **`struct invariant` 精确四边界（`x13` & `x16`）**：合并 `.jni`/`.jn` 结构体字段与不变式，`x16` 同拦 `pub`/`pkg` 字段（确认项 1）；仅 `pub fn` 入口假设不变式，私有方法绝不假设（`x13`）；`drop(own self)` 与未标 `pub` 的 `impl Trait for S` 按私有语义处理（确认项 4，规范灰区已登记日志 §10）；`@verify struct S` 自动覆盖全模块构造/出口/模块内 `pub` 调用函数并在遗漏或低档位时标 `partial`（确认项 2）；
+  3. **模块化调用摘要、有界内联与 `--tcb-report`**：新增 `call_graph.ts` / `vir_call.ts` / `tcb.ts`，复用 `sema/type_subst.ts#resolveEffectiveFnContracts`（补充 1，含 Trait 继承契约）、Tarjan SCC 互递归拦截、私有非递归无契约助手有界内联（`MAX_INLINE_DEPTH = 4`，显式 `@verify` 排除内联使超深提示真实可用，补充 2）、`S3` `mut`/嵌套字段实参写回自动入 `Modifies`、跨档重译、`panic_free` 调用同模块 `pub` 记 `unverified_ensures` TCB（补充 3）与 `--tcb-report` 审计表；完整保留 `FVM-2` 既有防线（含 `D474` 返回点形参遮蔽失败关闭防线）。
+- **提交态实测验证**（基于 `86fc68fdc`）：
+  - `tsc -p .`：0 错误；`E43` `lower_import_guard`：153 文件 0 违规（47/47 自检）；`E37` `state_guard`：9/9 一致（27/27 自检）；
+  - `FVM-2/3a` 双层套件（`cd compiler && node tests/fv/run_tests.ts`）：纯 Node 单元 **12/12 通过**；真实 Z3（`Z3 version 5.4.1 - 64 bit`）健全性套件 **40/40 通过**（非线性乘除 5 目标：4 证毕、1 证伪、0 unknown，1029ms）；
+  - G4 导出副本撤回变异自证（M1 `x13`、M2 `x16`、M3 `S3` `mut`、M4 Tarjan SCC、M5 模块内 `pub` 调用点）：**5/5 立即击杀**；
+  - 主控自检 `node tools/orchestrator.ts verify`（耗时 646.4s，已入账）：`preflight` 通过、`impact_scan` 0 预期外、`patch_census` 合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`、`regress` **50/50**、`regress --catalog` **一致**。
+- **台账更新**：无需更新台账（详见任务日志 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` §10 & §12）。

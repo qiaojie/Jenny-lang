@@ -308,12 +308,100 @@
 
 ## 10. 需留意事项（告知）
 
+- **规范灰区：trait 实现方法与 `pkg` 函数不算 `struct invariant` 边界（建议入台账）**：按第 0 步确认项 4 答复，本单对 `drop(own self)` 析构钩子（经中立层 `core/drop_hook.ts#isDropHook` 判定）及未显式标 `pub` 的 `impl Trait for S` 方法与 `pkg` 函数统一按私有不变式语义处理（入口不自动假设 `S.invariant`，出口/调用点不发 `struct_invariant`），与 `structInvariantWeavePolicy` 显式 `pub` 判据对齐；鉴于 `pkg` 函数与 `impl Trait for S` 是否应作为跨模块不变式边界在规范中存在灰区，建议由项目负责人/验收线评估是否入台账跟踪。
 - **`D474` 失败关闭防线继续保留**：虽然 `D474` 已于 2026-12-14 拍板按签名层形参解析契约，但 `jrt`/C99 尚未同步修改；按交接单 §1 要求，本单完整保留返回点遮蔽形参时的 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭防线，不提前放宽。
-- **自定义 `impl Eq` 实测坑点**：实测确认用户手写 `impl Eq for S` 时，`BinaryExpr("==")` 的 `inst.opCall` 为 `undefined`、由 `inst.callee = { kind: "fn" }` 承载（自动派生结构相等则为 `undefined` 或 `builtin`）；设计卡 `FC-4` 已明确同时检查两者，防止将自定义 `Eq` 误降级为 SMT 结构相等。
-- **`fuzz` 种子号段核对**：本单严格只改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`（不碰检查器或 `jrt`）；已核对本批次 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json` 号段为 `[382505000, 382506000]`（当前已用为空，与全局 `docs/tests/fuzz_seeds.json` 零重叠），如后续阶段需自跑 fuzz 将从 `382505000` 起顺序领用并仅写入本批次表。
+- **自定义 `impl Eq` 实测坑点**：实测确认用户手写 `impl Eq for S` 时，`BinaryExpr("==")` 的 `inst.opCall` 为 `undefined`、由 `inst.callee = { kind: "fn" }` 承载（自动派生结构相等则为 `undefined` 或 `builtin`）；实现已在 `vir_lower.ts:730` 同时检查两者，防止将自定义 `Eq` 误降级为 SMT 结构相等。
+- **`fuzz` 种子号段核对**：本单严格只改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`（不碰前端检查器、`jrt` 或既有后端），未触发需自跑 fuzz 的改动；本批次 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json` 号段 `[382505000, 382506000]` 与全局 `docs/tests/fuzz_seeds.json` 零重叠。
+- **台账与提案更新说明**：无需更新台账（交接单未点名既有台账编号；`P-41` 提案覆盖 `FVM-1..FVM-4` 全线且本单严禁修改 `docs/design/specs/**`）。
 
 ---
 
 ## 11. 流程摩擦
 
 - 无。
+
+---
+
+## 12. 实施与自检实测记录（IMPLEMENTING，2026-12-13）
+
+### 12.1 交付范围与代码提交
+
+- **代码与测试提交**：`86fc68fdc`（`[agy-code] feat(compiler): FVM-3a 聚合体 ADT/char 标量域/struct invariant 边界/调用摘要/有界内联与 --tcb-report——单元 12/12 与 Z3 健全性 40/40 全过`）
+- **严格零越界核对**：仅修改/新增 `compiler/src/fv/**`（14 个改动/新增模块，含 6 个新建无环 DAG 子模块：`adt.ts` 1124 行、`call_graph.ts` 787 行、`tcb.ts` 84 行、`vir_ctx.ts` 383 行、`vir_pat.ts` 829 行、`vir_call.ts` 927 行；8 个演进模块：`types.ts` 197 行、`vir.ts` 303 行、`vir_lower.ts` 2149 行、`loop_cut.ts` 779 行、`vcgen.ts` 408 行、`smt_emit.ts` 466 行、`counterexample.ts` 312 行、`index.ts` 770 行）与 `compiler/tests/fv/**`（`unit_tests.ts` 681 行、`z3_soundness_tests.ts` 1875 行）；`compiler/src/{syntax,verify,sema,backend}/**`、`jenny_cli.ts`、`check_file.ts`、`state_reset.ts`、`regress.ts`、`docs/design/specs/**`、`library/**`、`runtime/**`、`formal/**` 零修改。
+
+### 12.2 根因解决 / 临时补丁定性清单
+
+本单全部 8 项核心交付均为**根本解决**（**0 项临时补丁**，无退役项）：
+
+| 编号 | 交付项 | 定性 | 说明 |
+| :-: | :--- | :-: | :--- |
+| 1 | 纯值聚合体 ADT（`struct`/`enum`/`T?`/元组）拓扑 `declare-datatype` 与 `Int`/`BitVec` 双档无混用 | 根本解决 | `adt.ts` 单一类型实例化/拓扑排序 + `smt_emit.ts` 按函数模式统一发射字段 Sort |
+| 2 | `char` Unicode 标量值域（`0x0000..=0xD7FF ∪ 0xE000..=0x10FFFF`）与 S6 递归范围重注入 | 根本解决 | `smt_emit.ts#emitTypeRangeConstraint` 对全部 `enforceRange` 变量（含嵌套 ADT 字段）递归注入整型与 `char` 双档值域 |
+| 3 | 模式匹配（`match` 守卫、`is` 绑定传递、`guard is`、`val` 解构）与 `??` 短路 | 根本解决 | `vir_pat.ts` 统一分解为纯布尔测试与选择器提取，支持 `&&` 链式绑定传播与短路保护 |
+| 4 | `struct invariant` 精确四边界与 `x13`/`x16` 守卫 | 根本解决 | `adt.ts` 合并 `.jni`/`.jn` 并拦截 `pub`/`pkg` 字段（`x16`）；`vir_lower.ts` 仅 `pub fn` 入口假设（私有绝不假设 `x13`），覆盖构造点、`pub` 全输出出口与模块内 `pub` 调用点 |
+| 5 | 模块化调用摘要、跨档重译、`S3` `mut` 写回与 Tarjan SCC 互递归拦截 | 根本解决 | `call_graph.ts` 复用 `sema/type_subst.ts#resolveEffectiveFnContracts` + Tarjan 逆拓扑序；`vir_call.ts` 实时按调用方编码重译契约并将 `mut`/嵌套字段写回转为 `havoc` / 根 `assign` 自动进入 `loop_cut.ts` `Modifies` |
+| 6 | 私有非递归无契约助手有界内联（`MAX_INLINE_DEPTH = 4`）与 `inline_scope` 早退 | 根本解决 | `vir_call.ts` 维护调用栈与深度计数，显式 `@verify` 排除内联（使超深提示真实可用），`loop_cut.ts` 支持 `inline_scope`/`inline_return` 干净控制流归并 |
+| 7 | 三档跨档组合 TCB 账本（含 `panic_free` 补充 3）与 `--tcb-report` | 根本解决 | `tcb.ts` + `index.ts` 聚合 4 类 TCB 与有界内联记录，向后兼容 `VerificationReport` JSON Schema |
+| 8 | 聚合体与 `char` 反例模型解码 | 根本解决 | `counterexample.ts` 基于 `VirAdtDef` 构造器映射递归还原 `struct`/`enum`/`T?`/元组与 `char` 码点 |
+
+### 12.3 第 0 步核对补充逐项落实记录
+
+| 补充项 | 落实方式与实测证据 |
+| :--- | :--- |
+| **补充 1（有效契约单一真值源）** | `call_graph.ts:38-42,576-583` 直接复用 `sema/type_subst.ts#blueprintContractKey` / `lookupFnBlueprintDecl` / `resolveEffectiveFnContracts` / `resolveImplTargetType`（合并 `.jni`/`.jn` 及 Trait 继承契约）；`impl Trait for T`（`implDecl.forType !== null`）在 `call_graph.ts:600` 强制 `inlineEligible = false` 走模块化摘要；Z3 锁 `trait_req_lock.jn` 验证 Trait 声明 `requires x > 0`、`impl` 省略时调用方传 `0` 必证伪 `callee_requires`。 |
+| **补充 2（内联超限提示“或标 @verify”真实可用）** | 采用推荐方案：在 `call_graph.ts:605` 将显式标 `@verify` 的私有助手排除出有界内联（改走独立验证 + 模块化摘要）；单测 `unit_tests.ts:548-571` 实证在深度 5 调用链中对中间助手 `h3` 标 `@verify` 后可正常破链通过。 |
+| **补充 3（`panic_free` 调用同模块 `pub` 组合健全性）** | `call_graph.ts:740-746` 尊重函数显式 `@verify("panic_free")` 不静默升档（若低于 `@verify struct` 要求档位，在 `structs` 中标 `partial` 并列出该函数）；`vir_call.ts:771-775,829-847` 在 `panic_free` 调用方未检调用点 `struct_invariant` 时，对同模块 `pub` 被调方 `ensures`/输出不变式强制记入 `TcbEntry(kind: "unverified_ensures")`；Z3 锁 `pf_inv_tcb.jn` 同时验证 `unverifiedEnsuresCount >= 1` 与 `Pos.status === "partial"`。 |
+| **确认项 1（`x16` 同拦 `pub`/`pkg`）** | `adt.ts:373-388` 对 `vis !== null`（`pub` 与 `pkg`）统一报 `FV_UNSUPPORTED_CONSTRUCT`（含 `.jni` 标修饰符、`.jn` 省略情形）；单元与 Z3 `x16` 锁全过。 |
+| **确认项 2（`@verify struct S` 全覆盖与 `partial` 报告）** | `call_graph.ts:684-750` 纳入本模块全部固有 `impl S` `pub` 方法/关联函数、构造 `S` 函数、`pub` 输出含 `S` 函数及以含 `S` 实参调用模块内 `pub fn` 的函数；`index.ts:621-647` 汇总 `VerificationReport.structs`，遗漏或低档位时标 `partial`；Z3 锁 `s8_unannotated_ctor.jn` 验证未标 `@verify` 的 `pub` 自由构造器破坏不变式必证伪。 |
+| **确认项 4（`drop` 与未标 `pub` 的 `impl Trait for S`）** | `call_graph.ts:571-574` 复用 `core/drop_hook.ts#isDropHook` 与 `hostOfImpl`，将 `drop(own self)` 析构钩子及未标 `pub` 的 `impl Trait for S` 方法均设为 `isPubInvariantBoundary = false`（按私有不变式语义处理）；规范灰区已登记于 §10。 |
+
+### 12.4 设计卡失败关闭防线（`FC-1`～`FC-13`）落点清单
+
+| 编号 | 代码落点（`file:line`） |
+| :-: | :--- |
+| `FC-1` | `compiler/src/fv/adt.ts:614-878`（`lowerTypeToVir` 穷尽 `TypeExpr` 10 种，仅放行纯值标量/`char`/非递归纯值 `struct`/`enum`/`T?`/元组） |
+| `FC-2` | `compiler/src/fv/adt.ts:231-388,690-810`（合并 `.jni`/`.jn` 结构体、`x16` `findNonPrivateStructField` 拦截 `pub`/`pkg`、`hasDelegateMember` 与递归 ADT 环检测） |
+| `FC-3` | `compiler/src/fv/vir_lower.ts:353-520`（`LiteralExpr` 仅放行 `int`/`bool`/`char`、`IdentExpr` 拒 `static`/遮蔽、`SelfExpr`/`NullExpr`/`ResultExpr`/`OldExpr` 上下文守卫） |
+| `FC-4` | `compiler/src/fv/vir_lower.ts:710-950`（`UnaryExpr`/`BinaryExpr` 在 `:730-735` 同时拦截 `inst.opCall` 与非 `builtin` `inst.callee`、`CastExpr` 拒 `checked`/`try_as`、`OwnExpr` 仅纯值透传） |
+| `FC-5` | `compiler/src/fv/vir_lower.ts:525-705` + `compiler/src/fv/vir_pat.ts:83-760`（`ConstructExpr` 仅 `RecordHead` + 默认值补齐 + 构造点不变式、`FieldExpr` 复用 `parseTupleFieldIndex`、`MatchExpr`/`IsTestExpr`/`IfExpr`/`??`） |
+| `FC-6` | `compiler/src/fv/vir_lower.ts:950-1005`（其余 12 种未支持 `Expr` 穷尽报 `FV_UNSUPPORTED_CONSTRUCT`） |
+| `FC-7` | `compiler/src/fv/vir_call.ts:871-927` + `compiler/src/fv/call_graph.ts:307-363,588-609`（`CallExpr` 穷尽分派、封闭 6 项 `char` 内建表 `:203-330`、Tarjan SCC 互递归拦截、有界内联 `MAX_INLINE_DEPTH = 4`、跨档 TCB） |
+| `FC-8` | `compiler/src/fv/vir_pat.ts:83-330`（`buildPatternPlan` 放行 6 种纯值模式，`PatternOk`/`PatternErr` 与非法字面量模式报 `FV_UNSUPPORTED_CONSTRUCT`） |
+| `FC-9` | `compiler/src/fv/vir_lower.ts:1340-1498`（`AssignStmt` 仅放行纯 `field` 链/局部标量与聚合体赋值，拦截 `index`/`PlaceCall`/`deref` 与 `inst.opCall`） |
+| `FC-10` | `compiler/src/fv/vir_lower.ts:1122-1308,1340-1690`（`Stmt` 17 种穷尽处理；`collectTrustedWrites` 扩展纯 `field` 链并保留缺陷 B 任意调用/重载拦截） |
+| `FC-11` | `compiler/src/fv/vir_ctx.ts:301-351`（`applyCoercions` 仅放行 `NumWiden`/`LitWiden`/`NullLift`，拒其余 5 种） |
+| `FC-12` | `compiler/src/fv/vir_lower.ts:1694-1744,1946-1960` + `compiler/src/fv/vir_call.ts:575-592`（仅 `pub fn` 入口假设、私有方法绝不假设 `x13`、构造点/`pub` 全输出出口/模块内 `pub` 调用点必发 `struct_invariant`） |
+| `FC-13` | `compiler/src/fv/vir_lower.ts:398-408` + `compiler/src/fv/vir_ctx.ts:363-372`（保留 `D474` 返回点遮蔽形参防线）+ `compiler/src/fv/smt_emit.ts:90-146`（S6 递归整型/`char` 值域） |
+
+### 12.5 实测验证结果（提交态 `86fc68fdc`）
+
+1. **G2 先写用例跑红**：实现前运行 `cd compiler && node tests/fv/run_tests.ts --unit-only`，实测 `通过 8，失败 3`（新增 FVM-3a 单元锁全红），确认用例有效后再实现。
+2. **静态守卫与类型检查**：
+   - `cd compiler && npm run typecheck`（`tsc -p .`）：**0 错误**；
+   - `node compiler/tools/lower_import_guard.ts`（`E43`）：扫描 **153 个文件，0 处导入方向违规**，规则自检 **47/47** 通过；
+   - `node compiler/tools/state_guard.ts`（`E37`）：`src` 扫描 **9 项**（与登记完全一致，0 新增模块级可变状态），规则自检 **27/27** 通过。
+3. **FVM-2/3a 双层测试套件（`cd compiler && node tests/fv/run_tests.ts`）**：
+   - **纯 Node 单元与 SMT-LIB2 快照套件**：**12/12 通过，0 失败**；
+   - **真实 Z3 健全性套件**（求解器版本：`Z3 version 5.4.1 - 64 bit - build hashcode 145c0c51570a357cc558ce898ce77573ba9d4fbf`）：**40/40 通过，0 失败**（含全部 31 项 `FVM-2` 既有锁与 9 组 `FVM-3a` 综合正反例/健全性锁；非线性乘除：目标 5，证毕 4、证伪 1、unknown 0，耗时 1029ms）。
+4. **G4 导出副本撤回变异自证（基于 `git archive HEAD` 独立临时副本，零污染工作区，5/5 立即击杀）**：
+
+| 变异编号 | 撤回目标 | 退出码 | 耗时 | 击杀用例 |
+| :-: | :--- | :-: | :-: | :--- |
+| **M1** | 撤回 `x13`（允许私有方法入口假设 `struct invariant`） | `1` | `37276ms` | `FVM-3a 负例锁 S8 (x13)：私有方法入口绝不自动假设 struct invariant` |
+| **M2** | 撤回 `x16`（跳过 `pub`/`pkg` 字段检查） | `1` | `37093ms` | 单元 `FC-1/FC-2/...` 失败关闭矩阵 + Z3 `FVM-3a 负例锁 S8 (x16)` 双重击杀 |
+| **M3** | 撤回 `S3`（跳过调用 `mut` 实参 `havoc` 入 `Modifies`） | `1` | `36881ms` | `FVM-3a 负例锁 S3：循环内经 mut 自由助手与 mut self 方法修改外层变量` |
+| **M4** | 撤回 Tarjan SCC 互递归检测 | `1` | `37182ms` | 单元 `FVM-3a call_graph` + Z3 `FVM-3a 负例锁 S6 + ... + 跨档 TCB/互递归/超深内联` 双重击杀 |
+| **M5** | 撤回模块内 `pub` 调用点 `struct_invariant` 检验 | `1` | `36305ms` | `FVM-3a 负例锁 S8 (模块内 pub 调用点 + 构造点 + pub 全出口 + 未标 @verify 构造器覆盖)` |
+
+5. **主控统一自检（`node tools/orchestrator.ts verify`，提交 `86fc68fd`，耗时 646.4s，已由主控入账）**：
+   - `preflight`：通过（已跳过第 2 项三件套闭环，留待 PREFLIGHT 核对）；
+   - `[PASS] 6 impact_scan`：与 `impact-predict` 完全一致，0 预期外语料变化；
+   - `[PASS] 8 patch_census`：合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`（与基准 `develop` 零增量）；
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径；
+   - `regress`：**50/50** 通过；
+   - `regress --catalog`：**一致**。
+
+### 12.6 未做与交接说明
+
+- 本单范围外能力按规划留待后续切片：`[]T` / `mut []T` / `[N]T`、视图别名描述符、`Elem_T` 透明泛型与 `R17`/`P-42` 内建表（留待 `FVM-3b`）；回归门禁接入 `E51`/`E52` 与示例工程（留待 `FVM-4`）；`D474` 遮蔽放宽（等 `jrt`/C99 同步更新后再处理）。
+- 当前状态：**🔎 自检通过，待独立验收**。
