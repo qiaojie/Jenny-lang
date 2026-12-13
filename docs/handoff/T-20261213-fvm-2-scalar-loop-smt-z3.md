@@ -102,3 +102,12 @@
 3. **文档闭环**：
    - 任务日志 `docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md` 逐项标明“根本解决 / 临时补丁”，如实填写 Z3 版本、求解耗时、变量乘除 `unknown` 率及全量实测结果；
    - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro）
+
+- **选择：** A（(Recommended) 批准本单额外更新 compiler/tests/parser/run_tests.ts:546-564 后进入实施）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-13 18:29:08 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md`
