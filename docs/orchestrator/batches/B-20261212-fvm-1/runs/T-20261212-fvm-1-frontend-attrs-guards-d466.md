@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261212-fvm-1
-- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：21b66b9c
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h46m（Agent 1h43m + 测试 2h2m）；消耗：agy 1.98M · claude 22.11M ($8.81)
+- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：e75c8c37
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 4h1m（Agent 1h53m + 测试 2h7m）；消耗：agy 1.98M · claude 31.78M ($15.72)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-12-13 15:22:35 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-13 15:48:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6b3aa30d |
 | 2026-12-13 15:48:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261212-fvm-1-frontend-attrs-guards-d466 |
+| 2026-12-13 17:10:43 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（92082d01，未推送） |
 
 ## 主控实测
 
@@ -32,12 +33,12 @@
 - verify：通过 @1d39e617（第 1 次，999.1s；regress 50/50）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
 - preflight：退出码 0；regress 50/50（复用 1d39e617）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 2s · regress --full 16m50s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · impact_scan 7m3s · fuzz 45s；合计 24m43s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 48s · fuzz 基线重放（待验侧） 1s · fuzz 基线重放（基线侧） 1s；合计 4m53s
 - patch_census：| 合计 | 101 | 42 | 5 | 214 | 165 | 33 | 13 |
-- impact_scan：可比 9582 个，预测外 2 处
-- fuzz：种子 741214002，健全性缺陷 0/0
-- regress --full：50/50
+- impact_scan：可比 9582 个，预测外 0 处
+- fuzz：种子 741214003，健全性缺陷 0/1（基线重放：基线既有 1 / 本单新引入 0 / 不稳定 0 / 重放失败 0）
+- regress --full：50/50（全量复用 PREFLIGHT 在 1d39e617 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -50,3 +51,9 @@
 - 合并时 spin_prune.ts 里循环 invariants/decreases 改为透传基准新增的 allowGenericPred，函数 decreases 与函数契约一样取 true，以便和基准 S3-Spin-2 的泛型谓词剪枝口径一致。
 - 合并 develop（1d12944f）新带入的 2 处 S3-Spin-2 验收探针（own/p5_loop_then.jn、own/p6_join_after_trivial_moves.jn，同行多条 assert 缺分号）已补录进任务日志 impact-predict 的 expected_new_reject，与 D466 裁定 B 一致且 impact_scan 预测外变化归零。
 - 算符纯度与方法调用现已统一消费 e.inst.callee 单源字段（覆盖用户 @operator、显式 impl Eq/Ord、trait 约束与类型集算符及纯内建/负数字面量），verify/spec_purity.ts 已零平行查表，patch_census 相对合并基准增量为 +0。
+- 新台账 D473（🟡 Minor，基线既有，不计入 soundness_defects）：E0506 未覆盖内建 trait 的实现。包 allow_effects=["IO"] 时 impl Eq 做 IO 零诊断，连带泛型 T: Eq 的 a == b 放在 invariant 里时不报 E0801。探针 s05_builtin_trait_eq_impl_io_pkg/，基线 feb56355 用去掉循环子句的对照版复现
+- fuzz 种子 741214003 的类型缺陷（E0106-P32 变异“增加实参”为 util.take(mut x, mut x)）与 D364 同根：fuzz 检查器不带包上下文，看不到包内兄弟模块；真实 CLI 在两侧都报 E0346。只在 D364 状态轨迹追加本次实例，仍开放，不计入 soundness_defects
+- 测试缺口：spec_purity.checkOpCallee 在 callee 缺失时的失败关闭兜底没有语料锁定（撤回变异 MS2 后 E0801 全部 24 条仍全绿），建议后续补一个单测锁定
+- 观察项：decl_check/check.ts:1404–1415 在左操作数类型未定、操作数为 null 或字面量时直接写入 builtin callee，属局部补丁；目前右侧有 probe 确认，未发现漏洞
+- D471（条件位加括号的构造表达式仍报 E0105）仍开放；@verify 挂 trait 方法声明被接受（f04）的口径仍未明确，建议 FVM-2 时一并定
+- 交接单写“E0801 正反例 27 条”，E0801 目录实有 24 条，属口径差异，不影响结论

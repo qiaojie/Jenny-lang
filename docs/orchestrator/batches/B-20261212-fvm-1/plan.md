@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,8 @@
 | P01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ：本单需同步闭环已拍板选 A 的 D46 | 低 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 | P02 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 验收线退回（含健全性缺陷 1 个，自主返工）：R1（E0801 漏报）：verify/spec_purity.ts 的方法调用解析落空时静默放行。跨模块/跨包用 | 高 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 | P03 | T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复：FVM-1 给循环 invariant | 低 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
+| P04 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 种子 741214003 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
+| P05 | T-20261212-fvm-1-frontend-attrs-guards-d466 | claude 撞上额度上限（You've hit your 5-hour limit · resets 5pm (Asia/Tokyo)），自动等待至 2026 | 低 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -131,6 +133,28 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 1d39e617 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261212-fvm-1-frontend-attrs-guards-d466。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
 - **相关产出**：提交 `21b66b9c`
+
+#### 步骤 13：主控 fuzz 缺陷基线分流（全部基线既有，不返工）（2026-12-13 15:53:27 +09:00）
+
+- **做了什么**：新种子 741214003 报出的 1 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 14：独立验收与对齐基准（额度上限，自动等待）（2026-12-13 15:57:43 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 5pm (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-13 17:05:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 15：独立返工复核（PASS_WITH_NOTES）（2026-12-13 17:10:40 +09:00）
+
+- **做了什么**：FVM-1 这轮修好了，已验收：规约里的算符、trait 方法调用现在都按编译器实际选中的实现查纯度，查不到就报错，不再漏判。顺手发现一个老问题：在允许 IO 的包里实现内建的 Eq 去做 IO，编译器不报错，已登记为 D473，留给后续单处理。fuzz 报的那个类型缺陷是测试工具没带包上下文造成的假阳性，归入已有的 D364。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m53s · 测试耗时 4m53s · Token 3.07M（in 60 / out 26.4k / think 3.1k / cache 2.59M） · $4.89 · 31 轮
+- **相关产出**：提交 `e75c8c37` · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md)（共 10 个探针文件） · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md) · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
+
+#### 步骤 16：合入本地 develop 并关闭（2026-12-13 17:10:43 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（92082d01，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `92082d01`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -138,11 +162,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h46m（Agent 1h43m + 测试 2h2m）
-- **累计 Token 与费用**：agy 1.98M · claude 22.11M ($8.81)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 4h1m（Agent 1h53m + 测试 2h7m）
+- **累计 Token 与费用**：agy 1.98M · claude 31.78M ($15.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 15 项）**：
   - 基线编译器尚无既有的 R05 §2.2 契约纯度检查路径，本单新建单源模块 verify/spec_purity.ts 并顺排登记 E0801_IMPURE_SPEC_EXPR（现行），首期覆盖本单新增的循环 invariant/decreases 与函数 decreases，不回溯收紧存量 requires/ensures/struct invariant。
   - D466 按用户决策 Q1=B 落地（块结尾 } 语句自终结免 ;，非块语句同行无 ; 报 E0105），同步修复 17 个历史同行漏 ; 的 E0345 语料，并将 D466 台账与 P-41 提案状态更新为“待独立验收”。
   - 历史评审探针 b2_loop_invariant_newline.jn 与 x1_brace_on_own_line.jn 落地后解析错清零，但因探针调用未导入的 print(i) 报 E0347，在 impact_scan 中归为 expected_other_change（非 new_accept）；b3_verify_attr.jn 零诊断通过，x17 精确报 E0105。
@@ -152,4 +176,10 @@
   - 合并时 spin_prune.ts 里循环 invariants/decreases 改为透传基准新增的 allowGenericPred，函数 decreases 与函数契约一样取 true，以便和基准 S3-Spin-2 的泛型谓词剪枝口径一致。
   - 合并 develop（1d12944f）新带入的 2 处 S3-Spin-2 验收探针（own/p5_loop_then.jn、own/p6_join_after_trivial_moves.jn，同行多条 assert 缺分号）已补录进任务日志 impact-predict 的 expected_new_reject，与 D466 裁定 B 一致且 impact_scan 预测外变化归零。
   - 算符纯度与方法调用现已统一消费 e.inst.callee 单源字段（覆盖用户 @operator、显式 impl Eq/Ord、trait 约束与类型集算符及纯内建/负数字面量），verify/spec_purity.ts 已零平行查表，patch_census 相对合并基准增量为 +0。
+  - 新台账 D473（🟡 Minor，基线既有，不计入 soundness_defects）：E0506 未覆盖内建 trait 的实现。包 allow_effects=["IO"] 时 impl Eq 做 IO 零诊断，连带泛型 T: Eq 的 a == b 放在 invariant 里时不报 E0801。探针 s05_builtin_trait_eq_impl_io_pkg/，基线 feb56355 用去掉循环子句的对照版复现
+  - fuzz 种子 741214003 的类型缺陷（E0106-P32 变异“增加实参”为 util.take(mut x, mut x)）与 D364 同根：fuzz 检查器不带包上下文，看不到包内兄弟模块；真实 CLI 在两侧都报 E0346。只在 D364 状态轨迹追加本次实例，仍开放，不计入 soundness_defects
+  - 测试缺口：spec_purity.checkOpCallee 在 callee 缺失时的失败关闭兜底没有语料锁定（撤回变异 MS2 后 E0801 全部 24 条仍全绿），建议后续补一个单测锁定
+  - 观察项：decl_check/check.ts:1404–1415 在左操作数类型未定、操作数为 null 或字面量时直接写入 builtin callee，属局部补丁；目前右侧有 probe 确认，未发现漏洞
+  - D471（条件位加括号的构造表达式仍报 E0105）仍开放；@verify 挂 trait 方法声明被接受（f04）的口径仍未明确，建议 FVM-2 时一并定
+  - 交接单写“E0801 正反例 27 条”，E0801 目录实有 24 条，属口径差异，不影响结论
 <!-- ORCH:END:human_summary -->
