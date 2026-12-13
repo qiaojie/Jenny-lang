@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-fvm-2
-- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：391614c8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h17m（Agent 54m10s + 测试 23m23s）；消耗：agy 1.12M · claude 10.87M ($5.28)
+- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：97340ad0
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h50m（Agent 1h9m + 测试 40m25s）；消耗：agy 1.29M · claude 10.87M ($5.28)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-13 19:12:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 1a633530 |
 | 2026-12-13 19:12:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261213-fvm-2-scalar-loop-smt-z3 |
 | 2026-12-13 19:38:31 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 2 个，自主返工） |
+| 2026-12-13 20:11:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6bb733bb |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 7m41s · regress 12m53s · regress --catalog 0s；合计 20m35s
-- verify：通过 @1a73bbea（第 1 次，1234.9s；regress 50/50）
+- 自检分步耗时：preflight 4m7s · regress 12m55s · regress --catalog 0s；合计 17m2s
+- verify：通过 @e0469666（第 1 次，1022.5s；regress 50/50）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
 - preflight：退出码 0；regress 50/50（复用 1a73bbea）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -38,6 +39,9 @@
 - 依用户决策 Q1 选 A，本单同步更新了 compiler/tests/parser/run_tests.ts:546-564 的 FVM-1 占位测试为 FVM-2 真实 CLI 懒加载冒烟断言，其余改动严格限定在 compiler/src/fv/** 与 compiler/tests/fv/**。
 - 在 Z3 5.4.1 上实测两变量乘除非线性用例 5 个目标：证毕 4、证伪 1、unknown 0（unknown 率 0%），耗时 2,291ms；导出副本 M4 撤回变异暴露 S3 原用例漏测外层出口路径，已在 1a73bbea6 补齐 s3_nested_exit 负例锁并 100% 击杀。
 - 本单未触碰台账、规范卷与 E51/E52 门禁，无需更新台账；聚合体/调用摘要、视图别名描述符/内建表、E51/E52 常驻门禁接入分别按路线留待 FVM-3a、FVM-3b 与 FVM-4。
+- 在 D474（jrt 返回点按当前作用域求值 ensures）口径裁定前，本轮对返回点被内层局部变量遮蔽且被 ensures 引用的形参统一报 FV_UNSUPPORTED_CONSTRUCT 失败关闭，保证任意口径下绝不误判证毕。
+- 验收报告可选项 #4（w02：语句级 @trusted 声明局部绑定 val y = ... 后在后续语句读取 y 报 FV_UNSUPPORTED_CONSTRUCT）属完备性缺口而非健全性漏洞，已按建议在任务日志注明留待 FVM-3a 统一补齐。
+- 本轮无需更新台账（D474 属基线 jrt 既有缺陷，由验收线登记待用户裁定）。
 
 ## 流程摩擦
 
