@@ -3,7 +3,7 @@
 - **任务 ID**：`T-20261214-p23b-p39-2-iter-fn-into-iterate`
 - **所属批次**：`B-20261214-p23b-p39-2`（Wave 2B 首拍，与 `B-20261214-fvm-3a` 零文件重叠并行）
 - **当前阶段**：实施完成（🔎 自检通过，待独立验收）
-- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，代码与测试自检提交 `9c25a7971`，对照基准 `develop`）
+- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，首轮代码提交 `9c25a7971`，返工轮验证提交 `5d66cdb5c`，对照基准 `develop`）
 - **交接单**：[`docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md`](../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **上位权威依据**：
   - [`P-23b v1.2`](../../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（`P23b-Q1`～`Q8` 全部整案拍板，附录 E.3 两处措辞带入第 0 步）
@@ -497,6 +497,26 @@
 | **M2** | 撤回 `E0229` 受限块 `yield` 检查（`decl_check/check.ts`） | `E0229-N1`/`N2`/`N3`（0/3） | **已击杀**（rc=1） |
 | **M3** | 撤回 `E0354` 递归环/深度检测（`decl_check/decl_rules.ts`） | `E0354-N1`/`N2`/`N3`（0/3） | **已击杀**（rc=1） |
 | **M4a / M4b** | 分别撤回 JS（`js/gen.ts` `hoistCtrlVar - 2`）与 C99（`c99/emit_stmt.ts` `hoistedCtrlVar - shift`）嵌套多 `yield` 控制码平移 | `T20_2` 4 层嵌套多 `yield`（JS 实得 `964672` vs `2935272`；C99 实得 `2895372` vs `2935272`） | **双后端均已击杀**（rc=1） |
+
+### 8.5 返工轮 1 执行记录（`F1` / `F2` / `F3`，提交 `5d66cdb5c`）
+
+全部 3 项返工条目均属独立局部根因，零架构变更、零临时补丁、未触发铁律 5 刹车：
+
+| 返工项 | 性质 | 根因与修复落点 | 回归测试锁定 |
+| :--- | :--- | :--- | :--- |
+| **F1**（JS 单 `yield` 直联嵌套委托） | **根本解决** | `compiler/src/backend/js/gen.ts` `m = 1` 直联 `onYield` 发射调用方循环体前未将 `iterExpandStack` 截断回 `callerIterStackLen`，且错误置 `callerIterActive.inIterBody = false`，导致调用方体内外层 `yield` 误报 `yield 不在 iter fn 展开上下文内`；改为发射调用方循环体期间 `splice(callerIterStackLen)` 并在 `finally` 还原，不再清零外层 `inIterBody` | `T20_9_single_yield_delegation_chains`（单 `yield` 委托链 `wrap→mid→leaf`、隐式协议 `for x in s` 条件 `yield`、多 `yield` 包单 `yield`）+ 留出探针 `h13`/`h17`/`h18` |
+| **F2**（`all_fns` / `--all` 排除 `iter fn`） | **根本解决** | `iter fn` 调用不是值（`R01 §6.2.2 #1`），不发射独立函数定义；在 `compiler/src/backend/c99/context.ts`（`all_fns` 种子）、`compiler/src/backend/c99/emit_stmt.ts`（`emitAllFnsEntry`）、`compiler/src/jenny_cli.ts`（`jenny run --all`）及 `compiler/tools/c99_diff.ts`（参数化包装器与 0 参入口枚举）4 处补齐 `!it.isIter` 过滤 | `T20_10_all_fns_excludes_free_iter_fn`（C99 `all_fns` + `jrt` `jenny run --all` 双端）+ 留出探针 `h08` + `c99_diff.ts --full` 0 失败 |
+| **F3**（`tyCoverageGaps` 直接断言） | **根本解决** | 原 `T20_8` 仅检查 `fs.iter.ty !== undefined`，未在 `tyCoverageGaps` 层人为清空隐式 `for` 源节点 `ty`；在 `compiler/tests/c99/p23b_p39_2_iter_fn_tests.ts`（`T20_8`）与 `compiler/tests/core/typed_core_tests.ts`（第 21 项）同时补齐：清空隐式 `for x in s` / `for own y in own b` 的 `iter.ty` 后 `tyCoverageGaps` 必报出该节点，显式 `for z in gen()` 的 `CallExpr` 保持豁免 | `T20_8` + `typed_core_tests.ts` #21（撤回 `ty_coverage.ts:65` `implicit !== true` 立即双红） |
+
+#### 返工提交态实测数字（提交 `5d66cdb5c`）
+- **52 条验收留出探针**：`node docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/run_probes.ts . docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes` → **合计 通过 52 失败 0**（含 `h08`/`h13`/`h17`/`h18` 全绿）；
+- **局部单测**：`p23b_p39_2_iter_fn_tests.ts` **10 / 10 通过**；`typed_core_tests.ts` **22 / 22 通过**；`npx tsc --noEmit` 0 错；
+- **`c99_diff.ts --full`**：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（`G5 spec_corpus runtimeDiffPassed=641, compileOnlyDriverLimitPassed=100, exempt=8, fail=0`，耗时 `120.82s`）；
+- **`spec_corpus.ts --cross-check`**（因返工 F2 触及 `jenny_cli.ts` 敏感入口补跑）：**`3505 条 × 5 遍 + CLI 壳抽检 16 条差异 0`**（耗时 `124.7s`）；
+- **主控自检 `node tools/orchestrator.ts verify`（提交 `5d66cdb5`，耗时 `468.0s`，已入账）**：
+  - `preflight`：通过；`impact_scan`（vs `develop`）：`[PASS]`（0 预测外变化）；
+  - `patch_census`：`[PASS]`（`S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`）；
+  - `regress.ts`：**`50 / 50` 全绿**；`regress.ts --catalog`：**一致**。
 
 ---
 

@@ -149,6 +149,22 @@
   - 按实施 SOP §5 由验收线运行 `regress.ts --full` / `--cross-check` 并补齐独立留出探针；
   - Linux `aarch64` 宿主无 `-m32` 工具链，32 位覆盖 `targetPtrBytes: 4` 的代码生成与布局单测（64 位覆盖原生运行 + ASan/UBSan/LSan + `E46`）。
 
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 **自检通过，待独立验收**（实施线：`agy-code`，返工轮 1，2026-12-14）
+- **返工代码提交**：`5d66cdb5c`（`F1`、`F2`、`F3` 全项根本解决，0 临时补丁）
+  - **F1**：修复 `compiler/src/backend/js/gen.ts` `m = 1` 单 `yield` 直联 `onYield` 发射调用方循环体时的 `iterExpandStack` 栈切换（截断至 `callerIterStackLen` 并在 `finally` 还原，不再清零外层 `inIterBody`）；在 `T20` 新增 `T20_9_single_yield_delegation_chains` 覆盖单 `yield` 委托链、隐式协议条件 `yield` 与多 `yield` 包单 `yield` 三类双端场景。
+  - **F2**：在 `c99/context.ts`（`all_fns` 种子）、`c99/emit_stmt.ts`（`emitAllFnsEntry`）、`jenny_cli.ts`（`jenny run --all`）与 `tools/c99_diff.ts` 全口径排除 `iter fn`（`!it.isIter`）；在 `T20` 新增 `T20_10_all_fns_excludes_free_iter_fn` 锁定双端 `all_fns` / `--all`。
+  - **F3**：在 `T20_8` 与 `compiler/tests/core/typed_core_tests.ts`（#21）补齐 `tyCoverageGaps` 级断言——人为清空隐式 `for x in s` / `for own y in own b` 源节点 `ty` 必被检出，显式 `for z in gen()` 的 `CallExpr` 保持豁免。
+- **返工提交态实测数字（`@ 5d66cdb5c`）**：
+  - 52 条验收留出探针（`run_probes.ts`）：**52 / 52 通过（失败 0）**（`h08`/`h13`/`h17`/`h18` 全绿）；
+  - `c99_diff.ts --full`：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `120.82s`）；
+  - `spec_corpus.ts --cross-check`（因触及 `jenny_cli.ts` 补跑）：**`3505 条 × 5 遍 + CLI 16 条差异 0`**（耗时 `124.7s`）；
+  - `node tools/orchestrator.ts verify`（`5d66cdb5`，耗时 `468.0s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
+  - `p23b_p39_2_iter_fn_tests.ts`：**10 / 10 通过**；`typed_core_tests.ts`：**22 / 22 通过**。
+
 ## 验收结论
 
 - **结论：** 退回返工
