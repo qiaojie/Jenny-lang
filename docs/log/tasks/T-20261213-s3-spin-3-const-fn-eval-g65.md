@@ -1,0 +1,447 @@
+# 任务日志与第 0 步设计卡：T-20261213-s3-spin-3-const-fn-eval-g65
+
+- **任务 ID**：`T-20261213-s3-spin-3-const-fn-eval-g65`
+- **所属批次**：`B-20261213-s3-spin-3`
+- **主题**：`P-30` 切片 3（`S3-Spin-3`）——`const fn` / `const { ... }` 统一 `ConstEval` 引擎、标量原语 `const` 资格与双后端差分 + 闭环 `G-65`
+- **执行方**：`agy-code`（实施线）
+- **独立验收方**：`claude-acceptance`
+- **工作分支**：`orch/T-20261213-s3-spin-3-const-fn-eval-g65`（对照基准 `develop`）
+- **基线 `HEAD` 短哈希**：`bd339c5a0`
+- **当前阶段**：第 0 步（触点扫描与设计卡，不写实现代码）
+- **交接单**：[`docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md`](../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+- **权威规范与提案**：[`P-30 v2`](../../design/specs/proposal/spin_metaprogramming_proposal.md)（§3.3、§5–§6、附录 E 拍板 4A/5A/6A、附录 F.4、附录 G.3 #3）、[`R19`](../../design/specs/reference/19_comptime_and_spin.md)、[`R14`](../../design/specs/reference/14_grammar_reference.md)、[`R15`](../../design/specs/reference/15_diagnostics_registry.md)、[`R17`](../../design/specs/reference/17_builtins_registry.md)、[`R05`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)、[`G-65`](../../ledger/spec_gap_ledger.md#g-65)
+
+---
+
+## 1. 现状基线复现（交接单 §3 #1，基线 `bd339c5a0` 实测）
+
+在仓库根执行 `node compiler/src/jenny.ts check <探针>` 实测结果如下：
+
+| 样本 | 基线实测输出 | 原因定位（`文件:行号`） |
+| :--- | :--- | :--- |
+| `docs/tests/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn` | `4:18 [E0105_JN_PARSE_ERROR] @spin expr { ... } 语法已退役（R19 §1 / D241）`（1 诊断） | 探针为 v1 旧语法 `@spin expr { ... }`；`S3-Spin-1` 已按拍板 4A 退役并提示改用 `const { ... }` |
+| `docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn` | 4 诊断：`4:7 [E0109]`（`ConstFnDecl`）、`15:25 [E0109]`（`ConstBlockExpr`）、`11:24 [E0344]`（`fib(6)` 非常量）、`14:29 [E0345]`（`[BUF_LEN]i32` 长度未折导致与 `[8]i32` 不匹配） | `syntax/core_decl/index.ts:560-565` 与 `syntax/expr_core/index.ts:330-335` 门禁 `E0109`；`verify/decl_check/ctfe.ts:434-438` 不支持函数调用 |
+| `docs/tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn` | 2 诊断：`8:18 [E0105]`（`@spin expr` 已退役）、`3:1 [E0109]`（`@spin fn` 门禁） | 探针为 v1 写法；v2 等价形态 `const fn inf(n: i64) -> i64 { return inf(n + 1) }` + `const { inf(0) }` 将由本单 `MAX_CONST_CALL_DEPTH = 128` 拦截报 `E0354` |
+| `docs/tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn` | 3 诊断：`5:1 [E0109]`、`10:1 [E0109]`（`@spin fn`）、`15:12 [E0347]`（`impure_io` 未声明） | 探针为 v1 写法；v2 等价形态 `const fn impure_io` / `const fn impure_alloc` 将由本单纯度检查在定义处报 `E0354` |
+| `docs/tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn` | 2 诊断：`7:24 [E0105]`（`@spin expr`）、`3:1 [E0109]`（`@spin fn`） | 探针为 v1 写法；v2 等价形态 `const fn calc_size` + `const BUF_LEN: usize = const { calc_size(2) }` / `const DIRECT_LEN: usize = calc_size(2)` + `[BUF_LEN]i32` 将由本单零诊断放行并双端跑通 |
+| `docs/tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn` | 9 诊断：`3:1 [E0105] [词法] 无法识别的字符 "\`"` 等 | 历史探针文件后缀为 `.jn` 但内含 Markdown 围栏；实际 `.jni` 蓝图场景（`.jni` 中写带函数体的 `const fn` 或 `const { ... }`）由 `rd_parser.ts:1475` 与 `check_file.ts:256` 统一收口 |
+| `docs/tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn` | 2 诊断：`8:18 [E0105]`（`@spin expr`）、`3:1 [E0109]`（`@spin fn`） | 探针为 v1 写法；v2 等价形态 `const { double_it(rt_arg) }` 捕获外层运行期形参将由本单报 `E0344_NON_CONST_EXPR` |
+| 临时探针 `g65_probe.jn`（`--target=i686-pc-windows-msvc` 下 `@spin if spin.target_arch == "x86"`） | `2:27 [E0344_NON_CONST_EXPR] 当前目标架构 i686 不在 spin.target_arch 封闭集合（x86_64 \| aarch64 \| wasm32 \| riscv64）内（R19 §3.1）` | `sema/target_config.ts:11, 24-29, 170-177, 220-222` 未将 `"x86"`/`"arm"`/`"freebsd"` 纳入封闭值集 |
+
+---
+
+## 2. 真值源与内建 `const` 资格单源方案（交接单 §3 #2）
+
+### 2.1 `R14` 文法与门禁放开（`grammar-sync`）
+
+1. **核对现状**：
+   - `docs/design/specs/reference/14_grammar_reference.md:159-160`：`ConstFnDecl` 标有 `(* deferred：... *)` 且末尾写死必带 `Block`；
+   - `14_grammar_reference.md:336`：`ConstBlockExpr` 标有 `(* deferred：... *)`；
+   - `compiler/src/grammar/ebnf_sync.ts:154-155` 将 `ConstFnDecl` 与 `ConstBlockExpr` 归为 `tier: "vnext"`；
+   - `compiler/src/syntax/core_decl/index.ts:560-565` 与 `compiler/src/syntax/expr_core/index.ts:330-335` 挂有 `E0109` 门禁；
+   - `compiler/tests/grammar/run_tests.ts:56-58` 断言 `vnext` 列表含 `ConstBlockExpr`、`ConstFnDecl`。
+2. **变更方案**：
+   - `R14:159-160`：`ConstFnDecl` 去掉 `deferred` 注释，并将末尾 `Block` 修订为 **`[ Block ]`**（支持 `.jni` 蓝图与 `library/builtin/*.jni` 声明无体 `pub const fn` 签名，对齐拍板 5A 与交接单 §2.1 #1）；
+   - `R14:336`：`ConstBlockExpr` 去掉 `deferred` 注释；
+   - 移除 `ebnf_sync.ts:154-155`、`syntax/core_decl/index.ts:560-565`、`syntax/expr_core/index.ts:330-335` 对 `ConstFnDecl`/`ConstBlockExpr` 的门禁条目（**保持** `@spin fn` / `@spin for` / `spin.feature(...)` / `DelegateClause` / `YieldStmt` / `NewHeadRecovery` 门禁不变）；
+   - `rd_parser.ts:1475` 位置规则收口：
+     - `.jn` 文件：`isConst && body === null` 报 `E0105_JN_PARSE_ERROR`（`.jn` 中 `const fn` 必须有函数体）；
+     - `.jni` 文件：`isConst && body !== null` 报 `E0105_JNI_PARSE_ERROR`（`.jni` 蓝图 `const fn` 只能声明无体签名，探针 `p13`）；`isConst && body === null` 合法放行；
+     - `.jni` 文件出现 `ConstBlockExpr`：在 `checkBlueprintComptimeDisallowed`（扩展 `spin_prune.ts:110` `checkSpinIfInBlueprint` 并在 `check_file.ts:260` / `sema/check.ts:106` 同入口调用）统一报 `E0105_JNI_PARSE_ERROR`；
+   - `syntax/core_decl/index.ts` 位置禁令：
+     - `parseTraitDecl` / `parseMemberFn`（`:336, 422`）：识别到 `const fn` 报清晰 `E0105`（"`trait` 中不允许声明 `const fn`（R19 §3.1）"）；
+     - `parseImplDecl`（`:474-496`）：当 `forType !== null`（即 `impl Trait for Type`）且成员为 `const fn` 时，报清晰 `E0105`（"`impl Trait` 中不允许声明 `const fn`，仅模块顶层与固有 `impl` 允许（R19 §3.1）"）；同时在 `verify/decl_check/decl_rules.ts` 设失败关闭兜底防线（FC-2）；
+   - 运行 `node src/jenny.ts grammar-sync` 同步三件套（`jenny_grammar.spec.ts`、`GRAMMAR_CHECKLIST.md`、`syntax/index.gen.ts`），更新 `tests/grammar/run_tests.ts:56-58` 的 `vnext` 断言为 `["DelegateClause", "NewHeadRecovery", "YieldStmt"]`。
+
+### 2.2 `R15` 新增 `E0354_SPIN_EVAL_ERROR`（`diag-sync`）
+
+1. **空号核对**：经检索 `docs/design/specs/reference/15_diagnostics_registry.md:133-136`，`E03xx` 码族当前最大已分配号为 `E0353`（`E0353_REDUNDANT_GC_WEAK_NULLABLE`），**`E0354` 确认空闲**。
+2. **新增登记**：
+   - `E0354` | `E0354_SPIN_EVAL_ERROR` | `E` | `现行` | `R19 §3`
+   - 覆盖范围（严格落实拍板 6A、附录 F.4 #2 与交接单 §2.1 #2）：
+     1. `const fn` / `const { ... }` 编译期纯度违例（外部能力标签、调用非 `const` 运行期函数或非 `const` 内建方法、域分配 `new heap/gc/arena/handle/shared/stack`、读写全局 `static`、`dyn` / `fiber` / `.await` / `mask`、`const { ... }` 内使用 `return`）；
+     2. `ConstEval` 单次根求值步数超限（`MAX_CONST_STEPS = 1_000_000`）或调用栈深度超限（`MAX_CONST_CALL_DEPTH = 128`）；
+     3. 编译期构造带 `invariant` 的 `struct` 时断言违例；
+     4. `const fn` / `const { ... }` 执行期间的算术溢出、整数除零/取模除零/`MIN % -1`、移位越界、数组或切片下标越界；
+     5. 编译期求值无 `.jn` 实现体的外部 `const fn` 失败；
+     6. `const fn` 返回类型或 `const { ... }` 产出类型不满足可回填值域 `(TrivialCopy ∧ ¬IsView) ∨ literal`（如 `String`、`[]T`、`str`、`heap T`、`gc T`、`arena T`、`handle T`）。
+   - **与既有诊断码的精确分工**（见 §11 确认项 #1/#2）：
+     - `E0344_NON_CONST_EXPR`：非常量引用、`const { ... }` 捕获外层运行期绑定（`p16`）、非 `const` 类型的顶层/成员 `const` 声明、`spin.*` 封闭集合与未知属性、`T is <Pred>` 非法谓词、以及**不经 `const fn`/`const {}` 的直接标量常量表达式**（如 `const Z: i64 = 10 / 0`、`typeid<Gn<(1 / 0)>>()`、`@spin if (1 / 0 == 0)`，保持 `E0344-N1`/`E0344-N5`/`builtins/run_tests.ts`/`spin_if_tests.ts` 零回归）；
+     - `E0342_CYCLIC_TYPE_OR_CONST`：模块内与跨模块 `const` / `const fn` 常量求值环；
+     - `E0340_INVALID_TYPE_QUERY_TARGET`：普通泛型或泛型 `const fn` 体内写 `const { sizeof<T>() }` / `[sizeof<T>()]u8`；
+     - `E0114_BLUEPRINT_SIGNATURE_MISMATCH`：`.jni` 与 `.jn` 配对声明的 `const` 修饰符不一致（`blueprint_signature.ts:fnDiffs` 新增比对）。
+   - 运行 `node src/jenny.ts diag-sync` 生成 `diagnostics/registry.gen.ts`，同步更新 `tests/diagnostics/run_tests.ts`（158 → 159 码，使用名 124 → 125，`landing.E0354 = "现行"`）。
+
+### 2.3 `library/builtin/scalars.jni` 标量原语 `const` 资格单源方案与完整逐项清单（`builtin-sync`）
+
+1. **单一真值源标记语法**：
+   - 在 `library/builtin/scalars.jni` 中直接使用现行语言语法 **`pub const fn ...`** 标记每个纯确定性方法（与已有 `pub iter fn ...` 完全同构，零新增 `@builtin` Schema 键）；
+   - `builtins_ast.gen.ts` 直接序列化解析后的 `FnDecl`，自动保留 `isConst: true`；
+   - `compiler/src/sema/builtin_sync.ts` 改造点：
+     - `BuiltinMethodEntry`（`:112`）新增 `readonly isConst?: boolean;`；
+     - `recordMethodFromAst`（`:2011, 2018-2036`）：`rawKind` 按 `fn.isIter ? "iter" : fn.isConst === true ? "const" : "—"` 写入 `R17` 表 4 `形态` 列；`methods.push(...)` 携带 `...(fn.isConst === true ? { isConst: true } : {})`；
+     - `expandTargetAliasMethodSig`（`builtin_target_alias.ts`）与 `builtin_sync.ts` 目标别名展开路径原样透传 `isConst`，使 `isize` / `usize` 自动继承 `i64`/`i32` 与 `u64`/`u32` 的全部 `const` 资格；
+     - `parseMarkdownTable`（`:549`）同步解析 `rawKind === "const"`，使 `builtin-check` 对 `R17` 表 4 的 `const` 标记实施零漂移往返校验；
+     - `builtins.gen.ts` 导出带 `isConst?: true` 的 `BUILTIN_METHODS`（及经 `builtin_index.ts` `lookupBuiltinMethod(host, name)?.isConst === true` 唯一查询，`ConstEval` 与纯度检查共用此单源）。
+2. **逐项完整清单（经脚本全量扫描 `library/builtin/scalars.jni` 全部 493 条方法声明核实）**：
+   - **有符号定宽整数 `i8`、`i16`、`i32`、`i64`（自动透传 `isize`）**：
+     - 全四宽共 **37 项**：`wrapping_add`、`wrapping_sub`、`wrapping_mul`、`wrapping_neg`、`wrapping_shl`、`wrapping_shr`、`wrapping_abs`、`saturating_add`、`saturating_sub`、`saturating_mul`、`saturating_abs`、`checked_add`、`checked_sub`、`checked_mul`、`checked_div`、`checked_rem`、`checked_neg`、`checked_shl`、`checked_shr`、`checked_abs`、`overflowing_add`、`overflowing_sub`、`overflowing_mul`、`overflowing_neg`、`overflowing_shl`、`overflowing_shr`、`overflowing_abs`、`count_ones`、`count_zeros`、`leading_zeros`、`trailing_zeros`、`leading_ones`、`trailing_ones`、`rotate_left`、`rotate_right`、`reverse_bits`、`unsigned_abs`；
+     - `i16`/`i32`/`i64`（含 `isize`）另加 **5 项**：`to_le_bytes`、`to_be_bytes`、`from_le_bytes`、`from_be_bytes`、`swap_bytes`；
+     - **明确不标 `const`**：`to_string`（堆分配 `String`）、`try_as`（返回 `! CastError`）；
+     - **说明**：`as<U>` 经语法降级为 `CastExpr`、`@operator(...)` 经语法降级为 `BinaryExpr`/`UnaryExpr`，均由 `ConstEval` 原生支持；**`div_euclid`、`rem_euclid`、`midpoint` 与整数 `abs` 现行 `library/builtin/scalars.jni` 并不存在**（有符号整数已有 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`/`overflowing_abs`），遵守铁律 1/3 不擅自臆造新内建方法。
+   - **无符号定宽整数 `u8`、`u16`、`u32`、`u64`（自动透传 `usize`）**：
+     - 全四宽共 **35 项**：`wrapping_add`、`wrapping_sub`、`wrapping_mul`、`wrapping_neg`、`wrapping_shl`、`wrapping_shr`、`saturating_add`、`saturating_sub`、`saturating_mul`、`checked_add`、`checked_sub`、`checked_mul`、`checked_div`、`checked_rem`、`checked_neg`、`checked_shl`、`checked_shr`、`overflowing_add`、`overflowing_sub`、`overflowing_mul`、`overflowing_neg`、`overflowing_shl`、`overflowing_shr`、`count_ones`、`count_zeros`、`leading_zeros`、`trailing_zeros`、`leading_ones`、`trailing_ones`、`rotate_left`、`rotate_right`、`reverse_bits`、`widening_mul`、`carrying_add`、`borrowing_sub`；
+     - `u16`/`u32`/`u64`（含 `usize`）另加 **5 项**：`to_le_bytes`、`to_be_bytes`、`from_le_bytes`、`from_be_bytes`、`swap_bytes`；
+     - **明确不标 `const`**：`to_string`、`try_as`。
+   - **浮点 `f32`、`f64`**：
+     - IEEE 754 严格确定性位操作与代数方法每型 **25 项**（共 50 项，NaN 输出统一规范化为静默正 NaN）：`is_nan`、`is_infinite`、`is_finite`、`total_cmp`、`to_bits`、`from_bits`、`to_le_bytes`、`to_be_bytes`、`from_le_bytes`、`from_be_bytes`、`is_sign_positive`、`is_sign_negative`、`abs`、`copysign`、`min`、`max`、`clamp`、`floor`、`ceil`、`trunc`、`round`、`round_ties_even`、`mul_add`、`fract`、`sqrt`；
+     - **明确不标 `const`**：`to_string`、`try_as`，以及依赖平台 `libm` 舍入实现、无法保证跨平台比特级一致的超越函数（`cbrt`、`hypot`、`exp`、`exp2`、`ln`、`log2`、`log10`、`powf`、`powi`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`，见 §11 确认项 #3）。
+   - **`char`**：
+     - **6 项**：`from_u32`、`len_utf8`、`is_ascii`、`is_ascii_digit`、`is_ascii_alphabetic`、`is_ascii_whitespace`；
+     - **明确不标 `const`**：`to_string`、`try_as`、`encode_utf8`（可变字节切片写入，暂不列为纯标量 `const` 原语）。
+   - **`bool`**：无新增 `const` 命名方法（`to_string` 堆分配排除；`&`/`|`/`^` 为内建二元算符直接支持）。
+   - **`scalars.jni` 同文件内的定长数组 / 切片 / 区间纯只读与局部变换方法**（支撑交接单 §2.3 #2 "`const fn` 内部局部计算允许借用局部定长数组切片与 `for` 区间"）：
+     - `Array<T, N>`：`len`、`get_opt`、`as_slice`、`as_mut_slice`、`swap`（排除 `get` `! BoundsError`、`as_ptr`/`as_mut_ptr` `raw`）；
+     - `Slice<T>`：`len`、`is_empty`、`slice`、`get_opt`（排除 `get`/`to_string`/`as_ptr`）；
+     - `MutSlice<T>`：`len`、`is_empty`、`as_slice`、`slice`、`slice_mut`、`split_at_mut`、`get_opt`、`swap`（排除 `get`/`to_string`/`as_ptr`/`as_mut_ptr`）；
+     - `Range<T>` / `RangeInclusive<T>`：`is_empty`、`contains`；
+     - 注：`literal`（在 `string.jni` 中）的 `len`/`is_empty`/`byte_at` 如有需要可同步评估（本设计卡默认仅改 `scalars.jni`，若核对线建议一并开放 `literal.len`/`is_empty`/`byte_at` 可在 `step0_notes` 确认）。
+
+---
+
+## 3. 统一 `ConstEval` 架构与 `E43`/`E37` 守恒设计（交接单 §3 #3）
+
+### 3.1 消除平行求值器与严格遵守 `E43`/`E37`
+
+核查现状：
+- `compiler/src/sema/const_eval.ts` 已在 `tools/lower_import_guard.ts:74, 81` 纳入 `LOWER_ALLOWED_SEMA_FILES` 与 `NEUTRAL_SEMA_GUARDED_FILES`，严格禁止导入 `verify/`、`backend/`、`runtime/`、`sema/check.ts` 与 `sema/type_id.ts`；
+- `compiler/src/verify/decl_check/ctfe.ts` 当前维护一套独立的 `evalConstVal` 与私有的 `ConstVal`（`verify/decl_check/context.ts:523`），`sema/spin_prune.ts` 在 `@spin if` 条件求值中也独立做了一套简单求值并在遇到 `const fn`/`const {}` 时报 `E0109`。
+
+**统一架构（零平行引擎、零平行状态表）**：
+
+1. **中立常量值 AST 载荷（`compiler/src/core/const_val.ts` + `core/ast.ts`）**：
+   - 在 `core/`（零外部依赖，所有阶段可导入且不触犯 `E43`）定义全量无损 `ConstVal`：
+     - `int`: `{ kind: "int"; v: bigint; ty: string | null }`
+     - `float`: `{ kind: "float"; v: number; ty: "f32" | "f64" | null; bits: bigint }`（规范化静默正 NaN：`f64` 为 `0x7ff8_0000_0000_0000n`，`f32` 为 `0x7fc0_0000n`）
+     - `bool`: `{ kind: "bool"; v: boolean }`
+     - `char`: `{ kind: "char"; v: string; codePoint: number }`
+     - `str`: `{ kind: "str"; v: string }`（静态 `literal`）
+     - `null`: `{ kind: "null" }`；`some`: `{ kind: "some"; value: ConstVal }`（支持 `checked_*` 等返回 `T?`）
+     - `arr`: `{ kind: "arr"; items: readonly ConstVal[] }` 与 `arr_fill`: `{ kind: "arr_fill"; fill: ConstVal; len: number }`（防大 `fill` 构造内存膨胀）
+     - `tuple`: `{ kind: "tuple"; items: readonly ConstVal[] }`
+     - `struct`: `{ kind: "struct"; typeKey: string; typeName: string; typeArgs?: readonly TypeExpr[]; fieldOrder: readonly string[]; fields: Readonly<Record<string, ConstVal>> }`
+     - `enum`: `{ kind: "enum"; typeKey: string; typeName: string; typeArgs?: readonly TypeExpr[]; variant: string; payloadKind: "unit" | "tuple" | "record"; tupleItems?: readonly ConstVal[]; fieldOrder?: readonly string[]; recordFields?: Readonly<Record<string, ConstVal>> }`
+     - `void`: `{ kind: "void" }`（仅语句/过程内部）与 `abstract`: `{ kind: "abstract"; ty: string | null }`（仅泛型定义处未实例化 `const N` 占位，永不落盘后端）；
+   - 在 `core/ast.ts` 中：`ConstBlockExpr` 与 `ConstDecl` 新增可选注解字段 `constVal?: ConstVal`，并将 **`"constVal"` 加入 `NON_CHILD_KEYS`**（`core/ast.ts:106`），防止任何 AST 反射遍历误入常量值对象；删除 `verify/decl_check/context.ts:523` 的旧私有 `ConstVal` 定义，统一 `import type { ConstVal } from "../../core/const_val.ts"`。
+
+2. **统一引擎主体（`compiler/src/sema/const_eval.ts`）**：
+   - 保留现有第 1 层整型原语与 `makeEvalConstInt` 对外签名兼容，同时在同一模块内构建统一 `evalConstExpr` / `evalConstBlock` 引擎（可按需拆分 `sema/const_eval_builtins.ts` 纯内建求值子模块并同步登记入 `LOWER_ALLOWED_SEMA_FILES` 与 `NEUTRAL_SEMA_GUARDED_FILES`，严守 `E43`）；
+   - **零模块级可变状态（`E37` 守恒）**：单次根求值创建独立 `ConstEvalSession` 局部对象：
+     - `steps: number`（上限 `MAX_CONST_STEPS = 1_000_000`，每次语句/表达式/循环迭代/调用均递增，超限立停返回 `errKind: "step_limit"`）；
+     - `callDepth: number`（上限 `MAX_CONST_CALL_DEPTH = 128`，每次 `const fn` 调用递增、返回递减，超限立停返回 `errKind: "recursion_limit"`）；
+     - `visitingConsts: Set<string>`（按 `DeclKey` 防常量初始化环，命中返回 `errKind: "cycle"` → `E0342`）；
+     - `constCache: Map<string, ConstVal>`（单次求值会话内局部缓存，不跨文件残留）；
+   - **`ConstEvalEnv` 适配器接口（打破所有反向依赖）**：
+     - `targetPtrBytes: 4 | 8`；
+     - `lookupTopConst` / `lookupAssocConst` / `resolveConstParam` / `resolveHostName` / `resolveTypeAlias` / `resolveTypeName`；
+     - `lookupConstFn(declKey, bareName)` → 返回 `{ fn: FnDecl; modKey: string; ownerType?: TypeExpr }`（查到无体声明 `body === null` 返回 `no_body` → 失败关闭报 `E0354`）；
+     - `lookupInherentConstMethod(hostKey, methodName, receiverTy)` → 返回固有 `impl` 上的 `const fn` 声明与 `implTypeParams` 绑定；
+     - `lookupStructDecl(typeKey)` → 返回结构体定义（含合并配对 `.jni`/`.jn` 后的全部 `InvariantClause`/`InvariantBlock` 表达式）；
+     - `lookupEnumDecl(typeKey)` → 返回枚举定义；
+     - `evalTypeQuery(e, typeSubst)` → 回调委托 `sema/type_id.ts`（代入泛型 `const fn` 当前调用点具体类型实参 `typeSubst` 后求 `sizeof`/`alignof`/`typeid`）；
+   - **支持的语言子集（执行语义与 `jrt`/C99 100% 比特级对齐）**：
+     - 表达式：全部字面量（含后缀、`f32`/`f64` IEEE 754 规范化）、`GroupExpr`（透明兼容 Surface AST）、一元（`-`/`~`/`!`）、二元（算术/位运算/移位/比较/逻辑短路 `&&`/`||`）、`CastExpr`（`.as<T>()`；禁止 `.try_as<T>()`）、`ConstructExpr`（标量、`[N]T { ... }`、`[N]T { fill: v }`、结构体记录构造并立即强检全部 `invariant` 子句）、`ArrayLitExpr`、`TupleExpr`、`FieldExpr`（结构体字段、元组 `.pN`、关联常量、模块限定常量、枚举单元变体）、`IndexExpr`（定长数组与局部切片下标读写，越界报 `index_out_of_bounds` → `E0354`）、`CallExpr`（自由 `const fn`、固有 `impl` 关联/实例 `const fn`、泛型 `const fn` 具体代入、枚举元组/记录变体构造、`library/builtin/scalars.jni` 已标记 `isConst: true` 的纯内建原语）、`IfExpr`（含 `if x is Pattern`）、`MatchExpr`（全模式匹配与守卫）、`IsTestExpr`、`CoalesceExpr`（`??`）、`ConstBlockExpr`、`TypeQueryExpr`（具体类型或已代入泛型 `const fn` 的 `T`）、`NullExpr`；
+     - 语句与局部帧：局部 `val`（含模式解构）、`var`、赋值 `=` 与复合赋值 `+=`/`-=`/`*=`/`/=`/`%=`/`&=`/`|=`/`^=`/`<<=`/`>>=`（支持标量/结构体字段/数组与可变切片元素原位修改，以及 `mut self` / `mut` 形参按引用别名回写）、`ExprStmt`、`If`/`Match`/`GuardStmt`、`WhileStmt`（含 `while is`）、`ForStmt`（区间 `lo..hi` / `lo..=hi`、定长数组与局部切片迭代）、`BreakStmt`/`ContinueStmt`（含 `:label` 标签）、`ReturnStmt`（仅 `const fn` 内合法，`const { ... }` 内静态报 `E0354`）；
+     - **局部切片支持**：`const fn` 体内借用局部 `[N]T` 的 `.as_slice()` / `.as_mut_slice()` / `arr[lo..hi]` 以 `{ kind: "slice_ref"; backing: MutableArrayCell; offset: number; len: number; mutable: boolean }` 仅存于求值帧内（支持读写、`.len()`、`.is_empty()`、`.slice()`、`.swap()` 与 `for` 遍历），在返回/回填出口处被静态 `isLiftableConstType` 与动态 `isLiftableConstVal` 双重拦截，绝不逃逸至常量值域。
+
+3. **三大入口统一接入（零平行求值器）**：
+   - **入口 A：`verify/decl_check/ctfe.ts` + `sema/check.ts`**（主语义通道）：
+     - `sema/check.ts` 将已装载依赖模块（`depMods`）的 `coreOf(dep.implFile)` 收集为 `constFnImplFiles` 透传给 `checkDeclRulesWithIndex` → `buildIndex`（递归覆盖 `dep` 自身的导入闭包，保证跨多层模块调用 `pub const fn` 均可找到 `.jn` 实现体）；
+     - `DeclIndex` 新增只读 `constFnBodies: Map<string, FnDecl>`、`constMethodBodies: Map<string, { fn: FnDecl; impl: ImplDecl }[]>` 与 `mergedStructInvariants: Map<string, readonly Expr[]>`，全部严格按 `DeclKey` / `unameOfKey` 建键，绝不把 `dep.implFile` 的私有声明漏进 `idx.fns` / `idx.structs`；
+     - `ctfe.ts` 委托 `sema/const_eval.ts` 执行 `const` 声明、`[N]T` 数组长度、常量泛型实参、`ConstBlockExpr` 求值，并按 §2.2 分工发射精确诊断（`E0354` / `E0344` / `E0342` / `E0340`）；
+     - 泛型 `const fn` 具体调用点（如 `ilog2(16u64)`）：读取 `callExpr.inst.call.dictArgs`（以及 `implArgs`）构造 `typeSubst: Map<string, TypeExpr>` 传入 `ConstEval`；若调用点位于泛型函数体内部且依赖未实例化 `T`，在定义处不求值（仅做定义处类型与纯度检查），等到具体调用点代入后再求值（严格符合附录 G.3 #3）。
+   - **入口 B：`sema/spin_prune.ts`**（`@spin if` 预解析静态条件）：
+     - `PruneCtx.constFns` 从 `Set<string>` 升级为 `Map<string, S.FnDecl>`（并收集本模块局部固有 `impl` `const fn` / `struct` / `enum`），在 `@spin if` 条件中遇到本模块 `const fn` 调用或 `const { ... }` 块时，直接调用统一 `sema/const_eval.ts`（传入本模块 Surface AST 适配器），不再报 `E0109`；
+     - 保持 `spin.feature(...)`、`@spin if` 条件内的 `sizeof`/`alignof`/`typeid` 与预解析期尚未装载的跨模块导入常量/函数继续报 `E0109`。
+   - **入口 C：`sema/type_id.ts`**（经 `sema/const_eval.ts#makeEvalConstInt`）：
+     - `buildConstIntIndex` 同步收录本批文件中的 `const fn`、固有 `impl` `const fn`、`struct`（含 `invariant`）、`enum`，使 `makeEvalConstInt`（服务 `layout.ts`、`type_id.ts`、`mono.ts`、`gen.ts` 计算 `[calc_len()]T` 布局尺寸）直接走同一 `evalConstExpr`，零第二套实现。
+
+### 3.2 定义处纯度检查与捕获屏障（`verify/decl_check/const_purity.ts` 或 `ctfe.ts` 统一入口）
+
+在 `decl_check` 内建立单一 `checkConstPurity(dc, node, mode: "const_fn" | "const_block")` 函数，在两个位置调用：
+1. **`const fn` 定义处**（`decl_rules.ts:visitFn`，无论是否被编译期调用，确保未被调用的 `const fn` 也在定义处捕获全部纯度违例与非可回填返回类型）：
+   - 返回类型检查：非泛型具体返回类型（或泛型 `const fn` 的类型集候选展开）必须满足 `isLiftableConstType`（`(TrivialCopy ∧ ¬IsView) ∨ literal`，对泛型形参 `T` 检查其全部类型集候选或约束是否满足，无约束或可能为 `String`/视图时报 `E0354`；注：带 `T: UnsignedInt` 等标量类型集约束的泛型 `const fn` 返 `T` 或 `isize` 均通过）；
+   - 体内逐节点纯度检查：
+     - 禁止 `NewExpr`（`new heap` / `new gc` / `new arena` / `new handle` / `new shared` / `new stack`）→ `E0354`；
+     - 禁止读写模块级 `static`（通过 `IdentExpr.declKey` / `FieldExpr.declKey` 查 `idx.statics`）→ `E0354`；
+     - 禁止 `AwaitExpr`、`MaskStmt`（含 `mask [Unsafe]`）→ `E0354`；
+     - 禁止构造或擦除 `dyn Trait`（含 `e.coerce` 含 `ToDyn` 或 `e.ty` 含 `TypeDyn`）→ `E0354`；
+     - 禁止函数体内的非 `const` 调用：依据 `CallExpr.inst.callee`（单源！`core/ast.ts:75-81`）：
+       - `fn` / `fns`：被调 `FnDecl.isConst !== true` → `E0354`；
+       - `trait_method`：trait 方法不可为 `const fn` → `E0354`；
+       - `indirect`（函数值/闭包间接调用）→ `E0354`；
+       - `builtin`：查 `lookupBuiltinMethod(host, name)?.isConst === true`（来自 `library/builtin/scalars.jni` 单源），否则 → `E0354`（同步拦截 `io.println`、容器堆分配、`to_string`、`try_as` 等全部非纯内建）；
+       - `ctor`（变体构造）：允许；
+     - 禁止用户自定义非 `const` `@operator` 重载调用（`e.inst.opCall` 所指方法 `isConst !== true` → `E0354`）；
+     - 禁止 `CastExpr(checked === true)`（`.try_as<T>()`）、`PropagateExpr`（`?`）、`RaiseStmt`（`raise`）、`CatchExpr`（`const fn` 无 `! E` 错误域）→ `E0354`；
+     - 禁止闭包字面量 `ClosureExpr` → `E0354`。
+2. **`const { ... }` 内联块处**（`decl_check/check.ts`）：
+   - 隔离外层运行期绑定：块内仅可见外层 `constParams`、模块级 `const`、`const fn` 与类型；若标识符命中外层运行期 `env`（形参、`self`、局部 `val`/`var`）报 **`E0344_NON_CONST_EXPR`**（闭环 `p16`）；
+   - 设置 `dc.state.ctx.inConstBlock = true`：块内对未实例化泛型形参 `T` 调用 `sizeof<T>()`/`alignof<T>()`/`typeid<T>()` 报 **`E0340_INVALID_TYPE_QUERY_TARGET`**；
+   - 块内出现 `ReturnStmt` 报 **`E0354_SPIN_EVAL_ERROR`**；
+   - 复用同一 `checkConstPurity(..., "const_block")` 检查块体；
+   - 校验块结果类型满足 `isLiftableConstType`（否则报 `E0354`）；
+   - 调用统一 `evalConstBlock` 折叠求值并单次提交 `e.constVal` 与 `e.ty`。
+
+---
+
+## 4. 回填值域与双后端折叠落点（交接单 §3 #4）
+
+### 4.1 可回填值域判定 `isLiftableConstType`
+
+与 `sema/predicates.ts` 共享同一套分类规则（零第二套谓词逻辑）：
+- 允许类型集合：`t` 展开值别名后满足：
+  1. `literal`；
+  2. 标量基元：`i8`/`i16`/`i32`/`i64`/`isize`/`u8`/`u16`/`u32`/`u64`/`usize`/`f32`/`f64`/`bool`/`char`；
+  3. `TypeNullable(inner)`：当 `inner` 递归可回填（覆盖 `checked_*` 返回 `i32?` 等）；
+  4. `TypeArray(elem, N)`：当 `elem` 递归可回填；
+  5. `TypeTuple(items)`：当每一项递归可回填；
+  6. 名义 `struct` / `enum`（不含 `error` 与不透明堆容器如 `String`/`Vec`/`SlotBuf`）：当其满足 `TrivialCopy ∧ ¬IsView` 且全部字段 / 全部变体载荷递归可回填（带 `seen` 防递归类型环）。
+- 明确拒绝：`String`、`[]T`、`mut []T`、`str`、`heap T`、`gc T`、`arena T`、`handle T`、`raw T`、`shared T`、`dyn Trait`、`fn(...)`、`T ! E`、`void`、`never`、含 `NeedsDrop` 的任何结构体/枚举。
+
+### 4.2 `CoreExpr` 注解与双后端无损折叠路径
+
+| 阶段 / 模块 | `ConstBlockExpr` 处理 | `ConstDecl` 处理 | 失败关闭策略 |
+| :--- | :--- | :--- | :--- |
+| **`core/ast.ts` & `core/const_val.ts`** | `ConstBlockExpr.constVal?: ConstVal`（进 `NON_CHILD_KEYS`） | `ConstDecl.constVal?: ConstVal`（进 `NON_CHILD_KEYS`） | `abstract` 绝不写入 `constVal` |
+| **`backend/lower/mono.ts`** | 不再递归 `scanBlock(e.body)`（避免把仅编译期使用的 `const fn` 拉进运行期单态表），仅扫描 `e.ty`（及 `constVal` 中的具体 `struct`/`enum` 类型）登记布局 | 同左，若 `cd.constVal` 已折叠仅确保 `cd.type` 布局已登记 | 未折叠泛型 `impl<T>` 关联常量仍按原路径 `scanExpr(cd.value)` |
+| **`backend/lower/cleanup.ts`** | 纯折叠值无运行期析构，`:1076` 改为空操作（替换原 `throw LowerUnsupportedError`），`:240` 返回 `false` | 不变 | 折叠后无局部槽 |
+| **`backend/lower/gc_roots.ts` & `gc_guards.ts`** | `exprMayHitSafepoint` 返回 `false`；`walkExprRoots` / `walkExprGuards` 对 `ConstBlockExpr` 为空操作（无安全点、无 GC 根、无守卫） | 不变 | 纯值域绝不含 `GcTrace` |
+| **`backend/c99/emit_expr.ts`（+ 新纯辅助 `emit_const.ts` 或放 `emit_expr.ts`）** | `case "ConstBlockExpr":` 调 `emitConstVal(ctx, e.constVal, resTy)`，替换 `:329` 原 `C99UnsupportedError` | `emitIdentExpr:411`、`emitFieldExpr:139, 185` 优先检测 `cd.constVal !== undefined`，直接调 `emitConstVal(ctx, cd.constVal, cd.type)` | `e.constVal === undefined` 时直接抛 `C99CodegenError("UNFOLDED_CONST_BLOCK")`（零回退） |
+| **`backend/js/gen.ts` & `arena_elide.ts`** | `gen.ts` `case "ConstBlockExpr":` 调 `emitConstValJs(e.constVal, want ?? e.ty, e.span)`；`arena_elide.ts:1233, 2046` 补 `case "ConstBlockExpr":` 视作纯无害常量 | `emitConst:1846` 优先读 `d.constVal`，直接发射折叠常量；`gen.ts` 保留 `emitFn` 对 `const fn` 正常发射运行期 JS 函数以支持双栖调用 | `e.constVal === undefined` 时抛 `Unsupported` 失败关闭 |
+
+**双端比特级一致关键细节**：
+- **整数**：C99 按目标位宽（32/64 位 `intptr_t`/`uintptr_t`、`int8_t`..`uint64_t`）发射，`INT64_MIN` 发射为 `(-9223372036854775807LL - 1LL)`，`INT32_MIN` 发射为 `(-2147483647 - 1)` 规避 C99 词法溢出告警；`jrt` 发射 `rt.int(<v>n, "<ty>")`。
+- **浮点**：C99 通过位模式辅助 `jn_const_f32_bits(0x...u)` / `jn_const_f64_bits(0x...ULL)`（内部 `memcpy` 零 strict-aliasing UB）按 `ConstVal.bits` 精确还原 `-0.0`、`NaN`（`0x7fc00000` / `0x7ff8000000000000`）、`±Inf` 与次正规数；`jrt` 同样由 `DataView` / `Float32Array` / `Float64Array` 精确还原比特。
+- **聚合值**：`struct` 按 `LayoutRegistry` 字段名生成 C99 复合字面量（零尺寸结构体用现有 dummy 字段规则）、`jrt` 用 `rt.struct(typeName, {...})`；`enum` 按 `LayoutRegistry` 变体 `tag` 与 `payload` 生成 C99 标记联合、`jrt` 用 `rt.enumv(...)`；`[N]T` 与 `arr_fill` 生成 C99 定长数组包装结构、`jrt` 用 `rt.arr(...)`；`tuple` 生成 `.p0`/`.p1` 结构、`jrt` 用 `rt.tuple([...])`；`T?` 生成 `.has_value`/`.value`、`jrt` 用 `null`/内层值；`literal` 走 C99 `ctx.internStaticStr(v)`、`jrt` 走 `rt.strLit(v)`。
+
+---
+
+## 5. `G-65` 闭环方案（已于 2026-12-12 拍板选 A）
+
+1. **`compiler/src/sema/target_config.ts`**：
+   - `TargetArch`（`:11`）扩充为 `"x86_64" | "x86" | "aarch64" | "arm" | "wasm32" | "riscv64"`；
+   - `TargetOs`（`:10`）扩充为 `"linux" | "macos" | "windows" | "wasi" | "freebsd" | "freestanding"`；
+   - `SPIN_TARGET_ARCH_SET`（`:24`）加入 `"x86"`、`"arm"`；`SPIN_TARGET_OS_SET`（`:16`）加入 `"freebsd"`；
+   - `KNOWN_UNSUPPORTED_OS_SEGMENTS`（`:152`）移除 `"freebsd"`（保留 `"netbsd"`/`"openbsd"`/`"solaris"` 等）；
+   - `KNOWN_32BIT_UNSUPPORTED_ARCHS`（`:170`）移除 `i386`/`i486`/`i586`/`i686`/`x86`/`ia32` 与 `arm`/`armv6`/`armv7`/`armv7a`/`armv7l`/`armv7s`/`thumbv6m`/`thumbv7m`/`thumbv7em`（保留 `riscv32`/`mips`/`mipsel`/`powerpc` 等）；
+   - `parseTargetTriple`（`:199-265`）：
+     - `i386`/`i486`/`i586`/`i686`/`x86`/`ia32` → `{ kind: "ok", value: "x86" }`，`ptrBytes = 4`；
+     - `arm`/`armv6`/`armv7`/`armv7a`/`armv7l`/`armv7s`/`thumbv6m`/`thumbv7m`/`thumbv7em` → `{ kind: "ok", value: "arm" }`，`ptrBytes = 4`；
+     - `freebsd` 或 `seg.startsWith("freebsd")` → `{ kind: "ok", value: "freebsd" }`；
+   - `detectHostTarget`（`:268-314`）：`process.platform === "freebsd"` → `"freebsd"`；`process.arch === "ia32"` → `"x86"`；`process.arch === "arm"` → `"arm"`。
+2. **规范、台账与测试**：
+   - 更新 `R19 §3`（`docs/design/specs/reference/19_comptime_and_spin.md:157-166`）封闭集合表格与示例（未覆盖示例改为 `mips` / `solaris`）；
+   - 更新 `docs/ledger/spec_gap_ledger.md` 中 `G-65` 总览状态与详情卡片（严格只追加新轨迹行：`待验收（已回填落地）`）；
+   - 更新 `compiler/tests/sema/spin_if_tests.ts:570-590`（`i686-pc-windows-msvc` 验证 `spin.target_arch == "x86"` 且 `spin.target_pointer_width == 32`；`armv7-unknown-linux-gnueabihf` 验证 `"arm"` + `32`；`x86_64-unknown-freebsd` 验证 `"freebsd"` + `64`；未知三元组如 `mips-unknown-linux-gnu` / `x86_64-unknown-solaris` 仍失败关闭报 `E0344`）及 `compiler/tests/spec_corpus/E0344/E0344-P5.jn`。
+
+---
+
+## 6. 全仓触点扫描矩阵、逐阶段核对与并发防撞核查（SOP §4.2 #2/#3 + 交接单 §3 #5）
+
+### 6.1 实际检索目录与命令（供验收线同口径复核）
+
+1. 全仓 `ConstBlockExpr` 触点：
+   `grep -rn --exclude='*.gen.ts' "ConstBlockExpr" compiler/src/`
+2. 全仓 `Expr` 消费点总览（以同级无子表达式 `TypeQueryExpr` 锚定）：
+   `grep -rn --exclude='*.gen.ts' 'case "TypeQueryExpr"' compiler/src/`
+3. 全仓 `FnDecl` / `ConstDecl` / `ConstBlockExpr` 构造与浅拷贝点：
+   `grep -rn --exclude='*.gen.ts' 'kind: "FnDecl"\|kind: "ConstDecl"\|kind: "ConstBlockExpr"' compiler/src/`
+4. 全仓 `.jn` / `.jni` 存量 `const fn` / `const {` / `const ...: str` / `G-65` 语料与探针扫描：
+   `grep -rn "const fn\|const {" --include="*.jn" --include="*.jni" compiler/ benchmarks/ library/ docs/tests/`
+   `grep -rn "const [A-Za-z0-9_]*\s*:\s*\(str\|\[\]\)" --include="*.jn" --include="*.jni" . | grep -v "docs/design/archive/"`
+   `grep -rn '"x86"\|"arm"\|"freebsd"' --include="*.jn" --include="*.jni" compiler/ benchmarks/ library/ docs/tests/`
+
+### 6.2 逐阶段触点矩阵（所有检索命中文件逐一标明“改 / 不改，因为…”）
+
+| 流水线阶段 | 文件 | 处置 | 理由与具体改动 |
+| :--- | :--- | :---: | :--- |
+| **真值源与规范** | `docs/design/specs/reference/14_grammar_reference.md` | **改** | 解除 `ConstFnDecl` / `ConstBlockExpr` 的 `deferred`；`ConstFnDecl` 末项 `Block` 改为 `[ Block ]` |
+| | `docs/design/specs/reference/15_diagnostics_registry.md` | **改** | 新增 `E0354_SPIN_EVAL_ERROR`（`现行`）；精确 `E0344` 与 `E0354` 分工 |
+| | `library/builtin/scalars.jni` | **改** | 为 §2.3 清单中的全部纯标量/数组/切片/区间原语标 `pub const fn` |
+| | `docs/design/specs/reference/17_builtins_registry.md` | **改（生成）** | 经 `builtin-sync` 自动回填表 4 `形态` 列 `` `const` `` |
+| | `docs/design/specs/reference/19_comptime_and_spin.md` | **改** | 新增/扩充 `const fn` 与 `const { ... }` 权威正文并转正为“现行”；更新 §3 `G-65` 封闭值集与 §4 门禁表 |
+| | `docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md` | **改** | 补充 `.jni` 蓝图允许无体 `pub const fn` 声明、双侧 `const` 配对（`E0114`）及 `.jni` 禁写 `const fn` 体与 `const {}` |
+| | `docs/design/specs/proposal/spin_metaprogramming_proposal.md` | **改** | 卷首状态记录 `S3-Spin-3` 实施完成（待独立验收） |
+| | `docs/design/specs/tests/regression_catalog.md` | **改** | 更新 `E1`/`E2`/`E11`/`E26` 计数基线与新增回归用例登记 |
+| | `docs/ledger/spec_gap_ledger.md` | **改** | `G-65` 总览与卡片状态轨迹只追加推进为“待验收（已回填落地）” |
+| **1. 前端解析与门禁** | `compiler/src/grammar/ebnf_sync.ts` | **改** | 移除 `ConstFnDecl`/`ConstBlockExpr` 的 `vnext` 标记 |
+| | `compiler/src/grammar/jenny_grammar.spec.ts` / `GRAMMAR_CHECKLIST.md` / `syntax/index.gen.ts` | **改（生成）** | 由 `grammar-sync` 自动生成（禁手改） |
+| | `compiler/src/grammar/production_probes.ts` | **不改** | 已有 `ConstFnDecl`（`:43`）与 `ConstBlockExpr`（`:170`）探针，无需变更 |
+| | `compiler/src/syntax/core_decl/index.ts` | **改** | 去除 `ConstFnDecl` `E0109` 门禁；`parseTraitDecl`/`parseImplDecl` 拦截 `trait` 与 `impl Trait` 中的 `const fn`（`E0105`） |
+| | `compiler/src/syntax/expr_core/index.ts` | **改** | 去除 `ConstBlockExpr` `E0109` 门禁 |
+| | `compiler/src/frontend/rd_parser.ts` | **改** | `:1475` 区分 `.jni`（允许无体 `const fn`，禁止带体 `const fn` 报 `E0105_JNI`）与 `.jn`（禁止无体 `const fn`） |
+| | `compiler/src/frontend/ast_printer.ts` | **不改** | `:423`（`ConstBlockExpr`）与 `:624`（`d.isConst ? "const "`）已正确支持往返打印 |
+| | `compiler/src/frontend/surface_ast.ts` | **不改** | `ConstBlockExpr` 与 `FnDecl.isConst` 已存在，无结构字段变更 |
+| | `compiler/src/frontend/blueprint_signature.ts` | **改** | `fnDiffs`（`:433`）新增 `(bf.isConst === true) !== (mf.isConst === true)` 比对报 `E0114` |
+| | `compiler/src/check_file.ts` | **改** | `.jni` 蓝图禁令调用扩展为同时拦截 `ConstBlockExpr`（`p13`） |
+| **2. Core IR 与中立 `sema/`** | `compiler/src/core/const_val.ts`（新） | **改（新增）** | 定义全量无损中立 `ConstVal` 与 IEEE 754 NaN 规范化工具（零外部依赖） |
+| | `compiler/src/core/ast.ts` | **改** | `ConstBlockExpr`/`ConstDecl` 增 `constVal?: ConstVal`；`NON_CHILD_KEYS` 加入 `"constVal"` |
+| | `compiler/src/sema/const_eval.ts`（+ 可选纯子模块 `const_eval_builtins.ts`） | **改** | 升级为全仓统一 `ConstEval` 引擎（语句/控制流/循环/递归/局部切片/`invariant`/泛型代入/纯标量原语/双上限，零全局状态、过 `E37`/`E43`） |
+| | `compiler/src/sema/builtin_sync.ts` & `builtin_target_alias.ts` & `builtin_index.ts` | **改** | 解析/透传/生成 `isConst` 与 `R17` `const` 形态列；同步生成 `builtins.gen.ts`、`builtins_ast.gen.ts` |
+| | `compiler/src/sema/target_config.ts` | **改** | `G-65`：扩充 `"x86"`/`"arm"`/`"freebsd"` 封闭值集、三元组归一与宿主映射 |
+| | `compiler/src/sema/spin_prune.ts` | **改** | `.jni` 禁令覆盖 `ConstBlockExpr`；`@spin if` 条件中 `const fn`/`const {}` 委托统一 `sema/const_eval.ts` |
+| | `compiler/src/sema/type_subst.ts` | **改** | `:221` `substConstExprParams` 补齐 `CallExpr`/`CastExpr`/`FieldExpr`/`ConstructExpr`/`ConstBlockExpr` 递归代入；`:1838` `rebindTraitContractExpr` 已含 `ConstBlockExpr` 无需改 |
+| | `compiler/src/sema/check.ts` | **改** | 收集 `depMods` 的 `coreOf(dep.implFile)` 作为只读 `constFnImplFiles` 透传给 `checkDeclRulesWithIndex`；`.jni` 禁令覆盖 `ConstBlockExpr` |
+| **3. 名字解析与静态验证** | `compiler/src/resolve/resolver.ts` | **改** | `walkExpr` 显式增加 `case "ConstBlockExpr": walkBlock(stack, e.body); return;`（与默认行为一致但显式化以便防线核查） |
+| | `compiler/src/verify/decl_check.ts` & `decl_index.ts` & `context.ts` & `codes.ts` | **改** | 接透传 `constFnImplFiles` 建 `constFnBodies`/`constMethodBodies`/`mergedStructInvariants`；登记 `E0354`；`FnCtx` 增 `inConstBlock`；`context.ts` 复用 `core/const_val.ts` |
+| | `compiler/src/verify/decl_check/ctfe.ts` | **改** | 委托统一 `sema/const_eval.ts`；升级 `isValidConstType` → `isLiftableConstType`；新增单一 `checkConstPurity` 与 `evalConstBlockForCheck` |
+| | `compiler/src/verify/decl_check/synth.ts` & `check.ts` & `unprovable.ts` & `decl_rules.ts` | **改** | `synthRaw` 支持 `ConstBlockExpr`；`checkRulesAt` 对 `ConstBlockExpr` 实施隔离捕获屏障（`E0344`）、`inConstBlock` 禁未实例化 `T`（`E0340`）、纯度/回填检查与 `constVal` 折叠提交；`unprovable.ts:118` 移除 `ConstBlockExpr` 豁免；`decl_rules.ts` 在 `const fn` 定义处跑纯度/返回类型检查与 `trait`/`impl Trait` 兜底拦截 |
+| | `compiler/src/verify/decl_check/patterns.ts` | **不改** | `:770` `isNominal` 对 `ConstBlockExpr` 返回 `false`，强制 `val x: T = const { ... }` 显式类型标注，符合 `R01 §1.1` |
+| | `compiler/src/verify/borrow_cfg/ir.ts` & `build.ts` | **改** | `BcExpr` 新增 `const_block` 节点，`:764` 旁补 `case "ConstBlockExpr":`；`:1787` 合成 `FnDecl` 仅用于临时体包装不丢 `isConst` |
+| | `compiler/src/verify/ownership/flow.ts` & `origin.ts` | **改** | `checkExpr` 在隔离帧中检 `const_block` 内部所有权（捕获块内 `E0106`/`E0201`/`E0202`），不污染外层流；`origin` 返回空来源 |
+| | `compiler/src/verify/effect_inferencer.ts` | **改** | `scanExpr` 显式补 `case "ConstBlockExpr": return;`（折叠后零运行期效果） |
+| | `compiler/src/verify/bounds_prover.ts` | **改** | `scanExpr` 显式补 `case "ConstBlockExpr": walkBlock(ctx, x.body, childEnv(e), listed); return;`（不污染外层事实） |
+| | `compiler/src/verify/ffi/unsafe_boundary.ts` | **不改** | `:542` 已遍历 `ConstBlockExpr.body`，自动拦截块内非法 `Unsafe` |
+| | `compiler/src/verify/spec_purity.ts` | **不改** | `:120, 571, 699` 已完整遍历 `ConstBlockExpr.body` |
+| | `compiler/src/verify/ty_coverage.ts` | **不改** | 反射遍历自动断言 `ConstBlockExpr` 及其内部所有值表达式 100% 具 `ty`（`NON_CHILD_KEYS` 跳过 `constVal`） |
+| **4. 降级层与双后端** | `compiler/src/backend/lower/mono.ts` | **改** | `:2150` `ConstBlockExpr` 改为仅登记结果与 `constVal` 所需类型布局，不把纯编译期 `const fn` 调用拖入运行期单态表 |
+| | `compiler/src/backend/lower/cleanup.ts` | **改** | `:240` 返回 `false`，`:1076` 改为折叠后空操作（移除 `throw LowerUnsupportedError`） |
+| | `compiler/src/backend/lower/gc_roots.ts` & `gc_guards.ts` | **改** | `ConstBlockExpr` 无安全点、无 GC 根、无守卫（`exprMayHitSafepoint` 返 `false`，walk 为空操作） |
+| | `compiler/src/backend/c99/emit_expr.ts` & `emit_agg.ts` & `context.ts` | **改** | 新增 `emitConstVal` 支持全部可回填类型与 IEEE 754 比特级浮点；`emit_expr.ts:329` 消费 `ConstBlockExpr.constVal`；`emitIdentExpr:411` & `emitFieldExpr:139, 185` 优先消费 `ConstDecl.constVal`；`:1009` 合成 `FnDecl` 仅用于运行时包装不丢 `isConst` |
+| | `compiler/src/backend/js/gen.ts` | **改** | 新增 `emitConstValJs` 支持全部可回填类型与比特级浮点；补 `case "ConstBlockExpr":`；`emitConst:1846` 优先消费 `d.constVal`；`:2933` 合成 `FnDecl` 不涉及 `const fn` |
+| | `compiler/src/backend/js/arena_elide.ts` | **改** | `:1233, 2046` 补 `case "ConstBlockExpr":` 视作纯无害/非逃逸常量 |
+| **5. 守卫与测试** | `compiler/tools/lower_import_guard.ts` | **按需改** | 仅当 `const_eval` 拆出纯子模块 `sema/const_eval_builtins.ts` 时同步登记进 `LOWER_ALLOWED_SEMA_FILES` 与 `NEUTRAL_SEMA_GUARDED_FILES` |
+| | `compiler/tests/spec_corpus/E0109/E0109-N21.jn` & `E0109-N22.jn` | **改** | `const fn` / `const {}` 已解禁，按 `S3-Spin-2` 改 `E0109-N23` 先例转为测尚未开放的 `S3-Spin-4` 形态（如 `pub @spin fn<T>` 与 `@spin if alignof<i64>()`） |
+| | `compiler/tests/spec_corpus/E0354/`（新增） & `E0344/E0344-P5.jn` | **改** | 按“一分支一文件”补齐 `E0354` 全部独立子分支语料与 `G-65` 正反例 |
+| | `compiler/tests/sema/spin_if_tests.ts` & `const_fn_tests.ts`（新） | **改** | 更新 `G-65` 三元组单测；新增 `const fn` / `const {}` 全维度单元测试 |
+| | `compiler/tests/tools/c99_diff.ts`（`E50`） | **改** | 新增 `const { f(x) } == f(x)` 64/32 位双端比特级差分用例组 |
+| | `compiler/tests/grammar/run_tests.ts` & `diagnostics/run_tests.ts` & `builtins/run_tests.ts` | **改** | 更新 `vnext` 产生式集合、诊断码总数（158→159 / 124→125）与内建 `isConst` 校验断言 |
+| **6. 严禁触碰区（并发防撞）** | `compiler/src/fv/vir_lower.ts`（`:852, 1305` 命中） | **不改** | **严禁修改 `compiler/src/fv/**`、`compiler/tests/fv/**` 与 `library/std/`**（与车道 E `B-20261213-fvm-2` 物理 0 重叠） |
+
+### 6.3 明确不改什么（严禁扩 scope）
+
+- ❌ 不实现 `@spin fn<T>`、`@spin for $k`、`@spin error`、`$` 词法与 `.spun/` 两阶段管线（留待 `S3-Spin-4`）；
+- ❌ 不放开 `spin.feature(...)` 与 `Tapestry.toml [features]`（继续报 `E0109`）；
+- ❌ 不允许 `const fn` 接受或返回 `type`（2026-12-12 `G-60` 裁定已锁死）；
+- ❌ 不新增 `library/builtin/scalars.jni` 中不存在的标量方法（`div_euclid`/`rem_euclid`/`midpoint`/整数 `abs`）；
+- ❌ 不修改 `compiler/src/fv/**`、`compiler/tests/fv/**` 与 `library/std/`；
+- ❌ 不修改全局 `docs/tests/fuzz_seeds.json`（编排模式只追加写入本批次表）。
+
+---
+
+## 7. 必做失败关闭防线清单（Fail-Closed Checklist，按 AST 消费点系统清点）
+
+| 编号 | 防线维度与 AST 消费点 | 失败关闭行为（精确诊断码 / 内部断言） |
+| :--- | :--- | :--- |
+| **FC-1** | **`.jni` 蓝图禁令与配对一致**（`rd_parser.ts`、`spin_prune.ts`、`blueprint_signature.ts`） | `.jni` 中带体 `const fn` 或任意位置 `ConstBlockExpr` 报 `E0105_JNI_PARSE_ERROR`；`.jn` 中无体 `const fn` 报 `E0105_JN_PARSE_ERROR`；`.jni`/`.jn` 两侧 `const` 修饰符不一致报 `E0114_BLUEPRINT_SIGNATURE_MISMATCH` |
+| **FC-2** | **`trait` 与 `impl Trait` 禁 `const fn`**（`syntax/core_decl/index.ts`、`verify/decl_check/decl_rules.ts`） | 解析期直接报 `E0105`；`decl_rules.ts` 对任何落在 `TraitDecl` 或 `ImplDecl(forType !== null)` 中的 `FnDecl(isConst === true)` 兜底报 `E0354_SPIN_EVAL_ERROR` |
+| **FC-3** | **`const { ... }` 外层捕获屏障**（`verify/decl_check/check.ts`、`synth.ts`） | `ConstBlockExpr` 内引用外层运行期形参/`self`/局部 `val`/`var` 报 `E0344_NON_CONST_EXPR`（不静默读取也不报 `E0348`）；引用真正未声明名仍由 `resolver` 报 `E0347` |
+| **FC-4** | **泛型内 `const { sizeof<T>() }` 边界**（`verify/decl_check/check.ts`） | `dc.state.ctx.inConstBlock === true` 时，`TypeQueryExpr` 命中未实例化泛型形参 `T` 报 `E0340_INVALID_TYPE_QUERY_TARGET`；泛型 `const fn` 体内非 `const {}` 位置的 `sizeof<T>()` 合法放行并在具体调用点折叠 |
+| **FC-5** | **定义处纯度与非可回填返回类型全覆盖**（`verify/decl_check/ctfe.ts`） | `const fn` 定义处与 `const { ... }` 内命中任意 `NewExpr` / `static` / `AwaitExpr` / `MaskStmt` / `ClosureExpr` / `dyn` 擦除 / `PropagateExpr` / `RaiseStmt` / `CatchExpr` / `try_as` / 非 `const` 函数或方法或内建调用 / 非 `const` 算符 / `const {}` 内 `ReturnStmt` / 返回类型非 `(TrivialCopy ∧ ¬IsView) ∨ literal`，一律报 `E0354_SPIN_EVAL_ERROR` |
+| **FC-6** | **内建 `const` 资格单一真值源**（`library/builtin/scalars.jni` → `builtin_sync.ts` → `builtin_index.ts`） | `ConstEval` 与 `checkConstPurity` 仅认 `lookupBuiltinMethod(host, name)?.isConst === true`；未标 `isConst` 或 `ConstEval` 未实现的内建方法一律失败关闭报 `E0354`，绝不静默跳过 |
+| **FC-7** | **步数与递归深度硬上限**（`sema/const_eval.ts`） | 单次根求值 `steps > 1_000_000` 或 `callDepth > 128` 立即中止返回 `step_limit`/`recursion_limit` → 报 `E0354_SPIN_EVAL_ERROR`；永不卡死或爆 JS 栈 |
+| **FC-8** | **编译期 `struct invariant` 强检**（`sema/const_eval.ts`、`decl_index.ts`） | 构造带 `invariant`（含从配对 `.jni` 继承的 `invariant`）的 `struct` 时逐条求值断言；任一为假或求值失败立即报 `E0354_SPIN_EVAL_ERROR`，绝不产非法常量实例 |
+| **FC-9** | **编译期算术/移位/下标越界拦截**（`sema/const_eval.ts`） | `const fn` / `const {}` 内整数加减乘除溢出、除零/取模除零、`MIN % -1`、移位量 `< 0` 或 `>= bitWidth`、定长数组或局部切片下标 `< 0` 或 `>= len`、切片范围越界，一律报 `E0354_SPIN_EVAL_ERROR`（直接非调用标量 `const` 表达式保持 `E0344`） |
+| **FC-10** | **跨模块无体外部 `const fn` 与常量环**（`sema/check.ts`、`decl_index.ts`、`sema/const_eval.ts`） | 仅见 `.jni` 而无 `.jn` 实现体（`body === null`）的外部 `const fn` 在编译期调用失败关闭报 `E0354_SPIN_EVAL_ERROR`；模块内与跨模块常量初始化环按 `DeclKey` 检测报 `E0342_CYCLIC_TYPE_OR_CONST` |
+| **FC-11** | **局部切片不逃逸 & 动态回填门卫**（`sema/const_eval.ts`） | 内部 `slice_ref` 值禁止作为顶层 `const` 或 `const {}` 返回值回填；回填前双重校验 `isLiftableConstVal(val)`，违例失败关闭报 `E0354` |
+| **FC-12** | **IEEE 754 浮点跨平台比特确定性**（`core/const_val.ts`、`sema/const_eval.ts`、`c99/emit_expr.ts`、`js/gen.ts`） | 所有 `f32`/`f64` 运算结果若 `Number.isNaN(v)` 统一规范化为正静默 NaN（`0x7fc0_0000n` / `0x7ff8_0000_0000_0000n`）；C99 与 `jrt` 按 `ConstVal.bits` 精确发射，不经十进制文本舍入 |
+| **FC-13** | **AST 覆盖与非子字段隔离**（`core/ast.ts`、`verify/ty_coverage.ts`） | `"constVal"` 必须写入 `NON_CHILD_KEYS`；`ConstBlockExpr` 及其块体内全部值位置表达式 100% 写入 `ty` 且无 `OPAQUE`（由 `E36` 守卫） |
+| **FC-14** | **下游分析消费者闭环**（`borrow_cfg/build.ts`、`ownership/{flow,origin}.ts`、`effect_inferencer.ts`、`bounds_prover.ts`、`arena_elide.ts`） | `ConstBlockExpr` 在 `borrow_cfg`/`ownership` 中完成块内可变性/借用检查且返回空来源，不污染外层流；在 `effect_inferencer`/`bounds_prover`/`arena_elide` 中有显式分支，绝不落入未知节点静默放行 |
+| **FC-15** | **降级层与双后端未折叠失败关闭**（`lower/{mono,cleanup,gc_roots,gc_guards}.ts`、`c99/emit_expr.ts`、`js/gen.ts`） | `ConstBlockExpr` 进入 C99/`jrt` 发射时若 `e.constVal === undefined` 立即抛内部错误（绝不回退成未实现或运行期重算）；`lower/` 全程无安全点/无守卫/无清理泄漏 |
+| **FC-16** | **`G-65` 未知目标仍失败关闭 & 架构守卫**（`sema/target_config.ts`、`E37`/`E43`） | `"mips"`/`"riscv32"`/`"solaris"` 等未覆盖三元组保持 `unsupported`，仅在 `@spin if` 实际求值时报 `E0344`；`sema/const_eval.ts` 保持零全局可变状态（`E37`）与零反向依赖（`E43`） |
+
+---
+
+## 8. 探针维度、批次 Fuzz 种子规划与验证计划
+
+1. **逐分支规范语料（`compiler/tests/spec_corpus/E0354/`，一分支一文件防变异逃逸）**：
+   - `E0354-N1`：调用非 `const` 运行期函数；
+   - `E0354-N2`：调用含 I/O 副作用的非 `const` 内建（`p11` 等价）；
+   - `E0354-N3`：域分配 `new heap` / `new gc` / `new stack`（`p11` 等价）；
+   - `E0354-N4`：读写全局 `static`；
+   - `E0354-N5`：递归深度超过 `MAX_CONST_CALL_DEPTH = 128`（`p10` 等价）；
+   - `E0354-N6`：循环步数超过 `MAX_CONST_STEPS = 1_000_000`；
+   - `E0354-N7`：编译期 `struct invariant` 违例（`Duration` 样式 `nanos >= 1_000_000_000`）；
+   - `E0354-N8`：`const fn` 编译期除零 / 整数溢出 / 移位越界；
+   - `E0354-N9`：`const fn` 编译期数组或切片下标越界；
+   - `E0354-N10`：无 `.jn` 实现体的外部 `pub const fn` 编译期求值失败；
+   - `E0354-N11`：`const fn` 返回非可回填类型 `String`；
+   - `E0354-N12`：`const { ... }` 产出视图类型 `[]i32` / `str`；
+   - `E0354-N13`：`const { ... }` 内使用 `return` 语句；
+   - 配套 `E0344` / `E0340` / `E0342` / `E0105` / `E0114` 语料：`const { rt_arg }` 捕获外层运行期形参（`p16`）、`const { sizeof<T>() }`（`E0340`）、跨模块常量环（`E0342`）、`trait` / `impl Trait` 写 `const fn`（`E0105`）、`.jni` 写带体 `const fn` / `const {}`（`p13`）、`.jni`/`.jn` `const` 修饰符不匹配（`E0114`）、`G-65` `"x86"`/`"arm"`/`"freebsd"` 正例与 `"mips"`/`"solaris"` 反例。
+2. **双后端差分（`E50` `c99_diff.ts` 64 位 + 32 位）**：
+   - 验证 `const { f(x) } == f(x)` 比特级一致：递归 `fib(10)`、循环累加、局部数组切片读写、纯值 `struct`（含 `Duration`-like `invariant` 与方法）、纯值 `enum`、`T?`（`checked_add`）、`literal`、类型集泛型 `pub const fn ilog2<T: UnsignedInt>`、硬件原语（`leading_zeros`/`wrapping_*`/`saturating_*`/`checked_*`/`overflowing_*`/`rotate_*`/`reverse_bits`/`swap_bytes`/`widening_mul`/`carrying_add`/`borrowing_sub`/`to_le_bytes`/`from_le_bytes`/`to_bits`/`from_bits`/`mul_add`/`total_cmp`）、IEEE 754 NaN/`-0.0`、`[calc_len()]u8`、跨模块 `pub const fn` 与 `@spin if` 调用本地 `const fn`。
+3. **批次新种子 Fuzz 规划（不修改全局 `docs/tests/fuzz_seeds.json`）**：
+   - 已核对本批次表 [`docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json`](../../orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json) 号段 `[821093000, 821094000)`，当前 `allocations: []`，与全局 `docs/tests/fuzz_seeds.json` 无重叠；
+   - 规划在 `IMPLEMENTING` 阶段顺序领取 **`821093000`**（`phase: "IMPLEMENTING"`）追加写入本批次表并运行 `node tools/fuzz.ts --n 3000 --seed 821093000 --show 0`。
+4. **撤回变异锁（G4 在导出副本上执行 3～4 刀）**：
+   - 撤回 `MAX_CONST_CALL_DEPTH`/`MAX_CONST_STEPS` 限制 → `E0354` 门禁必红；
+   - 撤回 `struct invariant` 编译期强检 → `Duration invariant` 语料必红；
+   - 撤回 `ConstBlockExpr` 外层捕获隔离 → `p16` 语料必红；
+   - 撤回 `scalars.jni` `isConst` 透传 → 泛型 `ilog2<T: UnsignedInt>` 测试必红。
+
+---
+
+## 9. 影响面预测（`impact-predict`）
+
+> 说明：`compiler/tests/spec_corpus/E0109/E0109-N21.jn`、`E0109-N22.jn` 与 `library/builtin/scalars.jni` 将在本单修改内容，按 `impact_scan.ts` 口径内容不同文件不列入四类对比；以下为内容保持不变但诊断预期变化的全部存量 `.jn`/`.jni` 文件：
+
+```json impact-predict
+{
+  "expected_new_reject": [],
+  "expected_new_accept": [
+    "docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn"
+  ],
+  "expected_other_change": [
+    "compiler/tests/spec_corpus/E0105/E0105-N46.jn",
+    "docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/f07_decreases_const_fn_trait.jn",
+    "docs/tests/2026-12-12_s3_spin_1_acc_probes/a07_live_const_fn_e0109_neg.jn",
+    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jn"
+  ]
+}
+```
+
+逐条说明：
+- `p08b_const_fn_and_const_block_pos.jn`：基线因 `const fn` / `const {}` 门禁报 4 错（`E0109`×2 + `E0344` + `E0345`），本单落地后零诊断通过（新增接受）；
+- `E0105-N46.jn`、`f07_decreases_const_fn_trait.jn`、`a07_live_const_fn_e0109_neg.jn`：基线除原有 `E0105`/`E0501` 外还叠报了 `const fn` 的 `E0109`，解禁后 `E0109` 消失但保留原有 `E0105`/`E0501`（其他诊断变化）；
+- `h40_d264_jn_restates_with_different_type/case.jn`：文件含 `const K: str = "x"`（基线已报 `E0317`），本单将顶层 `const` 可回填类型严格收口至 `(TrivialCopy ∧ ¬IsView) ∨ literal`（移除 `str` 视图）后叠加报 `E0344`（其他诊断变化）。
+
+---
+
+## 10. 待用户裁定项
+
+无
+
+---
+
+## 11. 请验收线确认项
+
+以下 4 项均在现行规范与交接单中有明确依据，请核对线在 `step0_notes` 中确认工程口径：
+
+1. **算术溢出/除零/移位越界在 `E0344` 与 `E0354` 之间的精确边界**：
+   - **依据**：现行 `R15` `E0344_NON_CONST_EXPR` 及既有语料/单测（`E0344-N1.jn` `const BAD_DIV = 10 / 0`、`E0344-N5.jn` `typeid<Gn<(1 / 0)>>()`、`builtins/run_tests.ts:396-398`、`spin_if_tests.ts:525`）已锁定直接标量常量表达式的除零/溢出/移位越界报 `E0344`；交接单 §2.1 #2 与 §2.3 #4 要求编译期求值故障报 `E0354_SPIN_EVAL_ERROR`。
+   - **拟采用口径**：不经 `const fn`/`const {}` 的直接标量常量表达式故障继续报 `E0344`（零破坏既有语料与单测）；进入 `const fn` 调用或 `const { ... }` 块后的全部算术溢出/除零/取模除零/移位越界/下标越界一律报 `E0354_SPIN_EVAL_ERROR`。
+2. **非可回填值域的诊断码分工（交接单 §2.3 #2 明确要求第 0 步对齐）**：
+   - **依据**：交接单 §2.3 #2（"报 `SPIN_EVAL_ERROR` 或 `E0344`，第 0 步对齐精确诊断码"）与现行 `ctfe.ts:444-450` / `p05_const_slice_struct.jn`。
+   - **拟采用口径**：`const fn` 声明返回类型或 `const { ... }` 结果类型违反 `(TrivialCopy ∧ ¬IsView) ∨ literal`（如 `String`/`[]T`/`str`/`heap T`）报 `E0354_SPIN_EVAL_ERROR`；顶层/成员 `const X: T = ...` 声明本身类型 `T` 不满足可回填值域继续报 `E0344_NON_CONST_EXPR`。
+3. **标量内建原语 `const` 清单边界（`f32`/`f64` 超越函数与 `scalars.jni` 现存方法核实）**：
+   - **依据**：`P-30 §3.3.2`（跨平台比特级确定性）与附录 G.3 #3、交接单 §2.2。
+   - **拟采用口径**：① `library/builtin/scalars.jni` 采用原生 `pub const fn` 单源标注（`R17` 表 4 `形态` 列记 `` `const` ``），覆盖全部定宽整数/浮点的确定性位/硬件算术/IEEE 754 代数原语（含 `isize`/`usize` 自动透传）以及 `char`/`Array`/`Slice`/`MutSlice`/`Range`/`RangeInclusive` 纯方法；② 排除平台 `libm` 舍入差异的超越函数（`sin`/`cos`/`exp`/`ln`/`powf` 等）与 `char.encode_utf8`；③ 确认 `div_euclid`/`rem_euclid`/`midpoint`/整数 `abs` 现行 `scalars.jni` 并不存在，本单不臆造新内建方法。
+4. **`.jni` 蓝图对 `const { ... }` 的禁止范围**：
+   - **依据**：交接单 §2.1 #1（"禁止在 `.jni` 写函数体或 `const { ... }` 块（探针 `p13`）"）与 `R19 §2.1`（`checkSpinIfInBlueprint` 覆盖全部 `.jni` 围栏）。
+   - **拟采用口径**：`.jni` 蓝图任意围栏中出现 `ConstBlockExpr` 或带体 `const fn` 一律报 `E0105_JNI_PARSE_ERROR`（`jenny_test` 中可直接按运行期调用 `pub const fn` 断言，无需 `const {}`）。
+
+---
+
+## 12. 需留意事项（告知）
+
+1. **交接单 §2.2 示例方法名与现行 `library/builtin/scalars.jni` 核对差异**：经脚本扫描 `scalars.jni` 全量 493 条声明，交接单 §2.2 举例提到的 `div_euclid`、`rem_euclid`、`midpoint` 与整数 `abs` 并不在现行内建蓝图（`scalars.jni` / `R17`）中（有符号整数已有 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`/`overflowing_abs`，`f32`/`f64` 有 `abs`），遵守规范铁律不擅自新增未拍板内建方法；现行全部纯标量硬件原语均已列入 §2.3 完整清单。
+2. **历史探针 `p08`/`p10`/`p11`/`p12`/`p13`/`p16` 为 `P-30 v1` 旧语法**：`docs/tests/2026-11-17_p30_spin_probes/` 中仅 `p08b` 使用已拍板的 v2 语法（`const fn` / `const {}`），其余 6 份保留着退役的 `@spin expr` / `@spin fn`（及 `.jn` 后缀嵌围栏的 `p13`），本单不改历史探针文件，而在正式 `spec_corpus` 与 `const_fn_tests.ts` 中补齐 v2 规范下的全部等价正反例。
+3. **跨模块 `@spin if` 条件边界**：`sema/spin_prune.ts` 在模块图与导入装载之前执行，故本单放开 `@spin if` 条件中对**本模块** `const fn` 与 `const { ... }` 的求值，跨模块导入常量/函数在预解析 `@spin if` 中仍保持 `E0109`（而在 `const X = m.f(...)`、`[m.f()]T`、`const { m.f(...) }` 等语义阶段位置完整支持跨模块 `pub const fn` 装载 `.jn` 实现体求值）。
+
+---
+
+## 13. 流程摩擦
+
+无
