@@ -17,7 +17,7 @@ function checkCodes(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false):
   const { tokens, diagnostics: lexD } = lex(src, "const_fn_case.jn");
   const { file, diagnostics: parseD } = parseTokens(tokens, "const_fn_case.jn");
   if (lexD.length > 0 || parseD.length > 0) {
-    return [...lexD, ...parseD].map((d) => d.code ?? "PARSE_ERR");
+    return [...lexD.map(() => "E0105_JN_PARSE_ERROR"), ...parseD.map((d) => d.code ?? "PARSE_ERR")];
   }
   const rep = checkModuleReport(file, [], null, null, allowVnext, undefined, targetPtrBytes);
   return rep.diagnostics.filter((d) => !d.code.startsWith("W")).map((d) => d.code);

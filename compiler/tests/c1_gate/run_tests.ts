@@ -150,13 +150,15 @@ test("③ 门禁正例：MVP+S1.3+S2.1 近邻构造不误报（new heap T{...} /
   assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
 });
 
-test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1 + FFI-1）：handle / borrow / arena / gc / raw 族 / AnnotatedStmt 不再命中 E0109；shared / new gc(weak) 仍拦", () => {
+test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1 + FFI-1 + S3-Spin-3）：handle / borrow / arena / gc / raw 族 / AnnotatedStmt / const fn / const {} 不再命中 E0109；shared / new gc(weak) / @spin fn / @spin for 仍拦", () => {
   const open = M(
-    `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64, gr: gc Node, go: gc? Node, gw: gc(weak) Node, gd: gc dyn Show, gf: gc fn(i64) -> i64, rp: raw Node, rmp: raw(mut) Node, rpo: raw? Node, rmpo: raw(mut)? Node) -> void ! HandleError {\n` +
+    `const fn double(x: i64) -> i64 {\n  return x + x\n}\n` +
+      `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64, gr: gc Node, go: gc? Node, gw: gc(weak) Node, gd: gc dyn Show, gf: gc fn(i64) -> i64, rp: raw Node, rmp: raw(mut) Node, rpo: raw? Node, rmpo: raw(mut)? Node) -> void ! HandleError {\n` +
       `  val h = new handle Node { v: 0 }\n` +
       `  val an = new arena(a) Node { v: 0 }\n` +
       `  val gn = new gc Node { v: 0 }\n` +
       `  val gcb = new gc fn[own gn](x: i64) => x\n` +
+      `  val c: i64 = const {\n    double(21)\n  }\n` +
       `  @safe("测试语句级标注")\n` +
       `  val ro: arena []i64 = ms\n` +
       `  rcheck(v) {\n    val x = 1\n  }\n` +
@@ -164,15 +166,13 @@ test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1 + FFI-1）：handle / borr
   );
   const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
   assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));
-  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b / S2.4-1 放开的构造不得触发 E0109");
+  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b / S2.4-1 / S3-Spin-3 放开的构造不得触发 E0109");
   for (const [name, src] of [
     ["shared", "fn f(p: shared Node) {}"],
     ["new shared", "fn f() {\n  val n = new shared Node { v: 0 }\n}"],
     ["new gc(weak)", "fn f() {\n  val n = new gc(weak) Node { v: 0 }\n}"],
     ["@spin fn", "pub @spin fn gen(x: i64) -> i64 {\n  return x\n}"],
     ["@spin for", "fn f() {\n  @spin for i in 0..4 {\n    step(i)\n  }\n}"],
-    ["const fn", "const fn double(x: i64) -> i64 {\n  return x + x\n}"],
-    ["const block", "fn f() -> i64 {\n  return const {\n    1 + 2\n  }\n}"],
   ] as const) {
     const q = parseTokens(lex(M(src), `<${name}>`).tokens, `<${name}>`);
     assert.deepEqual(q.diagnostics, [], `${name} 应零语法错误解析`);
