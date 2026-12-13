@@ -135,3 +135,23 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-13 12:11:51 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261212-fvm-1/decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与分支**：`agy-code`（实施线）｜分支 `orch/T-20261212-fvm-1-frontend-attrs-guards-d466`（对照基准 `develop`）
+- **任务日志**：[`docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md`](../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
+- **关键提交**：`473ab8eb8`（第 0 步设计卡）→ `503ac9e9`（用户决策 Q1=B）→ `27e9f0b16`（FVM-1 全量实现与语料/台账/提案同步）→ `a8fcc4835`（`parseBlock` 前序语句状态判定防级联重报）→ `044631cf6`（`ParseDiagnostic.code === undefined` 判空与 `impact-predict` 同步，主控自检入账基线）
+- **核心交付完成项**：
+  1. **语法、AST、往返打印与 `D466` 闭环**：`R14` 保持 49 个全局保留字、增上下文关键字 `decreases` 与 `DecreasesClause`（`150 → 151` 产生式），实现循环 `invariant`/`decreases`、`.jn` 专属函数 `decreases`、解析器层换行吸收（`lexer.ts` 零修改）及 `D466`（Q1=B 块结尾自终结免 `;`、非块同行无 `;` 严报 `E0105`），同步修复 17 个历史同行漏 `;` 的 `E0345` 语料；
+  2. **属性、诊断码族、定型、纯度与擦除**：`R16` 登记 `@verify`/`@trusted`，`R15` 新增 `E08xx` 码族与 `E0801_IMPURE_SPEC_EXPR`（`157 → 158` 码），同步 `R01 §3.1` 与 `R05 §1`/`§2.2`；完成 `@verify` 配对归一化（`E0114`）、循环 `invariant`（`bool`）与循环/函数 `decreases`（`INT_SET`）定型（`E0345`）、单源纯度检查 `verify/spec_purity.ts`（`E0801`），以及 `jrt`/`C99` 零改动透明擦除；
+  3. **架构守卫与 `src/fv/` 懒加载占位**：`lower_import_guard.ts` 新增 `E43` 第 9 条（9a/9b/9c 及 7 组 `--self-test`）；新建 `compiler/src/fv/{types,index}.ts`（零模块级可变状态，符合 `E37`）并在 `jenny_cli.ts` 经静态字符串字面量动态 `import("./fv/index.ts")` 接入 `verify` 子命令（退出码 `2`）；
+  4. **台账与提案同步**：更新 `docs/ledger/compiler.md`（`D466` 标“已修，待独立验收”）、`docs/design/specs/proposal/user_formal_verification_proposal.md` 与 `docs/design/specs/proposal/README.md`，本批次 fuzz 种子 `741214000` 登记至 `docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json`。
+- **提交态实测汇总（验证基线 `044631cf6`）**：
+  - `node tools/orchestrator.ts verify`：**通过（退出码 0，已入账）**——`preflight` 通过、`impact_scan` 预测外变化 **0**、`patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`（增量 `+0`）、**`regress` 50/50 通过**、**`regress --catalog` 一致**；
+  - `spec_corpus.ts --cross-check`：**3401 条 × 5 遍 + 16 条 CLI 抽检差异 0**（278.9s）；新增 42 条语料 `42/42` 通过；
+  - `fuzz.ts --n 3000 --seed 741214000`：**健全性缺陷 0（内存 0 / 类型 0）**、不可达变多 0、审计缺陷 0；
+  - `lower_import_guard.ts` 137 文件 0 违规 + 47/47 自测通过；`state_guard.ts` `src 9/9`、`runtime 0/0`；`docs_audit.ts` 0 失效链接、`spec_audit.ts` `D1=0`/`D2=0`；4 刀撤回变异 4/4 变红捕获；5 篇正例 `jrt ↔ C99` 双端运行等价；
+  - 并发隔离红线文件全部零修改。

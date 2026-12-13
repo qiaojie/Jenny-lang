@@ -425,11 +425,91 @@
 ## 10. 需留意事项（告知）
 
 - **全仓实测发现现行编译器并无既有 `R05 §2.2` 契约纯度检查路径**：本单在 `compiler/src/verify/spec_purity.ts` 新建单源纯度检查模块并顺排登记 `E0801_IMPURE_SPEC_EXPR`，首期覆盖本单新增的循环 `invariant` 与循环/函数 `decreases`；既有函数 `requires`/`ensures` 与 `struct invariant` 的纯度检查不在本单回溯扩面，以守住零预测外拒绝。
-- **全仓 `D466` 实扫发现 17 个 `E0345` `spec_corpus` 文件（以及若选方案 A 则另有 11 个块语句 `spec_corpus`、52 处 `soundness_matrix.ts` 与 1 处 `pkg_identity_tests.ts`）存在历史同行漏 `;` 写法**，且历史验收探针目录 `docs/tests/*_probes/` 中存在 36 个非块同行漏 `;` 文件与 104 个块结尾同行省 `;` 文件；`library/`、`benchmarks/`、`docs/design/specs/` 均为 0 命中。
-- **本批次 Fuzz 种子规划**：将在 `IMPLEMENTING` 阶段使用本批次号段首个未用种子 `741214000` 并登记至 `docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json`（不触碰全局 `docs/tests/fuzz_seeds.json`）。
+- **`D466` 依用户决策 Q1=B 闭环**：块结尾 `}` 语句（`guard`/`for`/`while`/`mask`/`uncheck`/`rcheck` 及顶层 `if`/`match`/`@spin if`）同行自终结免 `;`，非块语句同行无 `;` 严报 `E0105`；同步修复 17 个历史同行漏 `;` 的 `E0345` 语料（`E0345-N269`～`P78`），`soundness_matrix.ts`（52 处）、`pkg_identity_tests.ts`（1 处）及 11 个块结尾语料与 104 个历史块结尾探针零改动零误拒。
+- **审查探针 `b2_loop_invariant_newline.jn` 与 `x1_brace_on_own_line.jn` 实测语义**：两份历史探针在基线报 5 / 4 条 `E0105` 解析错；落地后解析错清零，但因探针第 9 / 8 行写了未导入的 `print(i)` 报 1 条 `E0347_UNDECLARED_NAME`，故在 `impact_scan` 中归为 `expected_other_change`（`b3_verify_attr.jn` 为 `expected_new_accept` 零诊断通过，`x17` 为 `expected_new_reject` 报 `E0105`）。
+- **本批次 Fuzz 种子已登记**：已在 `docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json` 追加登记种子 `741214000`（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`。
+- **台账与提案状态已同步**：`docs/ledger/compiler.md` 中 `D466` 状态轨迹已追加“已修，待独立验收”；`docs/design/specs/proposal/user_formal_verification_proposal.md` 与 `docs/design/specs/proposal/README.md` 已同步登记 `FVM-1` 自检通过、待独立验收。
 
 ---
 
 ## 11. 流程摩擦
 
 无。
+
+---
+
+## 12. 实施阶段记录（`IMPLEMENTING`，`agy-code`）
+
+### 12.1 做了什么（按设计卡落地）
+
+1. **规范与四大真值源同步**：
+   - [`R14`](../../design/specs/reference/14_grammar_reference.md)：保留字维持 49 个不变；§1.2 增上下文关键字 `decreases`；§1.4 补写 `D466`（Q1=B 块结尾自终结与非块同行分号）及解析器层头部子句/块起始 `{` 换行吸收；§1.4.1 补 `decreases` 条件位构造抑制与 `while x is T { ... }` 消歧；附录 A 新增 `DecreasesClause`、扩展 `FnHeader`/`ForStmt`/`WhileStmt`/`Block`/`AnnotatedStmt`（产生式 `150 → 151`）；同步 `ebnf_sync.ts`、`syntax/fn_contract/index.ts`、`production_probes.ts`、`coverage_table.ts` 并运行 `grammar-sync` 生成三件套；
+   - [`R15`](../../design/specs/reference/15_diagnostics_registry.md)：§1 新增 `E08xx`/`W08xx` 码族；§2 顺排登记 `E0801_IMPURE_SPEC_EXPR`（`现行`，`157 → 158` 码，`used.size 123 → 124`），不预占 `FVM-2` 求解器码；运行 `diag-sync`；
+   - [`R16`](../../design/specs/reference/16_attributes_registry.md)：§2 登记 `@verify`（`现行`/`声明`/`FnDecl、StructDecl`/`opt_string`）与 `@trusted`（`现行`/`实现`/`FnDecl、Stmt`/`string`）；运行 `attr-sync`；
+   - [`R01 §3.1`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md) 与 [`R05 §1` / `§2.2`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)：补齐循环 `invariant`/`decreases`、`@verify`/`@trusted` 配对与函数 `decreases` 静态定型、纯度及透明擦除正文。
+2. **前端 AST / 解析 / 往返打印 / 配对 / `D466`**：
+   - `frontend/surface_ast.ts` & `core/ast.ts`：`WhileStmt`/`ForStmt` 增 `invariants?: readonly Expr[]`、`decreases?: readonly Expr[]`；`FnDecl` 增 `decreases?: readonly Expr[]`；
+   - `frontend/rd_parser.ts` & `syntax/control_flow/index.ts`：新增 `parseDecreasesClause()` / `parseLoopClauses()` / `isBlockEndedStmt()`；`parseBlock` 按 `prevStmt` 状态执行 Q1=B 同行分号检查（避免非法残余记号级联重报）；`parseFnDecl` 支持 `.jn` 专属 `decreases` 并拒绝 `.jni`/无体/`const fn`/多条 `decreases`；`condEndsWithBlock` 与 `is TypePath { ... }` 兼容跨行 `invariant`/`decreases`/`{`；`checkAttributes` 补 `@verify` 档位白名单、禁重标与 `@trusted` 非空校验；
+   - `frontend/ast_printer.ts`：`ForStmt`/`WhileStmt`/`FnDecl` 支持往返打印（守 `E8`）；
+   - `frontend/blueprint_signature.ts`：`attrText` 将 `@verify` / `@verify()` 归一化为 `@verify("contracts")` 参与 `E0114` 比较；
+   - 修复 17 个历史同行漏 `;` 的 `E0345` 语料（`E0345-N269/N270/N271/N275/N276/N277/N278/N279/N280/N281/N282/N284/N286/N289/N290/N291/P78`）。
+3. **名字解析、静态定型、单源纯度校验与擦除**：
+   - `resolve/resolver.ts`：`ForStmt`/`WhileStmt`/`walkFn` 遍历 `invariants`/`decreases`；
+   - `verify/decl_check/{check,decl_rules}.ts`：循环 `invariant` 校验 `bool`（`E0345`）；共享 `checkDecreasesExprs` 校验循环/函数 `decreases` 各项满足 `INT_SET`（`E0345`）；`ty_coverage.ts`（`E36`）自动覆检零缺 `ty`；
+   - 新增单源纯度模块 `compiler/src/verify/spec_purity.ts` 接入 `sema/check.ts`（覆盖写/控制流语句、`new`/`own`/`mut`、6 类调用路径、`EffectSummary`、`BUILTIN_METHODS`/`BUILTIN_FUNCS`、未知函数值间接调用与 `result`/`old(...)` 误用，均报 `E0801_IMPURE_SPEC_EXPR`）；
+   - `sema/spin_prune.ts` 与 `sema/type_subst.ts` 同步覆盖 `invariants`/`decreases` 浅拷贝/修剪，守 `assertNoUnprunedSpinIf`；前后端零修改即实现 `jrt`/`C99` 透明擦除。
+4. **`E43` 第 9 条架构守卫与 `src/fv/` 懒加载占位骨架**：
+   - `compiler/tools/lower_import_guard.ts`：新增第 9 条（9a `src/fv/**` 出向白名单、9b 常规通道含 `check_file.ts`/`jenny.ts` 反向隔离、9c `jenny_cli.ts` 静态字符串字面量动态 `import("./fv/index.ts")` 专规）及 7 组 `--self-test` 正反例（总计 47/47）；
+   - 新建 `compiler/src/fv/types.ts`、`compiler/src/fv/index.ts`（零模块级可变状态，占位 `runVerifyCli` 返回退出码 `2` 并支持 `--json`），在 `compiler/src/jenny_cli.ts` 经 `await import("./fv/index.ts")` 懒加载接入 `verify` 子命令。
+
+### 12.2 提交清单（分支 `orch/T-20261212-fvm-1-frontend-attrs-guards-d466`）
+
+| 提交哈希 | 内容摘要 |
+| :--- | :--- |
+| `473ab8eb8` | 第 0 步全仓触点扫描、设计卡与 `impact-predict` |
+| `503ac9e9` | 记录用户决策 Q1（选 B） |
+| `27e9f0b16` | FVM-1 全量实现（规范、生成物、前端解析、纯度校验、`E43` 第 9 条、`src/fv/` 骨架、42 条新语料与 2 条 parser 单测、17 个 `E0345` 分号修复、台账/提案/fuzz 种子登记） |
+| `a8fcc4835` | `parseBlock` 同行缺分号检查改按前序语句状态 `prevStmt` 判定，消除非法残余记号级联重报 `E0105` |
+| `044631cf6` | 补齐 `ParseDiagnostic.code === undefined` 判空并同步 `impact-predict`（验证入账基准提交） |
+
+### 12.3 失败关闭防线落点核对表（FC-1～FC-14）
+
+| 编号 | 落点（`file:line`） | 修法性质 | 对应测试 / 守卫 |
+| :-: | :--- | :-: | :--- |
+| **FC-1** | `compiler/src/frontend/rd_parser.ts:552-601` | 根本解决 | `E0105-N40`、`x17` |
+| **FC-2** | `compiler/src/frontend/rd_parser.ts:557-563` | 根本解决 | `E0105-P6`、`library/std/`、`spec_corpus` |
+| **FC-3** | `compiler/src/frontend/rd_parser.ts:1303-1347` | 根本解决 | `E0105-N41`、`E0105-N42` |
+| **FC-4** | `compiler/src/frontend/rd_parser.ts:1388-1450` | 根本解决 | `E0105-N43`、`E0105-N44`、`E0105-N45`、`E0105-N46` |
+| **FC-5** | `compiler/src/frontend/rd_parser.ts:1303-1347`（`lexer.ts` 零改） | 根本解决 | `E0105-P5`、`x2` |
+| **FC-6** | `compiler/src/frontend/rd_parser.ts:1544-1595` | 根本解决 | `E0112-N25`～`N29`、`E0112-P4`、`b3` |
+| **FC-7** | `compiler/src/frontend/rd_parser.ts:624-640,1560-1603` | 根本解决 | `E0112-N30`～`N34`、`E0112-P4` |
+| **FC-8** | `compiler/src/frontend/blueprint_signature.ts:394-429` | 根本解决 | `E0114-N48`～`N50`、`E0114-P28`、`E0114-P29` |
+| **FC-9** | `compiler/src/verify/decl_check/check.ts:3146-3159` | 根本解决 | `E0345-N456`、`E0345-P129` |
+| **FC-10** | `compiler/src/verify/decl_check/check.ts:3124-3145`、`decl_rules.ts:444` | 根本解决 | `E0345-N457`～`N459`、`E0345-P129` |
+| **FC-11** | `compiler/src/verify/spec_purity.ts:190-764`、`sema/check.ts:427-433` | 根本解决 | `E0801-N1`～`N10`、`E0801-P1` |
+| **FC-12** | `compiler/src/verify/decl_check/check.ts:3124-3159`（`ty_coverage.ts` 自动覆检） | 根本解决 | `E36`（`regress` 50/50） |
+| **FC-13** | `compiler/tools/lower_import_guard.ts:242-343,890-980` | 根本解决 | `lower_import_guard.ts` 137 文件 0 违规 + 47/47 自测 |
+| **FC-14** | `compiler/src/fv/{types,index}.ts`、`compiler/src/jenny_cli.ts:1453-1456` | 根本解决 | `state_guard.ts`（9/9）、`parser/run_tests.ts` #35（退出码 `2`） |
+
+> 本单全部改动均为**根本解决**，零临时补丁（`TEMP` 登记 0 条）。
+
+### 12.4 提交态实测验证记录（对照提交 `044631cf6` / `27e9f0b16`）
+
+| 门禁 / 实验 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| **G2 先红后绿（42 条新语料）** | `cd compiler && node tools/spec_corpus.ts --only=...` | 改前跑红 `15/42`（27 条红灯）；改后 **`42/42` 全部通过**（`E0105` ×10、`E0112` ×11、`E0114` ×5、`E0345` ×5、`E0801` ×11） |
+| **主控统一自检（入账 `044631cf`）** | `node tools/orchestrator.ts verify` | **✅ 通过（退出码 0，耗时 1953.7s）**：`preflight` 通过（第 6 项 `impact_scan` 预测外变化 **0**；第 8 项 `patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`，较基准 `+0`；第 9 项 `formal/` 未触及跳过）；**`regress` 50/50 通过**；**`regress --catalog` 一致** |
+| **`E16x` 跨序交叉校验**（触及 `jenny_cli.ts`） | `cd compiler && node tools/spec_corpus.ts --cross-check` | **通过**：`3401` 条 × 5 遍（顺序/倒序/随机 `#20261114`/`#20260901`/`#7`）+ CLI 壳抽检 16 条差异 **0**（耗时 278.9s） |
+| **TypeScript 类型检查** | `cd compiler && npm run typecheck` | **通过**（0 错误） |
+| **四大真值源与语法/诊断/解析单测** | `grammar-check`、`diag-check`、`attr-check`、`tests/{grammar,parser,diagnostics}/run_tests.ts` | 全部 **通过**：grammar `17/17`（151 产生式）、parser `35/35`（含 FVM-1 往返与 `verify` 退出码 `2`）、diagnostics `24/24`（158 码 / `used.size=124`）、attr `18` 属性一致 |
+| **架构与状态守卫（`E43` / `E37`）** | `node tools/lower_import_guard.ts` & `node tools/state_guard.ts` | `lower_import_guard` 扫描 **137 文件、0 违规、47/47 自测通过**；`state_guard` `src 9/9`、`runtime 0/0`、27/27 自测通过 |
+| **文档与规范审计** | `node tools/docs_audit.ts` & `node tools/spec_audit.ts` | `docs_audit` 失效链接 **0**（290 文件）；`spec_audit` **`D1=0` / `D2=0`** |
+| **5 组基线评审探针复测** | `node compiler/src/jenny.ts check docs/tests/2026-12-11_p41_fv_mvp_review_probes/<p>` | `b2` 0 解析错（仅探针 `print(i)` 报 `E0347`）；`b3` 退出码 `0` 零诊断；`x1` 0 解析错（仅探针 `print(i)` 报 `E0347`）；`x2` 退出码 `0` 零诊断；`x17` 退出码 `1` 精确报 `E0105@5:20` |
+| **双后端透明擦除对拍（`jrt` ↔ `C99`）** | `jenny run --backend=js/c99 --fn good` × 5 篇正例 | `E0105-P4`（`31`）、`E0105-P5`（`16`）、`E0112-P4`（`21`）、`E0345-P129`（`13`）、`E0801-P1`（`14`）双端全部通过且返回值 100% 一致 |
+| **本批次新种子 Fuzz** | `cd compiler && node tools/fuzz.ts --n 3000 --seed 741214000 --show 0` | 2035 变异体 / 469,481 步；**健全性缺陷 `0`（内存 `0` / 类型 `0`）**；不可达语句变多 `0`；审计缺陷 `0`；已登记至 `docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json` |
+| **导出副本撤回变异（4 刀）** | 在 `git archive HEAD` 临时副本上逐刀撤回后清理 | M1 撤回 `D466` 检查 → `E0105-N40` 红（退出码 `1`）；M2 撤回 `@verify` 档位白名单 → `E0112-N26/N27` 红（`1`）；M3 撤回 `spec_purity.ts` 副作用拦截 → `E0801-N1..N10` 10/10 红（`1`）；M4 撤回 `E43` 第 9b 条 → `lower_import_guard --self-test` 2/47 红（`1`） |
+
+### 12.5 没做 / 交接给后续切片
+
+- 严格遵守并发隔离红线，零修改 `R03`、`R19`、`library/builtin/`、`spin_meta/`、`verify/ownership/`、`backend/lower/`、`backend/c99/`、`compiler/runtime/`、`runtime/c99/`、`library/std/`、`formal/` 与全局 `docs/tests/fuzz_seeds.json`；
+- VIR / Loop Cut / VCGen / SMT-LIB2 / Z3 求解核留待 `FVM-2`～`FVM-3b`；`E51`/`E52` 回归门禁拆分留待 `FVM-4`；Phase 2 语法（`spec fn`、`forall`/`exists`、`==>`、`ghost`/`proof`/`assume`、`ensures_err`、`@refines`、`@verify` on `TraitDecl`、`--runtime-checks`）归 `v0.4`。
