@@ -114,8 +114,8 @@ const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<str
   while (stack.length > 0 && verdict === null) {
     const { expr: x, env } = stack.pop()!;
     if (x.kind === "LiteralExpr") continue;
-    // deferred 表达式节点已由 feature_gate 报 E0109，不级联 E0348；普通泛型 `@spin if` 已放开
-    if (x.kind === "ConstBlockExpr" || (x.kind === "SpinExpr" && x.form !== "if") || x.kind === "AwaitExpr") {
+    // deferred 表达式节点已由 feature_gate 报 E0109，不级联 E0348；普通泛型 `@spin if` 与 `const {}` 已放开
+    if ((x.kind === "SpinExpr" && x.form !== "if") || x.kind === "AwaitExpr") {
       verdict = gatedBy(dc, x.kind === "AwaitExpr" ? "S3.4" : "S3.5");
       break;
     }

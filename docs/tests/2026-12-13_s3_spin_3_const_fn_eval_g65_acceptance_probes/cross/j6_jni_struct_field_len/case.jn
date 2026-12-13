@@ -1,0 +1,14 @@
+module case
+
+pub const fn n() -> isize {
+    return 3
+}
+
+pub fn r() -> isize {
+    val b: B = B { data: [3]u8 { fill: 7 } }
+    return b.data[2].as<isize>()
+}
+
+pub fn t() {
+    assert(r() == 7)
+}

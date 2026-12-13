@@ -57,6 +57,7 @@ import {
   E0311,
   E0338,
   E0347,
+  E0355,
   E0106,
 } from "./codes.ts";
 import {
@@ -112,7 +113,7 @@ import {
   unknownTypeName,
   type DeclCheckCtx,
 } from "./context.ts";
-import { showType, lenValOf, tyHasOpaque, fillOpaque, stripOpaque, normalizeTy, commitTy, evalConstVal } from "./ctfe.ts";
+import { showType, lenValOf, tyHasOpaque, fillOpaque, stripOpaque, normalizeTy, commitTy, evalConstVal, evalConstBlockForCheck, checkConstPurity, isLiftableConstType } from "./ctfe.ts";
 import {
   abstractBoundsOf,
   checkBuiltinSigBounds,
@@ -1504,7 +1505,8 @@ export function checkRulesAt(
         if (e.op === "sizeof" || e.op === "alignof") {
         // 查询范围内名字解析已经报过错（目标里有未声明的名字，E0347，台账 D63）就不再级联“无静态布局”：
         // 与其他位置同一条规则 `errReportedAt`（含 resolver 的诊断），不按具体名字或形状特判（台账 T4-m1）
-        if (!isBareTp && evalLayout(e.targetType, dc.in.idx.typeQueryContext, tpNames) === null && !errReportedAt(dc, e.span)) {
+        // S3-Spin-3（R19 §3.2）：const { ... } 块内不允许对未实例化泛型形参 T 执行 sizeof/alignof（立即报 E0340）
+        if ((!isBareTp || dc.state.ctx.inConstBlock === true) && evalLayout(e.targetType, dc.in.idx.typeQueryContext, tpNames) === null && !errReportedAt(dc, e.span)) {
           diag(dc, 
             E0340,
               `\`${e.op}<${showType(dc, e.targetType)}>()\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）`,
@@ -1514,7 +1516,7 @@ export function checkRulesAt(
         return;
       }
       // typeid<T>()
-      if (isBareTp) return;
+      if (isBareTp && dc.state.ctx.inConstBlock !== true) return;
       // 关闭 D414 / 退役 T21 / FC-10：先按中立 resolveType 归约具体关联投影，再校验未归约投影/视图类型/void/never/泛型形参
       const resolvedTarget = dc.in.idx.typeQueryContext.resolveType !== undefined
         ? dc.in.idx.typeQueryContext.resolveType(e.targetType)
@@ -2328,6 +2330,7 @@ export function checkRulesAt(
       return;
     }
     case "AwaitExpr": scheduleRules(dc, workStack, e.inner, null, env); return;
+    case "ConstBlockExpr": checkConstBlockNode(dc, e, expected, env, "const 块", discarded); return;
     default: {
       for (const [key, val] of Object.entries(e as unknown as Record<string, unknown>)) {
         if (NON_CHILD_KEYS.has(key)) continue;
@@ -2611,6 +2614,160 @@ export function compatOn(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env: 
   return !containsIterCall(dc, e, env);
 }
 
+function findConstBlockOuterCaptures(
+  dc: DeclCheckCtx,
+  block: Block,
+  outerEnv: ReadonlyMap<string, TypeExpr>,
+): { readonly name: string; readonly span: SourceSpan }[] {
+  const captures: { readonly name: string; readonly span: SourceSpan }[] = [];
+  const collectPat = (p: unknown, out: Set<string>): void => {
+    if (p === null || typeof p !== "object") return;
+    const pr = p as Record<string, unknown>;
+    if (pr.kind === "PatternBinding" && typeof pr.name === "string") out.add(pr.name);
+    for (const k of Object.keys(pr)) if (!NON_CHILD_KEYS.has(k)) collectPat(pr[k], out);
+  };
+  const isOuterRuntime = (name: string): boolean =>
+    outerEnv.has(name) && !dc.state.ctx.constParams.has(name);
+  const walk = (node: unknown, locals: ReadonlySet<string>): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const it of node) walk(it, locals);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    const kind = typeof rec.kind === "string" ? rec.kind : "";
+    if (kind === "Block") {
+      const b = node as Block;
+      const inner = new Set(locals);
+      for (const st of b.stmts) {
+        walk(st, inner);
+        let cur: Stmt = st;
+        while (cur.kind === "AnnotatedStmt") cur = cur.stmt;
+        if (cur.kind === "VarStmt") inner.add(cur.name);
+        else if (cur.kind === "ValStmt") collectPat(cur.pattern, inner);
+        else if (cur.kind === "GuardStmt") walk(cur.cond, inner);
+      }
+      if (b.tail !== null) walk(b.tail, inner);
+      return;
+    }
+    if (kind === "ForStmt") {
+      const fs = node as Extract<Stmt, { kind: "ForStmt" }>;
+      walk(fs.iter, locals);
+      const inner = new Set(locals);
+      if (fs.item !== null) inner.add(fs.item);
+      if (fs.second !== null) inner.add(fs.second);
+      if (fs.itemPattern !== null) collectPat(fs.itemPattern, inner);
+      walk(fs.body, inner);
+      return;
+    }
+    if (kind === "MatchArm") {
+      const ma = node as MatchExpr["arms"][number];
+      const inner = new Set(locals);
+      collectPat(ma.pattern, inner);
+      if (ma.guard !== null) walk(ma.guard, inner);
+      walk(ma.body, inner);
+      return;
+    }
+    if (kind === "SelfExpr") {
+      if (!locals.has("self") && outerEnv.has("self")) {
+        captures.push({ name: "self", span: (node as Expr).span });
+      }
+      return;
+    }
+    if (kind === "IdentExpr") {
+      const ie = node as Extract<Expr, { kind: "IdentExpr" }>;
+      if (!locals.has(ie.name) && isOuterRuntime(ie.name)) {
+        captures.push({ name: ie.name, span: ie.span });
+      }
+      return;
+    }
+    if (kind === "AssignStmt") {
+      const as = node as Extract<Stmt, { kind: "AssignStmt" }>;
+      if (!locals.has(as.target.base) && isOuterRuntime(as.target.base)) {
+        captures.push({ name: as.target.base, span: as.target.span });
+      }
+      for (const seg of as.target.path) if (seg.kind === "index") walk(seg.index, locals);
+      walk(as.value, locals);
+      return;
+    }
+    if (kind === "FieldExpr") {
+      walk((node as Extract<Expr, { kind: "FieldExpr" }>).target, locals);
+      return;
+    }
+    if (kind === "TypeName" || kind === "TypeArray" || kind === "TypeSlice" || kind === "TypeTuple" || kind === "TypeNullable" || kind === "TypeRef" || kind === "TypeResult" || kind === "TypeFn" || kind === "TypeDyn") {
+      return;
+    }
+    for (const k of Object.keys(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      walk(rec[k], locals);
+    }
+  };
+  walk(block, new Set());
+  return captures;
+}
+
+function checkConstBlockNode(
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "ConstBlockExpr" }>,
+  want: TypeExpr | null,
+  env: Map<string, TypeExpr>,
+  where: string,
+  discarded: boolean,
+): void {
+  const captures = findConstBlockOuterCaptures(dc, e.body, env);
+  if (captures.length > 0) {
+    for (const cap of captures) {
+      if (!errReportedAt(dc, cap.span)) {
+        diag(
+          dc,
+          E0344,
+          `\`const { ... }\` 块禁止捕获外层运行期局部变量或形参 \`${cap.name}\`（R19 §3.2）`,
+          cap.span,
+        );
+      }
+    }
+    if (want !== null) commitTy(dc, e, want);
+    return;
+  }
+
+  const isoEnv = new Map<string, TypeExpr>(dc.state.ctx.constParams);
+  const savedCtx = dc.state.ctx;
+  dc.state.ctx = {
+    ...savedCtx,
+    ret: null,
+    retError: undefined,
+    nullableRet: "no",
+    inConstBlock: true,
+  };
+  try {
+    for (const s of e.body.stmts) stmtCheck(dc, s, isoEnv);
+    if (e.body.tail !== null) {
+      checkNode(dc, e.body.tail, want, isoEnv, where, discarded);
+      if (discarded || want === null) commitDiscardedTy(dc, e.body.tail, isoEnv);
+    }
+  } finally {
+    dc.state.ctx = savedCtx;
+  }
+
+  const voidTy: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
+  const resTy = e.body.tail?.ty ?? want ?? voidTy;
+  commitTy(dc, e, resTy);
+
+  checkConstPurity(dc, e, "const_block");
+  if (!errReportedAt(dc, e.span) && !isLiftableConstType(dc, resTy)) {
+    diag(
+      dc,
+      E0355,
+      `\`const { ... }\` 块的求值结果类型 \`${showType(dc, resTy)}\` 不在编译期可回填值域 \`(TrivialCopy ∧ ¬IsView) ∨ literal\` 内（R19 §3.2）`,
+      e.span,
+    );
+    return;
+  }
+  if (!errReportedAt(dc, e.span) && !probing()) {
+    evalConstBlockForCheck(dc, e, resTy, true);
+  }
+}
+
 function checkNodeStep(
   dc: DeclCheckCtx,
   e: Expr,
@@ -2620,6 +2777,10 @@ function checkNodeStep(
   discarded: boolean,
   workStack?: CheckWorkItem[],
 ): void {
+  if (e.kind === "ConstBlockExpr") {
+    checkConstBlockNode(dc, e, want, env, where, discarded);
+    return;
+  }
   const sh = exprShellOf(e);
   if (sh !== null) { checkShellRules(dc, e, sh, want, env, where, discarded); return; }
   if (e.kind === "OwnExpr") {

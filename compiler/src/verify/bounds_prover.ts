@@ -602,6 +602,9 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
       walkBlock(ctx, x.then, childEnv(e), listed);
       return;
     }
+    case "ConstBlockExpr":
+      // S3-Spin-3：编译期求值块在运行期已折叠为常量，不改变外层边界事实
+      return;
     case "IfExpr": {
       scanExpr(ctx, x.cond, e, listed);
       const thenEnv = childEnv(e);

@@ -1,0 +1,13 @@
+// case: E0355-N19
+// spec: R19 §3.2（const fn 内禁止经函数值形参间接调用；单一成因：不含闭包字面量且不触发编译期求值，撤回 MA 必红）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_indirect_only(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x)
+}
+
+pub fn r1() -> i64 {
+    return 0
+}

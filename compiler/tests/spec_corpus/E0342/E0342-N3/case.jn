@@ -1,0 +1,11 @@
+// case: E0342-N3
+// spec: R19 §3.3（const 与 const fn 互相引用环报 E0342）
+// expect: E0342
+// mode: run
+// milestone: M5
+
+const fn get_a() -> i64 {
+    return A + 1
+}
+
+const A: i64 = get_a()

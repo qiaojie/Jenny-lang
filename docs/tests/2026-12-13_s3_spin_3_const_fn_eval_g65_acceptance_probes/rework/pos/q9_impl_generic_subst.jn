@@ -1,0 +1,30 @@
+module q9_impl_generic_subst
+
+struct Wr<T> {
+    v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn size(self) -> isize {
+        return sizeof<T>().as<isize>()
+    }
+    pub const fn get(self) -> T {
+        return self.v
+    }
+}
+
+pub fn r() -> i64 {
+    val s1: isize = const { Wr<u8> { v: 1 }.size() }
+    val s2: isize = const { Wr<i64> { v: 1 }.size() }
+    val s3: isize = const { Wr<(u16, u8)> { v: (1, 2) }.size() }
+    val g: i64 = const { Wr<i64> { v: 40 }.get() }
+    return s1.as<i64>() * 1000 + s2.as<i64>() * 100 + s3.as<i64>() * 10000 + g
+}
+
+pub fn rt(x: i64) -> i64 {
+    return Wr<u8> { v: 1 }.size().as<i64>() * 1000 + Wr<i64> { v: x }.size().as<i64>() * 100 + Wr<(u16, u8)> { v: (1, 2) }.size().as<i64>() * 10000 + Wr<i64> { v: 40 }.get()
+}
+
+pub fn t() {
+    assert(r() == rt(1))
+}

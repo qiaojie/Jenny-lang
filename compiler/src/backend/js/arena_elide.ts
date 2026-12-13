@@ -1396,6 +1396,10 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
         return;
       }
 
+      case "ConstBlockExpr":
+        // S3-Spin-3：已折叠编译期常量块不破坏外层 arena 有效性证明
+        return;
+
       case "IfExpr": {
         this.walkExpr(e.cond, provenValid, false);
         const thenState = new Set(provenValid);
@@ -2223,6 +2227,10 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
         }
         return true;
       }
+
+      case "ConstBlockExpr":
+        // S3-Spin-3：已折叠编译期常量块为纯常量，在借用区间内恒安全
+        return true;
 
       case "IfExpr": {
         if (!this.exprSafeForBorrowInterval(e.cond, isMut, activeId, activeName, usageKind, false)) return false;

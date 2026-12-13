@@ -1,0 +1,12 @@
+// case: E0355-N12
+// spec: R19 §3.3（编译期求值无 .jn 实现体的外部 pub const fn 失败关闭报 E0355）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+module case
+import ext
+
+pub fn r1() -> i64 {
+    return const { ext.only_decl(1) }
+}

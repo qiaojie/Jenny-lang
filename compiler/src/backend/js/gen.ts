@@ -42,6 +42,7 @@ import type {
   TypeName,
   TypeParam,
 } from "../../core/ast.ts";
+import type { ConstVal } from "../../core/const_val.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
@@ -1824,7 +1825,9 @@ export class JsGen {
       const savedImplTps = this.implTps;
       this.implTps = tps;
       try {
-        const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
+        const v = d.constVal !== undefined
+          ? this.emitConstValJs(d.constVal, d.type, d.span)
+          : this.coerce(this.gv(d.value, d.type), d.type, d.span);
         this.emit(`return ${v};`);
       } finally {
         this.implTps = savedImplTps;
@@ -1853,7 +1856,9 @@ export class JsGen {
       this.emit(`if (${cache} !== undefined) return ${cache};`);
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
-      const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
+      const v = d.constVal !== undefined
+        ? this.emitConstValJs(d.constVal, d.type, d.span)
+        : this.coerce(this.gv(d.value, d.type), d.type, d.span);
       this.emit(`${cache} = rt.use(${v}, ${this.site(d.span)});`);
       this.emit(`rt.tend(${m}, ${this.site(d.span)});`);
       this.emit(`return ${cache};`);
@@ -5013,6 +5018,13 @@ export class JsGen {
         this.spinIfExpr(e, out, want);
         return { code: out, isPlace: false };
       }
+      case "ConstBlockExpr": {
+        if (e.constVal === undefined) {
+          return { code: this.unr(`未折叠的 const {} 块表达式（${this.site(e.span)}）`), isPlace: false };
+        }
+        const ty = e.ty ?? want ?? null;
+        return { code: this.tmp(this.emitConstValJs(e.constVal, ty, e.span)), isPlace: false };
+      }
       case "MatchExpr": {
         const out = `$r${this.tmpN++}`;
         this.emit(`let ${out};`);
@@ -5566,6 +5578,121 @@ export class JsGen {
         return raw === "true" ? "true" : "false";
       default:
         return "undefined";
+    }
+  }
+
+  /** S3-Spin-3：将编译期统一 ConstEval 折叠后的 ConstVal 逐位发射为 jrt 运行期值（零重新求值） */
+  private emitConstValJs(val: ConstVal, ty0: TypeExpr | null, span: SourceSpan): string {
+    const ty = ty0 !== null ? this.resolveTypeFull(ty0) : null;
+    const st = this.site(span);
+    switch (val.kind) {
+      case "int": {
+        const sc = ty !== null ? this.scalarOf(ty) : null;
+        const intTy = sc ?? val.ty ?? "i64";
+        return `rt.int(${val.v}n, ${JSON.stringify(intTy)})`;
+      }
+      case "float": {
+        const sc = ty !== null ? this.scalarOf(ty) : null;
+        const isF32 = sc === "f32" || (sc === null && val.ty === "f32");
+        if (isF32) {
+          return `((b)=>{const d=new DataView(new ArrayBuffer(4));d.setUint32(0,b,true);return d.getFloat32(0,true);})(${Number(val.bits & 0xffff_ffffn)})`;
+        }
+        return `((b)=>{const d=new DataView(new ArrayBuffer(8));d.setBigUint64(0,b,true);return d.getFloat64(0,true);})(${val.bits}n)`;
+      }
+      case "bool":
+        return val.v ? "true" : "false";
+      case "char":
+        return `rt.char(${JSON.stringify(val.v)})`;
+      case "str":
+        return `rt.literal(${JSON.stringify(val.v)})`;
+      case "void":
+        return "undefined";
+      case "null":
+        return "null";
+      case "some": {
+        const innerTy = ty !== null && ty.kind === "TypeNullable" ? ty.inner : null;
+        return this.emitConstValJs(val.inner, innerTy, span);
+      }
+      case "arr": {
+        const elemTy = ty !== null && ty.kind === "TypeArray" ? ty.elem : null;
+        const items = val.items.map((it) => this.emitConstValJs(it, elemTy, span));
+        const metaParts: string[] = [];
+        if (elemTy !== null) {
+          const et = this.slotTyCode(elemTy);
+          const ed = this.dictCode(elemTy, null, st);
+          if (et !== null) metaParts.push(`elemTy: ${et}`);
+          if (ed !== null) metaParts.push(`elemDict: ${ed}`);
+        }
+        const meta = metaParts.length > 0 ? `, { ${metaParts.join(", ")} }` : "";
+        return `rt.arr([${items.join(", ")}]${meta})`;
+      }
+      case "arr_fill": {
+        const elemTy = ty !== null && ty.kind === "TypeArray" ? ty.elem : null;
+        const elemCode = this.emitConstValJs(val.elem, elemTy, span);
+        const elemSlot = elemTy !== null ? this.slotTyCode(elemTy) : null;
+        const elemDict = elemTy !== null ? this.dictCode(elemTy, null, st) : null;
+        const tail = elemDict !== null
+          ? `, ${elemSlot ?? "null"}, ${elemDict}`
+          : elemSlot !== null
+            ? `, ${elemSlot}`
+            : "";
+        return `J.fillArr(rt, rt.int(${val.len}n, "isize"), ${elemCode}, ${st}${tail})`;
+      }
+      case "tuple": {
+        const items = val.items.map((it, i) => {
+          const itTy = ty !== null && ty.kind === "TypeTuple" ? (ty.items[i] ?? null) : null;
+          return this.emitConstValJs(it, itTy, span);
+        });
+        let meta = "";
+        if (ty !== null && ty.kind === "TypeTuple") {
+          const tags = ty.items.map((it) => this.slotTyCode(it) ?? "null");
+          if (tags.some((t) => t !== "null")) meta = `, { fieldTys: [${tags.join(", ")}] }`;
+        }
+        return `rt.arr([${items.join(", ")}]${meta})`;
+      }
+      case "struct": {
+        const owner = ty !== null && ty.kind === "TypeName"
+          ? this.resolveOwnerName(nomName(ty))
+          : this.resolveOwnerName(val.typeKey);
+        const decl = this.structs.get(owner);
+        const fields = decl !== undefined
+          ? decl.members.filter((m): m is FieldDecl => m.kind === "FieldDecl")
+          : [];
+        const entries = fields.length > 0
+          ? fields.map((fd) => {
+              const fv = val.fields[fd.name];
+              const code = fv !== undefined ? this.emitConstValJs(fv, fd.type, span) : "undefined";
+              return `${JSON.stringify(fd.name)}: ${code}`;
+            })
+          : Object.entries(val.fields).map(([k, fv]) => `${JSON.stringify(k)}: ${this.emitConstValJs(fv, null, span)}`);
+        return `rt.rec(${JSON.stringify(owner)}, { ${entries.join(", ")} }, ${st})`;
+      }
+      case "enum": {
+        const owner = ty !== null && ty.kind === "TypeName"
+          ? this.resolveOwnerName(nomName(ty))
+          : this.resolveOwnerName(val.typeKey);
+        const vInfo = this.variants.get(`${owner}.${val.variant}`);
+        let ps: string[] = [];
+        if (val.payloadKind === "tuple") {
+          ps = (val.tupleItems ?? []).map((it, i) => {
+            const pt = vInfo?.tupleTypes?.[i] ?? null;
+            return this.emitConstValJs(it, pt, span);
+          });
+        } else if (val.payloadKind === "record") {
+          const rf = val.recordFields ?? {};
+          if (vInfo?.record !== null && vInfo?.record !== undefined) {
+            ps = vInfo.record.map((fname) => {
+              const ft = vInfo.recordTypes?.find((x) => x.name === fname)?.type ?? null;
+              return rf[fname] !== undefined ? this.emitConstValJs(rf[fname]!, ft, span) : "undefined";
+            });
+          } else {
+            ps = Object.values(rf).map((fv) => this.emitConstValJs(fv, null, span));
+          }
+        }
+        return `rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(val.variant)}, [${ps.join(", ")}])`;
+      }
+      case "abstract":
+        throw new Unsupported("抽象编译期常量占位无法直接发射到运行期", span);
     }
   }
 

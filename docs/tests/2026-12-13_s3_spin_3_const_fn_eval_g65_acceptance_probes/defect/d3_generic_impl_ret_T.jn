@@ -1,0 +1,19 @@
+module d3_generic_impl_ret_T
+
+struct Wr<T> {
+    v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn get(self) -> T {
+        return self.v
+    }
+}
+
+pub fn r() -> i64 {
+    return const { Wr<i64> { v: 41 }.get() } + 1
+}
+
+pub fn t() {
+    assert(r() == 42)
+}

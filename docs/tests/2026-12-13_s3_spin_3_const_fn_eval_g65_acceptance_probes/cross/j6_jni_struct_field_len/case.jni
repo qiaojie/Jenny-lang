@@ -1,0 +1,12 @@
+```jenny_decl
+module case
+
+pub const fn n() -> isize
+
+pub struct B {
+    pub data: [n()]u8
+}
+
+pub fn r() -> isize
+pub fn t()
+```

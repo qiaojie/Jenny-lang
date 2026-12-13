@@ -193,7 +193,7 @@ export function assertSettled(dc: DeclCheckCtx, o: Extract<Expr, { kind: "OptCha
 }
 
 /** 另起绑定域的表达式：子树的 `env` 与外层不同，不在这里改写（由壳的入口再进入时处理） */
-export const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x.kind === "SpinExpr" || exprShellOf(x) !== null;
+export const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x.kind === "SpinExpr" || x.kind === "ConstBlockExpr" || exprShellOf(x) !== null;
 
 export function inSettleExtent<R>(dc: DeclCheckCtx, f: () => R): R {
   if (dc.state.settleCover !== null) return f();
@@ -954,9 +954,15 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       return { kind: "TypeArray", len: String(e.items.length), elem, span: e.span } as TypeExpr;
     }
     case "IsTestExpr": return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
+    case "ConstBlockExpr": {
+      if (e.body.tail === null) return { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
+      const isoEnv = new Map<string, TypeExpr>(dc.state.ctx.constParams);
+      const tEnv = blockTailEnv(dc, e.body, isoEnv);
+      return synth(dc, e.body.tail, tEnv);
+    }
     // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkRules 上下文定向；
-      // AwaitExpr/SpinExpr/ConstBlockExpr 属 deferred，ErrorExpr 是错误声明占位不是值
-    case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ConstBlockExpr": case "ErrorExpr": return null;
+    // AwaitExpr/SpinExpr 属 deferred，ErrorExpr 是错误声明占位不是值
+    case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
     // 控制流壳已在入口经 shellOf → synthShell 定型
     case "IfExpr": case "MatchExpr": case "CatchExpr": return null;
     default: {

@@ -1,0 +1,15 @@
+// case: E0114-P30
+// spec: R05 §1、R19 §3.1（.jni 与 .jn 配对声明 pub const fn 一致通过）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+pub const fn f(x: i64) -> i64 {
+    return x + 1
+}
+
+test "paired const fn" {
+    assert(const { f(41) } == 42)
+}

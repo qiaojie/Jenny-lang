@@ -1,0 +1,17 @@
+module h04b_renamed_inner_local
+
+const fn sq(v: i64) -> i64 {
+    return v * v
+}
+
+pub fn r(a: i64) -> i64 {
+    val n: i64 = const {
+        val k: i64 = 6
+        sq(k)
+    }
+    return n + a
+}
+
+pub fn t() {
+    assert(r(1) == 37)
+}

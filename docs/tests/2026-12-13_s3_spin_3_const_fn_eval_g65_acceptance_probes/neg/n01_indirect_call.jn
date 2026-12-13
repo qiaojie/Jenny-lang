@@ -1,0 +1,13 @@
+module n01_indirect_call
+
+fn side(x: i64) -> i64 {
+    return x + 1
+}
+
+const fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x)
+}
+
+pub fn r() -> i64 {
+    return const { apply(side, 3) }
+}

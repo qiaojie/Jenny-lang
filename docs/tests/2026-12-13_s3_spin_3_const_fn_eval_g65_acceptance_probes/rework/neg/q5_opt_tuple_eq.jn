@@ -1,0 +1,27 @@
+module q5_opt_tuple_eq
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+const fn opt_eq<T: Eq>(a: T?, b: T?) -> bool {
+    return a == b
+}
+
+pub fn c() -> bool {
+    return const { opt_eq<V>(V { x: 1 }, V { x: 1 }) }
+}
+
+pub fn r(a: V) -> bool {
+    return opt_eq<V>(a, V { x: 1 })
+}
+
+pub fn t() {
+    assert(c() == r(V { x: 1 }))
+}

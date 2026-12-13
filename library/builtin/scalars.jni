@@ -697,49 +697,49 @@ impl i8 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: i8) -> i8
-  pub fn wrapping_sub(self, rhs: i8) -> i8
-  pub fn wrapping_mul(self, rhs: i8) -> i8
-  pub fn wrapping_neg(self) -> i8
-  pub fn wrapping_shl(self, rhs: u32) -> i8
-  pub fn wrapping_shr(self, rhs: u32) -> i8
-  pub fn saturating_add(self, rhs: i8) -> i8
-  pub fn saturating_sub(self, rhs: i8) -> i8
-  pub fn saturating_mul(self, rhs: i8) -> i8
-  pub fn checked_add(self, rhs: i8) -> i8?
-  pub fn checked_sub(self, rhs: i8) -> i8?
-  pub fn checked_mul(self, rhs: i8) -> i8?
-  pub fn checked_div(self, rhs: i8) -> i8?
-  pub fn checked_rem(self, rhs: i8) -> i8?
-  pub fn checked_neg(self) -> i8?
-  pub fn checked_shl(self, rhs: u32) -> i8?
-  pub fn checked_shr(self, rhs: u32) -> i8?
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: i8) -> i8
+  pub const fn wrapping_sub(self, rhs: i8) -> i8
+  pub const fn wrapping_mul(self, rhs: i8) -> i8
+  pub const fn wrapping_neg(self) -> i8
+  pub const fn wrapping_shl(self, rhs: u32) -> i8
+  pub const fn wrapping_shr(self, rhs: u32) -> i8
+  pub const fn saturating_add(self, rhs: i8) -> i8
+  pub const fn saturating_sub(self, rhs: i8) -> i8
+  pub const fn saturating_mul(self, rhs: i8) -> i8
+  pub const fn checked_add(self, rhs: i8) -> i8?
+  pub const fn checked_sub(self, rhs: i8) -> i8?
+  pub const fn checked_mul(self, rhs: i8) -> i8?
+  pub const fn checked_div(self, rhs: i8) -> i8?
+  pub const fn checked_rem(self, rhs: i8) -> i8?
+  pub const fn checked_neg(self) -> i8?
+  pub const fn checked_shl(self, rhs: u32) -> i8?
+  pub const fn checked_shr(self, rhs: u32) -> i8?
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn rotate_left(self, n: u32) -> i8
-  pub fn rotate_right(self, n: u32) -> i8
-  pub fn checked_abs(self) -> i8?
-  pub fn wrapping_abs(self) -> i8
-  pub fn saturating_abs(self) -> i8
-  pub fn unsigned_abs(self) -> u8
-  pub fn reverse_bits(self) -> i8
-  pub fn overflowing_add(self, rhs: i8) -> (i8, bool)
-  pub fn overflowing_sub(self, rhs: i8) -> (i8, bool)
-  pub fn overflowing_mul(self, rhs: i8) -> (i8, bool)
-  pub fn overflowing_neg(self) -> (i8, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (i8, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (i8, bool)
-  pub fn overflowing_abs(self) -> (i8, bool)
+  pub const fn rotate_left(self, n: u32) -> i8
+  pub const fn rotate_right(self, n: u32) -> i8
+  pub const fn checked_abs(self) -> i8?
+  pub const fn wrapping_abs(self) -> i8
+  pub const fn saturating_abs(self) -> i8
+  pub const fn unsigned_abs(self) -> u8
+  pub const fn reverse_bits(self) -> i8
+  pub const fn overflowing_add(self, rhs: i8) -> (i8, bool)
+  pub const fn overflowing_sub(self, rhs: i8) -> (i8, bool)
+  pub const fn overflowing_mul(self, rhs: i8) -> (i8, bool)
+  pub const fn overflowing_neg(self) -> (i8, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (i8, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (i8, bool)
+  pub const fn overflowing_abs(self) -> (i8, bool)
   @operator("+")
   pub fn (self, rhs: i8) -> i8
   @operator("-")
@@ -776,54 +776,54 @@ impl i16 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: i16) -> i16
-  pub fn wrapping_sub(self, rhs: i16) -> i16
-  pub fn wrapping_mul(self, rhs: i16) -> i16
-  pub fn wrapping_neg(self) -> i16
-  pub fn wrapping_shl(self, rhs: u32) -> i16
-  pub fn wrapping_shr(self, rhs: u32) -> i16
-  pub fn saturating_add(self, rhs: i16) -> i16
-  pub fn saturating_sub(self, rhs: i16) -> i16
-  pub fn saturating_mul(self, rhs: i16) -> i16
-  pub fn checked_add(self, rhs: i16) -> i16?
-  pub fn checked_sub(self, rhs: i16) -> i16?
-  pub fn checked_mul(self, rhs: i16) -> i16?
-  pub fn checked_div(self, rhs: i16) -> i16?
-  pub fn checked_rem(self, rhs: i16) -> i16?
-  pub fn checked_neg(self) -> i16?
-  pub fn checked_shl(self, rhs: u32) -> i16?
-  pub fn checked_shr(self, rhs: u32) -> i16?
-  pub fn to_le_bytes(self) -> [2]u8
-  pub fn to_be_bytes(self) -> [2]u8
-  pub fn from_le_bytes(b: [2]u8) -> i16
-  pub fn from_be_bytes(b: [2]u8) -> i16
-  pub fn swap_bytes(self) -> i16
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: i16) -> i16
+  pub const fn wrapping_sub(self, rhs: i16) -> i16
+  pub const fn wrapping_mul(self, rhs: i16) -> i16
+  pub const fn wrapping_neg(self) -> i16
+  pub const fn wrapping_shl(self, rhs: u32) -> i16
+  pub const fn wrapping_shr(self, rhs: u32) -> i16
+  pub const fn saturating_add(self, rhs: i16) -> i16
+  pub const fn saturating_sub(self, rhs: i16) -> i16
+  pub const fn saturating_mul(self, rhs: i16) -> i16
+  pub const fn checked_add(self, rhs: i16) -> i16?
+  pub const fn checked_sub(self, rhs: i16) -> i16?
+  pub const fn checked_mul(self, rhs: i16) -> i16?
+  pub const fn checked_div(self, rhs: i16) -> i16?
+  pub const fn checked_rem(self, rhs: i16) -> i16?
+  pub const fn checked_neg(self) -> i16?
+  pub const fn checked_shl(self, rhs: u32) -> i16?
+  pub const fn checked_shr(self, rhs: u32) -> i16?
+  pub const fn to_le_bytes(self) -> [2]u8
+  pub const fn to_be_bytes(self) -> [2]u8
+  pub const fn from_le_bytes(b: [2]u8) -> i16
+  pub const fn from_be_bytes(b: [2]u8) -> i16
+  pub const fn swap_bytes(self) -> i16
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn rotate_left(self, n: u32) -> i16
-  pub fn rotate_right(self, n: u32) -> i16
-  pub fn checked_abs(self) -> i16?
-  pub fn wrapping_abs(self) -> i16
-  pub fn saturating_abs(self) -> i16
-  pub fn unsigned_abs(self) -> u16
-  pub fn reverse_bits(self) -> i16
-  pub fn overflowing_add(self, rhs: i16) -> (i16, bool)
-  pub fn overflowing_sub(self, rhs: i16) -> (i16, bool)
-  pub fn overflowing_mul(self, rhs: i16) -> (i16, bool)
-  pub fn overflowing_neg(self) -> (i16, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (i16, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (i16, bool)
-  pub fn overflowing_abs(self) -> (i16, bool)
+  pub const fn rotate_left(self, n: u32) -> i16
+  pub const fn rotate_right(self, n: u32) -> i16
+  pub const fn checked_abs(self) -> i16?
+  pub const fn wrapping_abs(self) -> i16
+  pub const fn saturating_abs(self) -> i16
+  pub const fn unsigned_abs(self) -> u16
+  pub const fn reverse_bits(self) -> i16
+  pub const fn overflowing_add(self, rhs: i16) -> (i16, bool)
+  pub const fn overflowing_sub(self, rhs: i16) -> (i16, bool)
+  pub const fn overflowing_mul(self, rhs: i16) -> (i16, bool)
+  pub const fn overflowing_neg(self) -> (i16, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (i16, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (i16, bool)
+  pub const fn overflowing_abs(self) -> (i16, bool)
   @operator("+")
   pub fn (self, rhs: i16) -> i16
   @operator("-")
@@ -860,54 +860,54 @@ impl i32 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: i32) -> i32
-  pub fn wrapping_sub(self, rhs: i32) -> i32
-  pub fn wrapping_mul(self, rhs: i32) -> i32
-  pub fn wrapping_neg(self) -> i32
-  pub fn wrapping_shl(self, rhs: u32) -> i32
-  pub fn wrapping_shr(self, rhs: u32) -> i32
-  pub fn saturating_add(self, rhs: i32) -> i32
-  pub fn saturating_sub(self, rhs: i32) -> i32
-  pub fn saturating_mul(self, rhs: i32) -> i32
-  pub fn checked_add(self, rhs: i32) -> i32?
-  pub fn checked_sub(self, rhs: i32) -> i32?
-  pub fn checked_mul(self, rhs: i32) -> i32?
-  pub fn checked_div(self, rhs: i32) -> i32?
-  pub fn checked_rem(self, rhs: i32) -> i32?
-  pub fn checked_neg(self) -> i32?
-  pub fn checked_shl(self, rhs: u32) -> i32?
-  pub fn checked_shr(self, rhs: u32) -> i32?
-  pub fn to_le_bytes(self) -> [4]u8
-  pub fn to_be_bytes(self) -> [4]u8
-  pub fn from_le_bytes(b: [4]u8) -> i32
-  pub fn from_be_bytes(b: [4]u8) -> i32
-  pub fn swap_bytes(self) -> i32
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: i32) -> i32
+  pub const fn wrapping_sub(self, rhs: i32) -> i32
+  pub const fn wrapping_mul(self, rhs: i32) -> i32
+  pub const fn wrapping_neg(self) -> i32
+  pub const fn wrapping_shl(self, rhs: u32) -> i32
+  pub const fn wrapping_shr(self, rhs: u32) -> i32
+  pub const fn saturating_add(self, rhs: i32) -> i32
+  pub const fn saturating_sub(self, rhs: i32) -> i32
+  pub const fn saturating_mul(self, rhs: i32) -> i32
+  pub const fn checked_add(self, rhs: i32) -> i32?
+  pub const fn checked_sub(self, rhs: i32) -> i32?
+  pub const fn checked_mul(self, rhs: i32) -> i32?
+  pub const fn checked_div(self, rhs: i32) -> i32?
+  pub const fn checked_rem(self, rhs: i32) -> i32?
+  pub const fn checked_neg(self) -> i32?
+  pub const fn checked_shl(self, rhs: u32) -> i32?
+  pub const fn checked_shr(self, rhs: u32) -> i32?
+  pub const fn to_le_bytes(self) -> [4]u8
+  pub const fn to_be_bytes(self) -> [4]u8
+  pub const fn from_le_bytes(b: [4]u8) -> i32
+  pub const fn from_be_bytes(b: [4]u8) -> i32
+  pub const fn swap_bytes(self) -> i32
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn rotate_left(self, n: u32) -> i32
-  pub fn rotate_right(self, n: u32) -> i32
-  pub fn checked_abs(self) -> i32?
-  pub fn wrapping_abs(self) -> i32
-  pub fn saturating_abs(self) -> i32
-  pub fn unsigned_abs(self) -> u32
-  pub fn reverse_bits(self) -> i32
-  pub fn overflowing_add(self, rhs: i32) -> (i32, bool)
-  pub fn overflowing_sub(self, rhs: i32) -> (i32, bool)
-  pub fn overflowing_mul(self, rhs: i32) -> (i32, bool)
-  pub fn overflowing_neg(self) -> (i32, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (i32, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (i32, bool)
-  pub fn overflowing_abs(self) -> (i32, bool)
+  pub const fn rotate_left(self, n: u32) -> i32
+  pub const fn rotate_right(self, n: u32) -> i32
+  pub const fn checked_abs(self) -> i32?
+  pub const fn wrapping_abs(self) -> i32
+  pub const fn saturating_abs(self) -> i32
+  pub const fn unsigned_abs(self) -> u32
+  pub const fn reverse_bits(self) -> i32
+  pub const fn overflowing_add(self, rhs: i32) -> (i32, bool)
+  pub const fn overflowing_sub(self, rhs: i32) -> (i32, bool)
+  pub const fn overflowing_mul(self, rhs: i32) -> (i32, bool)
+  pub const fn overflowing_neg(self) -> (i32, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (i32, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (i32, bool)
+  pub const fn overflowing_abs(self) -> (i32, bool)
   @operator("+")
   pub fn (self, rhs: i32) -> i32
   @operator("-")
@@ -944,54 +944,54 @@ impl i64 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: i64) -> i64
-  pub fn wrapping_sub(self, rhs: i64) -> i64
-  pub fn wrapping_mul(self, rhs: i64) -> i64
-  pub fn wrapping_neg(self) -> i64
-  pub fn wrapping_shl(self, rhs: u32) -> i64
-  pub fn wrapping_shr(self, rhs: u32) -> i64
-  pub fn saturating_add(self, rhs: i64) -> i64
-  pub fn saturating_sub(self, rhs: i64) -> i64
-  pub fn saturating_mul(self, rhs: i64) -> i64
-  pub fn checked_add(self, rhs: i64) -> i64?
-  pub fn checked_sub(self, rhs: i64) -> i64?
-  pub fn checked_mul(self, rhs: i64) -> i64?
-  pub fn checked_div(self, rhs: i64) -> i64?
-  pub fn checked_rem(self, rhs: i64) -> i64?
-  pub fn checked_neg(self) -> i64?
-  pub fn checked_shl(self, rhs: u32) -> i64?
-  pub fn checked_shr(self, rhs: u32) -> i64?
-  pub fn to_le_bytes(self) -> [8]u8
-  pub fn to_be_bytes(self) -> [8]u8
-  pub fn from_le_bytes(b: [8]u8) -> i64
-  pub fn from_be_bytes(b: [8]u8) -> i64
-  pub fn swap_bytes(self) -> i64
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: i64) -> i64
+  pub const fn wrapping_sub(self, rhs: i64) -> i64
+  pub const fn wrapping_mul(self, rhs: i64) -> i64
+  pub const fn wrapping_neg(self) -> i64
+  pub const fn wrapping_shl(self, rhs: u32) -> i64
+  pub const fn wrapping_shr(self, rhs: u32) -> i64
+  pub const fn saturating_add(self, rhs: i64) -> i64
+  pub const fn saturating_sub(self, rhs: i64) -> i64
+  pub const fn saturating_mul(self, rhs: i64) -> i64
+  pub const fn checked_add(self, rhs: i64) -> i64?
+  pub const fn checked_sub(self, rhs: i64) -> i64?
+  pub const fn checked_mul(self, rhs: i64) -> i64?
+  pub const fn checked_div(self, rhs: i64) -> i64?
+  pub const fn checked_rem(self, rhs: i64) -> i64?
+  pub const fn checked_neg(self) -> i64?
+  pub const fn checked_shl(self, rhs: u32) -> i64?
+  pub const fn checked_shr(self, rhs: u32) -> i64?
+  pub const fn to_le_bytes(self) -> [8]u8
+  pub const fn to_be_bytes(self) -> [8]u8
+  pub const fn from_le_bytes(b: [8]u8) -> i64
+  pub const fn from_be_bytes(b: [8]u8) -> i64
+  pub const fn swap_bytes(self) -> i64
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn rotate_left(self, n: u32) -> i64
-  pub fn rotate_right(self, n: u32) -> i64
-  pub fn checked_abs(self) -> i64?
-  pub fn wrapping_abs(self) -> i64
-  pub fn saturating_abs(self) -> i64
-  pub fn unsigned_abs(self) -> u64
-  pub fn reverse_bits(self) -> i64
-  pub fn overflowing_add(self, rhs: i64) -> (i64, bool)
-  pub fn overflowing_sub(self, rhs: i64) -> (i64, bool)
-  pub fn overflowing_mul(self, rhs: i64) -> (i64, bool)
-  pub fn overflowing_neg(self) -> (i64, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (i64, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (i64, bool)
-  pub fn overflowing_abs(self) -> (i64, bool)
+  pub const fn rotate_left(self, n: u32) -> i64
+  pub const fn rotate_right(self, n: u32) -> i64
+  pub const fn checked_abs(self) -> i64?
+  pub const fn wrapping_abs(self) -> i64
+  pub const fn saturating_abs(self) -> i64
+  pub const fn unsigned_abs(self) -> u64
+  pub const fn reverse_bits(self) -> i64
+  pub const fn overflowing_add(self, rhs: i64) -> (i64, bool)
+  pub const fn overflowing_sub(self, rhs: i64) -> (i64, bool)
+  pub const fn overflowing_mul(self, rhs: i64) -> (i64, bool)
+  pub const fn overflowing_neg(self) -> (i64, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (i64, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (i64, bool)
+  pub const fn overflowing_abs(self) -> (i64, bool)
   @operator("+")
   pub fn (self, rhs: i64) -> i64
   @operator("-")
@@ -1028,47 +1028,47 @@ impl u8 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: u8) -> u8
-  pub fn wrapping_sub(self, rhs: u8) -> u8
-  pub fn wrapping_mul(self, rhs: u8) -> u8
-  pub fn wrapping_neg(self) -> u8
-  pub fn wrapping_shl(self, rhs: u32) -> u8
-  pub fn wrapping_shr(self, rhs: u32) -> u8
-  pub fn saturating_add(self, rhs: u8) -> u8
-  pub fn saturating_sub(self, rhs: u8) -> u8
-  pub fn saturating_mul(self, rhs: u8) -> u8
-  pub fn checked_add(self, rhs: u8) -> u8?
-  pub fn checked_sub(self, rhs: u8) -> u8?
-  pub fn checked_mul(self, rhs: u8) -> u8?
-  pub fn checked_div(self, rhs: u8) -> u8?
-  pub fn checked_rem(self, rhs: u8) -> u8?
-  pub fn checked_neg(self) -> u8?
-  pub fn checked_shl(self, rhs: u32) -> u8?
-  pub fn checked_shr(self, rhs: u32) -> u8?
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: u8) -> u8
+  pub const fn wrapping_sub(self, rhs: u8) -> u8
+  pub const fn wrapping_mul(self, rhs: u8) -> u8
+  pub const fn wrapping_neg(self) -> u8
+  pub const fn wrapping_shl(self, rhs: u32) -> u8
+  pub const fn wrapping_shr(self, rhs: u32) -> u8
+  pub const fn saturating_add(self, rhs: u8) -> u8
+  pub const fn saturating_sub(self, rhs: u8) -> u8
+  pub const fn saturating_mul(self, rhs: u8) -> u8
+  pub const fn checked_add(self, rhs: u8) -> u8?
+  pub const fn checked_sub(self, rhs: u8) -> u8?
+  pub const fn checked_mul(self, rhs: u8) -> u8?
+  pub const fn checked_div(self, rhs: u8) -> u8?
+  pub const fn checked_rem(self, rhs: u8) -> u8?
+  pub const fn checked_neg(self) -> u8?
+  pub const fn checked_shl(self, rhs: u32) -> u8?
+  pub const fn checked_shr(self, rhs: u32) -> u8?
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 8
-  pub fn rotate_left(self, n: u32) -> u8
-  pub fn rotate_right(self, n: u32) -> u8
-  pub fn widening_mul(self, rhs: u8) -> (u8, u8)
-  pub fn carrying_add(self, rhs: u8, carry: bool) -> (u8, bool)
-  pub fn borrowing_sub(self, rhs: u8, borrow: bool) -> (u8, bool)
-  pub fn reverse_bits(self) -> u8
-  pub fn overflowing_add(self, rhs: u8) -> (u8, bool)
-  pub fn overflowing_sub(self, rhs: u8) -> (u8, bool)
-  pub fn overflowing_mul(self, rhs: u8) -> (u8, bool)
-  pub fn overflowing_neg(self) -> (u8, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (u8, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (u8, bool)
+  pub const fn rotate_left(self, n: u32) -> u8
+  pub const fn rotate_right(self, n: u32) -> u8
+  pub const fn widening_mul(self, rhs: u8) -> (u8, u8)
+  pub const fn carrying_add(self, rhs: u8, carry: bool) -> (u8, bool)
+  pub const fn borrowing_sub(self, rhs: u8, borrow: bool) -> (u8, bool)
+  pub const fn reverse_bits(self) -> u8
+  pub const fn overflowing_add(self, rhs: u8) -> (u8, bool)
+  pub const fn overflowing_sub(self, rhs: u8) -> (u8, bool)
+  pub const fn overflowing_mul(self, rhs: u8) -> (u8, bool)
+  pub const fn overflowing_neg(self) -> (u8, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (u8, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (u8, bool)
   @operator("+")
   pub fn (self, rhs: u8) -> u8
   @operator("-")
@@ -1103,52 +1103,52 @@ impl u16 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: u16) -> u16
-  pub fn wrapping_sub(self, rhs: u16) -> u16
-  pub fn wrapping_mul(self, rhs: u16) -> u16
-  pub fn wrapping_neg(self) -> u16
-  pub fn wrapping_shl(self, rhs: u32) -> u16
-  pub fn wrapping_shr(self, rhs: u32) -> u16
-  pub fn saturating_add(self, rhs: u16) -> u16
-  pub fn saturating_sub(self, rhs: u16) -> u16
-  pub fn saturating_mul(self, rhs: u16) -> u16
-  pub fn checked_add(self, rhs: u16) -> u16?
-  pub fn checked_sub(self, rhs: u16) -> u16?
-  pub fn checked_mul(self, rhs: u16) -> u16?
-  pub fn checked_div(self, rhs: u16) -> u16?
-  pub fn checked_rem(self, rhs: u16) -> u16?
-  pub fn checked_neg(self) -> u16?
-  pub fn checked_shl(self, rhs: u32) -> u16?
-  pub fn checked_shr(self, rhs: u32) -> u16?
-  pub fn to_le_bytes(self) -> [2]u8
-  pub fn to_be_bytes(self) -> [2]u8
-  pub fn from_le_bytes(b: [2]u8) -> u16
-  pub fn from_be_bytes(b: [2]u8) -> u16
-  pub fn swap_bytes(self) -> u16
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: u16) -> u16
+  pub const fn wrapping_sub(self, rhs: u16) -> u16
+  pub const fn wrapping_mul(self, rhs: u16) -> u16
+  pub const fn wrapping_neg(self) -> u16
+  pub const fn wrapping_shl(self, rhs: u32) -> u16
+  pub const fn wrapping_shr(self, rhs: u32) -> u16
+  pub const fn saturating_add(self, rhs: u16) -> u16
+  pub const fn saturating_sub(self, rhs: u16) -> u16
+  pub const fn saturating_mul(self, rhs: u16) -> u16
+  pub const fn checked_add(self, rhs: u16) -> u16?
+  pub const fn checked_sub(self, rhs: u16) -> u16?
+  pub const fn checked_mul(self, rhs: u16) -> u16?
+  pub const fn checked_div(self, rhs: u16) -> u16?
+  pub const fn checked_rem(self, rhs: u16) -> u16?
+  pub const fn checked_neg(self) -> u16?
+  pub const fn checked_shl(self, rhs: u32) -> u16?
+  pub const fn checked_shr(self, rhs: u32) -> u16?
+  pub const fn to_le_bytes(self) -> [2]u8
+  pub const fn to_be_bytes(self) -> [2]u8
+  pub const fn from_le_bytes(b: [2]u8) -> u16
+  pub const fn from_be_bytes(b: [2]u8) -> u16
+  pub const fn swap_bytes(self) -> u16
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 16
-  pub fn rotate_left(self, n: u32) -> u16
-  pub fn rotate_right(self, n: u32) -> u16
-  pub fn widening_mul(self, rhs: u16) -> (u16, u16)
-  pub fn carrying_add(self, rhs: u16, carry: bool) -> (u16, bool)
-  pub fn borrowing_sub(self, rhs: u16, borrow: bool) -> (u16, bool)
-  pub fn reverse_bits(self) -> u16
-  pub fn overflowing_add(self, rhs: u16) -> (u16, bool)
-  pub fn overflowing_sub(self, rhs: u16) -> (u16, bool)
-  pub fn overflowing_mul(self, rhs: u16) -> (u16, bool)
-  pub fn overflowing_neg(self) -> (u16, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (u16, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (u16, bool)
+  pub const fn rotate_left(self, n: u32) -> u16
+  pub const fn rotate_right(self, n: u32) -> u16
+  pub const fn widening_mul(self, rhs: u16) -> (u16, u16)
+  pub const fn carrying_add(self, rhs: u16, carry: bool) -> (u16, bool)
+  pub const fn borrowing_sub(self, rhs: u16, borrow: bool) -> (u16, bool)
+  pub const fn reverse_bits(self) -> u16
+  pub const fn overflowing_add(self, rhs: u16) -> (u16, bool)
+  pub const fn overflowing_sub(self, rhs: u16) -> (u16, bool)
+  pub const fn overflowing_mul(self, rhs: u16) -> (u16, bool)
+  pub const fn overflowing_neg(self) -> (u16, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (u16, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (u16, bool)
   @operator("+")
   pub fn (self, rhs: u16) -> u16
   @operator("-")
@@ -1183,52 +1183,52 @@ impl u32 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: u32) -> u32
-  pub fn wrapping_sub(self, rhs: u32) -> u32
-  pub fn wrapping_mul(self, rhs: u32) -> u32
-  pub fn wrapping_neg(self) -> u32
-  pub fn wrapping_shl(self, rhs: u32) -> u32
-  pub fn wrapping_shr(self, rhs: u32) -> u32
-  pub fn saturating_add(self, rhs: u32) -> u32
-  pub fn saturating_sub(self, rhs: u32) -> u32
-  pub fn saturating_mul(self, rhs: u32) -> u32
-  pub fn checked_add(self, rhs: u32) -> u32?
-  pub fn checked_sub(self, rhs: u32) -> u32?
-  pub fn checked_mul(self, rhs: u32) -> u32?
-  pub fn checked_div(self, rhs: u32) -> u32?
-  pub fn checked_rem(self, rhs: u32) -> u32?
-  pub fn checked_neg(self) -> u32?
-  pub fn checked_shl(self, rhs: u32) -> u32?
-  pub fn checked_shr(self, rhs: u32) -> u32?
-  pub fn to_le_bytes(self) -> [4]u8
-  pub fn to_be_bytes(self) -> [4]u8
-  pub fn from_le_bytes(b: [4]u8) -> u32
-  pub fn from_be_bytes(b: [4]u8) -> u32
-  pub fn swap_bytes(self) -> u32
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: u32) -> u32
+  pub const fn wrapping_sub(self, rhs: u32) -> u32
+  pub const fn wrapping_mul(self, rhs: u32) -> u32
+  pub const fn wrapping_neg(self) -> u32
+  pub const fn wrapping_shl(self, rhs: u32) -> u32
+  pub const fn wrapping_shr(self, rhs: u32) -> u32
+  pub const fn saturating_add(self, rhs: u32) -> u32
+  pub const fn saturating_sub(self, rhs: u32) -> u32
+  pub const fn saturating_mul(self, rhs: u32) -> u32
+  pub const fn checked_add(self, rhs: u32) -> u32?
+  pub const fn checked_sub(self, rhs: u32) -> u32?
+  pub const fn checked_mul(self, rhs: u32) -> u32?
+  pub const fn checked_div(self, rhs: u32) -> u32?
+  pub const fn checked_rem(self, rhs: u32) -> u32?
+  pub const fn checked_neg(self) -> u32?
+  pub const fn checked_shl(self, rhs: u32) -> u32?
+  pub const fn checked_shr(self, rhs: u32) -> u32?
+  pub const fn to_le_bytes(self) -> [4]u8
+  pub const fn to_be_bytes(self) -> [4]u8
+  pub const fn from_le_bytes(b: [4]u8) -> u32
+  pub const fn from_be_bytes(b: [4]u8) -> u32
+  pub const fn swap_bytes(self) -> u32
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 32
-  pub fn rotate_left(self, n: u32) -> u32
-  pub fn rotate_right(self, n: u32) -> u32
-  pub fn widening_mul(self, rhs: u32) -> (u32, u32)
-  pub fn carrying_add(self, rhs: u32, carry: bool) -> (u32, bool)
-  pub fn borrowing_sub(self, rhs: u32, borrow: bool) -> (u32, bool)
-  pub fn reverse_bits(self) -> u32
-  pub fn overflowing_add(self, rhs: u32) -> (u32, bool)
-  pub fn overflowing_sub(self, rhs: u32) -> (u32, bool)
-  pub fn overflowing_mul(self, rhs: u32) -> (u32, bool)
-  pub fn overflowing_neg(self) -> (u32, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (u32, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (u32, bool)
+  pub const fn rotate_left(self, n: u32) -> u32
+  pub const fn rotate_right(self, n: u32) -> u32
+  pub const fn widening_mul(self, rhs: u32) -> (u32, u32)
+  pub const fn carrying_add(self, rhs: u32, carry: bool) -> (u32, bool)
+  pub const fn borrowing_sub(self, rhs: u32, borrow: bool) -> (u32, bool)
+  pub const fn reverse_bits(self) -> u32
+  pub const fn overflowing_add(self, rhs: u32) -> (u32, bool)
+  pub const fn overflowing_sub(self, rhs: u32) -> (u32, bool)
+  pub const fn overflowing_mul(self, rhs: u32) -> (u32, bool)
+  pub const fn overflowing_neg(self) -> (u32, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (u32, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (u32, bool)
   @operator("+")
   pub fn (self, rhs: u32) -> u32
   @operator("-")
@@ -1263,52 +1263,52 @@ impl u64 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn wrapping_add(self, rhs: u64) -> u64
-  pub fn wrapping_sub(self, rhs: u64) -> u64
-  pub fn wrapping_mul(self, rhs: u64) -> u64
-  pub fn wrapping_neg(self) -> u64
-  pub fn wrapping_shl(self, rhs: u32) -> u64
-  pub fn wrapping_shr(self, rhs: u32) -> u64
-  pub fn saturating_add(self, rhs: u64) -> u64
-  pub fn saturating_sub(self, rhs: u64) -> u64
-  pub fn saturating_mul(self, rhs: u64) -> u64
-  pub fn checked_add(self, rhs: u64) -> u64?
-  pub fn checked_sub(self, rhs: u64) -> u64?
-  pub fn checked_mul(self, rhs: u64) -> u64?
-  pub fn checked_div(self, rhs: u64) -> u64?
-  pub fn checked_rem(self, rhs: u64) -> u64?
-  pub fn checked_neg(self) -> u64?
-  pub fn checked_shl(self, rhs: u32) -> u64?
-  pub fn checked_shr(self, rhs: u32) -> u64?
-  pub fn to_le_bytes(self) -> [8]u8
-  pub fn to_be_bytes(self) -> [8]u8
-  pub fn from_le_bytes(b: [8]u8) -> u64
-  pub fn from_be_bytes(b: [8]u8) -> u64
-  pub fn swap_bytes(self) -> u64
-  pub fn count_ones(self) -> isize
+  pub const fn wrapping_add(self, rhs: u64) -> u64
+  pub const fn wrapping_sub(self, rhs: u64) -> u64
+  pub const fn wrapping_mul(self, rhs: u64) -> u64
+  pub const fn wrapping_neg(self) -> u64
+  pub const fn wrapping_shl(self, rhs: u32) -> u64
+  pub const fn wrapping_shr(self, rhs: u32) -> u64
+  pub const fn saturating_add(self, rhs: u64) -> u64
+  pub const fn saturating_sub(self, rhs: u64) -> u64
+  pub const fn saturating_mul(self, rhs: u64) -> u64
+  pub const fn checked_add(self, rhs: u64) -> u64?
+  pub const fn checked_sub(self, rhs: u64) -> u64?
+  pub const fn checked_mul(self, rhs: u64) -> u64?
+  pub const fn checked_div(self, rhs: u64) -> u64?
+  pub const fn checked_rem(self, rhs: u64) -> u64?
+  pub const fn checked_neg(self) -> u64?
+  pub const fn checked_shl(self, rhs: u32) -> u64?
+  pub const fn checked_shr(self, rhs: u32) -> u64?
+  pub const fn to_le_bytes(self) -> [8]u8
+  pub const fn to_be_bytes(self) -> [8]u8
+  pub const fn from_le_bytes(b: [8]u8) -> u64
+  pub const fn from_be_bytes(b: [8]u8) -> u64
+  pub const fn swap_bytes(self) -> u64
+  pub const fn count_ones(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn count_zeros(self) -> isize
+  pub const fn count_zeros(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn leading_zeros(self) -> isize
+  pub const fn leading_zeros(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn trailing_zeros(self) -> isize
+  pub const fn trailing_zeros(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn leading_ones(self) -> isize
+  pub const fn leading_ones(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn trailing_ones(self) -> isize
+  pub const fn trailing_ones(self) -> isize
     ensures 0 <= result && result <= 64
-  pub fn rotate_left(self, n: u32) -> u64
-  pub fn rotate_right(self, n: u32) -> u64
-  pub fn widening_mul(self, rhs: u64) -> (u64, u64)
-  pub fn carrying_add(self, rhs: u64, carry: bool) -> (u64, bool)
-  pub fn borrowing_sub(self, rhs: u64, borrow: bool) -> (u64, bool)
-  pub fn reverse_bits(self) -> u64
-  pub fn overflowing_add(self, rhs: u64) -> (u64, bool)
-  pub fn overflowing_sub(self, rhs: u64) -> (u64, bool)
-  pub fn overflowing_mul(self, rhs: u64) -> (u64, bool)
-  pub fn overflowing_neg(self) -> (u64, bool)
-  pub fn overflowing_shl(self, rhs: u32) -> (u64, bool)
-  pub fn overflowing_shr(self, rhs: u32) -> (u64, bool)
+  pub const fn rotate_left(self, n: u32) -> u64
+  pub const fn rotate_right(self, n: u32) -> u64
+  pub const fn widening_mul(self, rhs: u64) -> (u64, u64)
+  pub const fn carrying_add(self, rhs: u64, carry: bool) -> (u64, bool)
+  pub const fn borrowing_sub(self, rhs: u64, borrow: bool) -> (u64, bool)
+  pub const fn reverse_bits(self) -> u64
+  pub const fn overflowing_add(self, rhs: u64) -> (u64, bool)
+  pub const fn overflowing_sub(self, rhs: u64) -> (u64, bool)
+  pub const fn overflowing_mul(self, rhs: u64) -> (u64, bool)
+  pub const fn overflowing_neg(self) -> (u64, bool)
+  pub const fn overflowing_shl(self, rhs: u32) -> (u64, bool)
+  pub const fn overflowing_shr(self, rhs: u32) -> (u64, bool)
   @operator("+")
   pub fn (self, rhs: u64) -> u64
   @operator("-")
@@ -1343,32 +1343,32 @@ impl f32 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn is_nan(self) -> bool
-  pub fn is_infinite(self) -> bool
-  pub fn is_finite(self) -> bool
-  pub fn total_cmp(self, other: f32) -> Ordering
-  pub fn to_bits(self) -> u32
-  pub fn from_bits(bits: u32) -> f32
-  pub fn to_le_bytes(self) -> [4]u8
-  pub fn to_be_bytes(self) -> [4]u8
-  pub fn from_le_bytes(b: [4]u8) -> f32
-  pub fn from_be_bytes(b: [4]u8) -> f32
-  pub fn is_sign_positive(self) -> bool
-  pub fn is_sign_negative(self) -> bool
-  pub fn abs(self) -> f32
-  pub fn copysign(self, sign: f32) -> f32
-  pub fn min(self, other: f32) -> f32
-  pub fn max(self, other: f32) -> f32
-  pub fn clamp(self, min_val: f32, max_val: f32) -> f32
+  pub const fn is_nan(self) -> bool
+  pub const fn is_infinite(self) -> bool
+  pub const fn is_finite(self) -> bool
+  pub const fn total_cmp(self, other: f32) -> Ordering
+  pub const fn to_bits(self) -> u32
+  pub const fn from_bits(bits: u32) -> f32
+  pub const fn to_le_bytes(self) -> [4]u8
+  pub const fn to_be_bytes(self) -> [4]u8
+  pub const fn from_le_bytes(b: [4]u8) -> f32
+  pub const fn from_be_bytes(b: [4]u8) -> f32
+  pub const fn is_sign_positive(self) -> bool
+  pub const fn is_sign_negative(self) -> bool
+  pub const fn abs(self) -> f32
+  pub const fn copysign(self, sign: f32) -> f32
+  pub const fn min(self, other: f32) -> f32
+  pub const fn max(self, other: f32) -> f32
+  pub const fn clamp(self, min_val: f32, max_val: f32) -> f32
     requires min_val <= max_val
-  pub fn floor(self) -> f32
-  pub fn ceil(self) -> f32
-  pub fn trunc(self) -> f32
-  pub fn round(self) -> f32
-  pub fn round_ties_even(self) -> f32
-  pub fn mul_add(self, a: f32, b: f32) -> f32
-  pub fn fract(self) -> f32
-  pub fn sqrt(self) -> f32
+  pub const fn floor(self) -> f32
+  pub const fn ceil(self) -> f32
+  pub const fn trunc(self) -> f32
+  pub const fn round(self) -> f32
+  pub const fn round_ties_even(self) -> f32
+  pub const fn mul_add(self, a: f32, b: f32) -> f32
+  pub const fn fract(self) -> f32
+  pub const fn sqrt(self) -> f32
   pub fn cbrt(self) -> f32
   pub fn hypot(self, other: f32) -> f32
   pub fn exp(self) -> f32
@@ -1406,32 +1406,32 @@ impl f64 {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn is_nan(self) -> bool
-  pub fn is_infinite(self) -> bool
-  pub fn is_finite(self) -> bool
-  pub fn total_cmp(self, other: f64) -> Ordering
-  pub fn to_bits(self) -> u64
-  pub fn from_bits(bits: u64) -> f64
-  pub fn to_le_bytes(self) -> [8]u8
-  pub fn to_be_bytes(self) -> [8]u8
-  pub fn from_le_bytes(b: [8]u8) -> f64
-  pub fn from_be_bytes(b: [8]u8) -> f64
-  pub fn is_sign_positive(self) -> bool
-  pub fn is_sign_negative(self) -> bool
-  pub fn abs(self) -> f64
-  pub fn copysign(self, sign: f64) -> f64
-  pub fn min(self, other: f64) -> f64
-  pub fn max(self, other: f64) -> f64
-  pub fn clamp(self, min_val: f64, max_val: f64) -> f64
+  pub const fn is_nan(self) -> bool
+  pub const fn is_infinite(self) -> bool
+  pub const fn is_finite(self) -> bool
+  pub const fn total_cmp(self, other: f64) -> Ordering
+  pub const fn to_bits(self) -> u64
+  pub const fn from_bits(bits: u64) -> f64
+  pub const fn to_le_bytes(self) -> [8]u8
+  pub const fn to_be_bytes(self) -> [8]u8
+  pub const fn from_le_bytes(b: [8]u8) -> f64
+  pub const fn from_be_bytes(b: [8]u8) -> f64
+  pub const fn is_sign_positive(self) -> bool
+  pub const fn is_sign_negative(self) -> bool
+  pub const fn abs(self) -> f64
+  pub const fn copysign(self, sign: f64) -> f64
+  pub const fn min(self, other: f64) -> f64
+  pub const fn max(self, other: f64) -> f64
+  pub const fn clamp(self, min_val: f64, max_val: f64) -> f64
     requires min_val <= max_val
-  pub fn floor(self) -> f64
-  pub fn ceil(self) -> f64
-  pub fn trunc(self) -> f64
-  pub fn round(self) -> f64
-  pub fn round_ties_even(self) -> f64
-  pub fn mul_add(self, a: f64, b: f64) -> f64
-  pub fn fract(self) -> f64
-  pub fn sqrt(self) -> f64
+  pub const fn floor(self) -> f64
+  pub const fn ceil(self) -> f64
+  pub const fn trunc(self) -> f64
+  pub const fn round(self) -> f64
+  pub const fn round_ties_even(self) -> f64
+  pub const fn mul_add(self, a: f64, b: f64) -> f64
+  pub const fn fract(self) -> f64
+  pub const fn sqrt(self) -> f64
   pub fn cbrt(self) -> f64
   pub fn hypot(self, other: f64) -> f64
   pub fn exp(self) -> f64
@@ -1485,16 +1485,16 @@ impl char {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
-  pub fn from_u32(v: u32) -> char?
-  pub fn len_utf8(self) -> isize
+  pub const fn from_u32(v: u32) -> char?
+  pub const fn len_utf8(self) -> isize
     ensures 1 <= result && result <= 4
   pub fn encode_utf8(self, dst: mut []u8) -> isize
     requires dst.len() >= self.len_utf8()
     ensures result == self.len_utf8()
-  pub fn is_ascii(self) -> bool
-  pub fn is_ascii_digit(self) -> bool
-  pub fn is_ascii_alphabetic(self) -> bool
-  pub fn is_ascii_whitespace(self) -> bool
+  pub const fn is_ascii(self) -> bool
+  pub const fn is_ascii_digit(self) -> bool
+  pub const fn is_ascii_alphabetic(self) -> bool
+  pub const fn is_ascii_whitespace(self) -> bool
 }
 
 impl Eq for char { pub fn eq(self, other: char) -> bool }
@@ -1511,16 +1511,16 @@ struct Slice<T> {
 }
 
 impl<T> Slice<T> {
-  pub fn len(self) -> isize
+  pub const fn len(self) -> isize
     ensures result >= 0
-  pub fn is_empty(self) -> bool
+  pub const fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
   @builtin(builtin_fn, ret_view = "selfIn")
-  pub fn slice(self, start: isize, len: isize) -> []T
+  pub const fn slice(self, start: isize, len: isize) -> []T
     requires 0 <= start && 0 <= len && start + len <= self.len()
     ensures result.len() == len
   pub fn get(self, i: isize) -> T ! BoundsError
-  pub fn get_opt(self, i: isize) -> T?
+  pub const fn get_opt(self, i: isize) -> T?
   pub fn to_string(self) -> String
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
@@ -1542,29 +1542,29 @@ struct MutSlice<T> {
 }
 
 impl<T> MutSlice<T> {
-  pub fn len(self) -> isize
+  pub const fn len(self) -> isize
     ensures result >= 0
-  pub fn is_empty(self) -> bool
+  pub const fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
   @builtin(builtin_fn, ret_view = "selfIn")
-  pub fn as_slice(self) -> []T
+  pub const fn as_slice(self) -> []T
     ensures result.len() == self.len()
   @builtin(builtin_fn, ret_view = "selfIn")
-  pub fn slice(self, start: isize, len: isize) -> []T
+  pub const fn slice(self, start: isize, len: isize) -> []T
     requires 0 <= start && 0 <= len && start + len <= self.len()
     ensures result.len() == len
   @builtin(builtin_fn, ret_view = "selfIn")
-  pub fn slice_mut(self, start: isize, len: isize) -> mut []T
+  pub const fn slice_mut(self, start: isize, len: isize) -> mut []T
     requires 0 <= start && 0 <= len && start + len <= self.len()
     ensures result.len() == len
   @builtin(builtin_fn, ret_view = "selfIn", disjoint_pair = "true")
-  pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
+  pub const fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
     requires 0 <= mid && mid <= self.len()
     ensures result.p0.len() == mid && result.p1.len() == self.len() - mid
   pub fn get(self, i: isize) -> T ! BoundsError
-  pub fn get_opt(self, i: isize) -> T?
+  pub const fn get_opt(self, i: isize) -> T?
   @builtin(method_meta, drops = "none")
-  pub fn swap(self, i: isize, j: isize)
+  pub const fn swap(self, i: isize, j: isize) -> void
     requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
     ensures self.len() == old(self.len())
   pub fn to_string(self) -> String
@@ -1584,27 +1584,27 @@ impl<T> MutSlice<T> {
 struct Array<T, const N: isize> {}
 
 impl<T, const N: isize> Array<T, N> {
-  pub fn len(self) -> isize
+  pub const fn len(self) -> isize
     ensures result == N
   pub fn get(self, i: isize) -> T ! BoundsError
-  pub fn get_opt(self, i: isize) -> T?
+  pub const fn get_opt(self, i: isize) -> T?
   @builtin(method_meta, drops = "none")
-  pub fn swap(mut self, i: isize, j: isize)
+  pub const fn swap(mut self, i: isize, j: isize) -> void
     requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
     ensures self.len() == old(self.len())
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_fn, ret_view = "selfPlace")
-  pub fn as_slice(self) -> []T
+  pub const fn as_slice(self) -> []T
     ensures result.len() == N
   @builtin(builtin_fn, ret_view = "selfPlace", drops = "none")
-  pub fn as_mut_slice(mut self) -> mut []T
+  pub const fn as_mut_slice(mut self) -> mut []T
     ensures result.len() == N
   pub fn as_ptr(self) -> raw T
   @builtin(method_meta, drops = "none")
   pub fn as_mut_ptr(mut self) -> raw(mut) T
   @builtin(method_meta, drops = "none")
-  pub fn swap(mut self, i: isize, j: isize)
+  pub const fn swap(mut self, i: isize, j: isize) -> void
     requires 0 <= i && i < N && 0 <= j && j < N
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
   pub fn (self, i: isize) -> T
@@ -1654,8 +1654,8 @@ pub struct Range<T: Ord> {
 }
 
 impl<T: Ord> Range<T> {
-  pub fn is_empty(self) -> bool
-  pub fn contains(self, item: T) -> bool
+  pub const fn is_empty(self) -> bool
+  pub const fn contains(self, item: T) -> bool
 }
 
 impl<T: Int> Range<T> {
@@ -1673,8 +1673,8 @@ pub struct RangeInclusive<T: Ord> {
 }
 
 impl<T: Ord> RangeInclusive<T> {
-  pub fn is_empty(self) -> bool
-  pub fn contains(self, item: T) -> bool
+  pub const fn is_empty(self) -> bool
+  pub const fn contains(self, item: T) -> bool
 }
 
 impl<T: Int> RangeInclusive<T> {

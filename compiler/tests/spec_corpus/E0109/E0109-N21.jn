@@ -1,11 +1,11 @@
 // case: E0109-N21
-// spec: R19 §4、R14 附录 A
+// spec: R19 §5、R14 附录 A
 // expect: E0109
 // mode: run
 // milestone: M5
 
-pub const fn add_const(a: i64, b: i64) -> i64 {
-    return a + b
+pub @spin fn tmpl<T>(a: T) -> T {
+    return own a
 }
 
 pub fn r1() -> i64 {

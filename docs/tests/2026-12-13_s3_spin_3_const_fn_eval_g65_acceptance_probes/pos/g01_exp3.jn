@@ -1,0 +1,17 @@
+module g01_exp3
+
+pub fn r() -> i64 {
+    @spin if spin.target_arch == "x86" && spin.target_pointer_width == 32 && spin.target_os == "windows" {
+        return nope_1
+    } else {
+        @spin if spin.target_arch == "arm" && spin.target_pointer_width == 32 && spin.target_os == "linux" {
+            return nope_2
+        } else {
+            @spin if spin.target_os == "freebsd" && spin.target_arch == "x86_64" {
+                return 1
+            } else {
+                return nope_4
+            }
+        }
+    }
+}

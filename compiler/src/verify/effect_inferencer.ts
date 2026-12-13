@@ -1130,6 +1130,9 @@ function scanExpr(
       }
       return;
     }
+    case "ConstBlockExpr":
+      // S3-Spin-3：已折叠的编译期求值块在运行期为零效果常量（纯度由 decl_check checkConstPurity 拦截）
+      return;
     case "ClosureExpr": {
       // 闭包构造点：体事实直接并入外函数（M-K5-06）
       const cEnv = new Map(env);

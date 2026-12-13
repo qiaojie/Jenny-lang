@@ -151,8 +151,6 @@ const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
-  ["ConstFnDecl", "附录 A 行尾注释：编译期纯常量函数，deferred，留待 S3-Spin-3 放开"],
-  ["ConstBlockExpr", "附录 A 行尾注释：内联编译期求值块，deferred，留待 S3-Spin-3 放开"],
 ]);
 
 /**

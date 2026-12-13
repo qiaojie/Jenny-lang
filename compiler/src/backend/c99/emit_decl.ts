@@ -58,6 +58,12 @@ export function renderRuntimePrelude(ctx: C99CodegenCtx): string {
     `typedef struct { void* env; void* call; void (*drop_fn)(void*); } jn_fn_heap_t;`,
     ``,
     `/* ---- 零 UB 标量安全算术原语（有符号溢检 / 除零 / 移位位宽检） ---- */`,
+    `static inline float __jn_const_f32_bits(uint32_t b) { float f; memcpy(&f, &b, sizeof(f)); return f; }`,
+    `static inline double __jn_const_f64_bits(uint64_t b) { double d; memcpy(&d, &b, sizeof(d)); return d; }`,
+    `static inline float __jn_fminf(float a, float b) { if (isnan(a)) return b; if (isnan(b)) return a; if (a == 0.0f && b == 0.0f) return (signbit(a) || signbit(b)) ? -0.0f : 0.0f; return a < b ? a : b; }`,
+    `static inline float __jn_fmaxf(float a, float b) { if (isnan(a)) return b; if (isnan(b)) return a; if (a == 0.0f && b == 0.0f) return (!signbit(a) || !signbit(b)) ? 0.0f : -0.0f; return a > b ? a : b; }`,
+    `static inline double __jn_fmin(double a, double b) { if (isnan(a)) return b; if (isnan(b)) return a; if (a == 0.0 && b == 0.0) return (signbit(a) || signbit(b)) ? -0.0 : 0.0; return a < b ? a : b; }`,
+    `static inline double __jn_fmax(double a, double b) { if (isnan(a)) return b; if (isnan(b)) return a; if (a == 0.0 && b == 0.0) return (!signbit(a) || !signbit(b)) ? 0.0 : -0.0; return a > b ? a : b; }`,
   ];
 
   // 有符号整型：i8 / i16 / i32 / i64

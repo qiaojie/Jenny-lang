@@ -7,8 +7,8 @@
 
 import { endianness } from "node:os";
 
-export type TargetOs = "linux" | "macos" | "windows" | "wasi" | "freestanding";
-export type TargetArch = "x86_64" | "aarch64" | "wasm32" | "riscv64";
+export type TargetOs = "linux" | "macos" | "windows" | "wasi" | "freebsd" | "freestanding";
+export type TargetArch = "x86_64" | "x86" | "aarch64" | "arm" | "wasm32" | "riscv64";
 export type TargetEndian = "little" | "big";
 export type BuildProfile = "debug" | "release" | "test";
 export type GcPolicy = "cyclic" | "rc_only" | "forbid";
@@ -18,12 +18,15 @@ export const SPIN_TARGET_OS_SET: ReadonlySet<string> = new Set<TargetOs>([
   "macos",
   "windows",
   "wasi",
+  "freebsd",
   "freestanding",
 ]);
 
 export const SPIN_TARGET_ARCH_SET: ReadonlySet<string> = new Set<TargetArch>([
   "x86_64",
+  "x86",
   "aarch64",
+  "arm",
   "wasm32",
   "riscv64",
 ]);
@@ -108,9 +111,9 @@ export function resolveEffectiveGcPolicyCore(
 
 /**
  * 封闭集合目标属性取值：
- * - `kind: "ok"` 表示落在 R19 §3.1 封闭集合内；
- * - `kind: "unsupported"` 表示宿主或 `--target=<triple>` 超出当前封闭集合（如 `i686`/`armv7`/`freebsd`），
- *   按失败关闭原则记录原值，仅当 `@spin if` 条件实际求值该属性时才报 E0344，不影响非 `@spin` 构建（台账 G-65）。
+ * - `kind: "ok"` 表示落在 R19 §4 封闭集合内；
+ * - `kind: "unsupported"` 表示宿主或 `--target=<triple>` 超出当前封闭集合（如 `mips`/`riscv32`/`solaris`），
+ *   按失败关闭原则记录原值，仅当 `@spin if` 条件实际求值该属性时才报 E0344，不影响非 `@spin` 构建。
  */
 export type SpinTargetValue<T extends string> =
   | { readonly kind: "ok"; readonly value: T }
@@ -150,7 +153,6 @@ export interface ParsedTriple {
 }
 
 const KNOWN_UNSUPPORTED_OS_SEGMENTS = new Set([
-  "freebsd",
   "netbsd",
   "openbsd",
   "dragonfly",
@@ -168,21 +170,6 @@ const KNOWN_UNSUPPORTED_OS_SEGMENTS = new Set([
 ]);
 
 const KNOWN_32BIT_UNSUPPORTED_ARCHS = new Set([
-  "i386",
-  "i486",
-  "i586",
-  "i686",
-  "x86",
-  "ia32",
-  "arm",
-  "armv6",
-  "armv7",
-  "armv7a",
-  "armv7l",
-  "armv7s",
-  "thumbv6m",
-  "thumbv7m",
-  "thumbv7em",
   "riscv32",
   "riscv32imac",
   "mips",
@@ -208,9 +195,25 @@ export function parseTargetTriple(triple: string): ParsedTriple {
   if (archRaw === "x86_64" || archRaw === "amd64") {
     arch = { kind: "ok", value: "x86_64" };
     ptrBytes = 8;
+  } else if (archRaw === "x86" || archRaw === "i386" || archRaw === "i486" || archRaw === "i586" || archRaw === "i686" || archRaw === "ia32") {
+    arch = { kind: "ok", value: "x86" };
+    ptrBytes = 4;
   } else if (archRaw === "aarch64" || archRaw === "arm64") {
     arch = { kind: "ok", value: "aarch64" };
     ptrBytes = 8;
+  } else if (
+    archRaw === "arm" ||
+    archRaw === "armv6" ||
+    archRaw === "armv7" ||
+    archRaw === "armv7a" ||
+    archRaw === "armv7l" ||
+    archRaw === "armv7s" ||
+    archRaw === "thumbv6m" ||
+    archRaw === "thumbv7m" ||
+    archRaw === "thumbv7em"
+  ) {
+    arch = { kind: "ok", value: "arm" };
+    ptrBytes = 4;
   } else if (archRaw === "wasm32") {
     arch = { kind: "ok", value: "wasm32" };
     ptrBytes = 4;
@@ -248,6 +251,10 @@ export function parseTargetTriple(triple: string): ParsedTriple {
       os = { kind: "ok", value: "wasi" };
       break;
     }
+    if (seg === "freebsd" || seg.startsWith("freebsd")) {
+      os = { kind: "ok", value: "freebsd" };
+      break;
+    }
     if (KNOWN_UNSUPPORTED_OS_SEGMENTS.has(seg) || [...KNOWN_UNSUPPORTED_OS_SEGMENTS].some((k) => seg.startsWith(k))) {
       os = { kind: "unsupported", raw: seg };
       break;
@@ -281,6 +288,9 @@ export function detectHostTarget(): {
     case "win32":
       targetOs = { kind: "ok", value: "windows" };
       break;
+    case "freebsd":
+      targetOs = { kind: "ok", value: "freebsd" };
+      break;
     default:
       targetOs = { kind: "unsupported", raw: process.platform };
       break;
@@ -291,8 +301,14 @@ export function detectHostTarget(): {
     case "x64":
       targetArch = { kind: "ok", value: "x86_64" };
       break;
+    case "ia32":
+      targetArch = { kind: "ok", value: "x86" };
+      break;
     case "arm64":
       targetArch = { kind: "ok", value: "aarch64" };
+      break;
+    case "arm":
+      targetArch = { kind: "ok", value: "arm" };
       break;
     case "riscv64":
       targetArch = { kind: "ok", value: "riscv64" };

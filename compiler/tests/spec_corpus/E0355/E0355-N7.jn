@@ -1,0 +1,20 @@
+// case: E0355-N7
+// spec: R19 §3.3（编译期构造带 invariant 的结构体断言违例）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+pub struct Duration {
+    pub secs: i64
+    pub nanos: u32
+    invariant self.nanos < 1_000_000_000
+}
+
+const fn make_bad_dur() -> Duration {
+    return Duration { secs: 1, nanos: 1_000_000_000 }
+}
+
+pub fn r1() -> i64 {
+    val d: Duration = const { make_bad_dur() }
+    return d.secs
+}

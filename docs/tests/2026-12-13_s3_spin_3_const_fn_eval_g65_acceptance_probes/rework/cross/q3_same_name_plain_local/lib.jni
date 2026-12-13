@@ -1,0 +1,13 @@
+```jenny_decl
+module lib
+
+pub struct V {
+    pub x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool
+}
+
+pub const fn same<T: Eq>(a: T, b: T) -> bool
+```

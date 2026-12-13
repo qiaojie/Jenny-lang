@@ -1,0 +1,10 @@
+// case: E0355-N3
+// spec: R19 §3.2（const fn 禁运行期域分配 new heap，p11 等价）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_alloc(x: i32) -> i32 {
+    val h: heap i32 = new heap x
+    return *h
+}

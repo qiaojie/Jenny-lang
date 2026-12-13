@@ -1,0 +1,19 @@
+module lib
+
+impl Dur {
+    pub const fn from_ms(ms: i64) -> Dur {
+        return Dur { secs: ms / 1000, nanos: ((ms % 1000) * 1_000_000).as<u32>() }
+    }
+}
+
+pub const fn calc(k: i64) -> i64 {
+    return k * 3 + 1
+}
+
+pub const fn ilog2<T: UnsignedInt>(n: T) -> isize {
+    return (sizeof<T>().as<isize>() * 8) - 1 - n.leading_zeros()
+}
+
+pub const fn bad_dur(s: i64) -> Dur {
+    return Dur { secs: s, nanos: 1_500_000_000 }
+}

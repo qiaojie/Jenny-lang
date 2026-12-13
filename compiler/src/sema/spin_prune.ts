@@ -12,17 +12,30 @@
 // 零 verify/ 依赖、零 module/ 依赖、零 backend/ 依赖、零模块级可变状态（过 E37 / E43）。
 // ============================================================================
 
-import { NON_CHILD_KEYS, type ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import {
+  NON_CHILD_KEYS,
+  type ConstDecl as CoreConstDecl,
+  type EnumDecl as CoreEnumDecl,
+  type FnDecl as CoreFnDecl,
+  type ModuleFile as CoreModuleFile,
+  type StructDecl as CoreStructDecl,
+  type TypeAliasDecl as CoreTypeAliasDecl,
+} from "../core/ast.ts";
+import { coreNodeOf, lowerExpr } from "../core/lower.ts";
 import type * as S from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import {
   evalBuiltinIntConst,
+  evalConstBlock,
+  evalConstExpr,
   evalConstIntBinary,
   evalConstIntCast,
   evalConstIntUnary,
   fitConstIntVal,
   isConstIntType,
+  type ConstEvalEnv,
+  type ConstEvalResult,
 } from "./const_eval.ts";
 import {
   SPIN_GC_POLICY_SET,
@@ -41,6 +54,7 @@ const E0342 = "E0342_CYCLIC_TYPE_OR_CONST";
 const E0344 = "E0344_NON_CONST_EXPR";
 const E0345 = "E0345_TYPE_MISMATCH";
 const E0347 = "E0347_UNDECLARED_NAME";
+const E0355 = "E0355_SPIN_EVAL_ERROR";
 
 type SpinStringProp = "target_os" | "target_arch" | "target_endian" | "profile" | "gc_policy";
 
@@ -104,7 +118,7 @@ export function hasAnySpinIf(file: S.ModuleFile | CoreModuleFile): boolean {
 }
 
 /**
- * 蓝图文件 `.jni` 禁止出现 `@spin if`（R05 §2.1、R19 §2.1）：
+ * 蓝图文件 `.jni` 禁止出现 `@spin if` 与内联 `const { ... }` 块（R05 §2.1、R19 §2.1 / §3.3）：
  * 无论顶层声明位还是 `test "..." { ... }` / 断言位，一律报 `E0105_JNI_PARSE_ERROR`。
  */
 export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
@@ -115,6 +129,15 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
         code: E0105_JNI,
         message: "`.jni` 蓝图文件禁止使用 `@spin if`（蓝图声明必须与平台无关，R19 §2.1 / R05 §2.1）",
         fixRecipe: "请将平台条件实现移入配对的 `.jn` 实现文件，在 `.jni` 中保留统一的跨平台签名。",
+        span: rec.span as SourceSpan,
+      });
+      return false;
+    }
+    if (rec.kind === "ConstBlockExpr") {
+      diags.push({
+        code: E0105_JNI,
+        message: "`.jni` 蓝图文件禁止使用 `const { ... }` 内联求值块（R05 §1 / R19 §3.1）",
+        fixRecipe: "请将内联编译期求值块移入配对的 `.jn` 实现文件，或在 `.jni` 中仅声明 `pub const` / `pub const fn` 签名。",
         span: rec.span as SourceSpan,
       });
       return false;
@@ -274,7 +297,11 @@ interface PruneCtx {
   readonly consts: Map<string, S.ConstDecl>;
   readonly constCache: Map<string, EvalVal>;
   readonly evaluatingConsts: Set<string>;
-  readonly constFns: Set<string>;
+  readonly constFns: Map<string, S.FnDecl>;
+  readonly inherentConstMethods: Map<string, S.FnDecl>;
+  readonly structs: Map<string, S.StructDecl>;
+  readonly enums: Map<string, S.EnumDecl>;
+  readonly typeAliases: Map<string, S.TypeAliasDecl>;
   readonly runtimeDecls: Set<string>;
   readonly importedNames: Set<string>;
 }
@@ -285,8 +312,37 @@ function registerTopDeclEnv(ctx: PruneCtx, decl: S.TopDecl): void {
       ctx.consts.set(decl.name, decl);
       break;
     case "FnDecl":
-      if (decl.isConst === true) ctx.constFns.add(decl.name);
-      else ctx.runtimeDecls.add(decl.name);
+      if (decl.isConst === true) {
+        const prev = ctx.constFns.get(decl.name);
+        if (prev === undefined || (prev.body === null && decl.body !== null)) {
+          ctx.constFns.set(decl.name, decl);
+        }
+      } else {
+        ctx.runtimeDecls.add(decl.name);
+      }
+      break;
+    case "StructDecl":
+      ctx.structs.set(decl.name, decl);
+      break;
+    case "EnumDecl":
+      ctx.enums.set(decl.name, decl);
+      break;
+    case "TypeAliasDecl":
+      ctx.typeAliases.set(decl.name, decl);
+      break;
+    case "ImplDecl":
+      if (decl.forType === null && decl.target.kind === "TypeName" && decl.target.path.length === 1) {
+        const host = decl.target.path[0]!;
+        for (const m of decl.members) {
+          if (m.kind === "FnDecl" && m.isConst === true) {
+            const k = `${host}.${m.name}`;
+            const prev = ctx.inherentConstMethods.get(k);
+            if (prev === undefined || (prev.body === null && m.body !== null)) {
+              ctx.inherentConstMethods.set(k, m);
+            }
+          }
+        }
+      }
       break;
     case "StaticDecl":
       ctx.runtimeDecls.add(decl.name);
@@ -304,6 +360,60 @@ function registerTopDeclEnv(ctx: PruneCtx, decl: S.TopDecl): void {
     default:
       break;
   }
+}
+
+function makePruneConstEvalEnv(ctx: PruneCtx): ConstEvalEnv {
+  const aliases = new Map<string, CoreTypeAliasDecl>();
+  for (const [k, v] of ctx.typeAliases) aliases.set(k, coreNodeOf(v) as CoreTypeAliasDecl);
+  return {
+    targetPtrBytes: ctx.target.targetPtrBytes,
+    typeAliases: aliases,
+    initialVisitingConsts: new Set([...ctx.evaluatingConsts].map((n) => `const:${n}`)),
+    inConstFnOrBlock: true,
+    lookupTopConst: (_dk, bareName) => {
+      const d = ctx.consts.get(bareName);
+      return d !== undefined ? { cycleKey: `const:${bareName}`, decl: coreNodeOf(d) as CoreConstDecl } : null;
+    },
+    lookupConstFn: (_dk, bareName) => {
+      const d = ctx.constFns.get(bareName);
+      return d !== undefined ? { cycleKey: `fn:${bareName}`, decl: coreNodeOf(d) as CoreFnDecl, isConst: d.isConst === true } : null;
+    },
+    lookupConstMethod: (hostKey, methodName) => {
+      const d = ctx.inherentConstMethods.get(`${hostKey}.${methodName}`);
+      return d !== undefined ? { cycleKey: `method:${hostKey}.${methodName}`, decl: coreNodeOf(d) as CoreFnDecl, isConst: d.isConst === true, hostKey } : null;
+    },
+    lookupStruct: (typeKey) => {
+      const d = ctx.structs.get(typeKey);
+      if (d === undefined) return null;
+      const coreS = coreNodeOf(d) as CoreStructDecl;
+      const invs = coreS.members.flatMap((m) =>
+        m.kind === "InvariantClause" ? [m.expr] : m.kind === "InvariantBlock" ? [...m.exprs] : [],
+      );
+      return { typeKey, decl: coreS, invariants: invs };
+    },
+    lookupEnum: (typeKey) => {
+      const d = ctx.enums.get(typeKey);
+      return d !== undefined ? (coreNodeOf(d) as CoreEnumDecl) : null;
+    },
+  };
+}
+
+function convertConstEvalToSpinVal(ctx: PruneCtx, res: ConstEvalResult, span: SourceSpan): EvalVal {
+  if (res.kind === "err") {
+    const code = res.errKind === "cycle" ? E0342 : E0355;
+    return emitDiag(ctx, code, res.message, "修正编译期常量求值中的非法运算、循环依赖或超限递归。", res.span);
+  }
+  const v = res.val;
+  if (v.kind === "bool") return { kind: "bool", value: v.v };
+  if (v.kind === "int") return { kind: "int", value: v.v, ty: v.ty };
+  if (v.kind === "str") return { kind: "str", value: v.v };
+  return emitDiag(
+    ctx,
+    E0344,
+    `\`@spin if\` 条件仅支持 \`bool\`、整型与字符串常量值，当前求值结果为 \`${v.kind}\`（R19 §2.5）`,
+    "请返回 `bool`、整型或 `literal` 字符串以参与 `@spin if` 条件判断。",
+    span,
+  );
 }
 
 function emitDiag(ctx: PruneCtx, code: string, message: string, fixRecipe: string, span: SourceSpan): { readonly kind: "error" } {
@@ -528,9 +638,9 @@ function evalSpinValue(
       if (ctx.constFns.has(expr.name)) {
         return emitDiag(
           ctx,
-          E0109,
-          `\`const fn\` \`${expr.name}\` 暂未在当前版本开放（R19 §1，留待 S3-Spin-3）`,
-          "请改用模块级 `const` 常量表达式。",
+          E0344,
+          `\`@spin if\` 条件不能直接引用函数名 \`${expr.name}\` 作值（请调用 \`${expr.name}(...)\`）`,
+          "请传入常量实参调用该 `const fn`。",
           expr.span,
         );
       }
@@ -628,14 +738,11 @@ function evalSpinValue(
         expr.span,
       );
 
-    case "ConstBlockExpr":
-      return emitDiag(
-        ctx,
-        E0109,
-        "`const { ... }` 内联编译期求值块暂未在当前版本开放（R19 §1，留待 S3-Spin-3）",
-        "请将常量提取为模块级 `const` 声明。",
-        expr.span,
-      );
+    case "ConstBlockExpr": {
+      const coreBlock = coreNodeOf(expr.body) as Parameters<typeof evalConstBlock>[0];
+      const res = evalConstBlock(coreBlock, makePruneConstEvalEnv(ctx), null);
+      return convertConstEvalToSpinVal(ctx, res, expr.span);
+    }
 
     case "CallExpr": {
       if (expr.callee.kind === "FieldExpr" && expr.callee.target.kind === "IdentExpr" && expr.callee.target.name === "spin" && !locals.has("spin")) {
@@ -668,13 +775,9 @@ function evalSpinValue(
           );
         }
         if (ctx.constFns.has(fnName)) {
-          return emitDiag(
-            ctx,
-            E0109,
-            `在 \`@spin if\` 条件中调用 \`const fn\` \`${fnName}\` 暂未在当前版本开放（R19 §1，留待 S3-Spin-3）`,
-            "请将常量表达式提取为模块级 `const`。",
-            expr.span,
-          );
+          const coreCall = lowerExpr(expr);
+          const res = evalConstExpr(coreCall, makePruneConstEvalEnv(ctx), null);
+          return convertConstEvalToSpinVal(ctx, res, expr.span);
         }
         if (ctx.runtimeDecls.has(fnName)) {
           return emitDiag(
@@ -1656,7 +1759,11 @@ export function pruneSpinModule(
     consts: new Map(),
     constCache: new Map(),
     evaluatingConsts: new Set(),
-    constFns: new Set(),
+    constFns: new Map(),
+    inherentConstMethods: new Map(),
+    structs: new Map(),
+    enums: new Map(),
+    typeAliases: new Map(),
     runtimeDecls: new Set(),
     importedNames: new Set(),
   };

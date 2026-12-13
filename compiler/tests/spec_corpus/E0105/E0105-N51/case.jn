@@ -1,0 +1,11 @@
+// case: E0105-N51
+// spec: R05 §1、R19 §3.1（.jni 蓝图禁止编写 const fn 函数体，p13 等价）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+
+pub const fn bad_body(x: i64) -> i64 {
+    return x + 1
+}

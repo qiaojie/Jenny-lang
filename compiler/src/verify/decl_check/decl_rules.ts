@@ -41,13 +41,14 @@ import {
   E0341,
   E0348,
   E0339,
+  E0355,
   E0518,
 } from "./codes.ts";
 import { BUILTIN_HOSTS, keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
-import { showType, commitTy } from "./ctfe.ts";
+import { showType, commitTy, checkConstPurity } from "./ctfe.ts";
 import {
   autoMarkerFailMsg,
   extractConstParams,
@@ -508,6 +509,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         diag(dc, E0112, `\`@operator\` 只允许标注在 \`impl\` 或 \`trait\` 成员函数上，禁止标注在自由函数 \`${d.name}\` 上`, d.span);
       }
       visitFn(dc, d);
+      if (d.isConst === true) checkConstPurity(dc, d, "const_fn");
     } else if (d.kind === "StructDecl") {
       // S5b0-4（台账 D21）：invariant 表达式与函数契约同一项检查——self : Self<形参>，
       // 类型形参/常量形参进 ctx 与 env（resolver 已按 self 值绑定 + Self 类型名走查）
@@ -748,6 +750,13 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             seenEqSources.add(implKey);
           }
           visitFn(dc, m, selfT, implBounds, implSets, implConstParams, d.forType !== null ? nomName(d.target) : null);
+          if (m.isConst === true) {
+            if (d.forType !== null) {
+              diag(dc, E0355, `\`impl Trait for Type\` 中暂不支持 \`const fn ${m.name}\`（R19 §3.1）`, m.span);
+            } else {
+              checkConstPurity(dc, m, "const_fn", d.typeParams);
+            }
+          }
         } else if (m.kind === "ConstDecl") {
           // S5b1-6（第 2 类值位置）：impl 成员常量初值走 check——按声明类型兼容
           check(dc, m.value, m.type, new Map(), "常量初值");
@@ -778,6 +787,9 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         if (m.kind === "FnDecl") {
           validateOperatorMethod(dc, m, "Self", null, null);
           visitFn(dc, m, m.params.some((p) => p.isSelf) ? selfTy : null, trBounds, trSets, trConstParams);
+          if (m.isConst === true) {
+            diag(dc, E0355, `\`trait\` 声明中暂不支持 \`const fn ${m.name}\`（R19 §3.1）`, m.span);
+          }
         }
       }
     } else if (d.kind === "ConstDecl") {
@@ -996,6 +1008,14 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
         typeConstExpr(x.left, want, cps);
         typeConstExpr(x.right, want, cps);
         t = x.left.ty ?? want;
+      } else if (x.kind === "CallExpr") {
+        for (const a of x.args) typeConstExpr(a.value, want, cps);
+        t = probeType(dc, x, new Map(cps));
+      } else if (x.kind === "FieldExpr") {
+        t = probeType(dc, x, new Map(cps));
+      } else if (x.kind === "ConstBlockExpr") {
+        check(dc, x, want, new Map(cps), "类型内嵌常量块");
+        t = x.ty ?? want;
       } else t = probeType(dc, x, new Map(cps));
       commitTy(dc, x, t ?? want);
     };

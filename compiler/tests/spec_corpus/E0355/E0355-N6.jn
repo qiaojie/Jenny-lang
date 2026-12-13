@@ -1,0 +1,17 @@
+// case: E0355-N6
+// spec: R19 §3.3（单次根求值步数超过 MAX_CONST_STEPS = 1_000_000）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn spin_loop() -> i64 {
+    var i: i64 = 0
+    while i < 2_000_000 {
+        i += 1
+    }
+    return i
+}
+
+pub fn r1() -> i64 {
+    return const { spin_loop() }
+}

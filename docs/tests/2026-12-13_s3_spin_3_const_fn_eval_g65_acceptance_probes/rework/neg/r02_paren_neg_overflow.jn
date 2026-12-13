@@ -1,0 +1,3 @@
+module r02_paren_neg_overflow
+
+const P: i8 = -(128)

@@ -1,0 +1,12 @@
+// case: E0114-N51
+// spec: R05 §1、R19 §3.1（.jni 声明 pub const fn 而 .jn 漏写 const 报 E0114）
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+pub fn f(x: i64) -> i64 {
+    return x + 1
+}

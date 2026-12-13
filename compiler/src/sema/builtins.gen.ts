@@ -58,6 +58,7 @@ export interface GenBuiltinMethod {
   readonly specRef: string;
   readonly isTargetAlias?: boolean;
   readonly isIter: boolean;
+  readonly isConst?: boolean;
 }
 
 export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
@@ -2292,7 +2293,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2317,7 +2319,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2342,7 +2345,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2361,7 +2365,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2386,7 +2391,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2411,7 +2417,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2436,7 +2443,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2461,7 +2469,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2486,7 +2495,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2511,7 +2521,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2536,7 +2547,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2561,7 +2573,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2586,7 +2599,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2611,7 +2625,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2630,7 +2645,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2655,7 +2671,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2680,7 +2697,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2701,7 +2719,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2722,7 +2741,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2743,7 +2763,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2764,7 +2785,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2785,7 +2807,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2806,7 +2829,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2831,7 +2855,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2856,7 +2881,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2875,7 +2901,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2894,7 +2921,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2913,7 +2941,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2932,7 +2961,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2951,7 +2981,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -2976,7 +3007,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -3001,7 +3033,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -3026,7 +3059,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -3045,7 +3079,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -3070,7 +3105,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -3095,7 +3131,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i8",
@@ -3114,7 +3151,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3200,7 +3238,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3225,7 +3264,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3250,7 +3290,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3269,7 +3310,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3294,7 +3336,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3319,7 +3362,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3344,7 +3388,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3369,7 +3414,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3394,7 +3440,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3419,7 +3466,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3444,7 +3492,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3469,7 +3518,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3494,7 +3544,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3519,7 +3570,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3538,7 +3590,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3563,7 +3616,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3588,7 +3642,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3607,7 +3662,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3626,7 +3682,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3651,7 +3708,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3676,7 +3734,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3695,7 +3754,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3716,7 +3776,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3737,7 +3798,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3758,7 +3820,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3779,7 +3842,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3800,7 +3864,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3821,7 +3886,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3846,7 +3912,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3871,7 +3938,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3890,7 +3958,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3909,7 +3978,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3928,7 +3998,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3947,7 +4018,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3966,7 +4038,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -3991,7 +4064,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -4016,7 +4090,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -4041,7 +4116,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -4060,7 +4136,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -4085,7 +4162,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -4110,7 +4188,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i16",
@@ -4129,7 +4208,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4215,7 +4295,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4240,7 +4321,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4265,7 +4347,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4284,7 +4367,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4309,7 +4393,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4334,7 +4419,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4359,7 +4445,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4384,7 +4471,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4409,7 +4497,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4434,7 +4523,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4459,7 +4549,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4484,7 +4575,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4509,7 +4601,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4534,7 +4627,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4553,7 +4647,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4578,7 +4673,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4603,7 +4699,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4622,7 +4719,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4641,7 +4739,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4666,7 +4765,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4691,7 +4791,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4710,7 +4811,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4731,7 +4833,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4752,7 +4855,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4773,7 +4877,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4794,7 +4899,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4815,7 +4921,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4836,7 +4943,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4861,7 +4969,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4886,7 +4995,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4905,7 +5015,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4924,7 +5035,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4943,7 +5055,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4962,7 +5075,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -4981,7 +5095,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5006,7 +5121,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5031,7 +5147,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5056,7 +5173,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5075,7 +5193,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5100,7 +5219,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5125,7 +5245,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i32",
@@ -5144,7 +5265,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5230,7 +5352,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5255,7 +5378,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5280,7 +5404,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5299,7 +5424,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5324,7 +5450,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5349,7 +5476,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5374,7 +5502,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5399,7 +5528,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5424,7 +5554,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5449,7 +5580,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5474,7 +5606,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5499,7 +5632,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5524,7 +5658,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5549,7 +5684,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5568,7 +5704,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5593,7 +5730,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5618,7 +5756,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5637,7 +5776,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5656,7 +5796,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5681,7 +5822,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5706,7 +5848,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5725,7 +5868,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5746,7 +5890,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5767,7 +5912,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5788,7 +5934,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5809,7 +5956,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5830,7 +5978,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5851,7 +6000,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5876,7 +6026,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5901,7 +6052,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5920,7 +6072,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5939,7 +6092,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5958,7 +6112,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5977,7 +6132,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -5996,7 +6152,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6021,7 +6178,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6046,7 +6204,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6071,7 +6230,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6090,7 +6250,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6115,7 +6276,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6140,7 +6302,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "i64",
@@ -6159,7 +6322,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6245,7 +6409,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6270,7 +6435,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6295,7 +6461,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6314,7 +6481,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6339,7 +6507,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6364,7 +6533,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6389,7 +6559,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6414,7 +6585,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6439,7 +6611,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6464,7 +6637,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6489,7 +6663,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6514,7 +6689,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6539,7 +6715,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6564,7 +6741,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6583,7 +6761,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6608,7 +6787,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6633,7 +6813,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6654,7 +6835,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6675,7 +6857,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6696,7 +6879,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6717,7 +6901,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6738,7 +6923,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6759,7 +6945,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6784,7 +6971,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6809,7 +6997,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6834,7 +7023,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6864,7 +7054,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6894,7 +7085,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6913,7 +7105,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6938,7 +7131,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6963,7 +7157,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -6988,7 +7183,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -7007,7 +7203,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -7032,7 +7229,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u8",
@@ -7057,7 +7255,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7143,7 +7342,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7168,7 +7368,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7193,7 +7394,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7212,7 +7414,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7237,7 +7440,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7262,7 +7466,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7287,7 +7492,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7312,7 +7518,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7337,7 +7544,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7362,7 +7570,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7387,7 +7596,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7412,7 +7622,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7437,7 +7648,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7462,7 +7674,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7481,7 +7694,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7506,7 +7720,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7531,7 +7746,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7550,7 +7766,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7569,7 +7786,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7594,7 +7812,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7619,7 +7838,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7638,7 +7858,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7659,7 +7880,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7680,7 +7902,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7701,7 +7924,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7722,7 +7946,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7743,7 +7968,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7764,7 +7990,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7789,7 +8016,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7814,7 +8042,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7839,7 +8068,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7869,7 +8099,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7899,7 +8130,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7918,7 +8150,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7943,7 +8176,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7968,7 +8202,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -7993,7 +8228,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -8012,7 +8248,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -8037,7 +8274,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u16",
@@ -8062,7 +8300,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8148,7 +8387,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8173,7 +8413,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8198,7 +8439,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8217,7 +8459,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8242,7 +8485,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8267,7 +8511,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8292,7 +8537,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8317,7 +8563,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8342,7 +8589,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8367,7 +8615,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8392,7 +8641,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8417,7 +8667,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8442,7 +8693,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8467,7 +8719,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8486,7 +8739,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8511,7 +8765,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8536,7 +8791,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8555,7 +8811,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8574,7 +8831,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8599,7 +8857,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8624,7 +8883,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8643,7 +8903,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8664,7 +8925,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8685,7 +8947,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8706,7 +8969,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8727,7 +8991,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8748,7 +9013,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8769,7 +9035,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8794,7 +9061,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8819,7 +9087,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8844,7 +9113,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8874,7 +9144,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8904,7 +9175,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8923,7 +9195,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8948,7 +9221,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8973,7 +9247,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -8998,7 +9273,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -9017,7 +9293,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -9042,7 +9319,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u32",
@@ -9067,7 +9345,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9153,7 +9432,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9178,7 +9458,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9203,7 +9484,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9222,7 +9504,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9247,7 +9530,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9272,7 +9556,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9297,7 +9582,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9322,7 +9608,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9347,7 +9634,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9372,7 +9660,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9397,7 +9686,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9422,7 +9712,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9447,7 +9738,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9472,7 +9764,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9491,7 +9784,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9516,7 +9810,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9541,7 +9836,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9560,7 +9856,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9579,7 +9876,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9604,7 +9902,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9629,7 +9928,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9648,7 +9948,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9669,7 +9970,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9690,7 +9992,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9711,7 +10014,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9732,7 +10036,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9753,7 +10058,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9774,7 +10080,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9799,7 +10106,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9824,7 +10132,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9849,7 +10158,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9879,7 +10189,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9909,7 +10220,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9928,7 +10240,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9953,7 +10266,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -9978,7 +10292,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -10003,7 +10318,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -10022,7 +10338,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -10047,7 +10364,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "u64",
@@ -10072,7 +10390,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10152,7 +10471,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10171,7 +10491,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10190,7 +10511,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10215,7 +10537,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`, `R03 §1.2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10234,7 +10557,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10259,7 +10583,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10278,7 +10603,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10297,7 +10623,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10322,7 +10649,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10347,7 +10675,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10366,7 +10695,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10385,7 +10715,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10404,7 +10735,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10429,7 +10761,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10454,7 +10787,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10479,7 +10813,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10511,7 +10846,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10530,7 +10866,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10549,7 +10886,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10568,7 +10906,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10587,7 +10926,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10606,7 +10946,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10636,7 +10977,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10655,7 +10997,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -10674,7 +11017,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f32",
@@ -11082,7 +11426,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11101,7 +11446,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11120,7 +11466,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11145,7 +11492,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`, `R03 §1.2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11164,7 +11512,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11189,7 +11538,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11208,7 +11558,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11227,7 +11578,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11252,7 +11604,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11277,7 +11630,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11296,7 +11650,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11315,7 +11670,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11334,7 +11690,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11359,7 +11716,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11384,7 +11742,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11409,7 +11768,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11441,7 +11801,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11460,7 +11821,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11479,7 +11841,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11498,7 +11861,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11517,7 +11881,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11536,7 +11901,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11566,7 +11932,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11585,7 +11952,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -11604,7 +11972,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "f64",
@@ -12037,7 +12406,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "char",
@@ -12058,7 +12428,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "char",
@@ -12105,7 +12476,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "char",
@@ -12124,7 +12496,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "char",
@@ -12143,7 +12516,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "char",
@@ -12162,7 +12536,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[]T",
@@ -12185,7 +12560,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[]T",
@@ -12208,7 +12584,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[]T",
@@ -12243,7 +12620,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[]T",
@@ -12297,7 +12675,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[]T",
@@ -12404,7 +12783,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12427,7 +12807,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12450,7 +12831,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`, `R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12485,7 +12867,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12520,7 +12903,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`, `R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12550,7 +12934,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`, `R09 §3.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12604,7 +12989,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12639,7 +13025,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R05 §7.1`, `R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "mut []T",
@@ -12768,7 +13155,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[N]T",
@@ -12824,7 +13212,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[N]T",
@@ -12860,7 +13249,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[N]T",
@@ -12928,7 +13318,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §2`, `P-25`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[N]T",
@@ -12952,7 +13343,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §2`, `R09 §3.1`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "[N]T",
@@ -13031,7 +13423,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §2`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "T?",
@@ -13079,7 +13472,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §9`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "Range",
@@ -13110,7 +13504,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §9`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "Range",
@@ -13160,7 +13555,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §9`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "RangeInclusive",
@@ -13191,7 +13587,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §9`",
     "isTargetAlias": false,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "RangeInclusive",
@@ -16250,7 +16647,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16275,7 +16673,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16300,7 +16699,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16319,7 +16719,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16344,7 +16745,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16369,7 +16771,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16394,7 +16797,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16419,7 +16823,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16444,7 +16849,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16469,7 +16875,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16494,7 +16901,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16519,7 +16927,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16544,7 +16953,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16569,7 +16979,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16588,7 +16999,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16613,7 +17025,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16638,7 +17051,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16659,7 +17073,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16680,7 +17095,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16701,7 +17117,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16722,7 +17139,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16743,7 +17161,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16764,7 +17183,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16789,7 +17209,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16814,7 +17235,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16833,7 +17255,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16852,7 +17275,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16871,7 +17295,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16890,7 +17315,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16909,7 +17335,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16934,7 +17361,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16959,7 +17387,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -16984,7 +17413,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -17003,7 +17433,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -17028,7 +17459,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -17053,7 +17485,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "isize",
@@ -17072,7 +17505,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17158,7 +17592,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17183,7 +17618,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17208,7 +17644,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17227,7 +17664,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17252,7 +17690,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17277,7 +17716,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17302,7 +17742,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17327,7 +17768,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17352,7 +17794,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17377,7 +17820,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17402,7 +17846,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17427,7 +17872,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17452,7 +17898,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17477,7 +17924,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17496,7 +17944,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17521,7 +17970,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17546,7 +17996,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17567,7 +18018,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17588,7 +18040,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17609,7 +18062,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17630,7 +18084,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17651,7 +18106,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17672,7 +18128,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     ],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17697,7 +18154,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17722,7 +18180,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17747,7 +18206,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17777,7 +18237,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17807,7 +18268,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17826,7 +18288,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17851,7 +18314,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17876,7 +18340,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17901,7 +18366,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17920,7 +18386,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17945,7 +18412,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   },
   {
     "host": "usize",
@@ -17970,7 +18438,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [],
     "specRef": "`R02 §1.3`",
     "isTargetAlias": true,
-    "isIter": false
+    "isIter": false,
+    "isConst": true
   }
 ];
 

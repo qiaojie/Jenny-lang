@@ -1,0 +1,13 @@
+module n12_generic_slice_escape
+
+const fn id<T>(x: T) -> T {
+    return x
+}
+
+pub fn r() -> isize {
+    val s: []i32 = const {
+        val a: [3]i32 = [3]i32 { fill: 1 }
+        id(a.as_slice())
+    }
+    return s.len()
+}

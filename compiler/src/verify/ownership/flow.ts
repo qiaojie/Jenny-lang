@@ -1331,6 +1331,38 @@ export function checkExpr(ctx: OwnershipFlowCtx, fs: FlowState, e: BcExpr, dest:
       ctx.state.closureBoundary = sBound;
       break;
     }
+    case "const_block": {
+      // S3-Spin-3：const { ... } 在完全隔离的空作用域栈中检查内部借用/可变性，绝不污染外层流状态
+      const sStack = ctx.state.stack;
+      const sFn = ctx.fn.curFn;
+      const sRet = ctx.fn.curRet;
+      const sImpl = ctx.state.curImpl;
+      const sLegal = ctx.fn.legalRet;
+      const sBound = ctx.state.closureBoundary;
+      const sFlow = fs.flow;
+      ctx.state.stack = [[]];
+      ctx.fn.curFn = null;
+      ctx.fn.curRet = null;
+      ctx.state.curImpl = null;
+      ctx.fn.legalRet = new Set(["static"]);
+      ctx.state.closureBoundary = null;
+      fs.flow = "fall";
+      try {
+        for (const st of e.body) {
+          if (fs.flow !== "fall") break;
+          checkStmt(ctx, fs, st);
+        }
+      } finally {
+        ctx.state.stack = sStack;
+        ctx.fn.curFn = sFn;
+        ctx.fn.curRet = sRet;
+        ctx.state.curImpl = sImpl;
+        ctx.fn.legalRet = sLegal;
+        ctx.state.closureBoundary = sBound;
+        fs.flow = sFlow;
+      }
+      break;
+    }
     case "seq": {
       // 台账 D342（设计卡 FC-4）：`a ?? b` 两侧均产值消费且右侧短路（克隆栈 + phiMoved 守恒 mayLive）；右侧发散调用不并入汇合
       if (e.op === "??" && e.exprs.length === 2) {

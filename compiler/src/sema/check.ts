@@ -101,17 +101,15 @@ export function checkModuleReport(
   const spinDiags: SemaDiagnostic[] = [...(preSemaDiags ?? [])];
   let file: ModuleFile = rawFile;
   const isJniFile = file.span.file.endsWith(".jni");
-  if (hasAnySpinIf(file)) {
-    if (isJniFile) {
-      spinDiags.push(...checkSpinIfInBlueprint(file));
-    } else {
-      const pruned = pruneSpinModule(file, effectiveTarget, blueprints);
-      file = pruned.file;
-      spinDiags.push(...pruned.diagnostics);
-    }
+  if (isJniFile) {
+    spinDiags.push(...checkSpinIfInBlueprint(file));
+  } else if (hasAnySpinIf(file)) {
+    const pruned = pruneSpinModule(file, effectiveTarget, blueprints);
+    file = pruned.file;
+    spinDiags.push(...pruned.diagnostics);
   }
   for (const bp of blueprints) {
-    if (bp.span.file.endsWith(".jni") && hasAnySpinIf(bp)) {
+    if (bp.span.file.endsWith(".jni")) {
       spinDiags.push(...checkSpinIfInBlueprint(bp));
     }
   }
@@ -214,8 +212,9 @@ export function checkModuleReport(
       const depRes = resolveModule(depImpl, depBp, depLoaded, scope);
       // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
       // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
+      const depSubImpls = collectImportedModules(pkg!, dep).flatMap((m) => (m.implFile != null ? [coreOf(m.implFile)] : []));
       const depIdx = !typedCore.has(depImpl)
-        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes).idx
+        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes, depSubImpls).idx
         : undefined;
       const depOwn = checkOwnership(
         buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
@@ -293,8 +292,21 @@ export function checkModuleReport(
   const resolved = resolveModule(core, coreBps, loadedModules, scope);
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
+  // S3-Spin-3：收集跨模块依赖 .jn 实现体（含当前配对入口的 .jn 实现体，供 .jni 中的 pub const = f(...) 查找 const fn 体）
+  const constFnImplFiles: CoreModuleFile[] = [];
+  for (const dep of depMods) {
+    if (dep.implFile !== null && dep.implFile !== undefined) {
+      constFnImplFiles.push(coreOf(dep.implFile));
+    }
+  }
+  if (pkg !== null && pkg.entry !== null && pkg.entry.implFile !== null && pkg.entry.implFile !== undefined) {
+    const entryImpl = coreOf(pkg.entry.implFile);
+    if (entryImpl !== core && !constFnImplFiles.includes(entryImpl)) {
+      constFnImplFiles.push(entryImpl);
+    }
+  }
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
-  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes);
+  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes, constFnImplFiles);
   const declDiags = declRes.diagnostics;
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；

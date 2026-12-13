@@ -1,0 +1,14 @@
+// case: E0355-N11
+// spec: R19 §3.3（const fn 编译期定长数组下标越界）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_idx(k: isize) -> i32 {
+    val arr: [3]i32 = [10, 20, 30]
+    return arr[k]
+}
+
+pub fn r1() -> i32 {
+    return const { bad_idx(3) }
+}

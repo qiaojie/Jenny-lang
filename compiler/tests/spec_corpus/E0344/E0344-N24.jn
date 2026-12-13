@@ -1,0 +1,7 @@
+// case: E0344-N24
+// spec: R01 §1.4、R19 §3.2（顶层 const 声明类型不得为视图 str）
+// expect: E0344
+// mode: run
+// milestone: M5
+
+const BAD_STR: str = "hello"

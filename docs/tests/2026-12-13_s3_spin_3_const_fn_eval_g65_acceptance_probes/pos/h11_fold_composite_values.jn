@@ -1,0 +1,81 @@
+module h11_fold_composite_values
+
+struct Pt {
+    x: i32
+    y: u8
+}
+
+enum Sh {
+    Dot
+    Seg(i64, i64)
+    Box { w: u16, h: u16 }
+}
+
+const fn mk_sh(k: i64) -> Sh {
+    if k == 0 {
+        return Sh.Dot
+    }
+    if k == 1 {
+        return Sh.Seg(-5, 9_000_000_000)
+    }
+    return Sh.Box { w: 65535, h: 7 }
+}
+
+const fn mk_pts() -> [3]Pt {
+    var a: [3]Pt = [3]Pt { fill: Pt { x: 0, y: 0 } }
+    for i in 0..3 {
+        a[i.as<isize>()] = Pt { x: (i.as<i32>() - 1) * 1_000_000_000, y: (250 + i).as<u8>() }
+    }
+    return a
+}
+
+const fn mk_tup() -> (i64, f64, bool, char) {
+    return (i64.MIN, -0.0, true, 'Z')
+}
+
+const fn mk_opt(k: i64) -> i64? {
+    if k > 0 {
+        return k
+    }
+    return null
+}
+
+const fn tag() -> literal {
+    return "const-tag"
+}
+
+fn score(s: Sh) -> i64 {
+    match s {
+        Sh.Dot -> { return 1 }
+        Sh.Seg(a, b) -> { return a + b }
+        Sh.Box { w, h } -> { return w.as<i64>() * h.as<i64>() }
+    }
+}
+
+pub fn r() -> i64 {
+    val s0: Sh = const { mk_sh(0) }
+    val s1: Sh = const { mk_sh(1) }
+    val s2: Sh = const { mk_sh(2) }
+    val ps: [3]Pt = const { mk_pts() }
+    val (ta, tb, tc, td) = const { mk_tup() }
+    val o1: i64? = const { mk_opt(3) }
+    val o2: i64? = const { mk_opt(-3) }
+    val lt: literal = const { tag() }
+    var acc: i64 = score(s0) + score(s1) + score(s2)
+    acc = acc + ps[0].x.as<i64>() + ps[2].x.as<i64>() + ps[2].y.as<i64>()
+    if ta == i64.MIN && tb.to_bits() == 0x8000_0000_0000_0000 && tc && td == 'Z' {
+        acc = acc + 100
+    }
+    if o1 is some(v) {
+        acc = acc + v
+    }
+    if o2 is some(_) {
+        acc = acc + 1000
+    }
+    return acc + lt.len().as<i64>()
+}
+
+pub fn t() {
+    assert(r() == 1 + 8_999_999_995 + 458_745 + 252 + 100 + 3 + 9)
+    assert(r() == score(mk_sh(0)) + score(mk_sh(1)) + score(mk_sh(2)) + 252 + 100 + 3 + 9)
+}

@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: ce65b5634568）
+// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 971bca053d92）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -260,11 +260,11 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     name: "ConstFnDecl",
     section: "A.1",
     sectionTitle: "模块与导入",
-    tier: "vnext" as Tier,
+    tier: "mvp" as Tier,
     keywords: ["const", "fn"],
     operators: [],
     literals: ["const", "fn", "(", ")", "->"],
-    deferredAnnotated: true,
+    deferredAnnotated: false,
   },
   {
     name: "ConstDecl",
@@ -1340,11 +1340,11 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     name: "ConstBlockExpr",
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
-    tier: "vnext" as Tier,
+    tier: "mvp" as Tier,
     keywords: ["const"],
     operators: [],
     literals: ["const"],
-    deferredAnnotated: true,
+    deferredAnnotated: false,
   },
   {
     name: "TypeQueryExpr",

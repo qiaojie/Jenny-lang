@@ -1,0 +1,39 @@
+module h01_local_loop
+
+const fn sum_sq(n: i64) -> i64 {
+    var acc: i64 = 0
+    var i: i64 = 0
+    while i < n {
+        acc += i * i
+        i += 1
+    }
+    return acc
+}
+
+const fn arr_fill() -> [4]i32 {
+    var a: [4]i32 = [4]i32 { fill: 0 }
+    for i in 0..4 {
+        a[i.as<isize>()] = (i * 3).as<i32>()
+    }
+    return a
+}
+
+const fn pick(a: [4]i32, k: isize) -> i32 {
+    match k {
+        0 -> { return a[0] }
+        _ -> { return a[k] }
+    }
+}
+
+const S: i64 = sum_sq(10)
+const A: [4]i32 = arr_fill()
+
+pub fn r() -> i64 {
+    val x: i64 = const { sum_sq(7) }
+    val y: i32 = const { pick(arr_fill(), 3) }
+    return S * 1000 + x * 10 + y.as<i64>() + A[2].as<i64>()
+}
+
+test "h01" {
+    assert(r() == 285000 + 910 + 9 + 6)
+}

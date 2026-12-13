@@ -5,6 +5,7 @@ import {
   type ConstDecl,
   type EnumDecl,
   type ErrorDecl,
+  type Expr,
   type FnDecl,
   type ImplDecl,
   type ModuleFile,
@@ -112,6 +113,21 @@ export interface DeclIndex {
   readonly declAttrs: ReadonlyMap<string, readonly Attribute[]>;
   readonly hasStructAttr: (name: string, attr: string) => boolean;
   readonly typeQueryContext: TypeQueryContext;
+  /** S3-Spin-3：编译期求值专用的 const fn 函数体表（含跨模块依赖 .jn，按 unameOfKey 索引，绝不泄漏到 idx.fns） */
+  readonly constFnBodies: ReadonlyMap<string, FnDecl>;
+  /** S3-Spin-3：编译期求值专用的固有 impl const fn 方法体表（键 `${hostKey}.${methodName}`） */
+  readonly constMethodBodies: ReadonlyMap<string, FnDecl>;
+  /** S3-Spin-3：固有 impl const fn 对应的外层 ImplDecl（用于泛型 impl<T> 调用点代入） */
+  readonly constMethodImpls: ReadonlyMap<string, ImplDecl>;
+  /** S3-Spin-3：跨模块依赖 .jn 私有 const 声明表（仅在求值该依赖模块 const fn 体时按 DeclKey 查找，不泄漏到 idx.constDecls） */
+  readonly constPrivateConsts: ReadonlyMap<string, ConstDecl>;
+  /** S3-Spin-3：合并 .jni 与 .jn 的结构体 invariant 表达式表（键为结构体唯一名） */
+  readonly mergedStructInvariants: ReadonlyMap<string, readonly Expr[]>;
+  /** S3-Spin-3：跨模块依赖 .jn 私有结构体与枚举（仅在求值该依赖模块 const fn 体时可见） */
+  readonly constPrivateStructs: ReadonlyMap<string, StructDecl>;
+  readonly constPrivateEnums: ReadonlyMap<string, EnumDecl>;
+  /** S3-Spin-3：跨模块依赖 .jn 私有显式 Eq / @operator("==") 类型集合（供 ConstEval 失败关闭判定） */
+  readonly constPrivateExplicitEq: ReadonlySet<string>;
 }
 
 export function buildIndex(
@@ -120,6 +136,7 @@ export function buildIndex(
   nameFiles?: readonly ModuleFile[],
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
+  constFnImplFiles: readonly ModuleFile[] = [],
 ): DeclIndex {
   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块；
   // 依赖实现定型时传入与被检单元一致的 `nameFiles`（与 borrow_cfg/build.ts 同口径），保证 `inst`/`implId` 唯一名一致
@@ -163,6 +180,14 @@ export function buildIndex(
   const statics = new Map<string, StaticDecl>();
   const localTypes = new Set<string>();
   const declAttrs = new Map<string, Attribute[]>();
+  const constFnBodies = new Map<string, FnDecl>();
+  const constMethodBodies = new Map<string, FnDecl>();
+  const constMethodImpls = new Map<string, ImplDecl>();
+  const constPrivateConsts = new Map<string, ConstDecl>();
+  const mergedStructInvariants = new Map<string, Expr[]>();
+  const constPrivateStructs = new Map<string, StructDecl>();
+  const constPrivateEnums = new Map<string, EnumDecl>();
+  const constPrivateExplicitEq = new Set<string>();
   const mergeDeclAttrs = (key: string, attrs: readonly Attribute[] | undefined): void => {
     if (attrs === undefined || attrs.length === 0) return;
     const cur = declAttrs.get(key) ?? [];
@@ -225,6 +250,14 @@ export function buildIndex(
       return structs.get(name)?.attrs?.some((a) => a.name === attr) ?? false;
     },
     typeQueryContext,
+    constFnBodies,
+    constMethodBodies,
+    constMethodImpls,
+    constPrivateConsts,
+    mergedStructInvariants,
+    constPrivateStructs,
+    constPrivateEnums,
+    constPrivateExplicitEq,
   };
   // P-31 2A：直接从只读冻结内建底座 BASE_BUILTIN_INDEX.decls 装入内建声明（仅用于签名与变体索引，绝不原地写脏）
   for (const sName of ["Range", "RangeInclusive", "Phantom"] as const) {
@@ -367,7 +400,77 @@ export function buildIndex(
     projTraitLookup: makeProjTraitLookup(traits, boundAliasCtx),
     targetPtrBytes,
   };
-  const constIntIndex = buildConstIntIndex(files, idx.typeAliases, headKey);
+  const constSourceFiles = constFnImplFiles.length > 0 ? [...files, ...constFnImplFiles] : files;
+  // S3-Spin-3：收集 const fn 实现体、固有 impl const 方法体、跨模块 .jn 私有常量/类型与合并后的结构体 invariant
+  {
+    const seenInvStructs = new Set<object>();
+    for (const f of constSourceFiles) {
+      const isExtraImpl = !files.includes(f);
+      for (const d of f.items) {
+        if (d.kind === "FnDecl" && d.isConst === true && d.body !== null) {
+          const dk = declKeyOfDecl(modKeyOf(f), d.name);
+          const un = unameOfKey(dk);
+          if (!constFnBodies.has(un)) constFnBodies.set(un, d);
+          if (!constFnBodies.has(dk)) constFnBodies.set(dk, d);
+        } else if (d.kind === "ConstDecl" && isExtraImpl) {
+          const dk = declKeyOfDecl(modKeyOf(f), d.name);
+          const un = unameOfKey(dk);
+          if (!constPrivateConsts.has(un)) constPrivateConsts.set(un, d);
+          if (!constPrivateConsts.has(dk)) constPrivateConsts.set(dk, d);
+        } else if (d.kind === "StructDecl") {
+          if (seenInvStructs.has(d)) continue;
+          seenInvStructs.add(d);
+          const dk = declKeyOfDecl(modKeyOf(f), d.name);
+          const un = unameOfKey(dk);
+          const invs = d.members.flatMap((m) =>
+            m.kind === "InvariantClause" ? [m.expr] : m.kind === "InvariantBlock" ? [...m.exprs] : [],
+          );
+          if (invs.length > 0) {
+            const list = mergedStructInvariants.get(un) ?? [];
+            for (const e of invs) list.push(e);
+            mergedStructInvariants.set(un, list);
+          }
+          if (isExtraImpl) {
+            if (!constPrivateStructs.has(un)) constPrivateStructs.set(un, d);
+            for (const m of d.members) {
+              if (m.kind === "ConstDecl") {
+                const mk = `${un}.${m.name}`;
+                if (!constPrivateConsts.has(mk)) constPrivateConsts.set(mk, m);
+              }
+            }
+          }
+        } else if (d.kind === "EnumDecl" && isExtraImpl) {
+          const un = U(f, d.name);
+          if (!constPrivateEnums.has(un)) constPrivateEnums.set(un, d);
+        } else if (d.kind === "ImplDecl" && d.forType === null) {
+          const ownerT = resolveImplTargetType(d, idx.typeAliases);
+          const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : nomName(d.target);
+          for (const m of d.members) {
+            if (m.kind === "FnDecl" && m.isConst === true && m.body !== null) {
+              const mk = `${owner}.${m.name}`;
+              if (!constMethodBodies.has(mk)) {
+                constMethodBodies.set(mk, m);
+                constMethodImpls.set(mk, d);
+              }
+            } else if (m.kind === "ConstDecl" && isExtraImpl) {
+              const mk = `${owner}.${m.name}`;
+              if (!constPrivateConsts.has(mk)) constPrivateConsts.set(mk, m);
+            }
+            if (isExtraImpl && m.kind === "FnDecl" && operatorOf(m, null) === "==" && m.params.length === 2) {
+              constPrivateExplicitEq.add(owner);
+            }
+          }
+        } else if (d.kind === "ImplDecl" && d.forType !== null && isExtraImpl) {
+          const ownerT = resolveImplTargetType(d, idx.typeAliases);
+          const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : d.forType.kind === "TypeName" ? nomName(d.forType) : null;
+          if (owner !== null && nomName(d.target) === "Eq") {
+            constPrivateExplicitEq.add(owner);
+          }
+        }
+      }
+    }
+  }
+  const constIntIndex = buildConstIntIndex(constSourceFiles, idx.typeAliases, headKey);
   const neutralEvalConstInt = makeEvalConstInt(
     constIntIndex,
     (tq) => {

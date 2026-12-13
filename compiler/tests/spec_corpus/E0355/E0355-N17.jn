@@ -1,0 +1,24 @@
+// case: E0355-N17
+// spec: R19 §3.1（泛型 T: Eq 的 == 分派到带自定义 impl Eq 的 enum，ConstEval 必须失败关闭报 E0355，不得结构比较）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+enum Flag {
+    A
+    B
+}
+
+impl Eq for Flag {
+    pub fn eq(self, other: Flag) -> bool {
+        return false
+    }
+}
+
+const fn eq_generic<T: Eq>(a: T, b: T) -> bool {
+    return a == b
+}
+
+pub fn r1() -> bool {
+    return const { eq_generic(Flag.A, Flag.A) }
+}

@@ -53,9 +53,9 @@ await test("一致性校验零违规（白名单豁免仅作提示）", () => {
   assert.deepEqual(analysis.violations, []);
   assert.ok(analysis.notes.length > 0); // DelegateClause 等豁免提示存在
 });
-await test("deferred tier：ConstBlockExpr / ConstFnDecl / YieldStmt / DelegateClause / NewHeadRecovery 为 vnext，其余 mvp", () => {
+await test("deferred tier：YieldStmt / DelegateClause / NewHeadRecovery 为 vnext，其余 mvp（S3-Spin-3 放开 ConstFnDecl / ConstBlockExpr）", () => {
   const vnext = analysis.productions.filter((p) => p.tier === "vnext").map((p) => p.name);
-  assert.deepEqual(vnext.sort(), ["ConstBlockExpr", "ConstFnDecl", "DelegateClause", "NewHeadRecovery", "YieldStmt"]);
+  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery", "YieldStmt"]);
 });
 
 // ---- 正例 2：当前工作区 grammar-check 四方一致 ------------------------------

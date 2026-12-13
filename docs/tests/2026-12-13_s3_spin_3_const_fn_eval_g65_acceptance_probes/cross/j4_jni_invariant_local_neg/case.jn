@@ -1,0 +1,18 @@
+module case
+
+pub const fn bits<T: u32 | u64>(n: T) -> isize {
+    return (sizeof<T>().as<isize>() * 8) - n.leading_zeros()
+}
+
+pub const fn mkp(a: u32, b: u32) -> P {
+    return P { lo: a, hi: b }
+}
+
+pub fn r() -> i64 {
+    val p: P = const { mkp(3, 2) }
+    return const { bits(u32 { 255 }) }.as<i64>() * 100 + const { bits(u64 { 1 }) }.as<i64>() + p.hi.as<i64>() * 1000
+}
+
+pub fn t() {
+    assert(r() == 2801)
+}

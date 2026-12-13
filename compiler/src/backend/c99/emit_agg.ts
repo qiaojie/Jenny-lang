@@ -25,6 +25,7 @@ import { PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import { resolveStaticTypePathHead } from "../../sema/type_subst.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
+import { emitConstValC99 } from "./emit_const.ts";
 import {
   C99CodegenCtx,
   FAULT_CODE_MAP,
@@ -137,7 +138,10 @@ export function emitFieldExpr(
   if (e.declKey !== undefined) {
     const un = unameOfKey(e.declKey);
     const cd = ctx.constDecls.get(un);
-    if (cd !== undefined) return ctx.emitOps.emitExpr(ctx, cd.value, cd.type, true);
+    if (cd !== undefined) {
+      if (cd.constVal !== undefined) return emitConstValC99(ctx, cd.constVal, cd.type, e.span);
+      return ctx.emitOps.emitExpr(ctx, cd.value, cd.type, true);
+    }
     const fnDecl = ctx.fns.get(un) ?? ctx.fns.get(e.name);
     if (fnDecl !== undefined && fnDecl.body !== null) {
       return emitNamedFnValue(ctx, fnDecl, e, expectedTy);
@@ -183,6 +187,7 @@ export function emitFieldExpr(
       ctx.constDecls.get(`${resolvedHeadShort}.${e.name}`) ??
       ctx.constDecls.get(`${headName}.${e.name}`);
     if (assocConst !== undefined) {
+      if (assocConst.constVal !== undefined) return emitConstValC99(ctx, assocConst.constVal, assocConst.type, e.span);
       return ctx.emitOps.emitExpr(ctx, assocConst.value, assocConst.type, true);
     }
     // 无载荷错误变体 ErrorType.Variant（含经类型别名访问）

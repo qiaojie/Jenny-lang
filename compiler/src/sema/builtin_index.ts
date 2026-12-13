@@ -30,6 +30,7 @@ export interface BuiltinMethodInfo {
   readonly isAssocFn: boolean;
   readonly recvMode: "mut" | "own" | null;
   readonly isIter: boolean;
+  readonly isConst: boolean;
   readonly retView: "selfIn" | "selfPlace" | "static" | "none" | null;
   readonly drops: "T" | "none" | null;
   readonly disjointPair?: boolean;
@@ -237,6 +238,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               isAssocFn,
               recvMode,
               isIter: m.isIter,
+              isConst: m.isConst === true,
               retView: null,
               drops: null,
               typeParams,
@@ -326,6 +328,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               isAssocFn,
               recvMode,
               isIter: m.isIter,
+              isConst: m.isConst === true,
               retView,
               drops,
               ...(disjointPair ? { disjointPair: true } : {}),

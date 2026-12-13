@@ -1,0 +1,9 @@
+// case: E0340-N19
+// spec: R19 §3.3（泛型 const fn 体内写 const { sizeof<T>() } 仍报 E0340）
+// expect: E0340
+// mode: run
+// milestone: M5
+
+pub const fn bad_size<T: UnsignedInt>(x: T) -> usize {
+    return const { sizeof<T>() }
+}

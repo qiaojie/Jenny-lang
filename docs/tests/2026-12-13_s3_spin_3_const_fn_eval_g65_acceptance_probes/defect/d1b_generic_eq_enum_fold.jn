@@ -1,0 +1,33 @@
+module d1b_generic_eq_enum_fold
+
+struct P {
+    x: i64
+}
+
+enum E {
+    A
+    B
+}
+
+impl Eq for E {
+    pub fn eq(self, other: E) -> bool {
+        return false
+    }
+}
+
+
+const fn ee<T: Eq>(a: T, b: T) -> bool {
+    return a == b
+}
+
+pub fn c() -> bool {
+    return const { ee(E.A, E.A) }
+}
+
+pub fn r(a: E) -> bool {
+    return ee(a, E.A)
+}
+
+pub fn t() {
+    assert(c() == r(E.A))
+}

@@ -802,6 +802,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "TypeQueryExpr":
         walkType(stack, e.targetType);
         return;
+      case "ConstBlockExpr":
+        walkBlock(stack, e.body);
+        return;
       default:
         walkChildren(stack, e);
     }

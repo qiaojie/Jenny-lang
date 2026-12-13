@@ -1472,8 +1472,18 @@ export class Parser {
     }
     this.skipSemis(); // 头与块之间（块另起一行时 ASI 注入的冗余 semi）
     const body = this.at("{") ? this.parseBlock() : null;
-    if (isConst && body === null) {
-      this.noteParseError("`const fn` 必须有函数体块 `{ ... }`（R14 ConstFnDecl）", "为 `const fn` 补充函数体 `{ ... }`。", this.peek().span);
+    if (isConst) {
+      if (this.file.endsWith(".jni")) {
+        if (body !== null) {
+          this.noteParseError(
+            "`.jni` 蓝图文件中的 `const fn` 只能声明无体签名，禁止编写函数体（R05 §1 / R19 §3）",
+            "请将 `const fn` 函数体移至配对的 `.jn` 实现文件，在 `.jni` 中仅保留签名。",
+            body.span,
+          );
+        }
+      } else if (body === null) {
+        this.noteParseError("`const fn` 必须有函数体块 `{ ... }`（R14 ConstFnDecl）", "为 `const fn` 补充函数体 `{ ... }`。", this.peek().span);
+      }
     }
     if (decreases !== undefined) {
       const dSpan = decreasesSpan ?? fnTok.span;

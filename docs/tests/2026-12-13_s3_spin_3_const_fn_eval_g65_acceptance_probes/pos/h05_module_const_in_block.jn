@@ -1,0 +1,11 @@
+module h05_module_const_in_block
+
+const K: i64 = 21
+
+pub fn r(z: i64) -> i64 {
+    return const { K * 2 } + z
+}
+
+pub fn t() {
+    assert(r(0) == 42)
+}

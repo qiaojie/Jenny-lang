@@ -1,0 +1,19 @@
+module d2_tuple_field_proj
+
+const fn tup() -> i64 {
+    val tp: (i64, bool) = (5, true)
+    return tp.p0
+}
+
+const fn ovf(d: u32) -> u32 {
+    val ov: (u32, bool) = d.overflowing_mul(d)
+    return ov.p0
+}
+
+pub fn r() -> i64 {
+    return const { tup() } + const { ovf(3) }.as<i64>()
+}
+
+pub fn t() {
+    assert(r() == 14)
+}

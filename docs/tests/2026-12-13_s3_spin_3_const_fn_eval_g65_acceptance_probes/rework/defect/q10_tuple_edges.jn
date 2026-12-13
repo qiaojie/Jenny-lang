@@ -1,0 +1,33 @@
+module q10_tuple_edges
+
+const fn nested() -> i64 {
+    var tp: ((i64, i64), [3]i64) = ((1, 2), [3]i64 { fill: 4 })
+    tp.p0.p1 = 20
+    tp.p1[2] = 9
+    val (q, w) = u64 { 5 }.widening_mul(7)
+    return tp.p0.p0 + tp.p0.p1 + tp.p1[2] + tp.p1[0] + q.as<i64>() + w.as<i64>()
+}
+
+const fn ret_t() -> (u32, bool) {
+    var r: (u32, bool) = (0, false)
+    r.p0 = 0xffff_ffff
+    r.p1 = r.p0.overflowing_add(1).p1
+    return r
+}
+
+pub fn rt_nested(k: i64) -> i64 {
+    return nested() + k
+}
+
+pub fn t() {
+    assert(const { nested() } == rt_nested(0))
+    assert(const { nested() } == 69)
+    assert(const { ret_t() }.p1)
+    assert(const { ret_t() }.p0 == ret_t().p0)
+}
+
+pub fn v1() -> i64 { return const { nested() } }
+pub fn v2() -> i64 { return rt_nested(0) }
+pub fn v3() -> bool { return const { ret_t() }.p1 }
+pub fn v4() -> u32 { return const { ret_t() }.p0 }
+pub fn v5() -> bool { return ret_t().p1 }

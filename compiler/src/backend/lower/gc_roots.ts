@@ -1181,14 +1181,7 @@ function walkExprRoots(
       }
       break;
     case "ConstBlockExpr":
-      u.typeScopes.push(new Map());
-      u.slotScopes.push(new Map());
-      u.dropScopes.push([]);
-      walkBlockRoots(u, e.body);
-      emitScopeDropSafepoints(u, u.dropScopes[u.dropScopes.length - 1]!, e.body.span);
-      u.dropScopes.pop();
-      u.slotScopes.pop();
-      u.typeScopes.pop();
+      // S3-Spin-3：已折叠的编译期常量块在运行期零 GC 根、零安全点
       break;
     case "IdentExpr":
     case "SelfExpr":

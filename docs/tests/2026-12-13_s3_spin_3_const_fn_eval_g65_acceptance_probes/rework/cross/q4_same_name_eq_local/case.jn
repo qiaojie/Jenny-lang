@@ -1,0 +1,26 @@
+module case
+
+import lib
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+pub fn c() -> bool {
+    return const { lib.eqv(lib.V { x: 1 }, lib.V { x: 1 }) }
+}
+
+pub fn r(a: lib.V) -> bool {
+    return lib.eqv(a, lib.V { x: 1 })
+}
+
+pub fn t() {
+    assert(c() == r(lib.V { x: 1 }))
+    assert(c())
+}

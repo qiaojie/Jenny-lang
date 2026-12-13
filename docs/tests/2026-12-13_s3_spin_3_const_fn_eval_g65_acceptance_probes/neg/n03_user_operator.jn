@@ -1,0 +1,24 @@
+module n03_user_operator
+
+trait Addable {
+    @operator("+")
+    fn add(self, other: Self) -> Self
+}
+
+struct W {
+    x: i64
+}
+
+impl Addable for W {
+    fn add(self, other: W) -> W {
+        return W { x: self.x + other.x }
+    }
+}
+
+const fn plus(a: W, b: W) -> W {
+    return a + b
+}
+
+pub fn r() -> i64 {
+    return const { plus(W { x: 1 }, W { x: 2 }) }.x
+}

@@ -1,0 +1,64 @@
+module h02_prim_diff
+
+const fn ints(a: u64, b: i64, c: i8, d: u32, s: u32) -> u64 {
+    var h: u64 = 0
+    h = h.wrapping_mul(31).wrapping_add(a.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+    h = h.wrapping_mul(31).wrapping_add(a.rotate_left(s))
+    h = h.wrapping_mul(31).wrapping_add(a.rotate_right(s))
+    h = h.wrapping_mul(31).wrapping_add(a.wrapping_shl(s))
+    h = h.wrapping_mul(31).wrapping_add(a.leading_zeros().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.trailing_zeros().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.count_ones().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(a.reverse_bits())
+    h = h.wrapping_mul(31).wrapping_add(a.swap_bytes())
+    h = h.wrapping_mul(31).wrapping_add(a.saturating_add(a))
+    h = h.wrapping_mul(31).wrapping_add(b.wrapping_neg().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(b.wrapping_abs().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(b.unsigned_abs())
+    h = h.wrapping_mul(31).wrapping_add(b.saturating_mul(b).as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(b.wrapping_shr(s).as<u64>())
+    h = h.wrapping_mul(31).wrapping_add((b / 7).as<u64>())
+    h = h.wrapping_mul(31).wrapping_add((b % 7).as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(c.wrapping_mul(c).as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(c.leading_zeros().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(c.reverse_bits().as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(d.rotate_left(s).as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(d.swap_bytes().as<u64>())
+    val (ov0, ov1) = d.overflowing_mul(d)
+    h = h.wrapping_mul(31).wrapping_add(ov0.as<u64>())
+    if ov1 {
+        h = h + 1
+    }
+    val ck: u32? = d.checked_add(d)
+    if ck is some(v) {
+        h = h.wrapping_mul(31).wrapping_add(v.as<u64>())
+    } else {
+        h = h.wrapping_mul(31).wrapping_add(7)
+    }
+    val (wm0, wm1) = a.widening_mul(a)
+    h = h.wrapping_mul(31).wrapping_add(wm0).wrapping_add(wm1)
+    val (ca0, ca1) = a.carrying_add(a, true)
+    h = h.wrapping_mul(31).wrapping_add(ca0)
+    if ca1 {
+        h = h + 3
+    }
+    val bs: [8]u8 = a.to_le_bytes()
+    h = h.wrapping_mul(31).wrapping_add(bs[1].as<u64>())
+    h = h.wrapping_mul(31).wrapping_add(u64.from_be_bytes(bs))
+    return h
+}
+
+pub fn rt_ints(a: u64, b: i64, c: i8, d: u32, s: u32) -> u64 {
+    return ints(a, b, c, d, s)
+}
+
+pub fn t() {
+    assert(const { ints(0xdead_beef_0123_4567, -9_223_372_036_854_775_807, -127, 0xffff_fff0, 37) } == rt_ints(0xdead_beef_0123_4567, -9_223_372_036_854_775_807, -127, 0xffff_fff0, 37))
+    assert(const { ints(0, -7, 127, 0, 0) } == rt_ints(0, -7, 127, 0, 0))
+    assert(const { ints(u64.MAX, i64.MIN + 1, -1, 1, 63) } == rt_ints(u64.MAX, i64.MIN + 1, -1, 1, 63))
+    assert(const { ints(1, 5, 3, 65536, 64) } == rt_ints(1, 5, 3, 65536, 64))
+}
+
+pub fn r() -> u64 {
+    return const { ints(0xdead_beef_0123_4567, -9_223_372_036_854_775_807, -127, 0xffff_fff0, 37) } ^ rt_ints(1, 5, 3, 65536, 64)
+}

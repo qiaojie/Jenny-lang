@@ -1,0 +1,10 @@
+// case: E0355-N2
+// spec: R19 §3.2（const fn 禁调未标 const 的内建方法如 to_string，p11 等价）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_builtin(x: i32) -> isize {
+    val s: String = x.to_string()
+    return s.len()
+}

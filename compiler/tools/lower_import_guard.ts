@@ -72,6 +72,7 @@ const LOWER_ALLOWED_SEMA_FILES: ReadonlySet<string> = new Set([
   "src/sema/type_subst.ts",
   "src/sema/type_id.ts",
   "src/sema/const_eval.ts",
+  "src/sema/const_eval_builtins.ts",
   "src/sema/drop_eff.ts",
   "src/sema/param_placement.ts",
 ]);
@@ -79,6 +80,7 @@ const LOWER_ALLOWED_SEMA_FILES: ReadonlySet<string> = new Set([
 /** 新增中立 sema 纯数据模块反向守卫（C99-0 核对项 3 / FC-15；Ref-1d FC-11：防止经白名单文件间接导入 verify/ 或 backend/） */
 const NEUTRAL_SEMA_GUARDED_FILES: ReadonlySet<string> = new Set([
   "src/sema/const_eval.ts",
+  "src/sema/const_eval_builtins.ts",
   "src/sema/drop_eff.ts",
   "src/sema/param_placement.ts",
 ]);
@@ -438,8 +440,8 @@ export function checkSingleImport(
 
   // 8. 新增中立 sema 纯数据模块反向约束（C99-0 核对项 3 / FC-15；Ref-1d FC-11）
   if (NEUTRAL_SEMA_GUARDED_FILES.has(file)) {
-    if (file === "src/sema/const_eval.ts" && target === "src/sema/type_id.ts") {
-      return { ok: false, rule: "src/sema/const_eval.ts 禁止导入 sema/type_id.ts（保持单向 DAG，防值循环）" };
+    if ((file === "src/sema/const_eval.ts" || file === "src/sema/const_eval_builtins.ts") && target === "src/sema/type_id.ts") {
+      return { ok: false, rule: `${file} 禁止导入 sema/type_id.ts（保持单向 DAG，防值循环）` };
     }
     if (target.startsWith("src/verify/")) return { ok: false, rule: `${file} 禁止导入 verify/` };
     if (target === "src/sema/check.ts") return { ok: false, rule: `${file} 禁止导入 sema/check.ts` };

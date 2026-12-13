@@ -1,0 +1,49 @@
+// case: E0355-P1
+// spec: R19 §3（const fn / const {} / [N]T / struct invariant / 标量类型集泛型与硬件原语）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数 ilog2，驱动不直接实例化；入口函数 r1 与 test 块已由 jrt 真实执行
+
+pub struct Duration {
+    pub secs: i64
+    pub nanos: u32
+    invariant self.nanos < 1_000_000_000
+}
+
+impl Duration {
+    pub const fn from_millis(ms: i64) -> Duration {
+        val s: i64 = ms / 1000
+        val ns: u32 = ((ms % 1000) * 1_000_000).as<u32>()
+        return Duration { secs: s, nanos: ns }
+    }
+}
+
+const fn ilog2<T: UnsignedInt>(n: T) -> isize {
+    return (sizeof<T>().as<isize>() * 8) - 1 - n.leading_zeros()
+}
+
+const fn fib(n: i32) -> i32 {
+    if n <= 1 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+const BUF_LEN: isize = fib(6).as<isize>()
+const LOG64: isize = ilog2(u64 { 16 })
+const LOG32: isize = ilog2(u32 { 32 })
+const HALF_SEC: Duration = Duration.from_millis(1500)
+
+pub fn r1() -> i64 {
+    val arr: [BUF_LEN]i32 = [8]i32 { fill: 1 }
+    val c: i32 = const { fib(10) }
+    val d: Duration = const { Duration.from_millis(2250) }
+    val lg: isize = const { ilog2(u64 { 1024 }) }
+    return c.as<i64>() + arr[0].as<i64>() + LOG64.as<i64>() + LOG32.as<i64>() + lg.as<i64>() + HALF_SEC.secs + d.secs
+}
+
+test "const fn and const block end to end" {
+    assert(r1() == 78)
+    assert(HALF_SEC.nanos == 500_000_000)
+}

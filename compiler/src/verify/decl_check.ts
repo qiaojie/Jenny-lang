@@ -117,8 +117,9 @@ export function checkDeclRulesWithIndex(
   allowVnext = false,
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
+  constFnImplFiles: readonly ModuleFile[] = [],
 ): { readonly diagnostics: SemaDiagnostic[]; readonly idx: DeclIndex } {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);
@@ -151,6 +152,8 @@ export function checkDeclRules(
   implFilter?: ImplVisibilityFilter,
   /** 目标指针字长（4 | 8，默认 8） */
   targetPtrBytes: 4 | 8 = 8,
+  /** S3-Spin-3：跨模块依赖 `.jn` 实现文件列表（仅用于查找 `const fn` 函数体与结构体 `invariant`，不泄漏私有符号到可见表） */
+  constFnImplFiles: readonly ModuleFile[] = [],
 ): SemaDiagnostic[] {
-  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes).diagnostics;
+  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles).diagnostics;
 }

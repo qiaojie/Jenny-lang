@@ -1,0 +1,5 @@
+module lib
+
+pub const fn eqv(a: V, b: V) -> bool {
+    return a == b
+}

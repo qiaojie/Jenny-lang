@@ -1,0 +1,5 @@
+```jenny_decl
+module ext
+
+pub const fn only_decl(x: i64) -> i64
+```

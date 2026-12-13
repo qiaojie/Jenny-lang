@@ -1,0 +1,18 @@
+module case
+
+import lib
+
+const C1: i64 = lib.calc(5)
+const L1: isize = lib.ilog2(u32 { 1024 })
+const DD: lib.Dur = lib.Dur.from_ms(2001)
+
+pub fn r() -> i64 {
+    val arr: [lib.calc(1)]i32 = [4]i32 { fill: 2 }
+    val d: lib.Dur = const { lib.Dur.from_ms(3500) }
+    val f: i64 = const { lib.calc(2) + lib.ilog2(u64 { 8 }).as<i64>() }
+    return C1 * 1000 + L1.as<i64>() * 100 + arr[3].as<i64>() * 10 + d.secs + f + DD.nanos.as<i64>()
+}
+
+pub fn t() {
+    assert(r() == 16000 + 1000 + 20 + 3 + 10 + 1_000_000)
+}

@@ -1,0 +1,17 @@
+module n16_spin_if_step_limit
+
+const fn steps() -> i64 {
+    var i: i64 = 0
+    while true {
+        i += 1
+    }
+    return i
+}
+
+pub fn r() -> i64 {
+    @spin if steps() == 0 {
+        return 1
+    } else {
+        return 2
+    }
+}

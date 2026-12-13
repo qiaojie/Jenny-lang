@@ -1,0 +1,13 @@
+// case: E0355-N5
+// spec: R19 §3.3（递归深度超过 MAX_CONST_CALL_DEPTH = 128，p10 等价）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn inf(n: i64) -> i64 {
+    return inf(n + 1)
+}
+
+pub fn r1() -> i64 {
+    return const { inf(0) }
+}

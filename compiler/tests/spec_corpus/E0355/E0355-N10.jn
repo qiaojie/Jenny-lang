@@ -1,0 +1,13 @@
+// case: E0355-N10
+// spec: R19 §3.3（const fn 编译期移位越界）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_shift(s: i64) -> u64 {
+    return u64 { 1 } << s
+}
+
+pub fn r1() -> u64 {
+    return const { bad_shift(64) }
+}

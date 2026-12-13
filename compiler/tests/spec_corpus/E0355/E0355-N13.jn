@@ -1,0 +1,9 @@
+// case: E0355-N13
+// spec: R19 §3.2（const fn 返回堆类型 String 违背可回填值域）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+const fn bad_ret() -> String {
+    return "hello"
+}

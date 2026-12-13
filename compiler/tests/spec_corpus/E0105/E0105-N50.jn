@@ -1,0 +1,13 @@
+// case: E0105-N50
+// spec: R19 §3.1（impl Trait 中禁止声明 const fn）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub struct S { pub x: i64 }
+pub trait T { fn f(self) -> i64 }
+impl T for S {
+    const fn f(self) -> i64 {
+        return self.x
+    }
+}

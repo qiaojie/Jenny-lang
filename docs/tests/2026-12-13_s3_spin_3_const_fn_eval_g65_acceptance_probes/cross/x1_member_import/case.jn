@@ -1,0 +1,20 @@
+module case
+
+import lib.{calc, Dur, ilog2}
+
+type D = Dur
+
+const C1: i64 = calc(5)
+const L1: isize = ilog2(u32 { 1024 })
+
+pub fn r() -> i64 {
+    val arr: [calc(1)]i32 = [4]i32 { fill: 2 }
+    val d: D = const { Dur.from_ms(3500) }
+    val e: Dur = const { D.from_ms(1250) }
+    val f: i64 = const { calc(2) + ilog2(u64 { 8 }).as<i64>() }
+    return C1 * 1000 + L1.as<i64>() * 100 + arr[3].as<i64>() * 10 + d.secs + e.nanos.as<i64>() / 250_000_000 + f
+}
+
+pub fn t() {
+    assert(r() == 16000 + 1000 + 20 + 3 + 1 + 10)
+}

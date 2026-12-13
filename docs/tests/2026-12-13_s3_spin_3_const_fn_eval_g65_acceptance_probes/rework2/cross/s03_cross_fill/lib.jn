@@ -1,0 +1,11 @@
+module lib
+
+pub const fn build(k: i64) -> Tab {
+    var t: Tab = Tab { rows: [2][3]u8 { fill: [3]u8 { fill: 0 } }, n: 0 }
+    for i in 0..3 {
+        t.rows[1][i.as<isize>()] = (k + i).as<u8>()
+        t.n += 1
+    }
+    t.rows[0][2] = 200
+    return t
+}

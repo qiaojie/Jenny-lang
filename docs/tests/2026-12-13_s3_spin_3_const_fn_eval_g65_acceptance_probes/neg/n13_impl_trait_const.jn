@@ -1,0 +1,15 @@
+module n13_impl_trait_const
+
+trait Gt {
+    fn g(self) -> i64
+}
+
+struct S {
+    x: i64
+}
+
+impl Gt for S {
+    const fn g(self) -> i64 {
+        return self.x
+    }
+}

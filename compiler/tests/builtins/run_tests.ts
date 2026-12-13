@@ -1756,4 +1756,32 @@ test("Std-Found-2b T33（P-42 v1.1）：target_alias 元组对称映射（FC-1�
   }
 });
 
+test("S3-Spin-3：标量原语 const 资格索引（isConst）与非 const 数学/文本方法隔离", () => {
+  for (const t of ["i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize"]) {
+    assert.equal(lookupBuiltinMethod(t, "wrapping_add")?.isConst, true, `${t}.wrapping_add 应为 const`);
+    assert.equal(lookupBuiltinMethod(t, "leading_zeros")?.isConst, true, `${t}.leading_zeros 应为 const`);
+    if (t === "i16" || t === "i32" || t === "i64" || t === "u16" || t === "u32" || t === "u64") {
+      assert.equal(lookupBuiltinMethod(t, "to_le_bytes")?.isConst, true, `${t}.to_le_bytes 应为 const`);
+      assert.equal(lookupBuiltinMethod(t, "from_le_bytes")?.isConst, true, `${t}.from_le_bytes 应为 const`);
+    }
+    assert.equal(lookupBuiltinMethod(t, "to_string")?.isConst, false, `${t}.to_string 不得为 const`);
+  }
+  for (const ft of ["f32", "f64"]) {
+    for (const m of ["is_nan", "abs", "copysign", "floor", "ceil", "trunc", "round", "round_ties_even", "sqrt", "mul_add", "to_bits", "from_bits", "total_cmp"]) {
+      assert.equal(lookupBuiltinMethod(ft, m)?.isConst, true, `${ft}.${m} 应为 const`);
+    }
+    for (const m of ["sin", "cos", "tan", "exp", "ln", "powf", "to_string"]) {
+      assert.equal(lookupBuiltinMethod(ft, m)?.isConst, false, `${ft}.${m} 不得为 const`);
+    }
+  }
+  assert.equal(lookupBuiltinMethod("char", "from_u32")?.isConst, true);
+  assert.equal(lookupBuiltinMethod("char", "len_utf8")?.isConst, true);
+  assert.equal(lookupBuiltinMethod("char", "to_string")?.isConst, false);
+  assert.equal(lookupBuiltinMethod("[N]T", "as_slice")?.isConst, true);
+  assert.equal(lookupBuiltinMethod("[N]T", "swap")?.isConst, true);
+  assert.equal(lookupBuiltinMethod("mut []T", "split_at_mut")?.isConst, true);
+  assert.equal(lookupBuiltinMethod("String", "len")?.isConst, false);
+  assert.equal(lookupBuiltinMethod("str", "len")?.isConst, false);
+});
+
 console.log(`\n${passed} passed (builtins)`);

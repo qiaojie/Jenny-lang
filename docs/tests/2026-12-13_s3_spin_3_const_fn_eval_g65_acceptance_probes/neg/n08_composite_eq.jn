@@ -1,0 +1,43 @@
+module n08_composite_eq
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+const fn arr_same(a: [2]V, b: [2]V) -> bool {
+    return a == b
+}
+
+const fn opt_same(a: V?, b: V?) -> bool {
+    return a == b
+}
+
+pub fn c1() -> bool {
+    return const { arr_same([2]V { V { x: 1 }, V { x: 2 } }, [2]V { V { x: 1 }, V { x: 2 } }) }
+}
+
+pub fn r1(a: [2]V) -> bool {
+    return arr_same(a, [2]V { V { x: 1 }, V { x: 2 } })
+}
+
+pub fn c2() -> bool {
+    return const { opt_same(V { x: 1 }, V { x: 1 }) }
+}
+
+pub fn r2(a: V?) -> bool {
+    return opt_same(a, V { x: 1 })
+}
+
+pub fn t1() {
+    assert(c1() == r1([2]V { V { x: 1 }, V { x: 2 } }))
+}
+
+pub fn t2() {
+    assert(c2() == r2(V { x: 1 }))
+}

@@ -1,0 +1,24 @@
+module r01_neg_lit_edges
+
+const fn pass8(c: i8) -> i8 {
+    return c
+}
+
+const fn negate(c: i8) -> i8 {
+    return -c
+}
+
+const A: i8 = -0x80
+const B: i16 = -32768
+const C: i32 = -2_147_483_648
+const D: u8 = -0
+
+pub fn r() -> i64 {
+    val a: i8 = const { pass8(-0x80) }
+    val b: i16 = const { -32768 }
+    return a.as<i64>() + b.as<i64>() + A.as<i64>() + B.as<i64>() + C.as<i64>() + D.as<i64>()
+}
+
+pub fn t() {
+    assert(r() == -128 - 32768 - 128 - 32768 - 2_147_483_648)
+}

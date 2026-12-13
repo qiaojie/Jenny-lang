@@ -1,0 +1,14 @@
+// case: E0344-N23
+// spec: R19 §3.2（const {} 严禁捕获外层运行期形参，p16 等价）
+// expect: E0344
+// mode: run
+// milestone: M5
+
+const fn double_it(x: i32) -> i32 {
+    return x * 2
+}
+
+pub fn compute(rt_arg: i32) -> i32 {
+    val y: i32 = const { double_it(rt_arg) }
+    return y
+}

@@ -333,10 +333,22 @@ function parseStructDecl(p: Parser, vis: Visibility | null, attrs: readonly Attr
 }
 
 /** trait / impl 共用的成员函数头（FnHeader [Block]，含 [Visibility] ["iter"]） */
-function parseMemberFn(p: Parser): TopDecl {
+function parseMemberFn(p: Parser, inTrait = false): TopDecl {
   const attrs = p.parseAttributeList();
   let vis: Visibility | null = null;
   if (p.atAny(["pub", "pkg"])) vis = p.next().value as Visibility;
+  if (p.at("const") && p.peek(1).value === "fn") {
+    const cTok = p.next();
+    if (inTrait) {
+      p.noteParseError(
+        "`trait` 中不允许声明 `const fn`（仅模块顶层与固有 `impl` 允许，R19 §3）",
+        "请去掉 `const` 修饰符，或改为固有 `impl` / 模块顶层 `const fn`。",
+        cTok.span,
+      );
+    }
+    p.checkAttributes(attrs, "FnDecl");
+    return p.parseFnDecl(vis, false, false, attrs, true);
+  }
   let isIter = false;
   let isAsync = false;
   if (p.at("iter")) {
@@ -419,7 +431,7 @@ function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
       }
       members.push({ kind: "AssocTypeDecl", name: assoc.value, bounds, span: mergeSpans(typeKw.span, end) });
     } else {
-      members.push(parseMemberFn(p) as TraitMember);
+      members.push(parseMemberFn(p, true) as TraitMember);
     }
   }
   p.expect("}");
@@ -475,7 +487,14 @@ function parseImplDecl(p: Parser): TopDecl {
       let mVis: Visibility | null = null;
       if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
       if (p.peek(1).value === "fn") {
-        p.next(); // const
+        const cTok = p.next(); // const
+        if (forType !== null) {
+          p.noteParseError(
+            "`impl Trait` 中不允许声明 `const fn`（仅模块顶层与固有 `impl` 允许，R19 §3）",
+            "请去掉 `const` 修饰符，或将该方法移至固有 `impl`。",
+            cTok.span,
+          );
+        }
         members.push(p.parseFnDecl(mVis, false, false, [], true) as ImplMember);
       } else {
         members.push(parseConstDecl(p, mVis, []));
@@ -486,7 +505,14 @@ function parseImplDecl(p: Parser): TopDecl {
       if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
       if (p.at("const")) {
         if (p.peek(1).value === "fn") {
-          p.next(); // const
+          const cTok = p.next(); // const
+          if (forType !== null) {
+            p.noteParseError(
+              "`impl Trait` 中不允许声明 `const fn`（仅模块顶层与固有 `impl` 允许，R19 §3）",
+              "请去掉 `const` 修饰符，或将该方法移至固有 `impl`。",
+              cTok.span,
+            );
+          }
           p.checkAttributes(mAttrs, "FnDecl");
           members.push(p.parseFnDecl(mVis, false, false, mAttrs, true) as ImplMember);
         } else {
@@ -555,13 +581,6 @@ export const feature: SyntaxFeature = {
       production: "DelegateClause",
       reason: "`delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）",
       fixRecipe: "MVP 替代：在 impl 块中手写转发方法",
-    },
-    {
-      nodeKind: "FnDecl",
-      matches: (n) => (n as { isConst?: boolean }).isConst === true,
-      production: "ConstFnDecl",
-      reason: "`const fn` 编译期纯常量函数暂未在当前版本开放（R19 §1，留待 S3-Spin-3）",
-      fixRecipe: "请改用模块级 `const` 常量表达式或普通运行时 `fn`",
     },
   ],
   corpusDir: "tests/parser/corpus",

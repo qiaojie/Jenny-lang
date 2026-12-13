@@ -1,0 +1,23 @@
+// case: E0355-N16
+// spec: R19 §3.1（泛型 T: Eq 的 == 分派到带自定义 impl Eq 的 struct，ConstEval 必须失败关闭报 E0355，不得结构比较）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+struct V {
+    x: i64
+}
+
+impl Eq for V {
+    pub fn eq(self, other: V) -> bool {
+        return self.x != other.x
+    }
+}
+
+const fn same<T: Eq>(a: T, b: T) -> bool {
+    return a == b
+}
+
+pub fn r1() -> bool {
+    return const { same(V { x: 1 }, V { x: 1 }) }
+}

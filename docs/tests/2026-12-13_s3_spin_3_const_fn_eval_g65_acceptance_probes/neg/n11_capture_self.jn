@@ -1,0 +1,11 @@
+module n11_capture_self
+
+struct S {
+    x: i64
+}
+
+impl S {
+    pub fn get(self) -> i64 {
+        return const { self.x }
+    }
+}

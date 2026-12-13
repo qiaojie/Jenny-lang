@@ -1,12 +1,14 @@
 // case: E0109-N22
-// spec: R19 §4、R14 附录 A
+// spec: R19 §5、R14 附录 A
 // expect: E0109
 // mode: run
 // milestone: M5
 
 pub fn r1() -> i64 {
-    val x: i64 = const {
-        1 + 2
+    val x: i64 = @spin if alignof<i64>() == 8 {
+        1
+    } else {
+        2
     }
     return x
 }

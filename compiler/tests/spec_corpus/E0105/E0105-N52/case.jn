@@ -1,0 +1,11 @@
+// case: E0105-N52
+// spec: R05 §1、R19 §3.1（.jni 蓝图禁止编写 const {} 块，p13 等价）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+
+pub fn ok() -> i64 {
+    return 1
+}
