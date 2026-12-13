@@ -382,14 +382,11 @@
     "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h10_stmt_safe_yield.jn",
     "docs/tests/2026-12-11_p06_p23b_rereview_probes/t2_trait_iter.jn",
     "docs/tests/2026-12-11_p06_p23b_rereview_probes/t3_iter_err.jn",
+    "docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/neg/n10_into_iterate.jn",
     "library/archive/v2.0_std/collections/hash_map.jn",
     "library/archive/v2.0_std/collections/hash_map.jni",
     "library/archive/v2.0_std/collections/lru_cache.jn",
     "library/archive/v2.0_std/collections/lru_cache.jni",
-    "library/archive/v2.0_std/collections/vec_deque.jn",
-    "library/archive/v2.0_std/collections/vec_deque.jni",
-    "library/archive/v2.0_std/collections/vec.jn",
-    "library/archive/v2.0_std/collections/vec.jni",
     "library/archive/v2.0_std/io/path_buf.jn",
     "library/archive/v2.0_std/io/path_buf.jni"
   ]
