@@ -123,3 +123,28 @@
 - [Reply to confirm item 4, gates and seeds] Confirmed. The implementer runs the gates via orchestrator.ts verify; --full belongs to the acceptance line (implementation SOP §5). If the C99 multi-TU work does end up touching any E16X_FULL_TRIGGERS entry (for example compiler/src/jenny_cli.ts or check_file.ts), the implementer must also run --full. For the batch fuzz seeds, follow agent_collaboration.md §4 #6 and the store.ts:973 format: rewrite as {schema_version:1, batch_id, seed_range, allocations:[{seed, task_id, phase:"IMPLEMENTING", allocated_at}]}, and do not touch the global docs/tests/fuzz_seeds.json.
 - [Generic caller] If ForStmt.iterFn ends up carrying TypeExpr (typeArgs / implTypeArgs), the ForStmt branch of sema/type_subst.ts and mono must substitute them. Otherwise the backend must re-derive them from the already-substituted receiver / argument types. Add one E50 probe where a generic caller (e.g. fn sum<T: Int>(r: RingBuf<T>)) iterates a generic impl<T> iter fn.
 - [Log wording] In impact-predict, library/archive/v2.0_std/collections/vec.{jn,jni} and vec_deque.{jn,jni} have 0 E0109 on baseline (I measured E0105×180/132 and E0110×4). The log line 'each contains 2-6 iter fn/yield E0109' is wrong and needs correcting. Keeping them in expected_other_change is harmless: preflight only prints a hint for predicted-but-unchanged files. The spec_corpus cases containing iter/yield (E0109-N3, E0211-N10, E0311-N2, E0345-N40/N43/P13, E0349-N1~N5/P1/P3) and docs/tests/.../r06_inherent_impl_bounds_hole.jn are expected not to change. Confirm in the self-check that E0211-N10 (for i, own x in own v still E0211) and E0345-N43 (a plain fn iterate is not promoted) are unaffected.
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 **自检通过，待独立验收**（实施线：`agy-code`，2026-12-14）
+- **任务日志**：[`docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md`](../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
+- **核心提交（对照基准 `develop`）**：
+  - `da8a22142`：落地 `P-23b v1.2` 与 `P39-2` 全栈（规范卷 `R01`/`R04`/`R05`/`R08`/`R09`/`R13`/`R14`/`R15`/`R17`、三大真值源 `*-sync`、前端/静态检查/所有权与 `YieldOrigin`/`gc` `KB` 守卫、`lower/iter_inline.ts`、`jrt` 与 C99 单/多 `yield` 展开与 `<mod>.iter.internal.h` 私有符号防火墙、40 份一分支一文件 `spec_corpus` 语料、8 用例双后端 `p23b_p39_2_iter_fn_tests.ts` 接入 `E49` `T20`、基线 C99 `for own` 泄漏台账 `D476` 登记与根治）
+  - `d13175174`：强化 `T20_2` 4 层嵌套多 `yield` 控制码平移断言以击杀 `M4a`/`M4b` 撤回变异
+  - `dab5c33c1`：校准 `impact-predict`
+  - `9c25a7971`：修复 `for` 解构/元组模式绑定子分量类型投影，消除 `E34` 能力缺口
+- **提案与台账同步**：
+  - 提案卷首与 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 中 `P-23b`、`P-39` 状态均已更新为“🔎 自检通过，待独立验收”；
+  - 新登记并根治台账 **[`D476`](../ledger/compiler.md)**（基线 C99 `for own` 提前返回/故障残余未析构）。
+- **提交态实测数字（`node tools/orchestrator.ts verify` @ `9c25a797`，耗时 `468.4s`）**：
+  - `preflight`：通过；`impact_scan`（vs `develop`）：`9992` 可比对、`0` 预测外变化（`0` 新增拒绝、`1` 新增接受、`11` 其他变化）；
+  - `patch_census`：`S=108(+6) F=45(+2) T=7(+2) R=214(+0) W=171(+5) K=37(+4) G=13(+0)`；
+  - `regress.ts`：**`50 / 50` 全绿**（`E16` 3483/3483、`E34` 3594 单元 0 capability 跳过、`E42` `formal_lags=0`、`E49` 20/20、`E50` 85/85 + GCC）；
+  - `regress.ts --catalog`：**一致**；`docs_audit.ts`：退出码 `0`（0 断链）；
+  - 新种子 Fuzz（本批次登记表 `372486000` 3000 轮 + `372486001` `--gc-fault` 1000 轮）：**`soundness_defects = 0`、`audit_defects = 0`、`R5b = 0`**；
+  - 4 项撤回变异（`M1` `gc` `KB` 守卫、`M2` `E0229`、`M3` `E0354`、`M4a`/`M4b` JS/C99 嵌套控制码平移）：**4 / 4 全部击杀**。
+- **留待验收线核查要点**：
+  - 按实施 SOP §5 由验收线运行 `regress.ts --full` / `--cross-check` 并补齐独立留出探针；
+  - Linux `aarch64` 宿主无 `-m32` 工具链，32 位覆盖 `targetPtrBytes: 4` 的代码生成与布局单测（64 位覆盖原生运行 + ASan/UBSan/LSan + `E46`）。

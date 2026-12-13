@@ -2,8 +2,8 @@
 
 - **任务 ID**：`T-20261214-p23b-p39-2-iter-fn-into-iterate`
 - **所属批次**：`B-20261214-p23b-p39-2`（Wave 2B 首拍，与 `B-20261214-fvm-3a` 零文件重叠并行）
-- **当前阶段**：第 0 步（触点扫描与结构设计卡）
-- **基线分支与 `HEAD`**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate` @ `f927c5866`（对照基准 `develop`）
+- **当前阶段**：实施完成（🔎 自检通过，待独立验收）
+- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，代码与测试自检提交 `9c25a7971`，对照基准 `develop`）
 - **交接单**：[`docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md`](../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **上位权威依据**：
   - [`P-23b v1.2`](../../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（`P23b-Q1`～`Q8` 全部整案拍板，附录 E.3 两处措辞带入第 0 步）
@@ -423,7 +423,7 @@
 
 1. **交接单行号笔误核实**：交接单 §2.1 #1 称需校订 `docs/design/specs/proposal/container_extensibility_and_inline_buf_proposal.md` 第 267 行示例，实读该行实际位于第 **269 行**（`yield own (own entry.key, own entry.val)`），实施期将精确修改第 269 行。
 2. **Linux 宿主 32 位补测边界**：远程 Linux `aarch64` 会话机无 32 位 C 工具链（`MEMORY.md §5`），实施期 C99 原生执行覆盖 64 位 + ASan/UBSan/LSan + `E46` 故障注入，以及 `targetPtrBytes: 4` 的 32 位代码生成/布局单测（真 32 位原生运行需后续在 Windows 宿主补测，与既有 `E48`/`E50` 口径一致）。
-3. **遗留归档目录受 `impact_scan` 覆盖**：`library/archive/v2.0_std/` 下 10 个历史 `.jn`/`.jni` 文件未被 `impact_scan.ts` 排除且含 `iter fn` 触发基线 `E0109`，已全部实测并列入 `impact-predict.expected_other_change`。
+3. **遗留归档目录受 `impact_scan` 覆盖（按第 0 步核对补充 #9 校准）**：`library/archive/v2.0_std/` 下 6 个历史文件（`hash_map.{jn,jni}`、`lru_cache.{jn,jni}`、`path_buf.{jn,jni}`）受 `iter fn` / `yield` 开放影响列入 `impact-predict.expected_other_change`；`vec.{jn,jni}` 与 `vec_deque.{jn,jni}` 基线实测为 `0` 个 `E0109`（变化数为 0），已从 `impact-predict` 剔除，并补入因 `P39-2` 开放 `InlineBuf.into_iterate` 从 `E0339` 转为 `E0211` 的探针 `docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/neg/n10_into_iterate.jn`。
 
 ---
 
@@ -431,3 +431,83 @@
 
 1. **批次 `fuzz_seeds.json` 预建格式与编排器/提示词口径不一致**：编排提示词 4b 与 `tools/orchestrator/store.ts:973` 规定批次登记表字段为 `schema_version: 1` 与 `allocations: [{seed, task_id, phase, allocated_at}]`，但预建的 `docs/orchestrator/batches/B-20261214-p23b-p39-2/fuzz_seeds.json` 实际为 `{"batch_id": ..., "seed_range": [...], "used": []}`（缺 `schema_version` 且键名为 `used`）；第 0 步不改该文件，已在 §5 #4 规划实施期按 `store.ts` 格式落盘。
 2. **交接单 §4 #1 门禁口径与实施 SOP §5 冲突**：实施 SOP §5 明确规定“交接单不得把普通单的实施方门禁提升到 `--full`（`E16X_FULL_TRIGGERS` 敏感入口例外除外）”，但本单交接单 §4 #1 笼统写了 `node compiler/tools/regress.ts --full`；经核实本单不触及敏感入口，实施期将按 SOP §5 与编排提示词走 `orchestrator.ts verify`（`--full` 归验收线）。
+
+---
+
+## 8. 实施期执行记录（`IMPLEMENTING`）
+
+### 8.1 交付摘要与提交清单
+
+全部实现按第 0 步设计卡与第 0 步核对 9 条补充一次性打通，未引入任何平行状态表，未触碰任何红线目录（`compiler/src/fv/**`、`compiler/tests/fv/**`、`library/std/**`、`docs/design/archive/**`、`formal/**`、全局 `docs/tests/fuzz_seeds.json`）：
+
+| 提交 | 说明 | 性质 |
+| :--- | :--- | :--- |
+| `da8a22142` | 落地 `P-23b v1.2` + `P39-2` 全栈（`R01`/`R04`/`R05`/`R08`/`R09`/`R13`/`R14`/`R15`/`R17`、三大真值源 `*-sync`、前端/静态检查/所有权与 `YieldOrigin`/`gc` `KB` 守卫、`lower/iter_inline.ts`、`jrt` 与 C99 单/多 `yield` 原位展开与跨模块 `<mod>.iter.internal.h` 防火墙、40 份 `spec_corpus` 一分支一文件语料、8 用例双后端 `p23b_p39_2_iter_fn_tests.ts` 接入 `E49` `T20`、台账 `D476` 登记与根治） | 根本解决（0 临时补丁） |
+| `d13175174` | 强化 `T20_2` 至 4 层嵌套多 `yield`（`:root`/`:grand`/`:mid`/内层）控制码平移断言（`continue :mid` `4→0`、`continue :grand` `6→4→0`、`break :grand` `5→3→1`），击杀 `M4a`/`M4b` 撤回变异 | 测试加固 |
+| `dab5c33c1` | 校准 `impact-predict`（补入 `n10_into_iterate.jn` 并剔除 4 个零变化归档项） | 文档校准 |
+| `9c25a7971` | `borrow_cfg/ir.ts` + `borrow_cfg/build.ts` + `ownership/bind.ts`：为 `for` 解构/元组模式绑定传递 `itemTy` 并经 `selType(model, itemTy, sel.slice(1))` 投影子分量类型，根除 `for own (k, v) in own b` 在 `E34` 的 8 次 `capability` 跳过 | 根本解决 |
+
+### 8.2 根治 / 临时补丁定性台账
+
+本单**零临时补丁**，所有主干与顺带同源问题均为根本解决：
+
+| 项 | 性质 | 根因与做法 | 对应台账 |
+| :--- | :--- | :--- | :--- |
+| `P-23b v1.2` + `P39-2` 主体全栈实现 | **根本解决** | 经真值源 `*-sync`、`decl_check`、`ownership`、`lower/iter_inline.ts`、`jrt` 与 C99 `emit_stmt`/`emit_modules` 按既有分层架构单源实现 | 无（正常特性交付） |
+| C99 `for own`（`Vec`/`[N]T`/`InlineBuf`）提前 `return`/`?`/故障时未析构剩余元素（`D476`） | **根本解决** | 基线仅在 `brkLbl:` 后线性清理未挂 `__fr`；通过 `ensureOwnDrainHelper` 将三容器消费残余清理统一纳入 `__fr` 游标感知自定义清理槽，并对含 `gc` 元素的 `InlineBuf<gc U, N>` 在 `MODE == 3` 下挂 `[cur_idx, len)` 活前缀复合根 | **[`D476`](../../ledger/compiler.md)**（已 via `ledger_seq.ts alloc` 领号并入账） |
+| C99 `consumeValOwnership` 消费 `sourceLocalAliveFlag` 时漏解绑 `tempCompRootAliveFlag` 致 `GC_AUDIT_DANGLING_ROOT` | **根本解决** | `backend/c99/emit_common.ts:292-304` 仅在 `tempAliveFlag !== null` 分支解绑复合根；补齐 `sourceLocalAliveFlag !== null` 分支解绑与槽位清零，由 `T20_5` `--gc-audit=stress` 锁定 | 同源小修复（`T20_5` 锁定） |
+| `for` 解构/元组模式绑定在用户 `into_iterate` 上未按元素类型投影子分量致 `E34` 能力缺口 | **根本解决** | `bindStmt` 未向 `BcStmt(bind)` 透传 `itemTy`，`borrowTy` 回退 `selType(Bag, [elem, tupleIndex])` 得 `null`；改为透传 `itemTy` 并以 `sel.slice(1)` 投影 | 同源小修复（`E34` 0 跳过锁定） |
+
+### 8.3 第 0 步核对 9 条补充与 FC-1～FC-18 落点复核
+
+- **第 0 步核对 9 条补充逐条落地**：
+  1. `ty_coverage.ts` 仅对 `iterFn.implicit !== true` 豁免类型覆盖检查；`js/gen.ts`、`c99/emit_stmt.ts`、`lower/gc_guards.ts`、`borrow_cfg/build.ts` 全部显式区分 `implicit`；
+  2. `tests/c99/core_tests.ts` 与 `tests/c99/p1b_codegen_tests.ts` 原 `DOMAIN_DEFERRED_TO_V0_3` 用例已切换为正例 + `mut self` 延迟反向探针；`parser/run_tests.ts`、`coverage_table.ts` 全绿；
+  3. `FC-4` 仅保留 `.jni`/`.jn` `iter` 修饰符不一致报 `E0114`，未臆造 `.jni` `iter fn` 带体 `E0105`；
+  4. `R04 §5`（`mask`/`uncheck`/`rcheck` 禁 `yield`）与 `R05 §1`（`iter` 修饰符一致 `E0114`）已同批同步；
+  5. `R14` `ImplDecl` 两备选支 + `IterFnDecl`/`IterReturnSpec` + `production_probes.ts` 全绿（`E1`/`E5`/`E8`）；
+  6. `E0345-N452.jn` 改写为未实现 `into_iterate(own self)` 结构体反例，新增 `E0345-P37.jn`（`InlineBuf` `for own`）与 `E0211-P31.jn`（用户类型 `for own (k, v)`）；
+  7. 先红实证确认基线 C99 `Vec`/`[N]T` `for own` 提前返回泄漏并登记 `D476`，统一 `__fr` 清理槽根治并通过 `E46` 故障注入与 ASan/LSan 零泄漏验证；
+  8. 走 `orchestrator.ts verify`（未触及 `E16X_FULL_TRIGGERS`），规范化本批次 `docs/orchestrator/batches/B-20261214-p23b-p39-2/fuzz_seeds.json` 登记 `372486000` 与 `372486001`；
+  9. 新增泛型调用方 `sum_generic<T: Int>` 遍历泛型 `RingBuf<T>` 双后端实测（`T20_7`），校准 `impact-predict` 与日志措辞，核实 `E0211-N10` 与 `E0345-N43` 未受影响（`E16` 3483/3483 通过）。
+- **失败关闭防线 FC-1～FC-18 全项在位**：
+  - `FC-1`/`FC-2`（`syntax/core_decl/index.ts`、`rd_parser.ts`）、`FC-3`（`syntax/async_syntax/index.ts`）、`FC-4`（`frontend/blueprint_signature.ts`）、`FC-5`～`FC-10`（`verify/decl_check/{check,decl_rules}.ts`）、`FC-11`/`FC-12`（`verify/ownership/{move,bind,origin,flow}.ts`）、`FC-13`（`lower/gc_guards.ts`、`js/gen.ts`、`c99/emit_stmt.ts`）、`FC-14`（`verify/effect_inferencer.ts`）、`FC-15`/`FC-16`（`lower/iter_inline.ts`、`c99/emit_stmt.ts`）、`FC-17`（`lower/mono.ts`、`c99/{context,emit_decl,emit_modules}.ts`）、`FC-18`（`runtime/jrt.ts`、`c99/emit_stmt.ts`）均已落地并由对应单测/语料锁定。
+
+### 8.4 提交态全量实测结果
+
+#### 1) 主控自检 `node tools/orchestrator.ts verify`（提交 `9c25a797`，耗时 `468.4s`）
+- **状态**：✅ **`verify` 通过（已由主控入账）**
+- **`preflight`**：通过（跳过第 2 项三件套闭环留待 `PREFLIGHT` 核对）
+- **`impact_scan`（基准 `develop`）**：`[PASS]`——可比对文件 `9992` 个，完全一致 `9980` 个，新增拒绝 `0` 个，新增接受 `1` 个（`q5_iterfn.jn`），其他变化 `11` 个，**预测外变化 `0` 个**
+- **`patch_census`（当前树 vs `develop`）**：`[PASS]`——`S=108(+6) F=45(+2) T=7(+2) R=214(+0) W=171(+5) K=37(+4) G=13(+0)`（零新增裸 `R<N>`）
+- **`formal_check`（第 9 项）**：`[SKIP]`（未触及 `formal/` 触发路径）；回归内 `E42` 形式化预言机通过（`formal_lags = 0`）
+- **`regress.ts`**：**`50 / 50` 全绿**（含 `E1`/`E5`/`E8`、`E16` 3483/3483 通过、`E19` tsc 0 错、`E23`/`E24` 0 健全性缺陷、`E34` 3594 单元 0 capability 跳过、`E37`、`E42`、`E43`、`E46`、`E49` 20/20 含 `T20` 8/8、`E50` 85/85 + GCC）
+- **`regress.ts --catalog`**：**一致**
+- **`docs_audit.ts`**：退出码 `0`（295 份文档 0 断链；`AGENTS.md` 5.7 KB、`MEMORY.md` 18.7 KB / §1 4.1 KB）
+
+#### 2) 独立新种子 Fuzz（已登记至本批次 `docs/orchestrator/batches/B-20261214-p23b-p39-2/fuzz_seeds.json`）
+- **普通 3000 轮（种子 `372486000`）**：`node tools/fuzz.ts --n 3000 --seed 372486000 --show 0` → 3044 种子、2044 活跃变异（241005 步），接受 315（232 干净、83 未验证），**`soundness_defects = 0`（内存 0 / 类型 0），`audit_defects = 0`，`R5b = 0`**；
+- **GC 故障注入 1000 轮（种子 `372486001`）**：`node tools/fuzz.ts --gc-fault --n 1000 --seed 372486001 --show 0` → 498 种子、534 活跃变异（409493 步），接受 450（392 干净、58 未验证），**`soundness_defects = 0`（内存 0 / 类型 0），`audit_defects = 0`，`R5b = 0`**。
+
+#### 3) 4 项撤回变异自证（在 `git archive` 导出副本 `/tmp/jenny_mut_p23b` 上实测，已清理）
+
+| 编号 | 撤回目标 | 击杀用例 | 结果 |
+| :--- | :--- | :--- | :--- |
+| **M1** | 撤回 `gc` 路径整段 `for` `KB_Read` 守卫（`lower/gc_guards.ts` + `c99/emit_stmt.ts`） | `T20_5_gc_P4_N6_and_gc_for_own_drain` | **已击杀**（rc=1） |
+| **M2** | 撤回 `E0229` 受限块 `yield` 检查（`decl_check/check.ts`） | `E0229-N1`/`N2`/`N3`（0/3） | **已击杀**（rc=1） |
+| **M3** | 撤回 `E0354` 递归环/深度检测（`decl_check/decl_rules.ts`） | `E0354-N1`/`N2`/`N3`（0/3） | **已击杀**（rc=1） |
+| **M4a / M4b** | 分别撤回 JS（`js/gen.ts` `hoistCtrlVar - 2`）与 C99（`c99/emit_stmt.ts` `hoistedCtrlVar - shift`）嵌套多 `yield` 控制码平移 | `T20_2` 4 层嵌套多 `yield`（JS 实得 `964672` vs `2935272`；C99 实得 `2895372` vs `2935272`） | **双后端均已击杀**（rc=1） |
+
+---
+
+## 需留意事项（告知）
+
+1. **新登记并根治基线缺陷 `D476`**：经先红探针实证，基线 C99 `for own`（`Vec`/`[N]T`）在循环体提前 `return`/`?`/可恢复故障时未析构剩余元素；已通过 `ledger_seq.ts` 领号登记 [`D476`](../../ledger/compiler.md) 并在本单通过 `__fr` 游标感知清理槽与 `InlineBuf` 一起根本修复（ASan/LSan + `E46` 零泄漏）。
+2. **顺手同源根治 `consumeValOwnership` 临时复合根悬垂**：`T20_5` 在 `--gc-audit=stress` 下暴露出 `emit_common.ts` 消费 `sourceLocalAliveFlag` 时漏解绑 `tempCompRootAliveFlag` 导致 `GC_AUDIT_DANGLING_ROOT`，已在同触点根本修复并由 `T20_5` 锁定。
+3. **32 位目标原生运行覆盖面提醒**：Linux `aarch64` 宿主无 `-m32` 工具链，C99 原生执行 + ASan/UBSan/LSan + `E46` 覆盖 64 位，32 位覆盖 `targetPtrBytes: 4` 的代码生成与物理布局单测（与既有 `E48`/`E50` 口径一致）。
+4. **`P39-1` 旧反例探针诊断码变化**：`docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/neg/n10_into_iterate.jn` 因本单按 `P39-2` 开放 `InlineBuf.into_iterate(own self)`，诊断码从基线 `E0339` 合理转为 `E0211`（未写 `own` 消费），已列入 `impact-predict` 并通过 `impact_scan` 核验。
+5. **提案示例校订**：按交接单要求同步校订了 `docs/design/specs/proposal/container_extensibility_and_inline_buf_proposal.md` 第 269 行（原交接单笔误写为 267 行）的消费二元 `yield` 示例，去除多余外层 `own` 以对齐 `W0203`。
+
+## 流程摩擦
+
+无。（第 0 步已上报的批次 `fuzz_seeds.json` 格式差异与交接单 `--full` 口径差异不再重复上报。）
