@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-s3-spin-3
-- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：8ee58617
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 18m7s（Agent 18m7s + 测试 0s）；消耗：agy 541.6k · claude 4.37M ($2.72)
+- 工作分支：orch/T-20261213-s3-spin-3-const-fn-eval-g65；最新提交：e86061f8
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h23m（Agent 1h16m + 测试 1h7m）；消耗：agy 2.09M · claude 4.37M ($2.72)
 
 ## 状态迁移
 
@@ -16,11 +16,22 @@
 | 2026-12-13 20:49:23 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261213-s3-spin-3-const-fn-eval-g65 与独立 worktree，先做第 0 步 |
 | 2026-12-13 21:02:05 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 99492c9e 并推送 |
 | 2026-12-13 21:07:44 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-13 23:13:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 04abd703 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 5m41s · regress 16m8s · regress --catalog 0s；合计 21m49s
+- verify：通过 @83cd4299（第 4 次，1309.0s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 按第 0 步核对补充将 SPIN_EVAL_ERROR 登记为 E0355_SPIN_EVAL_ERROR（不占用已拍板 P-23b 的 E0354）。
+- 同源根治 C99 32 位 -O0 下标准库 fmax(-0.0, +0.0) 返回 -0.0 导致与 64 位/jrt/ConstEval 不一致的问题，在 emit_decl.ts 与 emit_builtin.ts 改用严格遵守 IEEE 754 -0.0 < +0.0 的内联 __jn_fmin/__jn_fmax 辅助函数。
+- M1a 撤回变异暴露 checkConstPurity 伪造 CallExpr 误将 const fn 内 +=/-= 内建复合赋值拦报 E0355，已于 83cd4299a 根本修复并补单测锁定。
+- ClosureExpr 闭包字面量与 const {} 内 return 语句在现行规范尚无独立直文条款，本单按失败关闭边界报 E0355；现行 library/builtin/scalars.jni 不含 div_euclid/rem_euclid/midpoint/整型 abs（且 i8/u8/isize/usize 无 to_le_bytes/from_le_bytes），本单不臆造新方法。
+- 单独传入 --target-arch=x86/arm 未配 --target-bits=32 时沿用现有指针宽默认口径；verify/decl_check/type_utils.ts 已含 ConstBlockExpr 无需修改；预解析 @spin if 仅放开本模块 const fn/const {}，跨模块仍报 E0109。
 
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 #2 让实施方「核对 E0354 是否空闲」，但 R15 只登记现行码，已拍板未落地提案预定的码号（P-23b 的 E0120/E0229/E0354）不在任何统一登记处；实施方只查了 R15，误判 E0354 空闲。核对线靠全仓 grep 提案才发现，已在 step0_notes 中裁定改用 E0355。
+- 【流程摩擦·agy-code·编码与自检】node tools/orchestrator.ts verify 在 preflight 因 impact_scan 预测外变化返回退出码 2 时，终端仅截出尾部约 60 行被 patch_census 长表占满而截断了第 6 项预测外文件列表，实施方不得不另跑一次 preflight.ts --skip-census 读取缓存结果才定位到具体差异文件。
