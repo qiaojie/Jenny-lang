@@ -2087,6 +2087,7 @@ export function emitAllVTables(ctx: C99CodegenCtx): void {
 export function emitMonoFnFwdDecls(ctx: C99CodegenCtx): void {
   for (const fn of ctx.mono.fns) {
     if (fn.decl.name === "__jn_bp_test_seed__") continue;
+    if (fn.decl.isIter) continue;
     const sig = ctx.lowerFnSignature(fn);
     const paramStr = sig.params.length === 0
       ? "void"
@@ -2094,6 +2095,8 @@ export function emitMonoFnFwdDecls(ctx: C99CodegenCtx): void {
     const ubuf = ctx.getUnitBuf(fn.modKey);
     if (ctx.isExternalFn(fn)) {
       ubuf.publicFwdDecls.push(`extern ${sig.ret.cReturnType} ${fn.mangledName}(${paramStr});`);
+    } else if (ctx.isIterPromotedPrivateFn(fn)) {
+      ubuf.internalIterFwdDecls.push(`extern ${sig.ret.cReturnType} ${fn.mangledName}(${paramStr});`);
     } else {
       ubuf.privateFwdDecls.push(`static ${sig.ret.cReturnType} ${fn.mangledName}(${paramStr});`);
     }

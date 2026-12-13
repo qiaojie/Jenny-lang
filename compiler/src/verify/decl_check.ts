@@ -35,7 +35,7 @@ import { buildIndex, type DeclIndex } from "./decl_check/decl_index.ts";
 import { createDeclCheckCtx } from "./decl_check/context.ts";
 import { checkAliasCycles, initCtfe, checkConstDecls } from "./decl_check/ctfe.ts";
 import { checkErrorDeclsAndTypeTree } from "./decl_check/bounds.ts";
-import { checkModulePairing, checkVariadicTypeParams, registerNominalTypeIds, checkTopDecls, settleModuleChecks } from "./decl_check/decl_rules.ts";
+import { checkModulePairing, checkVariadicTypeParams, registerNominalTypeIds, checkTopDecls, checkIterFnCallGraph, settleModuleChecks } from "./decl_check/decl_rules.ts";
 /** S5c-3：已由检查器定型的 Core 文件（取代 sema_notes 的“有没有注解表”判断；gen 的 R7-B4 路径据此决定是否就地定型） */
 export const typedCore: WeakSet<object> = new WeakSet();
 
@@ -130,6 +130,7 @@ export function checkDeclRulesWithIndex(
   checkConstDecls(dc);
   registerNominalTypeIds(dc);
   checkTopDecls(dc);
+  checkIterFnCallGraph(dc);
   settleModuleChecks(dc);
 
   return { diagnostics: dc.ledger.out, idx: dc.in.idx };

@@ -29,6 +29,7 @@ import type {
   Expr,
   FieldDecl,
   FnDecl,
+  ForIterMeta,
   ImplDecl,
   LValue,
   ModuleFile,
@@ -107,10 +108,14 @@ import {
 } from "../../sema/type_subst.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
 import {
+  buildIterSubstMaps,
   buildLowerGcInput,
   createPredIndex,
   lowerModuleGc,
   LowerUnsupportedError,
+  MAX_ITER_INLINE_DEPTH,
+  planIterExpansion,
+  resolveUserIterFnDecl,
   substSelfType,
   type CompositeRootSpec,
   type FnPlanKey,
@@ -281,8 +286,28 @@ interface LoopCtx {
   readonly inner: string;
   /** 循环入口的帧栈分配水位（S2.1：迭代回边与 break 恢复到这里，next/07 §4） */
   readonly smark: string;
+  /** 单 yield 展开时 continue 跳出循环体块所用的标签（若定义则 continue 发射 `break <contLabel>;` 而非 `continue <js>;`） */
+  readonly contLabel?: string;
   /** 回边代码（continue 前先跑——区间循环的 i++ 与 `..=` 出口测试，R6-A2） */
   readonly cont?: string;
+}
+
+/** P-23b v1.2：当前正处于展开中的用户 `iter fn` 体内上下文（支持嵌套至 16 层） */
+interface IterExpandCtx {
+  readonly exitLabel: string;
+  readonly rootDepth: string;
+  readonly hoistedDepthAtEnter: number;
+  readonly hoistCtrlVar: string | null;
+  inIterBody: boolean;
+  readonly onYield: (y: Extract<Stmt, { kind: "YieldStmt" }>) => void;
+}
+
+/** P-23b v1.2：多 yield 局部函数外提时的调用方循环体上下文（0/1/2/3+2k/4+2k 控制码协议） */
+interface HoistedYBodyCtx {
+  readonly entryDepth: string;
+  readonly smark: string;
+  readonly retVar: string;
+  readonly baseLoopIdx: number;
 }
 
 /** D193：后端类型集候选的完整表示（sortKey 复用 canonicalTypeParts，type 保完整 TypeExpr，dictKey 对应 jrt TypeDict.name，head 供属主/标量分派） */
@@ -529,8 +554,8 @@ export class JsGen {
   private indent = 1;
   private tmpN = 0;
   private file = "";
-  private readonly scopes: Map<string, string>[] = [];
-  private readonly loops: LoopCtx[] = [];
+  private scopes: Map<string, string>[] = [];
+  private loops: LoopCtx[] = [];
   private fn: FnCtx | null = null;
 
   /** 声明节点 → 唯一名（标签）与身份键 */
@@ -647,10 +672,17 @@ export class JsGen {
 
   /** 本次构建入口模块所属的包（`typeid<T>()` 散列里的本地包标识按它归一） */
   private pkgRootId: string | undefined;
+  /** P-23b v1.2：本次生成全部已加载模块 Core AST，供跨模块用户 `iter fn` 展开定位 */
+  private allCoreFiles: readonly ModuleFile[] = [];
+  /** P-23b v1.2：展开中的 `iter fn` 栈与多 yield 外提体栈 */
+  private readonly iterExpandStack: IterExpandCtx[] = [];
+  private readonly hoistedYBodyStack: HoistedYBodyCtx[] = [];
+  private iterInlineDepth = 0;
 
   generate(surfaceInputs: readonly GenInput[], pkg: LoadedPackage | null = null): GenResult {
     // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点
     const inputs: readonly CoreGenInput[] = surfaceInputs.map((i) => ({ ...i, ast: coreOf(i.ast) }));
+    this.allCoreFiles = inputs.map((i) => i.ast);
     // 类型身份（S2.1b-4 D56）：`jenny run` 不经检查器，生成自己保证输入写过键；键只取决于声明所在模块，经检查器写过的写的是同一个值。
     // 运行期标签 = 唯一名：声明名在这次生成的全部用户类型（输入里声明的 + 输入里引用到的外部类型）里只对应一个键就取声明名，
     // 否则取带模块的完整形式；标签只由键和本次生成的输入决定，与“哪个是本单元”无关
@@ -778,7 +810,7 @@ export class JsGen {
       this.file = inp.file;
       this.curModKey = modKeyIn(inp.ast, modHead);
       for (const it of inp.ast.items) {
-        if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
+        if (it.kind === "FnDecl" && !it.isIter && it.body !== null) this.emitFn(it, null);
         if (it.kind === "ImplDecl") this.emitImpl(it);
       }
     }
@@ -812,7 +844,9 @@ export class JsGen {
       this.lines.splice(gcTypeInsertPos, 0, ...gcTypeLines);
     }
     // 函数表按唯一名；另按声明位置登记一份（`@文件:行:列`）——驱动按声明找函数，两个模块里同名的函数唯一名不同，裸名找不到
+    // P-23b：iter fn 为编译期原位展开，不发射独立 JS 函数实体，不入 fns 导出表
     const fnTable = [...this.fns.entries()]
+      .filter(([, f]) => !f.decl.isIter)
       .flatMap(([n, f]) => [`${JSON.stringify(n)}: ${f.js}`, `${JSON.stringify(`@${f.decl.span.file}:${f.decl.span.startLine}:${f.decl.span.startCol}`)}: ${f.js}`])
       .join(", ");
     this.emit(`return { fns: { ${fnTable} }, tests: [${tests.join(", ")}] };`, 1);
@@ -1015,6 +1049,7 @@ export class JsGen {
         continue;
       }
       if (m.kind !== "FnDecl") continue;
+      if (m.isIter) continue;
       if (m.body === null) {
         // 关闭 D443（设计卡 FC-5）：双后端共用中立层 blueprintContractKey，按目标类型形状与 traitKey 建键
         const k = blueprintContractKey({
@@ -2177,6 +2212,7 @@ export class JsGen {
         continue;
       }
       if (m.kind !== "FnDecl") continue;
+      if (m.isIter) continue;
       if (m.body === null) {
         // 纯 .jni 外部蓝图方法无实现体时登记不可执行桩（记 unrunnable 而非 illtyped，与外部自由函数同口径）
         const hasImpl = (this.methods.get(owner)?.get(m.name)?.length ?? 0) > 0;
@@ -2840,6 +2876,14 @@ export class JsGen {
   private emitReturn(value: Expr | null, span: SourceSpan, isNormalTail = false): void {
     const f = this.fn;
     if (f === null) throw new Error("gen：return 不在函数内");
+    // P-23b v1.2：iter fn 体内裸 return 仅提前结束迭代（回到 Scope_iter_root 释放局部与残余 self）
+    const activeIter = this.iterExpandStack[this.iterExpandStack.length - 1];
+    if (activeIter !== undefined && activeIter.inIterBody) {
+      const st = this.site(span);
+      this.emit(`rt.unwindTo(${activeIter.rootDepth}, ${st});`);
+      this.emit(`break ${activeIter.exitLabel};`);
+      return;
+    }
     this.emitReturnCode(value !== null ? this.retValue(value, f.ret?.type ?? null) : null, span, isNormalTail);
   }
 
@@ -2854,6 +2898,18 @@ export class JsGen {
     if (code !== null) {
       // 可失败函数可能转发 ResV（`return g()`）：交由 rt.retOk 拆箱 ok 载荷后统一过 coerce，避免对 ResV 误报
       v = f.fallible ? this.tmp(code) : this.tmp(this.coerce(code, retTy, span));
+    }
+    // P-23b v1.2：若当前处于多 yield 外提体 `$ybody` 内，将返回值存入 `$yret` 并返回控制码 2，
+    // 待 iter fn 逆序析构局部与 own self 后由外层调用方执行函数级 ensures/unwindTo 并返回
+    const activeHoist = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1];
+    if (activeHoist !== undefined) {
+      const retExprH = f.fallible
+        ? `rt.retOk(${v}${retSlot !== null ? `, ${retSlot}, ${st}` : ""})`
+        : v;
+      this.emit(`${activeHoist.retVar} = ${retExprH};`);
+      this.emit(`rt.unwindTo(${activeHoist.entryDepth}, ${st});`);
+      this.emit(`return 2;`);
+      return;
     }
     const transit = code !== null ? (f.gcPlan?.returnTransitRoot ?? null) : null;
     let retCompNode: string | null = null;
@@ -3211,8 +3267,23 @@ export class JsGen {
         break;
       case "RaiseStmt": {
         const v = this.gv(s.value);
+        const activeHoist = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1];
+        if (activeHoist !== undefined) {
+          this.emit(`${activeHoist.retVar} = rt.err(${v});`);
+          this.emit(`rt.unwindTo(${activeHoist.entryDepth}, ${st});`);
+          this.emit(`return 2;`);
+          break;
+        }
         this.emitFnExitUnwind(st, v);
         this.emit(`return rt.err(${v});`);
+        break;
+      }
+      case "YieldStmt": {
+        const activeIter = this.iterExpandStack[this.iterExpandStack.length - 1];
+        if (activeIter === undefined || !activeIter.inIterBody) {
+          throw new Unsupported("yield 不在 iter fn 展开上下文内", s.span);
+        }
+        activeIter.onYield(s);
         break;
       }
       case "WhileStmt":
@@ -3226,8 +3297,28 @@ export class JsGen {
         break;
       case "BreakStmt":
       case "ContinueStmt": {
-        const lp = s.label === null ? this.loops[this.loops.length - 1] : this.loops.find((l) => l.label === s.label);
-        if (lp === undefined) throw new Unsupported("循环外的 break / continue", s.span);
+        let lpIdx = -1;
+        if (s.label === null) {
+          lpIdx = this.loops.length - 1;
+        } else {
+          for (let li = this.loops.length - 1; li >= 0; li--) {
+            if (this.loops[li]!.label === s.label) { lpIdx = li; break; }
+          }
+        }
+        if (lpIdx < 0) throw new Unsupported("循环外的 break / continue", s.span);
+        const activeHoist = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1];
+        if (activeHoist !== undefined && lpIdx <= activeHoist.baseLoopIdx) {
+          this.emit(`rt.unwindTo(${activeHoist.entryDepth}, ${st});`);
+          this.emit(`rt.stackRestore(${activeHoist.smark}, ${st});`);
+          if (lpIdx === activeHoist.baseLoopIdx) {
+            this.emit(`return ${s.kind === "BreakStmt" ? 1 : 0};`);
+          } else {
+            const depthAbove = (activeHoist.baseLoopIdx - 1) - lpIdx;
+            this.emit(`return ${s.kind === "BreakStmt" ? 3 + 2 * depthAbove : 4 + 2 * depthAbove};`);
+          }
+          break;
+        }
+        const lp = this.loops[lpIdx]!;
         if (s.kind === "BreakStmt") {
           this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
           this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
@@ -3237,7 +3328,8 @@ export class JsGen {
           this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           // R6-A2：区间循环自增/`..=` 出口在回边——continue 须先跑否则跳过自增死循环
           if (lp.cont !== undefined) this.emit(lp.cont);
-          this.emit(`continue ${lp.js};`);
+          if (lp.contLabel !== undefined) this.emit(`break ${lp.contLabel};`);
+          else this.emit(`continue ${lp.js};`);
         }
         break;
       }
@@ -3286,8 +3378,10 @@ export class JsGen {
         this.stmt(s.stmt);
         break;
       }
-      default:
-        throw new Unsupported(`语句 ${s.kind}`, s.span);
+      default: {
+        const _exhaustive: never = s;
+        throw new Unsupported(`语句 ${(_exhaustive as Stmt).kind}`, (_exhaustive as Stmt).span);
+      }
     }
     this.emit(`rt.tend(${m}, ${st});`);
   }
@@ -3693,6 +3787,9 @@ export class JsGen {
 
   private forStmt(s: Extract<Stmt, { kind: "ForStmt" }>): void {
     const st = this.site(s.span);
+    if (s.iterFn !== undefined && (s.iterFn.kind === "user_free" || s.iterFn.kind === "user_method")) {
+      return this.expandUserIterFor(s, s.iterFn);
+    }
     if (s.itemMode === "own" || s.iterMode === "own") return this.forOwn(s);
     const lp = this.loopCtx(s.label);
     let it = s.iter;
@@ -3702,7 +3799,7 @@ export class JsGen {
     // B-α：iter 调用元数优先吃检查器注解；无注解（未经检查路径）回退 iterCallSig 推导
     // 加了括号的 iter 调用不是迭代源（next/00 §7.2，S4 设计 §2 表第 1 处；检查器已报 E0349），不回退推导
     const iterSig = s.iterFn ?? (it.grouped ? null : this.iterCallSig(it));
-    if (iterSig !== null) {
+    if (iterSig !== null && (iterSig as ForIterMeta).implicit !== true) {
       it = ((it as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>).target;
       indexed = iterSig.binary;
     }
@@ -4029,17 +4126,25 @@ export class JsGen {
     const st = this.site(s.span);
     if (s.itemMode !== "own" || s.iterMode !== "own") throw new Unsupported("for 的两处 own 须同时出现（E0211）", s.span);
     if (s.second !== null) throw new Unsupported("for own 的双绑定", s.span);
+    // 显式内建 `for own x in own c.into_iterate()` 剥离 `.into_iterate()` 回到容器宿主
+    const ownTarget: Expr =
+      s.iterFn !== undefined &&
+      s.iterFn.implicit !== true &&
+      s.iter.kind === "CallExpr" &&
+      s.iter.callee.kind === "FieldExpr"
+        ? s.iter.callee.target
+        : s.iter;
     // FC-16：绕过 E0211 对 arena 胖指针执行 `for own x in own s` 直接抛 TypeConfusion
-    const iterTy = this.resolveExprArenaTy(s.iter);
+    const iterTy = this.resolveExprArenaTy(ownTarget);
     if (iterTy !== null && isArenaRef(iterTy)) {
       this.emit(`rt.typeConfusion("jrt：arena 胖指针不支持消费式迭代 for own", ${st});`);
       return;
     }
     this.emit(`rt.enter();`);
-    const own = this.gv({ kind: "OwnExpr", inner: s.iter, span: s.iter.span });
+    const own = this.gv({ kind: "OwnExpr", inner: ownTarget, span: ownTarget.span });
     const box = `$own${this.tmpN++}`;
     this.emit(`const ${box} = rt.decl("<for own>", ${own}, true, ${st});`);
-    this.emitBindCellRoot(box, this.lookupNonKaTempRoot(s.iter), st);
+    this.emitBindCellRoot(box, this.lookupNonKaTempRoot(ownTarget) ?? this.lookupNonKaTempRoot(s.iter), st);
     const lp = this.loopCtx(s.label);
     const i = `$i${this.tmpN++}`;
     this.emit(`let ${i} = 0n;`);
@@ -4085,6 +4190,462 @@ export class JsGen {
     this.emitProfLoopExit(plOwn);
     // 容器残骸（含提前退出时未移出的元素）随这一层作用域析构
     this.emit(`rt.exit(${st});`);
+  }
+
+  /**
+   * P-23b v1.2 / P39-2：用户 `iter fn`（借用自由函数/固有方法、消费 `own self`、`m=0/1` 直联、`m>=2` 词法嵌套函数外提）
+   * 在 JS 参考执行后端原位展开，严格遵守：
+   *   1) `Scope_iter_root` 持有 `own self` 与全部 `gc` 路径整循环 `KB_Read` 守卫；
+   *   2) 卫生隔离 `iter fn` 与调用方词法作用域、模块上下文与循环栈；
+   *   3) `m >= 2` 走 `0/1/2/3+2k/4+2k` 控制码协议，与 C99 后端 100% 同构。
+   */
+  private expandUserIterFor(s: Extract<Stmt, { kind: "ForStmt" }>, meta: ForIterMeta): void {
+    const st = this.site(s.span);
+    if (this.iterInlineDepth >= MAX_ITER_INLINE_DEPTH) {
+      throw new Unsupported(`iter fn 静态嵌套展开深度超过上限 ${MAX_ITER_INLINE_DEPTH}`, s.span);
+    }
+    const resolved = resolveUserIterFnDecl(this.allCoreFiles, meta);
+    if (resolved === null || resolved.fn.body === null) {
+      throw new Unsupported(`找不到用户 iter fn \`${meta.methodName ?? meta.declKey ?? ""}\` 的函数体`, s.span);
+    }
+    const iterFn = resolved.fn;
+    const iterBody = resolved.fn.body;
+    const plan = planIterExpansion(iterBody);
+    const hasNestedUserIter = (() => {
+      let found = false;
+      const seen = new Set<object>();
+      const scan = (v: unknown): void => {
+        if (found || v === null || typeof v !== "object" || seen.has(v)) return;
+        seen.add(v);
+        if (Array.isArray(v)) { for (const x of v) scan(x); return; }
+        const o = v as Record<string, unknown>;
+        if (o.kind === "ClosureExpr") return;
+        if (o.kind === "ForStmt") {
+          const m = (o as { iterFn?: ForIterMeta }).iterFn;
+          if (m !== undefined && (m.kind === "user_free" || m.kind === "user_method")) {
+            found = true;
+            return;
+          }
+        }
+        for (const [k, val] of Object.entries(o)) {
+          if (k === "span" || k === "ty" || k === "coerce" || k === "inst" || k === "iterFn") continue;
+          scan(val);
+        }
+      };
+      scan(iterBody);
+      return found;
+    })();
+    const useHoist = plan.strategy === "hoist_multi" || (plan.strategy === "inline_single" && hasNestedUserIter);
+    const isConsuming = meta.consuming === true;
+    const isBinary = meta.binary === true;
+    const { typeParamMap, selfTy } = buildIterSubstMaps(resolved, meta);
+    const iterTps = [...(resolved.implDecl?.typeParams ?? []), ...iterFn.typeParams];
+
+    // 1. 外围 Scope_iter_root：承接 gc 读守卫、接收者（含 own self）与附加实参
+    const rootPreDepth = `$irp${this.tmpN++}`;
+    const smark = `$ism${this.tmpN++}`;
+    this.emit(`const ${rootPreDepth} = rt.depth;`);
+    this.emit(`const ${smark} = rt.stackMark();`);
+    this.emit(`rt.enter();`);
+    const rootDepth = `$ird${this.tmpN++}`;
+    this.emit(`const ${rootDepth} = rt.depth;`);
+
+    // 2. 借用路径跨越 gc 边时，在 Scope_iter_root 注册整循环 KB_Read 守卫（P-23b P23b-Q2 / R13 §8.5 / N6）
+    if (!isConsuming) {
+      const gcForPlan = this.lookupForGcIter(s);
+      const gcEntries: readonly { readonly peeled: PeeledGcEdge }[] =
+        gcForPlan !== null
+          ? [
+              ...(gcForPlan.needsGuard ? [{ peeled: gcForPlan.peeled }] : []),
+              ...(gcForPlan.extraGuards ?? []),
+            ]
+          : [];
+      for (const ge of gcEntries) {
+        const gcObj = this.tmp(`rt.gcRefVal(${this.gplace(ge.peeled.gcExpr)}, ${st})`);
+        const ig = `$ig${this.tmpN++}`;
+        this.emit(`const ${ig} = rt.decl("<iter gc guard>", rt.gcEnterGuard(${gcObj}, "Read", ${st}), true, ${st});`);
+      }
+    }
+
+    // 3. 在调用方作用域求值接收者与附加实参一次
+    const isExplicitCall = meta.implicit !== true && s.iter.kind === "CallExpr";
+    const recvExpr: Expr | null =
+      meta.kind === "user_method"
+        ? isExplicitCall && s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr"
+          ? s.iter.callee.target
+          : s.iter
+        : null;
+    const argExprs: readonly Expr[] =
+      isExplicitCall && s.iter.kind === "CallExpr" ? s.iter.args.map((a) => a.value) : [];
+
+    let recvCode: string | null = null;
+    if (recvExpr !== null) {
+      if (isConsuming) {
+        recvCode = this.gv({ kind: "OwnExpr", inner: recvExpr, span: recvExpr.span });
+      } else {
+        recvCode = this.gplace(recvExpr);
+      }
+    }
+    const argCodes: string[] = [];
+    const nonSelfParams = iterFn.params.filter((p) => !p.isSelf);
+    for (let i = 0; i < argExprs.length; i++) {
+      const p = nonSelfParams[i];
+      const pScalar = p !== undefined ? this.scalarOf(p.type) : null;
+      if (pScalar !== null) {
+        argCodes.push(this.coerce(this.gv(argExprs[i]!, p.type), p.type, argExprs[i]!.span));
+      } else {
+        argCodes.push(`rt.stabilize(${this.gplace(argExprs[i]!)}, ${this.site(argExprs[i]!.span)})`);
+      }
+    }
+
+    // 4. 在调用方作用域预计算 iter fn 泛型实参运行期字典（用于 iter fn 体内 sizeof<T>() / Vec<T>.new() 等）
+    const iterDictCodes: string[] = [];
+    for (const tp of iterTps) {
+      const conc = typeParamMap.get(tp.name);
+      if (conc !== undefined) {
+        iterDictCodes.push(this.dictCode(conc, null, st) ?? "undefined");
+      } else {
+        iterDictCodes.push("undefined");
+      }
+    }
+
+    // 保存调用方全部词法上下文
+    const callerFile = this.file;
+    const callerModKey = this.curModKey;
+    const callerImplSelf = this.implSelf;
+    const callerImplTps = this.implTps;
+    const callerFn = this.fn;
+    const callerScopes = this.scopes;
+    const callerLoops = this.loops;
+    const callerIterActive = this.iterExpandStack[this.iterExpandStack.length - 1];
+
+    // 辅助：在调用方作用域绑定本轮 yield 的元素并执行调用方循环体
+    const emitBindYieldedItems = (
+      val0Code: string,
+      val0IsPlace: boolean,
+      val1Code: string | null,
+      val1IsPlace: boolean,
+      ySpan: SourceSpan,
+    ): void => {
+      const yst = this.site(ySpan);
+      if (s.itemPattern !== null) {
+        const elemCell = `$fe${this.tmpN++}`;
+        const initVal = isConsuming
+          ? val0Code
+          : val0IsPlace
+            ? `rt.use(${val0Code}, ${yst})`
+            : val0Code;
+        this.emit(`const ${elemCell} = rt.decl("<for iter elem>", ${initVal}, ${isConsuming ? "true" : "false"}, ${yst});`);
+        const elemLoc = this.tmp(`rt.place(${elemCell}, ${yst})`);
+        const mm = this.tmp(`rt.match(${elemLoc}, ${this.pat(s.itemPattern)}, ${yst})`);
+        this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${yst});`);
+        this.declareMatches(mm, s.itemPattern, yst, isConsuming ? "forceOwn" : "all", s.itemTy ?? null);
+        if (isConsuming) {
+          this.emit(`rt.consumeMatchHost(${elemLoc}, ${yst});`);
+          this.emit(`J.compUnlinkIfMoved(rt, ${elemLoc}, ${yst});`);
+        }
+      } else if (isBinary && s.second !== null && s.item !== null && val1Code !== null) {
+        const kJs = this.bind(s.item);
+        const kTy = s.itemType ?? s.itemTy ?? null;
+        if (kTy !== null) this.declTypes.set(kJs, kTy);
+        const kSlot = this.slotTyCode(kTy);
+        const kPlace = val0IsPlace ? val0Code : `rt.tmp(${val0Code}, ${yst})`;
+        this.emit(`const ${kJs} = rt.bindPayload(${JSON.stringify(s.item)}, ${kPlace}, false, ${yst}${kSlot !== null ? `, ${kSlot}` : ""});`);
+
+        const vJs = this.bind(s.second);
+        const vTy = s.secondType ?? s.secondTy ?? null;
+        if (vTy !== null) this.declTypes.set(vJs, vTy);
+        const vSlot = this.slotTyCode(vTy);
+        const vPlace = val1IsPlace ? val1Code : `rt.tmp(${val1Code}, ${yst})`;
+        this.emit(`const ${vJs} = rt.bindPayload(${JSON.stringify(s.second)}, ${vPlace}, false, ${yst}${vSlot !== null ? `, ${vSlot}` : ""});`);
+      } else if (s.item !== null) {
+        const ex = this.bind(s.item);
+        const exTy = s.itemType ?? s.itemTy ?? null;
+        if (exTy !== null) this.declTypes.set(ex, exTy);
+        const exSlot = this.slotTyCode(exTy);
+        if (isConsuming) {
+          const coerced = exTy !== null ? this.coerce(val0Code, exTy, ySpan) : val0Code;
+          this.emit(`const ${ex} = rt.decl(${JSON.stringify(s.item)}, ${coerced}, true, ${yst}${exSlot !== null ? `, ${exSlot}` : ""});`);
+        } else {
+          const elemPlace = val0IsPlace ? val0Code : `rt.tmp(${val0Code}, ${yst})`;
+          this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item)}, ${elemPlace}, false, ${yst}${exSlot !== null ? `, ${exSlot}` : ""});`);
+        }
+      }
+    };
+
+    const exitLabel = `L_iter_${this.tmpN++}`;
+    let hoistCtrlVar: string | null = null;
+    let hoistRetVar: string | null = null;
+    let hoistBodyFn: string | null = null;
+
+    // 5. 多 yield（m >= 2）或嵌套委托：在调用方词法作用域外提唯一嵌套函数 `$ybody`（0/1/2/3+2k/4+2k 控制码协议）
+    if (useHoist) {
+      hoistCtrlVar = `$yc${this.tmpN++}`;
+      hoistRetVar = `$yr${this.tmpN++}`;
+      hoistBodyFn = `$yb${this.tmpN++}`;
+      this.emit(`let ${hoistCtrlVar} = 0;`);
+      this.emit(`let ${hoistRetVar} = undefined;`);
+      const p0 = `$yv0_${this.tmpN}`;
+      const p1 = `$yv1_${this.tmpN++}`;
+      this.open(`const ${hoistBodyFn} = (${isBinary ? `${p0}, ${p1}` : p0}) =>`);
+      const yEntryDepth = `$yed${this.tmpN++}`;
+      const ySmark = `$ysm${this.tmpN++}`;
+      this.emit(`const ${yEntryDepth} = rt.depth;`);
+      this.emit(`const ${ySmark} = rt.stackMark();`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      emitBindYieldedItems(p0, !isConsuming, isBinary ? p1 : null, !isConsuming, s.span);
+      const baseLoopIdx = this.loops.length;
+      this.loops.push({ label: s.label, js: exitLabel, outer: yEntryDepth, inner: yEntryDepth, smark: ySmark });
+      this.hoistedYBodyStack.push({ entryDepth: yEntryDepth, smark: ySmark, retVar: hoistRetVar, baseLoopIdx });
+      try {
+        this.loopBodyStmts(s.body);
+      } finally {
+        this.hoistedYBodyStack.pop();
+        this.loops.pop();
+      }
+      this.popScope();
+      this.emit(`rt.unwindTo(${yEntryDepth}, ${st});`);
+      this.emit(`rt.stackRestore(${ySmark}, ${st});`);
+      this.emit(`return 0;`);
+      this.close(`;`);
+    }
+
+    // 6. 在切换至 iter fn 块作用域之前先在调用方作用域求值泛型字典实参（防泛型调用方已有 __td0 引发 JS TDZ！）
+    const iterDictTmps = iterDictCodes.map((code) => {
+      const t = `$itd${this.tmpN++}`;
+      this.emit(`const ${t} = ${code};`);
+      return t;
+    });
+
+    // 7. 切换至 iter fn 定义模块与卫生隔离作用域
+    this.open(`${exitLabel}:`);
+    this.file = resolved.file.span.file;
+    this.curModKey = resolved.modKey;
+    this.implSelf = selfTy;
+    this.implTps = resolved.implDecl?.typeParams ?? [];
+    this.scopes = [new Map()];
+    this.loops = [];
+    if (this.fn !== null) {
+      this.fn = { ...this.fn, typeParams: iterTps.map((tp) => tp.name) };
+    }
+    this.iterInlineDepth++;
+
+    // 绑定泛型运行期字典（若 iter fn 或其 impl 带类型/常量形参）
+    iterTps.forEach((tp, idx) => {
+      this.emit(`const __td${idx} = ${iterDictTmps[idx]!};`);
+      if (tp.isConst) {
+        const cJs = this.bind(tp.name);
+        const sc = this.scalarOf(tp.constType ?? null) ?? "isize";
+        this.bindScalars.set(cJs, sc);
+        this.emit(`const ${cJs} = rt.decl(${JSON.stringify(tp.name)}, rt.coerce(__td${idx}, ${JSON.stringify(sc)}, ${this.site(tp.span)}), false, ${this.site(tp.span)}, ${JSON.stringify(sc)});`);
+      }
+    });
+
+    // 绑定 iter fn 接收者与只读形参
+    if (recvCode !== null) {
+      const selfJs = this.bind("self");
+      if (selfTy !== null) this.declTypes.set(selfJs, selfTy);
+      this.emit(`const ${selfJs} = rt.decl("self", ${recvCode}, ${isConsuming ? "true" : "false"}, ${st});`);
+    }
+    nonSelfParams.forEach((p, idx) => {
+      const pJs = this.bind(p.name);
+      if (p.type !== null) this.declTypes.set(pJs, p.type);
+      const pScalar = this.scalarOf(p.type);
+      if (pScalar !== null) this.bindScalars.set(pJs, pScalar);
+      const pSlot = this.slotTyCode(p.type);
+      this.emit(`const ${pJs} = rt.decl(${JSON.stringify(p.name)}, ${argCodes[idx] ?? "undefined"}, false, ${this.site(p.span)}${pSlot !== null ? `, ${pSlot}` : ""});`);
+    });
+
+    // 构造 YieldStmt 回调
+    const hoistedDepthAtEnter = this.hoistedYBodyStack.length;
+    const expandCtx: IterExpandCtx = {
+      exitLabel,
+      rootDepth,
+      hoistedDepthAtEnter,
+      hoistCtrlVar,
+      inIterBody: true,
+      onYield: (y) => {
+        const yst = this.site(y.span);
+        // 先在 iter fn 作用域内求值被产出表达式
+        let v0Code: string;
+        let v0IsPlace = false;
+        let v1Code: string | null = null;
+        let v1IsPlace = false;
+        if (isBinary && y.value.kind === "TupleExpr" && y.value.items.length === 2) {
+          const r0 = this.gp(y.value.items[0]!);
+          const r1 = this.gp(y.value.items[1]!);
+          v0Code = r0.isPlace ? r0.code : this.tmp(`rt.tmp(${r0.code}, ${yst})`);
+          v0IsPlace = true;
+          v1Code = r1.isPlace ? r1.code : this.tmp(`rt.tmp(${r1.code}, ${yst})`);
+          v1IsPlace = true;
+        } else if (isConsuming) {
+          v0Code = this.gv(y.value);
+          v0IsPlace = false;
+        } else {
+          const r0 = this.gp(y.value);
+          v0Code = r0.isPlace ? r0.code : this.tmp(`rt.tmp(${r0.code}, ${yst})`);
+          v0IsPlace = true;
+        }
+
+        if (useHoist) {
+          this.emit(`${hoistCtrlVar} = ${hoistBodyFn}(${isBinary ? `${v0Code}, ${v1Code}` : v0Code});`);
+          this.open(`if (${hoistCtrlVar} !== 0)`);
+          if (this.hoistedYBodyStack.length > hoistedDepthAtEnter) {
+            const innerH = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1]!;
+            this.emit(`rt.unwindTo(${innerH.entryDepth}, ${yst});`);
+            this.emit(`rt.stackRestore(${innerH.smark}, ${yst});`);
+            this.emit(`return 1;`);
+          } else {
+            this.emit(`rt.unwindTo(${rootDepth}, ${yst});`);
+            this.emit(`break ${exitLabel};`);
+          }
+          this.close();
+          return;
+        }
+
+        // m = 1 单 yield 直联：切回调用方词法作用域、模块与循环栈，直接发射调用方循环体
+        const iterFileSave = this.file;
+        const iterModSave = this.curModKey;
+        const iterSelfSave = this.implSelf;
+        const iterTpsSave = this.implTps;
+        const iterFnSave = this.fn;
+        const iterScopesSave = this.scopes;
+        const iterLoopsSave = this.loops;
+
+        this.file = callerFile;
+        this.curModKey = callerModKey;
+        this.implSelf = callerImplSelf;
+        this.implTps = callerImplTps;
+        this.fn = callerFn;
+        this.scopes = callerScopes;
+        this.loops = callerLoops;
+        expandCtx.inIterBody = false;
+        if (callerIterActive !== undefined) callerIterActive.inIterBody = false;
+
+        try {
+          const contLabel = `L_ic_${this.tmpN++}`;
+          const iterContDepth = `$icd${this.tmpN++}`;
+          const iterBodySmark = `$ibs${this.tmpN++}`;
+          this.emit(`const ${iterContDepth} = rt.depth;`);
+          this.emit(`const ${iterBodySmark} = rt.stackMark();`);
+          this.emit(`rt.enter();`);
+          this.pushScope();
+          emitBindYieldedItems(v0Code, v0IsPlace, v1Code, v1IsPlace, y.span);
+          this.open(`${contLabel}:`);
+          this.loops.push({
+            label: s.label,
+            js: exitLabel,
+            outer: rootDepth,
+            inner: iterContDepth,
+            smark: iterBodySmark,
+            contLabel,
+          });
+          try {
+            this.loopBodyStmts(s.body);
+          } finally {
+            this.loops.pop();
+          }
+          this.close();
+          this.popScope();
+          this.emit(`rt.unwindTo(${iterContDepth}, ${yst});`);
+          this.emit(`rt.stackRestore(${iterBodySmark}, ${yst});`);
+        } finally {
+          if (callerIterActive !== undefined) callerIterActive.inIterBody = true;
+          expandCtx.inIterBody = true;
+          this.file = iterFileSave;
+          this.curModKey = iterModSave;
+          this.implSelf = iterSelfSave;
+          this.implTps = iterTpsSave;
+          this.fn = iterFnSave;
+          this.scopes = iterScopesSave;
+          this.loops = iterLoopsSave;
+        }
+      },
+    };
+
+    this.iterExpandStack.push(expandCtx);
+    try {
+      this.block(iterBody, null);
+    } finally {
+      this.iterExpandStack.pop();
+      this.iterInlineDepth--;
+      this.file = callerFile;
+      this.curModKey = callerModKey;
+      this.implSelf = callerImplSelf;
+      this.implTps = callerImplTps;
+      this.fn = callerFn;
+      this.scopes = callerScopes;
+      this.loops = callerLoops;
+    }
+
+    this.close(); // close exitLabel block
+
+    // 7. 退出 Scope_iter_root（先析构 iter fn 局部，再析构 own self / 释放 gc KB_Read 守卫）
+    this.emit(`rt.unwindTo(${rootPreDepth}, ${st});`);
+    this.emit(`rt.stackRestore(${smark}, ${st});`);
+
+    // 若外层 iter fn 处于提升模式且本内层循环体已转发其控制码为非零，立即退出外层 iter fn
+    if (callerIterActive !== undefined && callerIterActive.hoistCtrlVar !== null) {
+      this.open(`if (${callerIterActive.hoistCtrlVar} !== 0)`);
+      if (this.hoistedYBodyStack.length > callerIterActive.hoistedDepthAtEnter) {
+        const innerH = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1]!;
+        this.emit(`rt.unwindTo(${innerH.entryDepth}, ${st});`);
+        this.emit(`rt.stackRestore(${innerH.smark}, ${st});`);
+        this.emit(`return 1;`);
+      } else {
+        this.emit(`rt.unwindTo(${callerIterActive.rootDepth}, ${st});`);
+        this.emit(`break ${callerIterActive.exitLabel};`);
+      }
+      this.close();
+    }
+
+    // 8. 多 yield（m >= 2）返回控制码分派（与 C99 0/1/2/3+2k/4+2k 及嵌套翻译完全同构）
+    if (useHoist && hoistCtrlVar !== null && hoistRetVar !== null) {
+      const outerHoist = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1];
+      if (outerHoist !== undefined) {
+        this.open(`if (${hoistCtrlVar} === 2)`);
+        this.emit(`${outerHoist.retVar} = ${hoistRetVar};`);
+        this.emit(`rt.unwindTo(${outerHoist.entryDepth}, ${st});`);
+        this.emit(`return 2;`);
+        this.close();
+        this.open(`if (${hoistCtrlVar} === 3)`);
+        this.emit(`rt.unwindTo(${outerHoist.entryDepth}, ${st});`);
+        this.emit(`rt.stackRestore(${outerHoist.smark}, ${st});`);
+        this.emit(`return 1;`);
+        this.close();
+        this.open(`if (${hoistCtrlVar} === 4)`);
+        this.emit(`rt.unwindTo(${outerHoist.entryDepth}, ${st});`);
+        this.emit(`rt.stackRestore(${outerHoist.smark}, ${st});`);
+        this.emit(`return 0;`);
+        this.close();
+        this.open(`if (${hoistCtrlVar} >= 5)`);
+        this.emit(`rt.unwindTo(${outerHoist.entryDepth}, ${st});`);
+        this.emit(`rt.stackRestore(${outerHoist.smark}, ${st});`);
+        this.emit(`return ${hoistCtrlVar} - 2;`);
+        this.close();
+      } else {
+        this.open(`if (${hoistCtrlVar} === 2)`);
+        this.emitFnExitUnwind(st, hoistRetVar);
+        this.emit(`return ${hoistRetVar};`);
+        this.close();
+        for (let k = 0; k < this.loops.length; k++) {
+          const outerLp = this.loops[this.loops.length - 1 - k]!;
+          this.open(`if (${hoistCtrlVar} === ${3 + 2 * k})`);
+          this.emit(`rt.unwindTo(${outerLp.outer}, ${st});`);
+          this.emit(`rt.stackRestore(${outerLp.smark}, ${st});`);
+          this.emit(`break ${outerLp.js};`);
+          this.close();
+          this.open(`if (${hoistCtrlVar} === ${4 + 2 * k})`);
+          this.emit(`rt.unwindTo(${outerLp.inner}, ${st});`);
+          this.emit(`rt.stackRestore(${outerLp.smark}, ${st});`);
+          if (outerLp.cont !== undefined) this.emit(outerLp.cont);
+          if (outerLp.contLabel !== undefined) this.emit(`break ${outerLp.contLabel};`);
+          else this.emit(`continue ${outerLp.js};`);
+          this.close();
+        }
+      }
+    }
   }
 
   private guardStmt(s: Extract<Stmt, { kind: "GuardStmt" }>): void {
@@ -4972,8 +5533,15 @@ export class JsGen {
         const v = vr.code;
         this.open(`if (rt.isFail(${v}, ${st}))`);
         this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
-        this.emitFnExitUnwind(st, "$pv");
-        this.emit(`return $pv;`);
+        const activeHoist = this.hoistedYBodyStack[this.hoistedYBodyStack.length - 1];
+        if (activeHoist !== undefined) {
+          this.emit(`${activeHoist.retVar} = $pv;`);
+          this.emit(`rt.unwindTo(${activeHoist.entryDepth}, ${st});`);
+          this.emit(`return 2;`);
+        } else {
+          this.emitFnExitUnwind(st, "$pv");
+          this.emit(`return $pv;`);
+        }
         this.close();
         if (vr.isPlace) return { code: this.tmp(`rt.unwrapLoc(${v}, ${st})`), isPlace: true };
         return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };

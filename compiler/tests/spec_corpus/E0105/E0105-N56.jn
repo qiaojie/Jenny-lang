@@ -1,0 +1,9 @@
+// case: E0105-N56
+// spec: R01 §6.2、R14（P-23b v1.2）：iter fn 必须显式标注返回类型 -> Type，缺省时报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+iter fn bad() {
+  yield 1
+}

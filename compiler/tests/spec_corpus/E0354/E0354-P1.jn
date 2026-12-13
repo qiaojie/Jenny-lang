@@ -1,0 +1,30 @@
+// case: E0354-P1
+// spec: R01 §6.2、R15（P-23b v1.2 Q8）：无环嵌套用户 iter fn（深度 <= 16）合法展开
+// expect: -
+// mode: run
+// milestone: M5
+
+iter fn leaf() -> i64 {
+  yield 1
+  yield 2
+}
+
+iter fn mid() -> i64 {
+  for x in leaf() {
+    yield x * 10
+  }
+}
+
+iter fn top() -> i64 {
+  for x in mid() {
+    yield x + 1
+  }
+}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in top() {
+    s = s + x
+  }
+  return s
+}

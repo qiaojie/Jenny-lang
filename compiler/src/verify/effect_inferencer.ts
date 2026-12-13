@@ -1278,8 +1278,18 @@ function scanStmt(
     }
     case "ForStmt": {
       scanExpr(node, ctx, all, pkg, s.iter, masked, env, typeParams);
+      if (s.iterFn?.implicit === true && s.iterFn.methodName !== undefined) {
+        const recvTy = typeExprToInferred(s.iter.ty ?? null, typeParams);
+        recordOpOrMethodOnRecv(node, ctx, all, recvTy, s.iterFn.methodName, s.span, {
+          args: [],
+          inst: s.iterFn.callInst,
+          pkg,
+          env,
+          typeParams,
+        });
+      }
       const fEnv = new Map(env);
-      const itemTy = typeExprToInferred(s.itemType, typeParams);
+      const itemTy = typeExprToInferred(s.itemType ?? s.itemTy ?? null, typeParams);
       if (s.item !== null && itemTy !== null) fEnv.set(s.item, itemTy);
       scanBlock(node, ctx, all, pkg, s.body, masked, fEnv, typeParams);
       return;

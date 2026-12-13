@@ -12,7 +12,7 @@ import { exactGatedOwnerOfTypeExpr, skip } from "../skip_audit.ts";
 import { autoDeref, ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, GUARD_MUT, GUARD_READ, HANDLE_OWN, HANDLE_WEAK, elemType, hasCustomDrop, isExclusiveViewCore, named, peelNullable, selectOperator } from "../borrow_cfg/types.ts";
 import { emitLocalArenaEscapeIfUnmoved, isArenaPtrType } from "../arena/index.ts";
 import { E0106, E0201, E0202, E0205, E0208, E0211, E0214, E0219, W0203, type Binding, type Place, isWhole, type EvalExpr, type OwnershipCtx, arenaEmit, bindingStorage, deferredIn, err, gcCrossesEdge, isViewTy, isDynTy, toDyn, heapUnbox, isPlaceExpr, classify, fieldType, lookup, bindLabel, isBuiltinAsSliceCall, hasSingleSliceIndexInChain, rootPath, hasProjection, peelOwn, ownMoves, markMoved, notePlaceFailEdges, noteErasure, claimTemp, tyOf, isRangeIndex, indexOpCall, pureViewTy } from "./context.ts";
-import { r4LocalsOf, noteFenceReturn, checkRetView, guardFlowOut } from "./origin.ts";
+import { r4LocalsOf, noteFenceReturn, checkRetView, guardFlowOut, originSet } from "./origin.ts";
 import { arenaDomainLockHit, frozenHit, noteStmtHook, stmtHookBlocks, checkFrozen, exclusivePlace, guardLockHit } from "./freeze.ts";
 
 /**
@@ -263,6 +263,89 @@ function checkReturnConsume(ctx: OwnershipCtx, evalExpr: EvalExpr, value: BcExpr
     return;
   }
   evalExpr(value);
+}
+
+
+export function checkYield(ctx: OwnershipCtx, evalExpr: EvalExpr, value: BcExpr, span: SourceSpan): void {
+  const fn = ctx.fn.curFn;
+  const isConsuming = fn?.iterConsuming === true;
+  const isBinary = fn?.iterBinary === true;
+  const recordYieldOrigin = (expr: BcExpr, expectedTy: CoreType | null): void => {
+    if (ctx.state.curImpl === null) return;
+    const t = expectedTy ?? tyOf(ctx, expr);
+    if (!isViewTy(ctx, t) && !isDynTy(ctx, t) && toDyn(ctx, expr) === null) return;
+    const org = originSet(ctx, expr, true).org;
+    for (const tok of org) {
+      if (tok === "static" || tok.startsWith("in:") || tok.startsWith("place:")) {
+        ctx.state.curImpl.ret.add(tok);
+      } else {
+        ctx.state.curImpl.ret.add("iter_local");
+      }
+    }
+  };
+
+  if (!isConsuming) {
+    // 借用 iter fn：禁止 yield own；借出元素不消费宿主
+    const checkBorrowElem = (e: BcExpr, elemTy: CoreType | null): void => {
+      if (e.kind === "own") {
+        err(ctx, E0211, e.span, "借用 `iter fn` 体内禁止写 `yield own`（请去掉 `own` 直接借出元素，或改写为消费式 `iter fn (own self)`）");
+        evalExpr(e.inner);
+        recordYieldOrigin(e.inner, elemTy);
+        return;
+      }
+      const path = rootPath(ctx, e);
+      if (path !== null) {
+        notePlaceFailEdges(ctx, e);
+        noteMoved(ctx, path, e.span);
+        exclusivePlace(ctx, e, e.span);
+        const walkIdx = (x: BcExpr): void => {
+          if (x.kind === "index") {
+            walkIdx(x.target);
+            evalExpr(x.index);
+          } else if (x.kind === "field") {
+            walkIdx(x.target);
+          } else if (x.kind === "deref" || x.kind === "unwrap") {
+            walkIdx(x.inner);
+          }
+        };
+        walkIdx(e);
+      } else {
+        evalExpr(e);
+      }
+      recordYieldOrigin(e, elemTy);
+    };
+    if (isBinary && value.kind === "seq" && value.op === undefined && value.exprs.length === 2) {
+      const retItems = ctx.fn.curRet?.kind === "tuple" ? ctx.fn.curRet.items : [];
+      checkBorrowElem(value.exprs[0]!, retItems[0] ?? null);
+      checkBorrowElem(value.exprs[1]!, retItems[1] ?? null);
+    } else {
+      checkBorrowElem(value, ctx.fn.curRet);
+    }
+    claimTemp(ctx, value);
+    return;
+  }
+
+  // 消费式 iter fn (own self)（P-23b §3.2.2 #2）：
+  // 具名 UniqueMove / SharedValue / 无约束泛型位置须写 yield own（漏写报 E0211）；
+  // 具体 TrivialCopy / 视图 / 右值临时值（含 (own a, own b)）写 yield expr（多写外层 own 报 W0203）
+  const peeled = peelOwn(ctx, value);
+  if (peeled.owned) {
+    if (redundantOwn(ctx, peeled.expr, value.span)) {
+      consumeInit(ctx, evalExpr, peeled.expr, false, ctx.fn.curRet);
+    } else {
+      ownPlace(ctx, evalExpr, peeled.expr);
+    }
+    recordYieldOrigin(peeled.expr, ctx.fn.curRet);
+  } else if (isPlaceExpr(ctx, value) && ownMoves(ctx, value)) {
+    const path = rootPath(ctx, value);
+    if (path !== null) noteMoved(ctx, path, value.span);
+    err(ctx, E0211, span, "消费式 `iter fn` 中产出具名 `UniqueMove` / `SharedValue` 或未约束泛型位置须显式写 `yield own <place>`");
+    recordYieldOrigin(value, ctx.fn.curRet);
+  } else {
+    consumeInit(ctx, evalExpr, value, false, ctx.fn.curRet);
+    recordYieldOrigin(value, ctx.fn.curRet);
+  }
+  claimTemp(ctx, value);
 }
 
 

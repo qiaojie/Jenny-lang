@@ -1,0 +1,9 @@
+// case: E0109-N28
+// spec: R01 §6.2、P-23b v1.2 Q1：iter fn 暂不放开非接收者 own 形参，门禁报 E0109
+// expect: E0109
+// mode: run
+// milestone: M5
+
+iter fn bad(own x: i64) -> i64 {
+  yield x
+}

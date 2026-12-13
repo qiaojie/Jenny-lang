@@ -7,6 +7,7 @@ import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/
 import {
   type Block,
   type Expr,
+  type ForIterMeta,
   type MatchExpr,
   type Param,
   type Pattern,
@@ -29,6 +30,8 @@ import { isExclusiveViewType, isViewType, SPIN_GENERIC_PREDICATE_BIT, spinPredNa
 import { probing, skip } from "../skip_audit.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import {
+  E0120,
+  E0229,
   W0305,
   E0345,
   E0326,
@@ -163,6 +166,7 @@ import {
   sigOf,
   type SigResult,
   iterCallInfo,
+  resolveImplicitIterMethod,
   nullArgTypeParamHint,
   memberTyOf,
   errorCmpHint,
@@ -1758,11 +1762,13 @@ export function checkRulesAt(
       const postCallTail = (): void => {
         if (e.callee.kind === "FieldExpr") {
           checkMethodOrAssocCall(dc, e.callee, env, e.typeArgs);
-          // P-23 §2.3 第 2 条：iter fn 调用非值——for 迭代源位由 ForStmt 直接处理不落此处，
-          // 其余一切位置（赋值/实参/链式/裸语句/if·match 分支）统一 E0349
-          if (iterCallInfo(dc, e, env) !== null) {
-            diag(dc, E0349, `\`iter fn ${e.callee.name}\` 调用不是值，只能直接作 \`for ... in <iter-call>\` 迭代源（或 \`|>\` 左端流源）`, e.span);
-          }
+        }
+        // P-23 / P-23b v1.2：iter fn 调用（内建与用户自由/固有方法）非值——for 迭代源位由 ForStmt 直接处理不落此处，
+        // 其余一切位置（赋值/实参/链式/裸语句/if·match 分支/括号包裹）统一 E0349
+        const badIterCall = iterCallInfo(dc, e, env);
+        if (badIterCall !== null) {
+          diag(dc, E0349, `\`iter fn ${badIterCall.name}\` 调用不是值，只能直接作 \`for ... in <iter-call>\` / \`for own ... in own <iter-call>\` 迭代源（或 \`|>\` 左端流源）`, e.span);
+          return;
         }
         const mk = memCallKind(dc, e);
         if (mk === "take" && e.args[0]?.value !== undefined) {
@@ -2218,8 +2224,12 @@ export function checkRulesAt(
       const targetWant = isHost || targetSyn !== null ? null : resolveExprType(dc, e.target, env, { allowFallback: true });
       const postField = (): void => {
         checkFieldAccess(dc, e, env);
-        // 模块限定泛型函数名作值（`mod.fn`）若无 fn 期望（未在 leafCompat 实例化）则当场报 E0345
+        // 模块限定泛型函数名作值（`mod.fn`）若无 fn 期望（未在 leafCompat 实例化）则当场报 E0345；iter fn 名不是值报 E0349
         const modGfd = modFnOf(dc, e);
+        if (modGfd !== null && modGfd.isIter && !errReportedAt(dc, e.span)) {
+          diag(dc, E0349, `\`iter fn ${modGfd.name}\` 不是普通函数值，不能脱离 \`for ... in <iter-call>\` 直接作值使用`, e.span);
+          return;
+        }
         if (modGfd !== null && modGfd.typeParams.length > 0 && e.inst?.call === undefined && !errReportedAt(dc, e.span)) {
           diag(dc, E0345, `泛型函数 \`${e.name}\` 作值须进入 fn 类型位置，由期望类型确定类型实参`, e.span);
           return;
@@ -2254,6 +2264,10 @@ export function checkRulesAt(
       // 设计卡 §3.4（R03 §3.4）：泛型函数名作值若未经 fn 期望实例化，单趟当场报 E0345（取代 decl_rules 整文件补扫）
       if (!env.has(e.name)) {
         const gfd = dc.in.idx.fns.get(identName(e));
+        if (gfd !== undefined && gfd.isIter && !errReportedAt(dc, e.span)) {
+          diag(dc, E0349, `\`iter fn ${gfd.name}\` 不是普通函数值，不能脱离 \`for ... in <iter-call>\` 直接作值使用`, e.span);
+          return;
+        }
         if (gfd !== undefined && gfd.typeParams.length > 0 && e.inst?.call === undefined && !errReportedAt(dc, e.span)) {
           diag(dc, E0345, `泛型函数 \`${e.name}\` 作值须进入 fn 类型位置，由期望类型确定类型实参`, e.span);
         }
@@ -2274,6 +2288,11 @@ export function checkRulesAt(
     case "DivergeExpr":
       // S5e（S5 设计 §4 表第 6 类，覆盖不变式）：`x ?? return e` 的 `e` 与 `return` 语句同一去向——函数的返回类型 `T ! E`
       if (e.form === "return" && e.value !== null) {
+        if (dc.state.ctx.isIterFn === true) {
+          diag(dc, E0345, `\`iter fn\` 体内提前结束只能写裸 \`return\`，不能携带返回值（产出元素请写 \`yield expr\`）`, e.span);
+          checkRules(dc, e.value, null, env);
+          return;
+        }
         check(dc, 
           e.value,
           dc.state.ctx.ret !== null && dc.state.ctx.retError !== undefined
@@ -3139,6 +3158,11 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
     }
     case "ReturnStmt":
       if (s.value) {
+        if (dc.state.ctx.isIterFn === true) {
+          diag(dc, E0345, `\`iter fn\` 体内提前结束只能写裸 \`return\`，不能携带返回值（产出元素请写 \`yield expr\`）`, s.span);
+          checkRules(dc, s.value, null, env);
+          return;
+        }
         // S5b3-1（台账 T7）：返回值的去向就是函数的返回类型 `T ! E`（可失败调用可直接转发）；
         // 字面量定型时 check 剥掉 `! E`；iter 调用（E0349 已报）在 assertCompat 入口跳过
         check(dc, 
@@ -3151,6 +3175,35 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         );
       }
       return;
+    case "YieldStmt": {
+      if (dc.state.ctx.isIterFn !== true) {
+        diag(dc, E0120, `\`yield\` 语句仅允许出现在 \`iter fn\` 函数体内（禁止出现在普通函数、闭包体或规约表达式中）`, s.span);
+        checkRules(dc, s.value, null, env);
+        return;
+      }
+      if ((dc.state.ctx.restrictedDepth ?? 0) > 0) {
+        diag(dc, E0229, `\`yield\` 语句禁止出现在 \`mask [...]\` / \`uncheck(...)\` / \`rcheck(...)\` 受限块内部（R04 §5.3 / P-23b v1.2）`, s.span);
+      }
+      if (dc.state.ctx.iterYieldBinary === true) {
+        const retTuple = dc.state.ctx.ret;
+        const innerVal = s.value.kind === "OwnExpr" ? s.value.inner : s.value;
+        if (innerVal.kind === "TupleExpr" && innerVal.items.length === 2 && retTuple?.kind === "TypeTuple" && retTuple.items.length === 2) {
+          check(dc, innerVal.items[0]!, retTuple.items[0]!, env, "yield 第一分量");
+          check(dc, innerVal.items[1]!, retTuple.items[1]!, env, "yield 第二分量");
+          const t0 = innerVal.items[0]!.ty ?? retTuple.items[0]!;
+          const t1 = innerVal.items[1]!.ty ?? retTuple.items[1]!;
+          const tupTy: TypeExpr = { kind: "TypeTuple", items: [t0, t1], span: innerVal.span };
+          commitTy(dc, innerVal, tupTy);
+          if (s.value.kind === "OwnExpr") commitTy(dc, s.value, tupTy);
+        } else {
+          diag(dc, E0345, `借用二元 \`iter fn\`（\`-> (A, B)\`）必须写作二元形态 \`yield (e1, e2)\``, s.span);
+          check(dc, s.value, dc.state.ctx.ret, env, "yield 产出值");
+        }
+      } else {
+        check(dc, s.value, dc.state.ctx.ret, env, "yield 产出值");
+      }
+      return;
+    }
       case "RaiseStmt": {
       check(dc, s.value, null, env, "raise 值");
       const src = raiseSourceNames(dc, synth(dc, s.value, env));
@@ -3177,8 +3230,9 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       // elemTy：迭代源产出的元素/负载类型（不含绑定注解；双绑定时为二元负载整体）
       let elemTy: TypeExpr | null = null;
       // next/00 §7.2：iter fn 调用只能直接作迭代源，加了括号就不是（`for x in (v.iterate())` 报 E0349，S4 设计 §2 表第 1 处）
-      const iterInfo = iter.grouped ? null : iterCallInfo(dc, iter, env);
-        const anyOwn = s.itemMode === "own" || s.secondMode === "own" || s.iterMode === "own";
+      const iterInfo = iter.grouped ? null : iterCallInfo(dc, iter, env, true);
+      const anyOwn = s.itemMode === "own" || s.secondMode === "own" || s.iterMode === "own";
+      let resolvedIterMeta: ForIterMeta | undefined = undefined;
       // `for i in (0..3)` 与不加括号同样是语法区间（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
       if (iter.kind === "BinaryExpr" && (iter.op === ".." || iter.op === "..=")) {
         // 切片 C-2：区间端点经 solver.ts 统一合流（顺序无关，全无约束回退自然型）
@@ -3219,28 +3273,49 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             commitTy(dc, iter, { kind: "TypeName", path: [iter.op === ".." ? "Range" : "RangeInclusive"], segArgs: [[rt]], span: iter.span } as TypeExpr);
         }
       } else if (iterInfo !== null) {
-        // B-α：iter fn 调用作 for 源记入注解——desugar 宿主归一化与 gen 元数判定只消费本表
-        effect(() => { (s as { iterFn?: { binary: boolean } }).iterFn = { binary: iterInfo.binary }; });
-        // P-23 §2.3：`iter fn` 调用仅可作为借用 for 迭代源——own 位与元数不配一律拒绝
-        const callee = (iter as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>;
-          if (anyOwn) {
-          diag(dc, E0211, `\`iter fn\` 调用（\`${callee.name}\`）不是值，不能作消费式遍历的迭代源`, iter.span);
+        // B-α / P-23b v1.2：iter fn 显式调用作 for 源记入注解——下游共用降级层与两后端单源消费
+        resolvedIterMeta = iterInfo.meta;
+        effect(() => { (s as { iterFn?: ForIterMeta }).iterFn = iterInfo.meta; });
+        const callExpr = iter as Extract<Expr, { kind: "CallExpr" }>;
+        if (!iterInfo.consuming && anyOwn) {
+          diag(dc, E0211, `借用 \`iter fn\` 调用（\`${iterInfo.name}\`）不能作消费式遍历的迭代源`, iter.span);
+        } else if (iterInfo.consuming && !(s.itemMode === "own" && s.second === null && s.iterMode === "own")) {
+          diag(dc, E0211, `消费式 \`iter fn\` 调用（\`${iterInfo.name}\`）须配合消费式遍历 \`for own x in own <iter-call>\` 或 \`for own (k, v) in own <iter-call>\``, s.span);
         }
-        // §2.3 第 7 条：`for x: IntType in (a..b).iterate()` 注解穿透 iterate 向区间字面量传期望类型
+        if (iterInfo.kind === "builtin") {
+          const callee = callExpr.callee as Extract<Expr, { kind: "FieldExpr" }>;
+          // §2.3 第 7 条：`for x: IntType in (a..b).iterate()` 注解穿透 iterate 向区间字面量传期望类型
           const hint =
-          (iterInfo.hostKey === "Range" || iterInfo.hostKey === "RangeInclusive") && s.second === null
-            ? s.itemType
-            : null;
-        // S5b1-6：iterate 调用目标走 check——提示类型仅驱动字面量定向（gate=false 同旧无 compat）
-        // 提示类型只向区间字面量传（P-23 §2.3 第 7 条），不是兼容位
-        checkRules(dc, callee.target, hint, env);
-        // 设计卡 FC-4（台账 D338）：统一经 checkBuiltinSigBounds 校验内建 iter fn 泛型约束（含 Range/RangeInclusive 的 T: Int），报错 span 保持 iter.span
-        checkBuiltinSigBounds(dc, iterInfo.builtinSig, iterInfo.hostKey, iterInfo.hostKey, callee.name, iterInfo.targs, iter.span, true);
-        // 负载元数配对（§2.3 第 3 条）：声明返回顶层元组 ↔ 双绑定；非顶层元组 ↔ 单绑定
-          if (iterInfo.binary && s.second === null) {
-            diag(dc, E0345, `\`iter fn ${callee.name}\` 声明为二元负载，须双绑定（\`for i, x in ${"c." + callee.name + "()"}\`）`, iter.span);
-          } else if (!iterInfo.binary && s.second !== null) {
-          diag(dc, E0345, `\`iter fn ${callee.name}\` 声明为一元负载，只能单绑定`, iter.span);
+            (iterInfo.hostKey === "Range" || iterInfo.hostKey === "RangeInclusive") && s.second === null
+              ? s.itemType
+              : null;
+          checkRules(dc, callee.target, hint, env);
+          if (iterInfo.builtinSig !== undefined && iterInfo.hostKey !== undefined) {
+            checkBuiltinSigBounds(dc, iterInfo.builtinSig, iterInfo.hostKey, iterInfo.hostKey, callee.name, iterInfo.targs ?? [], iter.span, true);
+          }
+        } else if (iterInfo.kind === "user_free") {
+          const fnDecl = iterInfo.fnDecl!;
+          if (callExpr.args.length !== fnDecl.params.length) {
+            diag(dc, E0346, `\`iter fn ${fnDecl.name}\` 期望 ${fnDecl.params.length} 个实参，实际传入 ${callExpr.args.length} 个`, callExpr.span);
+          }
+          checkArgs(dc, callExpr, iterInfo.sig?.params ?? null, callExpr.args.map((a) => a.value), env);
+        } else {
+          // user_method
+          const callee = callExpr.callee as Extract<Expr, { kind: "FieldExpr" }>;
+          const fnDecl = iterInfo.fnDecl!;
+          checkMethodOrAssocCall(dc, callee, env, callExpr.typeArgs);
+          checkRules(dc, callee.target, null, env);
+          const nonSelfCount = fnDecl.params.filter((p) => !p.isSelf).length;
+          if (callExpr.args.length !== nonSelfCount) {
+            diag(dc, E0346, `\`iter fn ${fnDecl.name}\` 期望 ${nonSelfCount} 个实参，实际传入 ${callExpr.args.length} 个`, callExpr.span);
+          }
+          checkArgs(dc, callExpr, iterInfo.sig?.params ?? null, callExpr.args.map((a) => a.value), env);
+        }
+        // 负载元数配对（§2.3 第 3 条 / P-23b §3.2.2 #1）：借用二元 ↔ 双绑定；一元 / 消费 ↔ 单绑定或元组模式
+        if (iterInfo.binary && s.second === null) {
+          diag(dc, E0345, `\`iter fn ${iterInfo.name}\` 声明为二元负载，须双绑定（\`for k, v in ...\`）`, iter.span);
+        } else if (!iterInfo.binary && s.second !== null && !anyOwn) {
+          diag(dc, E0345, `\`iter fn ${iterInfo.name}\` 声明为一元负载，只能单绑定或元组模式解构`, iter.span);
         }
         elemTy = iterInfo.payloadTy;
       } else {
@@ -3256,56 +3331,75 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         }
         const ru = rt?.kind === "TypeRef" ? (expandTypeAlias(dc, rt.inner) ?? rt.inner) : rt;
         const unresolvedSrc = ru !== null && ru !== undefined && unknownTypeName(dc, ru);
-          if (unresolvedSrc) {
+        if (unresolvedSrc) {
           diag(dc, E0348, `for 迭代源类型 \`${showType(dc, ru)}\` 无法解析（未声明的类型名）`, iter.span);
         }
-        // R3-M2：可迭代性是肯定条件——已知不可迭代的类型按 E0345 拦
-        // （`([]u8)?` 未窄化、`bool`/数值、已知 struct/enum、泛型类型形参、无 iterate 的容器）
-        // own 形态源的类型判定由下方第 4 条专属报文承担（span 去重只留首条，避免双报）
-        // 迭代源含 iter fn 调用（分组 `(v.iterate())` 等，括号透明的条文例外）时 E0349 已报，不再按它的值类型判可迭代（级联，台账 D27）
-        if (it0 !== null && elemOf(dc, it0) === null && !unresolvedSrc && !anyOwn && !mayBeIterable(dc, it0) && !containsIterCall(dc, iter, env)) {
-            diag(dc, E0345, `类型 \`${showType(dc, expandTypeAlias(dc, it0) ?? it0)}\` 不可迭代（for 迭代源须为区间、数组/切片、Vec、str 或拥有 \`iter fn iterate\` 的容器）`, iter.span);
-        }
-        elemTy = elemOf(dc, it0);
-        // 设计卡 FC-4（台账 D338）：隐式遍历 `for x in r` 与 `r.iterate()` 同走 checkBuiltinSigBounds 统一约束入口，报错 span 保持 iter.span
-        if (ru?.kind === "TypeName") {
-          const rn = nomName(ru);
-          const iterB = BUILTIN_METHODS.get(`${rn}.iterate`);
-          if (iterB !== undefined && iterB.isIter) {
-            const ruArgs = ru.segArgs[ru.segArgs.length - 1] ?? [];
-            checkBuiltinSigBounds(dc, iterB, rn, showType(dc, ru), "iterate", ruArgs, iter.span, true);
+        if (anyOwn) {
+          if (!(s.itemMode === "own" && s.second === null && s.iterMode === "own")) {
+            diag(dc, E0211, `消费式遍历须写 \`for own x in own c\` 或 \`for own (k, v) in own c\`（own 须同时出现在绑定与迭代源两处，且不支持双绑定）`, s.span);
+            elemTy = elemOf(dc, it0);
+          } else {
+            const intoInfo = resolveImplicitIterMethod(dc, it0, "into_iterate", iter.span, true);
+            if (intoInfo !== null) {
+              resolvedIterMeta = intoInfo.meta;
+              effect(() => { (s as { iterFn?: ForIterMeta }).iterFn = intoInfo.meta; });
+              elemTy = intoInfo.payloadTy;
+              if (intoInfo.builtinSig !== undefined && intoInfo.hostKey !== undefined) {
+                checkBuiltinSigBounds(dc, intoInfo.builtinSig, intoInfo.hostKey, showType(dc, ru ?? it0!), "into_iterate", intoInfo.targs ?? [], iter.span, true);
+              }
+            } else {
+              const ct = expandTypeAlias(dc, it0);
+              const unwrapped = ct?.kind === "TypeRef" && ct.ctor === "heap" ? (expandTypeAlias(dc, ct.inner) ?? ct.inner) : ct;
+              const isViewSrc =
+                unwrapped?.kind === "TypeSlice" ||
+                (unwrapped?.kind === "TypeName" && (nomName(unwrapped) === "str" || nomName(unwrapped) === "literal"));
+              if (unwrapped !== null && unwrapped !== undefined && !unresolvedSrc && !containsIterCall(dc, iter, env)) {
+                if (isViewSrc) {
+                  diag(dc, E0211, `借用视图（\`${showType(dc, unwrapped)}\`）不能作消费式遍历迭代源`, iter.span);
+                } else {
+                  diag(dc, E0345, `消费式遍历的迭代源须为 \`Vec<T>\`、\`[N]T\`、\`InlineBuf<T, N>\` 或定义了零附加参数 \`iter fn into_iterate(own self) -> T\` 的用户类型（含 heap 包装），实际为 \`${showType(dc, unwrapped)}\``, iter.span);
+                }
+              }
+              elemTy = elemOf(dc, it0);
+            }
           }
-        }
-      }
-      // P-23 §2.3 第 3 条：双绑定只许配二元 `iter fn` 负载——非 iter 源（含元组元素容器）一律拒
-      // （own 双绑定已按第 4 条报 E0211，此处不级联）
-        if (s.second !== null && iterInfo === null && !anyOwn) {
-        diag(dc, E0345, `for 双绑定要求迭代源为二元 \`iter fn\` 调用（如 \`c.enumerate()\`）`, s.span);
-      }
-      // P-23 §2.3 第 4 条：消费式遍历唯一合法形态 = 单绑定 `for own x in own c`，
-      // c 经至多一层 heap 脱壳后为 Vec<T> 或 [N]T；借用视图位报 E0211、其余报 E0345
-      if (anyOwn && iterInfo === null) {
-        if (!(s.itemMode === "own" && s.second === null && s.iterMode === "own")) {
-          diag(dc, E0211, `消费式遍历须写 \`for own x in own c\`（own 须同时出现在绑定与迭代源两处，且不支持双绑定）`, s.span);
         } else {
-          const ct = expandTypeAlias(dc, resolveExprType(dc, iter, env, { allowFallback: true }));
-          const unwrapped = ct?.kind === "TypeRef" && ct.ctor === "heap" ? (expandTypeAlias(dc, ct.inner) ?? ct.inner) : ct;
-            const isVecOrArr =
-              (unwrapped?.kind === "TypeName" && nomName(unwrapped) === "Vec") || unwrapped?.kind === "TypeArray";
-
-          // 借用视图 = []T、str、literal；[N]T 是值容器属合法 own 源；
-          // String 是值类型但非消费式序列容器——按 §2.3 第 4 条归 E0345
-          const isViewSrc =
-            unwrapped?.kind === "TypeSlice" ||
-            (unwrapped?.kind === "TypeName" && (nomName(unwrapped) === "str" || nomName(unwrapped) === "literal"));
-          if (unwrapped !== null && unwrapped !== undefined && !isVecOrArr) {
-              if (isViewSrc) {
-              diag(dc, E0211, `借用视图（\`${showType(dc, unwrapped)}\`）不能作消费式遍历迭代源`, iter.span);
-              } else {
-                diag(dc, E0345, `消费式遍历的迭代源须为 \`Vec<T>\` 或 \`[N]T\`（含 heap 包装），实际为 \`${showType(dc, unwrapped)}\``, iter.span);
+          const builtinElem = elemOf(dc, it0);
+          if (builtinElem !== null) {
+            elemTy = builtinElem;
+            // 设计卡 FC-4（台账 D338）：隐式遍历 `for x in r` 与 `r.iterate()` 同走 checkBuiltinSigBounds 统一约束入口，报错 span 保持 iter.span
+            if (ru?.kind === "TypeName") {
+              const rn = nomName(ru);
+              const iterB = BUILTIN_METHODS.get(`${rn}.iterate`);
+              if (iterB !== undefined && iterB.isIter) {
+                const ruArgs = ru.segArgs[ru.segArgs.length - 1] ?? [];
+                checkBuiltinSigBounds(dc, iterB, rn, showType(dc, ru), "iterate", ruArgs, iter.span, true);
+              }
+            }
+          } else {
+            const impIter = resolveImplicitIterMethod(dc, it0, "iterate", iter.span, true);
+            if (impIter !== null) {
+              resolvedIterMeta = impIter.meta;
+              effect(() => { (s as { iterFn?: ForIterMeta }).iterFn = impIter.meta; });
+              if (impIter.binary && s.second === null) {
+                diag(dc, E0345, `\`iter fn iterate\` 声明为二元负载，须双绑定（\`for k, v in c\`）`, iter.span);
+              } else if (!impIter.binary && s.second !== null) {
+                diag(dc, E0345, `\`iter fn iterate\` 声明为一元负载，只能单绑定或元组模式解构`, iter.span);
+              }
+              elemTy = impIter.payloadTy;
+            } else {
+              // R3-M2：可迭代性是肯定条件——已知不可迭代的类型按 E0345 拦
+              if (it0 !== null && !unresolvedSrc && !mayBeIterable(dc, it0) && !containsIterCall(dc, iter, env)) {
+                diag(dc, E0345, `类型 \`${showType(dc, expandTypeAlias(dc, it0) ?? it0)}\` 不可迭代（for 迭代源须为区间、数组/切片、Vec、InlineBuf、str 或拥有 \`iter fn iterate\` 的容器）`, iter.span);
+              }
+              elemTy = null;
             }
           }
         }
+      }
+      // P-23 §2.3 第 3 条：双绑定只许配二元 `iter fn` 负载——非二元 iter 源（含元组元素容器）一律拒
+      if (s.second !== null && iterInfo === null && resolvedIterMeta === undefined && !anyOwn) {
+        diag(dc, E0345, `for 双绑定要求迭代源为二元 \`iter fn\` 调用（如 \`c.enumerate()\`）`, s.span);
       }
       const inner = new Map(env);
       if (s.itemPattern !== null) {
@@ -3327,7 +3421,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         if (isRefutable(dc, s.itemPattern)) {
           diag(dc, E0320, `for 元组模式只接受不可反驳模式（请改用变量绑定或 \`_\`）`, s.itemPattern.span);
         }
-        if (iterInfo === null || !iterInfo.binary) {
+        if (resolvedIterMeta?.binary !== true) {
           checkPatternShape(dc, s.itemPattern, elemTy ?? OPAQUE);
         }
         bindPattern(dc, s.itemPattern, elemTy ?? OPAQUE, inner);
@@ -3401,13 +3495,16 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       }
       const fence: Fence = { roots };
       const saved = dc.state.ctx;
-      dc.state.ctx = { ...dc.state.ctx, fences: [...(dc.state.ctx.fences ?? []), fence] };
-        try { blockLits(dc, s.body, null, env); } finally { dc.state.ctx = saved; }
+      dc.state.ctx = { ...dc.state.ctx, fences: [...(dc.state.ctx.fences ?? []), fence], restrictedDepth: (dc.state.ctx.restrictedDepth ?? 0) + 1 };
+      try { blockLits(dc, s.body, null, env); } finally { dc.state.ctx = saved; }
       return;
     }
-    case "MaskStmt": case "UncheckStmt":
-      blockLits(dc, s.body, null, env);
+    case "MaskStmt": case "UncheckStmt": {
+      const saved = dc.state.ctx;
+      dc.state.ctx = { ...dc.state.ctx, restrictedDepth: (dc.state.ctx.restrictedDepth ?? 0) + 1 };
+      try { blockLits(dc, s.body, null, env); } finally { dc.state.ctx = saved; }
       return;
+    }
     default: return;
   }
 }

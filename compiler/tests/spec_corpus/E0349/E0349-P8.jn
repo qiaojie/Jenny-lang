@@ -1,0 +1,42 @@
+// case: E0349-P8
+// spec: R01 §6.2、P-23b v1.2（P2）：用户自由 iter fn 与二元返回 iter fn -> (K, V) 在 for 源位置合法使用
+// expect: -
+// mode: run
+// milestone: M5
+
+iter fn seq(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield i
+    i = i + 1
+  }
+}
+
+struct Table {
+  vals: Vec<i64>,
+}
+
+impl Table {
+  iter fn entries(self) -> (isize, i64) {
+    var i: isize = 0
+    while i < self.vals.len() {
+      yield (i, self.vals[i])
+      i = i + 1
+    }
+  }
+}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in seq(4) {
+    s = s + x
+  }
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  val t = Table { vals: own v }
+  for k, val_i in t.entries() {
+    s = s + k.as<i64>() + val_i
+  }
+  return s
+}

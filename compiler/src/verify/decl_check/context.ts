@@ -61,6 +61,7 @@ export interface DeclCheckInputs {
   readonly importCAliases: ReadonlySet<string>;
   readonly moduleGated: boolean;
   readonly allowVnext: boolean;
+  readonly depImplFiles: readonly ModuleFile[];
 }
 
 /** 效应账本：只经 effect(dc, …) 写入；每一项都受 probeGuard 监控 */
@@ -338,6 +339,7 @@ const newStackOperand: Expr | null = null;
       importCAliases,
       moduleGated,
       allowVnext,
+      depImplFiles: constFnImplFiles,
     },
     ledger: {
       out,
@@ -551,6 +553,14 @@ export interface FnCtx {
   readonly selfImpl?: TypeExpr | null;
   /** `impl Tr for S` 里的 trait 唯一名（供 `impl` 体内 `Self.Item` 归一消歧），固有 impl 与非 impl 处为 null */
   readonly selfTraitKey?: string | null;
+  /** P-23b v1.2：当前是否处于 `iter fn` 函数体内（进闭包体重置为 false） */
+  readonly isIterFn?: boolean;
+  /** P-23b v1.2：借用 `iter fn` 声明返回类型语法写成顶层二元组 `(A, B)`（消费 `iter fn` 恒 false） */
+  readonly iterYieldBinary?: boolean;
+  /** P-23b v1.2：当前 `iter fn` 是否消费式 `own self` */
+  readonly iterConsuming?: boolean;
+  /** P-23b v1.2：当前词法嵌套的受限块（mask / uncheck / rcheck）层数（进闭包体重置为 0） */
+  readonly restrictedDepth?: number;
   /** 正在检查的 `rcheck` 围栏（由外向内）。闭包 / 函数体另起 `ctx`，围栏随之“挂起”（闭包体里的 `return` 是闭包的出口，不是围栏的出口） */
   readonly fences?: readonly Fence[];
   /** S3-Spin-3：是否正处于 `const { ... }` 块内（使块内对未实例化泛型形参 T 执行 sizeof/alignof/typeid 报 E0340，禁止 return 穿透） */

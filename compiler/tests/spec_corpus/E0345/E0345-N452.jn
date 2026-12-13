@@ -1,12 +1,15 @@
 // case: E0345-N452
-// spec: R02 §1.4、R05 §7.5（P39-1 反例）：InlineBuf 不提供消费遍历 for own x in own b（归 P39-2），报 E0345
+// spec: R08 §4.5、P-39 v1.2 P39-2：无 into_iterate(own self) 协议的用户结构体不能作为消费遍历 for own x in own c 的迭代源，报 E0345
 // expect: E0345
 // mode: run
 // milestone: M5
 
+struct NoConsume {
+  v: i64,
+}
+
 fn bad() -> i64 {
-  var b: InlineBuf<i64, 4> = InlineBuf.new()
-  b.push(1)
+  val b = NoConsume { v: 1 }
   var s: i64 = 0
   for own x in own b {
     s = s + x

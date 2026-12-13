@@ -368,6 +368,44 @@ export interface LoopTargetInfo {
   readonly breakLabel: string;
   readonly continueLabel: string;
   readonly scopeDepth: number;
+  /** P-23b：m=1 原位展开时 continue 仅清理循环体深度（保留 iter fn 自身局部状态），break 清理到 iter 根深度 */
+  readonly continueScopeDepth?: number;
+}
+
+/** P-23b：当前正在原位展开的用户 iter fn 上下文 */
+export interface C99IterInlineCtx {
+  readonly iterExitLabel: string;
+  readonly iterBaseDepth: number;
+  readonly binary: boolean;
+  readonly consuming: boolean;
+  readonly yieldElemTy: TypeExpr;
+  readonly yieldKeyTy: TypeExpr | null;
+  readonly yieldValTy: TypeExpr | null;
+  readonly mode: "direct" | "hoisted";
+  readonly emitDirectYieldBody?: (
+    yieldExprs: { readonly single?: string; readonly first?: string; readonly second?: string },
+    yieldSpan: SourceSpan,
+  ) => void;
+  readonly hoistedCallFnName?: string;
+  readonly hoistedEnvExpr?: string;
+  readonly hoistedCtrlExpr?: string;
+  readonly hoistedFirstIsZst?: boolean;
+  readonly hoistedSecondIsZst?: boolean;
+  readonly hoistedSingleIsZst?: boolean;
+  /** 若外层 iter fn 被转发进嵌套提升体，失败/早停时需返回给外层 __jn_ybody 的控制码 */
+  readonly forwardBreakOnNonZero?: boolean;
+}
+
+/** P-23b：m >= 2 多 yield 提升的局部函数体上下文（约定返回值 0/1/2/3+2k/4+2k） */
+export interface C99HoistedYBodyCtx {
+  readonly outerRetAbi: CReturnAbi;
+  readonly outerRetSpec: FnDecl["ret"];
+  readonly outerIsTestFn: boolean;
+  readonly retSlotPtrExpr: string | null;
+  readonly outFailPtrExpr: string | null;
+  readonly ownLoopLabel: string | null;
+  /** 由内向外枚举的外层循环标签（0-based index k 对应 break=3+2k、continue=4+2k） */
+  readonly outerLoopLabels: readonly (string | null)[];
 }
 
 export interface CatchTargetInfo {
@@ -427,6 +465,7 @@ export interface ErrorVariantMeta {
 export interface UnitCodeBuffer {
   readonly typedefs: string[];
   readonly publicFwdDecls: string[];
+  readonly internalIterFwdDecls: string[];
   readonly privateFwdDecls: string[];
   readonly helpers: string[];
   readonly defs: string[];
@@ -454,16 +493,16 @@ export interface ActiveFnStructInvariant {
 export interface ActiveFnState {
   readonly fnName: string;
   readonly mangledName: string;
-  readonly modKey: string;
+  modKey: string;
   readonly decl: FnDecl | null;
-  readonly implDecl: ImplDecl | null;
-  readonly selfType: TypeExpr | null;
+  implDecl: ImplDecl | null;
+  selfType: TypeExpr | null;
   /** D464（设计卡 FC-15）：函数入口一次性求出的有效契约列表，供 requires / oldSnapshots / ensures 共享同一批 AST 节点引用 */
   readonly contracts: readonly ContractClause[];
   readonly structInvariant?: ActiveFnStructInvariant | null;
-  readonly typeEnv: ReadonlyMap<string, TypeExpr>;
-  readonly typeParams?: readonly TypeParam[];
-  readonly traitKey?: string | null;
+  typeEnv: ReadonlyMap<string, TypeExpr>;
+  typeParams?: readonly TypeParam[];
+  traitKey?: string | null;
   readonly retAbi: CReturnAbi;
   readonly retSpec: FnDecl["ret"];
   readonly isTestFn: boolean;
@@ -480,19 +519,23 @@ export interface ActiveFnState {
   readonly emittedExprVals: Map<Expr, EmittedExprRecord>;
   /** 重复进入 emitExpr 的函数体 Expr 列表（由 verifyShadowPlanClosure 在全 GC 模式下失败关闭） */
   readonly duplicateEmittedExprs: Expr[];
-  /** 外部声明表达式展开深度（顶层 const / 默认参数 / 字段默认值 / 契约 ensures，展开期间不计入体重复发射） */
+  /** 外部声明表达式展开深度（顶层 const / 默认参数 / 字段默认值 / 契约 ensures / 原位 iter fn，展开期间不计入体重复发射） */
   externalExprDepth: number;
   readonly activeGcGuardSites: ReadonlyMap<object, readonly GcGuardSiteInfo[]>;
   readonly rcheckRoots: Map<string, string>;
   readonly frameStructName: string;
   readonly frameCleanupFnName: string;
   readonly frameSlots: FrameSlotRecord[];
-  readonly scopeStack: Map<string, LocalBindingInfo>[];
-  readonly loopStack: LoopTargetInfo[];
+  scopeStack: Map<string, LocalBindingInfo>[];
+  loopStack: LoopTargetInfo[];
   readonly catchStack: CatchTargetInfo[];
   readonly oldSnapshots: Map<Expr, { readonly varName: string; readonly ty: TypeExpr }>;
   /** R04 §5.3：当前 uncheck(seq1, ...) 围栏中免检下标边界的序列绑定名集合 */
   readonly uncheckSeqs: Set<string>;
+  /** P-23b：当前正在原位展开的用户 iter fn 栈 */
+  readonly iterInlineStack: C99IterInlineCtx[];
+  /** P-23b：若本函数为 m >= 2 多 yield 提升的局部函数体，保存其控制码回传与返回槽信息 */
+  readonly hoistedYBody?: C99HoistedYBodyCtx | null;
   /** 本函数当前正在发射的代码行（插入到帧声明之后） */
   readonly bodyLines: string[];
   indent: number;
@@ -628,6 +671,7 @@ export class C99CodegenCtx {
   readonly emittedVecExtendHelpers = new Map<string, string>();
   readonly emittedSlotBufHelpers = new Map<string, string>();
   readonly emittedInlineBufHelpers = new Map<string, string>();
+  readonly emittedOwnDrainHelpers = new Map<string, { readonly structName: string; readonly dropFnName: string; readonly gcTypeIdx: number | null }>();
   readonly emittedClosures: ClosureRecord[] = [];
   readonly generatedTests: C99GeneratedTestInfo[] = [];
   /** 多模块防火墙：模块键 -> 文件茎名、每 TU 独立代码缓冲 */
@@ -819,7 +863,6 @@ export class C99CodegenCtx {
           case "FnDecl": {
             if (it.body !== null) {
               if (it.isAsync) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "async fn", "v0.4", "异步函数留待 v0.4", it.span);
-              if (it.isIter) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "iter fn", "v0.3", "用户生成器留待 v0.3", it.span);
               if (it.variadic !== null) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "variadic fn", "v0.3", "可变参数函数暂不支持", it.span);
               if (it.attrs.some((a) => a.name === "export_c")) {
                 throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "@export_c", "v0.3", "C 导出留待 v0.3", it.span);
@@ -849,7 +892,6 @@ export class C99CodegenCtx {
               if (m.kind === "FnDecl") {
                 if (m.body !== null) {
                   if (m.isAsync) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "async fn", "v0.4", "异步方法留待 v0.4", m.span);
-                  if (m.isIter) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "iter fn", "v0.3", "用户生成器留待 v0.3", m.span);
                 }
                 if (isDropHook(m, host)) this.userDropTypes.add(owner);
                 methodsMapForPred.set(`${owner}.${m.name}`, m);
@@ -1167,7 +1209,7 @@ export class C99CodegenCtx {
   getUnitBuf(unitKey: string): UnitCodeBuffer {
     let b = this.unitBuffers.get(unitKey);
     if (b === undefined) {
-      b = { typedefs: [], publicFwdDecls: [], privateFwdDecls: [], helpers: [], defs: [] };
+      b = { typedefs: [], publicFwdDecls: [], internalIterFwdDecls: [], privateFwdDecls: [], helpers: [], defs: [] };
       this.unitBuffers.set(unitKey, b);
     }
     return b;
@@ -1176,7 +1218,17 @@ export class C99CodegenCtx {
   /** 判定单态化函数是否需要外部链接并进入所属模块 .h 防火墙（私有自由函数一律 static 隔离在各自 .c 内） */
   isExternalFn(inst: MonoFnInst): boolean {
     if (inst.decl.vis === "pub") return true;
-    if (inst.ownerTypeKey !== null) return true;
+    if (inst.ownerTypeKey !== null) {
+      // P-23b §3.5：仅因跨模块 pub iter fn 原位展开而提升的私有固有方法不得进入公共 <mod>.h，转入 <mod>.iter.internal.h
+      if (
+        inst.traitKey === null
+        && this.mono.iterPromotedPrivateFnKeys.has(inst.key)
+        && !this.mono.crossModCalledFnKeys.has(inst.key)
+      ) {
+        return false;
+      }
+      return true;
+    }
     if (inst.decl.name === "main" && inst.modKey === this.headKey) return true;
     if (this.entryMode.kind === "fn" && inst.decl.name === this.entryMode.fnName && inst.modKey === this.headKey) return true;
     if (this.entryMode.kind === "all_fns" && inst.modKey === this.headKey) return true;
@@ -1185,6 +1237,11 @@ export class C99CodegenCtx {
     // D464 跨模块 Trait 契约私有助手等跨 TU 被调用的自由函数：须对外暴露原型以通过多 TU 链接（未跨 TU 引用的私有助手仍保持 static）
     if (this.mono.crossModCalledFnKeys.has(inst.key)) return true;
     return false;
+  }
+
+  /** P-23b §3.5：判定单态化函数是否因跨模块 pub iter fn 展开提升至 <mod>.iter.internal.h（外部链接但不污染公共 <mod>.h） */
+  isIterPromotedPrivateFn(inst: MonoFnInst): boolean {
+    return !this.isExternalFn(inst) && this.mono.iterPromotedPrivateFnKeys.has(inst.key);
   }
 
   /** 在构造结构体字段默认值 / invariant 期间临时切换类型代换上下文，异常路径亦严格还原（FC-9） */

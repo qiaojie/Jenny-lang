@@ -25,6 +25,7 @@ import { runStdFound2bTests } from "../c99/std_found_2b_tests.ts";
 import { runStdBugfix1Tests } from "../c99/std_bugfix_1_tests.ts";
 import { runStdBugfix2Tests } from "../c99/std_bugfix_2_tests.ts";
 import { runP39InlineBufTests } from "../c99/p39_inline_buf_tests.ts";
+import { runP23bP392IterFnTests } from "../c99/p23b_p39_2_iter_fn_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -995,7 +996,7 @@ fn main() -> i64 { return 0 }
     assert.equal(pPhi.phiJoinDrops.length, 1);
     assert.ok(pPhi.phiJoinDrops[0]!.bindingId.endsWith("_r"));
 
-    // 5. FC-7 / FC-10 失败关闭：YieldStmt / AwaitExpr / SpinExpr 显式抛 CLEANUP_UNSUPPORTED_*
+    // 5. P-23b 放开 YieldStmt 清理降级 + FC-7 / FC-10 失败关闭：AwaitExpr / SpinExpr 显式抛 CLEANUP_UNSUPPORTED_*
     const makeFakeFn = (stmt: Stmt): ModuleFile => ({
       kind: "ModuleFile",
       module: null,
@@ -1018,10 +1019,8 @@ fn main() -> i64 { return 0 }
       span: SP,
     });
     const lit0: Expr = { kind: "LiteralExpr", litKind: "int", value: "0", span: SP };
-    assert.throws(
-      () => lowerModuleCleanup({ files: [makeFakeFn({ kind: "YieldStmt", value: lit0, span: SP })], structs: new Map(), enums: new Map(), hasUserDrop: () => false }),
-      (err: unknown) => err instanceof LowerUnsupportedError && err.code === "CLEANUP_UNSUPPORTED_STMT",
-    );
+    const yieldClean = lowerModuleCleanup({ files: [makeFakeFn({ kind: "YieldStmt", value: lit0, span: SP })], structs: new Map(), enums: new Map(), hasUserDrop: () => false });
+    assert.equal(yieldClean.plans.size, 1);
     assert.throws(
       () => lowerModuleCleanup({ files: [makeFakeFn({ kind: "ExprStmt", expr: { kind: "AwaitExpr", inner: lit0, span: SP }, span: SP })], structs: new Map(), enums: new Map(), hasUserDrop: () => false }),
       (err: unknown) => err instanceof LowerUnsupportedError && err.code === "CLEANUP_UNSUPPORTED_EXPR",
@@ -1688,6 +1687,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T19 P39-1 InlineBuf 故障/边界与 D394 标签分支双端回归套件（9 项全绿）", () => {
     const summary = runP39InlineBufTests(true);
     assert.equal(summary.failed, 0, `p39_inline_buf_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T20：P-23b v1.2 用户 iter fn / yield 与 P39-2 into_iterate 双端端到端套件（8 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T20 P-23b v1.2 用户 iter fn / yield 与 P39-2 into_iterate 双端回归套件（8 项全绿）", () => {
+    const summary = runP23bP392IterFnTests(true);
+    assert.equal(summary.failed, 0, `p23b_p39_2_iter_fn_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

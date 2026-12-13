@@ -1,0 +1,28 @@
+// case: E0202-N160
+// spec: R08 §4.4（P-23b v1.2 N1）：用户借用式 iter fn 迭代期间在循环体内修改宿主容器报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct Ring {
+  data: Vec<i64>,
+}
+
+impl Ring {
+  iter fn items(self) -> i64 {
+    var i: isize = 0
+    while i < self.data.len() {
+      yield self.data[i]
+      i = i + 1
+    }
+  }
+}
+
+fn bad() {
+  var d: Vec<i64> = Vec.new()
+  d.push(1)
+  var r = Ring { data: own d }
+  for x in r.items() {
+    r.data.push(x)
+  }
+}

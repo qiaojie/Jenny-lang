@@ -115,6 +115,25 @@ export {
 } from "./gc_guards.ts";
 
 export {
+  analyzeForBodyFlow,
+  buildIterSubstMaps,
+  collectIterReferencedLocalSymbols,
+  ITER_CTRL_BREAK,
+  ITER_CTRL_CONTINUE,
+  ITER_CTRL_RETURN,
+  iterCtrlBreakOuter,
+  iterCtrlContinueOuter,
+  MAX_ITER_INLINE_DEPTH,
+  planIterExpansion,
+  resolveUserIterFnDecl,
+  translateNestedIterCtrl,
+  type ForBodyFlowAnalysis,
+  type IterExpansionStrategy,
+  type IterYieldPlan,
+  type ResolvedUserIterFn,
+} from "./iter_inline.ts";
+
+export {
   lowerModuleRoots,
   type CompositeRootSpec,
   type FnPlanKey,

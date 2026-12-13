@@ -104,6 +104,8 @@ export function assembleMultiModuleOutputs(ctx: C99CodegenCtx): AssembledC99Outp
   ];
 
   // 3. 为每个模块生成独立的 .jni -> .h 防火墙头文件（只含对外公开/跨模块原型，绝不含私有 static 函数）
+  //    P-23b §3.5：跨模块 pub iter fn 展开引用的定义模块私有符号按需输出至 <mod_slug>.iter.internal.h，绝不污染 <mod_slug>.h
+  const iterInternalHeaderByMod = new Map<string, string>();
   for (const info of modInfos) {
     const ubuf = ctx.unitBuffers.get(info.modKey);
     const guard = includeGuardName(info.headerName);
@@ -124,6 +126,29 @@ export function assembleMultiModuleOutputs(ctx: C99CodegenCtx): AssembledC99Outp
       filename: info.headerName,
       content: hLines.join("\n"),
     });
+
+    const iterProtos = ubuf?.internalIterFwdDecls ?? [];
+    if (iterProtos.length > 0) {
+      const iterHdrName = `${info.slug}.iter.internal.h`;
+      const iterGuard = includeGuardName(iterHdrName);
+      const iterLines: string[] = [
+        `#ifndef ${iterGuard}`,
+        `#define ${iterGuard}`,
+        `/* Internal Iter-Inline Promotion Header for ${info.modKey} (P-23b §3.5: never included by public ${info.headerName}) */`,
+        `#include "jn_common.h"`,
+        ``,
+        ...iterProtos,
+        ``,
+        `#endif /* ${iterGuard} */`,
+        ``,
+      ];
+      headers.push({
+        modKey: info.modKey,
+        filename: iterHdrName,
+        content: iterLines.join("\n"),
+      });
+      iterInternalHeaderByMod.set(info.modKey, iterHdrName);
+    }
   }
 
   // 4. 构建公共实现单元 jn_common.c（串池、派生辅助、错误注册表、6 槽虚表、GC 类型表）
@@ -155,13 +180,25 @@ export function assembleMultiModuleOutputs(ctx: C99CodegenCtx): AssembledC99Outp
     },
   ];
 
-  // 5. 为每个模块生成独立实现单元 <mod_slug>.c（私有函数 static 隔离在本 TU 内）
+  // 5. 为每个模块生成独立实现单元 <mod_slug>.c（私有函数 static 隔离在本 TU 内；按需 #include 自身及跨模块依赖的 .iter.internal.h）
   for (const info of modInfos) {
     const ubuf = ctx.unitBuffers.get(info.modKey);
+    const iterIncSet = new Set<string>();
+    const selfIterHdr = iterInternalHeaderByMod.get(info.modKey);
+    if (selfIterHdr !== undefined) iterIncSet.add(selfIterHdr);
+    const crossDeps = ctx.mono.iterCrossModDeps.get(info.modKey);
+    if (crossDeps !== undefined) {
+      for (const depMod of crossDeps) {
+        const depHdr = iterInternalHeaderByMod.get(depMod);
+        if (depHdr !== undefined) iterIncSet.add(depHdr);
+      }
+    }
+    const iterIncludes = [...iterIncSet].map((h) => `#include "${h}"`);
     const cLines: string[] = [
       `/* Module Implementation Unit for ${info.modKey} */`,
       `#include "jn_common.h"`,
       ...allModIncludes,
+      ...iterIncludes,
       ``,
       `/* ==== Module-Local Frame & Closure Typedefs ==== */`,
       ...(ubuf?.typedefs ?? []),
@@ -185,10 +222,12 @@ export function assembleMultiModuleOutputs(ctx: C99CodegenCtx): AssembledC99Outp
 
   // 6. 生成入口单元 jn_entry.c（int main(void) 与蓝图测试驱动）
   const entryBuf = ctx.unitBuffers.get("__entry__");
+  const allIterInternalIncludes = [...iterInternalHeaderByMod.values()].map((h) => `#include "${h}"`);
   const entryLines: string[] = [
     `/* Program / Blueprint Test Entry Point */`,
     `#include "jn_common.h"`,
     ...allModIncludes,
+    ...allIterInternalIncludes,
     ``,
     `/* ==== Entry-Local Frame & Closure Typedefs ==== */`,
     ...(entryBuf?.typedefs ?? []),
@@ -227,6 +266,7 @@ export function assembleMultiModuleOutputs(ctx: C99CodegenCtx): AssembledC99Outp
     ...ctx.bufCommonExterns,
     ...ctx.bufFwdDecls,
     ...modInfos.flatMap((m) => ctx.unitBuffers.get(m.modKey)?.publicFwdDecls ?? []),
+    ...modInfos.flatMap((m) => ctx.unitBuffers.get(m.modKey)?.internalIterFwdDecls ?? []),
     ...modInfos.flatMap((m) => ctx.unitBuffers.get(m.modKey)?.privateFwdDecls ?? []),
     ...(entryBuf?.privateFwdDecls ?? []),
     ``,

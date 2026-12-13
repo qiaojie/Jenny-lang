@@ -1,0 +1,14 @@
+// case: E0105-N54
+// spec: R01 §6.2、R14（P-23b v1.2 Q4）：impl Trait for T 块内禁止声明 iter fn，语法层报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+trait Marker {}
+struct S { x: i64 }
+
+impl Marker for S {
+  iter fn items(self) -> i64 {
+    yield self.x
+  }
+}

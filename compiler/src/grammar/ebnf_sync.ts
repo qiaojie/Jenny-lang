@@ -148,7 +148,6 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
  * （防 staleness：规范撤销 deferred 标注时 check 会报白名单过期）。
  */
 const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
-  ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
 ]);
@@ -167,7 +166,8 @@ const B3_DEFERRED_UNANNOTATED: ReadonlyMap<string, string> = new Map([
  * （规范演进时强制人工分诊，禁止静默归类）。
  */
 const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
-  ["FnHeader", '"iter" 前缀 deferred（产生式尾注）'],
+  ["FnHeader", '"async" 前缀 deferred（产生式尾注）'],
+  ["IterFnDecl", "`mut self` 与非接收者 `mut`/`own` 形参 deferred（产生式尾注，受 E0109 门禁）"],
   ["BaseType", "heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）"],
   ["RefCtor", "heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）"],
   ["NewHead", "heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）"],

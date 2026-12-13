@@ -1186,8 +1186,9 @@ function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
       // drop x ≡ 提前执行作用域出口动作：按 own 消费处理，σ → Moved，出口不再析构（drop 提案 §1）
       return [{ kind: "expr", expr: { kind: "own", inner: buildBcExpr(bctx, s.target), drop: true, span: s.span }, span: s.span }];
     case "YieldStmt":
+      return [{ kind: "yield", value: buildBcExpr(bctx, s.value), span: s.span }];
     case "ExprStmt":
-      return [{ kind: "expr", expr: buildBcExpr(bctx, s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
+      return [{ kind: "expr", expr: buildBcExpr(bctx, s.expr), span: s.span }];
     case "GuardStmt": {
       const { trueStmts } = isBindStmts(bctx, s.cond);
       return [
@@ -1224,21 +1225,70 @@ function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
       ];
     }
     case "ForStmt": {
-      // B-α：iter fn 调用作源时宿主归一化为接收者——ownership 按 `v` 而非整颗 `v.enumerate()` 判借用
-      const iterSrc: Expr =
-        s.iterFn !== undefined && s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr"
-          ? s.iter.callee.target
-          : s.iter;
-      const iterExpr = buildBcExpr(bctx, iterSrc);
+      const meta = s.iterFn;
+      const isUserIter = meta !== undefined && (meta.kind === "user_free" || meta.kind === "user_method");
+      const isExplicitCall = meta !== undefined && meta.implicit !== true && s.iter.kind === "CallExpr";
+      const isUserFreeCall = isExplicitCall && meta.kind === "user_free";
+      const isMethodCall = isExplicitCall && !isUserFreeCall && s.iter.callee.kind === "FieldExpr";
+      // B-α / P-23b v1.2：显式方法 iter fn 调用将宿主归一化为接收者；隐式协议与内建借用保留 s.iter；自由 iter fn 附加实参入 iterArgs
+      let iterSrc: Expr | null = s.iter;
+      let iterArgs: BcExpr[] = [];
+      if (isMethodCall) {
+        const call = s.iter as Extract<Expr, { kind: "CallExpr" }>;
+        iterSrc = (call.callee as Extract<Expr, { kind: "FieldExpr" }>).target;
+        iterArgs = call.args.map((a) => buildBcExpr(bctx, a.value));
+      } else if (isUserFreeCall) {
+        const call = s.iter as Extract<Expr, { kind: "CallExpr" }>;
+        iterSrc = null;
+        iterArgs = call.args.map((a) => buildBcExpr(bctx, a.value));
+      }
+      const iterExpr: BcExpr = iterSrc !== null ? buildBcExpr(bctx, iterSrc) : opaque(s.iter.span);
+      // 查目标用户 iter fn 的 FlowImpl 键与非 self 形参名表，供 YieldOrigin 映射
+      let iterFlowKey: string | undefined = undefined;
+      let iterParamNames: string[] = [];
+      if (isUserIter && meta !== undefined) {
+        if (meta.kind === "user_free") {
+          const fnDecl =
+            (meta.declKey !== undefined ? bctx.declIdx?.fns.get(meta.declKey) : undefined) ??
+            (meta.methodName !== undefined ? bctx.declIdx?.fns.get(meta.methodName) : undefined);
+          iterFlowKey = meta.declKey ?? meta.methodName;
+          if (fnDecl !== undefined) iterParamNames = fnDecl.params.map((p) => p.name);
+        } else if (meta.kind === "user_method") {
+          const mname = meta.methodName ?? "";
+          const provs = bctx.declIdx?.memberAll.get(mname) ?? [];
+          const hit =
+            provs.find((pr) => meta.implId !== undefined && `${pr.entity.id}` === meta.implId) ??
+            provs.find((pr) => pr.entity.trait === null && meta.ownerKey !== undefined && pr.entity.head === meta.ownerKey && pr.fn.isIter);
+          if (hit !== undefined) {
+            iterParamNames = hit.fn.params.filter((p) => !p.isSelf).map((p) => p.name);
+          }
+          iterFlowKey =
+            meta.implId !== undefined && mname !== ""
+              ? `${meta.implId}#${mname}`
+              : meta.ownerKey !== undefined && mname !== ""
+                ? `${meta.ownerKey}.${mname}`
+                : undefined;
+        }
+      }
+      const iterYield = isUserIter
+        ? {
+            ...(iterFlowKey !== undefined ? { flowKey: iterFlowKey } : {}),
+            recv: iterSrc !== null ? iterExpr : null,
+            args: iterArgs,
+            consuming: meta?.consuming === true,
+            paramNames: iterParamNames,
+          }
+        : undefined;
       const binds: BcStmt[] = [];
       const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
       if (s.itemPattern !== null) {
-        // P-29 FC-10：for 元组模式遍历（借用遍历各分量按 elem + tupleIndex 借用；for own 消费遍历全部叶绑定为 consume）
+        // P-29 FC-10 / P39-2：for 元组模式遍历（借用遍历各分量按 elem + tupleIndex 借用；for own 消费遍历全部叶绑定为 consume）
         const pbinds: ProducedBind[] = [];
         patternBinds(bctx, s.itemPattern, [{ kind: "elem" }], pbinds);
         const forceConsume = s.itemMode === "own";
         for (const b of pbinds) {
-          binds.push(bindStmt(bctx, forceConsume ? { ...b, borrow: "consume" } : b, iterExpr, false, s.itemType ?? s.itemTy ?? null));
+          const stBind = bindStmt(bctx, forceConsume ? { ...b, borrow: "consume" } : b, iterExpr, false, s.itemType ?? s.itemTy ?? null);
+          binds.push(iterYield !== undefined && stBind.kind === "bind" ? { ...stBind, iterYield } : stBind);
         }
       } else if (isRange && s.item !== null) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
@@ -1266,20 +1316,24 @@ function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
           ty: coreType(bctx, s.itemType) ?? toCoreType(s.itemTy ?? null, bctx),
           init: opaque(s.span),
           dropSrc: { ty: s.itemType ?? s.itemTy ?? null, sel: [] },
+          ...(iterYield !== undefined ? { iterYield } : {}),
           span: s.span,
         });
       } else if (s.item !== null && s.second !== null) {
-        // 双绑定 `for i, x in c.enumerate()`：下标恒为按值绑定（core/02 §4.5）
+        // 内建 enumerate() 第一绑定恒为 isize 下标（borrow: null）；用户二元 iter fn 第一绑定同样为借出元素（支持视图/UniqueMove）
+        const firstIsUserElem = isUserIter && meta?.binary === true;
         binds.push({
           kind: "bind",
           name: s.item,
           mutable: false,
           consuming: false,
-          borrow: null,
-          host: null,
-          sel: null,
+          borrow: firstIsUserElem ? "borrow" : null,
+          host: firstIsUserElem ? iterExpr : null,
+          sel: firstIsUserElem ? [{ kind: "elem" }] : null,
           ty: coreType(bctx, s.itemType) ?? toCoreType(s.itemTy ?? null, bctx) ?? { kind: "name", name: "i64", args: [] },
           init: opaque(s.span),
+          ...(firstIsUserElem ? { dropSrc: { ty: s.itemType ?? s.itemTy ?? null, sel: [] } } : {}),
+          ...(firstIsUserElem && iterYield !== undefined ? { iterYield } : {}),
           span: s.span,
         });
         binds.push({
@@ -1293,6 +1347,7 @@ function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
           ty: coreType(bctx, s.secondType) ?? toCoreType(s.secondTy ?? null, bctx),
           init: opaque(s.span),
           dropSrc: { ty: s.secondType ?? s.secondTy ?? null, sel: [] },
+          ...(iterYield !== undefined ? { iterYield } : {}),
           span: s.span,
         });
       }
@@ -1303,12 +1358,18 @@ function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
           expr: {
             kind: "loop",
             cond:
-              s.iterMode === "own"
-                ? { kind: "own", inner: iterExpr, span: s.iter.span }
-                : iterExpr,
+              iterSrc === null
+                ? null
+                : s.iterMode === "own"
+                  ? { kind: "own", inner: iterExpr, span: s.iter.span }
+                  : iterExpr,
             body: [{ kind: "block", stmts: [...binds, ...inner.stmts], span: inner.span }],
             label: s.label,
             iter: iterExpr,
+            ...(iterArgs.length > 0 ? { iterArgs } : {}),
+            ...(iterFlowKey !== undefined ? { iterFlowKey } : {}),
+            ...(isUserIter ? { isUserIter: true } : {}),
+            ...(meta?.consuming === true ? { iterConsuming: true } : {}),
             span: s.span,
           },
           span: s.span,
@@ -1505,11 +1566,19 @@ function pushFn(bctx: BorrowCfgBuildCtx, fn: FnDecl, owner: string | null, selfT
       if (!typeParams.includes("Self")) typeParams.push("Self");
       typeParamBounds["Self"] = [...traitSelfBounds];
     }
+    const iterConsuming = fn.isIter === true && fn.params.some((p) => p.isSelf && p.mode === "own");
+    const iterBinary =
+      fn.isIter === true &&
+      !iterConsuming &&
+      fn.ret !== null &&
+      fn.ret.type.kind === "TypeTuple" &&
+      fn.ret.type.items.length === 2;
     fns.push({
       name: fn.name,
       owner,
       implKey,
       isDrop,
+      ...(fn.isIter === true ? { isIter: true, iterConsuming, iterBinary } : {}),
       safe: fn.attrs.some((a) => a.name === "safe" && a.args.length === 1 && a.args[0]?.kind === "string" && a.args[0].text.length > 2),
       typeParams,
       typeParamBounds,

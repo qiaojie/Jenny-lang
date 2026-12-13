@@ -1,8 +1,22 @@
 {
+  "schema_version": 1,
   "batch_id": "B-20261214-p23b-p39-2",
   "seed_range": [
     372486000,
     372487000
   ],
-  "used": []
+  "allocations": [
+    {
+      "seed": 372486000,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-14T04:22:00Z"
+    },
+    {
+      "seed": 372486001,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-14T04:22:00Z"
+    }
+  ]
 }

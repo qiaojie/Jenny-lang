@@ -266,7 +266,7 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
              val cap: isize = self.slots.cap()
              while idx < cap {
                  if self.slots.take(idx) is some(own entry) {
-                     yield own (own entry.key, own entry.val)
+                     yield (own entry.key, own entry.val)
                  }
                  idx += 1
              }

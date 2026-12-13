@@ -6,6 +6,8 @@ export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 
 export const E0117 = "E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED";
 
+export const E0120 = "E0120_YIELD_OUTSIDE_ITER_FN";
+
 export const E0208 = "E0208_MOVE_OUT_OF_SHARED_GC";
 
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
@@ -98,6 +100,8 @@ export const E0517 = "E0517_DROP_ON_SPECIALIZED_IMPL";
 
 export const E0228 = "E0228_DROP_HOOK_ILLEGAL";
 
+export const E0229 = "E0229_YIELD_IN_RESTRICTED_BLOCK";
+
 export const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
 
 export const E0518 = "E0518_AMBIGUOUS_ASSOC_FN_CALL";
@@ -138,6 +142,8 @@ export const E0352 = "E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY";
 
 export const E0353 = "E0353_REDUNDANT_GC_WEAK_NULLABLE";
 
+export const E0354 = "E0354_ITER_FN_RECURSION_OR_DEPTH";
+
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 
 export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
@@ -167,7 +173,10 @@ export const FIX = {
   [E0216]: "heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p（只读）、mut *p（可变）或 own *p（拆盒），或把目标改成 heap T（按堆签名传）；存储跨越在每个位置都要显式。",
   [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
-  [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
+  [E0349]: "iter fn 调用（或 iter fn 名本身）不是普通函数值：只能直接作 `for ... in <iter-call>` / `for own ... in own <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图或收集到 Vec。",
+  [E0120]: "`yield` 仅允许写在 `iter fn` 函数体顶层或常规控制流内（禁止出现在普通 `fn`、闭包体或规约表达式中）。",
+  [E0229]: "`yield` 禁止出现在 `mask [...]` / `uncheck(...)` / `rcheck(...)` 受限块内部：请先在受限块内取出待产出值到局部变量，离开块后再 `yield`。",
+  [E0354]: "消除 `iter fn` 静态调用图中的直接/间接递归环，或将非递归嵌套展开深度控制在 16 层以内（R01 §6.2）。",
   [E0351]: "`?.` 只支持字段访问 `p?.field`，不能接调用：先判空再调——`if p != null { p.m(...) }`、`match p { null -> … some(q) -> q.m(...) }`，或 `(p ?? default).m(...)`。",
   [E0352]: "`fill` 把同一个值按位复制成 N 份，需要析构的元素会被析构 N 次：改成逐元素写法 `[2]S { S { … }, S { … } }`；或先建空容器再逐个放入；或换成可平凡复制的元素类型（泛型元素在定义处写 `<T: TrivialCopy>`）。",
   [E0353]: "gc(weak) T 已内建 null（entry_idx = u32::MAX，Default = null），请去掉外层 `?` 直接写 `gc(weak) T`（next/03 §5.1）。",

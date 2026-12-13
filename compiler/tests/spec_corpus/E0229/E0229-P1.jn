@@ -1,0 +1,26 @@
+// case: E0229-P1
+// spec: R01 §6.2、R04 §5.3（P-23b v1.2）：uncheck / rcheck 围栏仅包非 yield 计算、yield 位于围栏外时合法
+// expect: -
+// mode: run
+// milestone: M5
+
+iter fn gen(xs: []i64) -> i64 {
+  var i: isize = 0
+  while i < xs.len() {
+    var v: i64 = 0
+    uncheck(xs) {
+      v = xs[i]
+    }
+    yield v
+    i = i + 1
+  }
+}
+
+fn run() -> i64 {
+  val a: [3]i64 = [1, 2, 3]
+  var s: i64 = 0
+  for x in gen(a.as_slice()) {
+    s = s + x
+  }
+  return s
+}

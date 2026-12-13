@@ -13276,6 +13276,28 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "[N]T",
+    "name": "into_iterate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "own",
+    "params": [],
+    "retOk": "T",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R01 §6.2.2`, `R08 §4.5`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
+    "host": "[N]T",
     "name": "enumerate",
     "status": "`现行`",
     "stage": 1,
@@ -15540,6 +15562,31 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "Vec",
+    "name": "into_iterate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "vec.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "own",
+    "params": [],
+    "retOk": "T",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R01 §6.2.2`, `R08 §4.5`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
+    "host": "Vec",
     "name": "enumerate",
     "status": "`现行`",
     "stage": 1,
@@ -16534,6 +16581,32 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retView": null,
     "contracts": [],
     "specRef": "`R01 §6.2.2`, `R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
+    "host": "InlineBuf",
+    "name": "into_iterate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "own",
+    "params": [],
+    "retOk": "T",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R01 §6.2.2`, `R08 §4.5`",
     "isTargetAlias": false,
     "isIter": true
   },

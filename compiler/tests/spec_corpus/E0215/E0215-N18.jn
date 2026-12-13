@@ -1,0 +1,24 @@
+// case: E0215-N18
+// spec: R08 §4.4、R09 §4.3、R15（P-23b v1.2 Q7）：iter fn 经 gc 路径产出源自宿主字段的借用视图跨 gc 边界报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+struct Holder {
+  name: String,
+}
+
+impl Holder {
+  iter fn names(self) -> str {
+    yield self.name.as_str()
+  }
+}
+
+fn bad() -> i64 {
+  val g: gc Holder = new gc Holder { name: String.from_str("hi") }
+  var n: i64 = 0
+  for s in g.names() {
+    n = n + s.len().as<i64>()
+  }
+  return n
+}

@@ -1419,9 +1419,13 @@ export class Parser {
       ret = this.parseReturnSpec();
       if (isConst && ret.error !== null) {
         this.noteParseError("`const fn` 返回类型不能携带错误联合 `! E`（R14 ConstFnDecl）", "将返回类型改为纯 `TypeExpr`。", ret.error.span);
+      } else if (isIter && ret.error !== null) {
+        this.noteParseError("`iter fn` 产出类型不能携带错误联合 `! E`（R01 §6.2 / R14 IterReturnSpec）", "将产出类型改为纯 `TypeExpr`（不含 `! E`）。", ret.error.span);
       }
     } else if (isConst) {
       this.noteParseError("`const fn` 必须显式标注返回类型 `-> TypeExpr`（R14 ConstFnDecl）", "在形参列表后补充 `-> 返回类型`。", this.peek().span);
+    } else if (isIter) {
+      this.noteParseError("`iter fn` 必须显式标注产出元素类型 `-> TypeExpr`（R01 §6.2 / R14 IterFnDecl）", "在形参列表后补充 `-> 元素类型`。", this.peek().span);
     }
     let mask: string[] | null = null;
     const contracts: ContractClause[] = [];

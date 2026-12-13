@@ -1,0 +1,13 @@
+// case: E0349-N7
+// spec: R01 §6.2、R15（P-23b v1.2）：用户 iter fn 名当作一等函数值引用报 E0349
+// expect: E0349
+// mode: run
+// milestone: M5
+
+iter fn gen() -> i64 {
+  yield 1
+}
+
+fn bad() {
+  val f = gen
+}

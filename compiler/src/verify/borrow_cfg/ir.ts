@@ -100,6 +100,14 @@ type BcExprNode =
       readonly label: string | null;
       /** `for` 的宿主容器表达式（迭代冻结的锚点，core/02 §4.4）；while 为 null */
       readonly iter: BcExpr | null;
+      /** P-23b v1.2：用户 `iter fn` 调用时的附加只读实参（全量参与冻结锁与 gc 读保护） */
+      readonly iterArgs?: readonly BcExpr[];
+      /** P-23b v1.2：用户 `iter fn` 对应的 FlowImpl 键（供 Tarjan 拓扑序与 YieldOrigin 查表） */
+      readonly iterFlowKey?: string;
+      /** P-23b v1.2：当前 `for` 是否调用用户 `iter fn`（区分内建容器 `for x in g.vec` 与用户借用 `iter fn` 整对象冻结） */
+      readonly isUserIter?: boolean;
+      /** P-23b v1.2 / P39-2：当前 `for` 是否消费式迭代（`own self` / `into_iterate`） */
+      readonly iterConsuming?: boolean;
       readonly span: SourceSpan;
     }
   | {
@@ -173,6 +181,14 @@ export type BcStmt =
        * `sel` 是从 `ty` 再往下选的路径；缺省时检查器按注解 / 初值到达类型 / 宿主类型加 `sel` 推出
        */
       readonly dropSrc?: { readonly ty: CoreTypeExpr | null; readonly sel: readonly BindSel[] };
+      /** P-23b v1.2：用户 `iter fn` 产出元素绑定的 YieldOrigin 映射上下文 */
+      readonly iterYield?: {
+        readonly flowKey?: string;
+        readonly recv: BcExpr | null;
+        readonly args: readonly BcExpr[];
+        readonly consuming: boolean;
+        readonly paramNames: readonly string[];
+      };
       readonly span: SourceSpan;
     }
   | {
@@ -202,6 +218,7 @@ export type BcStmt =
       readonly span: SourceSpan;
     }
   | { readonly kind: "return"; readonly value: BcExpr | null; readonly span: SourceSpan }
+  | { readonly kind: "yield"; readonly value: BcExpr; readonly span: SourceSpan }
   | { readonly kind: "raise"; readonly value: BcExpr | null; readonly span: SourceSpan }
   | { readonly kind: "break"; readonly label: string | null; readonly span: SourceSpan }
   | { readonly kind: "continue"; readonly label: string | null; readonly span: SourceSpan }
@@ -238,6 +255,10 @@ export interface BcFn {
   /** impl 实体方法的 FlowImpl 键 `${implId}#${name}`；自由函数/trait 成员为 null（回退 owner.name/name） */
   readonly implKey: string | null;
   readonly isDrop: boolean;
+  /** P-23b v1.2：当前函数是否为 `iter fn`（及其消费/二元标志） */
+  readonly isIter?: boolean;
+  readonly iterConsuming?: boolean;
+  readonly iterBinary?: boolean;
   /** 带非空申明文字的 `@safe("…")`（next/05 §5.2）：消 W0201 逃逸警告；空串不消警，`@safe` 不豁免 E0202 / E0227 / E0335 */
   readonly safe?: boolean;
   readonly typeParams: readonly string[];

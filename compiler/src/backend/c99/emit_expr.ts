@@ -990,15 +990,30 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr, arenaChainForce
         emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
       }
     }
-    emitActiveFnStructInvariantCheck(ctx, "raise");
-    emitScopeExitDrops(ctx, 0);
-    ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
-    if (fn.isTestFn) {
-      ctx.emitLine(`__jn_err_drop(${errVar});`);
-      ctx.emitLine(`if (out_fail != NULL) { *out_fail = "propagated Result error in test"; }`);
-      ctx.emitLine(`return false;`);
+    const hoisted = fn.hoistedYBody ?? null;
+    if (hoisted !== null) {
+      emitScopeExitDrops(ctx, 0);
+      ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
+      if (hoisted.outerIsTestFn) {
+        ctx.emitLine(`__jn_err_drop(${errVar});`);
+        if (hoisted.outFailPtrExpr !== null) {
+          ctx.emitLine(`if (${hoisted.outFailPtrExpr} != NULL) { *(${hoisted.outFailPtrExpr}) = "propagated Result error in test"; }`);
+        }
+      } else if (hoisted.retSlotPtrExpr !== null) {
+        ctx.emitLine(`*(${hoisted.retSlotPtrExpr}) = ${emitResultErrExpr(errVar, hoisted.outerRetAbi.layout!)};`);
+      }
+      ctx.emitLine(`return 2;`);
     } else {
-      ctx.emitLine(`return ${emitResultErrExpr(errVar, fnRetDesc!)};`);
+      emitActiveFnStructInvariantCheck(ctx, "raise");
+      emitScopeExitDrops(ctx, 0);
+      ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
+      if (fn.isTestFn) {
+        ctx.emitLine(`__jn_err_drop(${errVar});`);
+        ctx.emitLine(`if (out_fail != NULL) { *out_fail = "propagated Result error in test"; }`);
+        ctx.emitLine(`return false;`);
+      } else {
+        ctx.emitLine(`return ${emitResultErrExpr(errVar, fnRetDesc!)};`);
+      }
     }
     ctx.activeFn!.indent -= 1;
     ctx.emitLine(`}`);
@@ -1056,9 +1071,32 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr, arenaChainForce
         emitGcShadowSetSlot(ctx, inner.tempShadowSlotIdx, "NULL", ctx.siteLit(e.span));
       }
     }
+    const hoistedNull = fn.hoistedYBody ?? null;
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
-    if (fn.isTestFn) {
+    if (hoistedNull !== null) {
+      if (hoistedNull.outerIsTestFn) {
+        if (hoistedNull.outFailPtrExpr !== null) {
+          ctx.emitLine(`if (${hoistedNull.outFailPtrExpr} != NULL) { *(${hoistedNull.outFailPtrExpr}) = "propagated null in test"; }`);
+        }
+      } else if (hoistedNull.retSlotPtrExpr !== null) {
+        if (hoistedNull.outerRetAbi.isResult) {
+          const okTy = hoistedNull.outerRetSpec !== null ? ctx.substType(hoistedNull.outerRetSpec.type) : null;
+          if (okTy === null || okTy.kind !== "TypeNullable") {
+            throw new C99CodegenError(
+              "PROPAGATE_NULL_RET_MISMATCH",
+              `\`?\` 可空早退传播要求函数返回 T? 或 T? ! E`,
+              e.span,
+            );
+          }
+          const okNullExpr = emitNullableNullExpr(ctx, ctx.lowerLayout(okTy));
+          ctx.emitLine(`*(${hoistedNull.retSlotPtrExpr}) = ${emitResultOkExpr(okNullExpr, hoistedNull.outerRetAbi.layout!)};`);
+        } else {
+          ctx.emitLine(`*(${hoistedNull.retSlotPtrExpr}) = ${emitNullableNullExpr(ctx, hoistedNull.outerRetAbi.layout!)};`);
+        }
+      }
+      ctx.emitLine(`return 2;`);
+    } else if (fn.isTestFn) {
       ctx.emitLine(`if (out_fail != NULL) { *out_fail = "propagated null in test"; }`);
       ctx.emitLine(`return false;`);
     } else if (fn.retAbi.isResult) {

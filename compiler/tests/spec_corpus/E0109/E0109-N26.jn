@@ -1,0 +1,13 @@
+// case: E0109-N26
+// spec: R01 §6.2、P-23b v1.2 Q1：iter fn 暂不放开 mut self 接收者，门禁报 E0109
+// expect: E0109
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+
+impl S {
+  iter fn bad(mut self) -> i64 {
+    yield self.x
+  }
+}
