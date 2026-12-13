@@ -1,0 +1,23 @@
+// M07 跨模块：pub iter fn（多 yield）读私有 const、调私有自由函数与私有方法；跨模块消费 into_iterate 中途 break（C99 多 TU 链接、零泄漏）
+// expect: -
+// ret: 1019
+import lib.{Bag}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  val b: Bag = Bag.make()
+  :outer for x in b.lens() {
+    for y in b.lens() {
+      if y == 9 { continue :outer }
+      s = s + 0 * y
+    }
+  }
+  for x in b.lens() {
+    s = s + x
+  }
+  for own t in own Bag.make() {
+    s = s + t.len().as<i64>()
+    if t.len() == 2 { break }
+  }
+  return s
+}

@@ -1,0 +1,36 @@
+// H12 本地：gc 路径 KB 读守卫在 break / return 退出后释放，随后别名写不误报故障
+// expect: -
+// ret: 14
+struct Ring { data: Vec<i64> }
+impl Ring {
+  iter fn items(self) -> i64 {
+    var i: isize = 0
+    while i < self.data.len() {
+      yield self.data[i]
+      yield self.data[i] * 10
+      i = i + 1
+    }
+  }
+}
+fn first(g: gc Ring) -> i64 {
+  for x in g.items() {
+    if x > 0 { return x }
+  }
+  return 0
+}
+fn run() -> i64 {
+  var d: Vec<i64> = Vec.new()
+  d.push(1)
+  d.push(2)
+  val g: gc Ring = new gc Ring { data: own d }
+  val g2: gc Ring = g
+  var acc: i64 = 0
+  for x in g.items() {
+    acc = acc + x
+    if x == 10 { break }
+  }
+  g2.data.push(5)
+  acc = acc + first(g)
+  g2.data.push(6)
+  return acc + g.data.len().as<i64>() - 2
+}

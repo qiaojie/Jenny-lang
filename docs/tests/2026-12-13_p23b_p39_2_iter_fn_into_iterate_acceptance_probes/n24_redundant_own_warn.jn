@@ -1,0 +1,8 @@
+// N24 本地：消费 iter fn 对右值临时量多写 own 报 W0203（警告）
+// expect: W0203
+struct Bag { a: i64 }
+impl Bag {
+  iter fn into_iterate(own self) -> String {
+    yield own String.from_str("x")
+  }
+}

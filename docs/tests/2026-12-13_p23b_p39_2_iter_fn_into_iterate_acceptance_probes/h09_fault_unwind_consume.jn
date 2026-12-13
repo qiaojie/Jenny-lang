@@ -1,0 +1,26 @@
+// H09 本地：用户 into_iterate 内 drain Vec<heap Box> 时调用方故障，剩余元素与 iter 局部一次析构
+// expect: -
+// fault: DIVIDE_BY_ZERO
+struct Box { v: i64 }
+struct Bag { xs: Vec<heap Box>, extra: heap Box }
+impl Bag {
+  iter fn into_iterate(own self) -> heap Box {
+    val Bag { own xs, own extra } = own self
+    yield own extra
+    for own x in own xs {
+      yield own x
+    }
+  }
+}
+fn run() -> i64 {
+  var xs: Vec<heap Box> = Vec.new()
+  xs.push(new heap Box { v: 5 })
+  xs.push(new heap Box { v: 0 })
+  xs.push(new heap Box { v: 7 })
+  val b: Bag = Bag { xs: own xs, extra: new heap Box { v: 1 } }
+  var acc: i64 = 0
+  for own x in own b {
+    acc = acc + 100 / x.v
+  }
+  return acc
+}

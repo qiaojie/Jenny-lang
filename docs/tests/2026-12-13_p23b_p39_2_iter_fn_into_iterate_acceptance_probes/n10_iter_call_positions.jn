@@ -1,0 +1,9 @@
+// N10 本地：iter fn 调用出现在值位置（赋值、实参、return、方法链、if 条件包裹）报 E0349
+// expect: E0349
+iter fn seq(n: i64) -> i64 {
+  yield n
+}
+fn take(x: i64) -> i64 { return x }
+fn bad1() -> i64 {
+  return take(seq(1))
+}

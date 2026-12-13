@@ -1,0 +1,10 @@
+// N05 本地：泛型消费 iter fn 对未定泛型 T 具名位置漏写 own 报 E0211
+// expect: E0211
+struct Box1<T> {
+  v: T,
+}
+impl<T> Box1<T> {
+  iter fn into_iterate(own self) -> T {
+    yield self.v
+  }
+}

@@ -1,0 +1,43 @@
+// H04 本地：多 yield 站点 + 两侧 NeedsDrop 局部量 + break/continue/return 三类退出（ASan/LSan 零泄漏）
+// expect: -
+// ret: 30
+iter fn words() -> i64 {
+  val a: String = String.from_str("aaa")
+  yield a.len().as<i64>()
+  val b: String = String.from_str("bbbbb")
+  yield b.len().as<i64>()
+  var i: i64 = 0
+  while i < 5 {
+    val c: String = String.from_str("cc")
+    yield c.len().as<i64>() + i
+    i = i + 1
+  }
+}
+fn f_break() -> i64 {
+  var s: i64 = 0
+  for x in words() {
+    val t: String = String.from_str("t")
+    if x == 5 { break }
+    s = s + x + t.len().as<i64>()
+  }
+  return s
+}
+fn f_cont() -> i64 {
+  var s: i64 = 0
+  for x in words() {
+    val t: String = String.from_str("tt")
+    if x == 3 { continue }
+    s = s + x
+  }
+  return s
+}
+fn f_ret() -> i64 {
+  for x in words() {
+    val t: String = String.from_str("r")
+    if x == 4 { return x * 100 }
+  }
+  return -1
+}
+fn run() -> i64 {
+  return f_break() + f_cont() + f_ret() - 400 + 4
+}

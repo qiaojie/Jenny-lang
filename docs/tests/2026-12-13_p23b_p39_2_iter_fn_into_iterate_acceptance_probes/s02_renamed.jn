@@ -1,0 +1,18 @@
+// S02 改名对照（成对之二）：同 S01 改名无冲突版，结论须一致
+// expect: -
+// ret: 10
+iter fn upto(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield i
+    i = i + 1
+  }
+}
+fn run() -> i64 {
+  val m: i64 = 5
+  var s: i64 = 0
+  for k in upto(m) {
+    s = s + k
+  }
+  return s
+}

@@ -1,0 +1,25 @@
+// M03 类型别名：type R = ring.Ring，经别名构造与遍历
+// expect: -
+// ret: 970
+import ring
+
+type R = ring.Ring
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in ring.evens(4) {
+    s = s + x
+  }
+  val r: R = R.make(5, 7)
+  for x in r.iterate() {
+    s = s + x * 10
+  }
+  for k, v in r.pairs() {
+    s = s + k.as<i64>() + v
+  }
+  val r2: R = R.make(100, 200)
+  for own y in own r2.into_iterate() {
+    s = s + y
+  }
+  return s
+}

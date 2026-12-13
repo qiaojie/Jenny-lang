@@ -1,0 +1,19 @@
+// M06 模块限定反例：ring.each(v) 借用实参冻结，循环体 push 报 E0202；限定 iter 调用作值报 E0349
+// expect: E0202,E0349
+import ring
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s: i64 = 0
+  for x in ring.each(v) {
+    v.push(x)
+    s = s + x
+  }
+  return s
+}
+
+fn bad2() -> i64 {
+  val q = ring.evens(3)
+  return 0
+}

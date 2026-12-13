@@ -1,0 +1,9 @@
+// N12 本地：iter fn 体内嵌套闭包里写 yield 报 E0120
+// expect: E0120
+iter fn gen() -> i64 {
+  val f = fn() -> i64 {
+    yield 1
+    return 2
+  }
+  yield f()
+}

@@ -1,0 +1,38 @@
+module lib
+
+const BASE: i64 = 1000
+
+fn scale(x: i64) -> i64 {
+  return x * 3
+}
+
+pub struct Bag {
+  xs: Vec<String>,
+}
+
+impl Bag {
+  pub fn make() -> Bag {
+    var xs: Vec<String> = Vec.new()
+    xs.push(String.from_str("a"))
+    xs.push(String.from_str("bb"))
+    xs.push(String.from_str("ccc"))
+    return Bag { xs: own xs }
+  }
+  fn first_len(self) -> i64 {
+    return self.xs[0].len().as<i64>()
+  }
+  pub iter fn lens(self) -> i64 {
+    yield BASE + self.first_len()
+    var i: isize = 1
+    while i < self.xs.len() {
+      yield scale(self.xs[i].len().as<i64>())
+      i = i + 1
+    }
+  }
+  pub iter fn into_iterate(own self) -> String {
+    val Bag { own xs } = own self
+    for own s in own xs {
+      yield own s
+    }
+  }
+}

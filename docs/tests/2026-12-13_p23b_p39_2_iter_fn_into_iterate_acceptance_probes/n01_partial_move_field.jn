@@ -1,0 +1,22 @@
+// N01 本地：消费 iter fn 内单独 yield own UniqueMove 结构性字段（非 drain）报 E0214
+// expect: E0214
+struct U { d: Vec<i64> }
+struct Bag {
+  a: U,
+}
+impl Bag {
+  iter fn into_iterate(own self) -> U {
+    yield own self.a
+    yield own self.a
+  }
+}
+fn run() -> isize {
+  var d: Vec<i64> = Vec.new()
+  d.push(5)
+  val b: Bag = Bag { a: U { d: own d } }
+  var n: isize = 0
+  for own s in own b {
+    n = n + s.d.len()
+  }
+  return n
+}

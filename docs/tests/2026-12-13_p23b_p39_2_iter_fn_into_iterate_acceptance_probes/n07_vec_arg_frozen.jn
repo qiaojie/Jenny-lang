@@ -1,0 +1,19 @@
+// N07 本地：借用 iter fn 的 Vec 实参在循环体内 push 报 E0202
+// expect: E0202
+iter fn each(v: Vec<i64>) -> i64 {
+  var i: isize = 0
+  while i < v.len() {
+    yield v[i]
+    i = i + 1
+  }
+}
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s: i64 = 0
+  for x in each(v) {
+    v.push(x)
+    s = s + x
+  }
+  return s
+}

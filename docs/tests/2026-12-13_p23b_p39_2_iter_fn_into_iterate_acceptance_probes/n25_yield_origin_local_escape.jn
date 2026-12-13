@@ -1,0 +1,21 @@
+// N25 本地：YieldOrigin 溯源到调用方局部 String 的视图（In(s) 并集），从调用方 return 报 E0207
+// expect: E0207
+iter fn split_byte(s: str, sep: u8) -> str {
+  var start: isize = 0
+  var i: isize = 0
+  while i < s.len() {
+    if s.as_bytes()[i] == sep {
+      yield s.slice(start, i) catch _ { s }
+      start = i + 1
+    }
+    i = i + 1
+  }
+  yield s.slice(start, s.len()) catch _ { s }
+}
+fn bad() -> str {
+  val o: String = String.from_str("a,b")
+  for p in split_byte(o.as_str(), 44) {
+    return p
+  }
+  return ""
+}

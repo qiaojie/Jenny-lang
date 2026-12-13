@@ -1,0 +1,22 @@
+module b
+
+pub fn gen() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(1000)
+  return v
+}
+
+pub struct S {
+  v: Vec<i64>,
+}
+
+impl S {
+  pub fn new1() -> S {
+    var v: Vec<i64> = Vec.new()
+    v.push(50000)
+    return S { v: own v }
+  }
+  pub fn items(self) -> Vec<i64> {
+    return self.v.clone()
+  }
+}

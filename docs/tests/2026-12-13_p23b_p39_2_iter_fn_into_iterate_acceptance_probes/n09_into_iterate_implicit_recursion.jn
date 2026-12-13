@@ -1,0 +1,12 @@
+// N09 本地：into_iterate 经协议隐式 for own x in own self 自递归，必须报 E0354
+// expect: E0354
+struct S {
+  v: Vec<i64>,
+}
+impl S {
+  iter fn into_iterate(own self) -> i64 {
+    for own x in own self {
+      yield x
+    }
+  }
+}

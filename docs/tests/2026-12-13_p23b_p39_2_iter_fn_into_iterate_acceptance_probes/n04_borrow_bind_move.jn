@@ -1,0 +1,17 @@
+// N04 本地：借用 iter fn 产出 UniqueMove 元素，消费者 own 移出借用绑定必须报 E0211（三禁忌）
+// expect: E0211
+struct U { d: Vec<i64> }
+struct Bag { a: U }
+impl Bag {
+  iter fn items(self) -> U {
+    yield self.a
+  }
+}
+fn run() -> isize {
+  val b = Bag { a: U { d: Vec.new() } }
+  var out: Vec<U> = Vec.new()
+  for s in b.items() {
+    out.push(own s)
+  }
+  return out.len()
+}
