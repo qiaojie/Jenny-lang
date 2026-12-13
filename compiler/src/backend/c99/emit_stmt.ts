@@ -4043,13 +4043,13 @@ function emitAllFnsEntry(ctx: C99CodegenCtx, structuredValues = false): void {
     if (bpSet.has(f)) continue;
     if (modKeyIn(f, ctx.headKey) !== ctx.headKey) continue;
     for (const it of f.items) {
-      if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+      if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
         entryFnDecls.add(it);
       }
     }
   }
   const fns = ctx.mono.fns.filter(
-    (f) => f.ownerTypeKey === null && f.typeArgs.length === 0 && f.decl.params.length === 0 && f.modKey === ctx.headKey && entryFnDecls.has(f.decl),
+    (f) => !f.decl.isIter && f.ownerTypeKey === null && f.typeArgs.length === 0 && f.decl.params.length === 0 && f.modKey === ctx.headKey && entryFnDecls.has(f.decl),
   );
   const lines: string[] = [
     ...emitGoldenSinkHelperLines(),

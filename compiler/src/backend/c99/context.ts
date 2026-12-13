@@ -1016,7 +1016,7 @@ export class C99CodegenCtx {
         if (bpSet.has(f)) continue;
         if (modKeyIn(f, this.headKey) !== this.headKey) continue;
         for (const it of f.items) {
-          if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+          if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
             explicitSeeds.push({ fnName: it.name, typeArgs: [] });
           }
         }

@@ -9,16 +9,19 @@
 //   - T20_5：gc 路径 P4 只读通过、N6 别名写回双端报 RUNTIME_BORROW_VIOLATION，以及 MODE=3 强 gc 元素 for own；
 //   - T20_6：跨模块 pub iter fn 引用定义模块私有自由函数与私有方法，验证 <mod>.h 零污染与 <mod>.iter.internal.h 按需生成且多 TU 链接通过；
 //   - T20_7：m=0 空 iter fn 与 iter fn 委托调用多 yield iter fn 的早停传播；
-//   - T20_8：32 位目标（targetPtrBytes: 4）检查与 C99 生成，以及 ty_coverage 隐式 for 源节点定型守卫（第 0 步核对补充 #1a）。
+//   - T20_8：32 位目标（targetPtrBytes: 4）检查与 C99 生成，以及 tyCoverageGaps 隐式 for 源节点定型守卫（第 0 步核对补充 #1a / 返工 F3）；
+//   - T20_9：单 yield 直联嵌套委托三场景（单 yield 委托链、iter fn 内隐式协议 for 条件 yield、多 yield 包单 yield，返工 F1）；
+//   - T20_10：含顶层自由 iter fn 的文件在 C99 all_fns 与 jrt --all 双端均排除 iter fn 入口（返工 F2）。
 // 既可独立运行：`cd compiler && node tests/c99/p23b_p39_2_iter_fn_tests.ts`
 // 亦导出 `runP23bP392IterFnTests()` 接入 E49（tests/lower/c99_abi_lower_tests.ts T20）。
 // 约束：零模块级可变状态（E37 安全）；不引用 docs/tests/ 目录。
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildC99Binary,
@@ -29,6 +32,7 @@ import {
 import { load, runOne } from "../../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import type { ForStmt, Stmt } from "../../src/core/ast.ts";
+import { tyCoverageGaps } from "../../src/verify/ty_coverage.ts";
 
 export interface P23bP392TestSummary {
   readonly passed: number;
@@ -583,7 +587,7 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
       runDualInt(dir, cacheDir, f, "run", 32n);
     });
 
-    // 8. 32 位目标代码生成检查 + ty_coverage 隐式 for 源节点定型守卫（第 0 步核对补充 #1a）
+    // 8. 32 位目标代码生成检查 + tyCoverageGaps 隐式 for 源节点定型守卫（第 0 步核对补充 #1a / 返工 F3）
     runCase("T20_8_target32_codegen_and_implicit_for_ty_coverage", () => {
       const dir = mkdtempSync(join(rootTmp, "t20_8_"));
       const f = join(dir, "case.jn");
@@ -600,6 +604,7 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
           "    }",
           "  }",
           "}",
+          "iter fn gen() -> i64 { yield 1 }",
           "fn run() -> i64 {",
           "  var d: Vec<i64> = Vec.new()",
           "  d.push(4)",
@@ -609,6 +614,7 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
           "  var ib: InlineBuf<i64, 4> = InlineBuf.new()",
           "  ib.push(5)",
           "  for own y in own ib { acc = acc + y }",
+          "  for z in gen() { acc = acc + z }",
           "  return acc",
           "}",
         ].join("\n"),
@@ -616,22 +622,184 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
       );
       const prep32 = prepareCheckedCoreProgram(f, { targetPtrBytes: 4 });
       assert.equal(prep32.totalErrors, 0, `32 位检查失败：\n${formatCheckDiags(prep32)}`);
-      // 验证两个隐式 for 循环的 s.iter 表达式节点均带有非空 ty（仅显式 iter fn 调用免检）
-      const runFn = prep32.coreFiles[0]!.items.find((it) => it.kind === "FnDecl" && it.name === "run");
+      const coreFile = prep32.coreFiles[0]!;
+      const typeNames = new Set(["S", "Vec", "InlineBuf"]);
+      assert.deepEqual(tyCoverageGaps(coreFile, new Set(), typeNames), [], "正常定型后不应有 tyCoverageGaps");
+      const runFn = coreFile.items.find((it) => it.kind === "FnDecl" && it.name === "run");
       assert.ok(runFn !== undefined && runFn.kind === "FnDecl" && runFn.body !== null);
       const fors = runFn.body.stmts.filter((st): st is ForStmt => st.kind === "ForStmt");
-      assert.equal(fors.length, 2);
-      for (const fs of fors) {
+      assert.equal(fors.length, 3);
+      // 两个隐式 for 循环：清除 s.iter 的 ty 后 tyCoverageGaps 必须立即报出该节点（不能被 iterCalls 豁免）
+      for (const fs of [fors[0]!, fors[1]!]) {
         assert.equal(fs.iterFn?.implicit, true, "隐式 for 循环必须标记 iterFn.implicit === true");
         assert.ok(fs.iter.ty !== undefined, "隐式 for 循环的 s.iter 表达式必须由检查器定型（ty !== undefined）");
+        const savedTy = fs.iter.ty;
+        delete (fs.iter as { ty?: unknown }).ty;
+        try {
+          const gaps = tyCoverageGaps(coreFile, new Set(), typeNames);
+          assert.equal(gaps.length, 1, `清除隐式 for 源节点 ty 后应检出 1 个缺口，实得 ${gaps.length}`);
+          assert.equal(gaps[0], fs.iter, "检出的缺口节点必须正是被清 ty 的隐式 for 源表达式");
+        } finally {
+          (fs.iter as { ty?: unknown }).ty = savedTy;
+        }
+      }
+      // 显式 iter fn 调用 for z in gen()：CallExpr 保持豁免
+      const explicitFor = fors[2]!;
+      assert.notEqual(explicitFor.iterFn?.implicit, true, "显式 iter 调用不应标记 implicit");
+      const savedExplicitTy = explicitFor.iter.ty;
+      delete (explicitFor.iter as { ty?: unknown }).ty;
+      try {
+        assert.deepEqual(tyCoverageGaps(coreFile, new Set(), typeNames), [], "显式 for z in gen() 的 CallExpr 应保持豁免");
+      } finally {
+        if (savedExplicitTy !== undefined) (explicitFor.iter as { ty?: unknown }).ty = savedExplicitTy;
       }
       const gen32 = generateC99Program(
         { files: prep32.coreFiles, blueprintFiles: prep32.blueprintFiles, entryFile: f, targetPtrBytes: 4 },
         { entryMode: { kind: "fn", fnName: "run" } },
       );
       assert.ok(gen32.cSource.length > 0, "32 位目标 C99 生成应成功");
-      // 确认无多余未消费的 ForStmt
       void (fors as readonly Stmt[]);
+    });
+
+    // 9. 单 yield 直联嵌套委托三场景（返工 F1：h13 单 yield 委托链、h17 隐式协议条件 yield、h18 多 yield 包单 yield）
+    runCase("T20_9_single_yield_delegation_chains", () => {
+      // (a) 单 yield 委托链（wrap -> leaf 及多跳 d3 -> d2 -> d1 -> d0）
+      {
+        const dir = mkdtempSync(join(rootTmp, "t20_9a_"));
+        const f = join(dir, "case.jn");
+        writeFileSync(
+          f,
+          [
+            "iter fn leaf() -> i64 { yield 7 }",
+            "iter fn mid() -> i64 { for x in leaf() { yield x * 2 } }",
+            "iter fn wrap() -> i64 { for x in mid() { yield x + 3 } }",
+            "fn run() -> i64 {",
+            "  var s: i64 = 0",
+            "  for w in wrap() { s = s + w }",
+            "  return s",
+            "}",
+          ].join("\n"),
+          "utf8",
+        );
+        // 7 * 2 + 3 = 17
+        runDualInt(dir, cacheDir, f, "run", 17n);
+      }
+      // (b) iter fn 体内通过隐式协议 for x in s 条件 yield
+      {
+        const dir = mkdtempSync(join(rootTmp, "t20_9b_"));
+        const f = join(dir, "case.jn");
+        writeFileSync(
+          f,
+          [
+            "struct S { v: Vec<i64> }",
+            "impl S {",
+            "  iter fn iterate(self) -> i64 {",
+            "    for x in self.v {",
+            "      yield x * 2",
+            "    }",
+            "  }",
+            "}",
+            "iter fn evens(s: S) -> i64 {",
+            "  for x in s {",
+            "    if x % 4 == 0 { yield x }",
+            "  }",
+            "}",
+            "fn run() -> i64 {",
+            "  var v: Vec<i64> = Vec.new()",
+            "  v.push(1)",
+            "  v.push(2)",
+            "  v.push(3)",
+            "  val s = S { v: own v }",
+            "  var t: i64 = 0",
+            "  for x in s { t = t + x }",
+            "  for x in evens(s) { t = t + x * 100 }",
+            "  return t",
+            "}",
+          ].join("\n"),
+          "utf8",
+        );
+        // (2 + 4 + 6) + 4 * 100 = 412
+        runDualInt(dir, cacheDir, f, "run", 412n);
+      }
+      // (c) 多 yield 外层 iter fn 包裹单 yield 内层 iter fn（m=2 包 m=1）
+      {
+        const dir = mkdtempSync(join(rootTmp, "t20_9c_"));
+        const f = join(dir, "case.jn");
+        writeFileSync(
+          f,
+          [
+            "iter fn leaf() -> i64 {",
+            "  yield 10",
+            "}",
+            "iter fn wrap() -> i64 {",
+            "  for x in leaf() {",
+            "    yield x + 1",
+            "  }",
+            "  yield 5",
+            "}",
+            "fn run() -> i64 {",
+            "  var s: i64 = 0",
+            "  for w in wrap() {",
+            "    s = s + w",
+            "  }",
+            "  return s",
+            "}",
+          ].join("\n"),
+          "utf8",
+        );
+        // 11 + 5 = 16
+        runDualInt(dir, cacheDir, f, "run", 16n);
+      }
+    });
+
+    // 10. 含自由 iter fn 的文件在 C99 all_fns 与 jrt --all 双端均排除 iter fn 入口（返工 F2）
+    runCase("T20_10_all_fns_excludes_free_iter_fn", () => {
+      const dir = mkdtempSync(join(rootTmp, "t20_10_"));
+      const f = join(dir, "case.jn");
+      writeFileSync(
+        f,
+        [
+          "iter fn seq() -> i64 {",
+          "  yield 10",
+          "  yield 20",
+          "}",
+          "fn sum_seq() -> i64 {",
+          "  var acc: i64 = 0",
+          "  for x in seq() { acc = acc + x }",
+          "  return acc",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      // C99 all_fns 模式：编译并运行成功，仅执行 sum_seq，不包含 iter fn seq
+      const prep = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
+      assert.equal(prep.totalErrors, 0, `check 失败：\n${formatCheckDiags(prep)}`);
+      const gen = generateC99Program(
+        { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryFile: f, targetPtrBytes: 8 },
+        { entryMode: { kind: "all_fns", structuredValues: true } },
+      );
+      const tc = detectC99Toolchain();
+      assert.ok(tc !== null, "缺少 C99 工具链");
+      const bin = join(dir, "all_fns_bin");
+      const build = buildC99Binary(gen, { cc: tc.cc, outputPath: bin, cacheDir });
+      const run = runC99Binary(build.binaryPath);
+      assert.equal(run.exitCode, 0, `C99 all_fns 运行失败：\n${run.stdout}\n${run.stderr}`);
+      assert.ok(run.stdout.includes("@@DIFF_FN sum_seq => ok int:30"), `C99 all_fns 缺少 sum_seq 输出：\n${run.stdout}`);
+      assert.ok(!run.stdout.includes("@@DIFF_FN seq "), `C99 all_fns 不应驱动 iter fn seq：\n${run.stdout}`);
+
+      // jrt `jenny run --all --json` 模式：仅执行 sum_seq，不驱动 iter fn seq
+      const jennyEntry = resolve(dirname(fileURLToPath(import.meta.url)), "../../src/jenny.ts");
+      const cli = spawnSync(process.execPath, [jennyEntry, "run", f, "--all", "--json"], {
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      assert.equal(cli.status, 0, `jrt --all 运行失败：\n${cli.stdout}\n${cli.stderr}`);
+      const parsed = JSON.parse(cli.stdout) as { outcomes: { name: string; kind: string }[] };
+      assert.deepEqual(
+        parsed.outcomes.map((o) => `${o.name}:${o.kind}`),
+        ["sum_seq:pass"],
+        `jrt --all 应仅执行 sum_seq，实得：${JSON.stringify(parsed.outcomes)}`,
+      );
     });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });

@@ -4318,6 +4318,7 @@ export class JsGen {
     const callerScopes = this.scopes;
     const callerLoops = this.loops;
     const callerIterActive = this.iterExpandStack[this.iterExpandStack.length - 1];
+    const callerIterStackLen = this.iterExpandStack.length;
 
     // 辅助：在调用方作用域绑定本轮 yield 的元素并执行调用方循环体
     const emitBindYieldedItems = (
@@ -4521,7 +4522,7 @@ export class JsGen {
         this.scopes = callerScopes;
         this.loops = callerLoops;
         expandCtx.inIterBody = false;
-        if (callerIterActive !== undefined) callerIterActive.inIterBody = false;
+        const iterStackSave = this.iterExpandStack.splice(callerIterStackLen);
 
         try {
           const contLabel = `L_ic_${this.tmpN++}`;
@@ -4551,7 +4552,7 @@ export class JsGen {
           this.emit(`rt.unwindTo(${iterContDepth}, ${yst});`);
           this.emit(`rt.stackRestore(${iterBodySmark}, ${yst});`);
         } finally {
-          if (callerIterActive !== undefined) callerIterActive.inIterBody = true;
+          this.iterExpandStack.push(...iterStackSave);
           expandCtx.inIterBody = true;
           this.file = iterFileSave;
           this.curModKey = iterModSave;

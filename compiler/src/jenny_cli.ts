@@ -963,7 +963,7 @@ function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug")
       if (!entryFiles.has(resolve(inp.file))) continue;
       if (inp.fenceKind === "jenny_test") continue;
       for (const it of inp.ast.items) {
-        if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+        if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
           outcomes.push(drive(ld, it, decls, 0, targetModKeys));
         }
       }
