@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.m | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
-| P02 | T-20261213-fvm-2-scalar-loop-smt-z3 | 完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fv | 低 | 待处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P02 | T-20261213-fvm-2-scalar-loop-smt-z3 | 完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fv | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -75,6 +75,12 @@
 - **做了什么**：本次已经把 FVM-2 标量与控制流形式化验证引擎的 9 个核心模块和双层测试套件全部落地，涵盖 32/64 位双字长前置重检、四步循环剪切、线性被动化 SSA、Int/BitVec 双档 SMT-LIB2 编码、Z3 自动探测与超时重启看门狗以及可读反例还原。全部 34 组新建单元与真实 Z3 健全性用例一次全绿，4 刀撤回变异验证也 100% 精准击杀（期间还顺带发现并补强了嵌套循环出口写集的测试盲区），主控自检全量回归 50/50 与目录校验一致。目前已按要求补齐任务日志与交接汇总，工作区干净，等待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m15s · 测试耗时 20m35s · Token 786.1k（in 666.8k / out 119.3k / think 24.2k / cache 21.55M） · 2 轮
 - **相关产出**：提交 `1a633530` · [docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-13 19:12:24 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 1a73bbea 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261213-fvm-2-scalar-loop-smt-z3。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
+- **相关产出**：提交 `0ff9bc2e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,8 +88,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 51m22s（Agent 30m48s + 测试 20m35s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 51m37s（Agent 30m48s + 测试 20m49s）
 - **累计 Token 与费用**：agy 1.12M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 - **需你留意的任务事项（共 3 项）**：
