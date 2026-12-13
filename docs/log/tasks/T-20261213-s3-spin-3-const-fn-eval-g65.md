@@ -525,3 +525,39 @@
 - 按范围边界未实现 `@spin fn<T>`、`@spin for $k`、`@spin error`、`$` 词法、`.spun/` 两阶段管线与 `spin.feature(...)`（保持 `E0109` 门禁，留待 `S3-Spin-4`）；
 - 未触碰 `compiler/src/fv/**`、`compiler/tests/fv/**`、`library/std/` 与全局 `docs/tests/fuzz_seeds.json`；
 - `docs/ledger/spec_gap_ledger.md` 中 `G-65` 已按只追加规则标为 `已回填`（待独立验收通过后按归档 SOP 迁入 `spec_gap_ledger_archive.md`）；`P-30` 卷首与提案总表均已推进至 `S3-Spin-3` 自检通过、待独立验收。
+
+---
+
+## 15. 验收返工轮记录（2026-12-13）
+
+### 15.1 返工清单逐项处理（全部为根本解决，0 项临时补丁）
+
+| 返工条目 | 修复落点与核心实现 | 性质 |
+| :--- | :--- | :---: |
+| **[A] 泛型 `T: Eq` 自定义 `impl Eq` 失败关闭** | `decl_index.ts` 新增 `constPrivateExplicitEq`（补齐依赖 `.jn` 私有 `impl Eq` / `@operator("==")`）；`ctfe.ts` 在 `makeDeclConstEvalEnv` 透传 `hasExplicitEq`；`const_eval.ts` 新增 `rtValContainsExplicitEq`（未提供 `hasExplicitEq` 时对非 `Ordering` 的 `struct`/`enum` 保守失败关闭）并在 `evalBinaryValues` `==`/`!=` 分支中于直接 `null` 判空后拦截任何含自定义 `impl Eq` / `@operator("==")` 的值及复合值报 `E0355`（核对确认 `rtValEquals` 仅有此一处顶层调用点，`matchPattern` 不经 `rtValEquals`）；新增单分支语料 `E0355-N16.jn`（`struct`）与 `E0355-N17.jn`（`enum`） | **根本解决** |
+| **[B] 元组分量 `.pN` 读写** | `const_eval.ts` 新增 `parseTupleFieldIndex`（`/^p(0\|[1-9]\d*)$/`）替换原无效的 `/^\d+$/`（覆盖 `FieldExpr` 读取与 `AssignStmt` 中间路径/末段赋值 3 处）；新增正例语料 `E0355-P3.jn` 与 `c99_diff.ts` `G8:const_fn` 中 `overflowing_mul`/`overflowing_add`/`widening_mul`/`carrying_add` 的 `.p0`/`.p1` 64/32 位双端差分 | **根本解决** |
+| **[C] 泛型固有 `impl<T>` `const fn` 返回 `T` 与调用点代入** | `decl_rules.ts:757` 向 `checkConstPurity` 传入外层 `d.typeParams`，`ctfe.ts` 将外层非 const 类型形参及 `Self` 并入 `fnTpSet`；`decl_index.ts` 新增 `constMethodImpls` 并经 `ctfe.ts` / `buildConstIntIndex` 透传 `implTypeParams`；`const_eval.ts` `invokeConstFn` / `inferCallTypeSubst` 从 `callExpr.inst.call.implArgs` / `recvTy` / `targetExpr.ty` 代入 `impl<T>` 实参与 `Self`；补 `E0355-P3.jn` 与 `E50` `Wr<T>.get` / `elem_bytes` 三端差分 | **根本解决** |
+| **[D + D475] 负号直作整数字面量最小值** | `const_eval.ts` 新增共用助手 `evalNegIntLiteral`（严格遵守 `R02 §1.1` 第 3 条与 `R01 §2.7`：仅对未加括号的 `-<IntLit>` 先取负再按目标范围拟合，加括号 `-(128)` 仍按常规取负），同时接入第 1 层 `evalConstIntExpr`（直接常量路径，修复并推进 [`D475`](../../ledger/compiler.md#d475) 为 `已修，待独立验收`）与第 3 层 `evalExprRt`（`const fn`/`const {}` 路径）；`E0355-P3.jn` 覆盖 `i8`/`i16`/`i32`/`i64`/`isize` 最小值并在 `E50` 双端验证 | **根本解决** |
+| **[E] MA / MB 单因语料与文案锁** | 新增单因语料 `E0355-N18.jn`（仅定义闭包不调用、不触发编译期求值，锁定 MB）与 `E0355-N19.jn`（仅经 `fn` 类型形参间接调用、不含闭包，锁定 MA）；拆分 `const_fn_tests.ts` 用例 2 分别钉住 `"禁止定义闭包表达式"` 与 `"禁止间接函数值或闭包调用"` 文案 | **根本解决** |
+| **[小修 + impact-predict]** | `jenny_cli.ts` 第 549/822/1052/1222 行 `--target-os` 用法串补齐 `freebsd`；`target_config.ts` 第 115 行注释示例由 `i686`/`armv7`/`freebsd` 更新为 `mips`/`riscv32`/`solaris`（节号 `R19 §4`）；捕获屏障、`const {}` 可回填与 `return` 报错文案节号对齐 `R19 §3.2`（`spin_prune.ts` `.jni` `const {}` 对齐 `R05 §1 / R19 §3.1`）；更新 §9 `impact-predict` 纳入 `defect/d1`、`d1b`（`expected_new_reject`）与 `d2`、`d3`、`d4`、`l01`（`expected_new_accept`） | **根本解决** |
+
+### 15.2 返工提交与提交态实测结果（代码终版 `137ddccd4`）
+
+1. **返工代码提交**：`137ddccd4`（`[agy-code] fix(const_eval+decl_check): S3-Spin-3 验收返工——泛型 Eq 失败关闭、元组 .pN、泛型 impl<T>、负字面量最小值闭环 D475 与 MA/MB 单因语料`），后续仅提交中性文档 `docs/log/tasks/` 与 `docs/handoff/` 保留 `verify` 缓存供 `PREFLIGHT` 复用。
+2. **主控统一自检 `node tools/orchestrator.ts verify`（提交 `137ddccd4`，耗时 `1416.9s`，退出码 `0`，已入账）**：
+   - `preflight`：通过（`impact_scan` **0 处预测外变化**；`patch_census` 合计 **`S=102(+1) F=43(+1) T=5 R=214 W=166(+1) K=33 G=13`**，返工轮全部 7 列 0 新增；第 9 项未触及 `formal/` 跳过）；
+   - `regress`：**50 / 50 全部通过**；
+   - `regress --catalog`：**一致**。
+3. **专项与留出探针实测（提交 `137ddccd4`）**：
+   - `spec_corpus --only E0355`：**22 / 22 通过**（含新增 `N16`/`N17`/`N18`/`N19`/`P3`）；
+   - `tests/sema/const_fn_tests.ts`：**7 / 7 通过**；
+   - `tools/c99_diff.ts --filter G8:const_fn`：**2 / 2 通过**（`bits32_native=NATIVE_OK`，64 位 + 32 位双端比特级一致）；
+   - `tsc --noEmit`：**0 错误**；`lower_import_guard`：**147 文件 0 违规 / 47/47**；`state_guard`：**27/27 + 9/9**；
+   - 独立验收全部 48 条留出探针（`bash docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/run_probes.sh`）：**48 / 48 全部符合期望**——`defect/d1`、`d1b` 报 `E0355`；`defect/d2` 零诊断且三端（`jrt` / C99 64 / C99 32）均为 `14`；`defect/d3` 零诊断且三端均为 `42`；`defect/d4`、`defect/l01` 零诊断；`neg/n08` 数组与可空 `V?` 两处均报 `E0355`。
+4. **导出副本返工撤回变异（`git archive HEAD` 临时副本，完毕清理）**：
+   - **MA**（撤回 `ctfe.ts` `c.kind === "indirect"` 报错）：`E0355-N19` 变红（`rc=1`，0/1 缺 `E0355`）且 `const_fn_tests.ts` 变红（`rc=1`）；
+   - **MB**（撤回 `ctfe.ts` `ClosureExpr` 报错）：`E0355-N18` 变红（`rc=1`，0/1 缺 `E0355`）且 `const_fn_tests.ts` 变红（`rc=1`）；
+   - **M_eq**（撤回 `const_eval.ts` `rtValContainsExplicitEq` 守卫）：`E0355-N16` 与 `E0355-N17` 均变红（`rc=1`，0/2 缺 `E0355`）。
+5. **本轮告知项与流程摩擦**：
+   - 告知项：顺手经共用 `evalNegIntLiteral` 根治基线既有缺陷 [`D475`](../../ledger/compiler.md#d475) 并推进其台账状态为 `已修，待独立验收`；修复 `[A]` 同时补齐了 `neg/n08_composite_eq.jn` 中此前漏拦的 `V? == V?` 分支（该探针现稳定报 2 处 `E0355`）。
+   - 流程摩擦：本返工轮无新增流程摩擦（前序轮已上报的 `verify` 截断摩擦不重复上报）。

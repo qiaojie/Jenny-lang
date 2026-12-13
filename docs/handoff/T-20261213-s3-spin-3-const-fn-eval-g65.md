@@ -165,6 +165,32 @@
 - 严格未触碰 `compiler/src/fv/**`、`compiler/tests/fv/**`、`library/std/` 与全局 `docs/tests/fuzz_seeds.json`；
 - `@spin fn<T>`、`@spin for $k`、`@spin error`、`.spun/` 与 `spin.feature(...)` 继续保持 `E0109` 门禁，留待 `S3-Spin-4`。
 
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（工作分支 `orch/T-20261213-s3-spin-3-const-fn-eval-g65`）
+- **返工代码提交**：`137ddccd4`（已通过主控 `orchestrator.ts verify` 入账；全部为根本解决，0 项临时补丁）
+- **任务日志**：[`docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md`](../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md)（§15 返工轮记录）
+
+### 返工清单处理结果
+
+1. **[A] 泛型 `T: Eq` 自定义 `impl Eq` 失败关闭**：`const_eval.ts` 新增 `rtValContainsExplicitEq` 并接入 `decl_index.ts` / `ctfe.ts` 的 `hasExplicitEq`（含依赖 `.jn` `constPrivateExplicitEq`），凡 `==`/`!=`（直接 `== null` 判空与内建 `Ordering` 除外）涉及带自定义 `impl Eq` / `@operator("==")` 的结构体、枚举或复合值一律失败关闭报 `E0355`；`defect/d1`、`defect/d1b` 均报 `E0355`，新增语料 `E0355-N16.jn`（结构体）与 `E0355-N17.jn`（枚举）。
+2. **[B] 元组分量 `.pN` 支持**：`const_eval.ts` 新增 `parseTupleFieldIndex`（`/^p(0|[1-9]\d*)$/`）支持 `.pN` 读取与赋值；`defect/d2` 零诊断且三端均得 `14`；补正例语料 `E0355-P3.jn` 与 `E50` `G8:const_fn` 中 `overflowing_mul` / `overflowing_add` / `widening_mul` / `carrying_add` 的 `.p0`/`.p1` 64/32 位双端差分。
+3. **[C] 泛型固有 `impl<T>` `const fn` 返回 `T`**：`decl_rules.ts` + `ctfe.ts` 将外层 `impl<T>` 类型形参及 `Self` 并入 `fnTpSet`；`decl_index.ts` + `const_eval.ts` 透传 `implTypeParams` 并在调用点从 `implArgs` / `recvTy` 代入；`defect/d3` 零诊断且三端均得 `42`，并已纳入 `E0355-P3.jn` 与 `E50` 双端差分。
+4. **[D + D475] 负号直作整数字面量最小值**：`const_eval.ts` 新增共用助手 `evalNegIntLiteral` 按 `R02 §1.1` 第 3 条（保留 `R01 §2.7` `-(128)` 口径）同时修复 `const fn`/`const {}` 与直接常量路径；`defect/d4` 与 `defect/l01` 均零诊断，已按只追加规则推进 [`D475`](../ledger/compiler.md#d475) 为 `已修，待独立验收`，并在 `E0355-P3.jn` 覆盖 `i8`/`i16`/`i32`/`i64`/`isize` 最小值。
+5. **[E] MA / MB 单因语料补齐**：新增单因语料 `E0355-N18.jn`（仅定义闭包不调用）与 `E0355-N19.jn`（仅经 `fn` 形参间接调用），并拆分 `const_fn_tests.ts` 用例 2 钉住文案；导出副本撤回变异 **MA**（`E0355-N19` + `const_fn_tests`）、**MB**（`E0355-N18` + `const_fn_tests`）、**M_eq**（`E0355-N16`/`N17`）均 100% 变红。
+6. **[小修 + `impact-predict`]**：`jenny_cli.ts` 4 处 `--target-os` 用法串补 `freebsd`；`target_config.ts` 更新第 115 行过时注释；捕获屏障与 `const {}` 报错文案节号对齐 `R19 §3.2`（`spin_prune.ts` `.jni` 对齐 `R19 §3.1`）；任务日志 `impact-predict` 已覆盖 `defect/d1`、`d1b`、`d2`、`d3`、`d4`、`l01`。
+
+### 返工提交态实测（提交 `137ddccd4`）
+
+- **`node tools/orchestrator.ts verify`**：**通过（耗时 `1416.9s`，已入账）**
+  - `preflight`：通过（`impact_scan` **0 处预测外变化**；`patch_census` **`S=102(+1) F=43(+1) T=5 R=214 W=166(+1) K=33 G=13`**；`formal/` 未触及跳过）；
+  - `regress`：**50 / 50 全部通过**；
+  - `regress --catalog`：**一致**。
+- **专项与 48 条验收探针**：`E0355` 语料 **22/22**、`const_fn_tests` **7/7**、`c99_diff --filter G8:const_fn` **2/2（64/32 位 `NATIVE_OK`）**、`tsc` **0 错**、`lower_import_guard` **147 文件 0 违规 / 47/47**、`state_guard` **27/27 + 9/9**、`run_probes.sh` **48/48 全部符合期望**。
+
 ## 验收结论
 
 - **结论：** 退回返工
