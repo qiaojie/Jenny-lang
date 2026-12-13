@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,6 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ：本单需同步闭环已拍板选 A 的 D46 | 低 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 | P02 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 验收线退回（含健全性缺陷 1 个，自主返工）：R1（E0801 漏报）：verify/spec_purity.ts 的方法调用解析落空时静默放行。跨模块/跨包用 | 高 | 已处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
+| P03 | T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复：FVM-1 给循环 invariant | 低 | 待处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,6 +34,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 规范裁定：完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾  | 已拍板 | 选 B：按推荐 | [decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md) |
+| Q02 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 返工上限：FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复 | 待拍板 | — | [decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -99,6 +101,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 e65dd0c5 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261212-fvm-1-frontend-attrs-guards-d466。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
 - **相关产出**：提交 `5c701612`
+
+#### 步骤 8：验收前合并基准并解冲突（5 个文件）（2026-12-13 14:49:45 +09:00）
+
+- **做了什么**：这一步只是把最新的 develop 合进本单分支，没有动功能。有 5 处冲突：一处剪枝代码两边都改了，我把本单的新子句处理接到基准的新参数上，两边都保留；三条类型错误测试用例跟别的单撞了编号，保留对方的，本单的往后挪成 N460、N461、P130；台账两边都加了新条目，合在一起按编号排好。合并后一致性检查、类型检查和相关的 844 条测试用例全部通过；全量回归等由主控在合并提交上再跑。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m2s · 测试耗时 0s · Token 4.30M（in 38 / out 8.9k / think 1.5k / cache 4.26M） · $1.28 · 20 轮
+- **相关产出**：提交 `1d12944f`
+
+#### 步骤 9：独立验收（健全性缺陷待用户裁定）（2026-12-13 15:21:20 +09:00）
+
+- **做了什么**：这一轮实施方把上次退回的三处都修好了：调用跨模块、泛型、dyn 对象上“会改自身”的方法现在都能报错，子句顺序也按文法收紧了，我重放首轮全部探针并做撤回变异，确认都修到位。但复查时又发现一个同类漏洞：在循环 invariant 里用 `==` 这类用户自定义算符时，即使算符实现里在打印输出，也完全不报错，因为这条路径还是自己另外查表，而且查表的格式永远对不上，等于这项检查从没生效过。这和上次退回的问题是同一个根子，第二次出现，按规矩要停下来请你定。另外，经 trait 约束或 dyn 对象调用的只读方法，如果实现里有副作用该不该报错，规范没写清楚，也需要你给个口径。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m49s · 测试耗时 24m43s · Token 6.96M（in 50 / out 25.9k / think 6.4k / cache 6.87M） · $2.42 · 27 轮
+- **相关产出**：提交 `ea7a2f8b` · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md)（共 16 个探针文件） · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework.md) · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -106,14 +120,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h45m（Agent 1h25m + 测试 1h20m）
-- **累计 Token 与费用**：agy 1.78M · claude 10.85M ($5.11)
+- **结论**：当前等待你拍板（返工上限：FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复）。
+- **总耗时拆解**：总 3h20m（Agent 1h35m + 测试 1h45m）
+- **累计 Token 与费用**：agy 1.78M · claude 22.11M ($8.81)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 基线编译器尚无既有的 R05 §2.2 契约纯度检查路径，本单新建单源模块 verify/spec_purity.ts 并顺排登记 E0801_IMPURE_SPEC_EXPR（现行），首期覆盖本单新增的循环 invariant/decreases 与函数 decreases，不回溯收紧存量 requires/ensures/struct invariant。
   - D466 按用户决策 Q1=B 落地（块结尾 } 语句自终结免 ;，非块语句同行无 ; 报 E0105），同步修复 17 个历史同行漏 ; 的 E0345 语料，并将 D466 台账与 P-41 提案状态更新为“待独立验收”。
   - 历史评审探针 b2_loop_invariant_newline.jn 与 x1_brace_on_own_line.jn 落地后解析错清零，但因探针调用未导入的 print(i) 报 E0347，在 impact_scan 中归为 expected_other_change（非 new_accept）；b3_verify_attr.jn 零诊断通过，x17 精确报 E0105。
   - 本批次 fuzz 种子 741214000（3000 轮、0 健全性缺陷）已登记至 docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json，未触碰全局 docs/tests/fuzz_seeds.json 与任何并发隔离红线文件。
   - 纯度检查已彻底移除 verify/spec_purity.ts 平行方法查表（净减 84 行），改为在 core/ast.ts Inst（NON_CHILD_KEYS）写入 decl_check 解析的 callee 单源摘要并对未解析调用一律失败关闭，patch_census 全 7 列增量为 +0。
+  - 本单语料撞号顺延：E0345-N456→N460、N457→N461、P129→P130（基准 S3-Spin-2 已占用原号）；任务日志 FC-9/FC-10/擦除对拍表和验收报告 M6 行里引用的地方已补注顺延。
+  - 合并时 spin_prune.ts 里循环 invariants/decreases 改为透传基准新增的 allowGenericPred，函数 decreases 与函数契约一样取 true，以便和基准 S3-Spin-2 的泛型谓词剪枝口径一致。
 <!-- ORCH:END:human_summary -->
