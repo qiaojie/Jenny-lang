@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -61,6 +61,12 @@
 - **做了什么**：已完成 FVM-3a 的开工触点盘点与设计卡落盘，并实测验证了配对蓝图合并、聚合体语法树形态与 Z3 5.4.1 数据类型求解能力。扫描中发现两个关键事实：配对文件里的结构体不变式与公开可见性只挂在蓝图侧需要合并，且用户手写的相等实现与自动派生相等的标记位不同，这两处均已写进失败关闭防线避免误判。设计方案把验证核拆成了十四层无环模块、零全局可变状态且严格守住文件边界，没有需要您拍板的规范或范围分歧，可交由验收线核对后进入实施。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m28s · 测试耗时 0s · Token 461.3k（in 390.2k / out 71.1k / think 32.6k / cache 7.61M） · 1 轮
 - **相关产出**：提交 `e868e091` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-14 03:03:12 +09:00）
+
+- **做了什么**：这一步只审实施方的设计方案，没有改代码。方案整体靠谱：拆模块的方式合规，结构体不变式“私有方法不假设、pub 出口和模块内 pub 调用点必检”的边界也和拍板设计一致，改动面只在验证器目录，不影响现有编译检查。我用导出副本实测发现一个漏洞：trait 的具体实现方法如果自己没写契约，会继承 trait 上写的 requires/ensures，但方案只看方法自身的契约，会把它当成“私有无契约助手”直接内联，从而漏检 trait 的前置条件。所以要求改用编译器里现成的统一契约合并函数，并把 trait 实现方法排除出内联范围；另外补了 5 条工程要求，之后直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m55s · 测试耗时 0s · Token 3.02M（in 60 / out 29.7k / think 22.0k / cache 2.86M） · $2.14 · 32 轮
+- **相关产出**：提交 `871a998b` · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -68,9 +74,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 10m28s（Agent 10m28s + 测试 0s）
-- **累计 Token 与费用**：agy 461.3k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 15m23s（Agent 15m23s + 测试 0s）
+- **累计 Token 与费用**：agy 461.3k · claude 3.02M ($2.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
