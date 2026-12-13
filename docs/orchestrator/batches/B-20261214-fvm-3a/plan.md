@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -56,7 +56,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-14 02:58:12 +09:00）
+
+- **做了什么**：已完成 FVM-3a 的开工触点盘点与设计卡落盘，并实测验证了配对蓝图合并、聚合体语法树形态与 Z3 5.4.1 数据类型求解能力。扫描中发现两个关键事实：配对文件里的结构体不变式与公开可见性只挂在蓝图侧需要合并，且用户手写的相等实现与自动派生相等的标记位不同，这两处均已写进失败关闭防线避免误判。设计方案把验证核拆成了十四层无环模块、零全局可变状态且严格守住文件边界，没有需要您拍板的规范或范围分歧，可交由验收线核对后进入实施。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m28s · 测试耗时 0s · Token 461.3k（in 390.2k / out 71.1k / think 32.6k / cache 7.61M） · 1 轮
+- **相关产出**：提交 `e868e091` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -64,9 +68,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 10m28s（Agent 10m28s + 测试 0s）
+- **累计 Token 与费用**：agy 461.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
