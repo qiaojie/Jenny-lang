@@ -944,6 +944,243 @@ fn use_float(x: f64) -> f64 {
     assert.ok(JSON.stringify(rFloat.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
   });
 
+  // =========================================================================
+  // 四、返工回归锁：缺陷 A（ensures 形参作用域）、缺陷 B（@trusted 表达式副作用）
+  //     与变异锁 MB / MF / MG
+  // =========================================================================
+
+  test("缺陷 A 反例锁：ensures 形参名不得被返回点内层同名局部变量遮蔽劫持（只读/mut/异型/.jni 配对）", () => {
+    const rRo = runVerify({
+      "shadow_ro.jn": `
+@verify("contracts")
+fn f(x: i64) -> i64
+    requires x == 1
+    ensures result == x
+{
+    if true {
+        val x: i64 = 2
+        return x
+    }
+    return x
+}
+`,
+    }, "shadow_ro.jn");
+    assert.equal(rRo.status, 1, "只读形参被内层 val x 遮蔽时 ensures result == x 绝不能判证毕");
+    assert.equal(rRo.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rRo.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rMut = runVerify({
+      "shadow_mut.jn": `
+@verify("contracts")
+fn f(mut x: i64) -> i64
+    requires x == 1
+    ensures x == 2
+{
+    x = 7
+    if true {
+        val x: i64 = 2
+        return 0
+    }
+    return 0
+}
+`,
+    }, "shadow_mut.jn");
+    assert.equal(rMut.status, 1, "mut 形参被内层 val x 遮蔽时 ensures x == 2 绝不能判证毕");
+    assert.equal(rMut.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rMut.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rBoolShadow = runVerify({
+      "shadow_bool.jn": `
+@verify("contracts")
+fn f(x: i64) -> i64
+    requires x == 1
+    ensures result == x
+{
+    if true {
+        val x: bool = true
+        return 1
+    }
+    return x
+}
+`,
+    }, "shadow_bool.jn");
+    assert.equal(rBoolShadow.status, 1, "异型内层遮蔽（D474 未裁定前）必须失败关闭，绝不判证毕");
+    assert.equal(rBoolShadow.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rBoolShadow.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rJni = runVerify({
+      "shadow_pair.jni": [
+        "```jenny_decl",
+        "module shadow_pair",
+        "",
+        '@verify("contracts")',
+        "pub fn bump(mut x: i64) -> i64",
+        "    requires x == 1",
+        "    ensures x == 2",
+        "```",
+      ].join("\n"),
+      "shadow_pair.jn": `
+module shadow_pair
+
+pub fn bump(mut x: i64) -> i64 {
+    x = 9
+    if x > 0 {
+        val x: i64 = 2
+        return 0
+    }
+    return 0
+}
+`,
+    }, "shadow_pair.jn");
+    assert.equal(rJni.status, 1, "配对 .jni ensures 不得被 .jn 返回点内层遮蔽劫持");
+    assert.equal(rJni.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rJni.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+  });
+
+  test("缺陷 B 反例锁：语句级 @trusted 赋值/var/val/复合赋值右侧含调用必失败关闭，纯标量赋值放行", () => {
+    const rAssign = runVerify({
+      "trusted_assign_call.jn": `
+fn g(mut y: i64) -> i64 {
+    y = 42
+    return 1
+}
+
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    var z: i64 = 0
+    @trusted("ext")
+    z = g(mut x)
+    return x
+}
+`,
+    }, "trusted_assign_call.jn");
+    assert.equal(rAssign.status, 1, "@trusted z = g(mut x) 绝不能判证毕");
+    assert.notEqual(rAssign.report?.status, "verified");
+    assert.ok(JSON.stringify(rAssign.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rVar = runVerify({
+      "trusted_var_call.jn": `
+fn g(mut y: i64) -> i64 {
+    y = 42
+    return 1
+}
+
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    @trusted("ext")
+    var w: i64 = g(mut x)
+    return x
+}
+`,
+    }, "trusted_var_call.jn");
+    assert.equal(rVar.status, 1, "@trusted var w = g(mut x) 绝不能判证毕");
+    assert.notEqual(rVar.report?.status, "verified");
+    assert.ok(JSON.stringify(rVar.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rCompound = runVerify({
+      "trusted_compound_call.jn": `
+fn g(mut y: i64) -> i64 {
+    y = 42
+    return 1
+}
+
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    var z: i64 = 0
+    @trusted("ext")
+    z += g(mut x)
+    return x
+}
+`,
+    }, "trusted_compound_call.jn");
+    assert.equal(rCompound.status, 1, "@trusted z += g(mut x) 绝不能判证毕");
+    assert.notEqual(rCompound.report?.status, "verified");
+    assert.ok(JSON.stringify(rCompound.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rPlain = runVerify({
+      "trusted_plain_ok.jn": `
+@verify("contracts")
+fn f() -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    var z: i64 = 1
+    @trusted("pure local write")
+    z = z + 1
+    return x
+}
+`,
+    }, "trusted_plain_ok.jn");
+    assert.equal(rPlain.status, 0, "@trusted 纯标量写 z 不应影响未写入变量 x");
+    assert.equal(rPlain.report?.status, "verified");
+  });
+
+  test("变异锁 MB：BitVec 档无符号 u64 比较（x < 2^63）不得退化为有符号空真", () => {
+    const res = runVerify({
+      "mb_bv_ucmp.jn": `
+@verify("contracts")
+fn bv_ucmp(x: u64) -> u64
+    requires x < 9223372036854775808
+    ensures result == 0
+{
+    return x | 0
+}
+`,
+    }, "mb_bv_ucmp.jn");
+    assert.equal(res.status, 1, "u64 x < 2^63 存在反例 x = 1，必须证伪");
+    assert.equal(res.report?.status, "falsified");
+    assert.equal(getFns(res.report)[0]?.encoding, "bitvec");
+    assert.ok(findGoal(res.report, "fn_ensures", "falsified") !== undefined);
+  });
+
+  test("变异锁 MF：void 函数自然落尾必须检查 ensures", () => {
+    const res = runVerify({
+      "mf_void_fallthrough.jn": `
+@verify("contracts")
+fn g(mut x: i64)
+    ensures x == 1
+{
+    x = 2
+}
+`,
+    }, "mf_void_fallthrough.jn");
+    assert.equal(res.status, 1, "void 函数自然落尾未满足 ensures 必须证伪");
+    assert.equal(res.report?.status, "falsified");
+    assert.ok(findGoal(res.report, "fn_ensures", "falsified") !== undefined);
+  });
+
+  test("变异锁 MG：半开 for 隐含不变式 i <= hi 不得收紧为 i < hi 导致退出边空真", () => {
+    const res = runVerify({
+      "mg_for_exit.jn": `
+@verify("full")
+fn f(n: i64) -> i64
+    requires n >= 0 && n <= 100
+    ensures result == n + 1
+{
+    var c: i64 = 0
+    for i in 0..n
+        invariant c == i && 0 <= i && i <= n
+    {
+        c += 1
+    }
+    return c
+}
+`,
+    }, "mg_for_exit.jn");
+    assert.equal(res.status, 1, "半开 for 退出后 c == n，ensures result == n + 1 必须证伪");
+    assert.equal(res.report?.status, "falsified");
+    assert.ok(findGoal(res.report, "fn_ensures", "falsified") !== undefined);
+  });
+
   console.log(
     `\n[FVM-2 Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );

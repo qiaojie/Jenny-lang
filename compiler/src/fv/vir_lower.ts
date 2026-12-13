@@ -264,6 +264,8 @@ interface FnLowerCtx {
   /** 正在降级自递归实参代入时的绑定覆盖表 */
   substMap: ReadonlyMap<string, VirExpr> | null;
   oldSubstMap: ReadonlyMap<string, VirExpr> | null;
+  /** 返回点处被内层块遮蔽的函数形参名集合（D474 口径裁定前对 ensures 引用此类形参失败关闭） */
+  shadowedParamsAtReturn: ReadonlySet<string> | null;
 }
 
 function nextGoalId(ctx: FnLowerCtx): string {
@@ -482,10 +484,24 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
     }
 
     case "IdentExpr": {
-      // 自递归实参代入模式
-      if (ctx.substMap !== null) {
+      // 函数签名级契约（ensures / old / 自递归实参代入）模式：
+      // 裸标识符（e.declKey === undefined）必须严格从签名形参/实参代入表解析，绝不穿透到当前块 lookupLocal
+      // 防止返回点内层同名局部变量劫持形参名（缺陷 A 根本修复；模块级 const 带 declKey 不受影响）
+      if (ctx.substMap !== null && e.declKey === undefined) {
+        if (ctx.shadowedParamsAtReturn !== null && ctx.shadowedParamsAtReturn.has(e.name)) {
+          throw new FvLowerError(
+            "FV_UNSUPPORTED_CONSTRUCT",
+            `返回点内层局部变量遮蔽了 ensures 引用的形参 \`${e.name}\`（D474 口径裁定前失败关闭）`,
+            e.span,
+          );
+        }
         const sub = ctx.substMap.get(e.name);
         if (sub !== undefined) return sub;
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          `契约表达式引用了非函数形参的局部绑定 \`${e.name}\``,
+          e.span,
+        );
       }
       // 1. 局部绑定 / 形参
       if (e.declKey === undefined) {
@@ -1015,6 +1031,7 @@ function lowerSpecExprWithSubst(
   inEnsures: boolean,
   resultVarName: string | null,
   ctx: FnLowerCtx,
+  shadowedParamsAtReturn: ReadonlySet<string> | null = null,
 ): VirExpr {
   const prevSpec = ctx.inSpecExpr;
   const prevEns = ctx.inEnsures;
@@ -1022,6 +1039,7 @@ function lowerSpecExprWithSubst(
   const prevResVar = ctx.resultVarName;
   const prevSubst = ctx.substMap;
   const prevOldSubst = ctx.oldSubstMap;
+  const prevShadowed = ctx.shadowedParamsAtReturn;
 
   ctx.inSpecExpr = true;
   ctx.inEnsures = inEnsures;
@@ -1029,6 +1047,7 @@ function lowerSpecExprWithSubst(
   ctx.resultVarName = resultVarName;
   ctx.substMap = subst;
   ctx.oldSubstMap = oldSubst;
+  ctx.shadowedParamsAtReturn = shadowedParamsAtReturn;
   try {
     const dummyOut: VirStmt[] = [];
     const res = lowerExpr(expr, dummyOut, ctx);
@@ -1043,6 +1062,7 @@ function lowerSpecExprWithSubst(
     ctx.resultVarName = prevResVar;
     ctx.substMap = prevSubst;
     ctx.oldSubstMap = prevOldSubst;
+    ctx.shadowedParamsAtReturn = prevShadowed;
   }
 }
 
@@ -1101,7 +1121,7 @@ function lowerIfValueInto(e: IfExpr, targetVar: string, targetTy: VirType, out: 
   out.push({ kind: "if", cond, thenStmts, elseStmts, span: e.span });
 }
 
-/** 递归收集语句级 `@trusted` 的外层写入集（设计卡 FC-13 / S8，未识别形态失败关闭） */
+/** 递归收集语句级 `@trusted` 的外层写入集并封闭全部子表达式副作用（设计卡 FC-13 / S8 / 缺陷 B 根本修复） */
 function collectTrustedWrites(
   stmt: Stmt,
   localDeclared: Set<string>,
@@ -1110,6 +1130,7 @@ function collectTrustedWrites(
 ): void {
   switch (stmt.kind) {
     case "ValStmt": {
+      checkTrustedExpr(stmt.value, localDeclared, written, ctx, false);
       if (stmt.pattern.kind === "PatternBinding") {
         localDeclared.add(stmt.pattern.name);
       } else if (stmt.pattern.kind !== "PatternWildcard") {
@@ -1118,6 +1139,7 @@ function collectTrustedWrites(
       return;
     }
     case "VarStmt": {
+      checkTrustedExpr(stmt.value, localDeclared, written, ctx, false);
       localDeclared.add(stmt.name);
       return;
     }
@@ -1125,6 +1147,10 @@ function collectTrustedWrites(
       if (stmt.target.path.length > 0) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持字段/索引/解引用左值写入", stmt.span);
       }
+      if (stmt.inst?.opCall !== undefined) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持用户复合赋值重载 \`${stmt.op}\``, stmt.span);
+      }
+      checkTrustedExpr(stmt.value, localDeclared, written, ctx, false);
       if (!localDeclared.has(stmt.target.base)) {
         const loc = lookupLocal(ctx, stmt.target.base);
         if (loc === null) {
@@ -1139,28 +1165,16 @@ function collectTrustedWrites(
       return;
     }
     case "ExprStmt": {
-      if (stmt.expr.kind === "IfExpr") {
-        collectTrustedBlockWrites(stmt.expr.then, new Set(localDeclared), written, ctx);
-        if (stmt.expr.elseBranch !== null) {
-          if (stmt.expr.elseBranch.kind === "Block") {
-            collectTrustedBlockWrites(stmt.expr.elseBranch, new Set(localDeclared), written, ctx);
-          } else {
-            collectTrustedWrites({ kind: "ExprStmt", expr: stmt.expr.elseBranch, span: stmt.expr.elseBranch.span }, localDeclared, written, ctx);
-          }
-        }
-        return;
-      }
-      // 纯表达式语句若含调用（可能写 mut 参数）保守失败关闭
-      if (exprContainsCallOrUnsupportedMutation(stmt.expr)) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内含未知副作用调用，无法静态封闭写入集", stmt.span);
-      }
+      checkTrustedExpr(stmt.expr, localDeclared, written, ctx, false);
       return;
     }
     case "WhileStmt": {
+      checkTrustedExpr(stmt.cond, localDeclared, written, ctx, false);
       collectTrustedBlockWrites(stmt.body, new Set(localDeclared), written, ctx);
       return;
     }
     case "ForStmt": {
+      checkTrustedExpr(stmt.iter, localDeclared, written, ctx, true);
       const inner = new Set(localDeclared);
       if (stmt.item !== null) inner.add(stmt.item);
       collectTrustedBlockWrites(stmt.body, inner, written, ctx);
@@ -1197,27 +1211,104 @@ function collectTrustedBlockWrites(
   for (const st of block.stmts) {
     collectTrustedWrites(st, localDeclared, written, ctx);
   }
+  if (block.tail !== null) {
+    checkTrustedExpr(block.tail, localDeclared, written, ctx, false);
+  }
 }
 
-function exprContainsCallOrUnsupportedMutation(e: Expr): boolean {
+/** 穷尽检查语句级 `@trusted` 内任意子表达式，拦截全部调用/重载/未知副作用（缺陷 B 根本修复） */
+function checkTrustedExpr(
+  e: Expr,
+  localDeclared: Set<string>,
+  written: Map<string, VirType>,
+  ctx: FnLowerCtx,
+  allowRangeOp: boolean,
+): void {
   switch (e.kind) {
+    case "LiteralExpr": {
+      if (e.litKind === "int" || e.litKind === "bool") return;
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持 \`${e.litKind}\` 字面量`, e.span);
+    }
+    case "IdentExpr": {
+      if (e.declKey !== undefined && ctx.staticKeys.has(e.declKey)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内禁止访问全局 static \`${e.name}\``, e.span);
+      }
+      return;
+    }
+    case "FieldExpr": {
+      if (e.target.kind === "IdentExpr" && e.target.declKey === undefined && evalBuiltinIntConst(e.target.name, e.name, ctx.ptrBytes) !== null) {
+        return;
+      }
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持字段/成员访问 \`.${e.name}\``, e.span);
+    }
+    case "UnaryExpr": {
+      if (e.op === "*") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持解引用 `*`", e.span);
+      }
+      checkTrustedExpr(e.operand, localDeclared, written, ctx, false);
+      return;
+    }
+    case "BinaryExpr": {
+      if (e.inst?.opCall !== undefined) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持用户运算符重载 \`${e.op}\``, e.span);
+      }
+      if ((e.op === ".." || e.op === "..=") && !allowRangeOp) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持独立区间运算符 \`${e.op}\``, e.span);
+      }
+      if (e.op === "??") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持空合并运算符 `??`", e.span);
+      }
+      checkTrustedExpr(e.left, localDeclared, written, ctx, false);
+      checkTrustedExpr(e.right, localDeclared, written, ctx, false);
+      return;
+    }
+    case "CastExpr": {
+      if (e.checked) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持 `.try_as<T>()`", e.span);
+      }
+      checkTrustedExpr(e.target, localDeclared, written, ctx, false);
+      return;
+    }
+    case "IfExpr": {
+      checkTrustedExpr(e.cond, localDeclared, written, ctx, false);
+      collectTrustedBlockWrites(e.then, new Set(localDeclared), written, ctx);
+      if (e.elseBranch !== null) {
+        if (e.elseBranch.kind === "Block") {
+          collectTrustedBlockWrites(e.elseBranch, new Set(localDeclared), written, ctx);
+        } else {
+          checkTrustedExpr(e.elseBranch, localDeclared, written, ctx, false);
+        }
+      }
+      return;
+    }
     case "CallExpr":
     case "NewExpr":
     case "ClosureExpr":
     case "AwaitExpr":
-      return true;
-    case "BinaryExpr":
-      return exprContainsCallOrUnsupportedMutation(e.left) || exprContainsCallOrUnsupportedMutation(e.right);
-    case "UnaryExpr":
-      return exprContainsCallOrUnsupportedMutation(e.operand);
-    case "CastExpr":
-      return exprContainsCallOrUnsupportedMutation(e.target);
-    case "LiteralExpr":
-    case "IdentExpr":
-    case "FieldExpr":
-      return false;
-    default:
-      return true;
+    case "SelfExpr":
+    case "ResultExpr":
+    case "NullExpr":
+    case "OldExpr":
+    case "OwnExpr":
+    case "IsTestExpr":
+    case "DivergeExpr":
+    case "IndexExpr":
+    case "OptChainExpr":
+    case "PropagateExpr":
+    case "TypeQueryExpr":
+    case "CatchExpr":
+    case "MatchExpr":
+    case "ConstructExpr":
+    case "ArrayLitExpr":
+    case "TupleExpr":
+    case "SpinExpr":
+    case "ConstBlockExpr":
+    case "ErrorExpr":
+      throw new FvLowerError(
+        "FV_UNSUPPORTED_CONSTRUCT",
+        `@trusted 语句内含调用或未支持表达式 \`${e.kind}\`，无法静态封闭写入集`,
+        e.span,
+      );
   }
 }
 
@@ -1574,6 +1665,15 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
   });
 }
 
+/** 构造仅包含函数签名层形参的代入表，确保 ensures 绝不被返回点内层同名局部变量遮蔽劫持（缺陷 A 根本修复） */
+function buildSignatureParamSubst(ctx: FnLowerCtx): ReadonlyMap<string, VirExpr> {
+  const m = new Map<string, VirExpr>();
+  for (const p of ctx.paramEntries) {
+    m.set(p.name, { kind: "var", name: p.name, ty: p.ty });
+  }
+  return m;
+}
+
 function emitReturnEnsures(retVal: VirExpr | null, span: SourceSpan, out: VirStmt[], ctx: FnLowerCtx): void {
   if (ctx.level !== "contracts" && ctx.level !== "full") return;
   if (ctx.rawEnsures.length === 0) return;
@@ -1583,9 +1683,19 @@ function emitReturnEnsures(retVal: VirExpr | null, span: SourceSpan, out: VirStm
     resVar = freshTmp(ctx, "result");
     out.push({ kind: "decl", name: resVar, ty: ctx.retTy, init: retVal, span });
   }
+  const paramSubst = buildSignatureParamSubst(ctx);
+  // 检测在返回点当前词法作用域中被内层块遮蔽的函数形参（D474 口径裁定前对 ensures 引用此类形参失败关闭）
+  const shadowed = new Set<string>();
+  for (const p of ctx.paramEntries) {
+    const active = lookupLocal(ctx, p.name);
+    if (active !== null && active.virName !== p.name) {
+      shadowed.add(p.name);
+    }
+  }
+  const shadowedSet = shadowed.size > 0 ? shadowed : null;
   for (let i = 0; i < ctx.rawEnsures.length; i += 1) {
     const ens = ctx.rawEnsures[i]!;
-    const ensExpr = lowerSpecExprWithSubst(ens.expr, null, null, true, resVar, ctx);
+    const ensExpr = lowerSpecExprWithSubst(ens.expr, paramSubst, null, true, resVar, ctx, shadowedSet);
     out.push({
       kind: "assert",
       goal: makeGoal(ctx, "fn_ensures", ens.span, `函数后置条件 ensures #${i + 1} (${ctx.fnName})`, ensExpr, false),
@@ -1740,6 +1850,7 @@ function lowerSingleFn(
       resultVarName: null,
       substMap: null,
       oldSubstMap: null,
+      shadowedParamsAtReturn: null,
     };
 
     const bodyOut: VirStmt[] = [];
@@ -1799,11 +1910,12 @@ function lowerSingleFn(
       loweredDecreases = decItems;
     }
 
-    // 4. 预先降级 ensures 检查是否存在不支持语法（同时供报告与元数据使用）
+    // 4. 预先降级 ensures 检查是否存在不支持语法（统一按函数签名层形参表解析）
     const loweredEnsures: VirContractItem[] = [];
+    const sigParamSubst = buildSignatureParamSubst(ctx);
     for (let i = 0; i < rawEnsures.length; i += 1) {
       const ens = rawEnsures[i]!;
-      const expr = lowerSpecExprWithSubst(ens.expr, null, null, true, retTy.kind === "unit" ? null : "$result_proto", ctx);
+      const expr = lowerSpecExprWithSubst(ens.expr, sigParamSubst, null, true, retTy.kind === "unit" ? null : "$result_proto", ctx);
       loweredEnsures.push({ expr, span: ens.span, label: `ensures #${i + 1}` });
     }
 
