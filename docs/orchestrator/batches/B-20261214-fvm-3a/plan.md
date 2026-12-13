@@ -1,0 +1,50 @@
+# 批次 `B-20261214-fvm-3a` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 待开工 | 待开工 | 未启动 | — | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+*无登记问题。*
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+*无待决或已决事项。*
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：本批次为已整案拍板的 `P-41 v2.1` + `formal_verifier_mvp_design.md v2.1` 形式化验证 MVP 线第 3 刀（`FVM-3a`），在 `FVM-2` 标量/控制流验证核之上补齐**聚合体、不变量、模块化过程间验证与 TCB 审计闭环**：
+  1. **聚合体 ADT 与 `char` Unicode 标量值域**：`struct` / `enum` / `T?` / 元组 `(A, B, ...)` 的 SMT-LIB2 `declare-datatypes` 编码（支持构造、字段读写与嵌套字段更新、`.pN`、解构、`match`、`if is`、`guard is`、`??`、`&&` 左 `is` 绑定传递），`char` Unicode 标量值域约束（`0 <= c <= 0xD7FF || 0xE000 <= c <= 0x10FFFF` 及 Havoc 重注入 `S6`）；
+  2. **`struct invariant` 精确假设边界（闭环 `MB2` / `S8` / `x13` / `x16`）**：`@verify struct` 强制全字段私有（含 `pub` 字段失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`）；只在 `pub fn` 入口自动假设 `S.invariant`，**私有方法/私有函数绝不自动假设**（堵死 `x13` 循环论证）；在每个 `S { ... }` 构造位点、`pub fn` 全出口（`mut self`、非接收者 `mut s: S`、返回值 `-> S`、`own self -> S`）与模块内 `pub fn` 调用点发射 `struct_invariant` 目标；
+  3. **模块化调用摘要、跨档 TCB 账本、私有助手有界内联与 SCC 互递归检测**：同模块跨函数调用（含 `mut` 实参纯函数化写回、循环内调用 `mut` 助手计入 `Modifies(body)` 闭环 `S3`）、三档 `panic_free`/`contracts`/`full` 跨档组合铁律（`unverified_ensures` / `assumes_termination` 精确记账并输出 `--tcb-report`）、非递归私有无契约助手有界内联（默认深度 `4`，展开记录进报告）、解析后调用图 SCC 互递归检测（失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`）。
+- **防撞与并发**：本单代码改动**严格限定在 `compiler/src/fv/**` 与 `compiler/tests/fv/**`**（`jenny_cli.ts` 已将 `verify` 参数原样转发至 `fv/index.ts`），与同拍并行批次 **`B-20261214-p23b-p39-2`** 物理 **0 文件重叠**，可直接并行派发。
+- **开跑前置**：远端机已通过 `setup_z3.sh` 装好 Z3 5.4.1；推送本地 `develop` 后运行 `node tools/orchestrator.ts run B-20261214-fvm-3a`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->

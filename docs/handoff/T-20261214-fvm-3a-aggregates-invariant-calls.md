@@ -1,0 +1,107 @@
+# 任务交接单：`T-20261214-fvm-3a-aggregates-invariant-calls`（`FVM-3a`）
+
+- **任务 ID**：`T-20261214-fvm-3a-aggregates-invariant-calls`
+- **所属批次**：`B-20261214-fvm-3a`（形式化验证 MVP 线第 3 刀，与 `B-20261214-p23b-p39-2` 物理 0 文件重叠并行）
+- **优先级**：P1（Phase 1 MVP 穿插线关键一环，为 `FVM-3b` 视图别名与 `std.slice.ops` 实证铺路）
+- **基线分支**：`develop`（须以 `--base develop` 对照）
+- **权威上位依据**：
+  - [`docs/design/tools/formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md)（`v2.1`，§3.2、§3.3、§3.5、§4.1、§5.1、§6.2、§6.3 `FVM-3a`、§7 `S3`/`S6`/`S8`、§8 `MVP-Q1`～`Q10` 整案拍板）
+  - [`docs/design/specs/proposal/user_formal_verification_proposal.md`](../design/specs/proposal/user_formal_verification_proposal.md)（`P-41 v2.1` 整案拍板）
+  - 前序验收报告：[`docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md)
+  - 工程规范：[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
+
+---
+
+## 1. 任务目标与物理边界红线
+
+在 `FVM-2` 已验收合入的标量与控制流 SMT 验证核之上，按 `formal_verifier_mvp_design.md v2.1` §3.5 / §6.3 落地 **`FVM-3a`**：打通聚合体 ADT、`char` 标量值域、`struct invariant` 精确假设与检验边界、模块化函数调用摘要、私有非递归无契约助手有界内联、三档跨档组合 TCB 账本（`--tcb-report`）与调用图 SCC 互递归检测。
+
+### 严格文件边界红线（与并行批 `B-20261214-p23b-p39-2` 物理 0 重叠）
+- **仅允许新增/修改**：
+  - `compiler/src/fv/**`（验证核内部模块；严守 `E43` 第 9 条导入白名单与 `E37` 零模块级可变状态，且单文件体积控制在清晰模块分层内，必要时按职责拆出子模块如 `adt.ts` / `call_graph.ts` / `tcb.ts` 等）；
+  - `compiler/tests/fv/**`（双层测试套件：纯 Node 单元与 SMT-LIB2 快照 + 真实 Z3 健全性套件）。
+- **严禁触碰**：
+  - `compiler/src/syntax/**`、`compiler/src/verify/**`、`compiler/src/sema/**`、`compiler/src/backend/**`、`compiler/src/jenny_cli.ts`（`jenny_cli.ts` 已将 `verify` 全部参数透传至 `compiler/src/fv/index.ts#runVerifyCli`）；
+  - `compiler/tools/regress.ts`（`E51`/`E52` 接入留待 `FVM-4`）；
+  - `docs/design/specs/**`、`library/**`、`runtime/**`、`formal/**`。
+- **关于 `D474` 遮蔽失败关闭防线**：虽然 `D474` 已拍板按签名层形参解析 `ensures`，但 `jrt`/C99 尚未改动，**本单必须继续保留 `vir_lower.ts` 中返回点形参被遮蔽时的 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭防线**，绝不提前放宽。
+
+---
+
+## 2. 本单必须交付的核心内容
+
+### 2.1 聚合体 ADT（`struct` / `enum` / `T?` / 元组）与 `char` Unicode 标量值域
+
+1. **SMT-LIB2 `declare-datatypes` 聚合体建模（`Int` 与 `BitVec` 双档一致）**：
+   - 支持纯值 `struct`（含泛型实例化后无视图/无域引用的具体结构体）、`enum`（无载荷/元组载荷/记录载荷）、可空 `T?`（`None`/`Some(v)`）、元组 `(T0, T1, ...)` 的无循环 ADT 编码（含嵌套聚合体；若遇到递归 ADT、含 `heap`/`gc`/`arena`/`handle`/`raw`/切片/视图/`String`/`Vec` 字段的结构体，当前阶段失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`）；
+   - 支持聚合体构造表达式、字段读 `s.f`、字段写 `s.f = v` 与嵌套字段写 `s.a.b = v`（纯函数式构造器重建，写后立即可见且不误改其他字段）、元组下标 `.p0`/`.p1`、解构绑定 `val (a, b) = p` / `val S { x, y } = s`、聚合体结构相等 `==`/`!=`；
+   - 支持 `match`（含通配符 `_`、字面量、变体/载荷解构、守卫 `if g`）、`if x is Pat(v)`、`guard x is Pat(v) else { ... }`、`&&` 左侧 `x is Pat(v)` 向右侧传递绑定、以及 `??` 空合并（仍保持 `??` 右侧含 `return`/`break`/`continue` 失败关闭 `MVP-Q7`）；
+   - 当被验证函数切入 `BitVec` 档时，聚合体字段里的整型分量按精确位宽 `(_ BitVec W)` 生成对应数据类型声明，绝不混用 `Int` 与 `BitVec`。
+2. **`char` Unicode 标量值域与 Havoc 重注入（闭环 `S6`）**：
+   - `char` 建模为带 Unicode 标量值域约束的整数/位向量：`(0 <= c && c <= 0xD7FF) || (0xE000 <= c && c <= 0x10FFFF)`；
+   - 参数入口、`havoc` 后（`loop_cut.ts`）、以及从 `struct`/`enum`/`T?`/元组字段解构读出时，同步注入 `char` 与嵌套整数字段的类型范围约束（确保既不因无约束产生非法代理项反例，也不遗漏边界检验）；支持 `c.as<u32>()` 等纯标量 `char` 操作与 `char` 比较。
+
+### 2.2 `struct invariant` 精确假设与检验边界（闭环 `MB2` / `S8` / `x13` / `x16`）
+
+严格遵循 `formal_verifier_mvp_design.md v2.1` §3.5 #3 与 `R05 §2.2`：
+1. **全字段私有硬检查（`x16` 封堵）**：任何标 `@verify` 的 `struct`（或携带 `invariant` 且参与验证的 `struct`），只要存在任意 `pub` 字段，Phase 1 一律失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`（防止外部代码直接写坏不变式）；
+2. **入口假设精确界定（`x13` 封堵）**：
+   - **仅在 `pub fn`（含 `pub` 固有 `impl` 方法）入口**，对每个 `S` 型（及嵌套含 `S` 的值类型）输入参数（含 `self`/`mut self`/`own self` 与普通参数）自动注入 `assume(S.invariant)`；
+   - **私有函数与私有方法入口绝不自动假设 `S.invariant`**（如需前置条件须显式写 `requires`；彻底根治 `pub fn` 中途临时打破不变式再调私有 `width(self)` 时发生循环论证的 Soundness 漏洞！）；
+3. **全出口与模块内 `pub` 调用点检验**：
+   - 每个 `S { ... }` 构造位点发射 `Goal(kind: "struct_invariant", ...)`；
+   - 每个 `pub fn` 出口对**全部 `S` 型输出**（`mut self`、非接收者 `mut s: S`、返回值 `-> S`、`own self -> S`、及包含 `S` 的返回元组/`T?`）发射 `Goal(kind: "struct_invariant", ...)`；
+   - 在模块内调用同类型或本模块其他 `pub fn` 时，于调用点对传入的 `S` 型实参发射 `Goal(kind: "struct_invariant", ...)`（防止在自身临时打破不变式期间调同模块 `pub fn` 蹭其入口 `assume(S.invariant)`！）。
+
+### 2.3 模块化调用摘要、私有助手有界内联、SCC 互递归与 `--tcb-report`（闭环 `MM4` / `MM10` / `S3`）
+
+1. **模块化函数调用摘要（含 `mut` 实参写回与 `S3` 循环写入集）**：
+   - 支持同模块内自由函数与固有 `impl` 方法调用（含默认只读、多个 `mut` 实参、`mut self`、`own` 实参）；
+   - 调用方按被调方签名检查 `requires`（发射 `Goal(kind: "call_requires", ...)`）、对所有 `mut` 实参（含 `mut self`）执行 `havoc`（重注入类型范围）并注入 `assume(callee.ensures)`（其中 `old(...)` 绑定至调用前实参快照，新值绑定至 `havoc` 后符号）；
+   - 若调用方与被调方编码档位不同（例如调用方切 `BitVec` 档而被调方为 `Int` 档），被调方契约以 Core AST 保留并按调用方当前编码档位重新翻译（§5.1 #2）；
+   - **`loop_cut.ts` `S3` 闭环**：循环体中任何带 `mut` 实参或 `mut self` 的函数调用，必须将该实参根变量（含字段路径根）纳入 `Modifies(body)` 写入集，彻底封堵“循环内经 `mut` 辅助函数改变量但外层 `invariant` 假定其不变”的假通过漏洞；
+   - 若被调方为带 `@trusted` 的函数、或目标为未在当前模块内可见契约/泛型 Trait 方法（无法静态唯一解析），按跨档组合铁律处理（未证后置记入 TCB，或 `"full"` 档未证停机拒绝/记账）。
+2. **私有非递归无契约助手有界内联（`MM10` / `MVP-Q8`）**：
+   - 对于**同模块私有、非递归且未声明 `requires`/`ensures`（且未标 `@trusted`）**的辅助函数，调用点默认执行**有界内联**（默认最大内联深度 `MAX_INLINE_DEPTH = 4`），并将内联展开记录（调用链、深度）写入 `VerificationReport`；
+   - 超过深度上限或命中递归时，失败关闭报 `FV_UNSUPPORTED_CONSTRUCT` 并提示补写契约或标 `@verify`。
+3. **调用图 SCC 互递归检测**：
+   - 基于解析后的模块函数调用图运行 Tarjan SCC：自递归须带有效 `decreases` 且按严格递减检验（已有 `FVM-2` 路径）；任意**互递归 SCC（`|SCC| >= 2`）**在 Phase 1 失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`（绝不漏检停机）。
+4. **三档跨档组合铁律与 `--tcb-report` CLI 输出（`MM4` / `P41-Q10`）**：
+   - 验证模块内多个函数时，按各函数声明的 `@verify("panic_free" | "contracts" | "full")`（或 `--level` 覆盖）分别求解并维护每函数验证状态；
+   - 组合铁律：
+     - 调用方 `assume(g.ensures)` 仅当 `g` 在本次运行中以 ≥ `"contracts"` 档证毕且非 `@trusted` 时免记 TCB；若 `g` 仅验 `"panic_free"`、未验证、外部声明或 `@trusted`，必须显式记入 TCB 条目 `unverified_ensures`（含被调函数名与调用点位置）；
+     - `"full"` 档下若被调方停机未证（如仅验 `"contracts"`/`"panic_free"` 或 `@trusted`），显式记入 TCB 条目 `assumes_termination`（泛型 Trait 约束动态方法调用在 `"full"` 档失败关闭或记账，第 0 步明确精确边界并对齐 `P-41` §4.2）；
+   - 实现 `jenny verify --tcb-report` 文本审计表与 `--json` `VerificationReport` 里的完整 `tcb` 字段（汇总函数级/语句级 `@trusted`、`unverified_ensures`、`assumes_termination` 与有界内联记录）。
+
+---
+
+## 3. 第 0 步触点扫描与设计卡要求（强制）
+
+本单启用 `step0_required: true`，第 0 步须写入 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` 并回答以下具体问题：
+1. **现状盘点与模块拆分计划**：核查现有 `compiler/src/fv/` 9 个文件（特别是 `vir_lower.ts` 已达 77 KB）的结构，给出 `FVM-3a` 的清晰模块拆解方案（如拆出 ADT 编码、调用图/SCC/有界内联、TCB 账本与 `struct invariant` 助手），保证 100% 遵守 `E43` 第 9 条无环 DAG 与 `E37` 零模块级可变状态；
+2. **`CoreModuleFile` 聚合体与 `invariant` AST 形态核查**：实测核对 `check_file.ts#prepareCheckedCoreProgram` 输出的 `StructDecl`（含 `invariants` 与字段 `vis`）、`EnumDecl`、`MatchExpr`、`IsExpr`、`ConstructExpr`、`MemberExpr`、配对 `.jni`/`.jn` 合并后 `StructDecl.invariants` 的精确挂载位置；
+3. **跨函数调用与 `BitVec` 契约重译设计**：说明多函数调用顺序（先验被调方或 SCC 拓扑序）、`old(expr)` 在 `mut` 实参和聚合体字段上的快照规则、以及调用方 `BitVec` 档重译被调方 `requires`/`ensures` AST 的精确机制；
+4. **`--tcb-report` 与 `--json` Schema 兼容核对**：确认 `types.ts` 中 `VerificationReport` 向后兼容 `FVM-2` 既有单测与 JSON 结构，补全 TCB 项与内联记录字段。
+
+---
+
+## 4. 验收标准与门禁要求
+
+1. **全量回归与守卫**：
+   - `node compiler/tools/regress.ts --full` 全绿（含 `E19`、`E37`、`E38`、`E43` 第 9 条）；
+   - `node compiler/tools/docs_audit.ts` 退出码 `0`。
+2. **`compiler/tests/fv/` 双层测试套件全绿（严格对齐 `MC4` `FVM-3a` 标尺）**：
+   - **纯 Node 单元与 SMT-LIB2 快照测试**（无 Z3 亦可恒跑）：覆盖 `struct`/`enum`/`T?`/元组 `declare-datatypes` 黄金快照（含 `Int` 与 `BitVec` 双档）、`char` 范围公式、SCC 互递归检测、有界内联深度超限失败关闭、`--tcb-report` 文本与 JSON 输出；
+   - **真实 Z3 实跑健全性套件**（本单实施与验收须在有 Z3 环境实跑全绿）：
+     - **正例证毕**：带 `invariant` 的纯值全私有 `struct`（如 `Duration` / `BoundedCounter` 构造、`pub fn` 读改、返回值与 `mut self` 出口维护不变式）、`enum` + `match` 穷尽分支、`T?` + `if is` / `guard is` / `??`、元组解构与 `.pN`、`char` 边界操作、同模块 `pub` 契约调用、私有非递归无契约助手有界内联（含深度 1～4）、三档 `panic_free`/`contracts`/`full` 组合与 `--tcb-report`；
+     - **强制变异负例 `sat` / 拒绝锁**：
+       - **`S3` `mut` 辅助函数变体**：循环体内调用 `mut` 辅助函数修改变量，外层 `invariant` 假定该变量不变 $\to$ 必出 `sat` 反例；
+       - **`S8` `struct invariant` 守卫（`x13` & `x16`）**：① `x13`：`pub fn` 临时写坏不变式后调用私有方法，私有方法内不得凭自动假设证成不变式（必证伪）；② `x16`：含 `pub` 字段的 `@verify struct` 必失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`（退出码 `1`）；③ 模块内 `pub fn` 临时打破不变式时调另一 `pub fn` 必在调用点证伪 `struct_invariant`；④ 构造位点与 `pub fn` 出口（`mut self`、非接收者 `mut s: S`、返回值）破坏不变式必出 `sat` 反例；
+       - **`S6` `char` 标量域**：验证代理项区间 `0xD800..0xDFFF` 不可达且循环 Havoc 后 `char` 仍保合法标量域；
+       - **跨档 TCB 与互递归**：`full` 调 `contracts`/`panic_free`/`@trusted` 精确产出 `unverified_ensures` / `assumes_termination` TCB 项；互递归 SCC 必报 `FV_UNSUPPORTED_CONSTRUCT`；深度 `> 4` 的私有助手内联必报 `FV_UNSUPPORTED_CONSTRUCT`；
+       - **保留全部 `FVM-2` 既有锁**（含 `D474` 遮蔽失败关闭与 `@trusted` 副作用拦截）；
+     - 执行撤回变异自证（至少包含：撤回 `x13` 私有方法不假设不变式、撤回 `x16` `pub` 字段检查、撤回 `S3` `mut` 调用入 `Modifies`、撤回 SCC 互递归检测、撤回模块内 `pub` 调用点不变式检验），均须被套件立刻击杀！
+   - *(本批 fuzz 种子区间见 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json`：`[382505000, 382506000]`。)*
+3. **文档闭环**：
+   - 任务日志 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` 逐项标明“根本解决 / 临时补丁”，如实记录 Z3 版本、双层套件数、求解耗时及撤回变异结果；
+   - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
