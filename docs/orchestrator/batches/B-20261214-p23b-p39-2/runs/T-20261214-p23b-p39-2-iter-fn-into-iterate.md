@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：f82c1749
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h11m（Agent 2h33m + 测试 37m38s）；消耗：agy 3.06M · claude 28.04M ($11.62)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：b8470600
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h25m（Agent 2h39m + 测试 45m28s）；消耗：agy 3.15M · claude 28.04M ($11.62)
 
 ## 状态迁移
 
@@ -24,11 +24,12 @@
 | 2026-12-14 05:42:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 306e4c7d |
 | 2026-12-14 05:48:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
 | 2026-12-14 05:58:31 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：F4 is a single local defect in C99 hoist emission, where the output TU and the name-resolution module are conflated into one field. Its root cause differs from round-one F1/F2/F3, the fix point is pinned to file and line, it fails closed rather than being a soundness issue, and the implementation line can just make the fix.） |
+| 2026-12-14 06:12:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e0dc2c95 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m6s · regress 5m42s · regress --catalog 0s；合计 7m48s
-- verify：通过 @5d66cdb5（第 1 次，468.0s；regress 50/50）
+- 自检分步耗时：preflight 2m6s · regress 5m43s · regress --catalog 0s；合计 7m50s
+- verify：通过 @bbd232c4（第 1 次，469.8s；regress 50/50）
 - 预检分步耗时：preflight 6s · regress 5m40s · regress --catalog 0s；合计 5m46s
 - preflight：退出码 0；regress 50/50；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
