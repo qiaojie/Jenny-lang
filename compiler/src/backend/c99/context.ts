@@ -493,7 +493,10 @@ export interface ActiveFnStructInvariant {
 export interface ActiveFnState {
   readonly fnName: string;
   readonly mangledName: string;
+  /** 词法/名字解析所属模块键（跨模块原位展开 iter fn 期间可临时切换至定义模块） */
   modKey: string;
+  /** 物理输出 TU 键（不可变：外提函数 typedef/前向声明/清理帧/定义均写入调用方物理 TU） */
+  readonly outputUnitKey: string;
   readonly decl: FnDecl | null;
   implDecl: ImplDecl | null;
   selfType: TypeExpr | null;

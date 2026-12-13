@@ -2242,7 +2242,7 @@ function emitUserIterForStmt(ctx: C99CodegenCtx, s: ForStmt, meta: ForIterMeta):
     const hid = ctx.nextTmp("").replace(/^_+/, "");
     const envStructName = `__jn_yenv_${sanitizeCIdent(callerFn.mangledName)}_${hid}_t`;
     hoistedFnName = `__jn_ybody_${sanitizeCIdent(callerFn.mangledName)}_${hid}`;
-    const ubuf = ctx.getUnitBuf(ctx.activeUnitKey);
+    const ubuf = ctx.getUnitBuf(callerFn.outputUnitKey);
 
     // 定义环境结构体
     const envFields: string[] = [];
@@ -2329,6 +2329,7 @@ function emitUserIterForStmt(ctx: C99CodegenCtx, s: ForStmt, meta: ForIterMeta):
       fnName: hoistedFnName,
       mangledName: hoistedFnName,
       modKey: callerModKey,
+      outputUnitKey: callerFn.outputUnitKey,
       decl: null,
       implDecl: callerImplDecl,
       selfType: callerSelfType,
@@ -3028,7 +3029,7 @@ function finalizeFunctionDef(
 ): void {
   // 运行期记账闭环校验（确认所有已发射的 tempRootByExpr 均已锚定，防 RR1/RR3 类漏消费）
   verifyShadowPlanClosure(ctx, fnState);
-  const ubuf = ctx.getUnitBuf(fnState.modKey);
+  const ubuf = ctx.getUnitBuf(fnState.outputUnitKey);
   const shadowSlotCount =
     ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 &&
     fnState.gcShadowPlan !== null &&
@@ -3174,6 +3175,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     fnName: inst.decl.name,
     mangledName: inst.mangledName,
     modKey: inst.modKey,
+    outputUnitKey: inst.modKey,
     decl: inst.decl,
     implDecl: inst.implDecl ?? null,
     selfType: inst.selfType,
@@ -3358,7 +3360,8 @@ export function emitClosureBodyDef(ctx: C99CodegenCtx, rec: ClosureRecord): void
   const fnState: ActiveFnState = {
     fnName: rec.fnName,
     mangledName: rec.fnName,
-    modKey: ctx.activeUnitKey,
+    modKey: ctx.activeFn?.modKey ?? ctx.activeUnitKey,
+    outputUnitKey: ctx.activeUnitKey,
     decl: null,
     implDecl: null,
     selfType: rec.selfType,
@@ -4207,6 +4210,7 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
       fnName,
       mangledName: fnName,
       modKey: "__entry__",
+      outputUnitKey: "__entry__",
       decl: null,
       implDecl: null,
       selfType: null,

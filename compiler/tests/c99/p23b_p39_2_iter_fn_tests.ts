@@ -11,7 +11,8 @@
 //   - T20_7：m=0 空 iter fn 与 iter fn 委托调用多 yield iter fn 的早停传播；
 //   - T20_8：32 位目标（targetPtrBytes: 4）检查与 C99 生成，以及 tyCoverageGaps 隐式 for 源节点定型守卫（第 0 步核对补充 #1a / 返工 F3）；
 //   - T20_9：单 yield 直联嵌套委托三场景（单 yield 委托链、iter fn 内隐式协议 for 条件 yield、多 yield 包单 yield，返工 F1）；
-//   - T20_10：含顶层自由 iter fn 的文件在 C99 all_fns 与 jrt --all 双端均排除 iter fn 入口（返工 F2）。
+//   - T20_10：含顶层自由 iter fn 的文件在 C99 all_fns 与 jrt --all 双端均排除 iter fn 入口（返工 F2）；
+//   - T20_11：跨模块三层嵌套委托外提（lib 私有单 yield base → Ring.iterate → pub twice_each）的 TU 归属与公共头隔离（返工 F4）。
 // 既可独立运行：`cd compiler && node tests/c99/p23b_p39_2_iter_fn_tests.ts`
 // 亦导出 `runP23bP392IterFnTests()` 接入 E49（tests/lower/c99_abi_lower_tests.ts T20）。
 // 约束：零模块级可变状态（E37 安全）；不引用 docs/tests/ 目录。
@@ -800,6 +801,79 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
         ["sum_seq:pass"],
         `jrt --all 应仅执行 sum_seq，实得：${JSON.stringify(parsed.outcomes)}`,
       );
+    });
+
+    // 11. 跨模块三层嵌套委托外提（返工 F4：typedef/前向声明/外提函数定义统一落入调用方物理 TU，公共头零泄漏）
+    runCase("T20_11_cross_module_nested_delegate_hoist_tu", () => {
+      const dir = mkdtempSync(join(rootTmp, "t20_11_"));
+      writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "p23b_t20_11"\n`, "utf8");
+      writeFileSync(
+        join(dir, "lib.jn"),
+        [
+          "module lib",
+          "",
+          "iter fn base(n: i64) -> i64 {",
+          "  yield n",
+          "}",
+          "",
+          "pub struct Ring {",
+          "  data: Vec<i64>,",
+          "}",
+          "",
+          "impl Ring {",
+          "  pub fn make() -> Ring {",
+          "    var d: Vec<i64> = Vec.new()",
+          "    d.push(3)",
+          "    d.push(4)",
+          "    return Ring { data: own d }",
+          "  }",
+          "  pub iter fn iterate(self) -> i64 {",
+          "    for x in self.data {",
+          "      for y in base(x) {",
+          "        yield y * 2",
+          "      }",
+          "    }",
+          "  }",
+          "}",
+          "",
+          "pub iter fn twice_each(r: Ring) -> i64 {",
+          "  for x in r {",
+          "    yield x + 1",
+          "  }",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      const mainFile = join(dir, "main.jn");
+      writeFileSync(
+        mainFile,
+        [
+          "import lib",
+          "import lib.{Ring}",
+          "",
+          "fn run() -> i64 {",
+          "  var s: i64 = 0",
+          "  val r: Ring = Ring.make()",
+          "  for x in lib.twice_each(r) {",
+          "    s = s + x",
+          "  }",
+          "  return s",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      // (3*2+1) + (4*2+1) = 7 + 9 = 16
+      const gen = runDualInt(dir, cacheDir, mainFile, "run", 16n);
+      const libPubHdr = gen.headers.find(
+        (h) => h.filename.includes("lib") && h.filename.endsWith(".h") && !h.filename.endsWith(".iter.internal.h"),
+      );
+      assert.ok(libPubHdr !== undefined, `缺少 lib 模块公共头：${gen.headers.map((h) => h.filename).join(", ")}`);
+      assert.ok(!libPubHdr.content.includes("base"), `公共头 ${libPubHdr.filename} 泄漏了私有 iter fn base`);
+      assert.ok(!libPubHdr.content.includes("__jn_ybody_"), `公共头 ${libPubHdr.filename} 泄漏了外提函数 __jn_ybody_`);
+      assert.ok(!libPubHdr.content.includes("__jn_yenv_"), `公共头 ${libPubHdr.filename} 泄漏了外提环境 __jn_yenv_`);
+      const libUnit = gen.units.find((u) => u.filename.includes("lib") && u.filename.endsWith(".c"));
+      assert.ok(libUnit !== undefined, `缺少 lib 模块实现文件：${gen.units.map((u) => u.filename).join(", ")}`);
+      assert.ok(!libUnit.content.includes("__jn_ybody_"), `lib 模块 TU ${libUnit.filename} 不应包含调用方外提函数定义`);
     });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });
