@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261212-s3-spin-2
-- 工作分支：orch/T-20261212-s3-spin-2-generic-pred-mask；最新提交：dc4ee3e1
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h53m（Agent 1h2m + 测试 51m7s）；消耗：agy 1.84M · claude 5.37M ($3.44)
+- 工作分支：orch/T-20261212-s3-spin-2-generic-pred-mask；最新提交：4ddfd401
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h54m（Agent 1h2m + 测试 52m19s）；消耗：agy 1.84M · claude 5.37M ($3.44)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-13 12:09:03 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 46eec2d9 并推送 |
 | 2026-12-13 12:17:17 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-13 13:52:34 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 598ed818 |
+| 2026-12-13 13:53:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261212-s3-spin-2-generic-pred-mask |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 3m58s · regress 11m47s · regress --catalog 0s；合计 15m45s
 - verify：通过 @38278bfa（第 2 次，1810.3s；regress 50/50）
+- 预检分步耗时：preflight 17s · regress --catalog 0s；合计 17s
+- preflight：退出码 0；regress 50/50（复用 38278bfa）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

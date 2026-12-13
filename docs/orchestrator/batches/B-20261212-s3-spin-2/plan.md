@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-s3-spin-2-generic-pred-mask | P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261212-s3-spin-2-generic-pred-mask | [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md) |
+| T-20261212-s3-spin-2-generic-pred-mask | P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261212-s3-spin-2-generic-pred-mask | [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261212-s3-spin-2-generic-pred-mask | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4.2 要求 E50 做 jrt↔C99 的 64 位加 32 位全矩阵差分， | 低 | 已处理 | [issues/T-20261212-s3-spin-2-generic-pred-mask.md](issues/T-20261212-s3-spin-2-generic-pred-mask.md) | — |
-| P02 | T-20261212-s3-spin-2-generic-pred-mask | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.3 第 3 条要求“发射 jn_type_dict_t 静态初始化器时填入 | 低 | 待处理 | [issues/T-20261212-s3-spin-2-generic-pred-mask.md](issues/T-20261212-s3-spin-2-generic-pred-mask.md) | — |
+| P02 | T-20261212-s3-spin-2-generic-pred-mask | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.3 第 3 条要求“发射 jn_type_dict_t 静态初始化器时填入 | 低 | 已处理 | [issues/T-20261212-s3-spin-2-generic-pred-mask.md](issues/T-20261212-s3-spin-2-generic-pred-mask.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -74,6 +74,12 @@
 - **做了什么**：已落地普通泛型 10 项闭合内建谓词 @spin if 分支编译、按声音德摩根规则驱动的分支所有权精化，以及 32/64 位零膨胀的运行时字典位图槽，jrt 与 C99 单态化双后端行为对齐且 C99 死分支已完全消除。全套自检、50 项全量回归、语料交叉校验、新种子模糊测试和 6 项撤回变异全部通过，无预测外影响与健全性缺陷。扫描中发现的 3 个范围外既有边界（非 Copy 谓词分支约束下推、语句级 @safe 嵌套对齐与运行时 handle/borrow 名称回落）已按规范登记为台账 D468/D469/D470 留待后续跟进，现已提交并准备进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 44m4s · 测试耗时 51m7s · Token 1.30M（in 1.10M / out 195.4k / think 52.3k / cache 58.88M） · 2 轮
 - **相关产出**：提交 `598ed818` · [docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md](../../../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md) · [docs/handoff/T-20261212-s3-spin-2-generic-pred-mask.md](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-13 13:53:53 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 38278bfa 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261212-s3-spin-2-generic-pred-mask。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m12s
+- **相关产出**：提交 `4ddfd401`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-s3-spin-2-generic-pred-mask · P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h53m（Agent 1h2m + 测试 51m7s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h54m（Agent 1h2m + 测试 52m19s）
 - **累计 Token 与费用**：agy 1.84M · claude 5.37M ($3.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md) · [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [详细流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md)
 - **需你留意的任务事项（共 5 项）**：
