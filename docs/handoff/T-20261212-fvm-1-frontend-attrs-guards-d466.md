@@ -126,3 +126,12 @@
    - `docs/ledger/compiler.md` 中 `D466` 按规则更新状态轨迹（实施方标“已修，待独立验收”）；
    - 任务日志 `docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md` 逐项标明“根本解决 / 临时补丁”并只报实测；
    - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ）
+
+- **选择：** B（推荐：块结尾 } 语句自终结免 ;，非块语句同行无 ; 严报 E0105（对齐 Rust/C/Go/JS，直接按已定稿设计卡进入实现））；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-13 12:11:51 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261212-fvm-1/decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md`
