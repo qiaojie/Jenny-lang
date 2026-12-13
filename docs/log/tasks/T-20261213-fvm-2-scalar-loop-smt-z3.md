@@ -393,3 +393,43 @@
   - `compiler/tools/regress.ts` 接入常驻门禁 `E51`/`E52` 与刷新 `jenny-coding` Skill（留待 `FVM-4`）；
   - 本单无需更新台账（`docs/ledger/` 零变更）。
 
+---
+
+## 12. 返工轮修复与提交态自检实测（REWORK #1，🔎 自检通过，待独立验收）
+
+### 12.1 返工修复表（对照 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md`](../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md) §7）
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增用例 | 结论 |
+| :--- | :--- | :--- | :--- | :-: | :--- | :-: |
+| **缺陷 A**：`ensures` 形参名被返回点内层同名局部变量遮蔽劫持（`s03`/`s08`/`s10`） | 签名级契约作用域误走当前块 `lookupLocal` | `emitReturnEnsures`、`lowerSingleFn` 第 4 步原型检查、`OldExpr` 及所有带 `substMap` 的 `IdentExpr` 解析入口（含 `.jni` 配对契约） | 在 `vir_lower.ts` 新增唯一入口 `buildSignatureParamSubst(ctx)` 供全部 `ensures` 降级锚定函数签名形参；`IdentExpr` 在 `ctx.substMap !== null && e.declKey === undefined` 时禁止穿透 `lookupLocal`；并在 `D474` 口径裁定前，若返回点内层绑定遮蔽了 `ensures` 引用的形参，于单一入口报 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭 | **根本**（唯一解析入口收口，零按形状特判） | `z3_soundness_tests.ts`「缺陷 A 反例锁」（只读遮蔽、`mut` 遮蔽、异型 `bool` 遮蔽、配对 `.jni` 遮蔽 4 子用例） | **关闭** |
+| **缺陷 B**：语句级 `@trusted` 漏检赋值/`val`/`var`/复合赋值右侧及子表达式调用写入（`w04`/`w06`） | `collectTrustedWrites` 仅在 `ExprStmt` 检表达式副作用，漏其余语句与块尾 | `ValStmt.value`、`VarStmt.value`、`AssignStmt.value`（`=` 与全复合赋值 `+=` 等）与 `opCall`、`ExprStmt.expr`、`IfExpr.cond/then/else`、`WhileStmt.cond`、`ForStmt.iter`、`Block.tail` 全 30 种 `Expr` | 在 `vir_lower.ts` 将 `collectTrustedWrites` 全部表达式位收敛至唯一 exhaustive 入口 `checkTrustedExpr`（全 30 种 `Expr` 分派，仅放行纯标量无副作用表达式，所有 `CallExpr`/重载/未知表达式一律 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭） | **根本**（唯一表达式副作用闸门，全 30 种 `Expr` 穷尽） | `z3_soundness_tests.ts`「缺陷 B 反例锁」（`z = g(mut x)`、`var w = g(mut x)`、`z += g(mut x)` 与纯标量赋值正例 4 子用例） | **关闭** |
+| **测试锁 MB / MF / MG** | 现有测试套件缺少 3 项关键变异杀伤用例 | `smt_emit.ts` BitVec 无符号比较、`vir_lower.ts` `void` 落尾 `ensures`、`loop_cut.ts` 半开 `for` 隐含不变式上界 | 在 `z3_soundness_tests.ts` 补齐 3 组独立自包含变异锁（不引用 `docs/tests/`）并在导出副本实跑三刀撤回变异验证 100% 击杀 | **根本** | `z3_soundness_tests.ts`「变异锁 MB / MF / MG」3 组 | **关闭** |
+| **可选项 #4（`w02`）**：`@trusted val y = ...` 后续读取 `y` 报 `FV_UNSUPPORTED_CONSTRUCT` | 完备性缺口（不破坏健全性） | 语句级 `@trusted` 声明新局部绑定后在后续语句引用 | 本轮保持失败关闭不变，明确留待 `FVM-3a` 随通用语句级 `@trusted` 摘要一并补齐 | 不阻塞（留待 `FVM-3a`） | 已有 `w02` 失败关闭覆盖 | **按计划延期** |
+
+- **返工实现提交**：`e0469666f`（`compiler/src/fv/vir_lower.ts` + `compiler/tests/fv/z3_soundness_tests.ts`）；修法性质汇总：根本 **3 项** / 补丁 **0 项** / 临时措施 **0 项**；**无需更新台账**（`D474` 属基线 `jrt` 既有缺陷，待用户裁定）。
+
+### 12.2 返工轮 G2 先红与提交态实测记录（提交 `e0469666f`）
+
+1. **G2 先红复现**：在返工修复前把 5 组新用例加入 `tests/fv/z3_soundness_tests.ts` 运行，实测 **通过 29，失败 2**（缺陷 A、缺陷 B 精准跑红，MB/MF/MG 在正确实现上通过）。
+2. **双层验证套件实测（`cd compiler && node tests/fv/run_tests.ts`）**：
+   - 纯 Node 单元与 SMT-LIB2 快照套件（`tests/fv/unit_tests.ts`）：**8 / 8 通过**（0 失败）；
+   - 真实 Z3 健全性套件（`tests/fv/z3_soundness_tests.ts`，`Z3 version 5.4.1 - 64 bit`）：**31 / 31 通过**（0 失败），合计 **39 / 39 通过**；
+   - 两变量非线性乘除实测：目标 `5` 个，证毕 `4`、证伪 `1`、`unknown = 0`（`0%`），耗时 `5,652 ms`（并发负载下） / 独立单跑 `2,268–2,481 ms`。
+3. **独立验收 92 条留出探针全量复测（`bash docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/run_probes.sh`）**：
+   - 实测 **通过 92，失败 0（92 / 92 全绿）**（`s03`/`s07`/`s08`/`s10`/`w04`/`w06` 全数符合期望，无任何回归）。
+4. **导出副本 MB / MF / MG 三刀撤回变异实测（`git archive HEAD` 临时副本，零污染工作区）**：
+   - **MB（`smt_emit.ts` BitVec 无符号 `<` 改为有符号 `bvslt`）**：✅ **击杀**（退出码 `1`，30 通过 / 1 失败，`变异锁 MB` 精准变红）；
+   - **MF（`vir_lower.ts` 删掉 `void` 函数自然落尾 `ensures` 检查）**：✅ **击杀**（退出码 `1`，30 通过 / 1 失败，`变异锁 MF` 精准变红）；
+   - **MG（`loop_cut.ts` 半开 `for` 隐含不变式 `i <= hi` 收紧为 `i < hi`）**：✅ **击杀**（退出码 `1`，30 通过 / 1 失败，`变异锁 MG` 精准变红）。
+5. **主控自检实测（`node tools/orchestrator.ts verify`，钉定提交 `e0469666`，耗时 `1022.5s`）**：
+   - `preflight`：通过（已跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
+   - `impact_scan`（第 6 项）：通过，预期外变化 **0**；
+   - `patch_census`（第 8 项）：合计 `S=101 F=42 T=5 R=214 W=165 K=33 G=13`（净增 **0**）；
+   - `formal`（第 9 项）：未触及 `formal/`，跳过；
+   - **`regress`**：**50 / 50 通过**（`E8` 35/35、`E19` tsc 0 错、`E37` src 9/9 / runtime 0/0、`E43` 144 文件 0 违规 / 47/47 自检）；
+   - **`regress --catalog`**：一致。
+6. **文档审计（`cd compiler && node tools/docs_audit.ts`）**：退出码 `0`（0 失效链接）。
+
+- **当前状态**：🔎 **自检通过，待独立验收**（最终实现提交 `e0469666f`）。
+
+

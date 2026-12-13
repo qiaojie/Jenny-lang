@@ -130,6 +130,26 @@
 
 ---
 
+## 完成情况汇总（返工）
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **执行方**：`agy-code`（返工轮 #1）
+- **返工实现提交**：`e0469666f`（`compiler/src/fv/vir_lower.ts` + `compiler/tests/fv/z3_soundness_tests.ts`）
+- **详细任务日志**：[`docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md`](../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) §12
+- **返工修复与修法性质（全根本解决，0 补丁 / 0 临时措施）**：
+  1. **缺陷 A（根本）**：`ensures` 经唯一入口 `buildSignatureParamSubst(ctx)` 锚定函数签名层形参（含 `.jni` 配对契约），`IdentExpr` 在契约代入模式下禁穿透 `lookupLocal`；在 `D474` 口径裁定前，对返回点被内层遮蔽且被 `ensures` 引用的形参统一报 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭；
+  2. **缺陷 B（根本）**：`collectTrustedWrites` 全部表达式位（`ValStmt`/`VarStmt`/`AssignStmt` 含复合赋值/`ExprStmt`/`IfExpr`/`WhileStmt`/`ForStmt`/`Block.tail`）收敛至唯一 exhaustive 入口 `checkTrustedExpr`（全 30 种 `Expr`），拦截所有调用/重载/未知副作用；
+  3. **测试锁 MB / MF / MG（根本）**：新增 3 组自包含变异锁及缺陷 A/B 反例锁；
+  4. **可选完备性缺口 `w02`**：`@trusted val y = ...` 后续读取保持失败关闭，留待 `FVM-3a` 处理；本单无需更新台账（`D474` 属基线 `jrt` 既有缺陷）。
+- **提交态实测结果（提交 `e0469666f`，Z3 `5.4.1`）**：
+  - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元 **8 / 8** + 真实 Z3 健全性 **31 / 31**（合计 **39 / 39 通过**；非线性两变量乘除 5 目标：证毕 4、证伪 1、`unknown = 0`）；
+  - 独立验收留出探针 `run_probes.sh`：**92 / 92 通过**（0 失败）；
+  - 导出副本撤回变异 MB / MF / MG：**3 / 3 全部击杀**；
+  - 主控自检 `node tools/orchestrator.ts verify`（钉定 `e0469666`，耗时 `1022.5s`）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 净增 0、`regress` **50 / 50**、`regress --catalog` 一致；
+  - `cd compiler && node tools/docs_audit.ts`：退出码 `0`。
+
+---
+
 ## 验收结论
 
 - **结论：** 退回返工
