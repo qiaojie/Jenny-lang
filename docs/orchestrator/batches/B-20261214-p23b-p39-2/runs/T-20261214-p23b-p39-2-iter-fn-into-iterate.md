@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：5325d911
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h33m（Agent 2h12m + 测试 21m16s）；消耗：agy 2.84M · claude 20.26M ($9.04)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：f87a3d0e
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h54m（Agent 2h25m + 测试 29m4s）；消耗：agy 3.04M · claude 20.26M ($9.04)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-14 04:56:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 080ff218 |
 | 2026-12-14 04:57:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
 | 2026-12-14 05:20:36 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-14 05:41:11 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a490dae3 |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m6s · regress 5m42s · regress --catalog 0s；合计 7m48s
-- verify：通过 @9c25a797（第 3 次，468.4s；regress 50/50）
+- verify：通过 @5d66cdb5（第 1 次，468.0s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 6s
 - preflight：退出码 0；regress 50/50（复用 9c25a797）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -41,6 +42,8 @@
 - Linux arm64 宿主缺少 32 位 C 工具链，32 位目标仅覆盖 targetPtrBytes=4 的代码生成与物理布局单测，64 位覆盖原生运行、ASan/UBSan/LSan 与 E46 故障注入。
 - P39-1 旧反例探针 n10_into_iterate.jn 因本单开放 InlineBuf.into_iterate(own self) 从 E0339 合理转为 E0211，已纳入 impact-predict 并通过 impact_scan 核验。
 - 同步校订了 P-39 提案第 269 行（交接单笔误记为 267 行）消费二元 yield 示例，去除多余外层 own 以对齐 W0203。
+- 因 F2 修复 jrt --all 触及 jenny_cli.ts 敏感入口，按实施 SOP §5 额外实跑了 spec_corpus.ts --cross-check（3505 条 × 5 遍 + CLI 16 条差异 0）并全部通过。
+- F2 同步在 compiler/tools/c99_diff.ts 参数化包装器与 0 参入口枚举处补齐 !it.isIter 过滤，实测 c99_diff.ts --full 达到 705 runtimeDiffPassed / 101 compileOnly / 8 exempt / 0 failed。
 
 ## 流程摩擦
 

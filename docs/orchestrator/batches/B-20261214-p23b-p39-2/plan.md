@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
+| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -88,6 +88,12 @@
 - **做了什么**：This task opened up user-written iter fn / yield in Jenny together with into_iterate consuming iteration, across checking, the reference executor (jrt) and the C99 backend. Static checks, memory safety, the gc-path guard and the cross-module private-symbol firewall all held up under adversarial tests. The pre-existing C99 for own leak on early exit (D476) is also genuinely fixed. It is going back for two problems. First, the reference executor jrt cannot run code where one iterator calls another iterator that has a single yield, which is exactly how std library containers will be written; C99 handles it correctly. Second, the "run every function" driver treats iterators as ordinary functions, so the full-tier dual-backend diff fails on 2 of this task's own corpus cases (baseline: 0 failures). Both are local fixes with a clear root cause, plus one missing test lock, so the implementation line can just make the fixes.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 21m52s · 测试耗时 1m37s · Token 15.14M（in 204 / out 74.4k / think 19.8k / cache 14.86M） · $6.16 · 106 轮
 - **相关产出**：提交 `5325d911` · [docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance.md](../../../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance.md) · [docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/README.md](../../../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/README.md)（共 74 个探针文件） · [docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-14 05:41:11 +09:00）
+
+- **做了什么**：本轮返工彻底修复了全部三项验收发现：解释执行后端在单点展开嵌套调用外层迭代器时正确切回外层展开栈，原生后端和命令行全量驱动模式均不再把不可直接调用的迭代器当成普通入口函数，同时在类型覆盖检查层补上了直接清空隐式循环源类型的硬断言。修复后全部 52 条验收留出探针零失败，双后端全量黄金差分 705 项运行对比零失败，语料交叉顺序校验零差异，主控 50 项回归与目录校验全绿，现可交回独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m44s · 测试耗时 7m48s · Token 196.6k（in 167.9k / out 28.7k / think 11.6k / cache 5.83M） · 3 轮
+- **相关产出**：提交 `a490dae3` · [docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -95,16 +101,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p23b-p39-2-iter-fn-into-iterate · Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h33m（Agent 2h12m + 测试 21m16s）
-- **累计 Token 与费用**：agy 2.84M · claude 20.26M ($9.04)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h54m（Agent 2h25m + 测试 29m4s）
+- **累计 Token 与费用**：agy 3.04M · claude 20.26M ($9.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [详细流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 新登记并根治基线 C99 for own 提前返回/可恢复故障时未析构剩余元素的缺陷台账 D476（统一纳入 __fr 游标感知清理槽，ASan/LSan 与 E46 零泄漏）。
   - 顺手同源根治 consumeValOwnership 在消费源局部时漏解绑临时复合根导致的 GC_AUDIT_DANGLING_ROOT 缺陷（已由 T20_5 --gc-audit=stress 锁定）。
   - Linux arm64 宿主缺少 32 位 C 工具链，32 位目标仅覆盖 targetPtrBytes=4 的代码生成与物理布局单测，64 位覆盖原生运行、ASan/UBSan/LSan 与 E46 故障注入。
   - P39-1 旧反例探针 n10_into_iterate.jn 因本单开放 InlineBuf.into_iterate(own self) 从 E0339 合理转为 E0211，已纳入 impact-predict 并通过 impact_scan 核验。
   - 同步校订了 P-39 提案第 269 行（交接单笔误记为 267 行）消费二元 yield 示例，去除多余外层 own 以对齐 W0203。
+  - 因 F2 修复 jrt --all 触及 jenny_cli.ts 敏感入口，按实施 SOP §5 额外实跑了 spec_corpus.ts --cross-check（3505 条 × 5 遍 + CLI 16 条差异 0）并全部通过。
+  - F2 同步在 compiler/tools/c99_diff.ts 参数化包装器与 0 参入口枚举处补齐 !it.isIter 过滤，实测 c99_diff.ts --full 达到 705 runtimeDiffPassed / 101 compileOnly / 8 exempt / 0 failed。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version: 1 和 allocations 字段，但本批次预建的 fuzz_seeds.json 实际使用了 used 字段且缺 schema_version；第 0 步未改动该表，已规划在实施期按规范格式补齐并请验收线确认。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 §4 #1 笼统写了 regress --full；经核实本单不触及敏感入口，已规划实施期按 SOP §5 走 orchestrator.ts verify 并将 --full 留归验收线。
