@@ -83,3 +83,22 @@ g02_pair_verify_ok/case.jn | new: ∅ | base: E0105×5 E0112×6
 g03_jni_decreases_trusted/case.jn | new: E0105×1 E0112×1  | base: E0105×1 E0112×1 
 g04_pair_jn_adds_verify/case.jn | new: E0114×2  | base: E0112×2 
 ```
+
+## 复核轮补充（验收对象 `1d12944f` / 待验 `fd094b0f`；基线 merge-base `feb56355`）
+
+首轮全部探针在复核提交上重放：`b06`/`b07` 现报 `E0105`，`d14`/`d18` 现报 `E0801`，`e01`/`e02` 现报 `E0801×5`，其余结果与首轮完全一致。新增 `r*` 探针：
+
+```
+r01_generic_readonly_impl_io.jn | new: E0204×1 E0506×1  | base: E0105×3 
+r02_dyn_readonly_impl_io.jn | new: E0204×1 E0506×1  | base: E0105×3 
+r03_concrete_trait_impl_io.jn | new: E0204×1 E0506×1 E0801×1  | base: E0105×3 
+r04_trait_default_readonly_io.jn | new: E0204×1 E0801×1  | base: E0105×3 
+r05_user_operator_io.jn | new: E0204×1  | base: E0105×3 
+r06_fn_field_indirect.jn | new: E0801×1  | base: E0105×3 
+r07_pure_misc_ok.jn | new: ∅ | base: E0105×7 
+r08_clause_order_more.jn | new: E0105×2  | base: E0105×7 
+r09_clause_order_ok.jn | new: ∅ | base: E0105×7 
+r01_generic_readonly_impl_io_pkg/case.jn | new: ∅ | base: E0105×3 
+r02_dyn_readonly_impl_io_pkg/case.jn | new: ∅ | base: E0105×3 
+r05_user_operator_io_pkg/case.jn | new: ∅ | base: E0105×3 
+```

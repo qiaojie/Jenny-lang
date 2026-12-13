@@ -1,0 +1,11 @@
+// 观察（单文件，IO 未授权另报 E0204/E0506）：带 trait 约束的只读 self 方法，其实现做 IO；包模式见 r01_*_pkg
+import std.io
+trait Peek { fn peek(self) -> bool }
+struct C { n: i64 }
+impl Peek for C { fn peek(self) -> bool { io.println("x"); return true } }
+fn g<T: Peek>(t: T, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant t.peek() { i = i + 1 }
+    return i
+}
+pub fn r() -> i64 { return g(C { n: 1 }, 3) }

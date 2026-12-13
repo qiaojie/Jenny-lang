@@ -1,0 +1,16 @@
+// 期望零诊断：内建只读方法、泛型 Eq 比较、纯关联函数、函数 decreases 中只读方法（复核轮防失败关闭误伤）
+struct P { a: i64 }
+impl P {
+    fn mk(a: i64) -> P { return P { a: a } }
+    fn get_a(self) -> i64 { return self.a }
+}
+fn g<T: Eq>(x: T, y: T, xs: []i64, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant x == y || xs.len() >= 0 invariant P.mk(i).get_a() == i decreases n - i { i = i + 1 }
+    return i
+}
+fn h(p: P) -> i64
+    decreases p.get_a()
+{
+    return p.get_a()
+}

@@ -1,0 +1,11 @@
+// 期望零诊断：多条 invariant 后接 decreases；requires/ensures 交错后接 decreases
+fn f(n: i64) -> i64
+    requires n >= 0
+    ensures result >= 0
+    requires n < 100
+    decreases n
+{
+    var s: i64 = 0
+    for k in 0..n invariant k >= 0 invariant s >= 0 decreases n - k { s = s + k }
+    return s
+}
