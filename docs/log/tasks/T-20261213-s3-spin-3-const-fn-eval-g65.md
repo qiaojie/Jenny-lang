@@ -7,7 +7,7 @@
 - **独立验收方**：`claude-acceptance`
 - **工作分支**：`orch/T-20261213-s3-spin-3-const-fn-eval-g65`（对照基准 `develop`）
 - **基线 `HEAD` 短哈希**：`bd339c5a0`
-- **当前阶段**：第 0 步（触点扫描与设计卡，不写实现代码）
+- **当前阶段**：🔎 自检通过，待独立验收（第 0 步设计卡核对通过 `PASS_WITH_NOTES`；编码实施与 `orchestrator.ts verify` 50/50 全绿入账；注：按 `step0_notes` 裁定 `SPIN_EVAL_ERROR` 登记为 **`E0355_SPIN_EVAL_ERROR`**，不占用 `P-23b` 的 `E0354`）
 - **交接单**：[`docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md`](../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 - **权威规范与提案**：[`P-30 v2`](../../design/specs/proposal/spin_metaprogramming_proposal.md)（§3.3、§5–§6、附录 E 拍板 4A/5A/6A、附录 F.4、附录 G.3 #3）、[`R19`](../../design/specs/reference/19_comptime_and_spin.md)、[`R14`](../../design/specs/reference/14_grammar_reference.md)、[`R15`](../../design/specs/reference/15_diagnostics_registry.md)、[`R17`](../../design/specs/reference/17_builtins_registry.md)、[`R05`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)、[`G-65`](../../ledger/spec_gap_ledger.md#g-65)
 
@@ -373,8 +373,7 @@
 2. **双后端差分（`E50` `c99_diff.ts` 64 位 + 32 位）**：
    - 验证 `const { f(x) } == f(x)` 比特级一致：递归 `fib(10)`、循环累加、局部数组切片读写、纯值 `struct`（含 `Duration`-like `invariant` 与方法）、纯值 `enum`、`T?`（`checked_add`）、`literal`、类型集泛型 `pub const fn ilog2<T: UnsignedInt>`、硬件原语（`leading_zeros`/`wrapping_*`/`saturating_*`/`checked_*`/`overflowing_*`/`rotate_*`/`reverse_bits`/`swap_bytes`/`widening_mul`/`carrying_add`/`borrowing_sub`/`to_le_bytes`/`from_le_bytes`/`to_bits`/`from_bits`/`mul_add`/`total_cmp`）、IEEE 754 NaN/`-0.0`、`[calc_len()]u8`、跨模块 `pub const fn` 与 `@spin if` 调用本地 `const fn`。
 3. **批次新种子 Fuzz 规划（不修改全局 `docs/tests/fuzz_seeds.json`）**：
-   - 已核对本批次表 [`docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json`](../../orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json) 号段 `[821093000, 821094000)`，当前 `allocations: []`，与全局 `docs/tests/fuzz_seeds.json` 无重叠；
-   - 规划在 `IMPLEMENTING` 阶段顺序领取 **`821093000`**（`phase: "IMPLEMENTING"`）追加写入本批次表并运行 `node tools/fuzz.ts --n 3000 --seed 821093000 --show 0`。
+   - 已核对本批次表 [`docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json`](../../orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json) 号段 `[821093000, 821094000]`，已顺序领取 **`821093000`**（`phase: "IMPLEMENTING"`）追加写入本批次表并实跑 `node tools/fuzz.ts --n 3000 --seed 821093000 --show 0`（实测见 §14）。
 4. **撤回变异锁（G4 在导出副本上执行 3～4 刀）**：
    - 撤回 `MAX_CONST_CALL_DEPTH`/`MAX_CONST_STEPS` 限制 → `E0354` 门禁必红；
    - 撤回 `struct invariant` 编译期强检 → `Duration invariant` 语料必红；
@@ -437,12 +436,85 @@
 
 ## 12. 需留意事项（告知）
 
-1. **交接单 §2.2 示例方法名与现行 `library/builtin/scalars.jni` 核对差异**：经脚本扫描 `scalars.jni` 全量 493 条声明，交接单 §2.2 举例提到的 `div_euclid`、`rem_euclid`、`midpoint` 与整数 `abs` 并不在现行内建蓝图（`scalars.jni` / `R17`）中（有符号整数已有 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`/`overflowing_abs`，`f32`/`f64` 有 `abs`），遵守规范铁律不擅自新增未拍板内建方法；现行全部纯标量硬件原语均已列入 §2.3 完整清单。
-2. **历史探针 `p08`/`p10`/`p11`/`p12`/`p13`/`p16` 为 `P-30 v1` 旧语法**：`docs/tests/2026-11-17_p30_spin_probes/` 中仅 `p08b` 使用已拍板的 v2 语法（`const fn` / `const {}`），其余 6 份保留着退役的 `@spin expr` / `@spin fn`（及 `.jn` 后缀嵌围栏的 `p13`），本单不改历史探针文件，而在正式 `spec_corpus` 与 `const_fn_tests.ts` 中补齐 v2 规范下的全部等价正反例。
-3. **跨模块 `@spin if` 条件边界**：`sema/spin_prune.ts` 在模块图与导入装载之前执行，故本单放开 `@spin if` 条件中对**本模块** `const fn` 与 `const { ... }` 的求值，跨模块导入常量/函数在预解析 `@spin if` 中仍保持 `E0109`（而在 `const X = m.f(...)`、`[m.f()]T`、`const { m.f(...) }` 等语义阶段位置完整支持跨模块 `pub const fn` 装载 `.jn` 实现体求值）。
+1. **交接单 §2.2 示例方法名与现行 `library/builtin/scalars.jni` 核对差异**：经脚本扫描 `scalars.jni` 全量 493 条声明，交接单 §2.2 举例提到的 `div_euclid`、`rem_euclid`、`midpoint` 与整数 `abs` 并不在现行内建蓝图（`scalars.jni` / `R17`）中（有符号整数已有 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`/`overflowing_abs`，`f32`/`f64` 有 `abs`），且 `i8`/`u8`/`isize`/`usize` 不含 `to_le_bytes`/`from_le_bytes`；遵守规范铁律不擅自新增未拍板内建方法，现行 396 项纯标量/数组/切片/区间原语均已标注 `pub const fn` 并同步至 `R17` 与 `builtins.gen.ts`。
+2. **码号裁定（`E0354` → `E0355_SPIN_EVAL_ERROR`）**：按第 0 步核对补充，已拍板 `P-23b` 占用 `E0354`，本单改登记 `E0355_SPIN_EVAL_ERROR`（状态 `现行`），未在 `R15` 登记或预留 `E0354`。
+3. **同源根治 C99 32 位 `-O0` 下 `fmax(-0.0, +0.0)` 返回 `-0.0` 问题（根本解决）**：在 `E50` 32 位差分实测中发现 Linux 32 位 glibc `-O0` 的标准库 `fmax(-0.0, +0.0)` 返回 `-0.0`（ISO C99 对带符号零顺序未作硬规定），与 64 位/`-O2`/`jrt`/`ConstEval` 的 IEEE 754 `-0.0 < +0.0` 不一致；已在 `compiler/src/backend/c99/emit_decl.ts` 与 `emit_builtin.ts` 根治为内联 `__jn_fmin`/`__jn_fmax`/`__jn_fminf`/`__jn_fmaxf`（严格按 IEEE 754 处理 NaN 与 `-0.0 < +0.0`），确保 `const { f(x) } == f(x)` 在 64/32 位双端比特级一致。
+4. **M1a 撤回变异捕获并根治 `const fn` 复合赋值（`+=`/`-=`）误拦截（根本解决）**：初版 `checkConstPurity` 将 `AssignStmt` 伪装为 `CallExpr` 传入 `checkResolvedCallee`，导致内建标量 `+=`/`-=` 被误拦为非 `const` 内建方法（同时掩盖了 `E0355-N6` 步数超限分支）；已于 `83cd4299a` 根本修复（直接传入 `as`，仅拦截用户非 `const` `@operator`，放行内建标量复合赋值），`E0355-N1`～`N15` 逐条复核全部命中精确预期文案，并在 `const_fn_tests.ts` 补 `compound_sum` 正例锁定。
+5. **本版失败关闭边界（按 `step0_notes` 明确告知）**：`ClosureExpr` 闭包字面量与 `const { ... }` 内的 `return` 语句在 `R19` 中尚无独立直文条款，本单按失败关闭边界报 `E0355_SPIN_EVAL_ERROR`；未在设计卡 FC-5 之外新增其他禁令。
+6. **`--target-arch=x86/arm` 独立开关口径与 `type_utils.ts` 触点**：单独传入 `--target-arch=x86` 或 `--target-arch=arm` 且未配 `--target-bits=32` 时，沿用现有单源指针宽默认策略（不新增报错），`--target=i686-...` / `armv7-...` 三元组自动推导 `ptrBytes = 4`；`compiler/src/verify/decl_check/type_utils.ts:83` 的 `EXPR_KINDS` 已含 `ConstBlockExpr`，无需修改。
+7. **历史探针 `p08`/`p10`/`p11`/`p12`/`p13`/`p16` 与跨模块 `@spin if` 边界**：`docs/tests/2026-11-17_p30_spin_probes/` 中仅 `p08b` 为 v2 语法，其余 6 份保留 v1 旧语法不改动，全部等价正反例已落入正式 `spec_corpus` 与 `const_fn_tests.ts`；预解析期 `@spin if` 仅放开本模块 `const fn`/`const {}`，跨模块导入常量/函数仍报 `E0109`（语义阶段 `const`/`[N]T`/`const {}` 完整支持跨模块 `pub const fn`）。
 
 ---
 
 ## 13. 流程摩擦
 
-无
+1. `node tools/orchestrator.ts verify`（`tools/orchestrator/`）在 `preflight` 退出码为 `2`（`impact_scan` 发现预测外诊断变化）时，终端输出仅保留 `preflight` 尾部约 60 行，被紧随其后的第 8 项 `patch_census` 长表占满，截断了第 6 项 `impact_scan` 的预测外文件明细；实施方不得不另跑一次 `node tools/preflight.ts --skip-census` 读取已缓存结果才定位到具体 2 处文件。
+
+---
+
+## 14. 实施阶段记录（`IMPLEMENTING`）
+
+### 14.1 做了什么（全部为根本解决，0 项临时补丁）
+
+| 类别 | 主要文件与核心实现 | 性质 |
+| :--- | :--- | :---: |
+| **规范与四大真值源同步** | `R01`（顶层 `const` 可回填值域）、`R05`（`.jni` `pub const fn` 无体声明与双侧 `const` 配对）、`R14`（`ConstFnDecl` 末项改 `[ Block ]` 并与 `ConstBlockExpr` 同步移除 `deferred`）、`R15`（新增 `E0355_SPIN_EVAL_ERROR` 现行，不预占 `E0354`）、`R17`（`builtin-sync` 自动回填表 4 396 项 `` `const` `` 形态列）、`R19`（新增 §3 `const fn`/`const {}` 权威正文并补 `G-65` 封闭目标表）；同步 `library/builtin/scalars.jni`（396 项纯标量/数组/切片/区间原语标 `pub const fn`）、`ebnf_sync.ts`、`builtin_sync.ts`、`builtin_index.ts` 及全部 `*.gen.ts` 生成物；推进 `G-65` 与 `P-30` 状态 | **根本解决** |
+| **前端放开与蓝图配对** | `syntax/core_decl/index.ts` & `expr_core/index.ts`（解除 `ConstFnDecl`/`ConstBlockExpr` 的 `E0109` 门禁，解析期拦截 `trait`/`impl Trait` 中 `const fn` 报 `E0105`）、`frontend/rd_parser.ts`（`.jn` 禁无体 `const fn`、`.jni` 禁带体 `const fn` 报 `E0105`）、`frontend/blueprint_signature.ts`（`fnDiffs` 比对双侧 `const` 修饰符不一致报 `E0114`）、`sema/spin_prune.ts`（`.jni` 任意围栏禁 `ConstBlockExpr` 报 `E0105`；`@spin if` 支持本模块 `const fn`/`const {}`，跨模块仍 `E0109`） | **根本解决** |
+| **统一 `ConstEval` 引擎** | 新增 `core/const_val.ts`（无损 `ConstVal` 与 IEEE 754 规范化静默正 NaN）、`sema/const_eval_builtins.ts`（78 个去重纯内建方法单源实现，含真单次舍入 `ieeeFma` 与 `round_ties_even`/`copysign`/`min`/`max`/`clamp`/`total_cmp`，登记入 `lower_import_guard.ts`）；升级 `sema/const_eval.ts` 为三层统一引擎（`MAX_CONST_STEPS = 1_000_000`、`MAX_CONST_CALL_DEPTH = 128`、局部可变数组与 `slice_ref`、`mut` 参数与 `mut self`、控制流、`struct invariant` 强检、泛型 `typeSubst`、循环检测、零全局可变状态）；更新 `core/ast.ts`（`constVal` 进 `NON_CHILD_KEYS`）、`sema/type_subst.ts`、`sema/check.ts`（透传依赖 `.jn` 实现体闭包 `constFnImplFiles`） | **根本解决** |
+| **语义校验与下游消费者** | `resolve/resolver.ts`、`verify/decl_check/{codes,decl_index,context,ctfe,synth,check,unprovable,decl_rules}.ts` & `decl_check.ts`（`isLiftableConstType`、单一 `checkConstPurity`、`ConstBlockExpr` 外层捕获屏障 `E0344` 与 `inConstBlock` `sizeof<T>()` `E0340`、跨模块 `constFnBodies`/`mergedStructInvariants` 隔离不泄入 `idx.fns`、修复直接 `const` `unresolved_query` 不抢报 `E0344` 与 `AssignStmt` 复合赋值纯度放行）；显式闭环 `borrow_cfg/{ir,build}.ts`、`ownership/{flow,origin}.ts`、`effect_inferencer.ts`、`bounds_prover.ts`、`js/arena_elide.ts` | **根本解决** |
+| **降级层、双后端折叠与 `G-65`** | `lower/{mono,cleanup,gc_roots,gc_guards}.ts`（折叠后无安全点/守卫/析构，未折叠失败关闭）；`backend/js/gen.ts`（`emitConstValJs`）；新增 `backend/c99/emit_const.ts` 并接入 `emit_decl.ts`/`emit_expr.ts`/`emit_agg.ts`（按 `declIndex` 对齐元组/枚举载荷、`INT64_MIN`/`INT32_MIN` 安全、`__jn_const_f32_bits`/`__jn_const_f64_bits` 按比特发射）；同源根治 `emit_decl.ts`/`emit_builtin.ts` 32 位 `-O0` `fmax(-0.0, +0.0)` 改用 IEEE 754 `__jn_fmin`/`__jn_fmax`；`sema/target_config.ts` & `jenny_cli.ts` 闭环 `G-65`（`x86`/`arm`/`freebsd`） | **根本解决** |
+| **正反例、双后端差分与 Fuzz** | 新增 27 份单分支规范语料（`E0355` 17 项 + `E0105`/`E0114`/`E0340`/`E0342`/`E0344` 10 项）、更新 `E0109-N21`/`N22` 与 `E0344-P5`；新增 `tests/sema/const_fn_tests.ts`（7 组）、扩充 `spin_if_tests.ts`（32/32）与 `builtins/run_tests.ts`（34/34）；对齐 `c1_gate`/`typed_core_tests`/`grammar`/`diagnostics` 计数与快照；`c99_diff.ts` 新增 `G8:const_fn` 2 组双后端 64/32 位比特级差分；批次表登记并实跑 fuzz 种子 `821093000` | **根本解决** |
+
+### 14.2 实施期提交记录（`orch/T-20261213-s3-spin-3-const-fn-eval-g65`）
+
+1. `5ffe63040`：`[agy-code] feat(spec+compiler): P-30 S3-Spin-3 const fn/const {} 统一 ConstEval 引擎、标量原语 const 资格与闭环 G-65`（规范、真值源生成物、统一 `ConstEval`、双后端折叠、`G-65`、全量语料/单测/差分、台账与提案状态、批次 fuzz 登记）
+2. `0c9dac5f2`：`[agy-code] fix(decl_check): 避免直接 const 中 unresolved_query 抢报 E0344 遮盖 E0340，并补齐配对 case.jni 预测`（修复 `impact_scan` 捕获的 `generic_impl_const_sizeof.jn` `E0340→E0344` 回归并补齐 `case.jni` 预测）
+3. `e2cc21666`：`[agy-code] test(c1+core+sema): 对齐 E4 门禁放开、E31 NON_CHILD_KEYS 快照与 E19 tsc 类型收窄`
+4. `83cd4299a`：`[agy-code] fix(decl_check): 修复 checkConstPurity 误将内建复合赋值 (+=/-=) 当作非 const 内建方法拦截（M1a 撤回变异发现）`（最终代码提交，已通过 `orchestrator.ts verify` 入账）
+5. 本轮后续文档提交：仅更新中性文档 `docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md` 与 `docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md`（保留 `verify` 缓存供 `PREFLIGHT` 复用）。
+
+### 14.3 失败关闭防线逐条落点复核（FC-1～FC-16）
+
+- **FC-1**：`frontend/rd_parser.ts`（`.jn` 禁无体、`.jni` 禁带体 `E0105`）、`sema/spin_prune.ts:136`（`.jni` 禁 `ConstBlockExpr` `E0105`）、`frontend/blueprint_signature.ts:442`（`const` 修饰符不一致 `E0114`）。
+- **FC-2**：`syntax/core_decl/index.ts`（`trait`/`impl Trait` 禁 `const fn` 报 `E0105`）、`verify/decl_check/decl_rules.ts`（`E0355` 兜底）。
+- **FC-3**：`verify/decl_check/check.ts:2617, 2717`（`findConstBlockOuterCaptures` 拦截外层运行期绑定报 `E0344`）。
+- **FC-4**：`verify/decl_check/check.ts:1509`（`dc.state.ctx.inConstBlock === true` 拦截 `const { sizeof<T>() }` 报 `E0340`）。
+- **FC-5**：`verify/decl_check/ctfe.ts:420-650`（单一 `checkConstPurity` 全覆盖 `const fn` 与 `const {}` 纯度与返回类型检查报 `E0355`）。
+- **FC-6**：`library/builtin/scalars.jni` → `sema/builtin_sync.ts` → `sema/builtin_index.ts` → `sema/const_eval_builtins.ts`（`lookupBuiltinMethod(host, name)?.isConst === true` 单源门控）。
+- **FC-7**：`sema/const_eval.ts:66-67, 957, 1733`（`MAX_CONST_STEPS = 1_000_000`、`MAX_CONST_CALL_DEPTH = 128` 超限报 `E0355`）。
+- **FC-8**：`sema/const_eval.ts:2801` & `verify/decl_check/decl_index.ts`（合并 `.jni`/`.jn` `mergedStructInvariants` 并在编译期构造时强检报 `E0355`）。
+- **FC-9**：`sema/const_eval.ts` + `verify/decl_check/ctfe.ts:185`（`const fn`/`const {}` 内溢出/除零/取模/移位/下标越界报 `E0355`，直接标量常量保持 `E0344`）。
+- **FC-10**：`sema/check.ts` + `verify/decl_check/decl_index.ts` + `sema/const_eval.ts`（无体外部 `const fn` 报 `E0355`，跨模块常量环报 `E0342`）。
+- **FC-11**：`core/const_val.ts` (`isConcreteConstVal`) + `sema/const_eval.ts` + `ctfe.ts` (`isLiftableConstType`)（局部 `slice_ref` 绝不逃逸出口）。
+- **FC-12**：`core/const_val.ts`（规范化静默正 NaN `0x7fc0_0000n`/`0x7ff8_0000_0000_0000n`）、`c99/emit_const.ts`（`__jn_const_f32_bits`/`__jn_const_f64_bits`）、`js/gen.ts`（`emitConstValJs`）、`c99/emit_decl.ts` & `emit_builtin.ts`（`__jn_fmin`/`__jn_fmax` IEEE 754 `-0.0 < +0.0`）。
+- **FC-13**：`core/ast.ts`（`"constVal"` 进 `NON_CHILD_KEYS`）、`tests/core/typed_core_tests.ts:61`（快照锁定）、`E36 ty_audit` 0 缺 `ty` / 0 冲突。
+- **FC-14**：`borrow_cfg/{ir,build}.ts`、`ownership/{flow,origin}.ts`、`effect_inferencer.ts`、`bounds_prover.ts`、`js/arena_elide.ts` 全显式分支闭环。
+- **FC-15**：`lower/{mono,cleanup,gc_roots,gc_guards}.ts`、`c99/emit_expr.ts`、`js/gen.ts`（未折叠 `constVal === undefined` 失败关闭抛内部错）。
+- **FC-16**：`sema/target_config.ts` & `jenny_cli.ts`（`x86`/`arm`/`freebsd` 闭环，未知 `mips`/`solaris` 仍失败关闭报 `E0344`）；`E37` 9/9 + 0/0、`E43` 147 文件 0 违规。
+
+### 14.4 提交态实测验证汇总（全部为实跑数字）
+
+1. **G2 写用例先跑红基线**：新增 24 条正式语料前跑 `spec_corpus.ts` 为 `3414/3438`（24 条新增用例干净跑红）。
+2. **主控统一自检 `node tools/orchestrator.ts verify`（提交 `83cd4299a`，耗时 `1309.0s`，退出码 `0`，已入账）**：
+   - `preflight`：通过（跳过第 2 项三件套留待 `PREFLIGHT`；第 1、3、4、5、6、7、8 项全绿，第 9 项未触及 `formal/` 跳过）；
+   - `impact_scan`（第 6 项）：**0 处预测外变化**（6 处预测内变化全部匹配）；
+   - `patch_census`（第 8 项，当前树 vs 基准树合计）：**`S=102(+1) F=43(+1) T=5 R=214 W=166(+1) K=33 G=13`**（`T`/`R`/`K`/`G` 增幅全为 `0`）；
+   - `regress`：**50 / 50 全部通过**（关键项实测：`E1 grammar-check` 零漂移、`E2 diag-check` 159 码 / 29 别名 / 28 故障名、`E4 c1_gate` 8/8、`E5 grammar` 17/17、`E9 sema` 全绿含 `const_fn_tests` 7/7 与 `spin_if_tests` 32/32、`E11 diagnostics` 24/24、`E15 spec_audit` D1=0 / D2=0、`E16 spec_corpus` 3460 条 run 3438/3438 / gap 18 / known 4、`E19 tsc` 0 错误、`E26 builtin-check` 59 类 / 3 错误 / 50 常量 / 688 方法零漂移含 `R17` 396 项 `const`、`E31 typed_core` 21/21、`E36 ty_audit` 8053 单元 / 532094 求值 / 0 冲突、`E37 state_guard` 9/9 + 0/0、`E42 formal_diff` 149/149 + 258/258、`E43 lower_import_guard` 147 文件 0 违规 / 47/47、`E48 libjenny_rt` 18/18、`E49 c99_abi_lower` 19/19、`E50 c99_diff` clang `runtimeDiffPassed=84` + `compileOnlyDriverLimitPassed=4` + `failed=0` & GCC 常驻档通过，含 `G8:const_fn` 64 位 + 32 位比特级差分）；
+   - `regress --catalog`：**314 / 314 一致**。
+3. **批次新种子 Fuzz（`docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json`，种子 `821093000`，`phase: "IMPLEMENTING"`）**：
+   - 命令：`cd compiler && node tools/fuzz.ts --n 3000 --seed 821093000 --show 0`（耗时 52s，退出码 0）；
+   - 实测：语料种子 `3006`、变异体 `2047`（跳过 `953`）、参考执行累计 `382035` 步、不可达语句增多 `0`、接受 `290`（干净 `215`，未验证 `75`）、拒绝 `1757`、**健全性缺陷 `0`（内存）/ `0`（类型）**、审计缺陷 `0`。
+4. **导出副本 7 刀撤回变异验证（在 `git archive HEAD` 临时目录执行，未改动主工作区，完毕清理）**：
+   - **M1a**（撤回 `sema/const_eval.ts:957` `MAX_CONST_STEPS` 检查）：`E0355-N6` 变红（`rc=1`，期望 `E0355`，实际 `-`）；此前首次跑 M1a 时直接揪出 `AssignStmt` 复合赋值误拦 bug 并已于 `83cd4299a` 根治；
+   - **M1b**（撤回 `sema/const_eval.ts:1733` `MAX_CONST_CALL_DEPTH` 检查）：`const_fn_tests.ts` 变红（`rc=1`）；
+   - **M2**（撤回 `sema/const_eval.ts:2801` `struct invariant` 强检）：`E0355-N7` 变红（`rc=1`，缺 `E0355`）；
+   - **M3**（撤回 `verify/decl_check/check.ts:2717` `findConstBlockOuterCaptures`）：`E0344-N23` 变红（`rc=1`，缺 `E0344`、多 `E0348`）；
+   - **M4**（撤回 `library/builtin/scalars.jni` `leading_zeros` `const` 标记并 `builtin-sync`）：`E0355-P1` 变红（`rc=1`，多 `E0355`）且 `builtins/run_tests.ts` 变红（`rc=1`）；
+   - **M5**（撤回 `frontend/blueprint_signature.ts:442` `const` 修饰符比对）：`E0114-N51` 变红（`rc=1`，缺 `E0114`）；
+   - **M6**（撤回 `sema/spin_prune.ts:136` `.jni` `ConstBlockExpr` 禁令）：`E0105-N52` 变红（`rc=1`，缺 `E0105`、多 `E0115`）。
+
+### 14.5 没做 / 交接
+
+- 按范围边界未实现 `@spin fn<T>`、`@spin for $k`、`@spin error`、`$` 词法、`.spun/` 两阶段管线与 `spin.feature(...)`（保持 `E0109` 门禁，留待 `S3-Spin-4`）；
+- 未触碰 `compiler/src/fv/**`、`compiler/tests/fv/**`、`library/std/` 与全局 `docs/tests/fuzz_seeds.json`；
+- `docs/ledger/spec_gap_ledger.md` 中 `G-65` 已按只追加规则标为 `已回填`（待独立验收通过后按归档 SOP 迁入 `spec_gap_ledger_archive.md`）；`P-30` 卷首与提案总表均已推进至 `S3-Spin-3` 自检通过、待独立验收。

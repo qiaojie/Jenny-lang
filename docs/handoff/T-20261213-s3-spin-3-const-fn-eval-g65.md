@@ -134,3 +134,33 @@
 - 【推导边界落文】const fn 内禁 try_as、?、raise、catch、mask 和 Unsafe，在 R19 正文里分别注明推导依据：R14 ConstFnDecl 已禁止 `! E` 返回和 mask 子句；try_as 是未标 const 的内建方法；能力标签禁令见 P-30 §3.3.2 第 2 条。闭包字面量（ClosureExpr）和 const {} 内的 return 没有直接条文，作为本版失败关闭边界实现，并在任务日志“需留意事项（告知）”中逐条列出，方便验收时让用户知情；不再增加设计卡 FC-5 以外的新禁令。
 - 【补探针】(1) 依赖模块 .jni 中写 `pub const X: T = f(...)`，f 是 pub const fn，配对 .jn 有函数体；在导入方用 jrt 和 C99（64 位与 32 位）各跑一次，确认值一致。(2) @spin if 条件中调用本模块 const fn 的正例，再配一个跨模块仍报 E0109 的反例。(3) 撤回变异再加两刀：撤回 blueprint_signature.ts 的 const 修饰符比对（E0114 语料必须变红）；撤回 .jni 中 ConstBlockExpr 的禁令（p13 等价语料必须变红）。
 - 【小修正】批次种子区间以 docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json 的 seed_range [821093000, 821094000] 为准，设计卡 §8 写成半开区间的地方改成一致写法；领号时追加到该批次表的 allocations。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（工作分支 `orch/T-20261213-s3-spin-3-const-fn-eval-g65`）
+- **核心代码提交**：`5ffe63040`、`0c9dac5f2`、`e2cc21666`、`83cd4299a`（最终代码提交，已通过主控 `orchestrator.ts verify` 入账；全部为根本解决，0 项临时补丁）
+- **任务日志与设计卡**：[`docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md`](../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+
+### 核心交付摘要
+
+1. **规范与真值源零漂移同步**：解除 `R14` `ConstFnDecl` / `ConstBlockExpr` 的 `deferred` 并允许无体 `.jni` `pub const fn` 签名；按第 0 步核对补充在 `R15` 新增现行码 **`E0355_SPIN_EVAL_ERROR`**（不占用 `P-23b` 的 `E0354`）；`R19` 落笔 §3 `const fn` / `const { ... }` 权威正文与 §4 `G-65` 封闭目标表；同步 `R01`、`R05`、`R17` 与 `library/builtin/scalars.jni`（396 项纯标量/数组/切片/区间原语标 `pub const fn`，经 `builtin-sync` 自动回填 `R17` 表 4 `` `const` `` 列与 `builtins.gen.ts`）；`grammar-check`、`diag-check`、`attr-check`、`builtin-check` 全零漂移。
+2. **统一 `ConstEval` 引擎与全消费点闭环**：新增 `core/const_val.ts`（无损 `ConstVal` + 规范化静默正 NaN）、`sema/const_eval_builtins.ts`（78 个去重纯内建方法单源实现，含真单次舍入 `ieeeFma`，已入 `lower_import_guard.ts`），升级 `sema/const_eval.ts` 统一三层求值引擎（双上限 `1_000_000` 步 / `128` 层、`struct invariant` 强检、局部切片不逃逸、泛型调用点代入、跨模块 `.jn` 实现体装载、零模块级可变状态）；`ctfe.ts` 单一 `checkConstPurity` 与 `isLiftableConstType`、外层捕获屏障（`E0344`）、`inConstBlock` `sizeof<T>()`（`E0340`）、`.jni` 配对（`E0114` / `E0105`）、`@spin if` 本模块 `const fn`/`const {}`、以及 `resolver`/`borrow_cfg`/`ownership`/`effect_inferencer`/`bounds_prover`/`arena_elide` 全显式闭环。
+3. **双后端折叠、`G-65` 闭环与同源根治**：新增 `backend/c99/emit_const.ts` 并接入 `lower` / `c99` / `js` 双端无损折叠；同源根治 C99 32 位 `-O0` 下 `fmax(-0.0, +0.0)` 返回 `-0.0` 问题（`emit_decl.ts` + `emit_builtin.ts` 改用严格 IEEE 754 `-0.0 < +0.0` 的 `__jn_fmin`/`__jn_fmax`）；`target_config.ts` 与 `jenny_cli.ts` 闭环 `G-65`（`x86` / `arm` / `freebsd`）。
+4. **台账与提案推进**：[`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md#g-65) `G-65` 按只追加规则推进为 `已回填`；[`P-30`](../design/specs/proposal/spin_metaprogramming_proposal.md) 卷首与[提案总表](../design/specs/proposal/README.md) 同步推进至 `S3-Spin-3` 自检通过、待独立验收。
+
+### 提交态实测结果（提交 `83cd4299a`）
+
+- **`node tools/orchestrator.ts verify`**：**通过（耗时 `1309.0s`，已入账）**
+  - `preflight`：通过（`impact_scan` **0 处预测外变化**；`patch_census` 合计 **`S=102(+1) F=43(+1) T=5 R=214 W=166(+1) K=33 G=13`**，`T`/`R`/`K`/`G` 增量均为 `0`；`formal/` 未触及跳过）；
+  - `regress`：**50 / 50 全部通过**（`E16 spec_corpus` 3460 条 `run 3438/3438`、`E15 spec_audit` `D1=0`/`D2=0`、`E19 tsc` 0 错、`E36 ty_audit` 8053 单元 0 冲突、`E37` 9/9+0/0、`E43` 147 文件 0 违规、`E50 c99_diff` clang `runtimeDiffPassed=84` + `compileOnlyDriverLimitPassed=4` + `failed=0` & GCC 通过，含 `G8:const_fn` 64/32 位比特级差分）；
+  - `regress --catalog`：**314 / 314 一致**。
+- **批次新种子 Fuzz**（[`docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json`](../orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json) 领取 `821093000`，区间 `[821093000, 821094000]`）：`3006` 种子、`2047` 变异体（跳过 `953`）、`382035` 步、**健全性缺陷 `0`（内存）/ `0`（类型）**、审计缺陷 `0`、不可达语句增多 `0`。
+- **导出副本 7 刀撤回变异**：`M1a`（`MAX_CONST_STEPS` → `E0355-N6` 红，且初跑揪出并根治 `+=`/`-=` 误拦 bug）、`M1b`（`MAX_CONST_CALL_DEPTH` → `const_fn_tests` 红）、`M2`（`struct invariant` → `E0355-N7` 红）、`M3`（外层捕获屏障 → `E0344-N23` 红）、`M4`（`scalars.jni` `leading_zeros` `const` → `E0355-P1` & `builtins/run_tests` 红）、`M5`（`blueprint_signature` `const` 比对 → `E0114-N51` 红）、`M6`（`.jni` `ConstBlockExpr` 禁令 → `E0105-N52` 红）——**7 / 7 全部实测变红**。
+
+### 严守范围与交接
+
+- 严格未触碰 `compiler/src/fv/**`、`compiler/tests/fv/**`、`library/std/` 与全局 `docs/tests/fuzz_seeds.json`；
+- `@spin fn<T>`、`@spin for $k`、`@spin error`、`.spun/` 与 `spin.feature(...)` 继续保持 `E0109` 门禁，留待 `S3-Spin-4`。
