@@ -574,7 +574,7 @@ export class Parser {
         for (let di = diagBefore; di < this.diagnostics.length; di++) {
           const d = this.diagnostics[di]!;
           if (
-            (d.code === null || d.code.startsWith("E0105")) &&
+            (d.code === undefined || d.code === null || d.code.startsWith("E0105")) &&
             d.span.startLine === startTok.span.startLine &&
             d.span.startCol === startTok.span.startCol
           ) {
@@ -625,7 +625,7 @@ export class Parser {
       let hadStmtParseErr = false;
       for (let di = diagBefore; di < this.diagnostics.length; di++) {
         const c = this.diagnostics[di]!.code;
-        if (c === null || c.startsWith("E0105")) {
+        if (c === undefined || c === null || c.startsWith("E0105")) {
           hadStmtParseErr = true;
           break;
         }

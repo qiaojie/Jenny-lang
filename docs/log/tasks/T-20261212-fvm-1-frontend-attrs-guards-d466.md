@@ -362,6 +362,8 @@
     "docs/tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn"
   ],
   "expected_other_change": [
+    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a4_arr_field.jn",
+    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a4_mix.jn",
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn",
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r04_null_int_cmp_nullpeer.jn",
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r05_arr_null_int_cmp.jn",
