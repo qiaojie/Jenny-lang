@@ -84,7 +84,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 - **字面量**：标量字面量（整数含 `0x`/`0b`/`0o` 前缀与 `_` 分隔、浮点、字符、字符串、`true` / `false` / `null`）、数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
 - **构造表达式 `ConstructExpr`**：结构体 / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类在语义层解释（[`R02 §1.2`](./02_type_system.md)、[`§2.1`](./02_type_system.md)、[`§4`](./02_type_system.md)）。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才为数组构造；
 - **对象创建 `new <类型头> <值>`**：统一承载各存储域对象创建（`new heap`、`new stack [n]T { fill: v }`、`new arena(a)`、`new handle`、`new gc`，以及随 `v0.4` 并发启用的 `new shared[(mode)]`；选项括注 `new(...)` 按类型头白名单校验，未知选项报 `E0308`；堆闭包写 `new heap fn[...]`，托管闭包写 `new gc fn[...]`）。结果类型与操作数接管规则见 [`R05 §6`](./05_modules_blueprints_and_stdlib_surface.md)、[`R08 §2.2.1`](./08_ownership_and_borrowing.md) 及各存储域专章 `R10`–`R13`；
-- **条件位一律抑制构造表达式（解析消歧规则）**：在 `if`、`while`、`guard`、`for`、`match` 的条件 / 源位置、`@spin if` 条件位置以及契约子句（`requires` / `ensures` / `invariant`）中，**`{` 一律视为块起始而不解析为构造表达式**。该抑制覆盖全部构造形态——点分路径记录字面量、类型构造、数组构造与 `new … { … }`；确需在条件位书写构造表达式时须外加圆括号（与 [`R14 §1.4`](./14_grammar_reference.md) 对齐）。
+- **条件位一律抑制构造表达式（解析消歧规则）**：在 `if`、`while`、`guard`、`for`、`match` 的条件 / 源位置、`@spin if` 条件位置以及规约子句（`requires` / `ensures` / `invariant` / `decreases`）中，**`{` 一律视为块起始而不解析为构造表达式**。该抑制覆盖全部构造形态——点分路径记录字面量、类型构造、数组构造与 `new … { … }`；确需在条件位书写构造表达式时须外加圆括号（与 [`R14 §1.4`](./14_grammar_reference.md) 对齐）。
 
 ### 2.4 错误与可空操作符：`?` / `??` / `catch` / `?.`
 

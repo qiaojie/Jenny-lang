@@ -1,0 +1,11 @@
+```jenny_decl
+module dep
+
+pub struct Counter {
+    pub n: i64
+}
+
+impl Counter {
+    pub fn tick(mut self) -> i64
+}
+```

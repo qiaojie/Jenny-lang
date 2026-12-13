@@ -1,0 +1,21 @@
+// case: E0801-P2
+// spec: R01 §3.1、R15 §2（对照 E0801-N11）：跨包（Tapestry 依赖包）用户类型的只读 self 方法在循环 invariant / decreases 中合法
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import dep
+
+pub fn good() -> i64 {
+    val c: dep.Counter = dep.Counter { n: 5 }
+    var i: i64 = 0
+    while i < c.get()
+        invariant 0 <= i && i <= c.get()
+        decreases c.get() - i
+    {
+        i = i + 1
+    }
+    assert(i == 5)
+    return i
+}

@@ -1,0 +1,19 @@
+// case: E0801-N13
+// spec: R01 §3.1、R15 §2：dyn Trait 接收者调用 mut self 方法在循环 invariant 中报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+trait Ticker {
+    fn tick(mut self) -> i64
+}
+
+fn bad(d: mut dyn Ticker, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant d.tick() > 0
+    {
+        i = i + 1
+    }
+    return i
+}

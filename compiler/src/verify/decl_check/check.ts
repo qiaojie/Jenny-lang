@@ -107,6 +107,7 @@ import {
   reportUndetInst,
   undetMaskOf,
   putCallParamModes,
+  putCallCallee,
   resolveTypeName,
   unknownTypeName,
   type DeclCheckCtx,
@@ -1728,6 +1729,7 @@ export function checkRulesAt(
         const sig = preSig !== undefined ? preSig : sigOf(dc, e, env, instWant, true);
         if (sig?.overlappingProviders === true) return;
         if (sig?.paramModes !== undefined) putCallParamModes(e, sig.paramModes);
+        if (sig?.callee !== undefined) putCallCallee(e, sig.callee);
         if (sig !== null && sig.ret !== null && !tyHasOpaque(sig.ret) && sig.retHasUndet !== true && (e.ty === undefined || tyHasOpaque(e.ty))) {
           commitTy(dc, e, sig.ret);
         }

@@ -4,6 +4,7 @@ import {
   type ConstDecl,
   type Expr,
   type FnDecl,
+  type ResolvedCallee,
   type Stmt,
   type TypeExpr,
   type TypeParam,
@@ -16,7 +17,7 @@ import {
 import { identName, nomName } from "../../sema/type_names.ts";
 import { isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
-import { isRawRef } from "../../core/raw_type.ts";
+import { isRawRef, RAW_UNSAFE_METHODS } from "../../core/raw_type.ts";
 import { rawBuiltinMethodSig } from "../ffi/index.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
@@ -220,6 +221,7 @@ export interface SigResult {
   readonly params: readonly (TypeExpr | null)[];
   readonly paramModes?: readonly ("mut" | "own" | null)[];
   readonly ret: TypeExpr | null;
+  readonly callee?: ResolvedCallee;
   readonly hasUndet?: boolean;
   readonly retHasUndet?: boolean;
   readonly overlappingProviders?: boolean;
@@ -241,26 +243,27 @@ export const sigOf = (
       return {
         params: [t0, t0],
         paramModes: ["mut", "mut"],
-          ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,
+        ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,
+        callee: { kind: "builtin", recvMode: null, impure: true, label: "std.mem.swap" },
       };
     }
     if (mk === "replace") {
       if (commit && t0 !== null) writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false });
-      return { params: [t0, t0], paramModes: ["mut", "own"], ret: t0 };
+      return { params: [t0, t0], paramModes: ["mut", "own"], ret: t0, callee: { kind: "builtin", recvMode: null, impure: true, label: "std.mem.replace" } };
     }
     if (t0 !== null) {
       const exp = expandTypeAlias(dc, t0) ?? t0;
       const inner = exp.kind === "TypeNullable" ? exp.inner : null;
       if (commit && inner !== null) writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [inner], recvDicts: false });
     }
-    return { params: [t0], paramModes: ["mut"], ret: t0 };
+    return { params: [t0], paramModes: ["mut"], ret: t0, callee: { kind: "builtin", recvMode: null, impure: true, label: "std.mem.take" } };
   }
   const c = e.callee; // 模块限定的类型成员（`io.IoError.new()`）与本地 `IoError.new()` 同判：宿主经 hostNameOf 取
   if (c.kind === "IdentExpr") {
     // S1.6 B2 + D299：局部闭包 / fn 形参调用经唯一入口取非空函数签名（未窄化可空 fn 或非函数局部绑定不落入顶层同名函数）
     if (env.has(c.name)) {
       const localFn = resolveCalleeFnValue(dc, c, env);
-      return localFn.kind === "callable" ? { params: localFn.fn.params, paramModes: localFn.fn.paramModes, ret: fullRet(localFn.fn.ret, e.span) } : null;
+      return localFn.kind === "callable" ? { params: localFn.fn.params, paramModes: localFn.fn.paramModes, ret: fullRet(localFn.fn.ret, e.span), callee: { kind: "indirect" } } : null;
     }
     const d = dc.in.idx.fns.get(identName(c));
     if (d) {
@@ -291,11 +294,12 @@ export const sigOf = (
           params: d.params.map((p) => (p.type ? (isBareUndetParam(p.type, d.typeParams, inst.undet) ? OPAQUE : substTypeParams(p.type, d.typeParams, inferredArgs, projLookup)) : null)),
           paramModes: dModes,
           ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs, projLookup) } : null, e.span),
+          callee: { kind: "fn", fn: d },
           ...(hasUndet ? { hasUndet: true } : {}),
           ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
-      return { params: d.params.map((p) => p.type), paramModes: dModes, ret: fullRet(d.ret, e.span) };
+      return { params: d.params.map((p) => p.type), paramModes: dModes, ret: fullRet(d.ret, e.span), callee: { kind: "fn", fn: d } };
     }
     const b = BUILTIN_FUNCS.get(c.name);
     if (b) {
@@ -306,6 +310,7 @@ export const sigOf = (
         params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
         paramModes: bNonSelf.map((p) => p.mode ?? null),
         ret: wrapBuiltinRet(okRet, b.err, e.span),
+        callee: { kind: "builtin", recvMode: null, label: c.name },
       };
     }
     // 测试区/驱动内建 `assert(c)`（台账 D268 / D269）：经单一判定确认未决议到局部绑定或用户声明
@@ -314,6 +319,7 @@ export const sigOf = (
         params: [{ kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr],
         paramModes: [null],
           ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,
+          callee: { kind: "builtin", recvMode: null, impure: true, label: "assert" },
       };
     }
       return null;
@@ -349,24 +355,44 @@ export const sigOf = (
           params: mf.params.map((p) => (p.type ? (isBareUndetParam(p.type, mf.typeParams, inst.undet) ? OPAQUE : substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup)) : null)),
           paramModes: mfModes,
           ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs, projLookup) } : null, e.span),
+          callee: { kind: "fn", fn: mf },
           ...(hasUndet ? { hasUndet: true } : {}),
           ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
-      return { params: mf.params.map((p) => p.type), paramModes: mfModes, ret: fullRet(mf.ret, e.span) };
+      return { params: mf.params.map((p) => p.type), paramModes: mfModes, ret: fullRet(mf.ret, e.span), callee: { kind: "fn", fn: mf } };
     }
     // 二次复验 R-M4：字面量接收者按自然型取宿主（`"abc".len()` → literal）
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
     // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
-    if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
+    if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") {
+      const hs = handleMethodSig(bt0, c.name, e.span);
+      return hs !== null
+        ? { ...hs, callee: { kind: "builtin", recvMode: null, ...(c.name === "get_mut" ? { impure: true } : {}), label: `handle.${c.name}` } }
+        : null;
+    }
     // S2.3-1a/1b/1d：arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（内建闭集优先；非内建方法在下方剥壳解析 T 签名）
     if (isArenaRef(bt0)) {
       const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
-      if (asig !== null) return { params: asig.params, paramModes: asig.paramModes, ret: asig.ret };
+      if (asig !== null) {
+        return {
+          params: asig.params,
+          paramModes: asig.paramModes,
+          ret: asig.ret,
+          callee: { kind: "builtin", recvMode: null, ...(c.name === "get_mut" || c.name === "set" ? { impure: true } : {}), label: `arena.${c.name}` },
+        };
+      }
       // 只读 arena 调 get_mut/set 已由 checkArenaMethodCall 报 E0324/E0323，仍合成等价返回签名避免外层链式调用级联误报 E0348
       if (!isArenaMut(bt0) && (c.name === "get_mut" || c.name === "set")) {
         const mutSig = arenaBuiltinMethodSig(dc, { ...bt0, params: ["mut"] }, c.name, e.span);
-        if (mutSig !== null) return { params: mutSig.params, paramModes: mutSig.paramModes, ret: mutSig.ret };
+        if (mutSig !== null) {
+          return {
+            params: mutSig.params,
+            paramModes: mutSig.paramModes,
+            ret: mutSig.ret,
+            callee: { kind: "builtin", recvMode: null, impure: true, label: `arena.${c.name}` },
+          };
+        }
         return null;
       }
     }
@@ -374,12 +400,19 @@ export const sigOf = (
       const gsig = gcBuiltinMethodSig(dc, bt0, c.name, e.span, (inner, bound) =>
         satisfiesTrait(dc, inner, bound, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets),
       );
-      if (gsig !== null) return gsig;
+      if (gsig !== null) return { ...gsig, callee: { kind: "builtin", recvMode: null, label: `gc.${c.name}` } };
       if (isGcWeak(bt0)) return null;
     }
     if (isRawRef(bt0)) {
       const rsig = rawBuiltinMethodSig(dc, bt0, c.name, e.typeArgs ?? [], e.span);
-      return rsig !== null ? { params: rsig.params, paramModes: rsig.paramModes, ret: rsig.ret } : null;
+      return rsig !== null
+        ? {
+            params: rsig.params,
+            paramModes: rsig.paramModes,
+            ret: rsig.ret,
+            callee: { kind: "builtin", recvMode: null, ...(RAW_UNSAFE_METHODS.has(c.name) ? { impure: true } : {}), label: `raw.${c.name}` },
+          }
+        : null;
     }
     // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
     if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
@@ -419,13 +452,20 @@ export const sigOf = (
               true,
             );
           }
+          const bmSelfMode = bm.params.find((p) => p.isSelf)?.mode ?? null;
           return {
             params: rawParams.map((pt) => (pt !== null ? substTypeParams(pt, bm.typeParams, mArgs) : null)),
             paramModes: bmModes,
             ret: fullRet(bm.ret !== null && rawRet !== null ? { ...bm.ret, type: substTypeParams(rawRet, bm.typeParams, mArgs) } : bm.ret, e.span),
+            callee: { kind: "builtin", recvMode: bmSelfMode, impure: true, label: `BumpArena.${c.name}` },
           };
         }
-        return { params: rawParams, paramModes: bmModes, ret: fullRet(bm.ret, e.span) };
+        return {
+          params: rawParams,
+          paramModes: bmModes,
+          ret: fullRet(bm.ret, e.span),
+          callee: { kind: "builtin", recvMode: bm.params.find((p) => p.isSelf)?.mode ?? null, impure: true, label: `BumpArena.${c.name}` },
+        };
       }
     }
     const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
@@ -445,7 +485,7 @@ export const sigOf = (
     }
     // S1.3：dyn/heap dyn 接收者 → trait 成员签名（self 已剔除）
       if (dynTrait !== null) {
-      if (c.name === "dyn_type_id") return { params: [], paramModes: [], ret: U64 };
+      if (c.name === "dyn_type_id") return { params: [], paramModes: [], ret: U64, callee: { kind: "builtin", recvMode: null, label: "dyn.dyn_type_id" } };
       const tm = dc.in.idx.traits.get(dynTrait)?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === c.name);
       if (tm) {
         const tmNonSelf = tm.params.filter((p) => !p.isSelf);
@@ -473,18 +513,19 @@ export const sigOf = (
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: subbedR !== null ? substTypeParams(subbedR, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
+            callee: { kind: "trait_method", fn: tm, traitKey: dynTrait, isDyn: true },
             ...(hasUndet ? { hasUndet: true } : {}),
             ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         // 非泛型 dyn 方法单趟直接写注解（dictArgs 空）
         if (commit) writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true });
-        return { params: tmNonSelf.map((p) => p.type), paramModes: tmModes, ret: fullRet(tm.ret, e.span) };
+        return { params: tmNonSelf.map((p) => p.type), paramModes: tmModes, ret: fullRet(tm.ret, e.span), callee: { kind: "trait_method", fn: tm, traitKey: dynTrait, isDyn: true } };
       }
     }
     const absRecv = bt !== null && bt !== undefined ? abstractBoundsOf(dc, bt) : null;
     if (absRecv !== null && bt !== null && bt !== undefined && bt0 !== null && bt0 !== undefined) {
-      if (c.name === "dyn_type_id") return { params: [], paramModes: [], ret: U64 };
+      if (c.name === "dyn_type_id") return { params: [], paramModes: [], ret: U64, callee: { kind: "builtin", recvMode: null, label: "dyn_type_id" } };
       const tmHit = findTraitBoundMethodInSet(dc, absRecv.traitKeys, c.name, false);
       if (tmHit !== null) {
         const tm = tmHit.fn;
@@ -511,6 +552,7 @@ export const sigOf = (
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: okRet !== null ? substTypeParams(okRet, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
+            callee: { kind: "trait_method", fn: tm, traitKey: tmHit.traitKey, isDyn: false },
             ...(hasUndet ? { hasUndet: true } : {}),
             ...(retHasUndet ? { retHasUndet: true } : {}),
           };
@@ -524,6 +566,7 @@ export const sigOf = (
           params: subbedP,
           paramModes: tmModes,
           ret,
+          callee: { kind: "trait_method", fn: tm, traitKey: tmHit.traitKey, isDyn: false },
         };
       }
       const cs = !absRecv.isProj && recvKey !== null ? dc.state.ctx.typeParamSets.get(recvKey) : undefined;
@@ -539,7 +582,7 @@ export const sigOf = (
       const m = sel?.prov.fn ?? null;
       if (sel !== null && m !== null) {
         // 设计卡 §3.4：选中提供者之后的成员调用签名只有一处（方法调用与用户算符共用）
-        return memberCallSig(dc, sel, { ty: bt, noteTy: bt0 },
+        const ms = memberCallSig(dc, sel, { ty: bt, noteTy: bt0 },
           {
             node: e,
             typeArgs: e.typeArgs,
@@ -549,6 +592,7 @@ export const sigOf = (
             commit,
           },
           e.span, true)!;
+        return { ...ms, callee: { kind: "fn", fn: ms.fn } };
       }
       if (sel === null && recvTySel !== null && recvTySel !== undefined) {
         const rb = recvBucketOf(recvTySel, dc.in.idx.typeAliases);
@@ -568,29 +612,36 @@ export const sigOf = (
         checkBuiltinSigBounds(dc, b, recvKey, recvLabel, c.name, allTargs, e.span, true);
         const okRet = coreToTypeExprOpt(b.sig.ret, allTargs, b.sig.typeParams, e.span);
         const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
+        const bSelfMode = b.sig.params.find((p) => p.isSelf)?.mode ?? null;
         return {
           params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, allTargs, b.sig.typeParams, e.span)),
           paramModes: bNonSelf.map((p) => p.mode ?? null),
           ret: wrapBuiltinRet(okRet, b.err, e.span),
+          callee: {
+            kind: "builtin",
+            recvMode: bSelfMode,
+            ...(c.name === "as_ptr" || c.name === "as_mut_ptr" ? { impure: true } : {}),
+            label: `${recvKey}.${c.name}`,
+          },
         };
       }
     }
     if (bt0 !== null && bt0 !== undefined) {
       if (c.name === "hash" && satisfiesTrait(dc, bt0, "Hash", dc.state.ctx.typeParams)) {
-        return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["u32"], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["u32"], segArgs: [[]], span: e.span } as TypeExpr, callee: { kind: "builtin", recvMode: null, label: "hash" } };
       }
       if (c.name === "eq" && satisfiesTrait(dc, bt0, "Eq", dc.state.ctx.typeParams)) {
-        return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr, callee: { kind: "builtin", recvMode: null, label: "eq" } };
       }
       if (c.name === "cmp" && satisfiesTrait(dc, bt0, "Ord", dc.state.ctx.typeParams)) {
-        return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr, callee: { kind: "builtin", recvMode: null, label: "cmp" } };
       }
       if (c.name === "clone" && satisfiesTrait(dc, bt0, "Clone", dc.state.ctx.typeParams)) {
-        return { params: [], paramModes: [], ret: bt0 };
+        return { params: [], paramModes: [], ret: bt0, callee: { kind: "builtin", recvMode: null, label: "clone" } };
       }
       // S2.1b-3 复验 B5 + D299：fn 类型字段被调（`w.hf(n)` / 窄化后的 `h.f(n)`）经唯一入口取非空函数签名
       const fieldFn = resolveCalleeFnValue(dc, c, env);
-      if (fieldFn.kind === "callable") return { params: fieldFn.fn.params, paramModes: fieldFn.fn.paramModes, ret: fullRet(fieldFn.fn.ret, e.span) };
+      if (fieldFn.kind === "callable") return { params: fieldFn.fn.params, paramModes: fieldFn.fn.paramModes, ret: fullRet(fieldFn.fn.ret, e.span), callee: { kind: "indirect" } };
     }
     // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
     const hostName0 = typeHostNameOf(dc, c.target, env);
@@ -634,6 +685,7 @@ export const sigOf = (
             params: patParams.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret,
+            callee: { kind: "trait_method", fn: tm, traitKey: tmHit.traitKey, isDyn: false },
             ...(hasUndet ? { hasUndet: true } : {}),
             ...(retHasUndet ? { retHasUndet: true } : {}),
           };
@@ -652,6 +704,7 @@ export const sigOf = (
             return {
             params: payload,
             ret: variantOwnerTypeName(v, [], e.span),
+            callee: { kind: "ctor" },
           };
         }
         // §10.7 第 2 项（R5-B5）：变体实参按统一实例化——期望类型优先（`O.S(1)` 进 `O<u8>` 字面量按 u8 定向），
@@ -679,6 +732,7 @@ export const sigOf = (
         return {
           params: payload.map((p) => (isBareUndetParam(p, ownerTps, inst.undet) ? OPAQUE : substTypeParams(p, ownerTps, resolved, projLookup))),
           ret: variantOwnerTypeName(v, resolved, e.span),
+          callee: { kind: "ctor" },
           ...(hasUndet ? { hasUndet: true } : {}),
           ...(retHasUndet ? { retHasUndet: true } : {}),
         };
@@ -812,6 +866,7 @@ export const sigOf = (
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: (() => { const s = subI(retPat); return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : am.ret.type; })() }
                 : null, e.span),
+              callee: { kind: "fn", fn: am },
               ...(hasUndet ? { hasUndet: true } : {}),
               ...(retHasUndet ? { retHasUndet: true } : {}),
             };
@@ -843,12 +898,13 @@ export const sigOf = (
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: retPat !== null ? substTypeParams(retPat, combined, resolved, projLookup) : am.ret.type }
                 : null, e.span),
+              callee: { kind: "fn", fn: am },
               ...(hasUndet ? { hasUndet: true } : {}),
               ...(retHasUndet ? { retHasUndet: true } : {}),
             };
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
-          return { params: am.params.map((p) => substSelf(p.type, hostTy, implTraitKey)), paramModes: amModes, ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy, implTraitKey) ?? am.ret.type } : null, e.span) };
+          return { params: am.params.map((p) => substSelf(p.type, hostTy, implTraitKey)), paramModes: amModes, ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy, implTraitKey) ?? am.ret.type } : null, e.span), callee: { kind: "fn", fn: am } };
         }
       }
       if (host === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
@@ -858,6 +914,7 @@ export const sigOf = (
             params: bm.params.map((p) => p.type),
             paramModes: bm.params.map((p) => p.mode),
             ret: fullRet(bm.ret, e.span),
+            callee: { kind: "builtin", recvMode: null, impure: true, label: `BumpArena.${c.name}` },
           };
         }
       }
@@ -901,10 +958,12 @@ export const sigOf = (
           params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
           paramModes: bNonSelf.map((p) => p.mode ?? null),
           ret: wrapBuiltinRet(okRet, b.err, e.span),
+          callee: { kind: "builtin", recvMode: null, label: `${host}.${c.name}` },
         };
       }
       // P-31 / P-39：内建类型 Default.default() 关联函数调用（如 i64.default() / String.default() / str.default() / Vec.default() / InlineBuf.default()）
       if (c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined) {
+        const defCallee: ResolvedCallee = { kind: "builtin", recvMode: null, label: `${host}.default` };
         if (host === "Vec") {
           const ea = e.typeArgs?.[0];
           const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
@@ -914,7 +973,7 @@ export const sigOf = (
           const elem = ea ?? expArg;
           if (elem !== undefined && elem !== null) {
             if (commit) writeCtorInst(e, [elem]);
-            return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr };
+            return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr, callee: defCallee };
           }
         }
         if (host === "InlineBuf") {
@@ -926,17 +985,17 @@ export const sigOf = (
           const cap = e.typeArgs?.[1] ?? expSeg?.[1] ?? null;
           if (elem !== null && cap !== null) {
             if (commit) writeCtorInst(e, [elem, cap]);
-            return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[elem, cap]], span: e.span } as TypeExpr };
+            return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[elem, cap]], span: e.span } as TypeExpr, callee: defCallee };
           }
-          return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[OPAQUE, OPAQUE]], span: e.span } as TypeExpr };
+          return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[OPAQUE, OPAQUE]], span: e.span } as TypeExpr, callee: defCallee };
         }
-        return { params: [], paramModes: [], ret: { kind: "TypeName", path: [host], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [], paramModes: [], ret: { kind: "TypeName", path: [host], segArgs: [[]], span: e.span } as TypeExpr, callee: defCallee };
       }
     }
   }
   // S2.1b-3 复验 B5 + D305 + D299：任意被调（`a[0](n)`、`mkf()(n)`、`(expr)(args)`）经唯一入口取非空 fn 签名
   const exprFn = resolveCalleeFnValue(dc, c, env);
-  if (exprFn.kind === "callable") return { params: exprFn.fn.params, paramModes: exprFn.fn.paramModes, ret: fullRet(exprFn.fn.ret, e.span) };
+  if (exprFn.kind === "callable") return { params: exprFn.fn.params, paramModes: exprFn.fn.paramModes, ret: fullRet(exprFn.fn.ret, e.span), callee: { kind: "indirect" } };
   return null;
 };
 
@@ -1503,6 +1562,7 @@ function typeSetMethodSig(
         params: unifiedParams,
         paramModes: p0.map((p) => p.mode ?? null),
         ret: wrapBuiltinRet(okRet, b0.err, e.span),
+        callee: { kind: "builtin", recvMode: selfMode0, label: `${head0}.${methodName}` },
       },
     };
   }
@@ -1602,6 +1662,7 @@ function typeSetMethodSig(
         ret: fullRet(m0.ret !== null
           ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
           : null, e.span),
+        callee: { kind: "fns", fns: sels.map((s) => s!.prov.fn) },
         ...(hasUndet ? { hasUndet: true } : {}),
         ...(retHasUndet ? { retHasUndet: true } : {}),
       },
@@ -1618,6 +1679,7 @@ function typeSetMethodSig(
       params: subbedP,
       paramModes: m0NonSelf.map((p) => p.mode),
       ret,
+      callee: { kind: "fns", fns: sels.map((s) => s!.prov.fn) },
     },
   };
 }
@@ -1639,12 +1701,31 @@ function typeSetAssocFuncSig(
     cts.length > 0 &&
     cts.every((cand) => satisfiesTrait(dc, cand, "Default", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets))
   ) {
+    const allBuiltinDefault = cts.every((cand) => lookupBuiltinTraitImpl(typeHeadName(cand), "Default") !== undefined);
+    let defaultCallee: ResolvedCallee | undefined;
+    if (allBuiltinDefault) {
+      defaultCallee = { kind: "builtin", recvMode: null, label: `${host}.default` };
+    } else {
+      const userFns: FnDecl[] = [];
+      let allResolved = true;
+      for (const cand of cts) {
+        if (lookupBuiltinTraitImpl(typeHeadName(cand), "Default") !== undefined) continue;
+        const sel = pickProvider(dc.in.idx, { kind: "member", name: "default" }, cand);
+        if (sel === null) {
+          allResolved = false;
+          break;
+        }
+        userFns.push(sel.prov.fn);
+      }
+      if (allResolved) defaultCallee = { kind: "fns", fns: userFns };
+    }
     return {
       hit: true,
       sig: {
         params: [],
         paramModes: [],
         ret: tpTy,
+        ...(defaultCallee !== undefined ? { callee: defaultCallee } : {}),
       },
     };
   }
@@ -1710,6 +1791,7 @@ function typeSetAssocFuncSig(
       params: unifiedParams,
       paramModes: p0.map((p) => p.mode ?? null),
       ret: wrapBuiltinRet(okRet, b0.err, e.span),
+      callee: { kind: "builtin", recvMode: null, label: `${host}.${funcName}` },
     },
   };
 }

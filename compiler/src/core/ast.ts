@@ -71,6 +71,15 @@ export interface CallInst {
   readonly implId?: string;
 }
 
+/** 调用点经检查器（decl_check sigOf）解析出的被调单源摘要，供下游规约纯度等检查直接消费，不再平行查表 */
+export type ResolvedCallee =
+  | { readonly kind: "fn"; readonly fn: FnDecl }
+  | { readonly kind: "fns"; readonly fns: readonly FnDecl[] }
+  | { readonly kind: "trait_method"; readonly fn: FnDecl; readonly traitKey: string; readonly isDyn: boolean }
+  | { readonly kind: "builtin"; readonly recvMode: "mut" | "own" | null; readonly impure?: boolean; readonly label: string }
+  | { readonly kind: "ctor" }
+  | { readonly kind: "indirect" };
+
 /**
  * 调用点、构造点的实例化（S5c-3 起是唯一载体，sema_notes 已删除）：`call` 是调用点的泛型实例化，
  * `ctor` 是构造头的类型实参，`binop` 是二元运算的运算宽（运算即对内建算符的调用：`a(i8) + 200` 在 `i16` 位按 `i16` 运算）
@@ -81,6 +90,8 @@ export interface Inst {
   readonly binop?: string;
   /** 调用点经检查器（decl_check sigOf）解析出的被调签名形参模态（逐实参位 "mut" | "own" | null），供下游共用降级层直接消费 */
   readonly callParamModes?: readonly ("mut" | "own" | null)[];
+  /** 调用点经检查器（decl_check sigOf）解析出的被调声明/内建/trait/间接调用单源信息 */
+  readonly callee?: ResolvedCallee;
   /**
    * 用户算符调用点（二元、一元、`[]`、`[]=`、复合赋值 `op=`）选中的 impl 提供者与 impl 形参实参（台账 D133 返工 B2）。
    * 与 `call` 分开：算符在运行期按接收者值分派，下游发射不读它；只给效果推导的泛型调用边取 `tyMapping`

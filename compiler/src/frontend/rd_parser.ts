@@ -1359,8 +1359,17 @@ export class Parser {
     for (;;) {
       this.skipSemis();
       if (this.at("invariant")) {
-        this.next();
-        invariants.push(this.parseCondExpr());
+        const kw = this.next();
+        const expr = this.parseCondExpr();
+        if (decreases !== undefined) {
+          this.noteParseError(
+            "循环 `invariant` 子句必须写在 `decreases` 子句之前（R14 附录 A）",
+            "将所有 `invariant` 子句移到 `decreases` 子句之前。",
+            kw.span,
+          );
+        } else {
+          invariants.push(expr);
+        }
       } else if (this.peek().kind === "ident" && this.peek().value === "decreases") {
         const kw = this.peek();
         const exprs = this.parseDecreasesClause();
@@ -1433,7 +1442,17 @@ export class Parser {
           this.noteParseError("`const fn` 不允许带 `mask [...]` 子句（R14 ConstFnDecl）", "删除 `mask [...]` 子句。", mergeSpans(maskTok.span, closeMask.span));
         }
       } else if (this.at("requires") || this.at("ensures")) {
-        contracts.push(...this.parseContractClauses());
+        const kw = this.peek();
+        const parsed = this.parseContractClauses();
+        if (decreases !== undefined) {
+          this.noteParseError(
+            "函数契约子句（`requires` / `ensures`）必须写在 `decreases` 子句之前（R14 附录 A）",
+            "将所有 `requires` / `ensures` 子句移到 `decreases` 子句之前。",
+            kw.span,
+          );
+        } else {
+          contracts.push(...parsed);
+        }
       } else if (this.peek().kind === "ident" && this.peek().value === "decreases") {
         const kw = this.peek();
         const exprs = this.parseDecreasesClause();

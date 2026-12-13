@@ -1,0 +1,19 @@
+// case: E0801-N11
+// spec: R01 §3.1、R15 §2：跨包（Tapestry 依赖包）用户类型的 mut self 方法在循环 invariant 中调用报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+module case
+import dep
+
+pub fn bad(n: i64) -> i64 {
+    var c: dep.Counter = dep.Counter { n: 0 }
+    var i: i64 = 0
+    while i < n
+        invariant c.tick() > 0
+    {
+        i = i + 1
+    }
+    return i
+}

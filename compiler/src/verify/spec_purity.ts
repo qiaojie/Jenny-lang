@@ -5,8 +5,9 @@
 //
 // 职责边界：
 //   - 检查当前模块中所有循环 `invariant` / `decreases` 与函数 `decreases` 表达式；
-//   - 零模块级可变状态（E37 合规），不维护平行状态表，直接复用 `DeclIndex`、
-//     `declRefs`、`EffectReport` 与 `BUILTIN_METHODS` / `BUILTIN_FUNCS`；
+//   - 零模块级可变状态（E37 合规），不维护平行查表，直接单源消费 `decl_check`
+//     在调用点写入的 `e.inst.callee` / `e.inst.callParamModes` / `e.inst.opCall`、
+//     `declRefs` 与 `EffectReport`；解析落空一律失败关闭报 E0801；
 //   - 失败关闭拦截全部副作用与非法规约锚点：
 //     1. 表达式块内写/控制流语句（AssignStmt/VarStmt/DropStmt/ReturnStmt/RaiseStmt/
 //        BreakStmt/ContinueStmt/YieldStmt/GuardStmt/MaskStmt/UncheckStmt/RcheckStmt/
@@ -28,18 +29,15 @@ import type {
   FnDecl,
   ModuleFile,
   Pattern,
+  ResolvedCallee,
   Stmt,
   TopDecl,
-  TypeExpr,
 } from "../core/ast.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
-import { BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../sema/builtins.ts";
-import { declKeyOfDecl, identName, modKeyIn, nomName, unameOfKey } from "../sema/type_names.ts";
-import { expandAliasWithMap } from "../sema/type_subst.ts";
-import { moduleKeyOf } from "../core/ast.ts";
-import { isRawRef, RAW_UNSAFE_METHODS } from "../core/raw_type.ts";
+import { BUILTIN_FUNCS } from "../sema/builtins.ts";
+import { identName } from "../sema/type_names.ts";
 import type { DeclIndex } from "./decl_check/decl_index.ts";
 import type { EffectReport } from "./effect_inferencer.ts";
 
@@ -150,46 +148,6 @@ export function hasSpecClauses(file: ModuleFile): boolean {
   return false;
 }
 
-/** 映射接收者类型到 BUILTIN_METHODS 宿主键 */
-function builtinHostOf(ty: TypeExpr | undefined, idx: DeclIndex): string | null {
-  if (ty === undefined) return null;
-  let cur = expandAliasWithMap(ty, idx.typeAliases);
-  if (
-    cur.kind === "TypeRef" &&
-    (cur.ctor === "heap" || cur.ctor === "borrow" || (cur.ctor === "gc" && !cur.params.includes("weak")))
-  ) {
-    cur = expandAliasWithMap(cur.inner, idx.typeAliases);
-  }
-  if (cur.kind === "TypeNullable") return "T?";
-  if (cur.kind === "TypeSlice") return cur.mutable ? "mut []T" : "[]T";
-  if (cur.kind === "TypeArray") return "[N]T";
-  if (cur.kind === "TypeDyn") return "dyn";
-  if (cur.kind === "TypeRef") {
-    if (cur.ctor === "handle") return cur.params.includes("own") ? "handle(own) T" : "handle T";
-    return null;
-  }
-  if (cur.kind === "TypeName") {
-    const n = nomName(cur);
-    if (!idx.structs.has(n) && !idx.enums.has(n)) return n;
-  }
-  return null;
-}
-
-function userHostKeyOf(ty: TypeExpr | undefined, idx: DeclIndex): string | null {
-  if (ty === undefined) return null;
-  let cur = expandAliasWithMap(ty, idx.typeAliases);
-  if (
-    cur.kind === "TypeRef" &&
-    (cur.ctor === "heap" || cur.ctor === "borrow" || (cur.ctor === "gc" && !cur.params.includes("weak")))
-  ) {
-    cur = expandAliasWithMap(cur.inner, idx.typeAliases);
-  }
-  if (cur.kind === "TypeName") return nomName(cur);
-  if (cur.kind === "TypeSlice") return cur.mutable ? "mut []T" : "[]T";
-  if (cur.kind === "TypeArray") return "[N]T";
-  return null;
-}
-
 export interface SpecPurityOptions {
   readonly file: ModuleFile;
   readonly idx: DeclIndex;
@@ -199,13 +157,11 @@ export interface SpecPurityOptions {
 
 /**
  * 单源规约纯度检查入口（`E0801_IMPURE_SPEC_EXPR`）。
- * 必须在 `checkDeclRulesWithIndex` 定型完成后调用（读取表达式 `ty`、`inst`、`declRefs` 与 `EffectReport`）。
+ * 必须在 `checkDeclRulesWithIndex` 定型完成后调用（单源消费 `e.inst.callee`、`e.inst.callParamModes`、`e.inst.opCall`、`declRefs` 与 `EffectReport`）。
  */
 export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
   const { file, idx, declRefs, effects } = opts;
   const diags: SemaDiagnostic[] = [];
-  const headKey = moduleKeyOf(file);
-  const localModKey = modKeyIn(file, headKey);
 
   // 索引已知函数的 EffectSummary（同时按 FnDecl 对象引用与物理位置键兜底，对齐 sema/check.ts）
   const effectsByFn = new Map<FnDecl, ReadonlySet<string>>();
@@ -259,42 +215,49 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
     }
   };
 
-  const checkBuiltinSigPure = (sig: BuiltinSig, label: string, span: SourceSpan, where: string): void => {
-    for (const p of sig.sig.params) {
-      if (p.mode === "mut" || p.mode === "own") {
-        const who = p.isSelf ? `${p.mode} self` : `\`${p.mode} ${p.name}\``;
-        pushImpure(`${where} 禁止调用带 ${who} 形参的内建方法 \`${label}\``, span);
+  const checkResolvedCallee = (
+    rc: ResolvedCallee,
+    fallbackLabel: string,
+    callSpan: SourceSpan,
+    callNode: CallExpr | null,
+    where: string,
+  ): void => {
+    switch (rc.kind) {
+      case "ctor":
         return;
-      }
+      case "fn":
+        checkFnDeclPure(rc.fn, rc.fn.name || fallbackLabel, callSpan, where);
+        return;
+      case "fns":
+        for (const fn of rc.fns) {
+          checkFnDeclPure(fn, fn.name || fallbackLabel, callSpan, where);
+        }
+        return;
+      case "trait_method":
+        checkFnDeclPure(
+          rc.fn,
+          rc.isDyn ? `dyn ${rc.traitKey}.${rc.fn.name}` : `${rc.traitKey}.${rc.fn.name}`,
+          callSpan,
+          where,
+        );
+        return;
+      case "builtin":
+        if (rc.impure === true) {
+          pushImpure(`${where} 禁止调用含副作用的内建函数或方法 \`${rc.label}\``, callSpan);
+          return;
+        }
+        if (rc.recvMode === "mut" || rc.recvMode === "own") {
+          pushImpure(`${where} 禁止调用带 ${rc.recvMode} self 形参的内建方法 \`${rc.label}\``, callSpan);
+          return;
+        }
+        if (callNode?.inst?.callParamModes?.some((m) => m === "mut" || m === "own")) {
+          pushImpure(`${where} 禁止调用带 \`mut\`/\`own\` 形参的内建函数或方法 \`${rc.label}\``, callSpan);
+        }
+        return;
+      case "indirect":
+        pushImpure(`${where} 禁止间接调用未知函数值 \`${fallbackLabel}\`（静态无法确认无副作用）`, callSpan);
+        return;
     }
-  };
-
-  const lookupLocalOrImportedFn = (name: string, expr: Expr): FnDecl | undefined => {
-    const ref = declRefs.get(expr);
-    if (ref !== undefined && ref.rest.length === 0 && ref.member.kind === "fn" && ref.member.decl?.kind === "FnDecl") {
-      return ref.member.decl;
-    }
-    if (expr.kind === "IdentExpr") {
-      const k = identName(expr);
-      const byIdent = idx.fns.get(k);
-      if (byIdent !== undefined) return byIdent;
-    }
-    const localU = unameOfKey(declKeyOfDecl(localModKey, name));
-    return idx.fns.get(localU) ?? idx.fns.get(name);
-  };
-
-  const lookupMethodFn = (hostKey: string, name: string): FnDecl | undefined => {
-    const direct = idx.methods.get(`${hostKey}.${name}`);
-    if (direct !== undefined) return direct;
-    const all = idx.memberAll.get(name);
-    if (all !== undefined) {
-      const matches = all.filter((p) => {
-        const t = p.entity.target;
-        return t.k === "t" && t.name === hostKey;
-      });
-      if (matches.length === 1) return matches[0]!.fn;
-    }
-    return undefined;
   };
 
   const checkCallArgs = (args: readonly CallArg[], where: string): void => {
@@ -309,7 +272,9 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
   const checkCall = (callee: Expr, args: readonly CallArg[], callSpan: SourceSpan, callNode: CallExpr | null, where: string): void => {
     checkCallArgs(args, where);
 
-    // 1. 标识符调用：自由函数 / 成员导入 / 变体构造 / 间接函数值
+    const rc = callNode?.inst?.callee;
+
+    // 1. 标识符调用：变体构造 / 标准库副作用成员 / decl_check 单源被调；其余一律失败关闭
     if (callee.kind === "IdentExpr") {
       const name = callee.name;
       if (CTOR_BUILTINS.has(name) || idx.variants.has(name)) return;
@@ -325,22 +290,16 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
           return;
         }
       }
-      const fnDecl = lookupLocalOrImportedFn(name, callee);
-      if (fnDecl !== undefined) {
-        checkFnDeclPure(fnDecl, name, callSpan, where);
+      if (rc !== undefined) {
+        checkResolvedCallee(rc, name, callSpan, callNode, where);
         return;
       }
-      if (callee.ty !== undefined) {
-        const expanded = expandAliasWithMap(callee.ty, idx.typeAliases);
-        if (expanded.kind === "TypeFn") {
-          pushImpure(`${where} 禁止间接调用未知函数值 \`${name}\`（静态无法确认无副作用）`, callSpan);
-          return;
-        }
-      }
+      // 失败关闭：未能解析到明确被调声明时一律报 E0801，绝不静默放行
+      pushImpure(`${where} 禁止调用无法静态确认纯度的被调 \`${name}\``, callSpan);
       return;
     }
 
-    // 2. 点分调用：模块函数 / C FFI / 关联函数 / 实例方法 / 结构体函数字段
+    // 2. 点分调用：模块函数 / C FFI / 关联函数 / 实例方法 / trait 与 dyn 方法 / 结构体函数字段
     if (callee.kind === "FieldExpr") {
       const target = callee.target;
       const memberName = callee.name;
@@ -357,7 +316,7 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
         }
       }
 
-      // 2b. 模块限定成员引用（declRefs）
+      // 2b. 模块限定成员引用（std 副作用子模块检查 + 变体构造放行）
       const ref = declRefs.get(callee);
       if (ref !== undefined && ref.rest.length === 0) {
         if (ref.member.modKey.startsWith("std::std.")) {
@@ -367,79 +326,36 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
             return;
           }
         }
-        if (ref.member.kind === "fn" && ref.member.decl?.kind === "FnDecl") {
-          checkFnDeclPure(ref.member.decl, memberName, callSpan, where);
-          return;
-        }
         if (ref.member.kind === "type") return; // 变体构造器
       }
 
       // 2c. 枚举/错误变体构造（如 E.A(x)）
-      if (target.kind === "IdentExpr" && idx.variants.has(`${target.name}.${memberName}`)) return;
-      if (target.kind === "IdentExpr" && idx.enums.has(identName(target))) return;
-
-      // 2d. 关联函数 Type.assoc(...)（target 无值类型，或本身是类型名）
-      if (target.kind === "IdentExpr" && (idx.structs.has(identName(target)) || idx.structs.has(target.name) || BUILTIN_FUNCS.has(`${target.name}.${memberName}`))) {
-        const bfn = BUILTIN_FUNCS.get(`${target.name}.${memberName}`);
-        if (bfn !== undefined) {
-          checkBuiltinSigPure(bfn, `${target.name}.${memberName}`, callSpan, where);
-          return;
-        }
-        const hostKey = idx.structs.has(identName(target)) ? identName(target) : target.name;
-        const assocFn = lookupMethodFn(hostKey, memberName);
-        if (assocFn !== undefined) {
-          checkFnDeclPure(assocFn, `${target.name}.${memberName}`, callSpan, where);
-          return;
-        }
+      if (rc?.kind === "ctor") return;
+      if (target.kind === "IdentExpr" && (idx.variants.has(`${target.name}.${memberName}`) || idx.enums.has(identName(target)))) {
+        return;
       }
 
-      // 2e. 实例方法或函数类型字段调用：先检查接收者表达式
-      checkExpr(target, where);
-      const recvTy = target.ty;
-      if (recvTy !== undefined) {
-        const expandedRecv = expandAliasWithMap(recvTy, idx.typeAliases);
-        // raw / raw(mut) 底层不安全方法
-        if (isRawRef(expandedRecv) && RAW_UNSAFE_METHODS.has(memberName)) {
-          pushImpure(`${where} 禁止调用不安全原生指针方法 \`.${memberName}()\``, callSpan);
-          return;
-        }
-        // BumpArena 域分配/修改方法
-        if (expandedRecv.kind === "TypeName" && nomName(expandedRecv) === "BumpArena") {
-          pushImpure(`${where} 禁止调用 BumpArena 方法 \`.${memberName}()\``, callSpan);
-          return;
-        }
-        // 内建方法（BUILTIN_METHODS）
-        const bHost = builtinHostOf(recvTy, idx);
-        if (bHost !== null) {
-          const bSig = BUILTIN_METHODS.get(`${bHost}.${memberName}`);
-          if (bSig !== undefined) {
-            checkBuiltinSigPure(bSig, `${bHost}.${memberName}`, callSpan, where);
-            return;
-          }
-        }
-        // 用户方法（先查实例化记录，再查宿主方法表）
-        const uHost = userHostKeyOf(recvTy, idx);
-        if (uHost !== null) {
-          const mFn = lookupMethodFn(uHost, memberName);
-          if (mFn !== undefined) {
-            checkFnDeclPure(mFn, `${uHost}.${memberName}`, callSpan, where);
-            return;
-          }
-        }
+      // 2d. 递归检查接收者表达式（纯模块前缀或纯类型宿主无需下钻）
+      const isStaticPrefix =
+        ref !== undefined ||
+        (target.kind === "IdentExpr" &&
+          target.ty === undefined &&
+          (idx.structs.has(identName(target)) ||
+            idx.structs.has(target.name) ||
+            idx.enums.has(identName(target)) ||
+            BUILTIN_FUNCS.has(`${target.name}.${memberName}`)));
+      if (!isStaticPrefix) {
+        checkExpr(target, where);
       }
 
-      // 2f. 若点分调用未命中已知函数/方法，且 callee 类型为函数值（结构体函数字段），失败关闭
-      if (callee.ty !== undefined) {
-        const expandedCallee = expandAliasWithMap(callee.ty, idx.typeAliases);
-        if (expandedCallee.kind === "TypeFn") {
-          pushImpure(`${where} 禁止经函数类型字段 \`.${memberName}\` 间接调用未知函数值`, callSpan);
-          return;
-        }
+      // 2e. 单源消费 decl_check 在调用点写入的被调信息（无平行查表）
+      if (rc !== undefined) {
+        checkResolvedCallee(rc, memberName, callSpan, callNode, where);
+        return;
       }
-      // 若 decl_check 已记录形参含 mut/own 模态（兜底，避免任何泛型/trait 路径遗漏）
-      if (callNode?.inst?.callParamModes?.some((m) => m === "mut" || m === "own")) {
-        pushImpure(`${where} 禁止调用带 \`mut\`/\`own\` 形参的函数或方法 \`${memberName}\``, callSpan);
-      }
+
+      // 2f. 失败关闭：无法解析到已知声明的用户/trait/dyn 方法或模块成员一律报 E0801
+      pushImpure(`${where} 禁止调用无法静态确认纯度的方法或函数 \`${memberName}\``, callSpan);
       return;
     }
 
