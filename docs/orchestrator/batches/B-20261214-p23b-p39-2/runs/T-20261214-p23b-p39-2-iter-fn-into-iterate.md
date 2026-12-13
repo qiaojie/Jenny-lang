@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：ae964d6b
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h55m（Agent 2h26m + 测试 29m9s）；消耗：agy 3.06M · claude 20.26M ($9.04)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：7fb915fc
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 3h1m（Agent 2h26m + 测试 34m55s）；消耗：agy 3.06M · claude 20.26M ($9.04)
 
 ## 状态迁移
 
@@ -22,13 +22,14 @@
 | 2026-12-14 05:41:11 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a490dae3 |
 | 2026-12-14 05:41:19 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-14 05:42:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 306e4c7d |
+| 2026-12-14 05:48:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m6s · regress 5m42s · regress --catalog 0s；合计 7m48s
 - verify：通过 @5d66cdb5（第 1 次，468.0s；regress 50/50）
-- 预检分步耗时：preflight 6s；合计 6s
-- preflight：退出码 1
+- 预检分步耗时：preflight 6s · regress 5m40s · regress --catalog 0s；合计 5m46s
+- preflight：退出码 0；regress 50/50；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 55s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 22s · fuzz --gc-fault 18s；合计 1m37s
 - regress --full --fast：50/50（全量复用 PREFLIGHT 在 9c25a797 上的实测；E16x --full --fast 本次实跑通过）
