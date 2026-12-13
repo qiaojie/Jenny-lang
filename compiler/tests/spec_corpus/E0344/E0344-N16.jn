@@ -1,0 +1,13 @@
+// case: E0344-N16
+// spec: R19 §2.4
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub fn bad_concrete_pred<T>(x: T) -> i64 {
+    @spin if T is i32 {
+        return 1
+    } else {
+        return 0
+    }
+}

@@ -15,7 +15,6 @@ import {
   type TypeName,
   NON_CHILD_KEYS,
   parseTupleFieldIndex,
-  shellOf,
   type Shell,
   type Coercion,
   type Inst,
@@ -26,7 +25,7 @@ import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sem
 import { isStrongGc } from "../../core/gc_type.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
-import { isExclusiveViewType, isViewType, treeOnlyType, trivialCopyType } from "../../sema/predicates.ts";
+import { isExclusiveViewType, isViewType, SPIN_GENERIC_PREDICATE_BIT, spinPredNameOfPattern, treeOnlyType, trivialCopyType } from "../../sema/predicates.ts";
 import { probing, skip } from "../skip_audit.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import {
@@ -85,6 +84,7 @@ import {
   siteOf,
   lastSeg,
   I64,
+  exprShellOf,
   isNeverTy,
 } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";
@@ -388,7 +388,7 @@ export function leafCompat(
     if (want.kind === "TypeName" && nomName(want) === "<opaque>") return;
     if (e.kind === "OwnExpr") { leafCompat(dc, want, e.inner, env, where); return; }
   // 壳不是叶子：经 check 进来的壳在 checkNode 里逐臂判；这里只会是调用实参循环里的壳（实参另由 check 判）
-  if (shellOf(e) !== null) return;
+  if (exprShellOf(e) !== null) return;
   // R9-M5（next/01 §3.4）+ D341：泛型函数名（含模块限定 `mod.fn`）作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
   if (e.kind === "IdentExpr" && !env.has(e.name)) {
     const gfd = dc.in.idx.fns.get(identName(e));
@@ -763,7 +763,7 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
 /** S2.1b-3 复验 B2 + 二次复验 R-M1：下标位置的统一检查——P-22 §4 裁定 3 选 A（2026-11-03 补充裁定）：按兼容位判定，值须兼容 `isize`（64 位放行 i64、i8–i32；无符号整型写 `.as<isize>()`）；字面量按 isize 定向 */
 export function checkIndexExpr(dc: DeclCheckCtx, ix: Expr, env: Map<string, TypeExpr>): void {
   // S5b1-5（第 12 类值位置）：分支形下标走 check——壳下推 compat + checkRules（S5b2：经通用壳拆解判定，含 `??`）
-  if (shellOf(ix) !== null) {
+  if (exprShellOf(ix) !== null) {
     check(dc, ix, ISIZE, env, "下标表达式");
     return;
   }
@@ -1012,7 +1012,7 @@ function runCheckStack(dc: DeclCheckCtx, initial: CheckWorkItem[]): void {
       if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") {
         stack.push({ kind: "post", run: () => fillExtOpaque(dc, e, env) });
       }
-      if (e.kind === "BinaryExpr" && shellOf(e) === null) {
+      if (e.kind === "BinaryExpr" && exprShellOf(e) === null) {
         checkBinaryExprRules(dc, e, okWant(dc, expected0), env, stack);
       } else {
         checkRulesAt(dc, e, expected0, env, discarded, preSig, stack);
@@ -1452,7 +1452,7 @@ export function checkRulesAt(
   const expected = okWant(dc, expected0);
   // S5b3-2 + D306：控制流壳经 shellOf 统一处理，透传显式丢弃位标志 `discarded`；进入其他值位子表达式时默认复位为 false（FC-8）
   {
-    const sh = shellOf(e);
+    const sh = exprShellOf(e);
     if (sh !== null) { checkShellRules(dc, e, sh, expected, env, undefined, discarded); return; }
   }
   switch (e.kind) {
@@ -2258,7 +2258,7 @@ export function checkRulesAt(
           commitTy(dc, e, e.checked ? SOLVER_EXPR_HOOKS.wrapCastChecked(toResolved, e.span) : toResolved);
         }
       };
-      if (shellOf(e.target) !== null) {
+      if (exprShellOf(e.target) !== null) {
         checkNode(dc, e.target, null, env, "as 转换接收者", false);
         postCast();
       } else if (workStack !== undefined) {
@@ -2307,6 +2307,77 @@ export function unwrapCompat(dc: DeclCheckCtx, x: Expr, form: Shell["form"], wan
  * - 守住 FC-7（coerce 仅挂各臂叶子，绝不挂在壳节点自身）；
  * - 守住 FC-8（MatchExpr 穷尽与 never 分离；CatchExpr 值类型恒取成功侧解包型）。
  */
+/**
+ * S3-Spin-2（R19 §2.7 / 设计卡 FC-2）：校验普通泛型 `@spin if` 谓词条件树，并为条件节点提交 `bool` 类型。
+ * - `IsTestExpr.target` 必须是当前词法作用域声明的普通泛型类型形参（排除 `Self`、局部值遮蔽、常量形参、具体类型/Trait）；
+ *   该目标节点是类型形参占位，不写入值 `ty`（由 `ty_coverage.ts` 结构性豁免）。
+ * - `IsTestExpr.pattern` 必须是 10 项闭合内建谓词之一的无修饰 `PatternBinding`。
+ */
+function checkSpinPredCond(dc: DeclCheckCtx, cond: Expr, env: ReadonlyMap<string, TypeExpr>): void {
+  switch (cond.kind) {
+    case "LiteralExpr":
+      if (cond.litKind === "bool") {
+        commitTy(dc, cond, BOOL);
+        return;
+      }
+      commitTy(dc, cond, BOOL);
+      diag(dc, E0344, "`@spin if` 泛型谓词条件仅允许 `bool` 常量与 `T is <Pred>` 的逻辑组合", cond.span);
+      return;
+    case "UnaryExpr":
+      commitTy(dc, cond, BOOL);
+      if (cond.op === "!") {
+        checkSpinPredCond(dc, cond.operand, env);
+        return;
+      }
+      diag(dc, E0344, `\`@spin if\` 泛型谓词条件不支持一元运算符 \`${cond.op}\``, cond.span);
+      return;
+    case "BinaryExpr":
+      commitTy(dc, cond, BOOL);
+      if (cond.op === "&&" || cond.op === "||") {
+        checkSpinPredCond(dc, cond.left, env);
+        checkSpinPredCond(dc, cond.right, env);
+        return;
+      }
+      diag(dc, E0344, `\`@spin if\` 泛型谓词条件不支持二元运算符 \`${cond.op}\`（仅允许 \`&&\` / \`||\`）`, cond.span);
+      return;
+    case "IsTestExpr": {
+      commitTy(dc, cond, BOOL);
+      if (cond.target.kind !== "IdentExpr") {
+        diag(dc, E0344, "`@spin if` 泛型谓词目标必须是当前作用域内的普通类型形参名", cond.target.span);
+      } else {
+        const tname = cond.target.name;
+        if (tname === "Self") {
+          diag(dc, E0344, "`@spin if` 普通泛型谓词不允许对 `Self` 求值（S3-Spin-2 仅支持显式声明的类型形参）", cond.target.span);
+        } else if (env.has(tname)) {
+          diag(dc, E0344, `\`@spin if\` 谓词目标 \`${tname}\` 已被局部值绑定遮蔽，不是泛型类型形参`, cond.target.span);
+        } else if (dc.state.ctx.constParams.has(tname)) {
+          diag(dc, E0344, `\`@spin if\` 谓词目标 \`${tname}\` 是常量泛型参数，不能用于类型谓词查询`, cond.target.span);
+        } else if (!dc.state.ctx.typeParams.has(tname)) {
+          if (!errReportedAt(dc, cond.target.span)) {
+            diag(dc, E0344, `\`@spin if\` 谓词目标 \`${tname}\` 必须是当前词法作用域声明的普通泛型类型形参`, cond.target.span);
+          }
+        }
+      }
+      const predName = spinPredNameOfPattern(cond.pattern);
+      if (predName === null || !SPIN_GENERIC_PREDICATE_BIT.has(predName)) {
+        diag(
+          dc,
+          E0344,
+          "`@spin if` 泛型谓词仅允许 10 项闭合内建谓词（TrivialCopy / UniqueMove / SharedValue / NeedsDrop / GcTrace / Send / Sync / ArenaStorable / TreeOnly / DomainBound）",
+          cond.pattern.span,
+        );
+      }
+      return;
+    }
+    default:
+      commitTy(dc, cond, BOOL);
+      if (!errReportedAt(dc, cond.span)) {
+        diag(dc, E0344, "`@spin if` 泛型谓词条件仅允许 `T is <Pred>` 及其 `!` / `&&` / `||` 逻辑组合", cond.span);
+      }
+      return;
+  }
+}
+
 export function collectShell(dc: DeclCheckCtx, e: Expr, sh: Shell, ctx: ShellContext, env: Map<string, TypeExpr>): void {
   const discarded = ctx.kind === "discard";
   const want = ctx.kind === "expected" ? ctx.want : null;
@@ -2318,6 +2389,9 @@ export function collectShell(dc: DeclCheckCtx, e: Expr, sh: Shell, ctx: ShellCon
     return x !== null && x.kind === "TypeName" && (nomName(x) === "void" || nomName(x) === "<opaque>");
   };
   commitValueTy(dc, e, expected, env);
+  if (e.kind === "SpinExpr" && e.form === "if" && e.cond !== null) {
+    checkSpinPredCond(dc, e.cond, env);
+  }
   let st: TypeExpr = OPAQUE;
   let armWant: TypeExpr | null = expected;
   if (sh.scrutinee !== null) {
@@ -2338,8 +2412,8 @@ export function collectShell(dc: DeclCheckCtx, e: Expr, sh: Shell, ctx: ShellCon
   }
   for (const a of sh.arms) {
     if (a.kind === "missing") {
-      if (unified && !voidOk(want)) {
-          diag(dc, E0345, `${where}：值位 \`if\` 缺少 else 分支，false 侧按 void 进入 \`${showType(dc, want!)}\` 位置`, e.span);
+      if (unified && !voidOk(want) && !(e.kind === "SpinExpr" && errReportedAt(dc, e.span))) {
+          diag(dc, E0345, `${where}：值位 \`${e.kind === "SpinExpr" ? "@spin if" : "if"}\` 缺少 else 分支，false 侧按 void 进入 \`${showType(dc, want!)}\` 位置`, e.span);
       }
       continue;
       }
@@ -2489,7 +2563,7 @@ function checkNodeStep(
   discarded: boolean,
   workStack?: CheckWorkItem[],
 ): void {
-  const sh = shellOf(e);
+  const sh = exprShellOf(e);
   if (sh !== null) { checkShellRules(dc, e, sh, want, env, where, discarded); return; }
   if (e.kind === "OwnExpr") {
     const postOwn = (): void => {

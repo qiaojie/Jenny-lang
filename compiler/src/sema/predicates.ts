@@ -37,7 +37,7 @@ const FALLBACK_BOUND_ALIAS_CTX: BoundAliasContext = {
   isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
 };
 import type {
-  EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TraitDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
+  EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, Pattern, StructDecl, TraitDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
 } from "../core/ast.ts";
 
 export type PredAnswer = "yes" | "no" | "deferred";
@@ -1143,4 +1143,296 @@ function blameReason(ix: PredIndex, t: TypeExpr): NonTrivialReason {
     }
     default: return "owned";
   }
+}
+
+// ---------------- P-30 S3-Spin-2：10 项闭合内建谓词与 JnTypeDict.pred_mask 单一真值源 ----------------
+
+/** P-30 §3.2.1 / §3.2.3 / 附录 F.3：普通泛型 @spin if 固定 10 项闭合内建谓词 */
+export type SpinGenericPred =
+  | "TrivialCopy"
+  | "UniqueMove"
+  | "SharedValue"
+  | "NeedsDrop"
+  | "GcTrace"
+  | "Send"
+  | "Sync"
+  | "ArenaStorable"
+  | "TreeOnly"
+  | "DomainBound";
+
+/** 与 runtime/c99/rt_core.h JN_PRED_MASK_* 一一对应的固定 10 位掩码常量 */
+export const PRED_MASK_BITS = {
+  TrivialCopy: 1 << 0,
+  UniqueMove: 1 << 1,
+  SharedValue: 1 << 2,
+  NeedsDrop: 1 << 3,
+  GcTrace: 1 << 4,
+  Send: 1 << 5,
+  Sync: 1 << 6,
+  ArenaStorable: 1 << 7,
+  TreeOnly: 1 << 8,
+  DomainBound: 1 << 9,
+} as const;
+
+export const SPIN_GENERIC_PREDICATES: readonly SpinGenericPred[] = [
+  "TrivialCopy",
+  "UniqueMove",
+  "SharedValue",
+  "NeedsDrop",
+  "GcTrace",
+  "Send",
+  "Sync",
+  "ArenaStorable",
+  "TreeOnly",
+  "DomainBound",
+];
+
+export const SPIN_GENERIC_PREDICATE_BIT: ReadonlyMap<string, number> = new Map<string, number>([
+  ["TrivialCopy", 0],
+  ["UniqueMove", 1],
+  ["SharedValue", 2],
+  ["NeedsDrop", 3],
+  ["GcTrace", 4],
+  ["Send", 5],
+  ["Sync", 6],
+  ["ArenaStorable", 7],
+  ["TreeOnly", 8],
+  ["DomainBound", 9],
+]);
+
+/**
+ * 唯一真值源：计算具体类型 `ty` 的 10 位 `JnTypeDict.pred_mask`（槽 10，高 22 位预留恒 0）。
+ * 失败关闭（设计卡 FC-10/FC-11，核对补充 #6）：任何谓词答 `deferred` 或存储分类答 `deferred`/`param_unknown`
+ * 时一律返回 `null`，绝不静默落成 0 或 1；视图（`view`）使 bit 0/1/2 均为 0；擦除载体直接沿用本文件既有 R03 §4.2 保守结论。
+ */
+export function computePredMask(ix: PredIndex, ty: TypeExpr): number | null {
+  const s = classifyStorage({ ix, seen: new Set() }, ty);
+  if (s === "deferred" || s === "param_unknown") return null;
+
+  const nd = needsDropType(ix, ty);
+  const gc = mayContainStrongGcType(ix, ty);
+  const sn = sendType(ix, ty);
+  const sy = syncType(ix, ty);
+  const ar = arenaStorableType(ix, ty);
+  const tr = treeOnlyType(ix, ty);
+  const db = domainBoundType(ix, ty);
+  if (
+    nd === DEF ||
+    gc === DEF ||
+    sn === DEF ||
+    sy === DEF ||
+    ar === DEF ||
+    tr === DEF ||
+    db === DEF
+  ) {
+    return null;
+  }
+
+  let mask = 0;
+  if (s === "trivial") mask |= PRED_MASK_BITS.TrivialCopy;
+  else if (s === "unique") mask |= PRED_MASK_BITS.UniqueMove;
+  else if (s === "shared") mask |= PRED_MASK_BITS.SharedValue;
+  if (nd === YES) mask |= PRED_MASK_BITS.NeedsDrop;
+  if (gc === YES) mask |= PRED_MASK_BITS.GcTrace;
+  if (sn === YES) mask |= PRED_MASK_BITS.Send;
+  if (sy === YES) mask |= PRED_MASK_BITS.Sync;
+  if (ar === YES) mask |= PRED_MASK_BITS.ArenaStorable;
+  if (tr === YES) mask |= PRED_MASK_BITS.TreeOnly;
+  if (db === YES) mask |= PRED_MASK_BITS.DomainBound;
+  return mask >>> 0;
+}
+
+/**
+ * 判定表达式是否为经过部分求值后合法保留的泛型 `@spin if` 条件树（含至少一个 `IsTestExpr`，
+ * 仅由 `IsTestExpr` / `!` / `&&` / `||` / `GroupExpr` / `LiteralExpr(bool)` 构成）。
+ * 供 `spin_prune` FC-1 零残留断言及全部降级遍历器（mono / cleanup / gc_roots / gc_guards）共用唯一判定。
+ */
+export function isGenericSpinCond(cond: unknown): boolean {
+  let hasIsTest = false;
+  const ok = (node: unknown): boolean => {
+    if (node === null || node === undefined || typeof node !== "object") return false;
+    const rec = node as Record<string, unknown>;
+    switch (rec.kind) {
+      case "GroupExpr":
+        return ok(rec.inner);
+      case "IsTestExpr":
+        hasIsTest = true;
+        return true;
+      case "LiteralExpr":
+        return rec.litKind === "bool";
+      case "UnaryExpr":
+        return rec.op === "!" && ok(rec.operand);
+      case "BinaryExpr":
+        return (rec.op === "&&" || rec.op === "||") && ok(rec.left) && ok(rec.right);
+      default:
+        return false;
+    }
+  };
+  return ok(cond) && hasIsTest;
+}
+
+/**
+ * S3-Spin-2：从 `@spin if T is <Pred>` 的 `IsTestExpr.pattern` 提取闭合谓词名。
+ * `rd_parser.ts` 在块起始 `{` 前将无载荷裸标识符解析为 `PatternVariant(tuple: null, record: null)`，
+ * 而在 `&&` / `||` / `)` 前解析为 `PatternBinding(mode: null)`；此处统一归一化两者并拒绝多段路径、泛型实参与载荷。
+ */
+export function spinPredNameOfPattern(pat: Pattern): string | null {
+  if (pat.kind === "PatternBinding") {
+    return pat.mode === null ? pat.name : null;
+  }
+  if (
+    pat.kind === "PatternVariant" &&
+    pat.tuple === null &&
+    pat.record === null &&
+    pat.type.path.length === 1 &&
+    (pat.type.segArgs[0]?.length ?? 0) === 0
+  ) {
+    return pat.type.path[0] ?? null;
+  }
+  return null;
+}
+
+/** 唯一判定：AST 节点是否为保留进入语义/降级阶段的泛型 `@spin if`（降级遍历器据此跳过 `e.cond` 防把类型名当值遍历） */
+export function isRetainedGenericSpinIf(e: Expr): boolean {
+  return e.kind === "SpinExpr" && e.form === "if" && e.cond !== null;
+}
+
+/**
+ * 在具体单态化类型环境 `typeEnv` 下求值泛型 `@spin if` 条件（`mono.ts` 与 `c99/emit_expr.ts` 唯一共用入口）。
+ * 任一 `IsTestExpr` 无法定位具体类型、`computePredMask` 失败关闭或遇非法节点时返回 `null`。
+ */
+export function evalSpinGenericCond(
+  cond: Expr,
+  typeEnv: ReadonlyMap<string, TypeExpr>,
+  predIx: PredIndex,
+): boolean | null {
+  switch (cond.kind) {
+    case "LiteralExpr":
+      return cond.litKind === "bool" ? cond.value === "true" : null;
+    case "UnaryExpr": {
+      if (cond.op !== "!") return null;
+      const inner = evalSpinGenericCond(cond.operand, typeEnv, predIx);
+      return inner === null ? null : !inner;
+    }
+    case "BinaryExpr": {
+      if (cond.op === "&&") {
+        const lv = evalSpinGenericCond(cond.left, typeEnv, predIx);
+        if (lv === null) return null;
+        if (!lv) return false;
+        return evalSpinGenericCond(cond.right, typeEnv, predIx);
+      }
+      if (cond.op === "||") {
+        const lv = evalSpinGenericCond(cond.left, typeEnv, predIx);
+        if (lv === null) return null;
+        if (lv) return true;
+        return evalSpinGenericCond(cond.right, typeEnv, predIx);
+      }
+      return null;
+    }
+    case "IsTestExpr": {
+      if (cond.target.kind !== "IdentExpr") return null;
+      const predName = spinPredNameOfPattern(cond.pattern);
+      if (predName === null) return null;
+      const bit = SPIN_GENERIC_PREDICATE_BIT.get(predName);
+      if (bit === undefined) return null;
+      const concreteTy = typeEnv.get(cond.target.name);
+      if (concreteTy === undefined) return null;
+      const mask = computePredMask(predIx, concreteTy);
+      if (mask === null) return null;
+      return (mask & (1 << bit)) !== 0;
+    }
+    default:
+      return null;
+  }
+}
+
+function unionPredMaps(
+  a: ReadonlyMap<string, ReadonlySet<string>>,
+  b: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const [k, s] of a) out.set(k, new Set(s));
+  for (const [k, s] of b) {
+    let dst = out.get(k);
+    if (dst === undefined) {
+      dst = new Set();
+      out.set(k, dst);
+    }
+    for (const p of s) dst.add(p);
+  }
+  return out;
+}
+
+function intersectPredMaps(
+  a: ReadonlyMap<string, ReadonlySet<string>>,
+  b: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const [k, sa] of a) {
+    const sb = b.get(k);
+    if (sb === undefined) continue;
+    const inter = new Set<string>();
+    for (const p of sa) if (sb.has(p)) inter.add(p);
+    if (inter.size > 0) out.set(k, inter);
+  }
+  return out;
+}
+
+function toOwnershipRefinementRecord(m: ReadonlyMap<string, ReadonlySet<string>>): Readonly<Record<string, readonly string[]>> {
+  const rec: Record<string, readonly string[]> = {};
+  for (const [tp, preds] of m) {
+    const added: string[] = [];
+    if (preds.has("TrivialCopy")) {
+      added.push("TrivialCopy", "NonView");
+    } else if (preds.has("SharedValue")) {
+      added.push("SharedValue", "NonView");
+    }
+    if (added.length > 0) rec[tp] = added;
+  }
+  return rec;
+}
+
+/**
+ * 声音的德摩根分支所有权精化提取器（供 `verify/borrow_cfg/build.ts` 调用）：
+ * 分别返回 `cond === true`（then 臂）与 `cond === false`（else 臂）时必然成立的类型形参精化约束。
+ * - `a && b`：真取并集，假取交集；
+ * - `a || b`：真取交集（`A || T is TrivialCopy` 绝不误精化），假取并集；
+ * - `!x`：真假互换（`!(T is TrivialCopy)` 的 else 臂获 `TrivialCopy`）。
+ */
+export function extractSpinPredRefinements(cond: Expr): {
+  readonly whenTrue: Readonly<Record<string, readonly string[]>>;
+  readonly whenFalse: Readonly<Record<string, readonly string[]>>;
+} {
+  const mustHold = (node: Expr, wantTrue: boolean): Map<string, Set<string>> => {
+    switch (node.kind) {
+      case "IsTestExpr": {
+        if (!wantTrue) return new Map();
+        if (node.target.kind !== "IdentExpr") return new Map();
+        const predName = spinPredNameOfPattern(node.pattern);
+        if (predName === null || !SPIN_GENERIC_PREDICATE_BIT.has(predName)) return new Map();
+        return new Map([[node.target.name, new Set([predName])]]);
+      }
+      case "UnaryExpr":
+        return node.op === "!" ? mustHold(node.operand, !wantTrue) : new Map();
+      case "BinaryExpr": {
+        if (node.op === "&&") {
+          const l = mustHold(node.left, wantTrue);
+          const r = mustHold(node.right, wantTrue);
+          return wantTrue ? unionPredMaps(l, r) : intersectPredMaps(l, r);
+        }
+        if (node.op === "||") {
+          const l = mustHold(node.left, wantTrue);
+          const r = mustHold(node.right, wantTrue);
+          return wantTrue ? intersectPredMaps(l, r) : unionPredMaps(l, r);
+        }
+        return new Map();
+      }
+      default:
+        return new Map();
+    }
+  };
+  return {
+    whenTrue: toOwnershipRefinementRecord(mustHold(cond, true)),
+    whenFalse: toOwnershipRefinementRecord(mustHold(cond, false)),
+  };
 }

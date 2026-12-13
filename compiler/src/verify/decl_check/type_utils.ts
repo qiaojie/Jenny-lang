@@ -2,9 +2,12 @@
 import {
   type ErrorSpec,
   type Expr,
+  type Shell,
+  type ShellArm,
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  shellOf,
   typeChildren,
   NON_CHILD_KEYS,
   SYNTAX_MARK_KEYS,
@@ -469,3 +472,20 @@ export const isNeverTy = (t: TypeExpr | null | undefined): boolean =>
   t !== null && t !== undefined && scalarOf(t) === "never";
 
 export const NUMERIC_WANTS: ReadonlySet<string> = new Set([...Object.keys(INT_RANGES), "f32", "f64"]);
+
+/**
+ * S3-Spin-2（设计卡 FC-2）：含普通泛型 `@spin if` 的控制流壳统一拆解（不改动只读边界 `core/ast.ts`）。
+ * `SpinExpr(form === "if")` 与 `IfExpr` 共享两臂（`then` 块 + `else` 块 / `else @spin if` 链 / `missing`），
+ * 区别在于 `then` 臂作用域恒为 `{ kind: "outer" }`（类型谓词不引入运行期窄化或模式绑定）。
+ */
+export function exprShellOf(e: Expr): Shell | null {
+  if (e.kind === "SpinExpr" && e.form === "if") {
+    const el = e.elseBranch;
+    const out: ShellArm[] = [{ kind: "block", block: e.then, scope: { kind: "outer" } }];
+    if (el === null || el === undefined) out.push({ kind: "missing", span: e.span });
+    else if (el.kind === "Block") out.push({ kind: "block", block: el, scope: { kind: "outer" } });
+    else out.push({ kind: "expr", expr: el, scope: { kind: "outer" } });
+    return { form: "if", scrutinee: null, arms: out };
+  }
+  return shellOf(e);
+}

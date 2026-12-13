@@ -1,0 +1,14 @@
+// case: E0345-N456
+// spec: R19 §2.4
+// expect: E0345
+// mode: run
+// milestone: M5
+
+pub fn bad_branch_types<T>(x: T) -> i64 {
+    val v: i64 = @spin if T is TrivialCopy {
+        42
+    } else {
+        "hello"
+    }
+    return v
+}

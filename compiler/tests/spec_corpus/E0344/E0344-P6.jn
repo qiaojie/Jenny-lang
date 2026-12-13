@@ -1,0 +1,31 @@
+// case: E0344-P6
+// spec: R19 §2.4
+// expect: -
+// mode: run
+// milestone: M5
+
+fn pred_mask_of<T>() -> i64 {
+    var m: i64 = 0
+    @spin if T is TrivialCopy { m = m + 1 }
+    @spin if T is UniqueMove { m = m + 2 }
+    @spin if T is SharedValue { m = m + 4 }
+    @spin if T is NeedsDrop { m = m + 8 }
+    @spin if T is GcTrace { m = m + 16 }
+    @spin if T is Send { m = m + 32 }
+    @spin if T is Sync { m = m + 64 }
+    @spin if T is ArenaStorable { m = m + 128 }
+    @spin if T is TreeOnly { m = m + 256 }
+    @spin if T is DomainBound { m = m + 512 }
+    return m
+}
+
+pub fn run_masks() -> i64 {
+    return pred_mask_of<i64>() + pred_mask_of<String>() + pred_mask_of<heap i64>()
+}
+
+test "10 builtin generic predicates pred_mask" {
+    assert(pred_mask_of<i64>() == 225)
+    assert(pred_mask_of<String>() == 108)
+    assert(pred_mask_of<heap i64>() == 106)
+    assert(run_masks() == 439)
+}

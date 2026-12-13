@@ -1,0 +1,17 @@
+// case: E0344-N17
+// spec: R19 §2.4
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub trait MyTrait {
+    fn tag(self) -> i64
+}
+
+pub fn bad_trait_pred<T>(x: T) -> i64 {
+    @spin if T is MyTrait {
+        return 1
+    } else {
+        return 0
+    }
+}

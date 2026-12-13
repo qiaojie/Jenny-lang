@@ -35,7 +35,7 @@ import { isDropHook, hostOfImpl } from "../../core/drop_hook.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { BoundAliasContext } from "../../sema/bound_alias.ts";
-import { isViewType, needsDropType } from "../../sema/predicates.ts";
+import { isRetainedGenericSpinIf, isViewType, needsDropType } from "../../sema/predicates.ts";
 import {
   buildLowerDropEffEnv,
   hasTransitiveUserDrop as semaHasTransitiveUserDrop,
@@ -540,6 +540,10 @@ function exprMayHitSafepoint(u: UnitRootCtx, e: Expr): boolean {
       return exprMayHitSafepoint(u, e.inner) || (e.body.kind === "Block" ? blockMayHitSafepoint(u, e.body) : exprMayHitSafepoint(u, e.body));
     case "DivergeExpr":
       return e.value !== null && exprMayHitSafepoint(u, e.value);
+    case "SpinExpr":
+      if (!isRetainedGenericSpinIf(e)) return false;
+      return blockMayHitSafepoint(u, e.then) ||
+        (e.elseBranch !== null && (e.elseBranch.kind === "Block" ? blockMayHitSafepoint(u, e.elseBranch) : exprMayHitSafepoint(u, e.elseBranch)));
     case "ClosureExpr":
     case "IdentExpr":
     case "SelfExpr":
@@ -547,7 +551,6 @@ function exprMayHitSafepoint(u: UnitRootCtx, e: Expr): boolean {
     case "LiteralExpr":
     case "NullExpr":
     case "TypeQueryExpr":
-    case "SpinExpr":
     case "ConstBlockExpr":
     case "ErrorExpr":
       return false;
@@ -1152,7 +1155,7 @@ function walkExprRoots(
       if (e.value !== null) walkExprRoots(u, e.value);
       break;
     case "SpinExpr":
-      if (e.cond !== null) walkExprRoots(u, e.cond);
+      if (!isRetainedGenericSpinIf(e) && e.cond !== null) walkExprRoots(u, e.cond);
       if (e.forIter !== undefined) walkExprRoots(u, e.forIter);
       u.typeScopes.push(new Map());
       u.slotScopes.push(new Map());

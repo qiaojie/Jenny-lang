@@ -1,0 +1,43 @@
+// case: E0211-P30
+// spec: R19 §2.4、R03 §4.1
+// expect: -
+// mode: run
+// milestone: M5
+
+fn copy_or_share_or_move<T>(own x: T) -> T {
+    @spin if T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        return a
+    } else @spin if T is SharedValue {
+        val a: T = x
+        val b: T = x
+        return a
+    } else {
+        return own x
+    }
+}
+
+fn negated_trivial<T>(own x: T) -> T {
+    @spin if !(T is TrivialCopy) {
+        return own x
+    } else {
+        val a: T = x
+        val b: T = x
+        return a
+    }
+}
+
+pub fn run_refine_ok() -> i64 {
+    val a: i64 = copy_or_share_or_move<i64>(7)
+    val s: String = "ok"
+    val s2: String = copy_or_share_or_move<String>(own s)
+    val h: heap i64 = new heap 11
+    val h2: heap i64 = copy_or_share_or_move<heap i64>(own h)
+    val b: i64 = negated_trivial<i64>(9)
+    return a + s2.len().as<i64>() + *h2 + b
+}
+
+test "branch ownership refinement positive" {
+    assert(run_refine_ok() == 29)
+}

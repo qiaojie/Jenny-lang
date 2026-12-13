@@ -11,7 +11,7 @@ import { isStrongGcCore, pathCrossesGcEdge } from "../gc/gc_ownership.ts";
 import { exactGatedOwnerOfTypeExpr, skip } from "../skip_audit.ts";
 import { autoDeref, ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, GUARD_MUT, GUARD_READ, HANDLE_OWN, HANDLE_WEAK, elemType, hasCustomDrop, isExclusiveViewCore, named, peelNullable, selectOperator } from "../borrow_cfg/types.ts";
 import { emitLocalArenaEscapeIfUnmoved, isArenaPtrType } from "../arena/index.ts";
-import { E0106, E0201, E0202, E0205, E0208, E0211, E0214, E0219, W0203, type Binding, type Place, isWhole, type EvalExpr, type OwnershipCtx, arenaEmit, deferredIn, err, gcCrossesEdge, isViewTy, isDynTy, toDyn, heapUnbox, isPlaceExpr, classify, fieldType, lookup, bindLabel, isBuiltinAsSliceCall, hasSingleSliceIndexInChain, rootPath, hasProjection, peelOwn, ownMoves, markMoved, notePlaceFailEdges, noteErasure, claimTemp, tyOf, isRangeIndex, indexOpCall, pureViewTy } from "./context.ts";
+import { E0106, E0201, E0202, E0205, E0208, E0211, E0214, E0219, W0203, type Binding, type Place, isWhole, type EvalExpr, type OwnershipCtx, arenaEmit, bindingStorage, deferredIn, err, gcCrossesEdge, isViewTy, isDynTy, toDyn, heapUnbox, isPlaceExpr, classify, fieldType, lookup, bindLabel, isBuiltinAsSliceCall, hasSingleSliceIndexInChain, rootPath, hasProjection, peelOwn, ownMoves, markMoved, notePlaceFailEdges, noteErasure, claimTemp, tyOf, isRangeIndex, indexOpCall, pureViewTy } from "./context.ts";
 import { r4LocalsOf, noteFenceReturn, checkRetView, guardFlowOut } from "./origin.ts";
 import { arenaDomainLockHit, frozenHit, noteStmtHook, stmtHookBlocks, checkFrozen, exclusivePlace, guardLockHit } from "./freeze.ts";
 
@@ -274,7 +274,8 @@ function returnWholeBinding(ctx: OwnershipCtx, value: BcExpr, path: Place, span:
     err(ctx, E0201, span, `绑定 ${path.name} 已移交，不能返回`);
     return;
   }
-  if (b.storage === "unique" || b.storage === "shared") {
+  const st = bindingStorage(ctx, b);
+  if (st === "unique" || st === "shared") {
     if (!b.owned) {
       err(ctx, E0211, span, `不能把借用的 ${bindLabel(ctx, path.name, b.isStatic)} 当作拥有值返回`);
       return;
@@ -446,7 +447,7 @@ export function ownPlace(ctx: OwnershipCtx, evalExpr: EvalExpr, e: BcExpr): void
     }
     return;
   }
-  if (b.storage === "trivial") return;
+  if (bindingStorage(ctx, b) === "trivial") return;
   markMoved(ctx, b);
 }
 

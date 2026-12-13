@@ -531,7 +531,7 @@ export function checkUnsafeBoundary(opts: UnsafeBoundaryOptions): SemaDiagnostic
         walkExpr(e.operand, inUnsafeMask, locals, false);
         return;
       case "SpinExpr":
-        if (e.cond !== null) walkExpr(e.cond, inUnsafeMask, locals, false);
+        if (e.form !== "if" && e.cond !== null) walkExpr(e.cond, inUnsafeMask, locals, false);
         if (e.forIter !== undefined) walkExpr(e.forIter, inUnsafeMask, locals, false);
         walkBlock(e.then, inUnsafeMask, new Set(locals));
         if (e.elseBranch !== null) {

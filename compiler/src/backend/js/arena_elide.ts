@@ -1377,6 +1377,25 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
         return;
       }
 
+      case "SpinExpr": {
+        if (e.form !== "if" && e.cond !== null) this.walkExpr(e.cond, provenValid, false);
+        const thenState = new Set(provenValid);
+        this.walkBlock(e.then, thenState, true);
+        if (e.elseBranch !== null) {
+          const elseState = new Set(provenValid);
+          if (e.elseBranch.kind === "Block") {
+            this.walkBlock(e.elseBranch, elseState, true);
+          } else {
+            this.walkExpr(e.elseBranch, elseState, false);
+          }
+        }
+        // FC2-8：分支汇合清空
+        if (this.mutant !== "ignore_cf_merge_and_loop_clear") {
+          provenValid.clear();
+        }
+        return;
+      }
+
       case "IfExpr": {
         this.walkExpr(e.cond, provenValid, false);
         const thenState = new Set(provenValid);
@@ -2186,6 +2205,21 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
           if (this.mutant === "ignore_unknown_call") return true;
           if (this.mutant === "ignore_mut_arg_and_rebind" && this.callIsLocalMutClosureOrMutArg(e)) return true;
           return false;
+        }
+        return true;
+      }
+
+      case "SpinExpr": {
+        if (e.form !== "if" && e.cond !== null && !this.exprSafeForBorrowInterval(e.cond, isMut, activeId, activeName, usageKind, false)) {
+          return false;
+        }
+        if (!this.blockSafeForBorrowInterval(e.then, isMut, activeId, activeName, usageKind, false)) return false;
+        if (e.elseBranch !== null) {
+          if (e.elseBranch.kind === "Block") {
+            if (!this.blockSafeForBorrowInterval(e.elseBranch, isMut, activeId, activeName, usageKind, false)) return false;
+          } else {
+            if (!this.exprSafeForBorrowInterval(e.elseBranch, isMut, activeId, activeName, usageKind, false)) return false;
+          }
         }
         return true;
       }

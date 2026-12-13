@@ -37,7 +37,9 @@ import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../..
 import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
 import {
+  evalSpinGenericCond,
   isBuiltinDeferredHost,
+  isRetainedGenericSpinIf,
   mayContainStrongGcType,
   needsDropType,
   type PredIndex,
@@ -2127,15 +2129,23 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
       scanExpr(ctx, e.inner, item);
       return;
 
-    case "SpinExpr":
-      if (e.cond !== null) scanExpr(ctx, e.cond, item);
-      if (e.forIter !== undefined) scanExpr(ctx, e.forIter, item);
-      scanBlock(ctx, e.then, item);
-      if (e.elseBranch !== null) {
-        if (e.elseBranch.kind === "Block") scanBlock(ctx, e.elseBranch, item);
-        else scanExpr(ctx, e.elseBranch, item);
+    case "SpinExpr": {
+      if (!isRetainedGenericSpinIf(e)) {
+        throw new LowerUnsupportedError("MONO_UNSUPPORTED_EXPR", `单态化不支持未求值 \`@spin ${e.form}\` 表达式`, e.span);
+      }
+      // S3-Spin-2（设计卡 FC-8 / step0_notes #6）：在当前具体 typeEnv 下折叠泛型谓词，仅扫描选中分支并跳过 e.cond
+      const condVal = evalSpinGenericCond(e.cond!, item.typeEnv, ctx.input.predIndex);
+      if (condVal === null) {
+        throw new LowerUnsupportedError("SPIN_PRED_UNRESOLVED", `单态化无法在当前类型环境下求值 \`@spin if\` 泛型谓词`, e.span);
+      }
+      if (condVal) {
+        scanBlock(ctx, e.then, item, expectedTy);
+      } else if (e.elseBranch !== null) {
+        if (e.elseBranch.kind === "Block") scanBlock(ctx, e.elseBranch, item, expectedTy);
+        else scanExpr(ctx, e.elseBranch, item, expectedTy);
       }
       return;
+    }
 
     case "ConstBlockExpr":
       scanBlock(ctx, e.body, item);
