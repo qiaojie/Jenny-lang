@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261213-s3-spin-3-const-fn-eval-g65 | 【流程摩擦·agy-code·编码与自检】node tools/orchestrator.ts verify 在 preflight 因 impact_scan | 低 | 已处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
 | P03 | T-20261213-s3-spin-3-const-fn-eval-g65 | 种子 821093001 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
 | P04 | T-20261213-s3-spin-3-const-fn-eval-g65 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】`jenny run --fn` on the jrt backend prints onl | 低 | 已处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
-| P05 | T-20261213-s3-spin-3-const-fn-eval-g65 | 验收线退回（含健全性缺陷 1 个，自主返工）：[A, must fix] When a generic T: Eq `==`/`!=` dispatches t | 高 | 待处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
+| P05 | T-20261213-s3-spin-3-const-fn-eval-g65 | 验收线退回（含健全性缺陷 1 个，自主返工）：[A, must fix] When a generic T: Eq `==`/`!=` dispatches t | 高 | 已处理 | [issues/T-20261213-s3-spin-3-const-fn-eval-g65.md](issues/T-20261213-s3-spin-3-const-fn-eval-g65.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -101,6 +101,12 @@
 - **做了什么**：本次返工全部根治了独立验收指出的七项问题：当泛型相等比较落到用户自定义相等实现或含此类元素的复合值时，编译期求值现已统一失败关闭报错，不再错误折出与运行期相反的结果；同时补通了元组分量读写、泛型实现块返回类型形参与调用点代入，以及一元负号直作整数字面量最小值，并顺手在同一共用入口根治了基线既有的顶层负字面量最小值误拒问题。我们也为闭包禁令与函数值间接调用禁令分别补齐了单一成因锁定语料和双后端差分用例，全量五十项回归、四十八条验收探针以及三刀撤回变异验证均已通过，现已自检收口可交复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m43s · 测试耗时 23m37s · Token 329.2k（in 253.2k / out 76.0k / think 24.1k / cache 26.94M） · 3 轮
 - **相关产出**：提交 `a843985d` · [docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
+
+#### 步骤 8：主控预检（复用上一轮回归结果）（2026-12-14 00:21:23 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 137ddccd 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261213-s3-spin-3-const-fn-eval-g65。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
+- **相关产出**：提交 `48eab988`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -108,8 +114,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h30m（Agent 1h54m + 测试 1h36m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h31m（Agent 1h54m + 测试 1h37m）
 - **累计 Token 与费用**：agy 2.42M · claude 20.40M ($9.46)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 - **需你留意的任务事项（共 7 项）**：
