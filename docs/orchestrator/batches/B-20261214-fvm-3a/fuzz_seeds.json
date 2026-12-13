@@ -1,8 +1,16 @@
 {
+  "schema_version": 1,
   "batch_id": "B-20261214-fvm-3a",
   "seed_range": [
     382505000,
     382506000
   ],
-  "used": []
+  "allocations": [
+    {
+      "seed": 382505000,
+      "task_id": "T-20261214-fvm-3a-aggregates-invariant-calls",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T18:51:16.596Z"
+    }
+  ]
 }
