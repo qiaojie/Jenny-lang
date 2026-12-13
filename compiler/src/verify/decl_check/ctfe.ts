@@ -466,7 +466,7 @@ export function checkConstPurity(
     for (const p of (target as FnDecl).params) localNames.add(p.name);
   }
 
-  const checkResolvedCallee = (e: Expr): void => {
+  const checkResolvedCallee = (e: { readonly kind: string; readonly inst?: Expr["inst"]; readonly span: SourceSpan }): void => {
     const c = e.inst?.callee;
     if (c === undefined) return;
     if (c.kind === "fn") {
@@ -614,7 +614,7 @@ export function checkConstPurity(
           report(`${ctxLabel} 禁止修改全局 \`static\` 变量 \`${as.target.base}\`（R19 §3.2）`, as.span);
         }
         if (as.inst?.callee !== undefined) {
-          checkResolvedCallee({ ...as, kind: "CallExpr" } as unknown as Expr);
+          checkResolvedCallee(as);
         }
         for (const seg of as.target.path) {
           if (seg.kind === "index") walkNode(seg.index, locals);

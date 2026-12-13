@@ -105,6 +105,17 @@ const fn eval_tag(t: Tag) -> i64 {
     }
 }
 
+const fn compound_sum(n: i64) -> i64 {
+    var acc: i64 = 10
+    var i: i64 = 0
+    while i < n {
+        acc += i
+        i += 1
+    }
+    acc -= 5
+    return acc
+}
+
 const N: isize = fib(5).as<isize>()
 const TAG_LIT: literal = "ok"
 
@@ -118,12 +129,13 @@ pub fn r1() -> i64 {
     val sw: i64 = const { slice_work() }
     val lg: isize = const { ilog2(u32 { 32 }) + ilog2(u64 { 256 }) }
     val tg: i64 = const { eval_tag(Tag.Empty) + eval_tag(Tag.Val(7)) + eval_tag(Tag.Boxed { a: 3, b: 5 }) }
-    return d.secs + sw + lg.as<i64>() + tg + buf.len().as<i64>() + TAG_LIT.len().as<i64>()
+    val cs: i64 = const { compound_sum(5) }
+    return d.secs + sw + lg.as<i64>() + tg + buf.len().as<i64>() + TAG_LIT.len().as<i64>() + cs
 }
 `;
     assert.deepEqual(checkCodes(src), []);
-    // d.secs=6, sw=3917, lg=5+8=13, tg=0+7+15=22, buf.len=5, TAG_LIT.len=2 => 3965
-    assert.equal(runFnRet(src, "r1"), "3965");
+    // d.secs=6, sw=3917, lg=5+8=13, tg=0+7+15=22, buf.len=5, TAG_LIT.len=2, cs=10+(0+1+2+3+4)-5=15 => 3980
+    assert.equal(runFnRet(src, "r1"), "3980");
   });
 
   test("2. E0355 纯粹性拦截：非 const 调用、new heap、mask、uncheck、try_as、ClosureExpr、非 const 内建、static", () => {
