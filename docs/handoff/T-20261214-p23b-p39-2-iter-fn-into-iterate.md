@@ -197,3 +197,12 @@
   - `c99_diff.ts --full`：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `120.03s`）；
   - `node tools/orchestrator.ts verify`（`bbd232c4`，耗时 `469.8s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
   - `p23b_p39_2_iter_fn_tests.ts`：**11 / 11 通过**；F4 撤回变异：**已击杀**。
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收线 / 日期**：`claude-acceptance`，2026-12-14（返工轮 2 的复核）；验收对象 `9a9e2eac`；报告 [`2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_rework2.md`](../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_rework2.md)
+- **概况**：F4 已根本修复（物理输出 TU 与名字解析模块分开），撤回变异被 T20_11 击杀，前两轮的 56 个留出探针全绿，主控门禁全绿，本单健全性缺陷为 0。
+- **新发现 F5（首轮即存在）**：jrt 的 `closure()` 进入闭包体时，没有隔离 `iterExpandStack` / `hoistedYBodyStack`。iter fn 体内带 `return` 的闭包会生成非法 JS，进程崩溃（探针 `h22`、`m09`）。多 yield 外提的调用方循环体里带 `return` 的 f64 闭包会被**静默算错**：jrt 得 4，C99 得正确值 25（探针 `h23`）。F5 与首轮 F1 同根因（jrt 展开上下文栈没有按函数边界划界），属于铁律 5 所说的同类复发，并且本单已经用掉 2 轮返工，所以交用户裁定。
+- **建议**：选 A，做第 3 轮返工（总上限内的最后一轮），改为“边界收拢”：把展开上下文并入函数级的保存与清空，再补一张 {闭包、嵌套 iter、外提体、直联体} × {return、raise / ?、break、continue} × 双后端的边界矩阵测试。备选 B 是先出结构方案；C 是登记台账后直接收尾，不推荐。
+- **台账 / 提案**：本轮不追加“已验收”。

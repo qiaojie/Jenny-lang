@@ -1,0 +1,24 @@
+// M10（复核轮 2）跨模块消费 into_iterate（多 yield 外提，Vec<heap Box> 与 heap 字段）配合调用方 return / break，零泄漏
+// expect: -
+// ret: 1070
+import lib.{Bag}
+
+fn f_ret() -> i64 {
+  for own r in own Bag.make(1, 2, 4) {
+    if r == 50 { return 1000 }
+  }
+  return 0
+}
+
+fn f_brk() -> i64 {
+  var s: i64 = 0
+  for own r in own Bag.make(5, 10, 20) {
+    s = s + r
+    if r == 10 { break }
+  }
+  return s
+}
+
+fn run() -> i64 {
+  return f_ret() + f_brk() + 40
+}

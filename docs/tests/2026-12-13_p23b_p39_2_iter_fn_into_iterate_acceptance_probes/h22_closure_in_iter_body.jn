@@ -1,0 +1,14 @@
+// H22（复核轮 2）本地：iter fn 体内定义并调用带 return 的闭包（单 yield），双端须一致
+// expect: -
+// ret: 6
+iter fn g(n: i64) -> i64 {
+  val f = fn(y: i64) -> i64 {
+    return y * 3
+  }
+  yield f(n)
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in g(2) { s = s + x }
+  return s
+}
