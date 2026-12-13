@@ -12,3 +12,8 @@
 - 发现于：IMPLEMENTING，2026-12-14 03:40:51 +09:00
 - 现象：【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接单对 D474 仅声明“保留失败关闭防线、不提前放宽”被 extractNamedLedgerIds 误判为需更新台账，且 hasStructuredLedgerExemption 拒绝带自定义加粗前缀 `- **台账与提案更新说明**：无需更新台账（...）` 的行格式 / 改为独立结构化行 `- 台账闭环：无需更新台账：...` 后重跑 preflight 全部通过。
 
+## P3：验收返工
+
+- 发现于：ACCEPTING，2026-12-14 04:06:08 +09:00
+- 现象：验收线退回（含健全性缺陷 1 个，自主返工）：【健全性，必改】vir_lower.ts 的 BinaryExpr 分支对聚合体 ==/!= 按操作数类型递归检查全部分量（结构体字段、枚举各变体载荷、元组分量、T? 内层，含泛型实例化后的类型）；任一分量类型有用户 Eq（显式 impl Eq 或 @operator("==")）即报 FV_UNSUPPORTED_CONSTRUCT。“有没有用户 Eq”复用 sema 已有的 trait 实现索引，不另建按类型名查的表（规范依据 R03 §1.2 第 2 条：外层自动合成的 Eq 递归使用分量的 Eq）。；【健全性锁】把验收探针 H01/H01b 的四种外层形态（结构体 Outer{i: Inner}、元组 (Inner, i64)、可空 Inner?、枚举载荷 E.A(Inner)，Inner 有 impl Eq 恒返回 true）写进 z3_soundness_tests.ts，断言退出码 1 且状态不是 verified；同时保留一个所有分量都是自动合成 Eq 的聚合体相等正例仍证毕。；【漏测】补一个只有构造点检验能抓住的负例：@verify("contracts") 的私有函数构造违反不变式的 S（如 S { lo: 10, hi: 0 }），之后只读字段、不从 pub 出口返回、也不传给 pub fn；断言报告里有 kind=struct_invariant 的证伪目标且位置在构造表达式。在 /tmp 副本撤回构造点目标（vir_lower.ts 构造位点 struct_invariant 发射条件）后实测该用例变红，写进日志。；任务日志追加返工记录（逐项标根本 / 临时补丁及实测数字），交接单末尾追加“## 完成情况汇总（返工）”。
+
