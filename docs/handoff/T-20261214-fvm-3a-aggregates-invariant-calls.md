@@ -105,3 +105,14 @@
 3. **文档闭环**：
    - 任务日志 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` 逐项标明“根本解决 / 临时补丁”，如实记录 Z3 版本、双层套件数、求解耗时及撤回变异结果；
    - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-13）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【补充 1：有效契约单一真值源，必改】call_graph.ts / vir_call.ts 取被调方和验证目标的 requires/ensures 时，必须复用 sema/type_subst.ts#resolveEffectiveFnContracts（合并 .jni 蓝图契约、.jn 契约，以及按 R03 前置逆变/后置协变继承的 trait 方法契约并重绑定形参，E43 9a 允许导入 sema/**）；.jni/.jn 函数配对优先复用 lookupFnBlueprintDecl / blueprintContractKey，不另建按名配对表。内联资格第 ⑤ 条“无 requires/ensures”按有效契约判断。`impl Trait for T`（implDecl.forType !== null）的方法一律不内联，走模块化摘要（调用方对有效 requires 发 callee_requires，assume 有效 ensures 并按 calleeOutcomes 记 TCB），或在 trait 声明了契约时失败关闭；作为验证目标时，入口假设 / 出口检验也用有效契约。补 Z3 锁：trait 方法声明 `requires x > 0`，impl 不写契约，调用方传 0，必须证伪 callee_requires 或失败关闭，不能静默证毕。
+- 【补充 2：内联超限提示要真实可用】设计 §3.5 #2 和交接单都写“超深或递归时要求补契约或标 @verify”。实施时要让“标 @verify”真的能解决问题：推荐把显式标了 @verify 的私有助手排除出内联，改走模块化摘要（作为独立目标验证，调用方按 calleeOutcomes 记 TCB）。如果不这么做，就从报错提示里删掉“或标 @verify”。二选一，在日志里写明，并补一个对应用例。
+- 【补充 3：panic_free 调用方的组合健全性】panic_free 档不发调用点 struct_invariant 目标（P-41 §3.1.1 把它归在 contracts 档）。但同模块 pub 被调方的 ensures 和输出不变式，是在“入口假设 S.invariant”的前提下证出来的。所以 panic_free 调用方在没有检查调用点不变式的情况下 assume 这类被调方的 ensures 或输出 S.invariant 时，即使被调方已按 contracts 档证毕，也要记 TCB（unverified_ensures，理由写明调用点不变式未检），或者干脆不做这条 assume。不得为此在 panic_free 档新增目标。
+- 【确认项 1 答复】同意：设计 §3.5 #3 第 4 条写的是“要求全部字段私有”，pkg 字段不算私有（R05 §1.1 FV-4：同包其他模块可以直接写），所以 pub 和 pkg 字段都失败关闭，包括 .jni 写了修饰符、.jn 省略的配对情形。放行。
+- 【确认项 2 答复（带补充）】同意先做 x16 检查，再自动纳入 impl S 的 pub 方法和 pub 关联函数。但 P-41 §3.1 要求 @verify StructDecl 的“构造点、全部 pub 方法出口与模块内 pub 调用点”都静态证毕，设计 §3.5 #3 第 3 条也覆盖“每个 pub fn 出口的全部 S 型输出”。因此本模块内凡是构造 S、以 pub fn 出口输出含 S 值（包括 pub 自由函数），或在模块内以含 S 的实参调用 pub fn 的函数，都必须纳入同档验证；做不到时（不支持的构造、被 --fn 过滤等），该 struct 的报告结论不得写成已证毕，要在报告里点名列出。补 Z3 锁：同模块里一个没标 @verify 的 pub 自由函数构造出不满足不变式的 S，@verify struct 的整体结论不得是 verified。
+- 【确认项 3、4 答复】确认项 3 同意：panic_free 档既不发 struct_invariant 目标，也不自动 assume 不变式（另见补充 3）。确认项 4 同意：trait_method、fns、间接调用，以及 opCall 或 BinaryExpr 上 callee.kind 不是 builtin 的自定义算符，一律失败关闭；具体 trait impl 方法按补充 1 处理。另外请在日志里写明 `drop(own self)` 析构钩子和不写 pub 的 `impl Trait for S` 方法按私有语义处理（入口不假设、出口不检），与中立层 isDropHook / structInvariantWeavePolicy 的显式 pub 判据对齐，并在“需留意事项”里登记“trait 实现方法和 pkg 函数不算不变式边界”的规范灰区（见 unexpected_notes），建议入台账。
