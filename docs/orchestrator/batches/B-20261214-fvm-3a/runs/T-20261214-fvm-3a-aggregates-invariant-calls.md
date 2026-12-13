@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3a
-- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：92424939
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 52m56s（Agent 42m4s + 测试 10m52s）；消耗：agy 1.08M · claude 3.02M ($2.14)
+- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：10759973
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 1h1m（Agent 42m4s + 测试 19m39s）；消耗：agy 1.08M · claude 3.02M ($2.14)
 
 ## 状态迁移
 
@@ -19,13 +19,14 @@
 | 2026-12-14 03:39:41 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c67a9f13 |
 | 2026-12-14 03:39:49 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-14 03:40:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 73e170e8 |
+| 2026-12-14 03:49:43 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261214-fvm-3a-aggregates-invariant-calls |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 4m1s · regress 6m45s · regress --catalog 0s；合计 10m46s
 - verify：通过 @86fc68fd（第 1 次，646.4s；regress 50/50）
-- 预检分步耗时：preflight 6s；合计 6s
-- preflight：退出码 1
+- 预检分步耗时：preflight 5s · regress 8m41s · regress --catalog 0s；合计 8m47s
+- preflight：退出码 0；regress 50/50；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项

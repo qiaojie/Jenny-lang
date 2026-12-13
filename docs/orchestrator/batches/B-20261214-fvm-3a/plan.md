@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261214-fvm-3a-aggregates-invariant-calls |         \| `backend/lower/abi.ts` \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| /        | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
-| P02 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接 | 低 | 待处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
+| P02 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接 | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +85,12 @@
 - **做了什么**：排查并修复了主控预检第 2 项未通过的问题：由于交接单里提到了“保留 D474 失败关闭防线”，预检脚本把 D474 当成需更新的台账，而之前日志里写的是带自定义加粗前缀的“无需更新台账”说明，没命中脚本要求的结构化格式。现已在任务日志改为标准结构化“无需更新台账”声明并补记了这条工具口径摩擦，重跑完整预检已全部通过，核心代码改动与 50 项回归、12 项单元、40 项 Z3 健全性测试及 5 组撤回变异结果均保持有效。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m · 测试耗时 0s · Token 27.9k（in 24.8k / out 3.2k / think 1.6k / cache 1.28M） · 3 轮
 - **相关产出**：提交 `73e170e8` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-14 03:49:43 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261214-fvm-3a-aggregates-invariant-calls。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m47s
+- **相关产出**：提交 `10759973`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,8 +98,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 52m56s（Agent 42m4s + 测试 10m52s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h1m（Agent 42m4s + 测试 19m39s）
 - **累计 Token 与费用**：agy 1.08M · claude 3.02M ($2.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 4 项）**：
