@@ -138,3 +138,21 @@
 - 【触点表补列与口径补记】① pruneSpinModule 除 sema/check.ts 外还有 check_file.ts:287、module/package.ts、backend/js/run.ts:228 三个入口，补列为“核对不改”，并确认保留的 SpinExpr 能经各入口流到 verify、gen 和 C99；② core/safe_scope.ts:110 禁止 `@safe` 修饰 IfExpr/MatchExpr 语句，保留的 `@spin if` 语句只记录实测行为，不改语义，和 IfExpr 不一致时登记台账；③ rt_core.h L280 注释“十元组（R03 §3.2：槽 0..9）”和 R03 IT-9（L282）“JnTypeDict 十元组不变”一并改为十一元组；④ 交接单 §2.3 第 3 条的“.pred_mask 静态初始化器”在日志里写明：现行 C99 全单态化，没有 jn_type_dict_t 实例发射点，不适用，只落 layout.ts 和 test_rt_core.c 的偏移断言；⑤ 值位缺 else 的 E0345 已由 spin_prune 的 hasFinalElseBlock 报出，exprShellOf 进入 synthShell 后不能对同一节点重复报 E0345，加一条单测锁定只报 1 次。
 - 【探针维度补充】除设计卡 §6 外再覆盖：泛型函数内闭包里的 `@spin if T is …`（jrt 继承外层 __td，C99 闭包的 typeEnv）；impl<T> 方法用 impl 层 T、trait 默认方法用方法层 T；`Self is TrivialCopy` 报 E0344；局部值绑定名为 `T` 时遮蔽类型形参的情形；嵌套 `else @spin if` 链上 else 精化的累积和弹出（`!(T is TrivialCopy)` 嵌在内层）；经 dyn 或函数值间接调用泛型函数时字典在匹配点绑定（IT-9）。另外 E50 矩阵里 `handle(own) i64` 这一格如果暴露出 jrt nameStorage 把 `handle(own)` 回落成 trivial 的既有偏差，属于不同根因，登记台账，不要顺手扩大范围。
 - 【32 位覆盖口径】本机没有 32 位工具链，日志、交接单汇总和回执都要把“E50 32 位原生差分”写成“未覆盖（环境限制，待 Windows 宿主补测或由用户豁免）”，不能计入已覆盖。32 位档目前实测到的只有 rt_core.h/test_rt_core.c 的 `offsetof(pred_mask)==52` 静态断言、layout.ts 32 位布局单测和 --target-bits=32 前端/jrt 路径，数字只报实测值。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施分支与主要提交**：`orch/T-20261212-s3-spin-2-generic-pred-mask`
+  - `46eec2d95` 第 0 步触点扫描、设计卡与 `impact-predict`
+  - `63bd7647a` `S3-Spin-2` 完整实现（`predicates`/`spin_prune`/`resolver`/`decl_check`/`ty_coverage`/`bounds_prover`/`effect_inferencer`/`unsafe_boundary`/`borrow_cfg`/`ownership`/`rt_core.h`/`lower/*`/`c99/*`/`js/gen`/`arena_elide`/`jrt`、规范 `R03`/`R19` 与 `P-30` 状态同步、台账 `D468`/`D469`/`D470`、17 条逐分支语料、6 组 `spin_if_tests`、`E50` 2 组 `G8:spin_if` 与批次 fuzz 种子 `418049000`）
+  - `38278bfaf` 为 3 条含泛型辅助函数的 `spec_corpus` 正例补标 `// exec: driver`
+- **提交态实测摘要**（详见任务日志 [`docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md`](../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md)）：
+  - `node tools/orchestrator.ts verify`（commit `38278bfa`，已入账）：**`preflight` 通过**（`impact_scan` 0 预测外；`patch_census` `S=101(+1) F=42 T=5 R=214 W=165(+2) K=33 G=13`）、**`regress` `50/50`**（`E16` 3354/3354、`E48` 18/18、`E49` 19/19、`E50` Clang `82/4/0/0` + GCC 通过）、**`regress --catalog` 一致**；
+  - `spec_corpus --cross-check --fast`：3376 条 × 2 遍 + CLI 壳 16 条，**差异 0**（168.9s）；
+  - `E50` `G8:spin_if` 专项：Clang `--sanitize` **5/5 通过**、GCC **5/5 通过**（含 10 谓词 × 13 类型矩阵、C99 死分支零生成校验、双向非对称 `own` 汇合、GC 活根冒烟、闭包/`impl<T>`/trait 默认体/函数值；宿主实测为 Linux `x86_64` 含 `-m32`，`bits32_native=NATIVE_OK`，64/32 位原生双档均实测通过）；
+  - 新种子 fuzz（`seed=418049000`，`n=3000`）：变异体 2061，参考执行 103718 步，**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**；
+  - 导出副本 6 项撤回变异（`M1`–`M6`，含 `ty_coverage` 放宽与 `computePredMask` `deferred->0`）全部击杀；`docs_audit` 与 `spec_audit` 退出码均为 `0`（`D1=0`/`D2=0`）；
+  - 严格遵守车道 C 隔离红线（零触碰 `R14`/`R15`/`R16`、`*-sync` 生成物、`library/builtin/*.jni`、`frontend/{lexer,rd_parser,surface_ast,ast_printer}.ts`、`core/ast.ts`、`src/fv/`、`lower_import_guard.ts`、`library/std/`、`formal/`）。
+- **台账与后续交接**：新登记 `D468`（`decl_check` 分支约束精化下推）、`D469`（`core/safe_scope.ts` 语句级 `@safe @spin if` 对齐）、`D470`（`jrt.ts` `nameStorage` 补齐 `handle(own)`/`borrow`）；全部修法均为根本解决、零临时补丁。

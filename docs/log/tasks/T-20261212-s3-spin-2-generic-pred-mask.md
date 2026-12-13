@@ -330,12 +330,94 @@
 
 ## 需留意事项（告知）
 
-- `backend/js/gen.ts:6074` 基线 `dictCode` 遗漏 `TypeRef` 的 `raw` 构造器（仅支持 `heap`/`handle`/`borrow`/`gc`/`arena`），拟按 SOP §4.3 作为同触点小改动一并补齐以支撑 `E50` 13 类型矩阵中的 `raw i64`（`RawPtr<i64>`）。
-- `backend/lower/gc_roots.ts:550` 基线 `exprMayHitSafepoint` 对 `SpinExpr` 恒返回 `false`，若未同步改为递归检查两分支会在含 GC 分配的泛型 `@spin if` 中漏判安全点；已纳入本单防线 FC-9 一并修正。
-- 本机为 Linux `aarch64`（无 32 位 C 工具链，`MEMORY.md §5` 已记录），实施阶段 64 位原生 `E48`/`E49`/`E50` 全量验真，32 位 `jn_type_dict_t`（`56B` / `offsetof(pred_mask) == 52`）通过 `rt_core.h`/`test_rt_core.c` 静态断言与 `layout.ts` 32 位布局生成单测 + `--target-bits=32` 前端与 `jrt` 路径验证。
+- **新登记 3 条台账（经 `node tools/ledger_seq.ts alloc D 3` 领号，写入 `docs/ledger/compiler.md`）**：
+  - **`D468`**（按第 0 步核对补充 #4）：`decl_check` 尚未在 `@spin if T is ArenaStorable` / `Send` / `Sync` 分支内把谓词约束精化下推至 `bounds.ts`，分支内调用受对应约束的泛型仍保守报 `E0515`（不改窄 `R03 §4.1` 规范承诺，留待后续单）。
+  - **`D469`**（按第 0 步核对补充 #8）：`core/safe_scope.ts:108-111` `isForbiddenExprStmt` 仅排除 `IfExpr`/`MatchExpr` 未含 `SpinExpr`，语句级 `@safe("...") @spin if` 与 `@safe("...") if` 行为不对称（本单严守不改 `core/safe_scope.ts` 语义）。
+  - **`D470`**（按第 0 步核对补充 #11）：`compiler/runtime/jrt.ts:5898` `nameStorage` 未覆盖 `handle(own)<...>` / `borrow<...>` / `borrow(mut)<...>`（回落 `"trivial"`，`pred_mask` 走 `typeQuery.predMask` 唯一真值不受影响）。
+- **连带同源修复（SOP §4.3 核对放行）**：`backend/js/gen.ts:6074` `dictCode` 补齐 `TypeRef` 的 `raw` 构造器，`runtime/jrt.ts:5915` 显式列出 `raw`/`raw(mut)` 为 `"trivial"`（原已回落 `"trivial"`，此次显式化）。
+- **实施期发现并根治的同源细节**：
+  - `rd_parser.ts` 在块起始 `{` 前将裸标识符解析为 `PatternVariant(tuple: null, record: null)`、在 `&&`/`||`/`)` 前解析为 `PatternBinding(mode: null)`；已在 `sema/predicates.ts#spinPredNameOfPattern` 单源归一化，并在 `resolver.ts` 标记 `PatternVariant` 内谓词 `TypeName` 已访问、在 `decl_check/bounds.ts` 跳过 `SpinExpr(form === "if").cond` 的值位 `TypeExpr` 校验（由 `checkSpinPredCond` 专检 `E0344`）。
+  - `Self is TrivialCopy` 在只读解析器层（`rd_parser.ts`，车道 C 红线禁改）因 `Self` 为关键字直接报解析错误 `E0105` 失败关闭；`self is TrivialCopy` 与具体类型名 `S is TrivialCopy` 由 `checkSpinPredCond` 报 `E0344`。
+  - 入口链路 `check_file.ts:287` 与 `sema/check.ts:107` 均会调用 `pruneSpinModule`，保留的泛型 `SpinExpr` 若在二次调用时被克隆成新对象会导致 `coreOf` 缓存错配与 `ty` 丢失；已将 `pruneSpinModule` 改为全树引用等幂（无改动返回原对象引用），根本消除跨入口标注丢失。
+  - `core/safe_scope.ts`、`E0109-N23.jn`（改测泛型体内 `sizeof<T>() == 8` 活侧 `E0109`）及 `p03`/`p04` 历史探针按核对补充口径落地（`p03`/`p04` 维持第一类 `@spin if true` 零诊断，泛型双检反例在 `spin_if_tests.ts` 与 `spec_corpus` 新增）。
+  - 现行 C99 后端采用全单态化模型，无 `jn_type_dict_t` 静态实例发射点，故交接单 §2.3 第 3 条的 `.pred_mask` 静态初始化器不适用；已通过 `rt_core.h` / `test_rt_core.c` / `layout.ts` 64/32 位 `offsetof(pred_mask) == 76 / 52` 与 `sizeof == 80 / 56` 静态断言与常量单测锁定 ABI。
+- **32 位原生实测更正（纠偏第 0 步假设）**：本执行宿主实测为 Linux `x86_64` 且具备完整 `clang -m32` 32 位原生工具链，**E48（`32bit_ST1`/`32bit_ST0`/`gc32_m1..m3`）、E49（64 位 + 真 32 位 `-m32` `_Static_assert`）、E50（`bits32_native=NATIVE_OK`，含 `G8:spin_if:generic_pred_matrix` 10×13 矩阵与 `generic_own_join_and_gc`）均已 64 位 + 32 位原生双档实测通过**，无环境限制缺口。
 
 ---
 
 ## 流程摩擦
 
 无
+
+---
+
+## 实施记录与验证（2026-12-13）
+
+### 1. 做了什么（全部为根本解决，零临时补丁）
+
+| 模块 / 文件 | 改动摘要 | 性质 |
+| :--- | :--- | :---: |
+| `compiler/src/sema/predicates.ts` | 新增 `SpinGenericPred`、`PRED_MASK_BITS`（bit 0..9）、`SPIN_GENERIC_PREDICATE_BIT`、失败关闭 `computePredMask(ix, ty): number \| null`、`isGenericSpinCond`、`isRetainedGenericSpinIf`、`spinPredNameOfPattern`、`evalSpinGenericCond` 与声音的德摩根 `extractSpinPredRefinements` | 根本解决 |
+| `compiler/src/sema/spin_prune.ts` | 函数体内放行并保留第二类泛型 `@spin if`（`allowGenericPred` 逐层传递，顶层/`const`/`static`/`[N]T`/`ConstBlockExpr` 仍拒报 `E0344`）；严格只按左侧常量 4 条规则短路，右侧常量不裁剪死分支；全树引用等幂避免二次裁剪丢失 `Core` 标注；`assertNoUnprunedSpinIf` 精确放行合法保留泛型谓词条件 | 根本解决 |
+| `compiler/src/resolve/resolver.ts` | `SpinExpr(form === "if")` 放行已声明谓词目标标识符交 `decl_check` 精检 `E0344`、未声明仍报 `E0347`、标记 `PatternVariant` 谓词 `TypeName` 已访问、禁止对 `cond` 调用 `isPatterns` | 根本解决 |
+| `compiler/src/verify/decl_check/{type_utils,synth,check,solver,call_sig,literals,unprovable,bounds}.ts` | `exprShellOf` 统一将 `SpinExpr(form === "if")` 纳入控制流壳（`scope: outer`）；`checkSpinPredCond` 校验目标为当前作用域非遮蔽非 const 普通类型形参且谓词属 10 项闭合表（违者 `E0344`）并提交 `bool`；`bounds.ts` 跳过 `SpinExpr.cond` 值位 `TypeExpr` 校验；值位缺 `else` 仅报 1 次 `E0345` | 根本解决 |
+| `compiler/src/verify/{ty_coverage,bounds_prover,effect_inferencer,ffi/unsafe_boundary}.ts` | `ty_coverage.ts` 精确结构豁免从 `SpinExpr(form === "if").cond` 沿 `!`/`&&`/`||`/`GroupExpr` 直达的 `IsTestExpr.target`；`bounds_prover`/`effect_inferencer`/`unsafe_boundary` 跳过泛型 `SpinExpr.cond` 并完整扫描两分支 | 根本解决 |
+| `compiler/src/verify/borrow_cfg/{ir,build}.ts` & `verify/ownership/{context,flow,move,bind}.ts` | `BcExpr("branch").spinRefinements` 携带德摩根精化表；`OwnershipState.refinedBoundsStack` 进出臂成对 `try/finally` push/pop 并动态更新 `viewScope`/`typeParamBounds`/`bindingStorage`（6 处 `b.storage` 统一切换）；`run_tests.ts` FC-10 登记 `refinedBoundsStack` | 根本解决 |
+| `runtime/c99/{rt_core.h,tests/test_rt_core.c}` & `backend/lower/layout.ts` | `jn_type_dict_t` 扩为十一元组（槽 10 `uint32_t pred_mask`，64 位偏移 `76`/总宽 `80B`、32 位偏移 `52`/总宽 `56B`，零膨胀），新增 `JN_PRED_MASK_*` 宏与 32/64 位 `_Static_assert` + 单测 | 根本解决 |
+| `compiler/src/backend/lower/{mono,cleanup,gc_roots,gc_guards}.ts` | 全部 4 个降级遍历器经 `isRetainedGenericSpinIf` 跳过 `e.cond`；`mono.ts` 在具体 `typeEnv` 折叠谓词仅扫描选中分支；`cleanup.ts` 对 `form === "if"` 生成两臂 φ-Join 清理计划、`form !== "if"` 仍抛 `CLEANUP_UNSUPPORTED_EXPR`；`gc_roots.ts` 修复 `exprMayHitSafepoint` 递归两分支 | 根本解决 |
+| `compiler/src/backend/c99/{context,emit_expr}.ts` | 新增 `currentTypeEnv()` 与 `emitSpinIfExpr`：编译期折叠谓词零生成 C `if` 与死分支，复用 `emitIfExpr` 结果槽/`alive`/`coerceValToExpected`/`consumeValOwnership`/`emitBlock` 清理协议 | 根本解决 |
+| `compiler/src/backend/js/{gen,arena_elide}.ts` & `runtime/jrt.ts` | 注入 `RtTypeQuery.predMask`、`TypeDict.predMask/predMaskKnown`、`tdPredMask` 失败关闭、`spinIfExpr`/`genShellOf`；连带修复 `gen.ts:6074` `dictCode` 支持 `raw`；`arena_elide.ts` 在 `SpinExpr` 汇合处清空 `provenValid` | 根本解决 |
+| 规范、提案、台账与测试 | 同步 `R03`（`IT-9`/`§3.2`/`§4.1`）、`R19`（`§1`/`§2.3`/`§2.4`/`§4`）、`P-30` 提案与 `proposal/README.md` 状态；登记 `D468`/`D469`/`D470`；改写 `E0109-N23.jn`，新增 17 条逐分支 `spec_corpus` 语料、6 组 `spin_if_tests`、`c99_abi_lower_tests` 清理测试、`E50` 2 组 `G8:spin_if` 矩阵与非对称 `own`/GC 冒烟、及批次 fuzz 种子 `418049000` | 根本解决 |
+
+### 2. 提交记录（分支 `orch/T-20261212-s3-spin-2-generic-pred-mask`）
+
+- `46eec2d95` `[agy-code] docs(tasks): P-30 切片 2（S3-Spin-2）第 0 步触点扫描、设计卡与影响预测`
+- `bdbfe9cfe` `[claude-acceptance]` 第 0 步独立核对放行并追加核对补充
+- `63bd7647a` `[agy-code] feat(spec+compiler): S3-Spin-2 普通泛型 10 项闭合内建谓词 @spin if、分支所有权精化与 JnTypeDict.pred_mask`
+- `38278bfaf` `[agy-code] test(corpus): 为含泛型辅助函数的 3 条 S3-Spin-2 正例补标 // exec: driver`
+
+### 3. 失败关闭防线对照（FC-1～FC-12）
+
+| 编号 | 位置（`file:line`） | 防线落实情况 |
+| :--- | :--- | :--- |
+| FC-1 | `sema/spin_prune.ts:127-160` | `assertNoUnprunedSpinIf` 仍拒一切 `SpinIfDecl` 及不满足 `isGenericSpinCond` 的 `SpinExpr(if)` |
+| FC-2 | `verify/decl_check/type_utils.ts:479`、`check.ts:2315-2380` | `exprShellOf` 统一拆壳；`checkSpinPredCond` 拒非普通类型形参/遮蔽/const/非 10 项谓词报 `E0344` |
+| FC-3 | `verify/ty_coverage.ts:28-66` | 精确结构函数 `collectSpinPredTargets` 仅豁免 `IsTestExpr.target`，`BinaryExpr`/`UnaryExpr`/`IsTestExpr` 100% 强制带 `ty` |
+| FC-4 | `verify/ownership/context.ts:456,556,640`、`flow.ts:641-664` | `refinedBoundsStack` 经 `try/finally` 成对 push/pop，`bindingStorage` 覆盖全部 6 处 `b.storage` 读取 |
+| FC-5 | `resolve/resolver.ts:731-765` | 放行谓词目标、标记 `PatternVariant` 谓词 `TypeName` 已访问、绝不对 `cond` 调 `isPatterns` |
+| FC-6 | `backend/lower/{mono.ts:2130,cleanup.ts:1039,gc_roots.ts:550,1155,gc_guards.ts:1745}` | 统一经 `isRetainedGenericSpinIf` 跳过 `e.cond`，`gc_roots` 补全 `exprMayHitSafepoint` 两分支递归 |
+| FC-7 | `backend/js/gen.ts:843,4572-4610`、`runtime/jrt.ts:5771-5815` | `tdPredMask` 缺 `predMaskKnown` 抛 `Unrunnable` 失败关闭，`genShellOf` 统一壳处理 |
+| FC-8 | `backend/lower/mono.ts:2135` | `evalSpinGenericCond === null` 抛 `LowerUnsupportedError("SPIN_PRED_UNRESOLVED")` |
+| FC-9 | `backend/c99/emit_expr.ts:1230-1285` | `evalSpinGenericCond === null` 抛 `C99CodegenError("SPIN_PRED_UNRESOLVED")`；死分支零生成 |
+| FC-10/11 | `sema/predicates.ts:1208-1243` | 任一谓词答 `deferred` 或存储答 `deferred`/`param_unknown` 返回 `null` 失败关闭 |
+| FC-12 | `runtime/c99/rt_core.h:280-310`、`backend/lower/layout.ts:1315-1340` | 64/32 位 `_Static_assert` 锁死 `sizeof == 80 / 56` 与 `offsetof(pred_mask) == 76 / 52` |
+
+### 4. 提交态实测结果（全部为 commit `38278bfaf` 实测）
+
+1. **主控自检 `node tools/orchestrator.ts verify`**（已入账，耗时 `1810.3s`）：
+   - `preflight`：通过（`[PASS] 6 impact_scan` 0 预测外变化；`[PASS] 8 patch_census`：`S=101(+1) F=42 T=5 R=214 W=165(+2) K=33 G=13`；`[SKIP] 9 formal/` 未触及）
+   - `regress`：**50 / 50 通过**（含 `E9` `spin_if` 31/31、`E15` `spec_audit` D1=0/D2=0、`E16` `spec_corpus` 3354/3354、`E19` `tsc` 0 错、`E34` capability=0、`E36` `typeOf` 冲突=0、`E37` 状态守卫通过、`E42` 形式化 149/149 + 258/258、`E43` `lower_import_guard` 0 违规、`E48` `c99_rt` 18/18 含 64/32 位与 ASan、`E49` `c99_abi_lower_tests` 19/19 含 64/32 位 `-m32`、`E50` `c99_diff` Clang `82/4/0/0` + GCC 常驻档通过）
+   - `regress --catalog`：**一致**
+2. **E50 `G8:spin_if` 专项双端 ASan/LSan + 32 位原生 + GCC 对拍**：
+   - Clang `--filter G8:spin_if --sanitize`：**5 / 5 通过**（`bits32_native=NATIVE_OK`，0 失败，15.31s，含 10×13 矩阵、C99 死分支零生成校验、双向非对称 `own` 汇合、GC 活根冒烟、闭包/`impl<T>`/trait 默认体/函数值）
+   - GCC `JENNY_CC=gcc --filter G8:spin_if`：**5 / 5 通过**（`bits32_native=NATIVE_OK`，0 失败，11.13s）
+3. **语料交叉校验 `cd compiler && node tools/spec_corpus.ts --cross-check --fast`**：
+   - **3376 条 × 2 遍（顺序 / 随机#20261114）+ CLI 壳抽检 16 条，差异 0**（耗时 168.9s）
+4. **文档与规范审计**：
+   - `node compiler/tools/docs_audit.ts`：退出码 0，失效链接 0 个（290 个文件）
+   - `node compiler/tools/spec_audit.ts`：退出码 0，`D1 = 0`、`D2 = 0`
+5. **本批次新种子差分模糊（`docs/orchestrator/batches/B-20261212-s3-spin-2/fuzz_seeds.json` 分配 `seed=418049000`）**：
+   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 418049000 --show 0`：语料种子 2949，变异体 2061（跳过 939），参考执行 103718 步；不可达语句变多 `0`；接受 289（干净 226，未验证 63），**健全性缺陷 `0`（内存）/ `0`（类型），审计缺陷 `0`**。
+6. **导出副本撤回变异验证（6 项全部击杀）与增量 `patch_census`**：
+   - `python3 docs/tests/patch_census.py`（`develop` vs `38278bfaf` `compiler/src`）：合计 `S=0 F=0 T=0 R=0 W=0 K=0 G=0`
+   - `M1`（`extractSpinPredRefinements` 析取 `||` 误取并集）→ `E0211-N129` 击杀（exit=1）
+   - `M2`（`ownership/flow.ts` 删去 `refinedBoundsStack.pop()`）→ `E0211-N130` 击杀（exit=1）
+   - `M3`（`checkSpinPredCond` 放过非闭合谓词 `MyTrait`）→ `E0344-N17` 击杀（exit=1）
+   - `M4`（`spin_prune.ts` 右侧常量 `pred && false` 误吸收裁剪）→ `spin_if_tests` 击杀（exit=1）
+   - `M5`（`ty_coverage.ts` 严格结构豁免 vs 放宽到整棵 `cond`）→ 注入漏写 `BinaryExpr.ty` 后真代码抛 `TyCoverageError`，放宽变异体漏抓（`NO_THROW`）
+   - `M6`（`computePredMask` 遇 `UnknownT` 与环结构 `Cyc` 失败关闭 vs 映射为 `0`）→ 真代码 `UNK=null CYC=null`，变异体 `UNK=0 CYC=0`
+
+### 5. 没做 / 交接
+
+- 按范围红线，以下内容明确留待后续切片：`const fn` / `const {}`（`S3-Spin-3`）、`@spin fn<T>` / `@spin for` / `@spin error` / `.spun/`（`S3-Spin-4`）、`spin.feature(...)` / `G-65`、`decl_check` 在 `@spin if T is ArenaStorable`/`Send`/`Sync` 分支内的约束精化下推（已登记 `D468`）、`core/safe_scope.ts` 对语句级 `@safe @spin if` 的对齐（已登记 `D469`）与 `jrt.ts` `nameStorage` 对 `handle(own)`/`borrow` 的补齐（已登记 `D470`）。
+- 本单自检已全部通过，**🔎 自检通过，待独立验收**。
