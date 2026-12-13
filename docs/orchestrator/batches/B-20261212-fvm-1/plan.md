@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -34,7 +34,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 规范裁定：完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾  | 已拍板 | 选 B：按推荐 | [decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md) |
-| Q02 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 返工上限：FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复 | 待拍板 | — | [decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md) |
+| Q02 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 返工上限：FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复 | 已拍板 | 选 A：再修一轮 | [decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -113,6 +113,12 @@
 - **做了什么**：这一轮实施方把上次退回的三处都修好了：调用跨模块、泛型、dyn 对象上“会改自身”的方法现在都能报错，子句顺序也按文法收紧了，我重放首轮全部探针并做撤回变异，确认都修到位。但复查时又发现一个同类漏洞：在循环 invariant 里用 `==` 这类用户自定义算符时，即使算符实现里在打印输出，也完全不报错，因为这条路径还是自己另外查表，而且查表的格式永远对不上，等于这项检查从没生效过。这和上次退回的问题是同一个根子，第二次出现，按规矩要停下来请你定。另外，经 trait 约束或 dyn 对象调用的只读方法，如果实现里有副作用该不该报错，规范没写清楚，也需要你给个口径。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m49s · 测试耗时 24m43s · Token 6.96M（in 50 / out 25.9k / think 6.4k / cache 6.87M） · $2.42 · 27 轮
 - **相关产出**：提交 `ea7a2f8b` · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md)（共 16 个探针文件） · [docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework.md](../../../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework.md) · [docs/handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
+
+#### 步骤 10：人工决策 Q2（选 A）（2026-12-13 15:22:35 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：再修一轮。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261212-fvm-1/decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -120,7 +126,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：当前等待你拍板（返工上限：FVM-1 返工复核：首轮三项返工（方法调用纯度改为读检查器的单源结果并失败关闭、子句顺序按文法收紧、R01 同步）均复）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 3h20m（Agent 1h35m + 测试 1h45m）
 - **累计 Token 与费用**：agy 1.78M · claude 22.11M ($8.81)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
