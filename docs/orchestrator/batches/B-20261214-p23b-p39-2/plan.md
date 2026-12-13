@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
+| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version:  | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
+| P02 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 § | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -56,7 +57,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-14 02:57:59 +09:00）
+
+- **做了什么**：已完成用户生成器和消费迭代全栈落地前的摸底与方案设计，全部八项语言裁定均已拍板无需再停下来请示。摸底确认了从语法收窄、借用与共享托管读守卫到双后端展开的完整链路，特别厘清了多处产出时的外提局部函数嵌套控制码转译，以及跨模块私有辅助函数的按需提升隔离方案。另外也提前核实了所有历史语料和归档目录受影响的文件清单，提交设计卡后可转交核对线审查。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m32s · 测试耗时 0s · Token 896.9k（in 826.0k / out 70.9k / think 35.4k / cache 11.00M） · 1 轮
+- **相关产出**：提交 `b078e773` · [docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -64,9 +69,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p23b-p39-2-iter-fn-into-iterate · Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 11m32s（Agent 11m32s + 测试 0s）
+- **累计 Token 与费用**：agy 896.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [详细流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version: 1 和 allocations 字段，但本批次预建的 fuzz_seeds.json 实际使用了 used 字段且缺 schema_version；第 0 步未改动该表，已规划在实施期按规范格式补齐并请验收线确认。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 §4 #1 笼统写了 regress --full；经核实本单不触及敏感入口，已规划实施期按 SOP §5 走 orchestrator.ts verify 并将 --full 留归验收线。
 <!-- ORCH:END:human_summary -->
