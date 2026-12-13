@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-s3-spin-2-generic-pred-mask | P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261212-s3-spin-2-generic-pred-mask | [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md) |
+| T-20261212-s3-spin-2-generic-pred-mask | P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261212-s3-spin-2-generic-pred-mask | [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -80,6 +80,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 38278bfa 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261212-s3-spin-2-generic-pred-mask。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m12s
 - **相关产出**：提交 `4ddfd401`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-13 14:15:37 +09:00）
+
+- **做了什么**：这一单让普通泛型函数可以写 `@spin if T is TrivialCopy` 这类 10 种内建特征判断，在分支里按判断结果放宽复制规则，并让参考执行和 C99 两个后端按同一张位表选分支。我另写了 50 多个探针，覆盖遮蔽、跨模块配对、嵌套字典、dyn 间接调用和 31 种类型的对照，三端结果逐格一致，内存检查零泄漏。有 4 处关键逻辑，我各删掉一处试过，每次都有测试变红。顺带查出一个原本就有的 C99 问题：同一程序同时用 `Vec<gc 类型>` 和 `Vec<heap 类型>` 时编译失败，与本单无关，已登记 D472 留后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m15s · 测试耗时 3m17s · Token 15.53M（in 178 / out 66.6k / think 20.9k / cache 15.22M） · $6.29 · 92 轮
+- **相关产出**：提交 `09384101` · [docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md](../../../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md) · [docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/README.md](../../../tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/README.md)（共 53 个探针文件） · [docs/handoff/T-20261212-s3-spin-2-generic-pred-mask.md](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-13 14:15:39 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（ff102316，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ff102316`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,16 +99,23 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-s3-spin-2-generic-pred-mask · P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h54m（Agent 1h2m + 测试 52m19s）
-- **累计 Token 与费用**：agy 1.84M · claude 5.37M ($3.44)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h16m（Agent 1h20m + 测试 55m36s）
+- **累计 Token 与费用**：agy 1.84M · claude 20.90M ($9.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md) · [交接单](../../../handoff/T-20261212-s3-spin-2-generic-pred-mask.md) · [详细流水](runs/T-20261212-s3-spin-2-generic-pred-mask.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 新领号并登记 3 条后续台账到 docs/ledger/compiler.md：D468（decl_check 在 ArenaStorable/Send/Sync 分支内暂未下推约束精化）、D469（core/safe_scope.ts 对语句级 @safe @spin if 与普通 if 校验口径未对齐）、D470（jrt.ts nameStorage 暂缺 handle(own)/borrow 显式分支）。
   - 按第 0 步核对确认项 4 实施了 §4.3 同源连带修复：compiler/src/backend/js/gen.ts dictCode 补齐 raw 载体字典发射，runtime/jrt.ts nameStorage 显式处理 raw。
   - 因前端 rd_parser.ts 属车道 C 只读红线，Self is TrivialCopy 在解析期以 E0105 失败关闭，self is TrivialCopy 与具体结构体名 S is TrivialCopy 按预期报 E0344，已在 spin_if_tests.ts 中分别锁死。
   - 本执行宿主实测为 Linux x86_64 且具备完整 -m32 交叉工具链（bits32_native=NATIVE_OK），E48/E49/E50 的 64 位与 32 位原生双档均已实测通过（更正第 0 步沿用 MEMORY.md §5 对 aarch64 宿主的假设）。
   - 现行 C99 后端采用全单态化策略，不存在 jn_type_dict_t 静态初始化器发射点，槽 10（pred_mask，64 位偏移 76/总宽 80B、32 位偏移 52/总宽 56B）由 rt_core.h、test_rt_core.c 与 layout.ts 双档静态断言和单测锁死。
+  - 新登记基线既有台账 D472（🟡 Minor）：C99 后端同程序同时实例化 Vec<gc Node> 与 Vec<heap i64> 时 __jn_vec_void__* 重复定义导致 C 编译失败（失败关闭、无运行期违例），merge-base 54cb428a 1:1 复现，与 @spin if 无关，不计入本单健全性缺陷。
+  - `Self is TrivialCopy` 在解析期报 E0105 而不是第 0 步补充要求的 E0344：原因是 R14 文法里 Self 不是表达式，车道 C 不能改前端；R19 §2.4 已如实写明。
+  - 诊断文案小瑕疵：对常量形参 N 或值变量 x 报 E0344 时，文案写成“已被局部值绑定遮蔽”；sizeof<T>() 的 E0109 文案还是基线旧文案“R19 §2.6，留待 S3-Spin-2”，本单落地后已过时。可并入后续清债。
+  - 实施日志 §4 第 6 条写增量 patch_census 全 0，与同节第 1 条和主控实测（S+1 / W+2）矛盾；以主控为准。增量来源：build.ts 的 branch 构造，以及 gen.ts、check.ts 里新语法条件子树的遍历入口，不算补丁。
+  - 32 位口径更正：本机 clang -m32 / gcc -m32 可用，第 0 步补充里“本机无 32 位工具链”的前提有误；E48/E49/E50 的 32 位原生档已实测覆盖，验收线复核 31 类型掩码在 32 位与 64 位下逐格相同。
+  - 维护提醒：`T is` 条件子树现有 6 个各司其职的小遍历（求值、JS 生成、定型、精化、合法性、覆盖），真值位表只有一处；后续扩谓词或扩条件形态时须同步改这 6 处。
+  - 本单不关闭既有台账：实施方新登的 D468/D469/D470 维持开放；P-30 只落地切片 2，提案状态追加“本单部分已验收”；todo.md 里没有本单的待办行，没有改动。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4.2 要求 E50 做 jrt↔C99 的 64 位加 32 位全矩阵差分，但编排运行的 Linux aarch64 宿主没有 32 位工具链（MEMORY.md §5 有记录），c99_diff --bits32 在此宿主上会严格失败关闭。实施方只能在设计卡里自行改为间接验证。我在 step0_notes 里要求写成“未覆盖（环境限制）”，交 ACCEPTING 阶段决定补测还是豁免。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.3 第 3 条要求“发射 jn_type_dict_t 静态初始化器时填入 .pred_mask”，§4.2 又把 p03/p04 当作泛型双检探针，两处都和现行代码或探针内容对不上。说明交接单起草时没有对照基线核对，只能由第 0 步核对按铁律 1 逐条裁断后放行。
