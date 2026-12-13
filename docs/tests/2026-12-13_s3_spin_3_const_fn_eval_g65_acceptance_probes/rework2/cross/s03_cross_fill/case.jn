@@ -1,0 +1,17 @@
+module case
+
+import lib.{build, Tab, TBL}
+
+const LOC: Tab = build(10)
+
+pub fn t() {
+    val a: Tab = const { build(7) }
+    val b: Tab = build(7)
+    assert(a.rows[1][2] == b.rows[1][2])
+    assert(a.rows[1][2] == 9)
+    assert(a.rows[0][2] == 200)
+    assert(a.rows[0][1] == 0)
+    assert(a.n == 3)
+    assert(LOC.rows[1][0] == 10)
+    assert(TBL.rows[1][1] == 5)
+}

@@ -47,3 +47,9 @@ if [ -d "$R" ]; then
   for d in "$R"/cross/*/; do echo "rework/cross/$(basename "$d") check: $(codes "$d/case.jn")  $(grep -q 'pub fn t()' "$d/case.jn" && runall "$d/case.jn")"; done
   for f in "$R"/defect/*.jn; do echo "rework/defect/$(basename "$f") check: $(codes "$f")  $(grep -q '^pub fn t()' "$f" && runall "$f")"; done
 fi
+# ---- 返工复核轮 2（2026-12-14）新增：rework2/ ----
+R2="$D/rework2"
+if [ -d "$R2" ]; then
+  for f in "$R2"/pos/*.jn; do echo "rework2/pos/$(basename "$f") check: $(codes "$f")  $(runall "$f")"; done
+  for d in "$R2"/cross/*/; do echo "rework2/cross/$(basename "$d") check: $(codes "$d/case.jn")  $(runall "$d/case.jn")"; done
+fi

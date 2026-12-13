@@ -1,0 +1,106 @@
+module s01_fill_alias
+
+struct In {
+    k: i64
+    arr: [2]i64
+}
+
+struct S {
+    inner: In
+    grid: [2][2]i64
+}
+
+impl In {
+    const fn bump(mut self, d: i64) -> void {
+        self.arr[1] += d
+        self.k += 1
+    }
+}
+
+const fn set0(a: mut []i64, v: i64) -> void {
+    a[0] = v
+}
+
+const fn grid2d() -> i64 {
+    var g: [2][2]i64 = [2][2]i64 { fill: [2]i64 { fill: 0 } }
+    g[0][1] = 5
+    g[1][0] = 7
+    return g[0][1] * 1000 + g[1][1] * 100 + g[1][0] * 10 + g[0][0]
+}
+
+const fn copy_then_write() -> i64 {
+    var s: S = S { inner: In { k: 0, arr: [2]i64 { fill: 1 } }, grid: [2][2]i64 { fill: [2]i64 { fill: 2 } } }
+    var c: S = s
+    c.inner.arr[0] = 50
+    c.grid[1][1] = 60
+    return s.inner.arr[0] * 1000 + s.grid[1][1] * 100 + c.inner.arr[0] + c.grid[1][1]
+}
+
+const fn fill_elem_copy() -> i64 {
+    var a: [3]In = [3]In { fill: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    a[0].arr[1] = 4
+    a[2].k = 9
+    return a[0].arr[1] * 10000 + a[1].arr[1] * 1000 + a[2].arr[1] * 100 + a[1].k * 10 + a[2].k
+}
+
+const fn via_mut_self() -> i64 {
+    var s: S = S { inner: In { k: 0, arr: [2]i64 { fill: 3 } }, grid: [2][2]i64 { fill: [2]i64 { fill: 0 } } }
+    s.inner.bump(10)
+    s.inner.bump(1)
+    return s.inner.arr[1] * 100 + s.inner.k * 10 + s.inner.arr[0]
+}
+
+const fn via_slice() -> i64 {
+    var s: S = S { inner: In { k: 0, arr: [2]i64 { fill: 3 } }, grid: [2][2]i64 { fill: [2]i64 { fill: 0 } } }
+    set0(s.inner.arr.as_mut_slice(), 8)
+    set0(s.grid[1].as_mut_slice(), 6)
+    return s.inner.arr[0] * 1000 + s.inner.arr[1] * 100 + s.grid[1][0] * 10 + s.grid[0][0]
+}
+
+const fn loop2d() -> i64 {
+    var g: [3][3]i64 = [3][3]i64 { fill: [3]i64 { fill: 0 } }
+    for i in 0..3 {
+        for j in 0..3 {
+            g[i.as<isize>()][j.as<isize>()] = i * 3 + j
+        }
+    }
+    var acc: i64 = 0
+    for i in 0..3 {
+        acc = acc * 10 + g[i.as<isize>()][2 - i.as<isize>()]
+    }
+    return acc
+}
+
+const fn swap_nested() -> i64 {
+    var s: S = S { inner: In { k: 0, arr: [2]i64 { fill: 3 } }, grid: [2][2]i64 { fill: [2]i64 { fill: 0 } } }
+    s.grid[0][1] = 9
+    s.grid[0].as_mut_slice().swap(0, 1)
+    return s.grid[0][0] * 10 + s.grid[0][1] + s.grid[1][0] * 100
+}
+
+pub fn t() {
+    assert(const { grid2d() } == grid2d())
+    assert(const { copy_then_write() } == copy_then_write())
+    assert(const { fill_elem_copy() } == fill_elem_copy())
+    assert(const { via_mut_self() } == via_mut_self())
+    assert(const { via_slice() } == via_slice())
+    assert(const { loop2d() } == loop2d())
+    assert(const { swap_nested() } == swap_nested())
+    assert(const { grid2d() } == 5070)
+    assert(const { fill_elem_copy() } == 40009)
+}
+
+pub fn v1() -> i64 { return const { grid2d() } }
+pub fn v2() -> i64 { return const { copy_then_write() } }
+pub fn v3() -> i64 { return const { fill_elem_copy() } }
+pub fn v4() -> i64 { return const { via_mut_self() } }
+pub fn v5() -> i64 { return const { via_slice() } }
+pub fn v6() -> i64 { return const { loop2d() } }
+pub fn v7() -> i64 { return const { swap_nested() } }
+pub fn w1() -> i64 { return grid2d() }
+pub fn w2() -> i64 { return copy_then_write() }
+pub fn w3() -> i64 { return fill_elem_copy() }
+pub fn w4() -> i64 { return via_mut_self() }
+pub fn w5() -> i64 { return via_slice() }
+pub fn w6() -> i64 { return loop2d() }
+pub fn w7() -> i64 { return swap_nested() }

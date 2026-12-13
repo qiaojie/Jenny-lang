@@ -250,3 +250,14 @@
   - `regress`：**50 / 50 全部通过**；
   - `regress --catalog`：**一致**。
 - **专项与撤回变异**：`E0355` 语料 **23/23**、`const_fn_tests` **8/8**、`c99_diff --filter G8:const_fn` **3/3（64/32 位 `NATIVE_OK`）**、`tsc` **0 错**、`lower_import_guard` **147 文件 0 违规 / 47/47**、`state_guard` **27/27 + 9/9**；导出副本撤回变异 **M_fill** 与 **M_own** 均在 `E0355`、`const_fn_tests` 与 `c99_diff --filter const_fn_systematic_parity` 三处精确翻红。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方**：`claude-acceptance`，2026-12-14；复核对象 `834f75cc`（返工轮 2 代码 `5cd0d1f5`）；报告 [`2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md`](../tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md)
+- **门禁**：主控事实块 `regress --full` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、新种子 fuzz `821093005` / `821093006` 均 0 / 0
+- **F（嵌套 `fill` 写入）**：根本修复，统一 `Cell` 槽位写回。上一轮 3 条缺陷探针和本轮新增的二维 `fill` 别名、整体复制、`mut self`、切片、`swap`、跨模块写入探针，在 `jrt` / C99 64 / C99 32 三端都与运行期一致；`[fil()]u8` 正确定型为 `[9]u8`
+- **系统性差分守卫**：撤回变异 M_slot（静默写错槽位）被 `const_fn_tests` 用例 8 的 `const { f() } == f()` 对拍抓到；M_field、M_mat 也都变红
+- **G（`OwnExpr`）**：根本修复，`q9b` 与新增 `s02_own_edges` 三端一致
+- **留出探针**：三轮累计 68 条全部符合期望
+- **台账 / 提案收尾**：`D475`、`G-65` 追加“已验收（根本）”，总览状态改为已验收；`P-30` 卷首与总表追加“本单部分已验收”（仅 `S3-Spin-3`）

@@ -1,0 +1,34 @@
+module s02_own_edges
+
+struct Wr<T> {
+    v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn make(own x: T) -> Wr<T> {
+        return Wr<T> { v: own x }
+    }
+}
+
+const fn build() -> i64 {
+    var a: [3]i64 = [3]i64 { fill: 1 }
+    a[2] = 5
+    val w: Wr<[3]i64> = Wr.make(own a)
+    var b: [3]i64 = w.v
+    b[0] = 7
+    return b[0] * 100 + b[1] * 10 + b[2]
+}
+
+const fn pair_own() -> i64 {
+    val tp: (i64, [2]i64) = (4, [2]i64 { fill: 2 })
+    val w: Wr<(i64, [2]i64)> = Wr.make(own tp)
+    return w.v.p0 * 10 + w.v.p1[1]
+}
+
+pub fn t() {
+    assert(const { build() } == build())
+    assert(const { build() } == 715)
+    assert(const { pair_own() } == pair_own())
+    val k: Wr<i64> = const { Wr.make(i64 { 3 }) }
+    assert(k.v == 3)
+}

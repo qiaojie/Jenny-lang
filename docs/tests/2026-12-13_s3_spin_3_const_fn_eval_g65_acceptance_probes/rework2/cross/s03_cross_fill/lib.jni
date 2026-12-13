@@ -1,0 +1,11 @@
+```jenny_decl
+module lib
+
+pub struct Tab {
+    pub rows: [2][3]u8
+    pub n: i64
+}
+
+pub const fn build(k: i64) -> Tab
+pub const TBL: Tab = build(4)
+```
