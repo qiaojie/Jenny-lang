@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
+| T-20261212-fvm-1-frontend-attrs-guards-d466 | FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261212-fvm-1-frontend-attrs-guards-d466 | [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ：本单需同步闭环已拍板选 A 的 D46 | 低 | 待处理 | [issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md](issues/T-20261212-fvm-1-frontend-attrs-guards-d466.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261212-fvm-1-frontend-attrs-guards-d466 | 规范裁定：完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾  | 待拍板 | — | [decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md](decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -57,7 +57,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-12-13 12:10:05 +09:00）
+
+- **做了什么**：本轮已完成 FVM-1 第 0 步全仓触点扫描与设计卡，5 个基线探针复现、前端语法消歧、属性配对、纯度检查与架构守卫方案均已明确且零并发冲突。但在全仓扫描 9,533 个源码文件核查 D466（同行多语句禁省分号）时，意外发现仓库自身的门禁矩阵和历史探针里大量把“if/for/while 花括号结束后的同行语句”省掉了分号（共 115 个源码文件加 53 处门禁内联用例），而普通语句同行漏分号仅 17 处明显笔误。为避免擅自改写口径或大面积误拒存量单测，现停下请您拍板：是否让花括号结尾的块语句自终结免分号（推荐），还是全语句一律强制加分号。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m5s · 测试耗时 0s · Token 595.2k（in 519.2k / out 76.0k / think 36.5k / cache 15.32M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,9 +69,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261212-fvm-1-frontend-attrs-guards-d466 · FVM-1：P-41 Phase 1 前端语法（循环 invariant/decreases）、@verify/@trusted、E08xx 码族、纯度擦除与 E43 第 9 条 + 闭环 D466
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（规范裁定：完成 FVM-1 第 0 步全仓触点扫描与设计卡并提交任务日志（473ab8eb8），因全仓实扫检出 D466 块结尾 ）。
+- **总耗时拆解**：总 12m5s（Agent 12m5s + 测试 0s）
+- **累计 Token 与费用**：agy 595.2k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [交接单](../../../handoff/T-20261212-fvm-1-frontend-attrs-guards-d466.md) · [详细流水](runs/T-20261212-fvm-1-frontend-attrs-guards-d466.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
