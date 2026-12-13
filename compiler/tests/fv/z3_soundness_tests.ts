@@ -1858,6 +1858,200 @@ fn top5(x: i64) -> i64 requires x >= 0 && x <= 10 { return k1(x) }
     assert.ok(JSON.stringify(rDepth5Cli.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
   });
 
+  test("FVM-3a 健全性锁 H01/H01b：外层聚合体（struct/tuple/T?/enum/泛型/@operator）分量含自定义 Eq 必失败关闭，纯自动合成 Eq 正例证毕", () => {
+    const innerEqPrelude = `
+struct Inner {
+    x: i64
+}
+impl Eq for Inner {
+    fn eq(self, other: Inner) -> bool {
+        return true
+    }
+}
+`;
+    // 1. 外层结构体 Outer { i: Inner }
+    const rStruct = runVerify({
+      "h01_struct.jn": `${innerEqPrelude}
+struct Outer {
+    i: Inner
+}
+@verify("contracts")
+fn eq_outer() -> bool
+    ensures result == false
+{
+    val a: Outer = Outer { i: Inner { x: 1 } }
+    val b: Outer = Outer { i: Inner { x: 2 } }
+    return a == b
+}
+`,
+    }, "h01_struct.jn");
+    assert.equal(rStruct.status, 1, `Outer{i: Inner} == 必退出码 1: ${JSON.stringify(rStruct.report)}`);
+    assert.notEqual(rStruct.report?.status, "verified");
+    assert.equal(rStruct.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rStruct.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    // 2. 外层元组 (Inner, i64)
+    const rTuple = runVerify({
+      "h01_tuple.jn": `${innerEqPrelude}
+@verify("contracts")
+fn eq_tuple() -> bool
+    ensures result == false
+{
+    val a: (Inner, i64) = (Inner { x: 1 }, 0)
+    val b: (Inner, i64) = (Inner { x: 2 }, 0)
+    return a == b
+}
+`,
+    }, "h01_tuple.jn");
+    assert.equal(rTuple.status, 1, `(Inner, i64) == 必退出码 1: ${JSON.stringify(rTuple.report)}`);
+    assert.notEqual(rTuple.report?.status, "verified");
+    assert.equal(rTuple.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rTuple.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    // 3. 外层可空 Inner?
+    const rNullable = runVerify({
+      "h01_nullable.jn": `${innerEqPrelude}
+@verify("contracts")
+fn eq_nullable() -> bool
+    ensures result == false
+{
+    val a: Inner? = Inner { x: 1 }
+    val b: Inner? = Inner { x: 2 }
+    return a == b
+}
+`,
+    }, "h01_nullable.jn");
+    assert.equal(rNullable.status, 1, `Inner? == 必退出码 1: ${JSON.stringify(rNullable.report)}`);
+    assert.notEqual(rNullable.report?.status, "verified");
+    assert.equal(rNullable.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rNullable.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    // 4. 外层枚举载荷 E.A(Inner)
+    const rEnum = runVerify({
+      "h01_enum.jn": `${innerEqPrelude}
+enum E {
+    A(Inner)
+    B(i64)
+}
+@verify("contracts")
+fn eq_enum() -> bool
+    ensures result == false
+{
+    val a: E = E.A(Inner { x: 1 })
+    val b: E = E.A(Inner { x: 2 })
+    return a == b
+}
+`,
+    }, "h01_enum.jn");
+    assert.equal(rEnum.status, 1, `E.A(Inner) == 必退出码 1: ${JSON.stringify(rEnum.report)}`);
+    assert.notEqual(rEnum.report?.status, "verified");
+    assert.equal(rEnum.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rEnum.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    // 5. 泛型实例化 Box<Inner> 与 @operator("==") 分量
+    const rGeneric = runVerify({
+      "h01_generic.jn": `${innerEqPrelude}
+struct Box<T> {
+    v: T
+}
+@verify("contracts")
+fn eq_box() -> bool
+    ensures result == false
+{
+    val a: Box<Inner> = Box { v: Inner { x: 1 } }
+    val b: Box<Inner> = Box { v: Inner { x: 2 } }
+    return a == b
+}
+`,
+    }, "h01_generic.jn");
+    assert.equal(rGeneric.status, 1, `Box<Inner> == 必退出码 1: ${JSON.stringify(rGeneric.report)}`);
+    assert.notEqual(rGeneric.report?.status, "verified");
+    assert.equal(rGeneric.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rGeneric.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rOpEq = runVerify({
+      "h01_op_eq.jn": `
+struct OpIn {
+    x: i64
+}
+impl OpIn {
+    @operator("==")
+    fn eq_op(self, other: OpIn) -> bool {
+        return true
+    }
+}
+struct OpOut {
+    i: OpIn
+}
+@verify("contracts")
+fn eq_op_out() -> bool
+    ensures result == false
+{
+    val a: OpOut = OpOut { i: OpIn { x: 1 } }
+    val b: OpOut = OpOut { i: OpIn { x: 2 } }
+    return a == b
+}
+`,
+    }, "h01_op_eq.jn");
+    assert.equal(rOpEq.status, 1, `分量含 @operator("==") 的聚合体 == 必退出码 1: ${JSON.stringify(rOpEq.report)}`);
+    assert.notEqual(rOpEq.report?.status, "verified");
+    assert.equal(rOpEq.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rOpEq.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    // 6. 正例：全部分量均为自动合成 Eq 的聚合体相等（struct/tuple/T?/enum）仍全部证毕
+    const rPos = runVerify({
+      "h01_auto_eq_pos.jn": `
+struct Plain {
+    x: i64
+}
+struct POuter {
+    i: Plain
+}
+enum PE {
+    A(Plain)
+    B(i64)
+}
+@verify("contracts")
+fn auto_eq_all_ok(v: i64) -> bool
+    ensures result == true
+{
+    val s_ok: bool = POuter { i: Plain { x: v } } == POuter { i: Plain { x: v } }
+    val t_ok: bool = (Plain { x: v }, 1) == (Plain { x: v }, 1)
+    val o1: Plain? = Plain { x: v }
+    val o2: Plain? = Plain { x: v }
+    val o_ok: bool = o1 == o2
+    val e_ok: bool = PE.A(Plain { x: v }) == PE.A(Plain { x: v })
+    return s_ok && t_ok && o_ok && e_ok
+}
+`,
+    }, "h01_auto_eq_pos.jn");
+    assert.equal(rPos.status, 0, `自动合成 Eq 聚合体相等正例应证毕: ${rPos.stdout}\n${rPos.stderr}`);
+    assert.equal(rPos.report?.status, "verified");
+  });
+
+  test("FVM-3a 构造点专属负例锁：私有函数构造非法 S 后仅读字段（不经 pub 出口也不传 pub fn）必在构造表达式证伪 struct_invariant", () => {
+    const res = runVerify({
+      "ctor_only_priv.jn": `struct Pair {
+    lo: i64
+    hi: i64
+    invariant self.lo <= self.hi
+}
+@verify("contracts")
+fn priv_bad_ctor() -> i64 {
+    val s: Pair = Pair { lo: 10, hi: 0 }
+    return s.lo
+}
+`,
+    }, "ctor_only_priv.jn");
+    assert.equal(res.status, 1, `私有函数构造非法 S 必在构造点证伪: ${JSON.stringify(res.report)}`);
+    assert.equal(res.report?.status, "falsified");
+    const g = findGoal(res.report, "struct_invariant", "falsified") as
+      | { readonly span?: { readonly startLine?: number } }
+      | undefined;
+    assert.ok(g !== undefined, "必须存在 kind=struct_invariant 的证伪目标");
+    assert.equal(g.span?.startLine, 8, `证伪目标位置必须指向构造表达式第 8 行，实测 ${JSON.stringify(g.span)}`);
+  });
+
   console.log(
     `\n[FVM-2/3a Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );
