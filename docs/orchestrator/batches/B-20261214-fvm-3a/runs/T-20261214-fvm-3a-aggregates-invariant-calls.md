@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3a
-- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：ab2f674e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h40m（Agent 1h6m + 测试 34m5s）；消耗：agy 1.26M · claude 12.80M ($6.78)
+- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：6aa43fec
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h52m（Agent 1h15m + 测试 37m1s）；消耗：agy 1.26M · claude 18.32M ($8.83)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-12-14 04:06:08 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-14 04:27:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d27e928c |
 | 2026-12-14 04:28:41 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-fvm-3a-aggregates-invariant-calls |
+| 2026-12-14 04:40:35 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261214-fvm-3a/decisions/T-20261214-fvm-3a-aggregates-invariant-calls_Q1.md |
 
 ## 主控实测
 
@@ -30,12 +31,12 @@
 - verify：通过 @8d815df7（第 1 次，689.4s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
 - preflight：退出码 0；regress 50/50（复用 8d815df7）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 1m28s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 35s；合计 2m6s
-- regress --full --fast：50/50（全量复用 PREFLIGHT 在 10759973 上的实测；E16x --full --fast 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 1m59s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 54s；合计 2m56s
 - patch_census：| 合计 | 102 | 43 | 5 | 214 | 166 | 33 | 13 |
 - impact_scan：可比 9996 个，预测外 0 处
-- fuzz：种子 382505000，健全性缺陷 0/0
+- fuzz：种子 382505001，健全性缺陷 0/0
+- regress --full --fast：50/50（全量复用 PREFLIGHT 在 8d815df7 上的实测；E16x --full --fast 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -50,3 +51,4 @@
 ## 流程摩擦
 
 - 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接单对 D474 仅声明“保留失败关闭防线、不提前放宽”被 extractNamedLedgerIds 误判为需更新台账，且 hasStructuredLedgerExemption 拒绝带自定义加粗前缀 `- **台账与提案更新说明**：无需更新台账（...）` 的行格式 / 改为独立结构化行 `- 台账闭环：无需更新台账：...` 后重跑 preflight 全部通过。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §1 文件边界禁止改 compiler/src/sema/**，铁律 2 要求单一真值源，E43 第 9 条又只允许 fv 导入 sema/core、不能导入 verify/**；“分量是否有用户 Eq”的权威判定在 verify/decl_check 里，在本单边界内既不能复用也不能下沉，实施方只能自建判定表导致漏判复发；复核轮按铁律 5 交用户裁定。

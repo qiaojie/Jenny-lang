@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,8 @@
 | P01 | T-20261214-fvm-3a-aggregates-invariant-calls |         \| `backend/lower/abi.ts` \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| /        | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P02 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接 | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P03 | T-20261214-fvm-3a-aggregates-invariant-calls | 验收线退回（含健全性缺陷 1 个，自主返工）：【健全性，必改】vir_lower.ts 的 BinaryExpr 分支对聚合体 ==/!= 按操作数类型递归检查 | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
+| P04 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §1 文件边界禁止改 compiler/src/sema/**，铁律 2 要求单一真 | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
+| P05 | T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a 返工复核：构造点锁已补齐（V4 现被击杀），首轮 H01/H01b 及多种变体已失败关闭；但分量的 == ：FVM-3a 给形式化验证器加上了聚合 | 高 | 待处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,7 +35,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261214-fvm-3a-aggregates-invariant-calls | 健全性红线：FVM-3a 返工复核：构造点锁已补齐（V4 现被击杀），首轮 H01/H01b 及多种变体已失败关闭；但分量的 ==  | 待拍板 | — | [decisions/T-20261214-fvm-3a-aggregates-invariant-calls_Q1.md](decisions/T-20261214-fvm-3a-aggregates-invariant-calls_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -110,6 +112,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 8d815df7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261214-fvm-3a-aggregates-invariant-calls。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 51s
 - **相关产出**：提交 `ab2f674e`
+
+#### 步骤 10：独立验收（健全性缺陷待用户裁定）（2026-12-14 04:40:35 +09:00）
+
+- **做了什么**：返工把首轮发现的问题基本补上了：内层类型写了 impl Eq 或在固有 impl 里写 @operator("==") 的各种包法现在都会拒绝验证，“构造结构体时检查不变式”也有了专门的测试。但还有一种写法漏了：内层类型的“相等”不是自己写的，而是从某个 trait 的默认实现继承来的。这时把它包进元组、可空值或结构体里，验证器仍会“证明”一个实际运行必然失败的结论。根子是验证器自己另做了一张“谁有自定义相等”的表，没有用编译器里那份权威判定；要用那份判定，就得改本单被禁止改动的 sema 目录，所以请你决定是放宽边界做彻底修复，还是先把能力收窄。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m54s · 测试耗时 2m56s · Token 5.52M（in 44 / out 26.2k / think 5.4k / cache 5.44M） · $2.05 · 23 轮
+- **相关产出**：提交 `6aa43fec` · [docs/tests/2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance_rework.md](../../../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance_rework.md) · [docs/tests/2026-12-13_fvm_3a_aggregates_invariant_calls_probes/README.md](../../../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_probes/README.md)（共 4 个探针文件） · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -117,9 +125,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h40m（Agent 1h6m + 测试 34m5s）
-- **累计 Token 与费用**：agy 1.26M · claude 12.80M ($6.78)
+- **结论**：当前等待你拍板（健全性红线：FVM-3a 返工复核：构造点锁已补齐（V4 现被击杀），首轮 H01/H01b 及多种变体已失败关闭；但分量的 == ）。
+- **总耗时拆解**：总 1h52m（Agent 1h15m + 测试 37m1s）
+- **累计 Token 与费用**：agy 1.26M · claude 18.32M ($8.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 7 项）**：
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议由验收线/排期评估是否入台账跟踪。
@@ -129,6 +137,7 @@
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议评估是否入台账跟踪。
   - 排查附带发现 sema/const_eval.ts:758 对 @operator("==") 使用带引号原串比较（x.text === "=="），因本单严禁触碰 compiler/src/sema/** 未越界改动，本单在 fv/adt.ts 中改经 core/operator_attr.ts#operatorOf 完整兜底，建议后续单排查 const_eval。
   - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，且无需更新台账。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接单对 D474 仅声明“保留失败关闭防线、不提前放宽”被 extractNamedLedgerIds 误判为需更新台账，且 hasStructuredLedgerExemption 拒绝带自定义加粗前缀 `- **台账与提案更新说明**：无需更新台账（...）` 的行格式 / 改为独立结构化行 `- 台账闭环：无需更新台账：...` 后重跑 preflight 全部通过。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §1 文件边界禁止改 compiler/src/sema/**，铁律 2 要求单一真值源，E43 第 9 条又只允许 fv 导入 sema/core、不能导入 verify/**；“分量是否有用户 Eq”的权威判定在 verify/decl_check 里，在本单边界内既不能复用也不能下沉，实施方只能自建判定表导致漏判复发；复核轮按铁律 5 交用户裁定。
 <!-- ORCH:END:human_summary -->
