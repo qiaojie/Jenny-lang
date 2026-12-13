@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：7fb915fc
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 3h1m（Agent 2h26m + 测试 34m55s）；消耗：agy 3.06M · claude 20.26M ($9.04)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：f82c1749
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h11m（Agent 2h33m + 测试 37m38s）；消耗：agy 3.06M · claude 28.04M ($11.62)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-12-14 05:41:19 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-14 05:42:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 306e4c7d |
 | 2026-12-14 05:48:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
+| 2026-12-14 05:58:31 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：F4 is a single local defect in C99 hoist emission, where the output TU and the name-resolution module are conflated into one field. Its root cause differs from round-one F1/F2/F3, the fix point is pinned to file and line, it fails closed rather than being a soundness issue, and the implementation line can just make the fix.） |
 
 ## 主控实测
 
@@ -30,13 +31,13 @@
 - verify：通过 @5d66cdb5（第 1 次，468.0s；regress 50/50）
 - 预检分步耗时：preflight 6s · regress 5m40s · regress --catalog 0s；合计 5m46s
 - preflight：退出码 0；regress 50/50；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 55s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 22s · fuzz --gc-fault 18s；合计 1m37s
-- regress --full --fast：50/50（全量复用 PREFLIGHT 在 9c25a797 上的实测；E16x --full --fast 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 2m5s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 25s · fuzz --gc-fault 11s；合计 2m43s
 - patch_census：| 合计 | 108（+6） | 45（+2） | 7（+2） | 214 | 171（+5） | 37（+4） | 13 |
 - impact_scan：可比 9992 个，预测外 0 处
-- fuzz：种子 372486002，健全性缺陷 0/0
-- fuzz_gc_fault：种子 372486003，健全性缺陷 0/0
+- fuzz：种子 372486004，健全性缺陷 0/0
+- fuzz_gc_fault：种子 372486005，健全性缺陷 0/0
+- regress --full：50/50（全量复用 PREFLIGHT 在 7fb915fc 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
