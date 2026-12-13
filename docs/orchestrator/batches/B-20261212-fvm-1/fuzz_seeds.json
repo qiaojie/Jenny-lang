@@ -11,6 +11,12 @@
       "task_id": "T-20261212-fvm-1-frontend-attrs-guards-d466",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-13T03:33:00Z"
+    },
+    {
+      "seed": 741214001,
+      "task_id": "T-20261212-fvm-1-frontend-attrs-guards-d466",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T04:52:49.544Z"
     }
   ]
 }
