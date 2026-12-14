@@ -56,7 +56,7 @@ flowchart LR
         direction TB
         C_ITER["P-23b + P39-2 (iter fn / into_iterate)\n-> P-06 v2 (2x2 字符串/FmtWrite/StringBuf/Debug)"]
         C_META["P-30 S3-Spin-4 (@spin fn/for/.spun + R19)\n-> P-16 v2 (typeinfo/fields_of/@meta)\n-> P-29b (用户 <...T> + Tuple Trait)"]
-        STD_S2A["批次 S2a (容器正式版):\nstd.collections (7容器 + ArrayVec/SmallVec)\n+ 万步随机状态差分 Fuzz & ASan 零泄漏"]
+        STD_S2A["批次 S2a (容器正式版):\nstd.collections (7容器 + ArrayVec/SmallVec)\n+ CowVec/CowBox (随 FFI-2 增量补齐)\n+ 万步随机状态差分 Fuzz & ASan 零泄漏"]
         STD_S2B["批次 S2b (文本/格式化/反射试金石):\nstd.fmt · std.str · std.path\n+ std.json (P-16 v2 端到端试金石)"]
     end
 
@@ -160,8 +160,9 @@ flowchart LR
 
 1. **批次 S2a：`std.collections`**（`P-23b` + `P39-1/2` + `S3-Spin-2` 到位后解禁）：
    - 一次性交付 **`BitSet`、`VecDeque<T>`、`BinaryHeap<T>`、`FlatMap<K, V>`、`HashMap<K, V>`、`HashSet<T>`、`LruCache<K, V>`** 以及基于 `InlineBuf<T, const N>` 的 **`ArrayVec<T, const N>` / `SmallVec<T, const N>`**；
+   - **显式 CoW 容器增量补充（`CowVec<T>` / `CowBox<T>`，随 `FFI-2` 到位后挂入 `std.collections` 门面，不阻塞上述 9 容器先行）**：面向状态机快照、撤销栈、MVCC 与配置热更新等需要“$O(1)$ 共享快照 + 可变分叉”的场景，保持 **`UniqueMove`**（不隐式共享、不给常规 `Vec<T>`/`heap T` 增加 RC 税），仅通过**显式 `.clone()`** 执行 $O(1)$ 内部引用计数递增；只读访问（`as_slice`/`get`/`len`）零拷贝零检查，写操作（`make_mut`/`push`/`as_mut_slice`）按 `rc == 1` 原地修改、`rc > 1` 深拷贝分裂；底层借助 `FFI-2` 受控原语封装单线程 RC 头（零 `gc` 依赖，满足 `--gc-policy=forbid` 与 `E0613` `¬MayContainStrongGc(T)`，不与只读 `String` 混用）；
    - 全部容器一步到位支持 `iterate(self)` 借用遍历 + `into_iterate(own self)` 消费遍历 + 双轨单元素访问（`get` `V: Clone` + 通用 `with`/`modify` 闭包），内部采用 `@spin if T is TrivialCopy/NeedsDrop/GcTrace` 分流优化；
-   - **硬门禁**：每个有状态容器须通过 **2,000～10,000 步确定性随机方法序列差分 Fuzzing**（`jrt` + `C99` ASan/UBSan 零泄漏零违例）。
+   - **硬门禁**：每个有状态容器须通过 **2,000～10,000 步确定性随机方法序列差分 Fuzzing**（`jrt` + `C99` ASan/UBSan 零泄漏零违例；`CowVec`/`CowBox` 另须验证 `rc == 1` 原地写零分配与 `rc > 1` 写时分裂隔离性）。
 2. **批次 S2b：`std.fmt`、`std.str`、`std.path`**（`P-06 v2` + `P-23b` 到位后解禁）：
    - **`std.fmt`**：`FmtError`、`FmtWrite`、`Display`/`Debug`、`InlineTextBuf<const N>`、强类型 `TrivialCopy` 格式包装器（`hex`/`hex0`/`hex_upper`/`bin`/`fixed`/`exp`/`pad_left`/`join`/`debug`）及 `fmt.write`；
    - **`std.str`**（`ascii`/`search`/`transform`/`num`/`mod`）：零 `*_to_vec` 妥协，全用 `iter fn` 惰性切分；
@@ -225,7 +226,7 @@ flowchart LR
 | **S1** | **`std.rand`** | `rand/mod.{jni,jn}` | `S3-Spin-3` *(可顺手归 S1)* | 种子/状态辅助可选 `const fn`；`u64.widening_mul` 无偏采样 | `max_allocs = 0`；统计分布无模偏置验证 |
 | **S1** | **`std.time` (纯值)** | `time/{duration,mod}.{jni,jn}` | `S3-Spin-3` | **`Duration` 构造与算术 `pub const fn` + 编译期 `invariant` 强检** | `max_allocs = 0`；`jrt` + `C99` 双端 `invariant` 违例必拦 |
 | **S1** | **`std.codec`** | `codec/{hex,base64,varint,mod}.{jni,jn}` | `S3-Spin-3` | `encoded_len`/`decoded_len`/`MAX_VARINT_LEN_64` `const fn` | 全部 `*_into` 与 `varint` `max_allocs = 0`；函数体内无条件越界检 |
-| **S2a** | **`std.collections`** | `collections/{bit_set,vec_deque,binary_heap,flat_map,hash_map,hash_set,lru_cache,array_vec,small_vec,mod}.{jni,jn}` | `P-23b` + `P39-1/2` + `S3-Spin-2` | `@spin if T is TrivialCopy/NeedsDrop/GcTrace`；`iterate` + `into_iterate`；`InlineBuf` | **每容器 2,000～10,000 步确定性随机状态差分 Fuzz** + C99 ASan/UBSan 零泄漏 |
+| **S2a** | **`std.collections`** | `collections/{bit_set,vec_deque,binary_heap,flat_map,hash_map,hash_set,lru_cache,array_vec,small_vec,cow_vec,cow_box,mod}.{jni,jn}` *(注：`cow_vec`/`cow_box` 随 `FFI-2` 增量补齐)* | `P-23b` + `P39-1/2` + `S3-Spin-2` *(其中 `cow_vec`/`cow_box` 另需 `FFI-2`)* | `@spin if T is TrivialCopy/NeedsDrop/GcTrace`；`iterate` + `into_iterate`；`InlineBuf`；`CowVec`/`CowBox` 保持 `UniqueMove` + 显式 `.clone()` $O(1)$ CoW | **每容器 2,000～10,000 步确定性随机状态差分 Fuzz** + C99 ASan/UBSan 零泄漏；`CowVec`/`CowBox` 另过 `rc == 1` 原地写与 `rc > 1` 分裂隔离门禁 |
 | **S2b** | **`std.fmt`** | `fmt/mod.{jni,jn}` | `P-06 v2` + `P39-1` | `FmtWrite` / `Display` / `pub`-only `Debug`（兼容 `@meta("debug_skip")`）+ `InlineTextBuf<N>` | `InlineTextBuf` 与格式包装器 `max_allocs = 0`；`fmt.write` 零中间 `String` |
 | **S2b** | **`std.str`** | `str/{ascii,search,transform,num,mod}.{jni,jn}` | `P-06 v2` + `P-23b` | 零拷贝 `StringBuf` + `iter fn` 惰性切分（零 `*_to_vec`） | 严格 UTF-8 边界无条件检查；Eisel-Lemire/数值解析极端边界全绿 |
 | **S2b** | **`std.path`** | `path/mod.{jni,jn}` | `P-23b` | `iter fn` 惰性 `components` 迭代 | Windows/POSIX 双路径规则词法测试全绿 |
