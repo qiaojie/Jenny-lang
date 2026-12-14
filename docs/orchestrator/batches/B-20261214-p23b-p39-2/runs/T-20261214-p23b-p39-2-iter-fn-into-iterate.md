@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：09eed3f1
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h32m（Agent 2h44m + 测试 48m21s）；消耗：agy 3.15M · claude 34.46M ($13.73)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：acdf8624
+- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h53m（Agent 2h55m + 测试 57m48s）；消耗：agy 3.56M · claude 34.46M ($13.73)
 
 ## 状态迁移
 
@@ -28,11 +28,12 @@
 | 2026-12-14 06:12:18 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
 | 2026-12-14 06:19:42 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261214-p23b-p39-2/decisions/T-20261214-p23b-p39-2-iter-fn-into-iterate_Q1.md |
 | 2026-12-14 11:14:15 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
+| 2026-12-14 11:34:47 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b3c83a77 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m6s · regress 5m43s · regress --catalog 0s；合计 7m50s
-- verify：通过 @bbd232c4（第 1 次，469.8s；regress 50/50）
+- 自检分步耗时：preflight 2m9s · regress 7m17s · regress --catalog 0s；合计 9m26s
+- verify：通过 @636ac3b6（第 1 次，566.6s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 6s
 - preflight：退出码 0；regress 50/50（复用 bbd232c4）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -52,6 +53,7 @@
 - 同步校订了 P-39 提案第 269 行（交接单笔误记为 267 行）消费二元 yield 示例，去除多余外层 own 以对齐 W0203。
 - 因 F2 修复 jrt --all 触及 jenny_cli.ts 敏感入口，按实施 SOP §5 额外实跑了 spec_corpus.ts --cross-check（3505 条 × 5 遍 + CLI 16 条差异 0）并全部通过。
 - F2 同步在 compiler/tools/c99_diff.ts 参数化包装器与 0 参入口枚举处补齐 !it.isIter 过滤，实测 c99_diff.ts --full 达到 705 runtimeDiffPassed / 101 compileOnly / 8 exempt / 0 failed。
+- 边界收拢排查顺带根治了一处潜在同类隐患：外层多 yield 外提体中调用内层含 while break/continue 的 iter fn 时，进入内层 iter fn 体同步清空 hoistedYBodyStack（M5c 撤回变异实证可触发 2002 vs 2177 静默算错，现已由 T20_12 锁定）。
 
 ## 流程摩擦
 
