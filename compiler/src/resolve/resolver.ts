@@ -958,6 +958,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkBlock(stack, s.elseBlock);
         for (const p of isPatterns(s.cond)) bindPattern(stack, p); // guard 绑定延续到剩余作用域
         return;
+      case "YieldStmt":
+        walkExpr(stack, s.value);
+        return;
       default:
         walkChildren(stack, s);
     }

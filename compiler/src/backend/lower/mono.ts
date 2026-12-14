@@ -74,6 +74,7 @@ import {
 } from "../../sema/type_subst.ts";
 import { createMangleTable, type MangleTable } from "./abi.ts";
 import { LowerUnsupportedError } from "./gc_typeinfo.ts";
+import { buildIterSubstMaps, MAX_ITER_INLINE_DEPTH, resolveUserIterFnDecl } from "./iter_inline.ts";
 import { LayoutRegistry, type CLayoutDesc } from "./layout.ts";
 
 export interface MonoLimits {
@@ -207,6 +208,10 @@ export interface MonoProgram {
   readonly layouts: readonly CLayoutDesc[];
   /** D464 跨模块 Trait 契约私有助手等跨 TU 被调用的自由函数实例键集合（供 emit_modules / context.ts 精确放行外部链接，不泄露模块内纯私有助手） */
   readonly crossModCalledFnKeys: ReadonlySet<string>;
+  /** P-23b v1.2 §3.5：跨模块 `pub iter fn` 展开体直接/传递引用的定义模块私有函数实例键集合（发射至 `<mod>.iter.internal.h`，严禁进入公开 `<mod>.h`） */
+  readonly iterPromotedPrivateFnKeys: ReadonlySet<string>;
+  /** P-23b v1.2 §3.5：跨模块 `iter fn` 调用者模块键 → 被展开定义模块键集合（供 emit_modules 定向 `#include "<mod>.iter.internal.h"`） */
+  readonly iterCrossModDeps: ReadonlyMap<string, ReadonlySet<string>>;
   readonly usage: MonoUsageFlags;
 }
 
@@ -246,6 +251,9 @@ interface WorkItem {
   readonly typeArgs: readonly TypeExpr[];
   readonly depth: number;
   readonly chain: readonly string[];
+  /** P-23b v1.2：若当前正在扫描跨模块展开的 `iter fn` 体，记录其调用方模块键以按需提升定义模块的私有助手 */
+  readonly iterExpansionCallerModKey?: string;
+  readonly iterDepth?: number;
 }
 
 function substWithEnv(
@@ -520,6 +528,8 @@ interface MonoCtx {
   readonly queue: WorkItem[];
   readonly queuedKeys: Set<string>;
   readonly crossModCalledFnKeys: Set<string>;
+  readonly iterPromotedPrivateFnKeys: Set<string>;
+  readonly iterCrossModDeps: Map<string, Set<string>>;
 
   readonly usage: MonoUsageState;
 }
@@ -567,6 +577,8 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     queue: [],
     queuedKeys: new Set<string>(),
     crossModCalledFnKeys: new Set<string>(),
+    iterPromotedPrivateFnKeys: new Set<string>(),
+    iterCrossModDeps: new Map<string, Set<string>>(),
     usage: {
       usesFrameStack: false,
       usesArena: false,
@@ -996,6 +1008,7 @@ function enqueueFn(
     readonly extraEnv?: ReadonlyMap<string, TypeExpr>;
     readonly implDecl?: ImplDecl | null;
     readonly callerModKey?: string;
+    readonly fromCrossModIter?: boolean;
   },
 ): string {
   const input = ctx.input;
@@ -1015,8 +1028,12 @@ function enqueueFn(
     : `${ownerTypeKey}${traitKey !== null ? `:${traitKey}` : ""}#${fn.name}`;
   const instKey = `${declId}[${selfKey}]<${argKeys.join(",")}>`;
 
-  if (ownerTypeKey === null && opts?.callerModKey !== undefined && opts.callerModKey !== fnModKey) {
-    ctx.crossModCalledFnKeys.add(instKey);
+  if (opts?.callerModKey !== undefined && opts.callerModKey !== fnModKey) {
+    if (opts.fromCrossModIter === true && fn.vis !== "pub") {
+      ctx.iterPromotedPrivateFnKeys.add(instKey);
+    } else if (ownerTypeKey === null) {
+      ctx.crossModCalledFnKeys.add(instKey);
+    }
   }
 
   if (ctx.queuedKeys.has(instKey)) return instKey;
@@ -1401,7 +1418,7 @@ function seedMonoRoots(ctx: MonoCtx): void {
   const includePub = input.includePubExports ?? false;
   for (const file of input.files) {
     for (const it of file.items) {
-      if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+      if (it.kind === "FnDecl" && !it.isIter && it.body !== null && it.typeParams.length === 0) {
         if (it.name === "main" || (includePub && it.vis === "pub")) {
           enqueueFn(ctx, it, [], 0, []);
         }
@@ -1547,18 +1564,19 @@ function resolveCallAndOp(
   }
 
   // 1. 自由函数调用（优先前端身份键 declKey；无 declKey 的合成单模块 AST 仅限当前模块身份键，绝不跨模块回落裸名）
-  const callerModKey = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : "__entry__";
+  const callerModKey = item.iterExpansionCallerModKey ?? (item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : "__entry__");
+  const fromCrossModIter = item.iterExpansionCallerModKey !== undefined;
   if (e.callee.kind === "IdentExpr") {
     const curModKey = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey;
     const fnKey = e.callee.declKey !== undefined
       ? unameOfKey(e.callee.declKey)
       : unameOfKey(declKeyOfDecl(curModKey, e.callee.name));
     const targetFn = ctx.fnDecls.get(fnKey);
-    if (targetFn !== undefined && targetFn.body !== null) {
+    if (targetFn !== undefined && !targetFn.isIter && targetFn.body !== null) {
       const rawArgs = e.inst?.call?.dictArgs ?? [];
       const subArgs = rawArgs.map(subTy);
       if (targetFn.typeParams.length === subArgs.length) {
-        enqueueFn(ctx, targetFn, subArgs, item.depth + 1, item.chain, { callerModKey });
+        enqueueFn(ctx, targetFn, subArgs, item.depth + 1, item.chain, { callerModKey, fromCrossModIter });
       } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
         throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
       }
@@ -1569,10 +1587,10 @@ function resolveCallAndOp(
   if (e.callee.kind === "FieldExpr") {
     if (e.callee.declKey !== undefined) {
       const modFn = ctx.fnDecls.get(unameOfKey(e.callee.declKey));
-      if (modFn !== undefined && modFn.body !== null) {
+      if (modFn !== undefined && !modFn.isIter && modFn.body !== null) {
         const subArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
         if (modFn.typeParams.length === subArgs.length) {
-          enqueueFn(ctx, modFn, subArgs, item.depth + 1, item.chain, { callerModKey });
+          enqueueFn(ctx, modFn, subArgs, item.depth + 1, item.chain, { callerModKey, fromCrossModIter });
         } else if (modFn.typeParams.length > 0 && subArgs.length === 0) {
           throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${modFn.name}\` 调用缺少单态化类型实参`, e.span);
         }
@@ -1667,6 +1685,8 @@ function resolveCallAndOp(
               selfType: candSelfTy,
               extraEnv: implEnv,
               implDecl: inh.impl,
+              callerModKey,
+              fromCrossModIter,
             });
           }
           return true;
@@ -2198,10 +2218,57 @@ function scanStmt(ctx: MonoCtx, s: Stmt, item: WorkItem): void {
       scanExpr(ctx, s.cond, item);
       scanBlock(ctx, s.body, item);
       return;
-    case "ForStmt":
+    case "ForStmt": {
       scanExpr(ctx, s.iter, item);
+      if (s.iterFn !== undefined && (s.iterFn.kind === "user_free" || s.iterFn.kind === "user_method")) {
+        const resolved = resolveUserIterFnDecl(ctx.input.files, s.iterFn);
+        const curIterDepth = (item.iterDepth ?? 0) + 1;
+        if (resolved !== null && resolved.fn.body !== null && curIterDepth <= MAX_ITER_INLINE_DEPTH) {
+          const { typeParamMap, selfTy } = buildIterSubstMaps(resolved, s.iterFn, subTy);
+          const iterModKey = modKeyIn(resolved.file, ctx.headKey);
+          const callerModKey =
+            item.iterExpansionCallerModKey ??
+            (item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey);
+          const isCrossMod = callerModKey !== iterModKey;
+          if (isCrossMod) {
+            let deps = ctx.iterCrossModDeps.get(callerModKey);
+            if (deps === undefined) {
+              deps = new Set<string>();
+              ctx.iterCrossModDeps.set(callerModKey, deps);
+            }
+            deps.add(iterModKey);
+          }
+          const iterTps: TypeParam[] = [
+            ...(resolved.implDecl?.typeParams ?? []),
+            ...resolved.fn.typeParams,
+          ];
+          const iterSubTy = (t: TypeExpr): TypeExpr =>
+            substWithEnv(t, typeParamMap, selfTy, input.query, iterTps, null);
+          for (const p of resolved.fn.params) {
+            if (p.type !== null) recordTypeInstance(ctx, iterSubTy(p.type), new Set());
+          }
+          if (resolved.fn.ret !== null) recordTypeInstance(ctx, iterSubTy(resolved.fn.ret.type), new Set());
+          const iterItem: WorkItem = {
+            kind: resolved.implDecl !== null ? "method" : "fn",
+            decl: resolved.fn,
+            ownerTypeKey: resolved.implDecl !== null ? implTargetHeadKey(resolved.implDecl.forType ?? resolved.implDecl.target) : null,
+            traitKey: null,
+            selfType: selfTy,
+            implDecl: resolved.implDecl,
+            typeEnv: typeParamMap,
+            typeParams: iterTps,
+            typeArgs: [],
+            depth: item.depth + 1,
+            chain: [...item.chain, `iter:${resolved.fn.name}`],
+            ...(isCrossMod ? { iterExpansionCallerModKey: callerModKey } : {}),
+            iterDepth: curIterDepth,
+          };
+          scanBlock(ctx, resolved.fn.body, iterItem);
+        }
+      }
       scanBlock(ctx, s.body, item);
       return;
+    }
     case "ReturnStmt": {
       const retExp = item.decl.kind === "FnDecl" && item.decl.ret !== null ? subTy(item.decl.ret.type) : null;
       if (s.value !== null) scanExpr(ctx, s.value, item, retExp);
@@ -2315,6 +2382,8 @@ function materializeMonoItems(ctx: MonoCtx): MonoProgram {
     errorRegistry,
     layouts: ctx.layoutRegistry.allInTopoOrder(),
     crossModCalledFnKeys: ctx.crossModCalledFnKeys,
+    iterPromotedPrivateFnKeys: ctx.iterPromotedPrivateFnKeys,
+    iterCrossModDeps: ctx.iterCrossModDeps,
     usage: {
       usesFrameStack: ctx.usage.usesFrameStack,
       usesArena: ctx.usage.usesArena,

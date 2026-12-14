@@ -529,7 +529,7 @@ export function collectDecls(asts: readonly ModuleFile[]): Decls {
     const un = (name: string): string => unameOfKey(declKeyOfDecl(modKeyIn(cores[i]!, headKey), name));
     for (const it of ast.items) {
       // 两个模块里同名的函数都要能被驱动：后来者换个键（`名#序号`），`fns.values()` 仍是全部；按名取（`--fn`）取第一个
-      if (it.kind === "FnDecl" && it.body !== null) d.fns.set(d.fns.has(it.name) ? `${it.name}#${d.fns.size}` : it.name, it);
+      if (it.kind === "FnDecl" && it.body !== null && !it.isIter) d.fns.set(d.fns.has(it.name) ? `${it.name}#${d.fns.size}` : it.name, it);
       if (it.kind === "StructDecl") d.structs.set(un(it.name), it);
       if (it.kind === "EnumDecl" || it.kind === "ErrorDecl") d.enums.set(un(it.name), it);
       if (it.kind === "TypeAliasDecl" && it.targets.length === 1) {

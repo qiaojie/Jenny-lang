@@ -5,14 +5,18 @@ import {
   type Expr,
   type FieldDecl,
   type FnDecl,
+  type ForIterMeta,
+  type ForStmt,
   type ImplDecl,
+  type ModuleFile,
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  moduleKeyOf,
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { identName, nomName } from "../../sema/type_names.ts";
+import { declKeyOfDecl, identName, nomName } from "../../sema/type_names.ts";
 import { skip } from "../skip_audit.ts";
 import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
@@ -41,6 +45,7 @@ import {
   E0341,
   E0348,
   E0339,
+  E0354,
   E0355,
   E0518,
 } from "./codes.ts";
@@ -425,6 +430,9 @@ export const visitFn = (dc: DeclCheckCtx,
   for (const p of d.params) if (p.type !== null) env.set(p.name, p.type);
   if (selfType !== null) env.set("self", selfType);
   const saved = dc.state.ctx;
+  const iterConsuming = d.isIter === true && d.params.some((p) => p.isSelf && p.mode === "own");
+  const iterYieldBinary =
+    d.isIter === true && !iterConsuming && d.ret !== null && d.ret.type.kind === "TypeTuple" && d.ret.type.items.length === 2;
   dc.state.ctx = {
     ret: d.ret?.type ?? null,
     retError: d.ret?.error ?? undefined,
@@ -435,6 +443,8 @@ export const visitFn = (dc: DeclCheckCtx,
     constParams: nextConstParams,
     selfImpl: selfType !== null && !outerTypeParams.has("Self") ? selfType : null,
     selfTraitKey: selfType !== null && !outerTypeParams.has("Self") ? selfTraitKey : null,
+    isIterFn: false,
+    restrictedDepth: 0,
   };
   if (d.ret !== null) env.set("result", d.ret.type);
   for (const c of d.contracts) {
@@ -444,6 +454,15 @@ export const visitFn = (dc: DeclCheckCtx,
   }
   checkDecreasesExprs(dc, d.decreases, env, "函数 decreases");
   if (d.body !== null) {
+    if (d.isIter === true) {
+      dc.state.ctx = {
+        ...dc.state.ctx,
+        isIterFn: true,
+        iterConsuming,
+        iterYieldBinary,
+        restrictedDepth: 0,
+      };
+    }
     checkReturnExits(dc, d.name, d.ret?.type ?? null, d.body, d.span, env, d.isIter === true);
     blockLits(dc, d.body, null, env);
   }
@@ -1046,4 +1065,178 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
   // S5b1-1 自检（测试打开 probeInvariantCheck）：全文件每个 Expr 过一次探阶段，
   // 断言诊断表、五张注解表、实例化/歧义/gated/常量环记账与节点 ty/inst 零变化
   if (probeInvariantCheck.on) probeSelfCheck(dc);
+}
+
+const MAX_ITER_INLINE_DEPTH = 16;
+
+/**
+ * P-23b v1.2（P23b-Q8 / R01 §6.2）：静态 `iter fn` 调用依赖图检查（E0354）：
+ * - 建图范围覆盖当前模块及全部跨模块依赖 `.jn` 实现文件；
+ * - 边 $u \to v$ 覆盖显式 `for ... in <iter-call>` 与协议隐式 `for ... in c` / `for own ... in own c`；
+ * - 发现任何有向环（直接自递归 / 间接互递归）或非递归静态嵌套展开深度 > 16 报 `E0354_ITER_FN_RECURSION_OR_DEPTH`。
+ */
+export function checkIterFnCallGraph(dc: DeclCheckCtx): void {
+  const allFiles: ModuleFile[] = [dc.in.file, ...dc.in.depImplFiles];
+  const nodeFn = new Map<string, { readonly fn: FnDecl; readonly label: string; readonly inCurFile: boolean }>();
+  const aliasToNode = new Map<string, string>();
+
+  const regAlias = (alias: string, nodeKey: string): void => {
+    if (!aliasToNode.has(alias)) aliasToNode.set(alias, nodeKey);
+  };
+
+  for (const f of allFiles) {
+    const mk = moduleKeyOf(f);
+    const inCur = f === dc.in.file;
+    for (const item of f.items) {
+      if (item.kind === "FnDecl" && item.isIter && item.body !== null) {
+        const key = `free:${mk}::${item.name}`;
+        if (!nodeFn.has(key)) nodeFn.set(key, { fn: item, label: item.name, inCurFile: inCur });
+        regAlias(`free:${mk}::${item.name}`, key);
+        const dk = declKeyOfDecl(mk, item.name);
+        if (dk !== undefined) regAlias(`free:${dk}`, key);
+        if (inCur) regAlias(`free:${item.name}`, key);
+      } else if (item.kind === "ImplDecl" && item.forType === null) {
+        const owner = nomName(item.target);
+        const ent = dc.in.idx.implEntities.find((e) => e.decl === item);
+        const iid = ent !== undefined ? implIdOf(ent) : undefined;
+        for (const m of item.members) {
+          if (m.kind === "FnDecl" && m.isIter && m.body !== null) {
+            const key = iid !== undefined ? `method:${iid}::${m.name}` : `method:${mk}::${owner}::${m.name}`;
+            if (!nodeFn.has(key)) nodeFn.set(key, { fn: m, label: `${owner}.${m.name}`, inCurFile: inCur });
+            if (iid !== undefined) regAlias(`method:${iid}::${m.name}`, key);
+            regAlias(`method:${mk}::${owner}::${m.name}`, key);
+            regAlias(`method:${owner}::${m.name}`, key);
+          }
+        }
+      }
+    }
+  }
+  if (nodeFn.size === 0) return;
+
+  const resolveMeta = (meta: ForIterMeta): string | null => {
+    if (meta.kind === "user_free") {
+      const cands = [
+        meta.modKey !== undefined && meta.methodName !== undefined ? `free:${meta.modKey}::${meta.methodName}` : null,
+        meta.declKey !== undefined ? `free:${meta.declKey}` : null,
+        meta.methodName !== undefined ? `free:${meta.methodName}` : null,
+      ];
+      for (const c of cands) {
+        if (c !== null && aliasToNode.has(c)) return aliasToNode.get(c)!;
+      }
+      return null;
+    }
+    if (meta.kind === "user_method") {
+      const cands = [
+        meta.implId !== undefined && meta.methodName !== undefined ? `method:${meta.implId}::${meta.methodName}` : null,
+        meta.modKey !== undefined && meta.ownerKey !== undefined && meta.methodName !== undefined
+          ? `method:${meta.modKey}::${meta.ownerKey}::${meta.methodName}`
+          : null,
+        meta.ownerKey !== undefined && meta.methodName !== undefined ? `method:${meta.ownerKey}::${meta.methodName}` : null,
+      ];
+      for (const c of cands) {
+        if (c !== null && aliasToNode.has(c)) return aliasToNode.get(c)!;
+      }
+      return null;
+    }
+    return null;
+  };
+
+  // 收集每个 iter fn 的静态出边（跳过闭包体：闭包属独立调用帧，不构成原位嵌套展开）
+  const edges = new Map<string, { readonly to: string; readonly span: SourceSpan }[]>();
+  const collectForEdges = (root: unknown, out: { readonly to: string; readonly span: SourceSpan }[]): void => {
+    const seen = new Set<object>();
+    const walk = (v: unknown): void => {
+      if (v === null || typeof v !== "object" || seen.has(v)) return;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        for (const x of v) walk(x);
+        return;
+      }
+      const o = v as Record<string, unknown>;
+      if (o.kind === "ClosureExpr") return;
+      if (o.kind === "ForStmt") {
+        const fs = o as unknown as ForStmt;
+        if (fs.iterFn !== undefined && (fs.iterFn.kind === "user_free" || fs.iterFn.kind === "user_method")) {
+          const target = resolveMeta(fs.iterFn);
+          if (target !== null) out.push({ to: target, span: fs.iter.span });
+        }
+      }
+      for (const k of Object.keys(o)) {
+        if (NON_CHILD_KEYS.has(k)) continue;
+        walk(o[k]);
+      }
+    };
+    walk(root);
+  };
+
+  for (const [key, info] of nodeFn) {
+    const list: { readonly to: string; readonly span: SourceSpan }[] = [];
+    collectForEdges(info.fn.body, list);
+    edges.set(key, list);
+  }
+
+  // 三色 DFS：0 = 未访，1 = 栈中，2 = 已算完深度
+  const state = new Map<string, number>();
+  const depthMemo = new Map<string, number>();
+  const reportedNodes = new Set<string>();
+
+  const dfs = (u: string, stack: string[]): number => {
+    const st = state.get(u) ?? 0;
+    if (st === 2) return depthMemo.get(u) ?? 1;
+    state.set(u, 1);
+    stack.push(u);
+    let maxChild = 0;
+    let hasCycle = false;
+    for (const e of edges.get(u) ?? []) {
+      const vst = state.get(e.to) ?? 0;
+      if (vst === 1) {
+        hasCycle = true;
+        const uInfo = nodeFn.get(u)!;
+        const vInfo = nodeFn.get(e.to)!;
+        if (uInfo.inCurFile && !reportedNodes.has(`${u}->${e.to}`)) {
+          reportedNodes.add(`${u}->${e.to}`);
+          const cycIdx = stack.indexOf(e.to);
+          const cycChain = [...stack.slice(cycIdx), e.to].map((k) => nodeFn.get(k)?.label ?? k).join(" -> ");
+          diag(
+            dc,
+            E0354,
+            `\`iter fn\` 静态调用图存在递归环（${cycChain}），禁止递归原位展开（R01 §6.2）`,
+            e.span,
+          );
+        } else if (!uInfo.inCurFile && vInfo.inCurFile && !reportedNodes.has(`cyc:${e.to}`)) {
+          reportedNodes.add(`cyc:${e.to}`);
+          diag(
+            dc,
+            E0354,
+            `\`iter fn ${vInfo.label}\` 参与跨模块递归环，禁止递归原位展开（R01 §6.2）`,
+            vInfo.fn.span,
+          );
+        }
+        continue;
+      }
+      const cd = dfs(e.to, stack);
+      if (cd > maxChild) maxChild = cd;
+    }
+    stack.pop();
+    const d = hasCycle ? 1 : 1 + maxChild;
+    state.set(u, 2);
+    depthMemo.set(u, d);
+    const uInfo = nodeFn.get(u)!;
+    if (!hasCycle && d > MAX_ITER_INLINE_DEPTH && uInfo.inCurFile && !reportedNodes.has(`depth:${u}`)) {
+      reportedNodes.add(`depth:${u}`);
+      diag(
+        dc,
+        E0354,
+        `\`iter fn ${uInfo.label}\` 的静态嵌套展开深度为 ${d}，超过语言上限 ${MAX_ITER_INLINE_DEPTH}（R01 §6.2）`,
+        uInfo.fn.span,
+      );
+    }
+    return d;
+  };
+
+  for (const [k, info] of nodeFn) {
+    if (info.inCurFile && (state.get(k) ?? 0) === 0) {
+      dfs(k, []);
+    }
+  }
 }

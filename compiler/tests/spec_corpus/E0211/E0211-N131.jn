@@ -1,0 +1,12 @@
+// case: E0211-N131
+// spec: R08 §4.4、R15（P-23b v1.2）：借用式 iter fn 禁止写 yield own，报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Box { v: i64 }
+
+iter fn bad() -> Box {
+  val b = Box { v: 1 }
+  yield own b
+}

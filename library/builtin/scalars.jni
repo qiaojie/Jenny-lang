@@ -558,6 +558,7 @@
 | `[N]T.get` | `现行` | 阶段 1 (MVP / `P-17`) | — | `R02 §2` |
 | `[N]T.get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | — | `R02 §2` |
 | `[N]T.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按索引 `0..N` 顺序产出定长数组元素 | `R01 §6.2.2` |
+| `[N]T.into_iterate` | `现行` | 阶段 1 (`P-39` `P39-2`) | `内建消费式 `iter fn`（`R01 §6.2.2`、`R08 §4.5`）：逐元素移出定长数组 `[N]T`（支撑 `for own x in own a` 与 `for own x in own a.into_iterate()`） | `R01 §6.2.2`, `R08 §4.5` |
 | `[N]T.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `R01 §6.2.2` |
 | `[N]T.as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | — | `R02 §2`, `P-25` |
 | `[N]T.as_mut_slice` | `现行` | 阶段 1 (`P-37`/`P-38`) | 取独占可变切片视图 `mut []T`（`mut self`）；写经切片同步回写原数组，存活期独占锁定宿主 `a` | `R02 §2`, `R09 §3.1` |
@@ -1593,6 +1594,8 @@ impl<T, const N: isize> Array<T, N> {
     requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
     ensures self.len() == old(self.len())
   pub iter fn iterate(self) -> T
+  @builtin(method_meta, drops = "T")
+  pub iter fn into_iterate(own self) -> T
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_fn, ret_view = "selfPlace")
   pub const fn as_slice(self) -> []T

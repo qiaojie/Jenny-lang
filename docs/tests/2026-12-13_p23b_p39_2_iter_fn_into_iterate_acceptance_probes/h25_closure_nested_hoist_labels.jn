@@ -1,0 +1,25 @@
+// H25（复核轮 3）本地：多 yield 外提体内定义闭包，闭包体自身含两层多 yield 外提循环与带标签 continue/break；闭包内展开须使用独立外提栈
+// expect: -
+// ret: 73
+iter fn two(n: i64) -> i64 {
+  yield n
+  yield n + 1
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in two(1) {
+    val f = fn(k: i64) -> i64 {
+      var acc: i64 = 0
+      :lp for a in two(k) {
+        for b in two(a) {
+          if b == 3 { continue :lp }
+          if b == 4 { break :lp }
+          acc = acc + b
+        }
+      }
+      return acc
+    }
+    s = s + f(x) * 10 + x
+  }
+  return s
+}

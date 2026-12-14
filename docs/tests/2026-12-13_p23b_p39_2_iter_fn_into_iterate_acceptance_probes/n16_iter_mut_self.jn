@@ -1,0 +1,8 @@
+// N16 本地：iter fn (mut self) 仍报 E0109
+// expect: E0109
+struct S { v: i64 }
+impl S {
+  iter fn bump(mut self) -> i64 {
+    yield self.v
+  }
+}

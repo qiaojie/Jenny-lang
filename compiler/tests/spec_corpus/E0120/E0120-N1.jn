@@ -1,0 +1,10 @@
+// case: E0120-N1
+// spec: R01 §6.2、R15（P-23b v1.2）：普通 fn 内出现 yield 报 E0120
+// expect: E0120
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  yield 1
+  return 0
+}

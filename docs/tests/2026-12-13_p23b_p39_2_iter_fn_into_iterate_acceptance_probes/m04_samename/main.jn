@@ -1,0 +1,33 @@
+// M04 同名异源：a.gen 为 iter fn、b.gen 为返回 Vec 的普通 fn；a.S.items 为 iter fn、b.S.items 为普通方法；本模块 gen 为普通 fn。按决议符号而非名字分流
+// expect: -
+// ret: 151031
+import a
+import b
+
+fn gen() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(100000)
+  return v
+}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in a.gen() {
+    s = s + x
+  }
+  for x in b.gen() {
+    s = s + x
+  }
+  for x in gen() {
+    s = s + x
+  }
+  val sa: a.S = a.S.new1()
+  for x in sa.items() {
+    s = s + x
+  }
+  val sb: b.S = b.S.new1()
+  for x in sb.items() {
+    s = s + x
+  }
+  return s
+}

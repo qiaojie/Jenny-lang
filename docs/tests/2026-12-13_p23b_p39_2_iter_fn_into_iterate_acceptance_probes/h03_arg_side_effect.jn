@@ -1,0 +1,22 @@
+// H03 本地：带副作用实参只求值一次
+// expect: -
+// ret: 1003
+fn bump(mut c: Vec<i64>) -> i64 {
+  c.push(1)
+  return 3
+}
+iter fn upto(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield i
+    i = i + 1
+  }
+}
+fn run() -> i64 {
+  var c: Vec<i64> = Vec.new()
+  var s: i64 = 0
+  for x in upto(bump(mut c)) {
+    s = s + 1
+  }
+  return c.len().as<i64>() * 1000 + s
+}

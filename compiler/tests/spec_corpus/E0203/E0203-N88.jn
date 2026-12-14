@@ -1,0 +1,18 @@
+// case: E0203-N88
+// spec: R08 §4.4（P-23b v1.2 N2）：iter fn 产出源自自身局部字符串的视图（LocalFrame），赋值逃逸到循环外变量报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+iter fn local_views() -> str {
+  val local_s: String = String.from_str("hello")
+  yield local_s.as_str()
+}
+
+fn bad() -> i64 {
+  var out: str = ""
+  for s in local_views() {
+    out = s
+  }
+  return out.len().as<i64>()
+}

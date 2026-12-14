@@ -362,6 +362,65 @@ test("S5e 覆盖不变式：被接受程序的值位置全部带 ty；人为去�
   }
 });
 
+test("P-23b / P39-2 覆盖不变式（返工 F3）：隐式 for 源节点清 ty 必被 tyCoverageGaps 抓到，显式 iter 调用保持豁免", () => {
+  const src = [
+    "struct S { v: Vec<i64> }",
+    "impl S {",
+    "  iter fn iterate(self) -> i64 {",
+    "    for x in self.v { yield x }",
+    "  }",
+    "  iter fn into_iterate(own self) -> i64 {",
+    "    val S { own v } = own self",
+    "    for own x in own v { yield x }",
+    "  }",
+    "}",
+    "iter fn gen() -> i64 { yield 1 }",
+    "fn run() -> i64 {",
+    "  var d1: Vec<i64> = Vec.new()",
+    "  d1.push(1)",
+    "  val s1 = S { v: own d1 }",
+    "  var d2: Vec<i64> = Vec.new()",
+    "  d2.push(2)",
+    "  val s2 = S { v: own d2 }",
+    "  var acc: i64 = 0",
+    "  for x in s1 { acc = acc + x }",
+    "  for own y in own s2 { acc = acc + y }",
+    "  for z in gen() { acc = acc + z }",
+    "  return acc",
+    "}",
+  ].join("\n");
+  const r = check([{ name: "t.jn", text: src }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const core = r.cores[0]!;
+  const tnames = new Set(["S", "Vec"]);
+  assert.deepEqual(tyCoverageGaps(core, new Set(), tnames), []);
+  const runFn = core.items.find((it) => it.kind === "FnDecl" && it.name === "run");
+  assert.ok(runFn !== undefined && runFn.kind === "FnDecl" && runFn.body !== null);
+  const fors = runFn.body.stmts.filter((st) => st.kind === "ForStmt");
+  assert.equal(fors.length, 3);
+  for (const fs of [fors[0]!, fors[1]!]) {
+    assert.equal(fs.iterFn?.implicit, true);
+    const saved = fs.iter.ty;
+    delete (fs.iter as { ty?: unknown }).ty;
+    try {
+      const gaps = tyCoverageGaps(core, new Set(), tnames);
+      assert.equal(gaps.length, 1);
+      assert.equal(gaps[0], fs.iter);
+    } finally {
+      (fs.iter as { ty?: unknown }).ty = saved;
+    }
+  }
+  const explicitFor = fors[2]!;
+  assert.notEqual(explicitFor.iterFn?.implicit, true);
+  const savedExplicit = explicitFor.iter.ty;
+  delete (explicitFor.iter as { ty?: unknown }).ty;
+  try {
+    assert.deepEqual(tyCoverageGaps(core, new Set(), tnames), []);
+  } finally {
+    if (savedExplicit !== undefined) (explicitFor.iter as { ty?: unknown }).ty = savedExplicit;
+  }
+});
+
 test("D226（M5 锁死）：corpus.ts checkerVerdict 对导入闭包破损的目录语料返回 parse/['E0105']，未导入破损兄弟返回 accepted", () => {
   const byId = new Map(specCorpus().map((u) => [u.id.replace(/\\/g, "/"), u]));
   for (const id of ["E0105/E0105-N13", "E0105/E0105-N14", "E0105/E0105-N15"]) {

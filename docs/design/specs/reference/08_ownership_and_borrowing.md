@@ -363,15 +363,16 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 ### 4.4 `for` 迭代冻结公理
 
-`for item in c` 循环期间，容器 `c` **结构只读**：
+`for item in c` 与借用用户 `iter fn` 调用 `for item in recv.iter_m(args...)` / `for item in free_iter(args...)` 循环期间，宿主 `c`（`recv`）与全部只读借用实参**结构只读**：
 
-- 禁止 `c.push(...)` / `c.remove(...)` / `c.clear()` 等结构修改（报 `E0202` 迭代变体）；
-- 允许通过 `item` 只读访问元素；允许修改与 `c` 无关的任何变量；
+- 对本地 / 独占路径建立迭代冻结锁：禁止 `c.push(...)` / `c.remove(...)` / `c.clear()` 等结构修改或 `own` 移交（报 `E0202` 迭代变体或 `E0106`）；
+- 对经 `gc` 共享边到达的用户 `iter fn` 接收者或借用实参：产出视图且 `YieldOrigin` 含该形参时静态报 [`R13 §8.1`](./13_gc_and_managed_heap.md) `E0215`；产出非视图元素时在整段 `for` 寿命内于路径上最后一条共享边进入的托管对象 $O$ 登记 [`R13 §8.5`](./13_gc_and_managed_heap.md) 读访问 `KB` 隐式守卫（循环体内词法可判的同绑定写 $O$ 任一字段静检报 `E0202`/`E0106`，经别名写触发可恢复故障 `RUNTIME_BORROW_VIOLATION`）；
+- 允许通过 `item` 只读访问元素；允许修改与被冻结宿主无关的任何变量；
 - 需要“迭代中修改”时应使用索引循环 `for i in 0..c.len()`、先收集后修改（collect-then-modify）或双缓冲。
 
-### 4.5 消费式遍历
+### 4.5 消费式遍历（`into_iterate(own self)` 协议）
 
-对 `UniqueMove` 元素容器，提供借用遍历与消费式遍历两条合法范式：
+对拥有型容器与消费生成器，提供借用遍历与消费式遍历两条合法范式：
 
 ```jenny
 struct Node {
@@ -401,9 +402,11 @@ fn demo_iter(own nodes: Vec<heap Node>) -> i64 {
 }
 ```
 
-**两处 `own` 同时出现或同时省略**：`for own x in c`（从借用容器取走元素会造成二次释放）与 `for x in own c`（消费容器却借用元素）均报 **`E0211`** 绑定变体。消费式遍历仅限单绑定 `for own x in own c`（`c` 经至多一层 `heap` 解壳后为 `Vec<T>` 或 `[N]T`）；双绑定（`for i, x in c.enumerate()`）任何绑定均不得带 `own`，下标与元素位均按借用解构。
+**协议与两处 `own` 配对**：
 
-`for own x in own c` 要求 $\sigma(c) == \texttt{Alive}$，循环后 $c$ 置 $\texttt{Moved}$；元素按槽位顺序逐一移交，提前 `break` / `return` 时剩余元素随容器残骸按 RAII 规则析构。
+- **两处 `own` 同时出现或同时省略**：`for own x in c`（从借用容器取走元素会造成二次释放）与 `for x in own c`（消费容器却借用元素）均报 **`E0211`** 绑定变体；双绑定（`for k, v in ...`）专用于借用二元迭代，任何绑定均不得带 `own`（违者报 `E0211`）；
+- **消费式遍历协议与模式**：消费式遍历支持两种合法来源：(a) 协议隐式 `for own pat in own c`，经至多一层 `heap` 解壳（§2.5）后的目标类型必须提供 `iter fn into_iterate(own self) -> Elem`（内建覆盖 `Vec<T>`、`[N]T`、`InlineBuf<T, const N>`，任意用户固有 `impl` 亦可实现；借用视图源报 `E0211`，其余未提供 `into_iterate(own self)` 的类型报 `E0345`）；(b) 显式消费生成器调用 `for own pat in own <iter-call>`（针对 `own self` 的具名 `iter fn`，如 `map.drain_entries()`）。绑定位置 `pat` 支持单绑定 `for own x` 及任意不可反驳模式（含消费式二元元组解构 `for own (k, v) in own c`，可反驳模式报 `E0320`）；
+- **`yield` / `yield own` 与残余析构**：`for own pat in own c` 要求 $\sigma(c) == \texttt{Alive}$，循环入口将 $c$ 置 $\texttt{Moved}$ 并移入内联拥有绑定 `__iter_self`（经 `gc` 路径消费报 `E0208`，经 `borrow T` guard 消费报 `E0211`）；提前 `break` / `break :outer` / `return` / `?` / 可恢复故障退出时，未产出残余元素随 `__iter_self` 按严格 LIFO 规则精确析构一次，且 `DropEff` 自动计入调用方。
 
 ### 4.6 闭包捕获中的借用（栈闭包 `fn[...]`）
 

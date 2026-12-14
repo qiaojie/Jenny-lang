@@ -1,0 +1,30 @@
+module lib
+
+pub struct Box {
+  v: i64,
+}
+
+fn check(x: i64) -> i64 {
+  return 100 / x
+}
+
+pub struct Bag {
+  xs: Vec<heap Box>,
+  extra: heap Box,
+}
+
+impl Bag {
+  pub fn make(a: i64, b: i64, c: i64) -> Bag {
+    var xs: Vec<heap Box> = Vec.new()
+    xs.push(new heap Box { v: a })
+    xs.push(new heap Box { v: b })
+    return Bag { xs: own xs, extra: new heap Box { v: c } }
+  }
+  pub iter fn into_iterate(own self) -> i64 {
+    val Bag { own xs, own extra } = own self
+    for own x in own xs {
+      yield check(x.v)
+    }
+    yield check(extra.v)
+  }
+}

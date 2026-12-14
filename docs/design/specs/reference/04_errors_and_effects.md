@@ -295,7 +295,8 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 1. **列出集合 = 证明义务全集**：围栏内对列出序列的每次下标访问，编译器（朴素 `BoundsProver`）必须证明在界内；证明通过则脱糖为白盒免检原语 `get_unchecked`，且不向函数推导集引入 `Unsafe`；
 2. **证明失败即编译错误 `E0711_UNPROVEN_BOUNDS_CONTAINMENT`**：输出具体越界反例与修复建议（补 `guard` 或改用围栏外受检下标 `seq[i]`），**不回退运行期检查**；
 3. **围栏内列出序列及其 `Origin` 源结构冻结**：禁止在块内对列出序列 `s_j`（及其视图 `Origin` 源）调用改变长度或底层缓冲的 `mut self` / `own self` 方法（`push` / `pop` / `clear` / `remove` / `insert` / `truncate` 等）、禁止作 `mut` / `own` 实参传出、禁止重赋值或 `drop`（违者报 `E0202_VIEW_INVALIDATION`）；定长元素原地写 `s_j[i] = v` 不改变序列长度，允许执行；
-4. **未列出的序列照常受检**，与围栏外 `seq[i]` 语义一致。
+4. **未列出的序列照常受检**，与围栏外 `seq[i]` 语义一致；
+5. **受限块禁 `yield`（`E0229_YIELD_IN_RESTRICTED_BLOCK`）**：`mask [...] { ... }`、`uncheck(...) { ... }` 与 `rcheck(...) { ... }` 受限块内部（含任意嵌套子块）严禁出现 `yield` 语句，以防生成器原位展开将调用方循环体包入效果消解区、免检区或运行期守卫区（详规见 [`R01 §6.2.1`](./01_declarations_expressions_and_control_flow.md)）。
 
 **证明器能力边界与路径事实失效完备规则（`K1`–`K5`）**：
 

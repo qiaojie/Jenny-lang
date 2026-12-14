@@ -1,0 +1,29 @@
+// H26（复核轮 3）本地：自带 while break/continue 的多 yield iter fn 嵌在外层多 yield 外提体内，调用方体含 continue 与 break :outer；iter fn 自身循环跳转不得被外层外提劫持
+// expect: -
+// ret: 2007
+iter fn two(n: i64) -> i64 {
+  yield n
+  yield n + 1
+}
+iter fn mw(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    i = i + 1
+    if i == 2 { continue }
+    if i == 5 { break }
+    yield i
+    yield i * 100
+  }
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  :outer for a in two(1) {
+    for b in mw(9) {
+      if a == 2 && b == 300 { break :outer }
+      if b == 3 { continue }
+      s = s + a * b
+    }
+    s = s + 1000
+  }
+  return s
+}

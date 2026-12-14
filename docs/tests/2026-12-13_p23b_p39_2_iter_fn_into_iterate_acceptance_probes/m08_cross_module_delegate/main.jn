@@ -1,0 +1,17 @@
+// M08（复核轮）模块限定 + 成员导入：跨模块 pub iter fn 经隐式协议委托 iterate，iterate 再委托私有单 yield iter fn（C99 私有提升 + jrt 嵌套直联）
+// expect: -
+// ret: 30
+import lib
+import lib.{Ring}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  val r: Ring = Ring.make()
+  for x in lib.twice_each(r) {
+    s = s + x
+  }
+  for x in r {
+    s = s + x
+  }
+  return s
+}

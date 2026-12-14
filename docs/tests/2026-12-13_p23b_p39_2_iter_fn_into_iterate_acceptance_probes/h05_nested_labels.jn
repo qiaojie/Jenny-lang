@@ -1,0 +1,25 @@
+// H05 本地：三层嵌套多 yield + break :outer / continue :outer + 中层 String（双端一致、零泄漏）
+// expect: -
+// ret: 4949
+iter fn two(base: i64) -> i64 {
+  val tag: String = String.from_str("x")
+  yield base
+  yield base + tag.len().as<i64>()
+  yield base + 2
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  :outer for a in two(0) {
+    val la: String = String.from_str("la")
+    :mid for b in two(a * 10) {
+      val lb: String = String.from_str("lb")
+      for c in two(b * 10) {
+        if c == 11 { continue :outer }
+        if c == 210 { break :outer }
+        if c % 3 == 0 { continue :mid }
+        s = s * 3 + c
+      }
+    }
+  }
+  return s
+}

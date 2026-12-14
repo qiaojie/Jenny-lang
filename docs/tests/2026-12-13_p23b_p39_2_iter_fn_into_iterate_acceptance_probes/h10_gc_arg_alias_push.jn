@@ -1,0 +1,25 @@
+// H10 本地：自由借用 iter fn 的实参经 gc 共享边到达（g.ring），循环体经别名 g2 对同一 Vec 结构修改 push，必须运行期 RUNTIME_BORROW_VIOLATION（防 C99 重分配悬垂）
+// expect: -
+// fault: RUNTIME_BORROW_VIOLATION
+struct Ring { data: Vec<i64> }
+struct Holder { ring: Ring }
+iter fn each(r: Ring) -> i64 {
+  var i: isize = 0
+  while i < r.data.len() {
+    yield r.data[i]
+    i = i + 1
+  }
+}
+fn run() -> i64 {
+  var d: Vec<i64> = Vec.new()
+  d.push(1)
+  d.push(2)
+  val g: gc Holder = new gc Holder { ring: Ring { data: own d } }
+  val g2: gc Holder = g
+  var acc: i64 = 0
+  for x in each(g.ring) {
+    g2.ring.data.push(x)
+    acc = acc + x
+  }
+  return acc
+}

@@ -72,6 +72,8 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   // ---- A.3 函数、参数与契约
   FnDecl: nodes(["FnDecl"]),
   FnHeader: nodes(["FnDecl"]),
+  IterFnDecl: nodes(["FnDecl", (n) => n.isIter === true]),
+  IterReturnSpec: nodes(["FnDecl", (n) => n.isIter === true && n.ret !== null]),
   ParamList: nodes(["FnDecl", (n) => nonEmpty(n.params) || n.variadic !== null], ["SpinFnDecl", (n) => nonEmpty(n.params)]),
   Param: nodes(["Param"]),
   ParamMode: nodes(["Param", (n) => n.mode !== null], ["TypeFn", (n) => (n.paramModes as unknown[]).some((m) => m !== null)]),

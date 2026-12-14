@@ -163,6 +163,8 @@ export interface GcForIterPlan {
   readonly peeled: PeeledGcEdge;
   readonly prefix: PeeledGcForPrefix;
   readonly needsGuard: boolean;
+  /** P-23b v1.2：借用用户 `iter fn` 额外经 `gc` 路径传入的只读实参整循环 `KB_Read` 守卫计划 */
+  readonly extraGuards?: readonly { readonly peeled: PeeledGcEdge; readonly prefix: PeeledGcForPrefix }[];
 }
 
 export interface GcMatchAnchorPlan {
@@ -1862,50 +1864,90 @@ function walkStmtGuards(b: GuardBodyCtx, s: Stmt): void {
       break;
     }
     case "ForStmt": {
-      // 解包 .iterate() / .enumerate() iter fn 调用（对齐 gen.ts:2646）
-      let iterTarget = s.iter;
-      if (
-        s.iterFn !== undefined && s.iterFn !== null &&
-        iterTarget.kind === "CallExpr" &&
-        iterTarget.callee.kind === "FieldExpr"
-      ) {
-        iterTarget = iterTarget.callee.target;
+      const meta = s.iterFn;
+      const isUserIter = meta !== undefined && (meta.kind === "user_free" || meta.kind === "user_method");
+      const isExplicitCall = meta !== undefined && meta.implicit !== true && s.iter.kind === "CallExpr";
+      // 解包显式 .iterate() / .enumerate() / 用户方法 iter fn 调用；隐式协议与内建借用保留 s.iter
+      let iterTarget: Expr | null = s.iter;
+      const iterArgs: Expr[] = [];
+      if (isExplicitCall) {
+        const call = s.iter as Extract<Expr, { kind: "CallExpr" }>;
+        if (meta.kind === "user_free") {
+          iterTarget = null;
+          for (const a of call.args) iterArgs.push(a.value);
+        } else if (call.callee.kind === "FieldExpr") {
+          iterTarget = call.callee.target;
+          for (const a of call.args) iterArgs.push(a.value);
+        }
       } else if (
-        !iterTarget.grouped &&
-        iterTarget.kind === "CallExpr" &&
-        iterTarget.args.length === 0 &&
-        iterTarget.callee.kind === "FieldExpr" &&
-        (iterTarget.callee.name === "iterate" || iterTarget.callee.name === "enumerate")
+        meta === undefined &&
+        !s.iter.grouped &&
+        s.iter.kind === "CallExpr" &&
+        s.iter.args.length === 0 &&
+        s.iter.callee.kind === "FieldExpr" &&
+        (s.iter.callee.name === "iterate" || s.iter.callee.name === "enumerate")
       ) {
-        iterTarget = iterTarget.callee.target;
+        iterTarget = s.iter.callee.target;
       }
-      walkExprGuards(b, iterTarget);
-      const itemTy = s.itemType ?? s.itemTy ?? inferIterElemType(ctx, iterTarget);
+      if (iterTarget !== null) walkExprGuards(b, iterTarget);
+      for (const a of iterArgs) walkExprGuards(b, a);
+      const itemTy = s.itemType ?? s.itemTy ?? (iterTarget !== null ? inferIterElemType(ctx, iterTarget) : null);
       const secondTy = s.secondType ?? s.secondTy ?? null;
       if (s.iterMode !== "own" && s.itemMode !== "own") {
-        const peeled = peelGcForIter(ctx, iterTarget);
+        const peeled = iterTarget !== null ? peelGcForIter(ctx, iterTarget) : null;
+        const extraGuards: { readonly peeled: PeeledGcEdge; readonly prefix: PeeledGcForPrefix }[] = [];
+        if (isUserIter) {
+          for (const arg of iterArgs) {
+            const ap = peelGcForIter(ctx, arg);
+            if (ap !== null && !ap.nullable) {
+              const apPrefix = peelGcForPrefix(ctx, ap.gcExpr);
+              extraGuards.push({ peeled: ap, prefix: apPrefix });
+              emitBodyGuard(
+                b,
+                s,
+                "for_unique_iter",
+                printExpr(arg, 0, ""),
+                ap.gcTy,
+                ["KA", "KB_Read"],
+                s.span,
+                { peeled: ap },
+              );
+            }
+          }
+        }
         if (peeled !== null && !peeled.nullable) {
           const prefix = peelGcForPrefix(ctx, peeled.gcExpr);
           const elemTyForUnique = s.second !== null ? (secondTy ?? itemTy) : itemTy;
-          const needsGuard = isPossiblyUnique(b.analysis.input, elemTyForUnique, b.allTps);
+          // P-23b v1.2 P23b-Q2 / R13 §8.5：用户借用 iter fn 跨越 gc 路径时，无论产出元素是否 TrivialCopy，一律加整循环 KB_Read 守卫
+          const needsGuard = isUserIter ? true : isPossiblyUnique(b.analysis.input, elemTyForUnique, b.allTps);
           recordForIter(b.analysis, s, {
             ...(b.ownerImpl !== undefined ? { ownerImpl: b.ownerImpl } : {}),
             peeled,
             prefix,
             needsGuard,
+            ...(extraGuards.length > 0 ? { extraGuards } : {}),
           });
           if (needsGuard) {
             emitBodyGuard(
               b,
               s,
               "for_unique_iter",
-              printExpr(iterTarget, 0, ""),
+              printExpr(iterTarget!, 0, ""),
               peeled.gcTy,
               ["KA", "KB_Read"],
               s.span,
               { peeled },
             );
           }
+        } else if (extraGuards.length > 0) {
+          const first = extraGuards[0]!;
+          recordForIter(b.analysis, s, {
+            ...(b.ownerImpl !== undefined ? { ownerImpl: b.ownerImpl } : {}),
+            peeled: first.peeled,
+            prefix: first.prefix,
+            needsGuard: true,
+            ...(extraGuards.length > 1 ? { extraGuards: extraGuards.slice(1) } : {}),
+          });
         }
       }
       const fScope = new Map<string, TypeExpr | null>();

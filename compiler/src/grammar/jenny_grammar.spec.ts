@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 971bca053d92）
+// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: fa08b53642e3）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -194,7 +194,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 151 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 153 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -483,7 +483,7 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     tier: "mvp" as Tier,
     keywords: ["impl", "for"],
     operators: [],
-    literals: ["impl", "for", "{", "}"],
+    literals: ["impl", "{", "}", "for"],
     deferredAnnotated: false,
   },
   {
@@ -511,10 +511,30 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.3",
     sectionTitle: "函数、参数与契约",
     tier: "mvp" as Tier,
+    keywords: ["fn"],
+    operators: [],
+    literals: ["async", "fn", "(", ")", "->"],
+    deferredAnnotated: true,
+  },
+  {
+    name: "IterFnDecl",
+    section: "A.3",
+    sectionTitle: "函数、参数与契约",
+    tier: "mvp" as Tier,
     keywords: ["iter", "fn"],
     operators: [],
-    literals: ["async", "iter", "fn", "(", ")", "->"],
+    literals: ["iter", "fn", "(", ")", "->"],
     deferredAnnotated: true,
+  },
+  {
+    name: "IterReturnSpec",
+    section: "A.3",
+    sectionTitle: "函数、参数与契约",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [],
+    deferredAnnotated: false,
   },
   {
     name: "ParamList",
@@ -990,11 +1010,11 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     name: "YieldStmt",
     section: "A.5",
     sectionTitle: "语句与控制流",
-    tier: "vnext" as Tier,
+    tier: "mvp" as Tier,
     keywords: ["yield"],
     operators: [],
     literals: ["yield"],
-    deferredAnnotated: true,
+    deferredAnnotated: false,
   },
   {
     name: "BreakStmt",

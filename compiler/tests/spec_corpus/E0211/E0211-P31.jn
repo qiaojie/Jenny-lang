@@ -1,0 +1,38 @@
+// case: E0211-P31
+// spec: R08 §4.5、P-39 v1.2 P39-2（P3）：InlineBuf<T, N> 消费迭代与用户 into_iterate(own self) 隐式/显式解构消费遍历
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Bag {
+  k1: String,
+  v1: i64,
+  k2: String,
+  v2: i64,
+}
+
+impl Bag {
+  iter fn into_iterate(own self) -> (String, i64) {
+    yield (own self.k1, self.v1)
+    yield (own self.k2, self.v2)
+  }
+}
+
+fn run() -> i64 {
+  var ib: InlineBuf<i64, 4> = InlineBuf.new()
+  ib.push(1)
+  ib.push(2)
+  var s: i64 = 0
+  for own x in own ib {
+    s = s + x
+  }
+  val b1 = Bag { k1: String.from_str("a"), v1: 10, k2: String.from_str("bb"), v2: 20 }
+  for own (k, v) in own b1 {
+    s = s + k.len().as<i64>() + v
+  }
+  val b2 = Bag { k1: String.from_str("ccc"), v1: 30, k2: String.from_str("d"), v2: 40 }
+  for own (k, v) in own b2.into_iterate() {
+    s = s + k.len().as<i64>() + v
+  }
+  return s
+}

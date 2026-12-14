@@ -352,8 +352,15 @@ function parseMemberFn(p: Parser, inTrait = false): TopDecl {
   let isIter = false;
   let isAsync = false;
   if (p.at("iter")) {
-    p.next();
+    const iterTok = p.next();
     isIter = true;
+    if (inTrait) {
+      p.noteParseError(
+        "`trait` 中不允许声明 `iter fn`（仅模块顶层与固有 `impl` 允许，R01 §6.2 / R14 IterFnDecl）",
+        "请去掉 `iter` 修饰符，或改为固有 `impl` / 模块顶层 `iter fn`。",
+        iterTok.span,
+      );
+    }
   } else if (p.at("async") && p.peek(1).value === "fn") {
     p.next(); // async：上下文关键字（2026-10-25 1C G1）
     isAsync = true;
@@ -523,8 +530,15 @@ function parseImplDecl(p: Parser): TopDecl {
         let isIter = false;
         let isAsync = false;
         if (p.at("iter")) {
-          p.next();
+          const iterTok = p.next();
           isIter = true;
+          if (forType !== null) {
+            p.noteParseError(
+              "`impl Trait` 中不允许声明 `iter fn`（仅模块顶层与固有 `impl` 允许，R01 §6.2 / R14 IterFnDecl）",
+              "请将 `iter fn` 移至固有 `impl` 块。",
+              iterTok.span,
+            );
+          }
         } else if (p.at("async") && p.peek(1).value === "fn") {
           p.next();
           isAsync = true;

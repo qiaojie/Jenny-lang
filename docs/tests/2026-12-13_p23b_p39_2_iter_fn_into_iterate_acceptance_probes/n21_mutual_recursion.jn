@@ -1,0 +1,15 @@
+// N21 本地：互递归 iter fn（经方法协议隐式 iterate 与自由 iter fn 交替）报 E0354
+// expect: E0354
+struct S { v: Vec<i64> }
+impl S {
+  iter fn iterate(self) -> i64 {
+    for x in walk(self) {
+      yield x
+    }
+  }
+}
+iter fn walk(s: S) -> i64 {
+  for x in s {
+    yield x
+  }
+}

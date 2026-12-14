@@ -1,0 +1,7 @@
+// M05 配对：.jni 声明普通 pub fn、.jn 写 pub iter fn（与 E0114-N52 反方向）报 E0114
+// expect: E0114
+import lib
+
+fn run() -> i64 {
+  return 0
+}

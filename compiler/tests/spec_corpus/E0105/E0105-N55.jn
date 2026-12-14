@@ -1,0 +1,9 @@
+// case: E0105-N55
+// spec: R01 §6.2、R14（P-23b v1.2 Q2）：iter fn 禁止可失败返回 ! E，语法层报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+iter fn bad() -> i64 ! AnyError {
+  yield 1
+}

@@ -510,9 +510,15 @@ class CleanupBuilder {
       }
       case "ForStmt": {
         this.walkExpr(s.iter);
-        if (s.iterMode === "own" && s.iter.kind === "IdentExpr") {
-          const iterB = this.lookupBinding(s.iter.name);
-          if (iterB !== null) this.markInactive(iterB.id, "own_expr", s.iter.span);
+        if (s.iterMode === "own") {
+          const ownTarget =
+            s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr" && s.iterFn?.implicit !== true
+              ? s.iter.callee.target
+              : s.iter;
+          if (ownTarget.kind === "IdentExpr") {
+            const iterB = this.lookupBinding(ownTarget.name);
+            if (iterB !== null) this.markInactive(iterB.id, "own_expr", s.iter.span);
+          }
         }
         const beforeLoop = new Set(this.alive);
         this.pushScope("loop_body", s.body.span, s.label);
@@ -627,8 +633,9 @@ class CleanupBuilder {
         return s.expr.kind === "DivergeExpr";
       }
       case "YieldStmt": {
-        // FC-7：v0.2 未开放 iter fn / yield，显式失败关闭
-        throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_STMT", "v0.2 清理计划不支持延迟语句 `yield`", s.span);
+        // P-23b v1.2：yield 在 iter fn 体内求值并向调用方让出当前元素（消费式 yield own 已由 walkExpr 标 inactive）
+        this.walkExpr(s.value);
+        return false;
       }
     }
   }

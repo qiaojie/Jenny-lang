@@ -1,0 +1,18 @@
+// N06 本地：借用 iter fn 只读实参变量在循环体内被赋值，冻结报 E0202
+// expect: E0202
+iter fn upto(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield i
+    i = i + 1
+  }
+}
+fn bad() -> i64 {
+  var n: i64 = 3
+  var s: i64 = 0
+  for x in upto(n) {
+    n = n + 10
+    s = s + x
+  }
+  return s
+}

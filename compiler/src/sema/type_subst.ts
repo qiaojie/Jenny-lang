@@ -1702,6 +1702,9 @@ export function rebindTraitContractExpr(
           ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive)) } : {}),
           ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive)) } : {}),
           body: rwBlock(s.body, bodyActive),
+          ...(s.iterFn !== undefined && s.iterFn.callInst !== undefined && hasTypeSubst
+            ? { iterFn: { ...s.iterFn, callInst: subCallInst(s.iterFn.callInst) } }
+            : {}),
           ...(s.itemTy !== undefined && hasTypeSubst ? { itemTy: subTy(s.itemTy) } : {}),
           ...(s.secondTy !== undefined && hasTypeSubst ? { secondTy: subTy(s.secondTy) } : {}),
         };

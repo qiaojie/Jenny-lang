@@ -1,0 +1,41 @@
+// H16 本地：InlineBuf<String, 4> 与 [3]String for own 的 break / return / ? 三类提前退出（D476 同触点，零泄漏）
+// expect: -
+// ret: 3215
+error E { Bad }
+fn ib() -> InlineBuf<String, 4> {
+  var b: InlineBuf<String, 4> = InlineBuf.new()
+  b.push(String.from_str("a"))
+  b.push(String.from_str("bb"))
+  b.push(String.from_str("ccc"))
+  return b
+}
+fn chk(n: isize) -> i64 ! E {
+  if n == 2 { raise E.Bad }
+  return n.as<i64>()
+}
+fn f_break() -> i64 {
+  var s: i64 = 0
+  for own x in own ib() {
+    s = s + x.len().as<i64>()
+    if x.len() == 2 { break }
+  }
+  return s
+}
+fn f_ret() -> i64 {
+  val arr: [3]String = [String.from_str("x"), String.from_str("yy"), String.from_str("zzz")]
+  for own x in own arr {
+    if x.len() == 2 { return 200 }
+  }
+  return 0
+}
+fn f_q() -> i64 ! E {
+  var s: i64 = 0
+  for own x in own ib() {
+    s = s + chk(x.len())?
+  }
+  return s
+}
+fn run() -> i64 {
+  val q: i64 = f_q() catch _ { 3000 }
+  return f_break() * 4 + f_ret() + q + 3
+}

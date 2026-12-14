@@ -1,0 +1,35 @@
+// case: E0120-P1
+// spec: R01 §6.2、P-23b v1.2（P1）：用户 iter fn iterate(self) -> T 合法使用 yield，并支持隐式与显式 for 迭代
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Ring {
+  data: Vec<i64>,
+}
+
+impl Ring {
+  iter fn iterate(self) -> i64 {
+    var i: isize = 0
+    while i < self.data.len() {
+      yield self.data[i]
+      i = i + 1
+    }
+  }
+}
+
+fn sum_ring() -> i64 {
+  var d: Vec<i64> = Vec.new()
+  d.push(10)
+  d.push(20)
+  d.push(30)
+  val r = Ring { data: own d }
+  var acc: i64 = 0
+  for x in r {
+    acc = acc + x
+  }
+  for y in r.iterate() {
+    acc = acc + y
+  }
+  return acc
+}

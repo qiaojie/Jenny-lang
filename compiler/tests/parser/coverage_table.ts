@@ -41,10 +41,12 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["AssocTypeDecl", M(`trait Iter {\n  type Item: Clone + Send\n}`)],
   ["AssocTypeBinding", M(`impl Iter for V {\n  type Item = E\n}`)],
   ["TraitMethodDecl", M(`trait T {\n  fn a(self) -> i64\n  fn b(self) -> i64 {\n    return 1\n  }\n}`)],
-  ["ImplDecl", M(`impl<T> Vec<T> {\n  fn len(self) -> i64 {\n    return 0\n  }\n}\nimpl Show for Point {\n  fn show(self) -> String {\n    return "p"\n  }\n}`)],
+  ["ImplDecl", M(`impl<T> Vec<T> {\n  fn len(self) -> i64 {\n    return 0\n  }\n  iter fn elems(self) -> T {\n    return\n  }\n}\nimpl Show for Point {\n  fn show(self) -> String {\n    return "p"\n  }\n}`)],
   // ---- A.3 函数、参数与契约
   ["FnDecl", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}`)],
   ["FnHeader", M(`fn f(a: i64) -> i64 requires a > 0 ensures result > 0 {\n  return a\n}\npub async fn g() -> void ! AnyError {}`)],
+  ["IterFnDecl", M(`pub iter fn range_step(n: i64) -> i64 {\n  for i in 0..n {\n    yield i\n  }\n}`)],
+  ["IterReturnSpec", M(`iter fn pairs(n: i64) -> (i64, i64) {\n  yield (n, n)\n}`)],
   ["ParamList", M(`fn f(a: i64, b: String, ...rest: i64) {}`)],
   ["Param", M(`fn f(mut a: i64, own s: String, d: i64 = 3) {}\nimpl S {\n  fn m(mut self) {}\n}`)],
   ["ParamMode", M(`fn f(mut a: i64, own b: i64) {}`)],

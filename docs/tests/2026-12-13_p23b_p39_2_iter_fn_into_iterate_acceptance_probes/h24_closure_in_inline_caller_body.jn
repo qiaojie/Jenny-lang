@@ -1,0 +1,16 @@
+// H24（复核轮 2）本地：m=1 直联的调用方循环体内带 return 的闭包（对照组，应通过）
+// expect: -
+// ret: 10
+iter fn g(n: i64) -> i64 {
+  yield n
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in g(2) {
+    val f = fn(y: i64) -> i64 {
+      return y * 5
+    }
+    s = s + f(x)
+  }
+  return s
+}

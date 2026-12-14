@@ -1,0 +1,6 @@
+// N15 本地：iter fn 带 ! E 错误通道解析期报 E0105
+// expect: E0105
+error E { Bad }
+iter fn gen() -> i64 ! E {
+  yield 1
+}

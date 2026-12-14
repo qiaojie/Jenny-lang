@@ -1,0 +1,10 @@
+// N03 本地：借用 iter fn（只读 self）写 yield own 必须报 E0211
+// expect: E0211
+struct Bag {
+  a: String,
+}
+impl Bag {
+  iter fn items(self) -> String {
+    yield own self.a
+  }
+}

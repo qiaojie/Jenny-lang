@@ -1,0 +1,17 @@
+module b
+
+import a
+
+fn scale(x: i64) -> i64 {
+  return x * 3
+}
+
+pub iter fn tripled(n: i64) -> i64 {
+  val f = fn(y: i64) -> i64 {
+    return scale(y)
+  }
+  for x in a.pair(n) {
+    yield f(x)
+    yield x
+  }
+}

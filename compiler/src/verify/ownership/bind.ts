@@ -9,7 +9,7 @@ import type { BcExpr, BcStmt } from "../borrow_cfg/ir.ts";
 import { exactGatedOwnerOfTypeExpr, skip } from "../skip_audit.ts";
 import { autoDeref, ARENA_MUT, HANDLE_OWN, HANDLE_WEAK, containsGuard, elemType, isExclusiveViewCore, peelNullable, selectOperator, selType } from "../borrow_cfg/types.ts";
 import { emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind, stampArenaGuardOrigin } from "../arena/index.ts";
-import { E0201, E0202, E0207, E0219, type DropStep, dedupGuardSrc, type EvalExpr, type OwnershipCtx, arenaEmit, bindingStorage, expandAliasOf, resolveCoreExprTy, err, gcCrossesEdge, bindingLoanSelf, bindingMatchesLoan, isViewTy, isMutDynTy, classify, placeType, lookup, rootPath, peelOwn, markMoved, noteDrop, reachTy, tyOf, warnGuard } from "./context.ts";
+import { E0201, E0202, E0207, E0219, type DropStep, dedupGuardSrc, type EvalExpr, type OwnershipCtx, arenaEmit, bindingStorage, expandAliasOf, resolveCoreExprTy, err, errGcView, gcCrossesEdge, gcInvolves, bindingLoanSelf, bindingMatchesLoan, isViewTy, isDynTy, isMutDynTy, classify, placeType, lookup, rootPath, peelOwn, markMoved, noteDrop, reachTy, tyOf, warnGuard } from "./context.ts";
 import { arenaBorrowCall, r4LocalsOf, arenaDomainOfExpr, arenaDomainLocksOfExpr, isFromArenaTrivialObj, noteFenceStore, noteAssignGuard, absorbAssign, originSet, loanSet, exprHoldsExclusiveLoan, originOf, placeRootsOrTemp, hostLockTokens, guardSources, mayCarryGuard } from "./origin.ts";
 import { arenaDomainLockHit, frozenPlace, rejectSameRootValue, checkFrozen, reserveAdd, guardLockHit, withCallReserve } from "./freeze.ts";
 import { consumeInit, checkPlaceWritable } from "./move.ts";
@@ -18,6 +18,10 @@ import { checkArg, checkReceiver } from "./call.ts";
 /** 借用绑定的类型：选择路径从宿主类型下钻（host 已在条件处求过值，不重复检查） */
 function borrowTy(ctx: OwnershipCtx, st: Extract<BcStmt, { kind: "bind" }>): CoreType | null {
   if (st.ty !== null) return st.ty;
+  if (st.itemTy !== undefined && st.itemTy !== null && st.sel !== null && st.sel.length > 0 && st.sel[0]?.kind === "elem") {
+    const sub = selType(ctx.in.model, st.itemTy, st.sel.slice(1));
+    if (sub !== null) return sub;
+  }
   if (st.host === null || st.sel === null) return null;
   const hostTy = tyOf(ctx, st.host);
   if (hostTy === null) return null;
@@ -94,6 +98,41 @@ export function checkBind(ctx: OwnershipCtx, evalExpr: EvalExpr, st: Extract<BcS
     // S2.4-1（G-43 方案 A、core/02 §2.3.1 第 4 条、next/03 §8.4）：经 gc 路径的借用绑定保留 fromGc 标记
     const bindFromGc = st.borrow === "borrow" && (storage === "unique" || seg0 === "whole") && gcCrossesEdge(ctx, st.host);
     const seq = ctx.state.seqCounter++;
+    if (st.iterYield !== undefined && (isViewTy(ctx, ty) || isDynTy(ctx, ty))) {
+      // P-23b v1.2 §3.4（R09 §4.3 / R13 §8.1）：按目标 iter fn 的 YieldOrigin 映射来源与 gc E0215
+      origin.clear();
+      const iy = st.iterYield;
+      const yImpl = iy.flowKey !== undefined ? ctx.ledger.impls.get(iy.flowKey) : undefined;
+      const mapSourceExpr = (srcExpr: BcExpr): void => {
+        if (gcInvolves(ctx, srcExpr)) {
+          errGcView(ctx, st.span, "禁止经 `gc` 托管路径调用返回视图的 `iter fn`（视图不得溯源于 `gc` 托管对象，R09 §4.3 / R13 §8.1）");
+        }
+        originOf(ctx, srcExpr, origin, true);
+      };
+      if (yImpl !== undefined && yImpl.ret.size > 0) {
+        for (const tok of yImpl.ret) {
+          if (tok === "static") {
+            origin.add("static");
+          } else if (tok === "iter_local") {
+            origin.add(`local:__iter_frame@${seq}`);
+          } else if (tok.startsWith("in:") || tok.startsWith("place:")) {
+            const rest = tok.slice(tok.indexOf(":") + 1);
+            const pName = rest.split(":")[0]!.split("@")[0]!;
+            if (pName === "self") {
+              if (iy.recv !== null) mapSourceExpr(iy.recv);
+            } else {
+              const pIdx = iy.paramNames.indexOf(pName);
+              const argExpr = pIdx >= 0 ? iy.args[pIdx] : undefined;
+              if (argExpr !== undefined) mapSourceExpr(argExpr);
+            }
+          }
+        }
+      } else {
+        // 保守回退（跨模块未加载实现体等场景）：并入接收者（借用）与全部附加实参来源
+        if (!iy.consuming && iy.recv !== null) mapSourceExpr(iy.recv);
+        for (const argExpr of iy.args) mapSourceExpr(argExpr);
+      }
+    }
     stampArenaGuardOrigin(origin, st.name, seq);
     // D361（core/02 §4.2 第 3 条、§4.7、core/03 §3.4，设计卡 FC-7）：val 解构与 guard is 绑定存活超当前语句，禁止从 Temp_stmt 借用或派生视图
     if (st.borrow === "borrow" && st.outlivesStmt === true) {

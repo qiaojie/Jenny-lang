@@ -44,6 +44,7 @@
 | `InlineBuf<T, N>.as_slice` | `现行` | 阶段 1 (`P-39`) | 借出活前缀 `[0, len)` 只读连续切片视图 `[]T`（`selfPlace` 冻结宿主） | `R05 §7.5`, `R09 §3.1` |
 | `InlineBuf<T, N>.as_mut_slice` | `现行` | 阶段 1 (`P-39`) | 借出活前缀 `[0, len)` 独占可变切片视图 `mut []T`（`selfPlace` 独占锁定宿主） | `R05 §7.5`, `R09 §3.1` |
 | `InlineBuf<T, N>.iterate` | `现行` | 阶段 1 (`P-39`) | `内建 `iter fn`（`R01 §6.2.2`）：按活前缀 `0..self.len()` 顺序产出元素（支撑 `for x in b` 与 `for x in b.iterate()`） | `R01 §6.2.2`, `R05 §7.5` |
+| `InlineBuf<T, N>.into_iterate` | `现行` | 阶段 1 (`P-39` `P39-2`) | `内建消费式 `iter fn`（`R01 §6.2.2`、`R08 §4.5`）：按活前缀 `0..self.len()` 逐元素移出并提前退出时析构剩余未移出槽（支撑 `for own x in own b` 与 `for own x in own b.into_iterate()`） | `R01 §6.2.2`, `R08 §4.5` |
 | `InlineBuf<T, N>.enumerate` | `现行` | 阶段 1 (`P-39`) | `内建 `iter fn`（`R01 §6.2.2`）：按活前缀 `0..self.len()` 产出 `(isize, T)`（支撑 `for i, x in b.enumerate()`） | `R01 §6.2.2`, `R05 §7.5` |
 
 ## 3. 声明蓝图
@@ -155,6 +156,8 @@ impl<T: NonView, const N: isize> InlineBuf<T, N> {
   pub fn as_mut_slice(mut self) -> mut []T
     ensures result.len() == self.len()
   pub iter fn iterate(self) -> T
+  @builtin(method_meta, drops = "T")
+  pub iter fn into_iterate(own self) -> T
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T

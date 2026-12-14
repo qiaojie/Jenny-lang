@@ -1,0 +1,14 @@
+// case: E0349-N6
+// spec: R01 §6.2、R15（P-23b v1.2）：用户自由 iter fn 调用在表达式值位置报 E0349
+// expect: E0349
+// mode: run
+// milestone: M5
+
+iter fn gen() -> i64 {
+  yield 1
+}
+
+fn bad() -> i64 {
+  val x = gen()
+  return 0
+}

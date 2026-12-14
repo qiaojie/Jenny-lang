@@ -1,7 +1,7 @@
 # 第 01 章：声明、表达式、控制流、模式与闭包（Declarations, Expressions, Control Flow, Patterns & Closures）
 
 > **短代号**：`R01` ｜ **所属篇**：第一篇 · 语言基础与模块表面 ｜ **成熟度**：现行（适用版本：`v0.2`）
-> **定位**：变量与顶层声明、函数签名与终止性、表达式体系、控制流、模式匹配、三轨闭包、管道操作符与生成器门禁边界的权威语义正文；并发异步 `.await` 衔接随 `v0.4` [`C01`](../candidate/01_concurrency_and_fiber.md) 生效，用户自定义 `iter fn` / `yield` 处于 `E0109` 门禁。
+> **定位**：变量与顶层声明、函数签名与终止性、表达式体系、控制流、模式匹配、三轨闭包、管道操作符与生成器 `iter fn` / `yield` 展开语义的权威语义正文；并发异步 `.await` 衔接随 `v0.4` [`C01`](../candidate/01_concurrency_and_fiber.md) 生效，`|>` 惰性流源位与 `iter fn (mut self)` / 非接收者 `mut`/`own` 形参处于 `E0109` 门禁。
 > **引用纪律**：本章为声明与控制流语义的权威正文；词法、关键字、禁用语法、ASI、14 级优先级与完整 ISO EBNF 见 [`R14`](./14_grammar_reference.md)，诊断码见 [`R15`](./15_diagnostics_registry.md)，属性见 [`R16`](./16_attributes_registry.md)，内建签名见 [`R17`](./17_builtins_registry.md)。
 
 ---
@@ -143,7 +143,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 废除三段式 `for`、`do-while`、`loop` 关键字：
 
 1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；`for i in (0..n)` 同判（括号透明，§2.7）；
-2. **容器遍历**：`for item in c`（借用绑定，冻结公理见 [`R08 §4.4`](./08_ownership_and_borrowing.md)）、`for own item in own c`（消费式遍历，见 [`R08 §4.5`](./08_ownership_and_borrowing.md)）、`for i, item in c.enumerate()`（双绑定）。借用遍历 `for ... in c` 在类型层按内建 `iter fn` 协议脱糖为 `for ... in c.iterate()`，带序号遍历等价 `for i, x in c.enumerate()`（[`R17 §4`](./17_builtins_registry.md) 形态列登记 `iter` 的宿主才支持显式调用写法）；
+2. **容器遍历**：`for item in c`（借用绑定，冻结公理见 [`R08 §4.4`](./08_ownership_and_borrowing.md)）、`for own item in own c` / `for own (k, v) in own c`（消费式遍历，见 [`R08 §4.5`](./08_ownership_and_borrowing.md)）、`for i, item in c.enumerate()`（双绑定）。借用遍历 `for ... in c` 按内建或用户固有 `impl` 的 `iter fn iterate(self)` 协议脱糖，消费遍历 `for own ... in own c` 按 `iter fn into_iterate(own self)` 协议脱糖，带序号遍历对应 `iter fn enumerate(self) -> (isize, T)`；
 3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别，享有与专用 `loop` 等同的到达性分析与 `never` 推导——其 MIR 等价性为**目标值（待实测）**）；
 4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出或继续写 `break :outer` / `continue :outer`；
 5. **循环不变式与停机测度（`invariant` / `decreases`）**：`while` 与 `for` 循环头在条件或迭代源之后、循环体 `{` 之前可附零条或多条 `invariant <expr>` 与至多一条 `decreases <expr>, ...`（`decreases` 为上下文关键字；循环头子句之间及循环头与 `{` 之间由解析器吸收换行，见 [`R14 §1.4`](./14_grammar_reference.md) 与附录 A；重复 `decreases` 或空列表报 `E0105`）。每条 `invariant` 在循环体作用域内（`for` 含迭代绑定，`while x is P` 含模式绑定）必须定型为 `bool`，`decreases` 列表每一项必须定型为整型（否则报 `E0345_TYPE_MISMATCH`）；所有循环 `invariant` / `decreases` 表达式必须纯且无副作用、不得使用 `result` 或 `old(...)`（违者报 `E0801_IMPURE_SPEC_EXPR`）。在普通 `jenny check` / `run` / `build`（`jrt` 与 C99 后端）中，循环 `invariant` / `decreases` 与 `@verify` / `@trusted` 一并在代码生成阶段完全透明擦除、零运行期开销，供独立形式化验证通道（`jenny verify`）消费。
@@ -376,15 +376,18 @@ pub fn pipe_demo(raw: Entry) -> i64 {
 - **惰性流由 `iter fn` 管道承担**（§6.2，`iter fn` 调用可作为 `|>` 链的流源原位展开，当前流源位处于 `E0109` 门禁）；
 - 中间集合若元素为视图，容器视图传染、缓冲归属与 `Origin` 并集传播规则归 [`R09`](./09_views_and_origin.md)。
 
-### 6.2 生成器 `iter fn` / `yield` 门禁边界
+### 6.2 生成器 `iter fn` / `yield` 原位展开语义与门禁边界
 
-**现行与门禁边界**：内建容器 / 区间上的 `iterate()` 与 `enumerate()`（[`R17 §4`](./17_builtins_registry.md) 形态列登记 `iter` 的条目）**现行可用**；用户自定义的 `iter fn` 声明、`yield` 语句与 `|>` 惰性流源位当前受特性门禁保护，使用报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`。
+**现行与门禁边界**：内建容器 / 区间上的 `iterate()`、`enumerate()`、`into_iterate()`（[`R17 §4`](./17_builtins_registry.md) 形态列登记 `iter` 的条目）与用户 `.jn` 自定义的自由 `iter fn`、固有 `impl`（含泛型 `impl<T>`）`iter fn` 及 `yield` 语句均**现行可用**（向官方 `std` 与全部用户包同步开放）；以下子形态按首版门禁继续受控：
 
-#### 6.2.1 语法
+- **解析期禁止（报 `E0105_PARSE_ERROR`）**：`trait` 声明与 `impl Trait` 中的 `iter fn`、带 `! ErrorSpec` 错误通道的 `iter fn`（`IterReturnSpec` 不含 `!`；需逐项报错误时令产出元素类型为 `T ! E`）、以及 `@spin iter fn`；
+- **首版模态与管道门禁（报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`）**：`iter fn (mut self, ...)`、非接收者 `mut`/`own` 形参（首版仅开放只读 `self`、`own self` 接收者与默认只读形参），以及 `<iter-call> |> ...` 惰性流管道源位。
 
-`iter fn` 在 `FnHeader` 上以 `iter` 前缀标记（[`R14 附录 A`](./14_grammar_reference.md)），函数体内可使用 `yield expr`（`YieldStmt`）：
+#### 6.2.1 语法、语境门禁与递归/深度硬上限
 
-```jenny skip=m6
+`iter fn` 由 `IterFnDecl` 声明（[`R14 附录 A`](./14_grammar_reference.md)），函数体内可使用 `yield expr`（`YieldStmt`）与无值 `return`（提前结束序列；写带值 `return expr` 报 `E0345_TYPE_MISMATCH`）：
+
+```jenny
 struct Seq<T: NonView> { data: Vec<T> }
 
 impl<T: NonView> Seq<T> {
@@ -396,21 +399,29 @@ impl<T: NonView> Seq<T> {
 }
 ```
 
+- **`yield` 语境门禁（`E0120_YIELD_OUTSIDE_ITER_FN`）**：`yield` 仅允许出现在 `iter fn` 函数体顶层及其常规控制流（`if` / `match` / `while` / `for`）内；出现在普通 `fn`、嵌套闭包体 `fn(...) { ... }` 或契约表达式内一律报 `E0120`；
+- **受限块禁 `yield`（`E0229_YIELD_IN_RESTRICTED_BLOCK`）**：严禁 `yield` 词法嵌套于 `mask [...] { ... }`、`uncheck(...) { ... }` 或 `rcheck(...) { ... }` 受限块内部（防原位展开将调用方循环体包入效果消解区或守卫区，另见 [`R04 §5`](./04_errors_and_effects.md)）；
+- **禁止递归环与嵌套展开上限（`E0354_ITER_FN_RECURSION_OR_DEPTH`）**：编译器对全部 `iter fn` 建有向调用依赖图 $G_{\text{iter}}$（涵盖直接调用与协议隐式 `iterate` / `into_iterate`）；存在直接自递归或互递归环，或非递归静态嵌套展开深度超过 **`MAX_ITER_INLINE_DEPTH = 16`** 时报 `E0354`。
+
 #### 6.2.2 核心裁定：`iter fn` 调用是原位展开的语法构造，不是值
 
-1. **不可逃逸与位置受限**：`iter fn` 的调用表达式**不产生值、无类型**，不能赋给变量、不能作为参数或返回值、不能存入容器。它只能出现在两个语法位置：(a) `for ... in <iter-call>` 的迭代源位置；(b) `|>` 惰性管道的流源位置（当前流源位受 `E0109` 门禁）。出现在其他任何位置静态拒绝，报 `E0349_ITER_CALL_NOT_VALUE`；禁止 `iter fn` 调用作消费式遍历迭代源（`own` 迭代源或 `own` 绑定位，报 `E0211`）；禁止括号或条件表达式包裹迭代源（报 `E0349`，见 §2.7 例外 2）；
-2. **不存在非融合降级路径**：“流融合”不是优化而是**定义**：`for x in c.items() { body }` 的语义恒等于将 `items` 体原位展开为循环骨架、将 `body` 代入 `yield` 点的代码，语义不依赖优化层级；
-3. **跨 `yield` 资源的析构时点**：`iter fn` 体内跨 `yield` 存活的 `NeedsDrop` 局部量，其析构时点等于原位展开后等价代码的词法作用域出口，与手写循环完全一致，保持确定性 RAII；
-4. **提前退出清理序**：消费者在 `for` 体内 `break` / `return` / `raise` / `?` 时，清理按展开后代码的词法嵌套序执行：迭代体局部量（内层）先按声明逆序析构，生成器跨 `yield` 局部量（外层）随后按声明逆序析构，整体严格 LIFO；
-5. **与 `for` 循环的分流关系**：
-   - `for x in c`（`c` 为容器值 / 借用）：元素借用绑定遍历（[`R08 §4.4`](./08_ownership_and_borrowing.md)），循环期容器结构冻结；
-   - `for x in c.items()`（`iter fn` 调用）：原位展开；
-   - `for i, item in c.enumerate()`：`enumerate()` 本身即内建 `iter fn`，每次 `yield` 产出 `(isize, T)` 二元负载，由 `for` 双绑定解构。
+1. **不可逃逸与位置受限**：`iter fn` 的调用表达式**不产生值、无类型**，不能赋给变量、不能作为参数或返回值、不能存入容器。它只能出现在：(a) 借用 `for ... in <iter-call>`（针对无 `self` 或只读 `self` 的 `iter fn`）与消费 `for own ... in own <iter-call>`（针对 `own self` 消费 `iter fn`）的直接迭代源位置；(b) `|>` 惰性管道左端流源位置（当前受 `E0109` 门禁）。出现在其他任何位置静态拒绝，报 `E0349_ITER_CALL_NOT_VALUE`；禁止将借用 `iter fn` 调用作消费式遍历迭代源、或将消费 `iter fn` 缺 `own` / 配双绑定使用（报 `E0211`）；禁止括号或条件表达式包裹迭代源（报 `E0349`，见 §2.7 例外 2）；
+2. **假设-保证双边契约与两档结构化展开**：
+   - **定义侧契约**：检查器将每条 `yield` 抽象为一次不透明同步调用并建立 CFG 分叉（正常恢复边 + 提前退出按 LIFO 逆序析构全部活跃局部与消费态 `__iter_self` 残余槽位边），在定义模块独立完成 100% 静态检查（允许 `pub iter fn` 读取本结构体私有字段并调用本模块私有辅助函数）；
+   - **调用侧契约与卫生展开**：调用点强制履行借用冻结（本地/独占走 [`R08 §4.4`](./08_ownership_and_borrowing.md)，经 `gc` 共享边走 [`R13 §8.5`](./13_gc_and_managed_heap.md) 整段 `KB` 读守卫，视图产出经 `gc` 路径走 [`R13 §8.1`](./13_gc_and_managed_heap.md) `E0215`）；后端基于已解析唯一符号身份（`SymbolId`）执行卫生展开，零变量名捕获；
+   - **两档展开策略**：单 `yield` 站点（$m = 1$）直接原位内联调用方循环体；多 `yield` 站点（$m \ge 2$）将调用方循环体外提为唯一一份不可逃逸局部函数，经无冲突控制码（`0` 继续、`1` 本层 `break`、`2` 外层 `return`/`raise`/`?`、`3 + 2k` 外层 `break :outer`、`4 + 2k` 外层 `continue :outer`）与嵌套逐层转译分派，严禁跨块回跳，取消站点个数人为上限；
+3. **跨 `yield` 资源的析构时点**：`iter fn` 体内跨 `yield` 存活的 `NeedsDrop` 局部量，其析构时点等于展开后等价代码的词法作用域出口，保持确定性 RAII；
+4. **提前退出与可恢复故障清理序**：消费者在 `for` 体内执行 `continue`、`break`、`break :outer` / `continue :outer`、`return` / `raise` / `?` 或运行期触发可恢复故障时，清理严格按嵌套作用域链 $\text{Scope}_{\text{body}} \to \text{Scope}_{\text{yield\_bind}} \to \text{Scope}_{\text{iter\_inner}} \to \dots \to \text{Scope}_{\text{iter\_root}}$ 逆序 LIFO 执行；消费迭代 `__iter_self` 精确析构剩余未产出槽位且 `DropEff` 自动计入调用方；`iter fn` 体内无值 `return` 仅结束当前序列、不触发外层调用方返回；
+5. **一元 vs 二元负载分流与 `for` 协议**：
+   - **借用 `iter fn`（无 `self` 或只读 `self`）**：若声明返回类型在泛型代入与别名展开前语法写成顶层二元组 `-> (A, B)`，体内全部 `yield` 须为二元形态 `yield (e1, e2)`（不构造运行期元组对象），调用点须双绑定 `for k, v in ...`（单绑定报 `E0345`）；其余均为一元 `yield e`；
+   - **消费 `iter fn (own self)`**：统一按一元载荷处理，返回 `-> (K, V)` 时产出拥有型元组值 `yield (own a, own b)`，调用点写 `for own (k, v) in own c` 或 `for own pair in own c`（亦支持显式 `for own pat in own c.drain(...)`）。
 
-#### 6.2.3 `yield` 的绑定规则
+#### 6.2.3 `yield` 与 `yield own` 的绑定规则
 
-- `yield expr` 产出的元素在消费者侧以**借用绑定**接收（三禁忌适用）；`TrivialCopy` / `SharedValue` 元素按 §4.3 的拷贝 / `retain` 规则绑定；
-- **严禁 `yield own <元素>`**（把容器元素的 `UniqueMove` 所有权移出会造成二次迭代双释放）——`UniqueMove` 元素容器经 `iter fn` 遍历时，元素投影为只读借用绑定；消费式移交的唯一合法形态是 `for own x in own c`（[`R08 §4.5`](./08_ownership_and_borrowing.md)）。
+- **借用生成器（无 `self` 或只读 `self`）**：`yield expr` 产出的元素在消费者侧按 [`R08 §4.1`](./08_ownership_and_borrowing.md) 四分流接收（`UniqueMove` 为只读借用绑定，三禁忌适用）；**严禁写 `yield own`**（违者报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
+- **消费生成器（`own self`）**：
+  - 当操作数为拥有型**具名位置**且类型为 `UniqueMove`、`SharedValue` 或未定泛型形参 `T` 时，**必须**显式写 **`yield own item`**（漏写 `own` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
+  - 当操作数为具体 `TrivialCopy` 具名位置、视图或任意**右值临时量**（如函数返回值 `make()`、结构体构造、元组构造 `(own entry.key, own entry.val)`、字面量）时，**直接写 `yield expr`**，不写外层 `own`（多写外层 `own` 报结构化警告 **`W0203_REDUNDANT_OWN`**）。
 
 ---
 

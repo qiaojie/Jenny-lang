@@ -1,0 +1,41 @@
+// H20（复核轮）本地：单 yield 委托链中调用方循环体 return / ? 提前退出（双层委托 + 调用方 String / heap 局部），双端一致零泄漏
+// expect: -
+// ret: 5047
+error E { Bad }
+struct Box { v: i64 }
+iter fn inner(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    val h: heap Box = new heap Box { v: i }
+    yield h.v
+    i = i + 1
+  }
+}
+iter fn outer(n: i64) -> i64 {
+  val tag: String = String.from_str("o")
+  for x in inner(n) {
+    yield x + tag.len().as<i64>()
+  }
+}
+fn chk(x: i64) -> i64 ! E {
+  if x == 3 { raise E.Bad }
+  return x
+}
+fn f_ret() -> i64 {
+  for v in outer(10) {
+    val s: String = String.from_str("r")
+    if v == 5 { return v * 1000 }
+  }
+  return 0
+}
+fn f_q() -> i64 ! E {
+  var acc: i64 = 0
+  for v in outer(10) {
+    acc = acc + chk(v)?
+  }
+  return acc
+}
+fn run() -> i64 {
+  val q: i64 = f_q() catch _ { 47 }
+  return f_ret() + q
+}

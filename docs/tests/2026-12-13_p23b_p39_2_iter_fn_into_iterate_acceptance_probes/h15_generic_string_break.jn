@@ -1,0 +1,48 @@
+// H15 本地：泛型 impl<T> 借用 iter fn 与泛型消费 into_iterate 以 String 实例化，泛型调用方 + 中途 break 零泄漏
+// expect: -
+// ret: 2306
+struct Wrap<T: NonView> {
+  xs: Vec<T>,
+}
+impl<T: NonView> Wrap<T> {
+  iter fn iterate(self) -> T {
+    var i: isize = 0
+    while i < self.xs.len() {
+      yield self.xs[i]
+      i = i + 1
+    }
+  }
+  iter fn into_iterate(own self) -> T {
+    val Wrap { own xs } = own self
+    for own x in own xs {
+      yield own x
+    }
+  }
+}
+fn count<T: NonView>(w: Wrap<T>) -> i64 {
+  var n: i64 = 0
+  for x in w {
+    n = n + 1
+    if n == 2 { break }
+  }
+  return n
+}
+fn run() -> i64 {
+  var xs: Vec<String> = Vec.new()
+  xs.push(String.from_str("a"))
+  xs.push(String.from_str("bb"))
+  xs.push(String.from_str("ccc"))
+  val w: Wrap<String> = Wrap { xs: own xs }
+  var s: i64 = count(w) * 1000
+  for own t in own w {
+    s = s + t.len().as<i64>() * 100
+    if t.len() == 2 { break }
+  }
+  var ys: Vec<String> = Vec.new()
+  ys.push(String.from_str("zzzzzz"))
+  val w2: Wrap<String> = Wrap { xs: own ys }
+  for own t in own w2 {
+    s = s + t.len().as<i64>()
+  }
+  return s
+}

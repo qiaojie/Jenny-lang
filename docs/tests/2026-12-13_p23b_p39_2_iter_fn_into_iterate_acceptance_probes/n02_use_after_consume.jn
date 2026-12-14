@@ -1,0 +1,10 @@
+// N02 本地：for own 消费后再使用源容器必须拒绝
+// expect: E0201
+fn bad() -> isize {
+  var v: Vec<String> = Vec.new()
+  v.push(String.from_str("a"))
+  for own s in own v {
+    val t = s
+  }
+  return v.len()
+}

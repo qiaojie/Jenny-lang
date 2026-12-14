@@ -730,17 +730,10 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
         "utf8",
       );
       assertDualPassInt(dir, sharedCache, fBrk, "test_break", 50, sanFlags);
-      // 反向探针：真用户 iter fn 仍抛 DOMAIN_DEFERRED_TO_V0_3
+      // P-23b 正向探针：用户自定义 iter fn 在双端正常原位展开并通过 ASan/UBSan
       const fIter = join(dir, "user_iter.jn");
-      writeFileSync(fIter, "iter fn gen() -> i64 { yield 1 }\nfn main() { for x in gen() { assert(x == 1) } }\n", "utf8");
-      const prepIter = prepareCheckedCoreProgram(fIter, { targetPtrBytes: 8 });
-      assert.throws(
-        () => generateC99Program({ files: prepIter.coreFiles, blueprintFiles: prepIter.blueprintFiles, entryFile: fIter }),
-        (err: unknown) =>
-          err instanceof C99UnsupportedError &&
-          (err.code === "DOMAIN_DEFERRED_TO_V0_3" || err.code === "C99_UNSUPPORTED_FN"),
-        "用户自定义 iter fn 必须继续抛 DOMAIN_DEFERRED_TO_V0_3 / C99_UNSUPPORTED_FN",
-      );
+      writeFileSync(fIter, "iter fn gen() -> i64 { yield 1 }\nfn main() { var s: i64 = 0; for x in gen() { s = s + x }; assert(s == 1) }\n", "utf8");
+      assertDualPassVoid(dir, sharedCache, fIter, "main", sanFlags);
     });
 
     // =========================================================================

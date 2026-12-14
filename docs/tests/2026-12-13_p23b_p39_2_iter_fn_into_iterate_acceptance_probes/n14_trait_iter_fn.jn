@@ -1,0 +1,5 @@
+// N14 本地：trait 中声明 iter fn 解析期报 E0105
+// expect: E0105
+trait Src {
+  iter fn items(self) -> i64
+}

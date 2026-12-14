@@ -1,0 +1,23 @@
+// M02 模块限定：ring.evens(...)、ring.Ring.make、限定类型位，结果与 M01 一致
+// expect: -
+// ret: 970
+import ring
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in ring.evens(4) {
+    s = s + x
+  }
+  val r: ring.Ring = ring.Ring.make(5, 7)
+  for x in r {
+    s = s + x * 10
+  }
+  for k, v in r.pairs() {
+    s = s + k.as<i64>() + v
+  }
+  val r2: ring.Ring = ring.Ring.make(100, 200)
+  for own y in own r2 {
+    s = s + y
+  }
+  return s
+}

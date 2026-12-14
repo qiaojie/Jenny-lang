@@ -243,6 +243,16 @@ $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{
 | `async fn` 取消（`v0.4`） | 无 | 吸收：`mut` 实参是原地借用，被调方已直接写入调用方位置 |
 | 故障（开发配置终止进程；生产配置拆除所在隔离单元） | — | 不需要：该单元之后不再执行 |
 
+### 4.3 生成器 `YieldOrigin(iter_fn)` 并集与 `LocalFrame(iter_fn)` 逃逸分工
+
+对用户 `iter fn`（[`R01 §6.2`](./01_declarations_expressions_and_control_flow.md)），视图流引擎在定义体汇总全部 `yield` 站点的来源并集，记入 `FlowImpl` 的 `ret` 通道作为 **`YieldOrigin(iter_fn)`**（跨模块沿 `.jnsum` / 依赖闭包拓扑序传递）：
+
+- **源自形参或静态（`In(p)` / `Place(p)` / `Static`）**：调用点按 §4.2 映射到调用方实参（例如 `pub iter fn split_byte(s: str, sep: u8) -> str` 推导 `YieldOrigin = { In(s) }`，则 `for seg in split_byte(line, 44u8) { return seg }` 在 `line` 为入参时合法通过，在 `line` 源自局部 `String` 时精确报 `E0207`）；若 `YieldOrigin` 含 `In(p)` 或 `Place(p)` 且对应实参路径穿过 `gc` 共享边，调用点按 [`R13 §8.1`](./13_gc_and_managed_heap.md) 静态报 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**；
+- **源自 `iter fn` 自身局部帧（`LocalFrame(iter_fn)`）**：允许在 `iter fn` 定义体内 `yield` 局部视图，并在调用方 `for` 循环体内只读消费；但严禁逃出当次 `for` 块寿命，逃逸时按 §3 精确分流：
+  1. 赋给块外更长寿变量、存入结构体字段或容器：按 §3.1 报 **`E0203_VIEW_STRUCT_ESCAPE`**；
+  2. 经块尾表达式含块内局部令牌流入外层绑定：按 §3.2 报 **`E0202_VIEW_INVALIDATION`**；
+  3. 经 `return` 或函数尾返回：按 §3.3 报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**。
+
 ---
 
 ## 5. 与 `R08` 的边界及规范性正反例语料

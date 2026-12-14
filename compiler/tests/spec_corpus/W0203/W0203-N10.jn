@@ -1,0 +1,13 @@
+// case: W0203-N10
+// spec: R08 §4.5、R15（P-23b v1.2）：消费式 iter fn 对右值元组临时多余写 yield own 报 W0203
+// expect: W0203
+// mode: run
+// milestone: M5
+
+struct Bag { k: String, v: i64 }
+
+impl Bag {
+  iter fn into_iterate(own self) -> (String, i64) {
+    yield own (own self.k, self.v)
+  }
+}

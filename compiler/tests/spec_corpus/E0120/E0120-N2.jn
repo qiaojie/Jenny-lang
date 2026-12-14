@@ -1,0 +1,13 @@
+// case: E0120-N2
+// spec: R01 §6.2、R15（P-23b v1.2）：iter fn 内嵌套闭包体出现 yield 报 E0120
+// expect: E0120
+// mode: run
+// milestone: M5
+
+iter fn bad() -> i64 {
+  val f = fn[]() -> void {
+    yield 1
+  }
+  f()
+  yield 2
+}

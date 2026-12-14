@@ -1,0 +1,27 @@
+// H17 本地：借用 iter fn 委托另一个单 yield iter fn（协议隐式 for x in s 在 iter fn 体内 + 条件 yield），双端须一致
+// expect: -
+// ret: 412
+struct S { v: Vec<i64> }
+impl S {
+  iter fn iterate(self) -> i64 {
+    for x in self.v {
+      yield x * 2
+    }
+  }
+}
+iter fn evens(s: S) -> i64 {
+  for x in s {
+    if x % 4 == 0 { yield x }
+  }
+}
+fn run() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  val s = S { v: own v }
+  var t: i64 = 0
+  for x in s { t = t + x }
+  for x in evens(s) { t = t + x * 100 }
+  return t
+}
