@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,7 @@
 | P03 | T-20261214-fvm-3a-aggregates-invariant-calls | 验收线退回（含健全性缺陷 1 个，自主返工）：【健全性，必改】vir_lower.ts 的 BinaryExpr 分支对聚合体 ==/!= 按操作数类型递归检查 | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P04 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §1 文件边界禁止改 compiler/src/sema/**，铁律 2 要求单一真 | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P05 | T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a 返工复核：构造点锁已补齐（V4 现被击杀），首轮 H01/H01b 及多种变体已失败关闭；但分量的 == ：FVM-3a 给形式化验证器加上了聚合 | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
-| P06 | T-20261214-fvm-3a-aggregates-invariant-calls | 【R1 真值表第 7 行改判，健全性必改】“trait 默认体 @operator("==") 织入 + 固有同名 eq 遮蔽”在 fv 一侧必须算作“含用户  | 高 | 待处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
+| P06 | T-20261214-fvm-3a-aggregates-invariant-calls | 【R1 真值表第 7 行改判，健全性必改】“trait 默认体 @operator("==") 织入 + 固有同名 eq 遮蔽”在 fv 一侧必须算作“含用户  | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -155,6 +155,12 @@
 - **做了什么**：已按 Q1 决策 A 完成本轮返工：把“哪些类型有用户自定义相等比较”的提供者枚举下沉到中立语义层，由静态检查器和形式化验证器共用这一份逻辑，彻底删掉了形式化验证器里原本单独维护的扫描表，并针对 trait 默认体织入、固有同名方法遮蔽以及跨模块仅在实现文件里定义相等比较等边界全部收紧为安全拒绝并补齐了真实 Z3 锁定测试。重构后对 4563 个现有文件做新旧对照检查结果零差异，13 项纯单元测试、45 项真实 Z3 健全性测试、3 项定向撤回变异以及 50/50 全量回归和预检全部通过。排查过程中发现的“trait 默认体被固有方法遮蔽时检查器与运行期不一致”以及“编译期求值第三份副本待收敛”两项既有问题已分别登记台账交后续排期，本单待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m26s · 测试耗时 16m22s · Token 708.2k（in 660.9k / out 47.3k / think 13.0k / cache 18.51M） · 7 轮
 - **相关产出**：提交 `3abae32e` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 17：主控预检与全量回归（2026-12-14 12:07:35 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261214-fvm-3a-aggregates-invariant-calls。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m45s
+- **相关产出**：提交 `cb10f815`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -162,8 +168,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h39m（Agent 1h46m + 测试 53m23s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h45m（Agent 1h46m + 测试 59m8s）
 - **累计 Token 与费用**：agy 2.48M · claude 23.73M ($12.42)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 9 项）**：
