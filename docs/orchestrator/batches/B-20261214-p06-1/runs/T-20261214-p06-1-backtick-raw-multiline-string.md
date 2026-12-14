@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p06-1
-- 工作分支：orch/T-20261214-p06-1-backtick-raw-multiline-string；最新提交：4c65b8ce
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h10m（Agent 51m8s + 测试 18m51s）；消耗：agy 1.12M · claude 3.15M ($1.98)
+- 工作分支：orch/T-20261214-p06-1-backtick-raw-multiline-string；最新提交：9dfb67e0
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h18m（Agent 51m8s + 测试 27m33s）；消耗：agy 1.12M · claude 3.15M ($1.98)
 
 ## 状态迁移
 
@@ -19,11 +19,15 @@
 | 2026-12-14 16:19:01 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（RUNTIME_ERROR）；决策单 docs/orchestrator/batches/B-20261214-p06-1/decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md |
 | 2026-12-14 16:21:05 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 B，续跑（→ IMPLEMENTING）；顺手修复 |
 | 2026-12-14 16:35:19 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 071b91f4 |
+| 2026-12-14 16:44:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261214-p06-1-backtick-raw-multiline-string |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m15s · regress 6m26s · regress --catalog 0s；合计 8m41s
 - verify：通过 @ab5222ee（第 1 次，521.0s；regress 50/50）
+- 预检分步耗时：preflight 8s · regress 8m34s · regress --catalog 0s；合计 8m42s
+- preflight：退出码 0；regress 50/50；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

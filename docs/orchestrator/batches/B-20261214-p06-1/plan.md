@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
+| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261214-p06-1-backtick-raw-multiline-string | P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz：P06-1（反引号单/多行免转义字面量 | 高 | 待处理 | [issues/T-20261214-p06-1-backtick-raw-multiline-string.md](issues/T-20261214-p06-1-backtick-raw-multiline-string.md) | — |
+| P01 | T-20261214-p06-1-backtick-raw-multiline-string | P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz：P06-1（反引号单/多行免转义字面量 | 高 | 已处理 | [issues/T-20261214-p06-1-backtick-raw-multiline-string.md](issues/T-20261214-p06-1-backtick-raw-multiline-string.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +85,12 @@
 - **做了什么**：已按 Q1=B 授权顺手将 E49 的两份 D397 回归探针改为内置夹具源码（未触碰只读归档目录），随后在干净工作区跑通了主控全量自检 verify：50 项回归门禁全部通过、回测清单一致、影响面与预测完全吻合、7 项补丁普查指标全为零增长。反引号单/多行免转义字面量、闭合缩进剥离与 E0119 全链路透传、10 处字符串解码统一收归、5 项撤回变异、跨序复核与新种子差分模糊均已提交态实测通过。任务日志、交接完成汇总、P-06 提案状态与 D251 待验收轨迹已收口提交，现呈交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m30s · 测试耗时 8m41s · Token 101.0k（in 84.5k / out 16.6k / think 3.3k / cache 2.29M） · 3 轮
 - **相关产出**：提交 `071b91f4` · [docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [docs/handoff/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-14 16:44:06 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261214-p06-1-backtick-raw-multiline-string。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m42s
+- **相关产出**：提交 `9dfb67e0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,8 +98,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p06-1-backtick-raw-multiline-string · P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h10m（Agent 51m8s + 测试 18m51s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h18m（Agent 51m8s + 测试 27m33s）
 - **累计 Token 与费用**：agy 1.12M · claude 3.15M ($1.98)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [详细流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md)
 - **需你留意的任务事项（共 5 项）**：
