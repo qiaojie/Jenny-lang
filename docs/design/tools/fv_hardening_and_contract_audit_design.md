@@ -1,27 +1,28 @@
 # Jenny 形式化验证健全性加固、契约质量审计与安全消检细化方案
 
-- **状态**：📋 **`v1` 初稿（2026-12-14），待评审与 `FVH-Q1`～`FVH-Q6` 拍板**（基于 `develop @ ae7590af0` 对现行 `compiler/src/fv/` 的源码级交叉审计；**拍板前不修改现行规范卷、真值源与编译器代码**）
+- **状态**：✅ **`v2` 已整案拍板（2026-12-14）**——用户确认 `FVH-Q1`～`FVH-Q8` 全部按推荐方案拍板，已完整闭环独立红队评审（[附录 A](#附录-a独立红队评审claude-acceptance2026-12-14)，2 Blocker / 7 Major / 8 Minor）；跨档重译契约证出 `ensures false` 健全性缺陷已领号登记为 [`D479`](../../ledger/compiler.md#d479) 并升格纳入 **Phase 1 必做（`FVM-4`）**；逐项修订对账与拍板记录见[附录 B](#附录-bv1--v2-独立评审修订对账表与整案拍板记录2026-12-14)。
+- **历史状态**：`v1` 初稿（2026-12-14，基于 `develop @ ae7590af0` 源码交叉审计；同日经 `claude-acceptance` 在 `develop @ 5986b05e1` + Z3 5.4.1 + Lean `v4.35.0` 独立红队评审产出 2 Blocker / 7 Major / 8 Minor 及 18 个实测探针，见附录 A）
 - **定位**：承接 [`cleverlang_survey_and_fv_insights.md`](../../research/cleverlang_survey_and_fv_insights.md) 调研结论，作为 [`P-41 v2.1`](../specs/proposal/user_formal_verification_proposal.md) 与 [`formal_verifier_mvp_design.md v2.1`](./formal_verifier_mvp_design.md) 的**增量加固与后续工具链细化设计**，系统覆盖：
-  1. **Phase 1 收口加固（`v0.3`）**：修复对标 CleverLang 历史事故在现行 `fv/` 源码中交叉审计出的 3 项健全性/一致性边界（`while` 条件副作用停机度量采样错位、规约表达式良定义性与 `Int`/`BitVec` 双档语义分裂、`FVM-3b` 视图符号范围外溢防线），并增补零额外进程的**契约空洞检测（Vacuity Check）**；
-  2. **Phase 2 扩展（`v0.4` V1）**：面向 `.jni` 蓝图钉死度的**规约变异审计（`--spec-mutate`）**、化解 `P41-Q13` `unproven` 档跨边界越界 UB 风险的 **`f` / `f$verified_impl` 入口包装器分流**、**`--verify-elisions` 消检毒丸构建**、存活检查代价归因以及 **`Tapestry.lock` 依赖可达信任表面锁定**；
-  3. **Phase 3 扩展（`v0.4` V2）**：79 行级**双 `.olean` 骨架环境比对防 AI 伪证审计**、**`--cross-check-lean` 双翻译器对账**，以及 `@refines(P0)` 的 **`jrt` 前置差分短路 + `foldNat_sim` 跨步长循环模拟引理库**。
+  1. **Phase 1 收口必做加固（`v0.3` `FVM-3b` / `FVM-4`）**：根治对标 CleverLang 历史事故与红队评审在现行 `fv/` 源码中实测复现的 3 项健全性问题——① `while` 条件副作用停机度量采样错位与收尾块冗余非负检查（F1 + `Fm2`）；② **规约子句分层良定义性与跨编码档语义统一（F2 / `FB1` / [`D479`](../../ledger/compiler.md#d479)，堵死 `TCB = 0` 证出 `ensures false`）**；③ `FVM-3b` 视图符号路径门控与隐式不变式纵深断言（F3 + `Fm6`）；并在 Phase 2 起点小单 `FVM-5` 增补零额外进程的**契约空洞检测（Vacuity Check，F4a）**；
+  2. **Phase 2 扩展（`v0.4` V1）**：面向 `.jni` 蓝图钉死度的**`jrt` 差分见证驱动规约变异审计（`--spec-mutate`）**、化解 `P41-Q13` `unproven` 档跨边界越界 UB 风险的**零 TCB 前提 `<f>` / `__jn_vimpl_<f>` 双入口包装器分流**、单次求值辅助函数形态的 **`--verify-elisions` 消检毒丸构建**，以及对接 `jenny query` 既有 `SiteReport` / `safety` 镜的存活检查与 TCB 归因（包级锁文件另立包管理提案）；
+  3. **Phase 3 扩展（`v0.4` V2）**：**双 `.olean` 全骨架常量等价校验 + `leanchecker` 内核重放四道防伪证审计**、**`--cross-check-lean` 双翻译器对账**，以及 `@refines(P0)` 的 **Z3 模型枚举 + `jrt` 前置差分短路与带早退状态的循环模拟引理库**。
 - **关联文档**：[`P-41 v2.1`](../specs/proposal/user_formal_verification_proposal.md)、[`formal_verifier_mvp_design.md v2.1`](./formal_verifier_mvp_design.md)、[`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)、[`compiler_query_and_audit_design.md`](./compiler_query_and_audit_design.md)
 
 ---
 
-## 1. 背景与现行 `compiler/src/fv/`（`develop @ ae7590af0`）交叉审计发现
+## 1. 背景与现行 `compiler/src/fv/`（`develop @ 5986b05e1`）交叉审计与实测发现
 
-截至 `develop @ ae7590af0`，Jenny 用户级形式化验证器已完成 `FVM-1`、`FVM-2`、`FVM-3a` 三个切片验收合入。利用 CleverLang 在 `SPEC-v1`～`v3` 中公开的历史翻译器健全性缺陷清单，对现行 [`compiler/src/fv/`](../../../compiler/src/fv/) 15 个源文件做逐行反向审计后，确认了 **2 项现存源码级隐患（F1、F2）**、**1 项 `FVM-3b` 必防高危陷阱（F3）**，以及 **1 项 AI 写契约场景的关键工具缺口（F4）**：
+截至 `develop @ 5986b05e1`，Jenny 用户级形式化验证器已完成 `FVM-1`、`FVM-2`、`FVM-3a` 三个切片验收合入（现行套件规模：纯 Node 单元 `13/13` + Z3 健全性 `45/45`）。结合 CleverLang `SPEC-v1`～`v3` 历史翻译器缺陷清单与独立红队实测（[探针目录](../../tests/2026-12-14_fv_hardening_review_probes/README.md)），在现行 [`compiler/src/fv/`](../../../compiler/src/fv/) 15 个源文件中锁定了 **2 项已实测复现的 Soundness 缺陷（F1、F2/`FB1`/`D479`）**、**1 项 `FVM-3b` 必防路径泄漏边界（F3）**，以及 **1 项 AI 写契约场景的工具缺口（F4）**：
 
-### 1.1 发现 F1（停机性 Soundness 缺陷）：`while` 条件含 `mut` 调用时 `decreases` 快照采样晚于 `condStmts`
+### 1.1 发现 F1（停机性 Soundness 缺陷，探针 `p01`/`p10`/`p11` 实测复现）：`while` 条件含 `mut` 调用时 `decreases` 快照采样晚于 `condStmts`
 
 - **源码定位**：[`vir_lower.ts`](../../../compiler/src/fv/vir_lower.ts) L1610–L1611 与 [`loop_cut.ts`](../../../compiler/src/fv/loop_cut.ts) L270–L324、L357–L387。
-- **机理复盘**：
-  1. `lowerWhileStmt` 允许 `while` 条件表达式调用带 `mut` 实参的函数（如 `while step(mut x)`），其状态更新语句落入 `spec.condStmts`；
-  2. `cutLoop` 在 L273 对写入集（已正确包含 `condStmts`）执行 `havoc` 设循环头初值 $x_{\text{head}}$，随后在 **L284 先执行 `cutStmts(spec.condStmts, ctx)`** 将 `x` 更新为 $x_{\text{after\_cond}}$；
-  3. 然而在 **L309（进入 `bodyBlock` 后）才采样停机度量快照 `d0 := dec.expr`**——此时 `d0` 采到的是 $x_{\text{after\_cond}}$ 而非循环头的 $x_{\text{head}}$；
-  4. 循环体收尾块 `latchBlock`（L383，位于下一轮 `condStmts` **之前**）校验 `d_cur < d0`。
-- **触发反例（死循环误判证毕）**：
+- **机理与实测复盘**：
+  1. `lowerWhileStmt` 允许 `while` 条件表达式调用带 `mut` 实参的函数（如 `while step(mut x)`、短路条件 `while flag && bump(mut x)` `p10`），其状态更新语句落入 `spec.condStmts`；
+  2. `cutLoop` 在 L273 对写入集（已包含 `condStmts`）执行 `havoc` 设循环头初值 $x_{\text{head}}$，随后在 **L284 先执行 `cutStmts(spec.condStmts, ctx)`** 将 `x` 更新为 $x_{\text{after\_cond}}$；
+  3. 在 **L309（进入 `bodyBlock` 后）才采样停机度量快照 `d0 := dec.expr`**——采到的是 $x_{\text{after\_cond}}$ 而非循环头的 $x_{\text{head}}$，随后在 `latchBlock`（L383，下一轮 `condStmts` 之前）校验 `d_cur < d0`；
+  4. 此外，收尾块 `latchBlock` 重复发射了 `0 <= D_next` 非负检查，导致步长 2 合法越过上界后退出的终止循环被误报 `decreases_nonneg` 失败（探针 `p12` 实测复现，闭环 `Fm2`）。
+- **触发反例（死循环误判证毕，`p01` / `run/p01r` 实测确认）**：
   ```jenny
   @verify("full")
   fn bump(mut x: i64) -> bool
@@ -43,19 +44,24 @@
       }
   }
   ```
-  在 `jrt` 与 C99 中，`x` 按 `5 -> 6 (cond) -> 5 (body) -> 6 (cond)...` 永久死循环；但在现行 `loop_cut.ts` 中，Havoc $x_{\text{head}} = 5 \xrightarrow{\text{cond}} x_{\text{after\_cond}} = 6 = d_0 \xrightarrow{\text{body}} x_{\text{latch}} = 5 < d_0 = 6$，Z3 对 `decreases_strict` 返回 `unsat`，将死循环误判为必然停机！
+  在 `jrt` 中该循环因永久死循环耗尽计步预算（`run/p01r`），但在现行 `loop_cut.ts` 下 $x_{\text{head}} = 5 \xrightarrow{\text{cond}} d_0 = 6 \xrightarrow{\text{body}} x_{\text{latch}} = 5 < 6$，`jenny verify` 对 `p01`、`p10`（短路）、`p11`（多维字典序 `decreases k, x`）均误判 `verified`（退出码 `0`）。
 
-### 1.2 发现 F2（规约良定义性与双档语义分裂）：`inSpecExpr` 跳过故障检查导致伪真契约及 `Int`/`BitVec` 结论翻转
+### 1.2 发现 F2（验证器内部跨档重译 Soundness 缺陷 [`D479`](../../ledger/compiler.md#d479)，探针 `p02`–`p05`/`p07` 实测复现）：`inSpecExpr` 吞没故障且跨编码档重译契约可在 `TCB = 0` 下证出 `ensures false`
 
-- **源码定位**：[`vir_lower.ts`](../../../compiler/src/fv/vir_lower.ts) L713、L745、L859、L897 与 [`smt_emit.ts`](../../../compiler/src/fv/smt_emit.ts) L174–L186、L229–L254。
-- **机理复盘**：
-  1. **契约自身故障被静默吞没（偏离 `R05 §2.2` Debug 断言语义）**：`inSpecExpr == true` 时，`vir_lower.ts` 跳过了除零、移位超宽、一元取负与加减乘溢出目标生成，且 L745 对规约中的 `&&`/`||` 未按短路分支隔离右侧良定义性。在 SMT-LIB2 中 `(jn_tdiv x 0)` 是确定性全函数，因此 `ensures x / 0 == x / 0`（或 `FVM-3b` 接入下标后的 `ensures s[999] == s[999]`）会因 `=` 自反性直接被 Z3 判为 `unsat`（证毕），而 `jrt` / Debug C99 在返回点求值该契约断言时直接报 `DIVISION_BY_ZERO` / `INDEX_OUT_OF_BOUNDS` 崩溃！
-  2. **`Int` 与 `BitVec` 双档对同一契约的语义不一致**：在 `inSpecExpr` 中，算术表达式 `a + b` 未标记 `mathOnly: true`。当函数体不含位运算（走 `Int` 档）时，`ensures x + 1 > x` 按无界数学整数求值恒为**真**（哪怕 `x == i64.MAX`）；但只要函数体内新增一行无关位运算 `val _m = x & 1` 触发 `usesBitwise = true` 整函数切至 `BitVec` 档，`ensures x + 1 > x` 立即变成 64 位回绕 `(bvadd x 1)`，在 `x == i64.MAX` 处回绕为 `i64.MIN` 被判为**假（`sat`）**！函数的契约真伪不应随函数体内部是否用了 `&` 算符而翻转。
+- **源码定位**：[`vir_lower.ts`](../../../compiler/src/fv/vir_lower.ts) L713、L745、L859、L897、[`vir_call.ts`](../../../compiler/src/fv/vir_call.ts) L599 与 [`smt_emit.ts`](../../../compiler/src/fv/smt_emit.ts) L174–L186、L229–L254。
+- **机理与实测复盘（闭环 `FB1` & `Fm1`）**：
+  1. **跨函数编码档位重译直接破坏验证器自身健全性（`p04` / `p05` / `p07` 实测）**：`inSpecExpr == true` 时，`+`/`-`/`*` 未标 `mathOnly`——在 `Int` 档按无界数学整数求值，在 `BitVec` 档按位宽回绕求值；而 `vir_call.ts` L599 按**调用方**当前编码档从 Core AST 重新降级被调方契约：
+     - **`p04`（`BitVec` 被调方 → `Int` 调用方）**：被调方在 `BitVec` 档证毕 `requires x == i64.MAX; ensures x + 1 < 0`（64 位回绕为 `i64.MIN < 0`）；`Int` 档调用方调用它后 `assume(i64.MAX + 1 < 0)`（无界整数恒假），在 **`TCB = 0` 下直接将 `ensures false` 证毕**！
+     - **`p05`（`Int` 被调方 → `BitVec` 调用方）**：`Int` 档引理证毕 `ensures x + 1 > x`，`BitVec` 档 `panic_free` 调用方 `assume` 后反推 `x != i64.MAX`，误证自身 `x + 1` 不溢出（`jrt` 与 C99 `--release` 传 `MAX` 均报 `INTEGER_OVERFLOW`，`run/p05r`）；`requires` 方向 `p07` 同理。
+  2. **单函数内运行期契约故障被吞没与双档翻转（`p02` / `p03` 实测）**：
+     - 对运行期真实求值的函数 `requires`/`ensures` 与 `struct invariant`（`R05 §2.2`），`inSpecExpr` 跳过了除零、移位超宽、下标与有界溢出检查：`ensures x / 0 == x / 0` 因 SMT 全函数自反性直接证毕，而 `jrt` 与 C99 `--release` 均报 `DIVIDE_BY_ZERO`（`p02` / `run/p02r`）；
+     - 同一 `ensures x + 1 > x`，函数体无位运算时 `Int` 档判 `verified`，函数体仅加一行无关绑定 `val _m: i64 = x & 1` 切入 `BitVec` 档即翻转为 `falsified`（`p03`）。
+  3. **运行期契约与纯擦除规约的物理分野（闭环 `FM1`）**：[`R05 §2.2`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证) 第 87 行明定**循环 `invariant` / `decreases` 与函数 `decreases` 在运行期完全透明擦除**（`run/p06` 实测循环 `invariant i / z == i / z` 在 `z = 0` 下 `jrt` 正常通过），二者不跨函数边界 `assume`，必须与跨边界且运行期求值的 `requires` / `ensures` / `struct invariant` 区分建模。
 
-### 1.3 发现 F3（`FVM-3b` 前置高危预警）：路径局部视图符号的范围约束严禁挂入顶层 `enforceRange`
+### 1.3 发现 F3（`FVM-3b` 前置路径门控铁律与隐式不变式纵深防御，闭环 `Fm6`）
 
 - **对标事故**：CleverLang `SPEC-v2 §1.3` `tests/cases/chk_axioms.clvr`（分支内 `(7 - p) % 4` 的非负余数公理挂在顶层原子上，导致离开 `if (p <= 7)` 后反推出恒有 `p <= 7`）。
-- **源码触点**：现行 [`vcgen.ts`](../../../compiler/src/fv/vcgen.ts) L317 对 `havoc` 变量设 `enforceRange = true` 是健全的（纯类型常量上下界 $\text{MIN} \le v \le \text{MAX}$ 恒可满足，不反推任何前置变量）；但 **`FVM-3b` 即将落地的视图别名描述符 `VirViewDesc = (root, off, len)`** 中，返回子视图的调用在分支内引入的新符号 `off'` 带有依赖路径表达式的约束 `0 <= off' && off' + len' <= rootLen`。若将该约束放到顶层 `axioms` 而不用当前块的 `curReach` 门控，一旦 `len'` 依赖分支条件（如 `p`），顶层无条件存在量化的 `off'` 就会向分支外泄漏非法前提！
+- **源码逐行审计结论**：经对现行 [`vcgen.ts`](../../../compiler/src/fv/vcgen.ts) 与 [`smt_emit.ts`](../../../compiler/src/fv/smt_emit.ts) 全量审计，现行顶层公理仅有五类（可达布尔定义、`curReach` 守卫赋值、phi 蕴含、边条件定义、入参与 havoc 变量的纯静态类型值域），`FVM-2`/`FVM-3a` 无路径约束泄漏；但 **`FVM-3b` 的视图别名描述符 `VirViewDesc = (root, off, len)`** 在块内引入依赖路径的新偏移/长度约束 `0 <= off' && off' + len' <= rootLen` 严禁挂入顶层无条件公理，且 `cutLoop` 的 `implicitInvariants`（现仅 `assume` 不校验）在承载视图区间不变式时应补上 Base/收尾纵深断言。
 
 ### 1.4 发现 F4（AI 编码高频风险）：缺少面向用户/AI 所写 `.jni` 契约的空洞与强度审计
 
@@ -69,27 +75,27 @@
 
 ```mermaid
 flowchart LR
-    subgraph S1 ["Stage 1 · v0.3 穿插线加固 (FVM-3b / FVM-4 / FVM-5)"]
+    subgraph S1 ["Stage 1 · v0.3 Phase 1 必做收口 + FVM-5 空洞检测"]
         direction TB
-        S1A["1. loop_cut 停机采样修复 (F1)\nd0 移至 condStmts 前采样"]
-        S1B["2. 规约良定义性 (Well-formedness) 与双档统一 (F2)\nspec_wf 目标 + 短路门控"]
-        S1C["3. FVM-3b 视图约束路径门控铁律 (F3)\n+ Clever 三类历史负例入 E52"]
-        S1D["4. 增量栈零进程开销空洞检测 (F4a)\nreach_return / reach_loop_body -> W08xx"]
+        S1A["1. loop_cut 停机采样修复 (F1 + Fm2)\nd0 移至 condStmts 前 + 删收尾冗余非负"]
+        S1B["2. 规约两类分层良定义性与跨档统一 (FB1 / D479)\n跨边界 spec_wf + 局部擦除 mathOnly"]
+        S1C["3. FVM-3b 视图路径门控与隐式不变式断言 (F3 + Fm6)\n+ p01~p12 / cs01~cs04 入 E52"]
+        S1D["4. 增量栈两步空洞检测 (F4a, FVM-5)\nrequires 互斥 / 无正常返回 -> 报告层警告"]
     end
 
-    subgraph S2 ["Stage 2 · v0.4 Phase 2 (V1 完整规约 · 消检 · 信任锁)"]
+    subgraph S2 ["Stage 2 · v0.4 Phase 2 (V1 完整规约 · 消检 · 查询)"]
         direction TB
-        S2A["5. 规约钉死度变异审计\njenny verify --spec-mutate"]
-        S2B["6. f / f$verified_impl 入口包装器拆分\n化解 unproven 档未验证调用方越界 UB"]
-        S2C["7. --verify-elisions 消检毒丸构建\n接入 E50 C99 差分与 E46 Fuzz"]
-        S2D["8. 存活检查归因 (jenny query) +\nTapestry.lock 可达信任表面锁定"]
+        S2A["5. jrt 差分见证规约变异审计\njenny verify --spec-mutate"]
+        S2B["6. 零 TCB 前提 <f> / __jn_vimpl_<f> 双入口\n化解 unproven 档未验证调用方越界 UB"]
+        S2C["7. 单次求值辅助函数毒丸构建\n--verify-elisions 接入 E50/E46"]
+        S2D["8. jenny query SiteReport & safety 镜\n增量接入 FV 阻塞根因与凭证归因"]
     end
 
-    subgraph S3 ["Stage 3 · v0.4 Phase 3 (V2 Lean 4 高保障 · @refines)"]
+    subgraph S3 ["Stage 3 · v0.4 Phase 3 (V2 Lean 4 四道防线 · @refines)"]
         direction TB
-        S3A["9. 双 .olean 骨架环境防伪证审计\ntrustLevel=0 + 禁偷加 axiom/native_decide"]
+        S3A["9. 双 .olean 全骨架常量等价 +\nleanchecker 内核重放四道防伪证审计"]
         S3B["10. --cross-check-lean 双翻译器对账\nSMT 发射器 <-> Lean 发射器互验"]
-        S3C["11. @refines(P0) jrt 前置差分短路 +\nfoldNat_sim 跨步长循环模拟 Prelude"]
+        S3C["11. @refines(P0) Z3 枚举 + jrt 差分短路 +\n带早退状态的循环模拟 Prelude"]
     end
 
     S1 ==> S2 ==> S3
@@ -97,166 +103,164 @@ flowchart LR
 
 ---
 
-### 2.1 Stage 1（`v0.3` 穿插线收口与加固）：零/极小表面变更，夯实 Soundness 与反空洞底线
+### 2.1 Stage 1（`v0.3` Phase 1 必做收口 + `FVM-5` 空洞检测）：根治 Soundness 漏洞与反空洞底线
 
-#### 组件 1A：根本修复 `while` 循环 `decreases` 的 Loop Head 采样切面（闭环 F1，根本解决）
+#### 组件 1A：根本修复 `while` 循环 `decreases` 的 Loop Head 采样切面并删收尾冗余非负检查（闭环 F1 & `Fm2`，根本解决）
 
-- **改动文件**：[`compiler/src/fv/loop_cut.ts`](../../../compiler/src/fv/loop_cut.ts) `cutLoop()`（约 20 行调整，零表面规范变更）。
+- **改动文件**：[`compiler/src/fv/loop_cut.ts`](../../../compiler/src/fv/loop_cut.ts) `cutLoop()`（零表面规范变更）。
 - **精确规则**：循环不变式 $I$ 与停机度量 $D$ 均定义在 **Loop Head（每次求值 `cond` 之前）** 这一同一程序切面上：
-  1. 在 Step 2 `Havoc + assume(I)` **之后**、Step 3a `cutStmts(spec.condStmts, ctx)` **之前**，提前对每个 `dec` 计算并赋值快照临时量 `d0_i := dec.expr`（若 `dec.expr` 依赖规约良定义性检查，按组件 1B 在此处一并检查）；
+  1. 在 Step 2 `Havoc + assume(I)` **之后**、Step 3a `cutStmts(spec.condStmts, ctx)` **之前**，提前对每个 `dec` 计算并保存快照临时量 `d0_i := dec.expr`（若 `dec.expr` 含除零/移位/下标良定义性条件 `wf(dec_i)`，按组件 1B 在此保存布尔快照变量 `wf0_i`，**不在循环头无条件发射目标**）；
   2. 执行 `cutStmts(spec.condStmts, ctx)` 并按 `spec.cond` 分叉进入 `bodyBlock` 与 `exitEdgeBlock`；
-  3. **仅在进入 `bodyBlock`（即 `cond == true`，确实发生下一次迭代推演）的入口**，对刚才保存的快照变量发射非负目标 `assert(0 <= d0_i)`（避免当 `cond == false` 直接退出循环时，对未执行的迭代误报 `d0 < 0`）；
-  4. `latchBlock`（位于 `body` 及 `stepStmts` 之后、下一轮 `condStmts` 之前）保持不变，检验 `0 <= D_next` 与 `lex_lt(D_next, d0)`。
-- **验证效果**：对 §1.1 的 `spin_forever` 死循环，$d_0 = x_{\text{head}} = 5$，经 `cond`（$+1$）与 `body`（$-1$）后 $D_{\text{next}} = 5 \not< 5$，Z3 立即返回 `sat` 反例 `x = 5` 精准拒掉死循环；对普通无副作用条件的 `while lo < hi decreases hi - lo`，`condStmts` 不修改 `lo`/`hi`，$d_0$ 值与原位置 100% 等价，现有 104 条留出探针零退化。
+  3. **仅在进入 `bodyBlock`（即 `cond == true`，确实发生下一次迭代推演）的入口**，发射 `assert(wf0_i)` 与非负目标 `assert(0 <= d0_i)`（避免当 `cond == false` 直接退出循环时，对 `decreases 100 / (n - i)` 在 `i == n` 处或负退出值误报）；
+  4. **删除 `latchBlock` 收尾块的冗余非负检查 `0 <= D_next`，仅保留严格字典序递减目标 `lex_lt(D_next, d0)`（闭环 `Fm2`）**：因每次实际进入下一轮循环体时均由第 3 步检查 `0 <= d0_i`，字典序关系下在进入体时非负且每轮严格递减即保持良基，同时彻底消除 `p12`（步长 2 合法越过上界后退出循环）的假阳性误报。
+- **导出副本实测结果**：在导出副本上应用上述修改后，`p01`（原例）、`p10`（短路条件）、`p11`（字典序）三种死循环全部被 `decreases_strict` 证伪拦截，`p08`（`for`+`continue`）、`p09`（短路正常终止）与 `p12`（越界退出）全部 `verified`，现行 `compiler/tests/fv/` 套件实测 **单元 `13/13`、Z3 `45/45` 全绿**。
 
-#### 组件 1B：规约表达式契约良定义性（Well-formedness）与 `Int`/`BitVec` 双档语义统一（闭环 F2，见 `FVH-Q1`）
+#### 组件 1B：规约子句两类分层良定义性与跨编码档语义统一（闭环 F2 / `FB1` / `FM1` / `FM3` / [`D479`](../../ledger/compiler.md#d479)，纳入 `FVM-4` 必做）
 
-- **问题本质**：契约子句（`requires`/`ensures`/`invariant`/`decreases`）在 Phase 1 既是静态验证规约，又是 `R05 §2.2` 在 Debug / `jrt` 下真实运行的可执行断言。必须消除“`Int` 档当无界数学算、`BitVec` 档当回绕机器算、`jrt` 当溢出/除零故障算”的三方分裂。
-- **推荐方案（对齐 Dafny/Why3 Well-formedness 与 Clever `SPEC-v1 §6.2`）**：
-  1. **Phase 1 可执行契约算术语义统一对齐 `R02` 受检求值（待 Phase 2 引入显式数学类型 `int` 后再区分无界算术）**：
-     - 对可执行规约子句（`requires`、`ensures`、`struct invariant`、循环 `invariant`、`decreases`），**生成带短路路径保护的良定义性目标（Well-formedness Goals）**——子句中的 `/`、`%`、`<<`、`>>`、切片/数组下标 `s[i]`（`FVM-3b`）及有界整型 `+`/`-`/`*`/一元 `-` 均不得触发运行期故障：
-       - 在 `A && B` 中，`B` 的良定义性目标置于 `A` 为真的路径条件下；
-       - 在 `A || B`（及 Phase 2 `A ==> B`）中，`B` 的良定义性目标置于 `!A`（或 `A`）的路径条件下；
-       - 在 `if C { T } else { E }` 中，`T`、`E` 的良定义性目标分别置于 `C` 与 `!C` 分支下。
-  2. **调用方与函数体的职责归属（无重复报错）**：
-     - 函数 `requires` 的良定义性**在函数入口定义处检查一次**（要求在参数类型范围内评估 `requires` 自身不除零、不越界、不溢出；前置条件之间按声明顺序前置 `assume` 前一条已通过的 `requires`，因此 `requires i >= 0 && i < s.len()` 后跟 `requires s[i] > 0` 完全合法且零伪警报！）；
-     - 循环 `invariant` 的良定义性在 **Base 入口**检查一次（归纳步因 Base 已在 Havoc 状态空间子集内归纳覆盖，或在 Havoc 处按顺序逐条检查良定义性后再 `assume` 前一条 `invariant`，确保 `invariant 0 <= lo && lo <= s.len()` 后跟 `invariant lo == s.len() || s[lo] >= 0` 安全通过）；
-     - 函数 `ensures` 的良定义性在每个正常返回出口处先于 `fn_ensures` 检查。
-  3. **收益**：① 彻底堵死 `ensures x / 0 == x / 0` 与 `ensures s[999] == s[999]` 假通过；② 保证所有良定义的可执行契约在 `Int` 档、`BitVec` 档与 `jrt` Debug 运行期下具有 **100% 同一的真值语义**！
+- **分层设计依据（闭环 `FM1` & `FVH-Q1`）**：严格按 [`R05 §2.2`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证) 将全部规约子句划分为**“运行期求值且跨函数边界”**与**“运行期擦除且函数局部”**两类，分别施以精确语义，确保**任何跨函数边界被 `assume` 的命题语义与编码档位（`Int` vs `BitVec`）100% 无关**：
+  1. **第一类：运行期求值且跨边界子句（函数 `requires` / `ensures`、`struct invariant`）**：
+     - 统一对齐 `R02` 受检机器求值语义，在验证器报告层新增目标类别 **`GoalKind = "spec_wf"`**（走现有 `GoalReport` `falsified` 反例通道，不另立 `R15` 编译期诊断码，闭环 `FM3` / `FVH-Q7`）；
+     - 对子句内的 `/`、`%`、`<<`、`>>`、切片/数组下标 `s[i]` **以及有界整型 `+`、`-`、`*`、一元 `-`** 生成**带短路路径保护**的 `spec_wf` 目标：
+       - `A && B` 中，`B` 的 `spec_wf` 置于 `A` 为真的路径条件下；
+       - `A || B`（及 Phase 2 `A ==> B`）中，`B` 的 `spec_wf` 置于 `!A`（或 `A`）的路径条件下；
+       - `if C { T } else { E }` 中，`T`、`E` 的 `spec_wf` 分别置于 `C` 与 `!C` 分支下；
+     - **检查位点与顺序前导假设**：
+       - 函数 `requires` 在**被调函数入口定义处**按声明顺序逐条检查：先检 `spec_wf(R_k)`，再注入 `assume(R_k)`（故 `requires 0 <= i && i < s.len()` 后跟 `requires s[i] > 0` 零伪警报）；
+       - 函数 `ensures` 在每个正常返回出口处先检 `spec_wf(E_k)` 再检 `fn_ensures(E_k)`；`struct invariant` 在其构造/出口/模块内 `pub` 调用检验位点前先检 `spec_wf`；
+     - **未证被调方 `ensures` 防污染铁律（闭环 `FB1` 第 3 条）**：当调用方调用未经 `>= "contracts"` 档证毕的被调方（如 `@trusted`、未纳入验证、外部声明或仅验 `"panic_free"`）并拟注入其后置假设 `E` 时，调用方**必须注入 `assume(wf(E) ∧ E)` 而非裸 `assume(E)`**（契约自身发生除零/溢出故障时在 `jrt` 下不会正常返回，加 `wf(E)` 后被假设内容在 `Int` 与 `BitVec` 两档具有严格同一含义，彻底堵死跨档证出 `false`！）。
+  2. **第二类：运行期擦除且函数局部子句（循环 `invariant`、循环与函数 `decreases`）**：
+     - 此类子句在运行期被完全擦除（`R05 §2.2` L87，`run/p06`），且绝不跨函数导出：在 `Int` 档与 `BitVec` 档中**统一将 `+`、`-`、`*`、一元 `-` 标记为 `mathOnly: true`**（`BitVec` 档走 `smt_emit.ts` 既有的 130 位无界扩展算术），既彻底消除双档翻转，又避免对 `decreases hi - lo`（`lo < 0 < hi`）等合法数学度量产生机器位宽溢出误报；
+     - 对子句中真正偏函数操作（`/`、`%`、移位超宽、切片/数组下标 `s[i]`）保留卫生级 `spec_wf` 检查，并修正检查位点（闭环 `FM1`）：
+       - **循环 `invariant`**：绝不仅在 Base 检查一次（Base 仅为 Havoc 状态空间的子集，覆盖不了归纳步！），统一放在 **`cutLoop` Havoc 点按声明顺序逐条执行**：`assume(I_1 .. I_{k-1})` → 发射 `spec_wf(I_k)` → `assume(I_k)`（一处同时覆盖 Base、全部归纳迭代与收尾块求值）；
+       - **循环 `decreases`**：按组件 1A 第 1、3 条在循环头存布尔快照 `wf0_i`，仅在进入 `bodyBlock` 时断言；函数 `decreases` 在函数入口 `assume(requires)` 之后检查。
+  *(附注：后续触及 `P-41` 文本校订时，顺手将 `P41-Q8` 拍板文中的可执行 `invariant` 注记明确为 `struct invariant`，与 `R05 §2.2` L87 保持零歧义。)*
 
-#### 组件 1C：`FVM-3b` 视图符号路径守卫铁律与三类高危 Soundness 探针并入 `E52`（闭环 F3）
+#### 组件 1C：`FVM-3b` 视图符号路径守卫、隐式不变式纵深防御与 `E52` 高危负例锁集（闭环 F3 / `Fm1` / `Fm3` / `Fm6` / `FB1` #4）
 
-1. **`FVM-3b` 编码铁律**：在 `vir_lower.ts` 降级切片视图操作时，只有函数入参根存储 `rootLen` 的静态类型边界 `0 <= rootLen <= ISIZE_MAX` 允许作为入口/Havoc 值域约束；任何在基本块内由子调用返回视图、切片切分或条件解构产生的新偏移/长度关系（如 `0 <= off' && off' + len' <= rootLen`），**一律发射为 `VirStmt { kind: "assume", expr }` 走 `vcgen.ts` 的 `curReach` 路径链**，严禁设置顶层无条件公理。
-2. **新增 `E52` 专项负例组（`clever_inspired_soundness_probes`）**：
-   - `cs01_if_same_val_cond_div_zero`：`val y = if x / 0 == 1 { 5 } else { 5 }` 必须报 `div_by_zero` `sat`；
-   - `cs02_branch_local_mod_no_leak`：分支 `if p <= 7 { val t = (7u64 - p) % 4u64 }` 之后断言 `ensures p <= 7u64` 必须报 `fn_ensures` `sat`（如 `p = 8`）；
-   - `cs03_while_cond_mut_call_nonterm`：§1.1 `while bump(mut x) decreases x { x = x - 1 }` 在 `full` 档必须报 `decreases_strict` `sat`；
-   - `cs04_spec_div_zero_self_eq`：`ensures x / 0 == x / 0` 必须被良定义性检查拒掉；
-   - 连同 `todo.md` 已登记的 `RB3`（语句级 `@trusted` 内 `if` 值表达式分支块尾含 `mut` 实参调用）一并在 `FVM-4` 锁入 `E52`。
+1. **路径局部视图符号门控铁律**：在降级切片视图操作时，仅函数入参根存储 `rootLen` 的静态边界 `0 <= rootLen <= ISIZE_MAX` 允许作为入口/Havoc 值域约束；任何基本块内由子调用返回视图、切片切分或条件解构产生的新偏移/长度关系（如 `0 <= off' && off' + len' <= rootLen`），**一律发射为 `VirStmt { kind: "assume", expr }` 走 `vcgen.ts` 的 `curReach` 路径链**，严禁挂入顶层无条件公理。
+2. **循环隐式不变式纵深防御（闭环 `Fm6`）**：对 `cutLoop` 中的 `implicitInvariants`（含 `for` 区间边界及 `FVM-3b` 循环 Havoc 后重注入的视图区间不变式 `0 <= v.off && 0 <= v.len && v.off + v.len <= rootLen`），凡非纯静态类型值域事实者，除在 Havoc 后 `assume` 外，同时在 **Base 入口与 `latchBlock` 收尾块作为内部健全性目标断言一次**，杜绝隐式假设失配。
+3. **常驻 `E52` 强制负例与回归锁全集（在 `FVM-3b` 与 `FVM-4` 悉数锁死）**：
+   - `cs01_if_same_val_cond_div_zero`：`val y: i64 = if x / 0 == 1 { 5 } else { 5 }`（显式类型标注过 `check`，`Fm1`）必报 `div_by_zero` `sat`；
+   - `cs02_branch_local_mod_no_leak`：分支 `if p <= 7u64 { val t: u64 = (7u64 - p) % 4u64 }` 后断言 `ensures p <= 7u64` 必报 `fn_ensures` `sat`；
+   - `cs03` 死循环停机家族（闭环 `Fm3`）：包含原例 `p01`、短路条件变体 `p10`、字典序变体 `p11` 三条负例（必报 `decreases_strict` `sat`），以及 `p08`（`for`+`continue`）、`p09`（短路正常终止）、`p12`（越界退出）三条正例锁；
+   - `cs04` 与 `D479` 跨编码档家族（闭环 `FB1` #4）：包含 `p02`（`ensures x / 0 == x / 0` 必被 `spec_wf` 拒绝）、`p03`（有无无关 `&` 两档结论一致）、`p04`（`BitVec`→`Int` 跨档不得证出 `ensures false`）、`p05`（`Int`→`BitVec` 跨档不得误证不溢出）、`p07`（`requires` 跨档一致）；
+   - `RB3`（`FVM-2` 验收遗留：语句级 `@trusted` 内 `if` 值表达式分支块尾含 `mut` 实参调用的反例锁）。
 
-#### 组件 1D：基于现有 Z3 增量栈的契约与循环空洞检测（Vacuity Check，闭环 F4a，见 `FVH-Q2`）
+#### 组件 1D：基于现有 Z3 增量栈的两步契约与循环空洞检测（Vacuity Check，闭环 F4a / `FM2` / `FM3` / `FVH-Q2` / `FVH-Q7`，排入 `FVM-5`）
 
-- **设计目标**：不新启 Z3 进程、不拖慢正常验证，自动揪出 AI 或人工误写的“前提永假导致后置不战而胜”的空洞 `@verify` 函数与死循环体。
-- **在现行 `vcgen.ts` + `solver_proc.ts` 上的极简实现**：
-  1. 在 `vir_lower.ts` / `loop_cut.ts` 中记录两类可达锚点布尔变量：
-     - **函数正常返回可达集** $R_{\text{ret}} = \{ \text{reach}_{B_1}, \dots, \text{reach}_{B_k} \}$（所有到达正常函数 `return` / 隐式尾退出的基本块末尾 `curReach` 变量；对显式发散/永不返回函数豁免）；
-     - **循环体入口可达变量** $\text{reach}_{\text{loop\_body}}$（每个写了用户 `invariant` 或后续带 `ensures` 的循环的 `bodyBlock` 入口可达变量）。
-  2. 当某个 `@verify` 函数的全部 `VirGoal` 均返回 `unsat`（即表面上“全部证毕”）后，**复用当前尚未关闭的 `Z3IncrementalSession`** 追加 1 次（加每循环 1 次）轻量探针：
-     ```smt2
-     (push 1)
-     (assert (or reach_ret_1 ... reach_ret_k))
-     (check-sat)
-     (pop 1)
-     ```
-  3. **判定语义**：
-     - 若返回 `sat`：存在至少一组满足 `requires` 且无故障正常走完函数的合法输入，契约**非空洞** ✅；
-     - 若返回 `unsat`：在当前 `requires` 与类型约束下**没有任何输入能正常返回**（要么 `requires` 自相矛盾，要么函数每条路径必触发故障/死循环）！此时所有 `fn_ensures` 均为空洞真，报告 **`W08xx_VACUOUS_VERIFICATION`**（或在 `--deny-vacuous` / CI 严格模式下升级为非零退出码）。
-
----
-
-### 2.2 Stage 2（`v0.4` Phase 2 / V1 协同落地）：规约变异审计、零越界 UB 消检与信任锁文件
-
-#### 组件 2A：面向 `.jni` 蓝图钉死度的规约变异审计（`jenny verify --spec-mutate`，见 `FVH-Q3`）
-
-- **核心场景**：配合 Jenny `library/std` 的 `frozen_jni` 模式与高保障业务模块评审，回答一个定量问题——**“这份 `.jni` 蓝图里的 `ensures` 到底有没有把 `.jn` 的核心行为钉死？”**
-- **两级漏斗执行流（避免对每个变异体盲跑重型 Z3）**：
-  1. **受控单点变异算子（仅作用于 `.jn` 函数体，绝不变异 `.jni` 契约与 `const` 定义）**：
-     - 算术/位运算同族替换（`+ ↔ -`、`* ↔ +`、`& ↔ | ↔ ^`、`<< ↔ >>`）；
-     - 比较边界微调（`< ↔ <=`、`> ↔ >=`、`== ↔ !=`）；
-     - 布尔短路替换（`&& ↔ ||`、删一元 `!`）；
-     - 整数字面量偏移（`0 → 1`、`1 → 0`、`c → c ± 1`）；
-     - 语句级删减（跳过单条非声明赋值语句或调换 `if` 的 `then`/`else` 分支）。
-  2. **第一级毫秒短路（`jrt` 跑现有 `jenny_test`）**：若变异体静态编译失败（`stillborn`）或已被 `.jni` 中的 `jenny_test` 单测杀掉，可在 `--fast` 模式下快速分类，或在全量模式下仅统计**纯靠形式化契约**能否杀掉变异体。
-  3. **第二级形式化击杀（`jenny verify`）**：在变异后的 Core AST 上对目标函数重跑 `fv/`：
-     - 若 `jenny verify` 返回 `falsified`（`sat`）→ **Killed（已被 `.jni` 契约捕获）** ✅；
-     - 若 `jenny verify` 依然返回 `verified`（`unsat`），且通过 SMT 等价查询 `∃ args. f_orig(args) != f_mut(args)` 确认并非等价重构变异（Equivalent Mutant）→ **Survived（存活变异体！）** ❌，精准输出行号、变异内容与一组使 `f_orig != f_mut` 但两者都满足 `ensures` 的区分输入 witness，指导开发者或 Agent 补强 `.jni` `ensures`。
-
-#### 组件 2B：`f` / `f$verified_impl` 入口包装器分流——根治 `P41-Q13` `unproven` 档未验证调用方越界 UB（见 `FVH-Q4`）
-
-- **针对 `P-41` 附录 A `PM6` 的架构补强**：
-  - 在 `P-41 v2.1` §3.6 中，`--runtime-checks=unproven` 允许利用依赖入口 `requires`（凭证 `relies_on_entry_requires = true`）证毕的凭证删掉函数体内的下标边界检查。若包外或同包**未标 `@verify` 的调用方**在 Release 模式（默认关闭用户契约断言）下传入违背 `requires` 的实参，被删掉边界检查的 C99 代码会直接发生内存越界读写 UB。
-- **双入口符号分流协议（零性能损失保内存安全）**：
-  - 当构建开启 `--runtime-checks=unproven` 时，对持有有效离线证明凭证的函数 `f`：
-    1. 若凭证 `relies_on_entry_requires == false`（不依赖任何 `requires` 与 `struct invariant` 入口假设即自身全证毕）：直接生成单一无检函数体 `f`，所有调用方直调均 100% 安全；
-    2. 若凭证 `relies_on_entry_requires == true`：C99 后端发射一对符号：
-       - **`__jn_vimpl_<f>`（内部已证无检体）**：函数体内凡凭证已证毕的算术溢出与切片/数组边界检查全部消除；
-       - **`<f>`（公共安全入口包装器）**：即使在 Release 构建下，也**强制保留入口 `requires`（及 `pub fn` 的入口 `struct invariant`）的 $O(1)$ 运行期守卫**（违约立即走确定性 `CONTRACT_VIOLATION` 故障终止，绝不踏入 C99 越界 UB），校验通过后直接 `return __jn_vimpl_<f>(...)`（C 编译器对同 TU 调用自动内联）。
-    3. **调用点静态路由**：
-       - 调用方自身持有有效证明凭证（已静态证毕该调用点的 `callee_requires`）→ 直接发射对 `__jn_vimpl_<f>` 的调用（入口检查与体内循环检查**双双归零**）；
-       - 调用方未标 `@verify`、凭证缺失、经函数指针 / `dyn Trait` 虚表调用或跨 `@export_c` FFI 暴露 → 路由至安全入口 `<f>`（循环外仅付 1 次轻量入口比较，循环内成千上万次迭代依然享受 100% 零边界检查！）。
-  - 只有在用户显式选择极限档 `--runtime-checks=none` 时，才连 `<f>` 的入口守卫一并撤除。
-
-#### 组件 2C：`--verify-elisions`“消检毒丸构建”门禁
-
-- 在 Phase 2 实施消检后，为 C99 后端增加测试专用标志 `--verify-elisions`：
-  - 对每一处因离线证明凭证而准备在 C99 中擦除的溢出/除零/移位/下标检查，**不生成常规用户故障分支，也不完全留空**，而是生成宏 `JN_ASSERT_ELIDED_CHECK(cond, goal_id)`；
-  - 一旦运行期 `cond` 为假，立即向 `stderr` 打印 `[JENNY COMPILER SOUNDNESS BUG] Elided check failed: <goal_id>` 并以专用内部崩溃码中止；
-  - 将 `--runtime-checks=unproven --verify-elisions` 接入 `E50`（`jrt` ↔ C99 黄金差分）与 `E46`（Fuzz 模糊测试）的已验证语料回测，确保 VIR `GoalId` 到 C99 AST 节点的消检映射零错位。
-
-#### 组件 2D：存活检查代价归因（联动 `jenny query`）与 `Tapestry.lock` 可达信任表面快照
-
-1. **对接 [`compiler_query_and_audit_design.md`](./compiler_query_and_audit_design.md)**：
-   - 在 `jenny query --lens perf` 中，结合 `JrtProfiler`（`E45`）执行计数与离线证明凭证，按动态执行热度列出函数内**尚未被消除的运行期检查位点**及其原因分类（`unverified_fn` 未标 `@verify` / `solver_unknown` 非线性未决 / `falsified_without_requires` 缺入口约束）；
-   - 在 `jenny query --lens safety` 与 `Tapestry.lock` 中，快照每个依赖包的**可达信任表面（Reachable Trust Surface）**：`@trusted` 条目与理由哈希、模块 `Unsafe` 效果与 `@unsafe_api` 声明、C FFI `extern("C")` 符号清单及 `--runtime-checks` 构建档位。依赖升级若扩大信任表面，`spindle` 显式打印 Diff 并阻断静默升级。
+- **单向健全判定语义（闭环 `FM2` #1）**：循环经 Havoc 剪切后是原程序的**过近似（Over-approximation）**——因此增量查询返回 `sat` 仅表明剪切后模型有解，**不保证**原程序一定存在具体执行路径正常返回；反之，在全部验证目标已证毕（`unsat`）的前提下，查询返回 **`unsat` 则 100% 健全地证明原程序在该点必然不可达（真空洞）**。故本检测的数学性质是**“只会漏报空洞，绝不误报不可达”**。
+- **精确锚点、适用前提与两步分流协议（闭环 `FM2` #2–#5 & `Fm4`）**：
+  1. **专用正常返回锚点**：在 `loop_cut.ts` 中为**“原函数顶层正常返回（`return` 或隐式函数尾退出）”**的 `halt` 节点单独打标 `isFnNormalReturn = true`，严格排除循环 `latchBlock` 的 `halt`、循环外 `break`/`continue` 的 `halt` 以及有界内联 `inline_scope` 内部转 `goto` 的返回点；
+  2. **触发范围过滤**：仅当某个被验函数的**全部 `VirGoal` 均已证毕（无 `falsified` / `unknown` / `timeout`）**，且该函数**至少含 1 条 `fn_ensures` 或 `pub fn` 出口 `struct_invariant` 目标**时执行（额外增量 `push`/`pop` 开销以毫秒级为**目标值（待实测）**）；
+  3. **拆分为两步诊断原因清晰的增量查询**（在尚未关闭的 `Z3IncrementalSession` 上执行）：
+     - **查询 ①（入口 `requires` 互斥检测）**：断言函数入口处全部 `requires` 与入参类型/不变式假设的合取可满足；若 `unsat`，报报告层警告 **`FV_VACUOUS_REQUIRES`**（前置条件自相矛盾，如 `p13`）；
+     - **查询 ②（无正常返回路径检测，仅在查询 ① 返回 `sat` 且函数返回类型非 `never` 时执行）**：断言 `(or reach_ret_1 ... reach_ret_k)`；若 `unsat`，报报告层警告 **`FV_VACUOUS_NO_RETURN`**（输入合法但所有路径恒发散或恒故障；若函数在 `"contracts"` 部分正确性档显式包含无退出边服务死循环如 `p14`，标注发散归因且不计入 `--deny-vacuous` 失败；若不可达依赖了 `@trusted` 或 `unverified_ensures` 注入的 `assume`，在警告中显式归因到对应 TCB 条目）；
+  4. **受控循环体空洞检测（`FV_VACUOUS_LOOP_BODY`）**：仅对**显式书写了用户 `invariant` 且循环界非编译期常量**的循环断言 `reach_loop_body`（等价于“循环入口可达 ∧ `I ∧ cond` 可满足”，`unsat` 精准捕获“`invariant` 意外蕴含 `!cond`”的写错情形）；对 `requires s.len() == 0` 等合法零迭代规约仅作提示信息输出，不纳入 `--deny-vacuous` 阻断集；
+  5. **未决与报告层归属（闭环 `FM2` #5 & `FVH-Q7`）**：若空洞查询自身返回 `unknown` 或超时，在报告中如实记录 `vacuityStatus: "inconclusive"`（绝不静默标为非空洞）；全部空洞警告归属 `compiler/src/fv/types.ts` `VerificationReport.warnings` 报告层（默认警告不改退出码 `0`，传 `--deny-vacuous` 并在 `std` 验证门禁开启时对 `FV_VACUOUS_REQUIRES` / 非豁免 `FV_VACUOUS_NO_RETURN` 返回退出码 `1`）。
 
 ---
 
-### 2.3 Stage 3（`v0.4` Phase 3 / V2 协同落地）：Lean 4 防伪证铁壁与 `@refines` 等价收敛加速器
+### 2.2 Stage 2（`v0.4` Phase 2 / V1 协同落地）：`jrt` 见证变异审计、零 TCB 双入口消检与查询对接
 
-#### 组件 3A：双 `.olean` 骨架环境比对审计——封死 AI 在 Lean 4 证明中的投机绕过（见 `FVH-Q5`）
+#### 组件 2A：面向 `.jni` 蓝图钉死度的 `jrt` 差分见证规约变异审计（`jenny verify --spec-mutate`，闭环 `FM5` / `FVH-Q3`）
 
-在 `P-41` Phase 3 `fv/lean_emit.ts` 导出 Lean 4 证明义务供人类或 Coding Agent 补全策略时，升级 [`formal/tools/audit_axioms.lean`](../../../formal/tools/audit_axioms.lean) 与 [`tools/formal_check.ts`](../../../tools/formal_check.ts)，完整植入三道物理防线：
+- **核心场景**：配合 `library/std` 的 `frozen_jni` 模式定量评估 `.jni` `ensures` 对 `.jn` 实现的约束强度。
+- **三步可执行流水线（彻底修正含循环函数无法做通用 SMT 等价过滤的局限，`FM5`）**：
+  1. **受控单点变异算子**（仅作用于 `.jn` 函数体，不变异 `.jni` 契约与 `const`）：同族算术/位运算替换、比较边界微调（`< ↔ <=` 等）、布尔短路替换、字面量 `±1` 偏移、单条非声明赋值删减或分支调换；静态编译失败记为 `stillborn`。
+  2. **形式化验证与击杀原因双桶统计**：对变异体 `f_mut` 运行 `fv/`，若返回 `falsified`（`sat`）判为 **Killed**，但**严格分开统计两类击杀桶**——
+     - **`KilledByContract`（被 `fn_ensures` / `struct_invariant` / `callee_requires` 杀死）**：真正计入 `.jni` 契约钉死度得分；
+     - **`KilledBySafety`（仅被隐式算术溢出 / 除零 / 下标越界目标杀死）**：单独统计，不虚增 `.jni` 后置契约得分。
+  3. **基于 Z3 输入枚举 + `jrt` 差分见证的存活判定（替代通用 SMT 等价查询）**：当 `f_mut` 仍返回 `verified` 时：
+     - **通用路径（支持含循环、`mut` 切片写回与非线性算术的任意函数）**：利用 Z3 对入口 `requires` 求解并追加阻塞子句枚举多组满足前置条件的合法输入，叠加边界网格输入，在 `jrt` 上分别运行原函数 `f_orig` 与变异体 `f_mut`（`jrt` 天然在运行期求值 `ensures`）；一旦找到一组使**两者均正常返回且满足 `ensures`，但返回值或 `mut` 实参终态不同**的具体输入，即确证为 **`Survived`（附具体区分见证 witness）** ❌；若枚举预算内未找到区分见证，则归为 **`Unclassified`（未分类 / 可能等价重构）**，绝不臆断存活；
+     - **纯无环精确补强路径（仅限无循环、无递归且无 `mut` 写回的纯函数）**：额外将 `f_orig` 与 `f_mut` 内联入同一乘积 VIR 执行精确 SMT 查询 `∃ args. requires(args) ∧ f_orig(args) != f_mut(args)`，可对纯无环函数做 100% 精确等价剔除。
 
-1. **前置命题常量锁定（Statement-Before-Proof Layout）**：
-   - `lean_emit.ts` 生成的文件严格按四段顺序排放：
-     `① 标准前导导入 → ② VIR 纯函数与 ADT 模型定义 → ③ 全部待证命题常量 def <Fn>_<Goal>.stmt : Prop := ... → ④ 分隔线之后才放置 theorem <Fn>_<Goal> : <Fn>_<Goal>.stmt := by unfold <Fn>_<Goal>.stmt; <用户/Agent 证明槽>`；
-   - 任何填入第 ④ 段的证明文本在词法作用域上均处于 `.stmt` 之后，无法影响模型或命题定义。
-2. **双 `.olean` 环境级对照（Skeleton vs. Real Environment Diff）**：
-   - `formal_check.ts` 先对编译器直出的全 `sorry` 骨架编译出 `SKELETON.olean`，再对填入证明的文件编译出 `REAL.olean`；
-   - 启动独立审计脚本（**仅 `import Lean`，绝不源码级 `import` 被审模型**，使证明区内的任何 `#elab` / `macro` / `notation` 均无法触及审计器），以 `importModules ... (trustLevel := 0)` 同时加载两个 `.olean`：
-     - **禁夹带私货**：遍历 `REAL` 模块常量表，凡不在 `SKELETON` 中、且不属于目标定理合法局部辅助引理前缀的顶层声明（特别是任何 `.axiomInfo` 或 `.opaqueInfo`），一律判 `EXTRA_DECLARATION` 拒绝；
-     - **禁偷换命题**：机械核对每个目标常量必为 `.thmInfo`，且其内核 `info.type` 逐比特恒等于 `mkConst (<Goal> ++ `stmt)`；
-     - **严控公理白名单**：在内核环境中调用 `collectAxioms`，仅放行 `{propext, Classical.choice, Quot.sound}`（严禁 `sorryAx`、`Lean.trustCompiler`，彻底封死 `@[implemented_by]` + `native_decide` 伪证；对 `Lean.ofReduceBool` 按 `FVH-Q5` 单独分级管理）。
+#### 组件 2B：零 TCB 前提 `<f>` / `__jn_vimpl_<f>` 双入口分流——根治 `P41-Q13` `unproven` 档跨边界越界 UB（闭环 `FM4` / `FVH-Q4` / `FVH-Q8`）
 
-#### 组件 3B：`--cross-check-lean` 双翻译器交叉对账
+- **双入口符号生成与严格路由铁律**：当构建开启 `--runtime-checks=unproven`（域内存安全检查按 `P41-Q13` 独立档位保持开启，不受本机制影响）且函数 `f` 持有有效 `P41-Q9` 离线证明凭证时：
+  1. 若凭证 `relies_on_entry_requires == false`（不依赖任何入口 `requires` 与 `pub fn` 入口 `struct invariant` 假设）：仅生成单一已消检函数体 `f`，任意调用方直调均内存安全。
+  2. 若凭证 `relies_on_entry_requires == true`：C99 后端生成双符号（且仅在 `f` 自身凭证有效时向包内/跨包 C 头文件导出 `__jn_vimpl_<f>` 声明）：
+     - **`__jn_vimpl_<f>`（内部已证消检体）**：函数体内凡凭证已证毕的算术溢出与切片/数组边界检查予以消除；其内部的**已证自递归调用**可直接调用 `__jn_vimpl_<f>`（`vir_call.ts` 对自递归已检查 `callee_requires`）；
+     - **`<f>`（公共安全入口包装器）**：函数体**严格仅包含“求值入口 `requires`（及 `pub fn` 入口 `struct invariant`）运行期守卫 + `return __jn_vimpl_<f>(...)`”**（`requires` 自身的无故障良定义性已由组件 1B 第一类 `spec_wf` 静态保证；在 Phase 2 含 `spec fn` 或有界量词时守卫开销取决于契约表达式复杂度，不作常数时间硬承诺）。
+  3. **调用点直调 `__jn_vimpl_<f>` 的四项充要条件（闭环 `FM4` #1–#4 & `FVH-Q8`）**：
+     - ① **调用方自身持有有效证明凭证**，已静态证毕该调用点的 `callee_requires`；
+     - ② **调用方凭证的 `trusted_tcb_manifest` 必须为空（`TCB == 0`，`FVH-Q8 = a`）**——凡依赖 `@trusted` 或 `unverified_ensures` 才证出 `callee_requires` 的调用方一律走安全包装器 `<f>`，彻底阻断经 TCB 信任假设将越界输入送入已删边界检查的 C99 函数体；
+     - ③ **直调仅允许发生在调用方自身的已证体 `__jn_vimpl_<g>` 内部**（或 `relies_on_entry_requires == false` 的已证函数体内），`<g>` 包装器内部绝不跨级直调其他无检体；
+     - ④ **跨包契约哈希锁**：跨包调用时，调用方凭证签名元组中的 `callee_contract_hashes` 必须与被调包 `P41-Q9` 签名凭证中的契约哈希一致，失配时自动回退链接至 `<f>`。
+  4. **可观测故障码说明（闭环 `FM4` #5）**：在 `--runtime-checks=unproven` 档下，未验证调用方传入违背 `requires` 的实参时，将在 `<f>` 入口确定性触发 **`CONTRACT_VIOLATION`** 故障终止（而非深入函数体触发内建 `INDEX_OUT_OF_BOUNDS`），绝不落入 C99 内存越界 UB；唯有显式指定 `--runtime-checks=none` 时才撤除 `<f>` 的入口守卫。
 
-- 在 Phase 3 `fv/lean_emit.ts` 就位后，新增内部回归门禁（并入 `E52` 或波次出口全量门禁）：选取 `compiler/tests/fv/` 中覆盖全部算符、短路、循环与 ADT 的标量/位向量黄金正反例，同时导出至 `smt_emit.ts`（Z3）与 `lean_emit.ts`（Lean `omega` / `bv_decide`）独立求解，强制断言两条完全独立编写的后端发射器对同一 `VirFn` 的判定结论 **0 分歧（0 `DISAGREE`）**，互为翻译器 Soundness 预言机。
+#### 组件 2C：单次求值辅助函数形态的 `--verify-elisions`“消检毒丸构建”门禁（闭环 `Fm5`）
 
-#### 组件 3C：`@refines(P0)` 的 `jrt` 前置毫秒级差分短路与 `foldNat_sim` 循环模拟 Prelude
+- **严禁源码表达式级宏展开（防二次求值，`Fm5`）**：现行 C99 后端的受检算术/下标检查系通过辅助函数实现（如 [`emit_expr.ts`](../../../compiler/src/backend/c99/emit_expr.ts) L854 `__jn_add_*`，实参在调用前仅求值一次）。开启测试标志 `--verify-elisions` 时，对拟消除的检查位点**严禁生成对源表达式展开的 C 宏**（否则 `a[bump(mut i)]` 会导致副作用操作数二次求值），而是替换为**同签名的毒丸辅助函数**（如 `__jn_add_elided_i64(lhs, rhs, site_info)`、`__jn_idx_elided(idx, len, site_info)`），作用于已物化的单次求值临时量；
+- **一对多发射位点追踪**：因泛型单态化与 `iter fn`/内联会让单个 VIR `GoalId` 对应多个 C99 发射位点，`site_info` 同时编码 `(goal_id, mono_instance_site)`；一旦运行期条件违背立即打印 `[JENNY COMPILER SOUNDNESS BUG] Elided check failed: <site_info>` 并以专用内部崩溃码中止，接入 `E50` 与 `E46` 回测。
 
-1. **两阶段执行策略（先证伪短路，后形式化证明）**：
-   - 对标有 `@verify @refines(p0_fn)` 的函数 `fast_fn`，`jenny verify` 在构造双函数乘积 VIR 送入 Z3 之前，先调用内存级 `jrt` 在满足 `requires` 的**边界网格输入**（`0, 1, -1, MIN, MAX, 源码字面量±1` 及长度 `0..8` 的小切片组合）+ 256 组确定性伪随机种子输入上对比 `p0_fn` 与 `fast_fn` 的返回值、`mut` 实参终态及是否故障；
-   - 一旦发现不一致，**10 ms 内直接输出精确反例并支持 `--emit-test` 落盘**，免去在错误优化版本上等待 Z3 超时。
-2. **跨步长循环等价前导库（`JennyFvPrelude.lean`）**：
-   - 针对 Agent 常见的“单步参考循环 $P_0 \to k$ 路分块展开 / 滚动窗口快路径 $P_k$”优化（Z3 难以跨不同迭代次数自动对齐循环不变量），在 `lean_emit.ts` 配套的标准 Prelude 中预置经过内核证明的通用循环折叠与步进模拟引理：
-     - `foldRange_split`：将区间循环 `[0, n)` 按分块边界拆分为主块循环 `[0, m * k)` 与尾部余数循环 `[m * k, n)`（当快路径尾部直接回调 $P_0$ 时自动消去余数段）；
-     - `foldRange_step_sim`：只需证明关系 $R(s_{\text{ref}}, s_{\text{fast}})$ 在入口成立，且快循环执行 1 步后的状态与参考循环连续执行 $k$ 步后的状态保持 $R$，即可一键导出全循环终态等价定理。
+#### 组件 2D：增量对接 `jenny query` 既有四镜体系（闭环 `FM7`）
+
+- **零重复建设，直接扩展 [`compiler_query_and_audit_design.md`](./compiler_query_and_audit_design.md)**：
+  - 在既有 `jenny query --lens perf` 的逐位点 `SiteReport` 阻塞根因枚举中，增量补充 FV 消检未命中分类（`unverified_fn` / `solver_unknown` / `falsified_without_requires` / `caller_tcb_nonempty`）；
+  - 在既有 `jenny query --lens safety`（及 `Q4` `--deny-new-tcb`）中，增量纳入 `P41-Q9` 证明凭证状态与 FV `TcbSummary` 字段；
+  - *（注：`v1` 提及的包级锁文件 `Tapestry.lock` 属尚未立项的 `spindle` 包管理规范范畴，按 `FM7` 从本文剥离，待包管理专项提案单独定义。）*
 
 ---
 
-## 3. 落地触点与分期切片规划
+### 2.3 Stage 3（`v0.4` Phase 3 / V2 协同落地）：Lean 4 四道防伪证铁壁与 `@refines` 收敛加速器
 
-| 拟定切片 / 阶段 | 核心交付内容 | 触及规范 / 真值源 | 主要代码触点 |
+#### 组件 3A：双 `.olean` 全骨架常量等价校验 + `leanchecker` 内核重放四道防线（闭环 `FB2` / `FM6` / `FVH-Q5`）
+
+在 `P-41` Phase 3 `fv/lean_emit.ts` 导出 Lean 4 证明义务时，升级 [`formal/tools/audit_axioms.lean`](../../../formal/tools/audit_axioms.lean) 与 [`tools/formal_check.ts`](../../../tools/formal_check.ts)，部署**四道闭环物理防线**：
+
+1. **第一道：前置命题常量锁定布局（Statement-Before-Proof Layout）**：
+   - 导出文件严格按四段排放：`① 标准前导导入 → ② VIR 纯函数与 ADT 模型定义 → ③ 待证命题常量 def <Fn>_<Goal>.stmt : Prop := ... → ④ 分隔线后 theorem <Fn>_<Goal> : <Fn>_<Goal>.stmt := by unfold <Fn>_<Goal>.stmt; <证明槽>`（证明区处于 `.stmt` 之后，其 `local instance` / `attribute` 不会回溯改变已展开的前置 `.stmt`；可附加第 ①～③ 段文本哈希快检，但以第二道环境校验为权威）。
+2. **第二道：双 `.olean` 全骨架常量等价校验与增量白名单（根本闭环 `FB2` & `FM6` #2–#3）**：
+   - `formal_check.ts` 先编译全 `sorry` 骨架得 `SKELETON.olean`，再编译填入证明的文件得 `REAL.olean`，由独立审计进程（仅 `import Lean`，不源码导入被审文件）以 `importModules ... (trustLevel := 0)` 同时加载二者：
+     - **全骨架已有常量逐项锁定（堵死 `FB2` 篡改 `.stmt := True` 或改模型定义）**：遍历 `SKELETON` 中的**每一个常量**（全部模型定义与全部 `<Fn>_<Goal>.stmt` 命题定义，目标 `theorem` 槽本身除外），强制核对其在 `REAL` 中存在，且 `ConstantInfo` 种类、`levelParams`、`type` 与 **`value`（内核 `Expr` 结构相等）** 100% 一致；任何一处被改写立即判 **`MODIFIED_DECLARATION`** 拒绝！
+     - **禁夹带私货与卫生检查**：遍历 `REAL` 新增常量，凡不属于目标定理合法辅助引理前缀（或为 `.axiomInfo` / `.opaqueInfo`，以及卫生检查命中 `isUnsafe` / `implementedBy`）一律判 **`EXTRA_DECLARATION`** 拒绝；
+     - **宇宙多态兼容的目标定理签名核对（闭环 `FM6` #3）**：每个目标常量必为 `.thmInfo`，其 `levelParams` 须与对应 `.stmt` 一致，且内核 `info.type` 精确等于 `.const stmtName (info.levelParams.map .param)`。
+3. **第三道：传递闭包公理白名单（闭环 `FM6` #4 & `FVH-Q5`）**：
+   - 对每个目标定理调用内核 `collectAxioms`（自动沿依赖传递闭包搜集全部辅助引理引用的公理），**正式门禁仅放行 `{propext, Classical.choice, Quot.sound}` 三条标准公理**（在 Lean `v4.35.0` 下，`native_decide` 实际生成按声明命名的 `<decl>._native.native_decide.ax_*` 辅助公理而非 `Lean.ofReduceBool`，加上 `sorryAx` 与 `Lean.trustCompiler`，均被该三公理白名单一网打尽）。
+4. **第四道：独立 `leanchecker` 内核全新重放（闭环 `FM6` #1）**：
+   - 因 `importModules` 载入 `.olean` 时不重新运行内核类型检查，攻击者理论上可在证明区借助 `unsafe` 元编程向环境注入未经内核核验的常量；`formal_check.ts` 强制调用工具链自带的 **`leanchecker` 对 `REAL` 模块执行独立内核重放**，重放零错误方可签发高保障证明。
+
+#### 组件 3B：`--cross-check-lean` 双翻译器交叉对账（闭环 `FM6` / `FVH-Q5`）
+
+- 选取 `compiler/tests/fv/` 黄金正反例同时经 `smt_emit.ts`（Z3）与 `lean_emit.ts`（Lean `omega` / `bv_decide`）独立求解，断言双发射器 `0 DISAGREE`；在对账报告中显式注明“内部对账使用 `bv_decide` 时信任 Lean 编译器归约器，仅作翻译器交叉预言机，不签发正式消检凭证”。
+
+#### 组件 3C：`@refines(P0)` 的 Z3 输入枚举 + `jrt` 差分短路与带早退循环模拟 Prelude（闭环 `Fm4` & `Fm7`）
+
+1. **Z3 模型枚举 + `jrt` 前置差分短路**：
+   - 对泛型函数 `<T>` 先实例化为代表性具体类型（如 `i64` / 小枚举）；当存在 `requires` 约束时，用 Z3 模型枚举（加阻塞子句）结合边界网格生成合法输入，在 `jrt` 上快速对比 `p0_fn` 与 `fast_fn`（毫秒级短路证伪为**目标值（待实测）**，彻底避免窄 `requires` 下随机拒绝采样空转）。
+2. **覆盖早退与可变状态的 `JennyFvPrelude.lean` 循环模拟引理（闭环 `Fm7`）**：
+   - 除纯区间 `foldRange_split` / `foldRange_step_sim` 外，提供带早退控制流状态（`Option` / `Except` / `ForInStep`）的步进模拟变体以处理 `k` 步分块中途 `break`/`return` 对齐；多局部变量循环统一编码为元组状态，就地修改切片循环编码为 `Array` 状态配长度守恒不变式。
+
+---
+
+## 3. 落地触点与分期切片规划（闭环 `FB1` & `Fm8`）
+
+为保持 [`formal_verifier_mvp_design.md v2.1`](./formal_verifier_mvp_design.md) §6.3 已拍板的 Phase 1 五切片（`FVM-1`～`FVM-4`）边界清晰稳定：**所有 Soundness 缺陷修复（含 `F1`、`F3` 与 `FB1`/`D479` 组件 1B 全量）全部在 `FVM-3b` 与 `FVM-4` 内完成闭环**；纯提示类的组件 1D 空洞检测定名为 **`FVM-5`（Phase 2 首单前置小单，亦可在 `v0.3` 标准库编写期按需随时插队）**，且因归属报告层不触碰 `R15 §2`：
+
+| 切片 / 阶段 | 核心交付内容 | 触及规范 / 真值源 | 主要代码触点 |
 | :--- | :--- | :--- | :--- |
-| **`FVM-3b` / `FVM-4` 顺带加固**<br>*(`v0.3` 当前车道 E，零新规范)* | • 修复 F1：`loop_cut.ts` `d0` 采样前移至 `condStmts` 之前<br>• 守住 F3：视图新符号偏移约束走 `assume` 路径链<br>• 补齐 `cs01`～`cs03` 与 `RB3` 至 `E52` | **零规范改动**（纯 `fv/` Soundness 修复与回归硬化） | `compiler/src/fv/loop_cut.ts`<br>`compiler/src/fv/vir_lower.ts`<br>`compiler/tests/fv/z3_soundness_tests.ts` |
-| **`FVM-5`（建议新增 MVP 尾声小单，或作 Phase 2 首单）** | • 落地组件 1B：规约表达式短路良定义性目标（闭环 F2）<br>• 落地组件 1D：Z3 增量栈函数/循环空洞检测（`W08xx_VACUOUS_VERIFICATION` + `--deny-vacuous`） | `R15` 新增 1 条 `W08xx` 空洞警告码与 1 条规约良定义性失败码（`diag-sync`） | `compiler/src/fv/{vir_lower,loop_cut,vcgen,solver_proc,index}.ts` |
-| **`FV-V1-Audit & SafeElide`**<br>*(`v0.4` Phase 2，随 `P41-Q9/Q13` 推进)* | • `jenny verify --spec-mutate` 规约钉死度变异工具<br>• `unproven` 档 `f` / `__jn_vimpl_f` 入口包装器分流<br>• `--verify-elisions` 毒丸构建接入 `E50`/`E46`<br>• `jenny query` 存活检查归因与 `Tapestry.lock` 信任表面 | 随 `P-41` Phase 2 规范切流同批写入 `R04`/`R05` 构建档位细则 | `compiler/src/fv/mutate.ts`<br>`compiler/src/backend/{lower,c99}/`<br>`compiler/src/query/` |
-| **`FV-V2-LeanAudit & Refines`**<br>*(`v0.4` Phase 3，随 `@refines` 推进)* | • 双 `.olean` 骨架环境防伪证审计<br>• `--cross-check-lean` 双翻译器对账门禁<br>• `@refines` `jrt` 前置差分短路 + `foldRange_step_sim` Prelude | 零额外语言表面改动（属 `P-41` Phase 3 工程实现细则） | `compiler/src/fv/{lean_emit,refines_diff}.ts`<br>`formal/tools/audit_axioms.lean`<br>`tools/formal_check.ts` |
+| **`FVM-3b`**<br>*(`v0.3` 当前在途批，零规范改动)* | • 修复 F1：`loop_cut.ts` `d0` 移至 `condStmts` 前采样（`FVM-4` 顺补 `Fm2` 删收尾冗余非负与 `p10`–`p12`）<br>• 守住 F3：视图新符号偏移约束走 `assume` 路径链 | **零规范改动** | `compiler/src/fv/{loop_cut,vir_lower}.ts`<br>`compiler/tests/fv/` |
+| **`FVM-4`（Phase 1 收官必做）**<br>*(`v0.3` 车道 E 收官，关闭 [`D479`](../../ledger/compiler.md#d479))* | • **完整落地组件 1B（闭环 `FB1`/`D479`）**：运行期跨边界契约短路 `GoalKind = "spec_wf"` + 未证被调方 `assume(wf(E) ∧ E)` + 局部擦除循环 `invariant`/`decreases` 两档 `mathOnly` 130 位与受控 `wf`<br>• 补 `Fm2`（删收尾非负）、`Fm6`（隐式不变式 Base/收尾断言）<br>• 接入常驻 `E51`+`E52` 并锁死 `p01`–`p12` / `cs01`–`cs04` / `RB3`；刷新 Skill `@verify` 节 | **零 `R15 §2` 新增码**（`spec_wf` 入 `fv/types.ts` `GoalKind`；`regress.ts` 新增 `E51`/`E52`） | `compiler/src/fv/{types,vir_lower,vir_call,loop_cut,smt_emit}.ts`<br>`compiler/tools/regress.ts`<br>`compiler/tests/fv/` |
+| **`FVM-5`（Phase 2 首单前置小单）**<br>*(可在 `v0.3` `std` 规模扩写期按需提前插队)* | • 落地组件 1D：专用正常返回锚点、两步增量空洞查询（`FV_VACUOUS_REQUIRES` / `FV_VACUOUS_NO_RETURN` / `FV_VACUOUS_LOOP_BODY`）与 `--deny-vacuous` | **零 `R15 §2` 新增码**（按 `FVH-Q7 = b` 归 `VerificationReport.warnings`） | `compiler/src/fv/{types,loop_cut,vcgen,solver_proc,index}.ts`<br>`compiler/tests/fv/` |
+| **`FV-V1-Audit & SafeElide`**<br>*(`v0.4` Phase 2，随 `P41-Q9/Q13` 推进)* | • 组件 2A：`jenny verify --spec-mutate`（`jrt` 差分见证 + 双桶击杀计数）<br>• 组件 2B：零 TCB 前提 `<f>` / `__jn_vimpl_<f>` 双入口分流<br>• 组件 2C：单次求值辅助函数形态 `--verify-elisions` 接入 `E50`/`E46`<br>• 组件 2D：增量扩展 `jenny query` `SiteReport` 与 `safety` 镜 | 随 `P-41` Phase 2 规范切流同批写入 `R04`/`R05` 构建档位细则 | `compiler/src/fv/mutate.ts`<br>`compiler/src/backend/{lower,c99}/`<br>`compiler/src/query/` |
+| **`FV-V2-LeanAudit & Refines`**<br>*(`v0.4` Phase 3，随 `@refines` 推进)* | • 组件 3A：双 `.olean` 全骨架常量等价校验 + 三公理白名单 + `leanchecker` 内核重放<br>• 组件 3B：`--cross-check-lean` 双翻译器对账门禁<br>• 组件 3C：`@refines` Z3 输入枚举 + `jrt` 差分短路 + 带早退状态 Prelude | 零额外语言表面改动（属 `P-41` Phase 3 工程实现细则） | `compiler/src/fv/{lean_emit,refines_diff}.ts`<br>`formal/tools/audit_axioms.lean`<br>`tools/formal_check.ts` |
 
 ---
 
-## 4. 集中待裁定项（`FVH-Q1`～`FVH-Q6`）
+## 4. 已拍板工程裁定清单（`FVH-Q1`～`FVH-Q8`，2026-12-14 整案拍板）
 
-> 除 **组件 1A（F1 死循环停机采样 bug 修复）** 与 **组件 1C（F3 视图路径守卫 + `E52` 探针补充）** 属于 [`formal_verifier_mvp_design.md`](./formal_verifier_mvp_design.md) 已拍板语义下的纯实现缺陷修复、可直接并入 `FVM-3b`/`FVM-4` 执行外，其余涉及语义边界或新命令开关的 6 项集中呈请裁定：
+2026-12-14 用户结合独立红队评审（[附录 A](#附录-a独立红队评审claude-acceptance2026-12-14)），将原 `FVH-Q1`～`FVH-Q6` 及红队补列的 `FVH-Q7`、`FVH-Q8` **全部按评审修正后的推荐方案整案拍板**：
 
-| 编号 | 裁定议题 | 选项与权衡 | 推荐建议 |
-| :-: | :--- | :--- | :--- |
-| **`FVH-Q1`** | **可执行契约子句（`requires`/`ensures`/`invariant`/`decreases`）的良定义性检查口径（闭环 F2）** | • **A（推荐）**：对有界机器类型上的算术/除零/移位/下标强制生成带短路保护的良定义性目标（`spec_well_formed`），保证 `Int` 档、`BitVec` 档与 `jrt` Debug 断言语义 100% 一致；Phase 2 需要无界不溢出算术时显式转 `int` 规约类型。<br>• **B**：仅对除零、移位超宽和切片下标生成良定义性目标；加减乘在 `BitVec` 档也强制提升至 130 位 `mathOnly` 无界整数（允许 `ensures x + 1 > x` 在 `fv` 通过，但接受 `jrt` Debug 下传 `i64.MAX` 会抛溢出故障的差异）。 | **推荐 A**（消除静态证明与 Debug 运行期断言之间的任何语义裂缝；若用户倾向数学直觉书写 `x + 1`，选 B 亦可消除 `Int`/`BitVec` 双档分裂）。 |
-| **`FVH-Q2`** | **契约空洞检测（Vacuity Check）的默认行为** | • **A（推荐）**：在函数全部目标证毕后默认顺带执行 1 次增量 `reach_return` 可满足性查询；若不可达，默认打印 `W08xx` 警告（退出码仍为 `0`），提供 `--deny-vacuous`（在标准库 `std` 验证门禁中默认开启）升级为退出码 `1`。<br>• **B**：仅在显式传入 `--check-vacuity` 时才执行查询。 | **推荐 A**（单次增量 `push/pop` 仅数毫秒，默认报警能第一时间拦住 AI 写出的矛盾 `requires`）。 |
-| **`FVH-Q3`** | **规约变异审计（`--spec-mutate`）的排期与定位** | • **A（推荐）**：排入 Phase 2（V1），作为 `jenny verify --spec-mutate` 可选审计子模式，优先用于 `library/std` 核心算法模块的 `.jni` 蓝图强度验收，不阻塞日常业务快速验证。<br>• **B**：提前到 `v0.3` 标准库建设期独立开小工具单落地。 | **推荐 A**（待 Phase 2 `forall` 量词到位后再测 `std` 完整功能契约钉死度价值最高）。 |
-| **`FVH-Q4`** | **`P41-Q13` `--runtime-checks=unproven` 下的边界安全包装器策略** | • **A（推荐）**：在 `unproven` 档下，对 `relies_on_entry_requires == true` 的函数默认采用 **`<f>`（保 $O(1)$ 入口 `requires` 检查）+ `__jn_vimpl_<f>`（已证调用点直调全无检）** 双入口分流，彻底杜绝未验证调用方违约导致 C99 越界 UB；将连入口都不检的裸奔模式严格留给 `--runtime-checks=none`。<br>• **B**：`unproven` 档也不生成入口包装器，跨边界越界 UB 由调用方自负。 | **推荐 A**（以未验证边界处仅 1 次 $O(1)$ 判断的极小代价，换取 `unproven` 档在全程序范围的内存安全零 UB 强保证）。 |
-| **`FVH-Q5`** | **Phase 3 Lean 4 导出审计对 `bv_decide`（`Lean.ofReduceBool` 公理）的准入策略** | • **A（推荐，对齐仓库现行 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md) §2.2 硬红线）**：`formal_check.ts` 正式门禁仅允许 `{propext, Classical.choice, Quot.sound}` 三大标准公理，禁止 `Lean.ofReduceBool` / `native_decide` 进入正式离线消检凭证；但允许在内部 `--cross-check-lean` 双翻译器对账测试中使用 `bv_decide` 做快速自动化交叉预言机。<br>• **B**：允许用户证明使用 `bv_decide`，但在报告与凭证中降级标注为 `proven-native` 且禁止用于消检。 | **推荐 A**（与 Jenny `formal/` 既有零 `Lean.ofReduceBool` 纪律完全一致，职责最干净）。 |
-| **`FVH-Q6`** | **增量加固项的切片编排方式** | • **A（推荐）**：将零规范变更的 **F1 修复 + F3 守卫 + `cs01..cs03` 探针**直接并入即将起草的 `FVM-3b` / `FVM-4` 交接单；将需登记 `W08xx` 的 **F2 规约良定义性 + 空洞检测**作为 Phase 1 收官后的可选增强小单 `FVM-5`（或并入 Phase 2 首单），其余归入 `v0.4` Phase 2/3 路线图。<br>• **B**：全部推迟到 `v0.4` Phase 2 统一实施。 | **推荐 A**（F1 是已定位到行号的停机性 Soundness 漏洞，趁 `FVM-3b`/`FVM-4` 在手顺手根治最稳妥）。 |
+| 编号 | 裁定议题 | 关联章节 | 拍板决议 |
+| :-: | :--- | :---: | :--- |
+| **`FVH-Q1`** | **规约子句分层良定义性与跨档语义统一（闭环 `FB1` / `FM1` / [`D479`](../../ledger/compiler.md#d479)）** | §1.2、§2.1 组件 1B | ✅ **已拍板（按子句分类的修改后方案 A）**：① **跨边界且运行期求值子句**（`requires` / `ensures` / `struct invariant`）生成带短路保护的 `GoalKind = "spec_wf"`（覆盖 `/`、`%`、移位、下标及有界 `+`/`-`/`*`/一元 `-`），未证被调方后置按 `assume(wf(E) ∧ E)` 注入；② **运行期擦除且局部子句**（循环 `invariant`、循环/函数 `decreases`）两档统一将算术标 `mathOnly`（130 位无界），`/`、`%`、移位、下标的 `spec_wf` 在循环 Havoc 点按序检查（`invariant`）或随 `bodyBlock` 门控断言（`decreases`）。 |
+| **`FVH-Q2`** | **契约空洞检测（Vacuity Check）的默认行为与豁免边界（闭环 `FM2`）** | §2.1 组件 1D | ✅ **已拍板（修改后方案 A）**：默认开启（仅对全目标证毕且含后置/出口不变式的函数）、单向健全（“只会漏报、不误报”）、专用函数正常返回锚点、拆为 `FV_VACUOUS_REQUIRES` 与 `FV_VACUOUS_NO_RETURN`（豁免 `-> never` 与部分正确性服务死循环，归因 TCB）、循环体空洞仅检带用户 `invariant` 的非常量界循环；默认报告警告、`--deny-vacuous` 在 `std` 验证门禁开启。 |
+| **`FVH-Q3`** | **规约变异审计（`--spec-mutate`）排期与存活判据（闭环 `FM5`）** | §2.2 组件 2A | ✅ **已拍板（修改后方案 A）**：排入 Phase 2（V1）；击杀分 `KilledByContract` 与 `KilledBySafety` 双桶统计；存活判据改用 Z3 `requires` 模型枚举 + `jrt` 差分具体见证（无见证记 `Unclassified`），精确 SMT 等价查询仅限无循环、无递归、无 `mut` 写回的纯函数。 |
+| **`FVH-Q4`** | **`--runtime-checks=unproven` 边界安全双入口包装器（闭环 `FM4`）** | §2.2 组件 2B | ✅ **已拍板（修改后方案 A）**：对 `relies_on_entry_requires == true` 的函数生成 `<f>`（保留入口守卫，违约报 `CONTRACT_VIOLATION`）与 `__jn_vimpl_<f>`（消检体）；仅在满足四项充要条件（调用方有凭证、调用方 `TCB == 0`、位于 `__jn_vimpl_<g>` 内、跨包 `callee_contract_hashes` 匹配）时直调无检体。 |
+| **`FVH-Q5`** | **Phase 3 Lean 4 审计防线与 `bv_decide` 准入策略（闭环 `FB2` / `FM6`）** | §2.3 组件 3A/3B | ✅ **已拍板（修改后方案 A）**：正式门禁部署四道防线（前置布局 + **全 `SKELETON` 常量 `ConstantInfo` 键值结构相等比对** + 传递闭包 `{propext, Classical.choice, Quot.sound}` 三公理白名单 + **`leanchecker` 内核重放**），禁止 `native_decide`（Lean 4.35 `<decl>._native.native_decide.ax_*`）入正式凭证；仅内部 `--cross-check-lean` 可用 `bv_decide` 作交叉预言机并声明编译器信任边界。 |
+| **`FVH-Q6`** | **增量加固项的分期切片编排（闭环 `FB1` / `Fm8`）** | §3 | ✅ **已拍板（修改后方案 A）**：F1 + F3 已入 `FVM-3b`；**`FB1`/`D479`（组件 1B 全量）升格为 Phase 1 收官单 `FVM-4` 必做**（同单补 `Fm2`、`Fm6` 与 `p01`–`p12`/`cs01`–`cs04`/`RB3` 入 `E52`）；组件 1D 空洞检测单独作为 Phase 2 首单前置小单 `FVM-5`。 |
+| **`FVH-Q7`** | **FV 求解器/报告层诊断与 `R15` 编译期注册表的职责边界（闭环 `FM3`）** | §2.1 组件 1B/1D | ✅ **已拍板（方案 b：校准 `P41-Q6`/`MVP-Q5` 分工）**：`R15 §2` 的 `E08xx`/`W08xx` 专收 `jenny check` 前端静态规约诊断（如 `E0801_IMPURE_SPEC_EXPR`，保证 `E16 spec_corpus --strict` 零外部 Z3 依赖）；`jenny verify` 独立求解器通道的目标结果（含 `GoalKind = "spec_wf"`）、空洞警告（`FV_VACUOUS_*`）与环境/不支持项（`FvErrorCode`）统一归属 `fv/types.ts` `VerificationReport` 报告层。 |
+| **`FVH-Q8`** | **`unproven` 档直调无检入口 `__jn_vimpl_<f>` 的调用方 TCB 判据（闭环 `FM4` #1）** | §2.2 组件 2B | ✅ **已拍板（方案 a：保守零 TCB 铁律）**：仅当调用方凭证 `trusted_tcb_manifest` 为空（`TCB == 0`）时允许直调 `__jn_vimpl_<f>`；凡含 `@trusted` 或 `unverified_ensures` 的调用方一律走安全包装器 `<f>`（不引入高复杂度求解器 unsat core 逐目标 TCB 追踪）。 |
 
 
 ---
@@ -433,3 +437,32 @@ flowchart LR
 | §2.3-1 双 `.olean` 三道防线、辅助引理、宇宙参数、`instance` | FB2、FM6 |
 | §2.3-2 `--cross-check-lean`、`@refines` 差分短路与 `foldRange_step_sim` | Fm7、`FVH-Q5` |
 | §2.4 逐项意见、补列待裁定项、切片排期 | A.5、Fm8 |
+
+---
+
+## 附录 B：`v1 → v2` 独立评审修订对账表与整案拍板记录（2026-12-14）
+
+- **修订与定稿方**：`agy-design`（依据 2026-12-14 用户“按推荐拍板，然后修订 `v2`”指示，完整保留[附录 A](#附录-a独立红队评审claude-acceptance2026-12-14) 原文 18,386 字节零改动）。
+- **整案拍板范围**：原 `FVH-Q1`～`FVH-Q6` 与红队补列 `FVH-Q7`、`FVH-Q8` 共 **8 项** 全部按推荐方案拍板生效（详见正文 §4）。
+
+### B.1 评审发现逐项闭环对账表（2 Blocker / 7 Major / 8 Minor 全量清零）
+
+| 评审编号 | 严重度 | 核心问题摘要 | `v2` 处置结论与对应章节 |
+| :-: | :-: | :--- | :--- |
+| **`FB1`** | 🔴 Blocker | `vir_call.ts` 按调用方编码档重译被调方契约，`p04` 实测 `BitVec`→`Int` 在 `TCB = 0` 下证出 `ensures false`（`p05`/`p07` 同理）；F2 属现行 `develop` 健全性缺陷，不可放入可选 `FVM-5` | **已彻底闭环（§1.2、§2.1 组件 1B、§3、§4 `FVH-Q1`/`FVH-Q6`）**：① 经 `ledger_seq.ts` 正式领号登记为编译器台账 [`D479`](../../ledger/compiler.md#d479)；② 将组件 1B 全量升格纳入 **Phase 1 必做收官单 `FVM-4`**；③ 跨边界运行期子句生成短路 `spec_wf` 目标，未证被调方后置按 `assume(wf(E) ∧ E)` 注入，局部擦除子句统一 `mathOnly` 130 位，确保跨档语义 100% 不变；④ 将 `p02`–`p05`、`p07` 纳入 `E52` 必锁清单。 |
+| **`FB2`** | 🔴 Blocker | 组件 3A 双 `.olean` 审计未比对 `SKELETON` 已有常量值，篡改 `def F_G.stmt := True` 或改模型即可绕过三道防线 | **已彻底闭环（§2.3 组件 3A 第二道防线、§4 `FVH-Q5`）**：强制遍历 `SKELETON` 全部常量（模型定义与 `.stmt` 命题），逐项核对 `REAL` 中对应常量的种类、`levelParams`、`type` 与 `value`（内核 `Expr` 结构相等），任一差异立即判 `MODIFIED_DECLARATION` 拒绝。 |
+| **`FM1`** | 🟠 Major | 循环 `invariant` / `decreases` 在运行期透明擦除（`R05 §2.2` L87，`run/p06`），并非运行期断言；且“只在 Base 查一次 `invariant` 良定义性”漏掉归纳步，循环头无条件查 `decreases` 良定义性会在退出分支误报 | **已彻底闭环（§1.2 #3、§2.1 组件 1A #1/#3 & 组件 1B #2）**：将规约明确拆为“运行期求值且跨边界”与“运行期擦除且函数局部”两类；局部类算术统一 `mathOnly` 130 位，偏函数 `spec_wf` 对循环 `invariant` 改在 **Havoc 点按声明顺序检查**（一次覆盖 Base/归纳/收尾），对循环 `decreases` 在循环头存布尔快照 `wf0_i`、**仅在进入 `bodyBlock` 时断言**。 |
+| **`FM2`** | 🟠 Major | 组件 1D 空洞检测过近似下“`sat` ⇒ 真实可达”不成立；正常返回 `halt` 锚点未与收尾块区分；缺两步拆分、`never`/发散豁免、循环体检测范围与 `unknown` 处置 | **已彻底闭环（§2.1 组件 1D、§4 `FVH-Q2`）**：重写为单向健全语义（“只会漏报、不误报”）；单独打标 `isFnNormalReturn`；限含后置/出口不变式且全目标证毕函数；拆为 `FV_VACUOUS_REQUIRES` 与 `FV_VACUOUS_NO_RETURN` 两步查询，豁免 `-> never` 与部分正确性显式服务死循环并归因 TCB；循环体空洞仅检带用户 `invariant` 的非常量界循环；未决记 `inconclusive`。 |
+| **`FM3`** | 🟠 Major | `P41-Q6`/`MVP-Q5` 与现行 `fv/types.ts` 报告层码存在口径漂移，新增空洞与 `spec_wf` 码前须定归属 | **已彻底闭环（§2.1 组件 1B/1D、§4 `FVH-Q7 = b`）**：明确 `R15 §2` 的 `E08xx`/`W08xx` 专收 `jenny check` 零 Z3 前端静态诊断（保 `E16 spec_corpus --strict` 纯净）；`spec_wf` 作为 `GoalKind` 走既有 `falsified` 通道，空洞警告（`FV_VACUOUS_*`）归 `VerificationReport.warnings` 报告层。 |
+| **`FM4`** | 🟠 Major | 组件 2B 双入口缺“调用方 TCB 为空”前提（可经 `@trusted` 逃逸至无检体）、缺 `__jn_vimpl_<g>` 体内限定与跨包契约哈希规则，`O(1)` 说法不成立且未说明故障码变化 | **已彻底闭环（§2.2 组件 2B、§4 `FVH-Q4`/`FVH-Q8 = a`）**：确立直调 `__jn_vimpl_<f>` 的四项充要条件（有凭证、`TCB == 0`、位于 `__jn_vimpl_<g>` 内含已证自递归、跨包 `callee_contract_hashes` 匹配）；删去 `O(1)` 硬承诺；写明 `unproven` 下未验证调用方违约确定性报 `CONTRACT_VIOLATION`。 |
+| **`FM5`** | 🟠 Major | 组件 2A 对含循环/`mut` 写回/非线性函数无法做通用 SMT 等价过滤，且未区分契约击杀与安全目标击杀 | **已彻底闭环（§2.2 组件 2A、§4 `FVH-Q3`）**：击杀拆为 `KilledByContract` 与 `KilledBySafety` 双桶；通用存活判定改为 Z3 `requires` 模型枚举 + `jrt` 差分见证（无见证记 `Unclassified`）；精确双体 VIR SMT 等价查询严格限定于无循环、无递归、无 `mut` 写回纯函数。 |
+| **`FM6`** | 🟠 Major | 组件 3A 缺 `leanchecker` 内核重放（防 `unsafe` 元编程注入）、宇宙多态类型比对写死空参数、Lean 4.35 `native_decide` 实际公理名为 `<decl>._native.native_decide.ax_*` | **已彻底闭环（§2.3 组件 3A 第二～四道防线 & 3B）**：增设第四道防线 **`leanchecker` 内核重放**；定理类型比对改为 `.const stmtName (info.levelParams.map .param)` 并核对 `levelParams`；按 Lean `v4.35.0` 实测公理名更新说明，并在 3B 声明 `bv_decide` 内部预言机的编译器信任边界。 |
+| **`FM7`** | 🟠 Major | 组件 2D 与 `compiler_query_and_audit_design.md` 重叠，且 `Tapestry.lock` 属未立项包管理新产物 | **已彻底闭环（卷首定位、§2.2 组件 2D）**：改为直接增量扩展 `compiler_query_and_audit_design.md` 既有 `SiteReport` 阻塞原因枚举与 `safety` 镜；剥离 `Tapestry.lock` 留待包管理专项提案。 |
+| **`Fm1`** | 🟡 Minor | §1.2 `val _m = x & 1` 与 `cs01` `val y = if ...` 缺类型标注触发 `E0311` | **已修正（§1.2 #2、§2.1 组件 1C #3）**：补齐显式类型标注 `val _m: i64 = x & 1`、`val y: i64 = ...`、`val t: u64 = ...`。 |
+| **`Fm2`** | 🟡 Minor | `latchBlock` 收尾块非负检查冗余且对 `p12` 合法越界退出误报 | **已采纳（§1.1 #4、§2.1 组件 1A #4、§3）**：删除收尾块冗余 `0 <= D_next`，仅保留 `lex_lt`（导出副本实测 `13/13 + 45/45` 且 `p12` 转绿），在 `FVM-4` 统一收口。 |
+| **`Fm3`** | 🟡 Minor | `cs03` 仅原例不足以锁死短路与字典序变体 | **已补齐（§2.1 组件 1C #3）**：将负例 `p01`/`p10`/`p11` 与正例 `p08`/`p09`/`p12` 全组纳入 `E52`。 |
+| **`Fm4`** | 🟡 Minor | 未实测耗时/行数与过时“104 条探针”表述违反铁律 7 | **已修正（全文）**：删去未实测行数与 `O(1)`，所有未测延迟统一标“目标值（待实测）”，现行套件规模按实测写明 `单元 13/13 + Z3 45/45`。 |
+| **`Fm5`** | 🟡 Minor | 组件 2C 源码级宏展开会导致带副作用下标操作数二次求值，且缺一对多发射位点映射 | **已修正（§2.2 组件 2C）**：禁用源码表达式宏，改为作用于已物化单次求值临时量的同签名毒丸辅助函数 `__jn_*_elided_*`，并编码 `(goal_id, mono_instance_site)` 一对多映射。 |
+| **`Fm6`** | 🟡 Minor | `cutLoop` `implicitInvariants` 仅 `assume` 未校验 | **已采纳（§1.3、§2.1 组件 1C #2、§3）**：非纯类型值域的隐式不变式（含 `FVM-3b` 视图区间）在 Base 与收尾块增补内部健全性断言作纵深防御。 |
+| **`Fm7`** | 🟡 Minor | 组件 3C 泛型具象化、窄 `requires` 采样空转与早退/可变循环模拟限制未写明 | **已补齐（§2.3 组件 3C）**：明定泛型具象化、Z3 模型枚举替代拒绝采样，以及带早退状态（`Option`/`Except`/`ForInStep`）、元组状态与 `Array` 长度守恒的循环模拟引理扩展。 |
+| **`Fm8`** | 🟡 Minor | `FVM-5` 与 `formal_verifier_mvp_design.md` Phase 1 五切片边界及 `todo.md` 需对齐 | **已对齐（§3、[`todo.md`](../../plan/todo.md)）**：Phase 1 维持 `FVM-1`～`FVM-4` 五切片不变（`D479` 进 `FVM-4` 必做），空洞检测定为 Phase 2 首单前置小单 `FVM-5`（零 `R15 §2` 改动，可按需插队）并同步更新 `todo.md`。 |

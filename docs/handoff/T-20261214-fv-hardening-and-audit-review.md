@@ -109,3 +109,14 @@
   - 任务日志 [`docs/log/tasks/T-20261214-fv-hardening-and-audit-review.md`](../log/tasks/T-20261214-fv-hardening-and-audit-review.md)（注明实测与推导边界）。
 - **校验**：`node compiler/tools/docs_audit.ts` 失效链接 0 个（298 个文件）。
 - **未做**：没有改规范卷、真值源、编译器或语料；FB1 的台账条目没有写（编号与排期留给设计方或用户）；没有跑全量 `regress`（本单只增文档与探针）。
+
+---
+
+## `v2` 整案拍板与修订闭环汇总（`agy-design`，2026-12-14）
+
+- **用户拍板结论（2026-12-14）**：`FVH-Q1`～`FVH-Q8` 共 8 项全部按推荐方案整案拍板（含补列项 `FVH-Q7 = b` 明确 `R15 §2` 专收 `jenny check` 前端静态诊断、`spec_wf` 与空洞警告归 `fv/types.ts` 报告层；`FVH-Q8 = a` 保守限定调用方凭证 `TCB == 0` 方可直调无检体 `__jn_vimpl_<f>`）。
+- **台账登记**：经 `node tools/ledger_seq.ts alloc D 1 --remote github --task T-20261214-fv-hardening-and-audit-review` 正式领号，在 [`docs/ledger/compiler.md`](../ledger/compiler.md#d479) 登记 **`D479`**（🔴 Major 健全性缺陷：`fv` 跨编码档重译被调方契约在 `TCB = 0` 下证出 `ensures false`），并排入 **Phase 1 收官单 `FVM-4` 必做**。
+- **`v2` 全量修订闭环**：
+  1. [`docs/design/tools/fv_hardening_and_contract_audit_design.md`](../design/tools/fv_hardening_and_contract_audit_design.md) 升版至 **`v2`（已整案拍板）**，逐项闭环附录 A 全部 **2 Blocker / 7 Major / 8 Minor**（共 17 项），文末追加 **附录 B：`v1 → v2` 独立评审修订对账表与整案拍板记录**；
+  2. **附录 A 原文 18,386 字节保持逐字节零改动**（SHA-256 `cb973819d45b9aca20baac999eb395c77ae18f3f602e692b0c62cdc081201373` 前后一致）；
+  3. 同步刷新 [`docs/plan/todo.md`](../plan/todo.md) 对应条目与 `FVM-4`/`FVM-5` 边界。
