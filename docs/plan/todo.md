@@ -28,7 +28,7 @@
   - **`FVM-2`**：✅ 已验收合入（`c936579ef` / `a569bf444`）；
   - **`FVM-3a`**：✅ 已验收合入（`ae7590af0` / `27de9e9db`）；
   - [ ] **`FVM-2` 验收遗留（并入 `FVM-4` 的 `E51`/`E52` 接入）**：`compiler/tests/fv/` 补语句级 `@trusted` 内 `if` 值表达式分支块尾含 `mut` 实参调用的反例锁（撤回变异 RB3 在现套件存活，留出探针 `rw08` 可杀），见 [`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md`](../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md)
-  - **后续接力**：**`FVM-3b`**（视图别名描述符 `(root, off, len)`/`Elem_T` 透明泛型/`compiler/tests/fv/` 副本实证 `std.slice.ops`）→ **`FVM-4`**（`E51`+`E52` 双门禁硬化、补 RB3 锁与 Skill `@verify` 节刷新）。
+  - **后续接力**：**`FVM-3b`**（视图别名描述符 `(root, off, len)`/`Elem_T` 透明泛型/`compiler/tests/fv/` 副本实证 `std.slice.ops`，顺带守住 F3 视图偏移路径守卫并修复 F1 `loop_cut` 条件副作用 `decreases` 采样切面）→ **`FVM-4`**（`E51`+`E52` 双门禁硬化、补 RB3 锁 + `cs01`～`cs03` 健全性探针与 Skill `@verify` 节刷新；详见[细化方案](../design/tools/fv_hardening_and_contract_audit_design.md) §2.1）。
 - [ ] **提案定稿轨（Wave 0/1 与 `P-41` 已全线拍板；余下零星裁定 + Wave 2 间隙评审）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
   - [x] [`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 F/J 校订 + [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) + [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md) + [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) + [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md)：✅ 2026-12-11 全部经多轮独立复核整案拍板，就绪进 Wave 1/2B；
   - [x] [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)（`P41-Q1`～`Q13`）+ [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)（`MVP-Q1`～`Q10`）：✅ 2026-12-12 经两轮独立复核整案拍板（`2c7d7315`，含 `P41-Q13` 域内存安全独立档位、`P41-Q9` 官方仓库入库重验签名随包凭证、`D466` 拍板选 A）；
@@ -50,6 +50,10 @@
   - [ ] **批次 S2（Wave 2B 底座到位后）**：**S2a** `std.collections`（7 容器 + `ArrayVec`/`SmallVec` + 万步差分 Fuzz）、**S2b** `std.fmt`/`std.str`/`std.path`、**S2c** **`std.json`**（极简反射驱动，作为 `P-16 v2` 端到端试金石）；
   - [ ] **批次 S3（`FFI-4` + `BG7` 同步 PAL 到位后）**：拔除 Stage 1 假桩，交付 `std.io`/`fs`/`net`/`env`/`process`/`time`（`Instant`/`SystemTime`）。
 - [ ] **编译器内建语义查询、安全/性能审计与模块级增量缓存架构评审**：[`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)（`v1` 初稿待评审 `Q1`～`Q7`；确立 `jenny query`“一核四镜”、`.jnsum` 分片缓存并闭环 `AX-L-7`/`D130`/`D345`）。
+- [ ] **形式化验证线后续演进规划：健全性加固、契约质量审计与安全消检闭环**（承接 [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md) 与 [CleverLang 调研报告](../research/cleverlang_survey_and_fv_insights.md)，细化设计 [`fv_hardening_and_contract_audit_design.md`](../design/tools/fv_hardening_and_contract_audit_design.md) `v1` 待评审 `FVH-Q1`～`FVH-Q6`）：
+  1. **Stage 1（`v0.3` MVP 收口增强 `FVM-5` / 或作 Phase 2 首单）**：可执行契约子句短路良定义性目标（闭环 F2 `Int`/`BitVec`/`jrt` 三方语义统一）+ Z3 增量栈零额外进程空洞契约检测（`reach_return` / `reach_loop_body` 不可达报 `W08xx_VACUOUS_VERIFICATION` 与 `--deny-vacuous`）；
+  2. **Stage 2（`v0.4` Phase 2 / V1 规约与消检工具链）**：`jenny verify --spec-mutate`（面向 `.jni` 蓝图钉死度的单点 AST 变异审计）、`--runtime-checks=unproven` 下的 `<f>` / `__jn_vimpl_<f>` 入口包装器分流（保循环内全消检 + 跨未验证调用边界零 C99 越界 UB）、`--verify-elisions` 消检毒丸构建（接入 `E50`/`E46`）、存活检查热度归因（联动 `jenny query`）与 `Tapestry.lock` 依赖可达信任表面锁定；
+  3. **Stage 3（`v0.4` Phase 3 / V2 高保障 Lean 4 与 `@refines` 收敛）**：79 行级双 `.olean` 骨架环境比对防 AI 伪证审计（`trustLevel := 0` 禁夹带 `axiom`/`native_decide`）、`--cross-check-lean` 双翻译器对账门禁、`@refines(P0)` 的 `jrt` 前置差分短路与 `foldRange_step_sim` 跨步长循环模拟前导库。
 - [ ] **工具链配套增强与静动态收敛中长期专项**（吸收 [BAML 全景调研](../research/baml_language_survey.md)、[工具链深挖](../research/baml_agent_toolchain_and_compiler_engineering.md) 与[静动态协同调研](../research/static_dynamic_program_analysis_and_convergence_survey.md)）：
   1. `jenny describe` 语言自省命令；
   2. `jenny codequality` Surface AST 认知复杂度 / 嵌套深度度量；
