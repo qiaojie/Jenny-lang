@@ -7,6 +7,7 @@
 // 按 `(host, op, arity)` / `(host, op)` 进入 `operators` / `builtinOps`，自然不进入点号方法表 `methods`。
 // ============================================================================
 
+import { decodeJennyStringLit } from "../core/string_lit.ts";
 import { printExpr, printType } from "../frontend/ast_printer.ts";
 import type {
   Attribute,
@@ -126,11 +127,7 @@ function attrKv(attr: Attribute | undefined, key: string): string | null {
   const found = attr.args.find((a) => a.key === key);
   if (!found) return null;
   if (found.kind === "string") {
-    try {
-      return JSON.parse(found.text) as string;
-    } catch {
-      return found.text.slice(1, -1);
-    }
+    return decodeJennyStringLit(found.text);
   }
   return found.text;
 }
@@ -277,7 +274,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             const bKind = bAttr?.args[0]?.text ?? null;
             if (opAttr !== undefined) {
               const rawOp = opAttr.args[0]?.text ?? "";
-              const op = rawOp.startsWith('"') && rawOp.endsWith('"') ? rawOp.slice(1, -1) : rawOp;
+              const op = decodeJennyStringLit(rawOp);
               const arity: 1 | 2 = m.params.length <= 1 ? 1 : 2;
               push(operators, host, {
                 host,

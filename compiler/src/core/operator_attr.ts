@@ -10,6 +10,7 @@
 // ============================================================================
 
 import type { FnDecl, TraitDecl } from "./ast.ts";
+import { decodeJennyStringLit } from "./string_lit.ts";
 
 /** 方法自身是否写了 `@operator`（不管形态对不对） */
 export function hasOperatorAttr(fn: FnDecl): boolean {
@@ -20,7 +21,7 @@ export function hasOperatorAttr(fn: FnDecl): boolean {
 export function ownOperatorOf(fn: FnDecl): string | null {
   const a = fn.attrs.find((x) => x.name === "operator" && x.args.length === 1 && x.args[0]?.kind === "string");
   if (a === undefined || a.args[0]?.kind !== "string") return null;
-  return a.args[0].text.slice(1, -1);
+  return decodeJennyStringLit(a.args[0].text);
 }
 
 /** 在 trait 声明里按名字找 impl 方法实现的那个成员；没有（含 trait 未知）返回 null */

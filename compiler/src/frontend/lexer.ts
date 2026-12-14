@@ -20,6 +20,8 @@
 // ============================================================================
 
 import { KEYWORDS, OPERATOR_LEVELS } from "../grammar/jenny_grammar.spec.ts";
+import { encodeJennyStringLit } from "../core/string_lit.ts";
+import { E0119, FIX_E0119 } from "./forbid.ts";
 import { makeSpan, type SourceSpan } from "./span.ts";
 
 // ---------------------------------------------------------------------------
@@ -40,17 +42,24 @@ export type TokenKind =
 
 export interface Token {
   readonly kind: TokenKind;
-  readonly value: string; // 源码原文切片（raw，含引号/进制前缀，供 Printer 往返）
+  /** 词素文本：普通记号为源码原文切片；反引号原始串（rawString === true）为完成换行归一化、缩进剥离与双反引号还原后的规范单行双引号字面量编码（供 Printer 无损往返与全链路统一解码） */
+  readonly value: string;
   readonly span: SourceSpan;
   readonly newlineBefore: boolean; // 本 token 之前（含注释内）是否有物理换行
   readonly asi?: boolean; // 仅 semi：true = ASI 注入；false/缺省 = 显式 `;`
   /** P-35 移除品牌后的错误恢复标记：本 token 紧跟在被词法器拒收并丢弃的 `'ident` 之后，仅用于避免级联解析报错 */
   readonly afterRemovedBrand?: boolean;
+  /** P-06 v2.2 P06-1：标记该 string token 来自反引号原始串（RawStringLit），供非 Literal 位置（import c / ErrorVariant / BlueprintTest）精确拦截报 E0105 */
+  readonly rawString?: true;
 }
 
 export interface LexDiagnostic {
   readonly message: string;
   readonly span: SourceSpan;
+  /** 显式诊断码（如 E0119_MULTILINE_STRING_INDENT）；缺省由调用方按文件后缀映射为 E0105_JN/JNI_PARSE_ERROR */
+  readonly code?: string;
+  /** 显式修复建议；缺省由调用方补 FIX_E0105 */
+  readonly fixRecipe?: string;
 }
 
 export interface LexResult {
@@ -165,18 +174,28 @@ class Scanner {
   }
 
   private spanFrom(startLine: number, startCol: number): SourceSpan {
-    // endCol 指向最后消费字符（含）：当前 col-1（换行前的列）
-    return makeSpan(this.file, startLine, startCol, this.line, Math.max(startCol, this.col - 1));
+    // endCol 指向最后消费字符（含）：同物理行防下溢至 startCol，跨行防错抬至 startCol（设计卡 FC-4）
+    const endCol = this.line === startLine ? Math.max(startCol, this.col - 1) : Math.max(1, this.col - 1);
+    return makeSpan(this.file, startLine, startCol, this.line, endCol);
   }
 
-  private error(message: string, span: SourceSpan): void {
-    this.diagnostics.push({ message, span });
+  private error(message: string, span: SourceSpan, code?: string, fixRecipe?: string): void {
+    this.diagnostics.push(
+      code !== undefined
+        ? { message, span, code, ...(fixRecipe !== undefined ? { fixRecipe } : {}) }
+        : { message, span },
+    );
   }
 
-  private push(kind: TokenKind, value: string, span: SourceSpan): void {
-    const tok: Token = this.sawRemovedBrand
-      ? { kind, value, span, newlineBefore: this.sawNewline, afterRemovedBrand: true }
-      : { kind, value, span, newlineBefore: this.sawNewline };
+  private push(kind: TokenKind, value: string, span: SourceSpan, rawString?: true): void {
+    const tok: Token = {
+      kind,
+      value,
+      span,
+      newlineBefore: this.sawNewline,
+      ...(this.sawRemovedBrand ? { afterRemovedBrand: true } : {}),
+      ...(rawString ? { rawString: true } : {}),
+    };
     this.tokens.push(tok);
     this.sawNewline = false;
     this.sawRemovedBrand = false;
@@ -207,6 +226,10 @@ class Scanner {
       }
       if (c === '"') {
         this.scanString();
+        continue;
+      }
+      if (c === "`") {
+        this.scanRawString();
         continue;
       }
       if (c === "'") {
@@ -359,6 +382,139 @@ class Scanner {
     }
     this.error("未闭合的字符串字面量", this.spanFrom(sl, sc));
     this.push("string", this.src.slice(start, this.pos), this.spanFrom(sl, sc));
+  }
+
+  /**
+   * 反引号单/多行免转义字符串字面量（R14 §1.6、P-06 v2.2 §3.1.1）：
+   * - 关闭反斜杠转义，仅双写反引号 `` 转义为 1 个字面 `（LL(1) 前瞻）；
+   * - \r\n 与独立 \r 统一归一化为 \n；
+   * - 单行原样保留；多行强制闭合 ` 独占一行确立精确字节前缀 P_base（违者报 E0119）；
+   * - 先剥离缩进、再还原 `` -> `，最终经 encodeJennyStringLit 规范化为单行双引号串；
+   * - 保存/还原进入前 sawNewline（设计卡 FC-4），防止串内换行污染当前 token 的 ASI 判定。
+   */
+  private scanRawString(): void {
+    const sl = this.line;
+    const sc = this.col;
+    const leadingNewline = this.sawNewline;
+    this.advance(); // 消费开启反引号 `
+
+    const lines: { rawText: string; physLine: number }[] = [{ rawText: "", physLine: sl }];
+    let cur = lines[0]!;
+    let closed = false;
+    let closeLine = sl;
+    let closeCol = sc;
+
+    while (this.pos < this.src.length) {
+      const c = this.peek();
+      if (c === "`") {
+        if (this.peek(1) === "`") {
+          // 暂保留双写形态 ``，待缩进剥离后再统一还原，确保其作非空白参与行空白判定且不被截断
+          this.advance();
+          this.advance();
+          cur.rawText += "``";
+          continue;
+        }
+        closeLine = this.line;
+        closeCol = this.col;
+        this.advance(); // 消费闭合反引号 `
+        closed = true;
+        break;
+      }
+      if (c === "\r") {
+        if (this.peek(1) === "\n") {
+          this.advance(); // \r
+          this.advance(); // \n（推进 line += 1, col = 1）
+        } else {
+          this.advance(); // 独立 \r
+          this.line += 1;
+          this.col = 1;
+        }
+        cur = { rawText: "", physLine: this.line };
+        lines.push(cur);
+        continue;
+      }
+      if (c === "\n") {
+        this.advance();
+        cur = { rawText: "", physLine: this.line };
+        lines.push(cur);
+        continue;
+      }
+      cur.rawText += this.advance();
+    }
+
+    if (!closed) {
+      const span = this.spanFrom(sl, sc);
+      this.error("未闭合的反引号字符串字面量", span);
+      this.sawNewline = leadingNewline;
+      this.push("string", '""', span, true);
+      return;
+    }
+
+    const tokenSpan = makeSpan(this.file, sl, sc, closeLine, closeCol);
+    const isHorizWs = (s: string): boolean => /^[ \t]*$/.test(s);
+
+    // 单行态：归一化后不含换行，不做任何空白裁剪
+    if (lines.length === 1) {
+      const decoded = lines[0]!.rawText.replaceAll("``", "`");
+      this.sawNewline = leadingNewline;
+      this.push("string", encodeJennyStringLit(decoded), tokenSpan, true);
+      return;
+    }
+
+    // 多行态：lines = [L_0, ..., L_m]，m >= 1
+    const lastLine = lines[lines.length - 1]!;
+    if (!isHorizWs(lastLine.rawText)) {
+      // 设计卡 FC-2：闭合 ` 未独占一行，无有效基准前缀 P_base，仅在闭合 ` 处报 1 条 E0119
+      this.error(
+        "多行反引号字符串的闭合反引号必须独占一行以确定公共缩进基准列",
+        makeSpan(this.file, closeLine, closeCol, closeLine, closeCol),
+        E0119,
+        FIX_E0119,
+      );
+      this.sawNewline = leadingNewline;
+      this.push("string", '""', tokenSpan, true);
+      return;
+    }
+
+    const pBase = lastLine.rawText;
+    const outLines: string[] = [];
+
+    // 首行 L_0：仅水平空白则丢弃（剥离首定界换行）；含非空白则保留且不剥缩进
+    const firstLine = lines[0]!;
+    if (!isHorizWs(firstLine.rawText)) {
+      outLines.push(firstLine.rawText.replaceAll("``", "`"));
+    }
+
+    // 正文行 L_1 .. L_{m-1}
+    for (let i = 1; i < lines.length - 1; i += 1) {
+      const ln = lines[i]!;
+      if (isHorizWs(ln.rawText)) {
+        outLines.push("");
+        continue;
+      }
+      if (!ln.rawText.startsWith(pBase)) {
+        // 设计卡 FC-3：精确字节前缀校验（区分缩进不足与 Space/Tab 混用）
+        const leadWsLen = ln.rawText.match(/^[ \t]*/)?.[0].length ?? 0;
+        const firstNonWsCol = leadWsLen + 1;
+        const reason =
+          leadWsLen < pBase.length
+            ? `缩进不足（第 ${ln.physLine} 行前导空白仅 ${leadWsLen} 字节，少于闭合反引号基准 ${pBase.length} 字节）`
+            : `前导空白前缀与闭合反引号不一致（第 ${ln.physLine} 行存在 Space/Tab 混用）`;
+        this.error(
+          `多行反引号字符串缩进违例：${reason}`,
+          makeSpan(this.file, ln.physLine, 1, ln.physLine, firstNonWsCol),
+          E0119,
+          FIX_E0119,
+        );
+        outLines.push(ln.rawText.replaceAll("``", "`"));
+        continue;
+      }
+      outLines.push(ln.rawText.slice(pBase.length).replaceAll("``", "`"));
+    }
+
+    const decoded = outLines.join("\n");
+    this.sawNewline = leadingNewline;
+    this.push("string", encodeJennyStringLit(decoded), tokenSpan, true);
   }
 
   /** 已移除的 `'a` 品牌形态 vs `'a'` 字符字面量：' 后是标识符串且串后不是 ' 时给出迁移报错（P-35，S2.3-1b） */

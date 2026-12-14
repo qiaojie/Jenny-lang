@@ -10,6 +10,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkFiles, frontendRun, needFix } from "../../src/check_file.ts";
+import { parseSource } from "../../src/backend/js/run.ts";
+import { runSpecAudit } from "../../tools/spec_audit_lib.ts";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
 import {
   checkRegistry,
@@ -45,8 +47,8 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：162 码（退役 16），29 别名，28 故障名（2026-12-14 P-23b：新增 E0120_YIELD_OUTSIDE_ITER_FN / E0229_YIELD_IN_RESTRICTED_BLOCK / E0354_ITER_FN_RECURSION_OR_DEPTH〔现行〕；2026-12-13 S3-Spin-3：新增 E0355_SPIN_EVAL_ERROR〔现行〕；2026-12-13 FVM-1：新增 E08xx 码族与 E0801_IMPURE_SPEC_EXPR〔现行〕；2026-12-11 FFI-1：新增 E0601～E0613 共 13 码〔其中 E0608 退役、旧名入退役别名〕与 FFI_BOUNDARY_FAULT 致命故障；2026-12-04 S2.8-Z / Q7=A：next/07·05·04 升格现行，14 编译码 E0227/E0326/W0201/E0322～E0325/E0327～E0329/E0331/W0306/E0335/W0308 与 5 运行期故障 HANDLE_POOL_DESTROYING/HANDLE_DESTROY_WITH_LIVE_GUARD/ARENA_STALE_ACCESS/RUNTIME_BORROW_VIOLATION/BORROW_COUNT_OVERFLOW 翻为现行；2026-12-04 P-38 Q16 / P38-2：登记可恢复预言机故障 EXCLUSIVE_VIOLATION；2026-11-27 S2.4-0：登记 E0353 / E0520 / W0308 为已分配与轻微级故障 GC_CYCLE_LEAK_DETECTED；2026-11-26 P-29：E0116 / E0117 登记；2026-11-26 P-26 / 台账 D61、D77：E0118 / E0519 登记；2026-11-26 G-37：登记 BAD_LENGTH，原两项长度故障名并入后退役；2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复增 E0514；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
-  assert.equal(reg.diagnostics.length, 162);
+test("统计：163 码（退役 16），29 别名，28 故障名（2026-12-14 P-06 v2.2 P06-1：新增 E0119_MULTILINE_STRING_INDENT〔现行〕；2026-12-14 P-23b：新增 E0120_YIELD_OUTSIDE_ITER_FN / E0229_YIELD_IN_RESTRICTED_BLOCK / E0354_ITER_FN_RECURSION_OR_DEPTH〔现行〕；2026-12-13 S3-Spin-3：新增 E0355_SPIN_EVAL_ERROR〔现行〕；2026-12-13 FVM-1：新增 E08xx 码族与 E0801_IMPURE_SPEC_EXPR〔现行〕；2026-12-11 FFI-1：新增 E0601～E0613 共 13 码〔其中 E0608 退役、旧名入退役别名〕与 FFI_BOUNDARY_FAULT 致命故障；2026-12-04 S2.8-Z / Q7=A：next/07·05·04 升格现行，14 编译码 E0227/E0326/W0201/E0322～E0325/E0327～E0329/E0331/W0306/E0335/W0308 与 5 运行期故障 HANDLE_POOL_DESTROYING/HANDLE_DESTROY_WITH_LIVE_GUARD/ARENA_STALE_ACCESS/RUNTIME_BORROW_VIOLATION/BORROW_COUNT_OVERFLOW 翻为现行；2026-12-04 P-38 Q16 / P38-2：登记可恢复预言机故障 EXCLUSIVE_VIOLATION；2026-11-27 S2.4-0：登记 E0353 / E0520 / W0308 为已分配与轻微级故障 GC_CYCLE_LEAK_DETECTED；2026-11-26 P-29：E0116 / E0117 登记；2026-11-26 P-26 / 台账 D61、D77：E0118 / E0519 登记；2026-11-26 G-37：登记 BAD_LENGTH，原两项长度故障名并入后退役；2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复增 E0514；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+  assert.equal(reg.diagnostics.length, 163);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 16);
   assert.equal(reg.aliases.length, 29);
   assert.equal(reg.panics.length, 28);
@@ -66,6 +68,8 @@ test("统计：162 码（退役 16），29 别名，28 故障名（2026-12-14 P-
     E0355: "现行",
     // P-23b v1.2（2026-12-14）：E0120 / E0229 / E0354 现行
     E0120: "现行", E0229: "现行", E0354: "现行",
+    // P-06 v2.2 P06-1（2026-12-14）：E0119 多行反引号字符串缩进违例现行
+    E0119: "现行",
     // 未升格对照组：纯 next/03 / next/02 码维持 vnext
     E0208: "vnext", E0213: "vnext", E0215: "vnext", E0353: "vnext", E0520: "vnext", E0713: "vnext", E0714: "vnext",
     // 退役码对照组
@@ -115,7 +119,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 162);
+  assert.equal(DIAGNOSTICS.length, 163);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
@@ -125,7 +129,7 @@ test("编译器全部全名已登记（现有 88 个名字全覆盖，R15 S6-4 �
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 128); // 2026-12-14 P-23b 增 E0120 / E0229 / E0354（125 → 128）；此前 125：2026-12-13 S3-Spin-3 增 E0355_SPIN_EVAL_ERROR（124 → 125）；此前 124：2026-12-13 FVM-1 增 E0801_IMPURE_SPEC_EXPR（123 → 124）；此前 123：2026-12-11 FFI-1 增 E0601 / E0610 / E0611 / E0612（119 → 123）；此前 119：2026-11-28 S2.4-2 增 E0520 / W0308（117 → 119）；此前 117：2026-11-28 S2.4-1 增 E0208 / E0213 / E0215 / E0353（113 → 117）；此前 113：2026-11-26 P-29 增 E0116 / E0117（111 → 113）；此前 111：P-26 / 台账 D61、D77 增 E0118 / E0519（109 → 111）；此前 109：2026-11-24 S2.3-1b / P-35 退役 E0303（110 → 109）；此前 2026-11-23 S2.3-1a 增 10 码（E0323/E0324/E0325/E0327/E0328/E0329/E0331/W0204/W0306/W0307）；此前 100：2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
+  assert.equal(used.size, 129); // 2026-12-14 P-06 v2.2 P06-1 增 E0119_MULTILINE_STRING_INDENT（128 → 129）；此前 128：2026-12-14 P-23b 增 E0120 / E0229 / E0354（125 → 128）；此前 125：2026-12-13 S3-Spin-3 增 E0355_SPIN_EVAL_ERROR（124 → 125）；此前 124：2026-12-13 FVM-1 增 E0801_IMPURE_SPEC_EXPR（123 → 124）；此前 123：2026-12-11 FFI-1 增 E0601 / E0610 / E0611 / E0612（119 → 123）；此前 119：2026-11-28 S2.4-2 增 E0520 / W0308（117 → 119）；此前 117：2026-11-28 S2.4-1 增 E0208 / E0213 / E0215 / E0353（113 → 117）；此前 113：2026-11-26 P-29 增 E0116 / E0117（111 → 113）；此前 111：P-26 / 台账 D61、D77 增 E0118 / E0519（109 → 111）；此前 109：2026-11-24 S2.3-1b / P-35 退役 E0303（110 → 109）；此前 2026-11-23 S2.3-1a 增 10 码（E0323/E0324/E0325/E0327/E0328/E0329/E0331/W0204/W0306/W0307）；此前 100：2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 reference 与 candidate 两目录）", () => {
@@ -543,6 +547,76 @@ test("D271：真实 CLI 入口 check .jn / check .jni / run .jn 对配对测试�
       rmSync(pkgOk, { recursive: true, force: true });
       rmSync(pkgBad, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("P06-1 E0119 全链路透传：checkFile(.jn/.jni)、run(parseSource) 阻断执行、配对异引号属性零 E0114 与 spec_audit expect=E0119", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-p06-1-e0119-"));
+  try {
+    // 1. checkFile .jn 精准报 E0119_MULTILINE_STRING_INDENT（不降级为 E0105，不跑语义级联报错）
+    const badJn = join(dir, "bad.jn");
+    const badSrc = "module p\npub fn f() -> literal {\n  return `\n    ok\n  short\n    `\n}\n";
+    writeFileSync(badJn, badSrc, "utf8");
+    const rJn = frontendRun(badJn, true, false);
+    const jnDiags = rJn.current.segs.flatMap((s) => s.diagnostics);
+    assert.equal(jnDiags.length, 1, `应恰报 1 条 E0119，实得：${jnDiags.map((d) => `${d.code}:${d.message}`).join("; ")}`);
+    assert.equal(jnDiags[0]!.code, "E0119_MULTILINE_STRING_INDENT");
+    assert.ok((jnDiags[0]!.fixRecipe ?? "").length > 0);
+    assert.equal(jnDiags[0]!.span.startLine, 5);
+
+    // 2. checkFile .jni 精准报 E0119_MULTILINE_STRING_INDENT（不降级为 E0105_JNI_PARSE_ERROR）
+    const badJni = join(dir, "bad.jni");
+    writeFileSync(badJni, "```jenny_test\ntest \"t\" {\n  val s: literal = `\n    hi`\n}\n```\n", "utf8");
+    const rJni = frontendRun(badJni, true, false);
+    const jniDiags = rJni.current.segs.flatMap((s) => s.diagnostics);
+    assert.equal(jniDiags.length, 1, `直检 .jni 应恰报 1 条 E0119，实得：${jniDiags.map((d) => d.code).join(",")}`);
+    assert.equal(jniDiags[0]!.code, "E0119_MULTILINE_STRING_INDENT");
+
+    // 3. run 模式（parseSource）含 E0119 文件必须阻断（parseErrors 非空，不进入运行期）
+    const parsedRun = parseSource(badSrc, badJn);
+    assert.ok(parsedRun.parseErrors.length > 0, "含 E0119 的文件在 run 模式 parseSource 须产生 parseErrors 阻断运行");
+
+    // 4. 配对 .jni / .jn 异引号同值声明属性（@operator("+") vs @operator(`+`)、@verify("contracts") vs @verify(`contracts`)）零 E0114
+    const pairJni = join(dir, "pair.jni");
+    const pairJn = join(dir, "pair.jn");
+    writeFileSync(
+      pairJni,
+      "```jenny_decl\nmodule pair\n@verify(\"contracts\")\npub struct N {\n  pub v: i64,\n}\nimpl N {\n  @operator(\"+\")\n  pub fn add(self, rhs: N) -> N\n}\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      pairJn,
+      "module pair\n@verify(`contracts`)\npub struct N {\n  pub v: i64,\n}\nimpl N {\n  @operator(`+`)\n  pub fn add(self, rhs: N) -> N {\n    return N { v: self.v + rhs.v }\n  }\n}\n",
+      "utf8",
+    );
+    const rPair = checkFiles([pairJni, pairJn], false);
+    const pairErrs = rPair.flatMap((r) => [
+      ...r.current.segs.flatMap((s) => s.diagnostics),
+      ...r.paired.map((p) => p.diag),
+    ]);
+    assert.deepEqual(pairErrs, [], `异引号同值声明属性配对不得报 E0114：${pairErrs.map((d) => `${d.code}:${d.message}`).join("; ")}`);
+
+    // 5. spec_audit_lib.ts 的 expect=E0119 精准匹配 E0119（撤回透传必红）
+    const auditMd = join(dir, "e0119_audit.md");
+    writeFileSync(
+      auditMd,
+      [
+        "# E0119 Audit Probe",
+        "",
+        "````jenny expect=E0119",
+        "pub fn bad() -> literal {",
+        "  return `",
+        "    hi`",
+        "}",
+        "````",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const auditRc = runSpecAudit(["--check-file", auditMd]);
+    assert.equal(auditRc, 0, "spec_audit expect=E0119 应返回 0");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

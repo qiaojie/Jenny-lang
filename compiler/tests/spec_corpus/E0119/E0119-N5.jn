@@ -1,0 +1,11 @@
+// case: E0119-N5
+// spec: R14 §1.6、R15（P-06 v2.2 P06-1）：多行反引号字符串首行非空但后续正文行缩进不足基准前缀报 E0119
+// expect: E0119
+// mode: run
+// milestone: M5
+
+pub fn bad() -> literal {
+  return `first
+  second
+    `
+}

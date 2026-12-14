@@ -1,0 +1,21 @@
+// case: E0119-P4
+// spec: R14 §1.6、R19 §2（P-06 v2.2 P06-1）：顶层与表达式 @spin if 使用反引号字符串比较零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+@spin if `linux` == "linux" {
+  const SELECTED: i64 = 10
+} else {
+  const SELECTED: i64 = 99
+}
+
+pub fn check_spin_raw() -> i64 {
+  val v: i64 = @spin if `C:\a` == "C:\\a" {
+    SELECTED + 7
+  } else {
+    0
+  }
+  assert(v == 17)
+  return v
+}

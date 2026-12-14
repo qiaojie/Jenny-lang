@@ -1,0 +1,12 @@
+module case.a
+
+pub fn tag_of(s: str) -> i64 {
+  return match s {
+    `a``b` -> 7
+    `
+    hello\n
+      "w"
+    ` -> 9
+    _ -> 0
+  }
+}

@@ -22,6 +22,7 @@ import {
   type TypeAliasDecl as CoreTypeAliasDecl,
 } from "../core/ast.ts";
 import { coreNodeOf, lowerExpr } from "../core/lower.ts";
+import { decodeJennyStringLit } from "../core/string_lit.ts";
 import type * as S from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
@@ -235,22 +236,7 @@ function collectStmtBindings(stmt: S.Stmt, out: Set<string>): void {
 // ---------------------------------------------------------------------------
 
 function decodeStringLiteral(raw: string): string {
-  if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return raw;
-  let out = "";
-  for (let i = 1; i < raw.length - 1; i++) {
-    const ch = raw[i]!;
-    if (ch === "\\" && i + 1 < raw.length - 1) {
-      const next = raw[++i]!;
-      if (next === "n") out += "\n";
-      else if (next === "t") out += "\t";
-      else if (next === "r") out += "\r";
-      else if (next === "0") out += "\0";
-      else out += next;
-    } else {
-      out += ch;
-    }
-  }
-  return out;
+  return decodeJennyStringLit(raw);
 }
 
 function isVoidType(t: S.TypeExpr): boolean {

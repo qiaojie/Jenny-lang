@@ -1,0 +1,9 @@
+// case: E0105-N57
+// spec: R14 §1.6（P-06 v2.2 P06-1）：未闭合的反引号字符串字面量报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn bad() -> literal {
+  return `unclosed raw string
+}

@@ -45,6 +45,7 @@ function parseImport(p: Parser, vis: Visibility | null): TopDecl {
     p.next();
     const target = p.peek();
     if (target.kind !== "string") p.error(`import c 后期望字符串字面量，得到 \`${target.value}\``, target.span);
+    else if (target.rawString === true) p.noteParseError("import c 目标路径须使用普通双引号字符串字面量 `\"...\"`（R14 附录 A `ImportDecl`）", "将反引号字符串改写为双引号字符串字面量。", target.span);
     p.next();
     p.expect("as");
     const alias = p.expectIdent("C 导入别名");
@@ -185,6 +186,7 @@ function parseVariant(p: Parser, allowMessage: boolean): VariantDecl {
     if (!allowMessage) p.error("只有 `error` 变体可以声明文案 `= \"…\"`（enum 变体没有显式判别值）", eq.span);
     const lit = p.peek();
     if (lit.kind !== "string") p.error(`变体文案须为字符串字面量，得到 \`${lit.value}\``, lit.span);
+    else if (lit.rawString === true) p.noteParseError("错误变体文案须使用普通双引号字符串字面量 `\"...\"`（R14 附录 A `ErrorVariant`）", "将反引号字符串改写为双引号字符串字面量。", lit.span);
     message = p.next().value;
     end = lit.span;
   }

@@ -137,14 +137,19 @@
 2. **转义全集**：字符串与字符字面量仅支持 `\\` `\"` `\'` `\n` `\t` `\r` `\0` 七种转义，其余 `\x` 序列报词法诊断（产生式见附录 A `EscapeSeq`）；
 3. **数字 `_` 视觉分隔**：两侧必须均为数字字符（`1_000` 合法；`1_`、`1__2`、`_1` 非法，报词法诊断）；
 4. **进制前缀仅小写** `0x` / `0b` / `0o`（大写形式未定义）；
-5. **字符串不支持裸换行**（串内换行按“未闭合字符串”诊断；多行/原始字符串扩展设计见活跃提案 [`P-06`](../proposal/string_formatting_builder_and_literals_proposal.md)）；
+5. **双引号字符串不支持裸换行**（串内换行按“未闭合字符串”诊断）；**反引号单/多行免转义字符串字面量**（`RawStringLit`，静态类型恒为 `literal`，允许出现在表达式、模式、常量泛型实参与属性实参位；`import c`、`ErrorVariant` 文案与 `BlueprintTest` 描述仍只接受双引号 `StringLit`）：
+   - 严格关闭反斜杠转义（`\`、`"`、`'` 均原样保留）；串内遇 `` ` `` 时单字符前瞻，连续双反引号（```` `` ````）转义为 1 个字面 `` ` ``，否则闭合；EOF 未闭合报 `E0105_PARSE_ERROR`；
+   - 换行跨平台归一化：`\r\n` 与独立 `\r` 统一归一化为 `\n`；
+   - **单行态**（归一化后不含 `\n`）：不做空白裁剪，原样保留全部字节；
+   - **多行态**（归一化后按 `\n` 切分为 $[L_0, L_1, \dots, L_m]$，$m \ge 1$）：① 首行 $L_0$ 仅含水平空白（`0x20` / `0x09`）时丢弃 $L_0$，含非空白时保留且不剥缩进；② 强制要求末行 $L_m$ 仅含水平空白（闭合 `` ` `` 独占一行），确立基准前缀 $P_{\text{base}} = L_m$ 并丢弃 $L_m$，末行含非空白字符报 `E0119_MULTILINE_STRING_INDENT`；③ 正文行 $L_1 \dots L_{m-1}$ 中仅含水平空白的行归一为空串 `""`，其余非空正文行须以 $P_{\text{base}}$ 为精确字节前缀并剥离前 $|P_{\text{base}}|$ 字节（缩进不足或 Space/Tab 混用不一致报 `E0119_MULTILINE_STRING_INDENT`）；④ 剥离完成后还原双反引号并按 `\n` 重连；
+   - `.jni` 蓝图三反引号围栏内若出现 `>= 3` 个连续反引号独占行会按 CommonMark 提前闭合围栏，须将外层代码围栏加长至 4+ 反引号；
 6. **`literal` 是内建类型名而非字面量类别**，词法层无对应处理。
 
 ---
 
 ## 附录 A：完整 ISO EBNF
 
-> 本围栏为全语言 153 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
+> 本围栏为全语言 154 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -342,7 +347,7 @@ PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | ArrayLit ;
 ConstBlockExpr  = "const" , Block ;   (* 内联编译期求值块，取代已退役 @spin expr，见 R19 §3 *)
 TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;
-Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
+Literal         = IntLit | FloatLit | StringLit | RawStringLit | CharLit | "true" | "false" ;
 ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;
 ConstructExpr   = ConstructHead , "{" , [ InitList ] , "}" ;   (* 条件位置不解析为构造，见 §1.4.1 *)
 ConstructHead   = TypePath                               (* struct / 变体记录 *)
@@ -397,6 +402,7 @@ IntLit          = DecDigits | "0x" , HexDigits | "0b" , BinDigits | "0o" , OctDi
                 (* 各进制均允许 "_" 视觉分隔 *)
 FloatLit        = DecDigits , "." , DecDigits , [ ( "e" | "E" ) , [ "+" | "-" ] , DecDigits ] ;
 StringLit       = '"' , { CharNoQuote | EscapeSeq } , '"' ;
+RawStringLit    = "`" , { CharNoBacktick | "``" } , "`" ;   (* 单/多行免转义反引号串，缩进剥离与 E0119 见 §1.6 *)
 CharLit         = "'" , ( CharNoQuote | EscapeSeq ) , "'" ;
 EscapeSeq       = "\" , ( "\" | '"' | "'" | "n" | "t" | "r" | "0" ) ;   (* 转义全集见 §1.6 *)
 Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;

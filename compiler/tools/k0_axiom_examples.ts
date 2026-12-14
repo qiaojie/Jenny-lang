@@ -78,7 +78,7 @@ function codesOf(src: string): { parse: string[]; sema: string[] } {
   const lx = lex(src, file);
   const pr = parseTokens(lx.tokens, file);
   const parse: string[] = [];
-  for (const _d of lx.diagnostics) parse.push(parseErrorCode(file));
+  for (const ld of lx.diagnostics) parse.push(ld.code ?? parseErrorCode(file));
   for (const d of pr.diagnostics) parse.push(d.code ?? parseErrorCode(file));
   if (parse.some((c) => blocksSema(c))) return { parse, sema: [] };
   const sema: string[] = [];

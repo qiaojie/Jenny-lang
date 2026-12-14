@@ -12,6 +12,7 @@
 //   - 单条错误后恢复到下一声明/语句边界（synchronize），收集多诊断。
 // ============================================================================
 
+import { decodeJennyStringLit } from "../core/string_lit.ts";
 import { makeSpan, mergeSpans, type SourceSpan } from "./span.ts";
 import type { Token } from "./lexer.ts";
 import type {
@@ -1584,24 +1585,9 @@ export class Parser {
     this.note(E0112, message, FIX_E0112, span);
   }
 
-  /** 解码字符串字面量原始切片为实际字符串值（用于 @safe 非空判空，避免按原始长度误判） */
+  /** 解码字符串字面量（普通双引号或规范化反引号串）为实际字符串值（统一委托 core/string_lit.ts） */
   private decodeStringValue(raw: string): string {
-    if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return raw;
-    let out = "";
-    for (let i = 1; i < raw.length - 1; i++) {
-      const ch = raw[i]!;
-      if (ch === "\\" && i + 1 < raw.length - 1) {
-        const next = raw[++i]!;
-        if (next === "n") out += "\n";
-        else if (next === "t") out += "\t";
-        else if (next === "r") out += "\r";
-        else if (next === "0") out += "\0";
-        else out += next;
-      } else {
-        out += ch;
-      }
-    }
-    return out;
+    return decodeJennyStringLit(raw);
   }
 
   /** 按 next/09 登记表校验名字、附着位置与参数形态（E0112）；vnext 状态由特性门禁报 E0109 */
@@ -2032,7 +2018,7 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
     const arg = attr.args[i];
     if (!arg.key) return `第 ${i + 1} 个参数必须为 key = "value" 形式`;
     if (kvMap.has(arg.key)) return `重复的键值参数 \`${arg.key}\``;
-    const rawVal = arg.kind === "string" ? arg.text.slice(1, -1) : arg.text;
+    const rawVal = arg.kind === "string" ? decodeJennyStringLit(arg.text) : arg.text;
     kvMap.set(arg.key, rawVal);
   }
 

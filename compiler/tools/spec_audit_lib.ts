@@ -223,7 +223,7 @@ function d3(docs: readonly Doc[]): Finding[] {
         const l = lex(seg.code, d.rel);
         const p = parseTokens(l.tokens, d.rel);
         const actualCodes: string[] = [];
-        for (const _d of l.diagnostics) actualCodes.push(parseErrorCode(d.rel));
+        for (const ld of l.diagnostics) actualCodes.push(ld.code ?? parseErrorCode(d.rel));
         for (const pd of p.diagnostics) actualCodes.push(pd.code ?? parseErrorCode(d.rel));
         if (!actualCodes.some((c) => blocksSema(c))) {
           for (const g of featureGate(p.file)) actualCodes.push(g.code);

@@ -32,6 +32,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0116", fullName: "E0116_NUMERIC_MEMBER_ACCESS", level: "E", status: "现行" },
   { code: "E0117", fullName: "E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED", level: "E", status: "现行" },
   { code: "E0118", fullName: "E0118_PRIVATE_ITEM_IN_BLUEPRINT", level: "E", status: "现行" },
+  { code: "E0119", fullName: "E0119_MULTILINE_STRING_INDENT", level: "E", status: "现行" },
   { code: "E0120", fullName: "E0120_YIELD_OUTSIDE_ITER_FN", level: "E", status: "现行" },
   { code: "E0201", fullName: "E0201_USE_AFTER_OWN", level: "E", status: "现行" },
   { code: "E0202", fullName: "E0202_VIEW_INVALIDATION", level: "E", status: "现行" },

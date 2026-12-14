@@ -1,0 +1,10 @@
+// case: E0112-N35
+// spec: R14 §1.6、R16 §2（P-06 v2.2 P06-1）：属性位 @safe(``) 传入空反引号字符串字面量照旧报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+@safe(``)
+pub fn bad() -> i64 {
+  return 0
+}

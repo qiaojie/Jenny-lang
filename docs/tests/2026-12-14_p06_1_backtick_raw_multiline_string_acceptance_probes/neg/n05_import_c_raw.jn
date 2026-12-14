@@ -1,0 +1,6 @@
+// 期望：E0105（import c 只接受双引号串）
+import c `stdio.h` as io
+
+pub fn f() -> i64 {
+  return 0
+}

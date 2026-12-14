@@ -1,0 +1,15 @@
+// H06（解码统一不变性）：字符与转义字符串在 jrt 与 C99 下逐字节一致
+pub fn t() {
+  val c1: char = '\u{10FFFF}'
+  val c2: char = '\0'
+  val c3: char = '"'
+  val c4: char = '\''
+  assert(c1.as<u32>() == 1114111)
+  assert(c2.as<u32>() == 0)
+  assert(c3.as<u32>() == 34)
+  assert(c4.as<u32>() == 39)
+  val s: literal = "\u{4e2d}\0\'\""
+  assert(s.len() == 6)
+  val r: literal = `中` 
+  assert(r == "\u{4e2d}")
+}
