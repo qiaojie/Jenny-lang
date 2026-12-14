@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
+| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -93,6 +93,12 @@
 - **做了什么**：这一单让形式化验证器支持了切片视图、泛型元素和整数原语。我自己写的 40 个对抗探针和 1 万多例整数原语对拍全部通过，说明实现是对的。问题出在实施方的回归测试：测试用到的视图都从下标 0 开始。我故意把“子视图偏移相加”和“BitVec 档切片越界求和”的代码改坏，一共改了 5 处，他们的测试仍然全绿，其中 4 处会让验证器把错误程序判成“已证明”。所以退回去只补测试，代码逻辑不用改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 38m52s · 测试耗时 1m16s · Token 11.92M（in 148 / out 89.6k / think 30.1k / cache 11.57M） · $6.14 · 77 轮
 - **相关产出**：提交 `87bc9fee` · [docs/tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance.md](../../../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance.md) · [docs/tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_probes/README.md](../../../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_probes/README.md)（共 42 个探针文件） · [docs/handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-14 17:07:35 +09:00）
+
+- **做了什么**：本轮返工按独立验收清单完成了全部测试补强，未改动验证核实现逻辑：新增了 64 位和 32 位双字长的非零父偏移子切片读写、模块化调用契约偏移平移、子视图交换与尾部切分成对测试锁，以及位向量模式下切片长度相加数学溢出的强制检验锁。在真实 Z3 5.4.1 下，全套 19 项单元测试和 59 项健全性测试全部通过；在隔离导出副本上使用验收变异脚本实测 V1、V4、V7、V8、V9 五刀撤回变异，已全部被常规测试套件精准击杀。编排器门禁自检与文档校验均已通过并入账，现可移交独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m37s · 测试耗时 2m9s · Token 486.0k（in 473.8k / out 12.1k / think 3.3k / cache 5.89M） · 3 轮
+- **相关产出**：提交 `e3f031ef` · [docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [docs/handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -100,9 +106,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3b-views-generics-std-slice-ops · FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h56m（Agent 1h50m + 测试 6m1s）
-- **累计 Token 与费用**：agy 1.84M · claude 14.55M ($8.18)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h8m（Agent 2h0m + 测试 8m10s）
+- **累计 Token 与费用**：agy 2.32M · claude 14.55M ($8.18)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [详细流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
 - **需你留意的任务事项（共 3 项）**：
   - 交接单提及的 saturating_neg 不在现行内建真值源中，封闭建模表已按真值源收口为 373 键并在单测中反向校对与禁止误拼。

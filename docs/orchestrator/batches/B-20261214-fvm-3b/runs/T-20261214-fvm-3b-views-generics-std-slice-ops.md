@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3b
-- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：87bc9fee
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h56m（Agent 1h50m + 测试 6m1s）；消耗：agy 1.84M · claude 14.55M ($8.18)
+- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：31185e42
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h8m（Agent 2h0m + 测试 8m10s）；消耗：agy 2.32M · claude 14.55M ($8.18)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-14 16:14:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ea4f1fee |
 | 2026-12-14 16:15:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 与定向回归（--only E8,E19,E37,E38,E43）全绿，已推送 orch/T-20261214-fvm-3b-views-generics-std-slice-ops |
 | 2026-12-14 16:55:44 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-14 17:07:35 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e3f031ef |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 7s · regress --only E8,E19,E37,E38,E43 38s · regress --catalog 0s；合计 46s
-- verify：通过 @de66b380（第 2 次，46.0s；regress 5/5（--only E8,E19,E37,E38,E43））
+- 自检分步耗时：preflight 1m48s · regress --only E8,E19,E37,E38,E43 20s · regress --catalog 0s；合计 2m9s
+- verify：通过 @b2c2ac28（第 1 次，128.7s；regress 5/5（--only E8,E19,E37,E38,E43））
 - 预检分步耗时：preflight 8s · regress --only E8,E19,E37,E38,E43 32s · regress --catalog 0s；合计 40s
 - regress_only：生效：定向回归 --only E8,E19,E37,E38,E43
 - preflight：退出码 0；regress 5/5（--only E8,E19,E37,E38,E43）；catalog 一致
