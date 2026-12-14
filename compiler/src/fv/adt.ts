@@ -39,6 +39,10 @@ import {
 import type { FvErrorCode, VerifyLevel } from "./types.ts";
 import {
   type IntWidth,
+  VIEW_SLICE_ADT_ID,
+  VIEW_SLICE_CTOR,
+  VIEW_SLICE_LEN_SEL,
+  VIEW_SLICE_OFF_SEL,
   type VirAdtCtor,
   type VirAdtDef,
   type VirAdtField,
@@ -50,6 +54,7 @@ import {
   type VirStructType,
   type VirTupleType,
   type VirType,
+  intTypeBounds,
 } from "./vir.ts";
 
 // ============================================================================
@@ -421,6 +426,8 @@ const FIXED_INT_SPECS: Readonly<Record<string, { readonly signed: boolean; reado
   u64: { signed: false, bits: 64 },
 };
 
+export const ORDERING_ADT_ID = "E_builtin_Ordering";
+
 export interface AdtLoweringState {
   readonly targetBits: 32 | 64;
   readonly typeIndex: ProgramTypeIndex;
@@ -431,11 +438,23 @@ export interface AdtLoweringState {
     { readonly info: MergedStructInfo; readonly typeArgs: readonly TypeExpr[] }
   >;
   readonly visiting: Set<string>;
+  /** 当前泛型函数可见的不透明类型形参集合（如 T -> Elem_T） */
+  readonly opaqueTypeParams: ReadonlySet<string>;
+  /** 引用的不透明类型形参名（供 smt_emit 发射 declare-sort Elem_T 0） */
+  readonly usedOpaqueParams: Set<string>;
+  /** 可选编译期常量求值器（用于 [N]T 数组长度 N 常量求值） */
+  readonly evalConstBigInt?: (e: Expr) => bigint | null;
+  /** 可选泛型形参代换栈（内联/模块化调用泛型被调方时实时替换形参类型） */
+  typeParamSubst: ReadonlyMap<string, TypeExpr> | null;
 }
 
 export function createAdtLoweringState(
   targetBits: 32 | 64,
   typeIndex: ProgramTypeIndex,
+  opts: {
+    readonly opaqueTypeParams?: ReadonlySet<string>;
+    readonly evalConstBigInt?: (e: Expr) => bigint | null;
+  } = {},
 ): AdtLoweringState {
   return {
     targetBits,
@@ -443,6 +462,60 @@ export function createAdtLoweringState(
     defs: new Map(),
     structInstances: new Map(),
     visiting: new Set(),
+    opaqueTypeParams: opts.opaqueTypeParams ?? new Set(),
+    usedOpaqueParams: new Set(),
+    ...(opts.evalConstBigInt !== undefined ? { evalConstBigInt: opts.evalConstBigInt } : {}),
+    typeParamSubst: null,
+  };
+}
+
+export function registerViewSliceAdt(state: AdtLoweringState): void {
+  if (state.defs.has(VIEW_SLICE_ADT_ID)) return;
+  const isizeTy: VirIntType = { kind: "int", signed: true, bits: state.targetBits, isPlatform: true };
+  state.defs.set(VIEW_SLICE_ADT_ID, {
+    id: VIEW_SLICE_ADT_ID,
+    kind: "struct",
+    displayName: "ViewSlice",
+    ctors: [
+      {
+        ctorName: VIEW_SLICE_CTOR,
+        variantName: "ViewSlice",
+        fields: [
+          { selectorName: VIEW_SLICE_OFF_SEL, fieldName: "off", ty: isizeTy },
+          { selectorName: VIEW_SLICE_LEN_SEL, fieldName: "len", ty: isizeTy },
+        ],
+      },
+    ],
+    deps: [],
+  });
+}
+
+export function registerOrderingAdt(state: AdtLoweringState): VirEnumType {
+  if (!state.defs.has(ORDERING_ADT_ID)) {
+    const names = ["Less", "Equal", "Greater"] as const;
+    const ctors: VirAdtCtor[] = names.map((v) => ({
+      ctorName: enumVariantAdtIds(ORDERING_ADT_ID, v).ctorName,
+      variantName: v,
+      fields: [],
+    }));
+    state.defs.set(ORDERING_ADT_ID, {
+      id: ORDERING_ADT_ID,
+      kind: "enum",
+      displayName: "Ordering",
+      ctors,
+      deps: [],
+    });
+  }
+  return {
+    kind: "enum",
+    id: ORDERING_ADT_ID,
+    declKey: "<builtin>:Ordering",
+    displayName: "Ordering",
+    variants: [
+      { name: "Less", fieldNames: [], payload: [] },
+      { name: "Equal", fieldNames: [], payload: [] },
+      { name: "Greater", fieldNames: [], payload: [] },
+    ],
   };
 }
 
@@ -468,9 +541,12 @@ export function mangleVirTypeKey(ty: VirType): string {
     case "enum":
       return ty.id;
     case "slice":
+      // ViewSlice ADT 在 SMT 中不区分 mut/elem 维度（统一为 (off, len)），但 option/tuple 的 ADT id 须含元素区分避免冲突
       return `Slice_${ty.mutable ? "mut_" : ""}${mangleVirTypeKey(ty.elem)}`;
     case "array":
       return `Arr${ty.len}_${mangleVirTypeKey(ty.elem)}`;
+    case "array_storage":
+      return `ArrStore_${mangleVirTypeKey(ty.elem)}`;
     case "opaque_param":
       return `Param_${sanitizeSmtIdent(ty.name)}`;
   }
@@ -528,9 +604,115 @@ export function enumVariantAdtIds(adtId: string, variantName: string): {
 
 function directAdtDepOf(ty: VirType): string | null {
   if (ty.kind === "struct" || ty.kind === "enum") return ty.id;
+  if (ty.kind === "slice") return VIEW_SLICE_ADT_ID;
   if (ty.kind === "option") return ty.id ?? optionAdtIds(ty.inner).adtId;
   if (ty.kind === "tuple") return ty.id ?? tupleAdtIds(ty.items).adtId;
   return null;
+}
+
+export function virTypeContainsView(ty: VirType): boolean {
+  switch (ty.kind) {
+    case "slice":
+      return true;
+    case "tuple":
+      return ty.items.some(virTypeContainsView);
+    case "option":
+      return virTypeContainsView(ty.inner);
+    case "struct":
+      return ty.fields.some((f) => virTypeContainsView(f.ty));
+    case "enum":
+      return ty.variants.some((v) => v.payload.some(virTypeContainsView));
+    case "array":
+    case "array_storage":
+      return virTypeContainsView(ty.elem);
+    default:
+      return false;
+  }
+}
+
+export function virTypeContainsArray(ty: VirType): boolean {
+  switch (ty.kind) {
+    case "array":
+    case "array_storage":
+      return true;
+    case "slice":
+      return virTypeContainsArray(ty.elem);
+    case "tuple":
+      return ty.items.some(virTypeContainsArray);
+    case "option":
+      return virTypeContainsArray(ty.inner);
+    case "struct":
+      return ty.fields.some((f) => virTypeContainsArray(f.ty));
+    case "enum":
+      return ty.variants.some((v) => v.payload.some(virTypeContainsArray));
+    default:
+      return false;
+  }
+}
+
+export function virTypeContainsOpaqueParam(ty: VirType): boolean {
+  switch (ty.kind) {
+    case "opaque_param":
+      return true;
+    case "slice":
+    case "array":
+    case "array_storage":
+      return virTypeContainsOpaqueParam(ty.elem);
+    case "tuple":
+      return ty.items.some(virTypeContainsOpaqueParam);
+    case "option":
+      return virTypeContainsOpaqueParam(ty.inner);
+    case "struct":
+      return ty.fields.some((f) => virTypeContainsOpaqueParam(f.ty));
+    case "enum":
+      return ty.variants.some((v) => v.payload.some(virTypeContainsOpaqueParam));
+    default:
+      return false;
+  }
+}
+
+export function applyTypeParamSubstMap(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr> | null): TypeExpr {
+  if (subst === null || subst.size === 0) return t;
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.declKey === undefined && t.path.length === 1 && !t.segArgs.some((a) => a.length > 0)) {
+        const hit = subst.get(t.path[0]!);
+        if (hit !== undefined) return hit;
+      }
+      let changed = false;
+      const segArgs = t.segArgs.map((sa) =>
+        sa.map((a) => {
+          const r = applyTypeParamSubstMap(a, subst);
+          if (r !== a) changed = true;
+          return r;
+        }),
+      );
+      return changed ? { ...t, segArgs } : t;
+    }
+    case "TypeNullable": {
+      const inner = applyTypeParamSubstMap(t.inner, subst);
+      return inner === t.inner ? t : { ...t, inner };
+    }
+    case "TypeTuple": {
+      let changed = false;
+      const items = t.items.map((x) => {
+        const r = applyTypeParamSubstMap(x, subst);
+        if (r !== x) changed = true;
+        return r;
+      });
+      return changed ? { ...t, items } : t;
+    }
+    case "TypeSlice": {
+      const elem = applyTypeParamSubstMap(t.elem, subst);
+      return elem === t.elem ? t : { ...t, elem };
+    }
+    case "TypeArray": {
+      const elem = applyTypeParamSubstMap(t.elem, subst);
+      return elem === t.elem ? t : { ...t, elem };
+    }
+    default:
+      return t;
+  }
 }
 
 function replaceSelfType(t: TypeExpr, selfType: TypeExpr | null): TypeExpr {
@@ -562,6 +744,14 @@ function replaceSelfType(t: TypeExpr, selfType: TypeExpr | null): TypeExpr {
         return r;
       });
       return changed ? { ...t, items } : t;
+    }
+    case "TypeSlice": {
+      const elem = replaceSelfType(t.elem, selfType);
+      return elem === t.elem ? t : { ...t, elem };
+    }
+    case "TypeArray": {
+      const elem = replaceSelfType(t.elem, selfType);
+      return elem === t.elem ? t : { ...t, elem };
     }
     default:
       return t;
@@ -628,19 +818,19 @@ export function registerTupleAdt(items: readonly VirType[], state: AdtLoweringSt
   return { kind: "tuple", id: ids.adtId, items };
 }
 
-/** 设计卡 FC-1 / FC-2：全 10 种 TypeExpr 穷尽降级，支持纯值 struct/enum/T?/元组/char 与泛型实例化 */
+/** 设计卡 FC-1 / FC-2 + 补充 FC：全 10 种 TypeExpr 穷尽降级，支持纯值 ADT、切片视图、定长数组与 Elem_T 透明泛型 */
 export function lowerTypeToVir(
   rawType: TypeExpr,
   state: AdtLoweringState,
   span: SourceSpan,
   selfType: TypeExpr | null = null,
 ): VirType {
-  const withSelf = replaceSelfType(rawType, selfType);
-  const t = expandAliasWithMap(withSelf, state.typeIndex.typeAliases);
+  const withSubst = applyTypeParamSubstMap(replaceSelfType(rawType, selfType), state.typeParamSubst);
+  const t = expandAliasWithMap(withSubst, state.typeIndex.typeAliases);
 
   switch (t.kind) {
     case "TypeName": {
-      // 1. 内建标量（无 declKey、单段、无泛型实参）
+      // 1. 内建标量、内建 Ordering 与不透明泛型形参 Elem_T（无 declKey、单段、无泛型实参）
       if (t.declKey === undefined && t.path.length === 1 && !t.segArgs.some((a) => a.length > 0)) {
         const name = t.path[0]!;
         if (name === "bool") return { kind: "bool" };
@@ -648,9 +838,14 @@ export function lowerTypeToVir(
         if (name === "void") return { kind: "unit" };
         if (name === "isize") return { kind: "int", signed: true, bits: state.targetBits, isPlatform: true };
         if (name === "usize") return { kind: "int", signed: false, bits: state.targetBits, isPlatform: true };
+        if (name === "Ordering") return registerOrderingAdt(state);
         const fixed = FIXED_INT_SPECS[name];
         if (fixed !== undefined) {
           return { kind: "int", signed: fixed.signed, bits: fixed.bits };
+        }
+        if (state.opaqueTypeParams.has(name)) {
+          state.usedOpaqueParams.add(name);
+          return { kind: "opaque_param", name };
         }
       }
 
@@ -724,6 +919,13 @@ export function lowerTypeToVir(
               throw new FvLowerError(
                 "FV_UNSUPPORTED_CONSTRUCT",
                 `结构体 \`${sInfo.name}\` 的 void 字段 \`${f.name}\` 暂不支持`,
+                span,
+              );
+            }
+            if (virTypeContainsView(fVir) || virTypeContainsArray(fVir)) {
+              throw new FvLowerError(
+                "FV_UNSUPPORTED_CONSTRUCT",
+                `Phase 1 暂不支持结构体 \`${sInfo.name}\` 的字段 \`${f.name}\` 含切片视图或定长数组 [N]T`,
                 span,
               );
             }
@@ -817,6 +1019,13 @@ export function lowerTypeToVir(
                     ? substTypeParamsStatic(rawP, eInfo.typeParams, typeArgs)
                     : rawP;
                 const pVir = lowerTypeToVir(instP, state, rawP.span, null);
+                if (virTypeContainsView(pVir) || virTypeContainsArray(pVir)) {
+                  throw new FvLowerError(
+                    "FV_UNSUPPORTED_CONSTRUCT",
+                    `Phase 1 暂不支持枚举 \`${eInfo.name}\` 变体 \`${v.name}\` 载荷含切片视图或定长数组 [N]T`,
+                    span,
+                  );
+                }
                 const dep = directAdtDepOf(pVir);
                 if (dep !== null && !deps.includes(dep)) deps.push(dep);
                 payloadTys.push(pVir);
@@ -830,6 +1039,13 @@ export function lowerTypeToVir(
                     ? substTypeParamsStatic(f.type, eInfo.typeParams, typeArgs)
                     : f.type;
                 const pVir = lowerTypeToVir(instP, state, f.span, null);
+                if (virTypeContainsView(pVir) || virTypeContainsArray(pVir)) {
+                  throw new FvLowerError(
+                    "FV_UNSUPPORTED_CONSTRUCT",
+                    `Phase 1 暂不支持枚举 \`${eInfo.name}\` 变体 \`${v.name}\` 字段 \`${f.name}\` 含切片视图或定长数组 [N]T`,
+                    span,
+                  );
+                }
                 const dep = directAdtDepOf(pVir);
                 if (dep !== null && !deps.includes(dep)) deps.push(dep);
                 payloadTys.push(pVir);
@@ -869,7 +1085,10 @@ export function lowerTypeToVir(
     case "TypeNullable": {
       const inner = lowerTypeToVir(t.inner, state, span, selfType);
       if (inner.kind === "unit") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持 void?", span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持 void?", span);
+      }
+      if (virTypeContainsArray(inner)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持可空定长数组 [N]T?（仅支持形参/局部顶层定长数组）", span);
       }
       return registerOptionAdt(inner, state);
     }
@@ -877,19 +1096,74 @@ export function lowerTypeToVir(
     case "TypeTuple": {
       if (t.items.length === 0) return { kind: "unit" };
       const items = t.items.map((x) => lowerTypeToVir(x, state, span, selfType));
+      if (items.some(virTypeContainsArray)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持元组内嵌定长数组 [N]T（仅支持形参/局部顶层定长数组）", span);
+      }
       return registerTupleAdt(items, state);
+    }
+
+    case "TypeSlice": {
+      registerViewSliceAdt(state);
+      const elem = lowerTypeToVir(t.elem, state, span, selfType);
+      if (elem.kind === "unit") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持 void 元素切片", span);
+      }
+      if (virTypeContainsView(elem)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持切片元素嵌套视图（如 [][]T / []mut []T）", span);
+      }
+      if (virTypeContainsArray(elem)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持切片元素嵌套定长数组 [][N]T", span);
+      }
+      if (typeContainsInvariantStruct(elem, state.typeIndex)) {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          "Phase 1 无量词模式暂不支持元素含 invariant 结构体的切片 []S / mut []S（无法无量词表达全元素不变式）",
+          span,
+        );
+      }
+      return { kind: "slice", elem, mutable: t.mutable === true };
+    }
+
+    case "TypeArray": {
+      const elem = lowerTypeToVir(t.elem, state, span, selfType);
+      if (elem.kind === "unit") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持 void 元素定长数组", span);
+      }
+      if (virTypeContainsView(elem)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持定长数组元素嵌套视图（如 [N][]T）", span);
+      }
+      if (virTypeContainsArray(elem)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持嵌套定长数组 [M][N]T", span);
+      }
+      if (typeContainsInvariantStruct(elem, state.typeIndex)) {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          "Phase 1 无量词模式暂不支持元素含 invariant 结构体的定长数组 [N]S",
+          span,
+        );
+      }
+      let lenBig: bigint | null = null;
+      if (t.lenExpr !== undefined && state.evalConstBigInt !== undefined) {
+        lenBig = state.evalConstBigInt(t.lenExpr);
+      }
+      if (lenBig === null && t.len !== "") {
+        lenBig = parseJennyIntLiteral(t.len);
+      }
+      const isizeMax = intTypeBounds({ kind: "int", signed: true, bits: state.targetBits, isPlatform: true })[1];
+      if (lenBig === null || lenBig < 0n || lenBig > isizeMax || lenBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法求值定长数组长度 \`${t.len}\` 或长度越界`, span);
+      }
+      return { kind: "array", elem, len: Number(lenBig) };
     }
 
     case "TypeRef":
     case "TypeConstArg":
-    case "TypeArray":
-    case "TypeSlice":
     case "TypeDyn":
     case "TypeFn":
     case "TypeResult":
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-3a 暂不支持类型构造 \`${t.kind}\`（存储域引用/切片/数组/dyn/函数值/错误联合留待后续切片或 Phase 2）`,
+        `Phase 1 暂不支持类型构造 \`${t.kind}\`（存储域引用/dyn/函数值/错误联合留待后续切片或 Phase 2）`,
         span,
       );
   }
@@ -954,6 +1228,20 @@ export function virTypeEquals(a: VirType, b: VirType): boolean {
       return a.id === (b as VirStructType).id;
     case "enum":
       return a.id === (b as VirEnumType).id;
+    case "slice": {
+      const bs = b as Extract<VirType, { kind: "slice" }>;
+      return a.mutable === bs.mutable && virTypeEquals(a.elem, bs.elem);
+    }
+    case "array": {
+      const ba = b as Extract<VirType, { kind: "array" }>;
+      return a.len === ba.len && virTypeEquals(a.elem, ba.elem);
+    }
+    case "array_storage": {
+      const bs = b as Extract<VirType, { kind: "array_storage" }>;
+      return virTypeEquals(a.elem, bs.elem);
+    }
+    case "opaque_param":
+      return a.name === (b as Extract<VirType, { kind: "opaque_param" }>).name;
     default:
       return false;
   }
@@ -1007,6 +1295,31 @@ export function defaultDummyExpr(ty: VirType, defs: ReadonlyMap<string, VirAdtDe
       }
       return { kind: "bool_lit", value: false };
     }
+    case "slice": {
+      const def = defs.get(VIEW_SLICE_ADT_ID);
+      const isizeTy = (def?.ctors[0]?.fields[0]?.ty ?? { kind: "int", signed: true, bits: 64, isPlatform: true }) as VirIntType;
+      return {
+        kind: "adt_ctor",
+        adtId: VIEW_SLICE_ADT_ID,
+        ctorName: VIEW_SLICE_CTOR,
+        args: [
+          { kind: "int_lit", value: 0n, ty: isizeTy },
+          { kind: "int_lit", value: 0n, ty: isizeTy },
+        ],
+        ty,
+      };
+    }
+    case "array":
+    case "array_storage": {
+      return {
+        kind: "array_const",
+        value: defaultDummyExpr(ty.elem, defs),
+        elemTy: ty.elem,
+        ty,
+      };
+    }
+    case "opaque_param":
+      return { kind: "opaque_dummy", name: ty.name, ty };
     default:
       return { kind: "bool_lit", value: false };
   }

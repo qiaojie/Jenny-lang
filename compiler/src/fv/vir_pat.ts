@@ -29,16 +29,21 @@ import {
   parseJennyIntLiteral,
   structAdtIds,
   tupleAdtIds,
+  virTypeContainsView,
 } from "./adt.ts";
 import {
   type FnLowerCtx,
+  ROOT_TREE_NONE,
   coerceExprToType,
   declareLocal,
   effectiveSelfType,
   exprResultType,
   freshTmp,
+  getExprRoot,
+  setExprRoot,
 } from "./vir_ctx.ts";
 import {
+  type ViewRootTree,
   type VirEnumType,
   type VirExpr,
   type VirStmt,
@@ -46,6 +51,10 @@ import {
   type VirType,
   virExprTy,
 } from "./vir.ts";
+import {
+  allocRootStorage,
+  unifyViewRootTrees,
+} from "./views.ts";
 
 // ============================================================================
 // 模式分解：生成纯布尔匹配条件 + 绑定表（name -> 提取表达式）
@@ -53,7 +62,12 @@ import {
 
 export interface PatternMatchPlan {
   readonly cond: VirExpr;
-  readonly bindings: readonly { readonly name: string; readonly expr: VirExpr; readonly ty: VirType }[];
+  readonly bindings: readonly {
+    readonly name: string;
+    readonly expr: VirExpr;
+    readonly ty: VirType;
+    readonly rootTree: ViewRootTree;
+  }[];
 }
 
 function andExpr(a: VirExpr, b: VirExpr): VirExpr {
@@ -79,12 +93,13 @@ function resolveEnumVariantFromPattern(
   return { variantIdx: idx, variantName: vName };
 }
 
-/** 设计卡 FC-8：全 8 种 Pattern 穷尽分派 */
+/** 设计卡 FC-8：全 8 种 Pattern 穷尽分派（透传 ViewRootTree 支持元组与 T? 解构视图） */
 export function buildPatternPlan(
   scrut: VirExpr,
   scrutTy: VirType,
   pat: Pattern,
   ctx: FnLowerCtx,
+  scrutRootTree: ViewRootTree = ROOT_TREE_NONE,
 ): PatternMatchPlan {
   switch (pat.kind) {
     case "PatternWildcard":
@@ -93,7 +108,7 @@ export function buildPatternPlan(
     case "PatternBinding":
       return {
         cond: { kind: "bool_lit", value: true },
-        bindings: [{ name: pat.name, expr: scrut, ty: scrutTy }],
+        bindings: [{ name: pat.name, expr: setExprRoot(ctx, scrut, scrutRootTree), ty: scrutTy, rootTree: scrutRootTree }],
       };
 
     case "PatternLiteral": {
@@ -175,14 +190,19 @@ export function buildPatternPlan(
         ctorName: ids.someCtor,
         target: scrut,
       };
-      const innerExpr: VirExpr = {
-        kind: "adt_field",
-        adtId: ids.adtId,
-        selectorName: ids.valSel,
-        target: scrut,
-        ty: scrutTy.inner,
-      };
-      const innerPlan = buildPatternPlan(innerExpr, scrutTy.inner, pat.inner, ctx);
+      const innerRoot: ViewRootTree = scrutRootTree.kind === "option" ? scrutRootTree.inner : ROOT_TREE_NONE;
+      const innerExpr: VirExpr = setExprRoot(
+        ctx,
+        {
+          kind: "adt_field",
+          adtId: ids.adtId,
+          selectorName: ids.valSel,
+          target: scrut,
+          ty: scrutTy.inner,
+        },
+        innerRoot,
+      );
+      const innerPlan = buildPatternPlan(innerExpr, scrutTy.inner, pat.inner, ctx, innerRoot);
       return {
         cond: andExpr(isSome, innerPlan.cond),
         bindings: innerPlan.bindings,
@@ -195,17 +215,28 @@ export function buildPatternPlan(
       }
       const ids = tupleAdtIds(scrutTy.items);
       let cond: VirExpr = { kind: "bool_lit", value: true };
-      const bindings: { readonly name: string; readonly expr: VirExpr; readonly ty: VirType }[] = [];
+      const bindings: {
+        readonly name: string;
+        readonly expr: VirExpr;
+        readonly ty: VirType;
+        readonly rootTree: ViewRootTree;
+      }[] = [];
       for (let i = 0; i < pat.items.length; i += 1) {
         const elemTy = scrutTy.items[i]!;
-        const elemExpr: VirExpr = {
-          kind: "adt_field",
-          adtId: ids.adtId,
-          selectorName: ids.selName(i),
-          target: scrut,
-          ty: elemTy,
-        };
-        const sub = buildPatternPlan(elemExpr, elemTy, pat.items[i]!, ctx);
+        const elemRoot: ViewRootTree =
+          scrutRootTree.kind === "tuple" ? (scrutRootTree.items[i] ?? ROOT_TREE_NONE) : ROOT_TREE_NONE;
+        const elemExpr: VirExpr = setExprRoot(
+          ctx,
+          {
+            kind: "adt_field",
+            adtId: ids.adtId,
+            selectorName: ids.selName(i),
+            target: scrut,
+            ty: elemTy,
+          },
+          elemRoot,
+        );
+        const sub = buildPatternPlan(elemExpr, elemTy, pat.items[i]!, ctx, elemRoot);
         cond = andExpr(cond, sub.cond);
         bindings.push(...sub.bindings);
       }
@@ -221,7 +252,12 @@ export function buildPatternPlan(
           throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "结构体模式不支持元组位置解构", pat.span);
         }
         let cond: VirExpr = { kind: "bool_lit", value: true };
-        const bindings: { readonly name: string; readonly expr: VirExpr; readonly ty: VirType }[] = [];
+        const bindings: {
+          readonly name: string;
+          readonly expr: VirExpr;
+          readonly ty: VirType;
+          readonly rootTree: ViewRootTree;
+        }[] = [];
         for (const fp of pat.record ?? []) {
           const fld = sTy.fields.find((f) => f.name === fp.name);
           if (fld === undefined) {
@@ -239,9 +275,9 @@ export function buildPatternPlan(
             ty: fld.ty,
           };
           if (fp.pattern === null) {
-            bindings.push({ name: fp.name, expr: fldExpr, ty: fld.ty });
+            bindings.push({ name: fp.name, expr: fldExpr, ty: fld.ty, rootTree: ROOT_TREE_NONE });
           } else {
-            const sub = buildPatternPlan(fldExpr, fld.ty, fp.pattern, ctx);
+            const sub = buildPatternPlan(fldExpr, fld.ty, fp.pattern, ctx, ROOT_TREE_NONE);
             cond = andExpr(cond, sub.cond);
             bindings.push(...sub.bindings);
           }
@@ -261,7 +297,12 @@ export function buildPatternPlan(
           ctorName: vids.ctorName,
           target: scrut,
         };
-        const bindings: { readonly name: string; readonly expr: VirExpr; readonly ty: VirType }[] = [];
+        const bindings: {
+          readonly name: string;
+          readonly expr: VirExpr;
+          readonly ty: VirType;
+          readonly rootTree: ViewRootTree;
+        }[] = [];
 
         if (pat.tuple !== null) {
           if (pat.tuple.length !== variant.payload.length) {
@@ -276,7 +317,7 @@ export function buildPatternPlan(
               target: scrut,
               ty: pTy,
             };
-            const sub = buildPatternPlan(pExpr, pTy, pat.tuple[i]!, ctx);
+            const sub = buildPatternPlan(pExpr, pTy, pat.tuple[i]!, ctx, ROOT_TREE_NONE);
             cond = andExpr(cond, sub.cond);
             bindings.push(...sub.bindings);
           }
@@ -300,9 +341,9 @@ export function buildPatternPlan(
               ty: pTy,
             };
             if (fp.pattern === null) {
-              bindings.push({ name: fp.name, expr: pExpr, ty: pTy });
+              bindings.push({ name: fp.name, expr: pExpr, ty: pTy, rootTree: ROOT_TREE_NONE });
             } else {
-              const sub = buildPatternPlan(pExpr, pTy, fp.pattern, ctx);
+              const sub = buildPatternPlan(pExpr, pTy, fp.pattern, ctx, ROOT_TREE_NONE);
               cond = andExpr(cond, sub.cond);
               bindings.push(...sub.bindings);
             }
@@ -335,7 +376,7 @@ export function emitPatternBindings(
   ctx: FnLowerCtx,
 ): void {
   for (const b of plan.bindings) {
-    const loc = declareLocal(ctx, b.name, b.ty, false);
+    const loc = declareLocal(ctx, b.name, b.ty, false, b.rootTree);
     out.push({
       kind: "decl",
       name: loc.virName,
@@ -348,7 +389,7 @@ export function emitPatternBindings(
 }
 
 // ============================================================================
-// ValStmt 解构（val (a, b) = p / val S { x, y } = s）
+// ValStmt 解构（val (a, b) = p / val S { x, y } = s / val arr: [N]T = ...）
 // ============================================================================
 
 export function lowerValStmtPat(st: ValStmt, out: VirStmt[], ctx: FnLowerCtx): void {
@@ -357,11 +398,30 @@ export function lowerValStmtPat(st: ValStmt, out: VirStmt[], ctx: FnLowerCtx): v
     st.typeAnn !== null
       ? lowerTypeToVir(st.typeAnn, ctx.adtState, st.span, effectiveSelfType(ctx))
       : virExprTy(val);
-  const typedVal = coerceExprToType(val, valTy, st.span);
+  const typedVal = coerceExprToType(val, valTy, st.span, ctx);
+  const valRoot = getExprRoot(ctx, typedVal);
 
   if (st.pattern.kind === "PatternWildcard") return;
   if (st.pattern.kind === "PatternBinding") {
-    const loc = declareLocal(ctx, st.pattern.name, valTy, false);
+    if (valTy.kind === "array") {
+      // 定长数组值语义局部绑定：分配独立 RootId，值拷贝天然隔离别名
+      const baseLoc = declareLocal(ctx, st.pattern.name, valTy, false, ROOT_TREE_NONE);
+      const storage = allocRootStorage(ctx, st.pattern.name, valTy.elem, {
+        fixedLen: valTy.len,
+        elemsVarOverride: baseLoc.virName,
+      });
+      ctx.scopes[ctx.scopes.length - 1]!.set(st.pattern.name, { ...baseLoc, arrayRoot: storage.root });
+      out.push({
+        kind: "decl",
+        name: baseLoc.virName,
+        ty: valTy,
+        init: typedVal,
+        span: st.span,
+        sourceName: baseLoc.sourceName,
+      });
+      return;
+    }
+    const loc = declareLocal(ctx, st.pattern.name, valTy, false, valRoot);
     out.push({
       kind: "decl",
       name: loc.virName,
@@ -374,7 +434,10 @@ export function lowerValStmtPat(st: ValStmt, out: VirStmt[], ctx: FnLowerCtx): v
   }
   const tmp = freshTmp(ctx, "destr");
   out.push({ kind: "decl", name: tmp, ty: valTy, init: typedVal, span: st.span });
-  const plan = buildPatternPlan({ kind: "var", name: tmp, ty: valTy }, valTy, st.pattern, ctx);
+  if (valRoot.kind !== "none") {
+    ctx.viewVarRoots.set(tmp, valRoot);
+  }
+  const plan = buildPatternPlan({ kind: "var", name: tmp, ty: valTy }, valTy, st.pattern, ctx, valRoot);
   emitPatternBindings(plan, st.span, out, ctx);
 }
 
@@ -385,12 +448,13 @@ export function lowerValStmtPat(st: ValStmt, out: VirStmt[], ctx: FnLowerCtx): v
 export function lowerStandaloneIsTest(e: IsTestExpr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
   const targetVal = ctx.ops.lowerExpr(e.target, out, ctx);
   const targetTy = virExprTy(targetVal);
+  const targetRoot = getExprRoot(ctx, targetVal);
   if (ctx.inSpecExpr) {
-    return buildPatternPlan(targetVal, targetTy, e.pattern, ctx).cond;
+    return buildPatternPlan(targetVal, targetTy, e.pattern, ctx, targetRoot).cond;
   }
   const tmp = freshTmp(ctx, "is_scrut");
   out.push({ kind: "decl", name: tmp, ty: targetTy, init: targetVal, span: e.span });
-  return buildPatternPlan({ kind: "var", name: tmp, ty: targetTy }, targetTy, e.pattern, ctx).cond;
+  return buildPatternPlan({ kind: "var", name: tmp, ty: targetTy }, targetTy, e.pattern, ctx, targetRoot).cond;
 }
 
 // ============================================================================
@@ -419,6 +483,7 @@ export function lowerIfWithIsBindings(
   targetTy: VirType | null,
   out: VirStmt[],
   ctx: FnLowerCtx,
+  collectedRoots?: ViewRootTree[],
 ): void {
   const parts: Expr[] = [];
   flattenAndConjuncts(e.cond, parts);
@@ -436,10 +501,12 @@ export function lowerIfWithIsBindings(
       }
       const thenVal = ctx.ops.lowerBlock(e.then, curOut, ctx);
       if (targetVar !== null && targetTy !== null && thenVal !== null) {
+        const coerced = coerceExprToType(thenVal, targetTy, e.span, ctx);
+        if (collectedRoots !== undefined) collectedRoots.push(getExprRoot(ctx, coerced));
         curOut.push({
           kind: "assign",
           target: targetVar,
-          value: coerceExprToType(thenVal, targetTy, e.span),
+          value: coerced,
           span: e.span,
         });
       }
@@ -450,9 +517,10 @@ export function lowerIfWithIsBindings(
     if (part.kind === "IsTestExpr") {
       const targetVal = ctx.ops.lowerExpr(part.target, curOut, ctx);
       const targetTyV = virExprTy(targetVal);
+      const targetRoot = getExprRoot(ctx, targetVal);
       const scrutVar = freshTmp(ctx, "is_s");
       curOut.push({ kind: "decl", name: scrutVar, ty: targetTyV, init: targetVal, span: part.span });
-      const plan = buildPatternPlan({ kind: "var", name: scrutVar, ty: targetTyV }, targetTyV, part.pattern, ctx);
+      const plan = buildPatternPlan({ kind: "var", name: scrutVar, ty: targetTyV }, targetTyV, part.pattern, ctx, targetRoot);
 
       const innerThen: VirStmt[] = [];
       ctx.scopes.push(new Map());
@@ -479,25 +547,29 @@ export function lowerIfWithIsBindings(
     if (e.elseBranch.kind === "Block") {
       const elseVal = ctx.ops.lowerBlock(e.elseBranch, elseStmts, ctx);
       if (targetVar !== null && targetTy !== null && elseVal !== null) {
+        const coerced = coerceExprToType(elseVal, targetTy, e.span, ctx);
+        if (collectedRoots !== undefined) collectedRoots.push(getExprRoot(ctx, coerced));
         elseStmts.push({
           kind: "assign",
           target: targetVar,
-          value: coerceExprToType(elseVal, targetTy, e.span),
+          value: coerced,
           span: e.span,
         });
       }
     } else if (targetVar !== null && targetTy !== null) {
       if (hasIsTestInAndChain(e.elseBranch.cond)) {
-        lowerIfWithIsBindings(e.elseBranch, targetVar, targetTy, elseStmts, ctx);
+        lowerIfWithIsBindings(e.elseBranch, targetVar, targetTy, elseStmts, ctx, collectedRoots);
       } else {
         const subCond = ctx.ops.lowerExpr(e.elseBranch.cond, elseStmts, ctx);
         const subThen: VirStmt[] = [];
         const subThenVal = ctx.ops.lowerBlock(e.elseBranch.then, subThen, ctx);
         if (subThenVal !== null) {
+          const coerced = coerceExprToType(subThenVal, targetTy, e.elseBranch.span, ctx);
+          if (collectedRoots !== undefined) collectedRoots.push(getExprRoot(ctx, coerced));
           subThen.push({
             kind: "assign",
             target: targetVar,
-            value: coerceExprToType(subThenVal, targetTy, e.elseBranch.span),
+            value: coerced,
             span: e.elseBranch.span,
           });
         }
@@ -506,15 +578,17 @@ export function lowerIfWithIsBindings(
           if (e.elseBranch.elseBranch.kind === "Block") {
             const v = ctx.ops.lowerBlock(e.elseBranch.elseBranch, subElse, ctx);
             if (v !== null) {
+              const coerced = coerceExprToType(v, targetTy, e.elseBranch.span, ctx);
+              if (collectedRoots !== undefined) collectedRoots.push(getExprRoot(ctx, coerced));
               subElse.push({
                 kind: "assign",
                 target: targetVar,
-                value: coerceExprToType(v, targetTy, e.elseBranch.span),
+                value: coerced,
                 span: e.elseBranch.span,
               });
             }
           } else {
-            lowerIfWithIsBindings(e.elseBranch.elseBranch, targetVar, targetTy, subElse, ctx);
+            lowerIfWithIsBindings(e.elseBranch.elseBranch, targetVar, targetTy, subElse, ctx, collectedRoots);
           }
         }
         elseStmts.push({ kind: "if", cond: subCond, thenStmts: subThen, elseStmts: subElse, span: e.elseBranch.span });
@@ -542,9 +616,10 @@ export function lowerGuardStmtPat(st: GuardStmt, out: VirStmt[], ctx: FnLowerCtx
     if (part.kind === "IsTestExpr") {
       const targetVal = ctx.ops.lowerExpr(part.target, out, ctx);
       const targetTy = virExprTy(targetVal);
+      const targetRoot = getExprRoot(ctx, targetVal);
       const scrutVar = freshTmp(ctx, "guard_s");
       out.push({ kind: "decl", name: scrutVar, ty: targetTy, init: targetVal, span: part.span });
-      const plan = buildPatternPlan({ kind: "var", name: scrutVar, ty: targetTy }, targetTy, part.pattern, ctx);
+      const plan = buildPatternPlan({ kind: "var", name: scrutVar, ty: targetTy }, targetTy, part.pattern, ctx, targetRoot);
 
       const elseStmts: VirStmt[] = [];
       ctx.ops.lowerBlock(st.elseBlock, elseStmts, ctx);
@@ -583,20 +658,21 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
   if (ctx.inSpecExpr) {
     const scrutVal = ctx.ops.lowerExpr(e.scrutinee, out, ctx);
     const scrutTy = virExprTy(scrutVal);
+    const scrutRoot = getExprRoot(ctx, scrutVal);
 
     const lowerSpecArms = (idx: number): VirExpr => {
       if (idx >= e.arms.length) {
         return defaultDummyExpr(resTy, ctx.adtState.defs);
       }
       const arm = e.arms[idx]!;
-      const plan = buildPatternPlan(scrutVal, scrutTy, arm.pattern, ctx);
+      const plan = buildPatternPlan(scrutVal, scrutTy, arm.pattern, ctx, scrutRoot);
       const savedSubst = ctx.substMap;
       const mergedSubst = new Map<string, VirExpr>(savedSubst ?? []);
       // 若不在 substMap 模式下（如循环 invariant），同步把当前局部映射合并到 substMap
       if (savedSubst === null) {
         for (const scope of ctx.scopes) {
           for (const [k, loc] of scope.entries()) {
-            mergedSubst.set(k, { kind: "var", name: loc.virName, ty: loc.ty });
+            mergedSubst.set(k, setExprRoot(ctx, { kind: "var", name: loc.virName, ty: loc.ty }, loc.rootTree));
           }
         }
       }
@@ -623,20 +699,25 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
         ctx.substMap = savedSubst;
       }
 
-      const typedBody = coerceExprToType(bodyVal, resTy, arm.span);
+      const typedBody = coerceExprToType(bodyVal, resTy, arm.span, ctx);
       const armCond = andExpr(plan.cond, guardCond);
 
       if (idx === e.arms.length - 1 && arm.guard === null) {
         return typedBody;
       }
       const elseVal = lowerSpecArms(idx + 1);
-      return {
+      const iteRes: VirExpr = {
         kind: "ite",
         cond: armCond,
         thenExpr: typedBody,
         elseExpr: elseVal,
         ty: resTy,
       };
+      if (virTypeContainsView(resTy)) {
+        const mergedRoot = unifyViewRootTrees(getExprRoot(ctx, typedBody), getExprRoot(ctx, elseVal), arm.span);
+        return setExprRoot(ctx, iteRes, mergedRoot);
+      }
+      return iteRes;
     };
 
     return lowerSpecArms(0);
@@ -645,6 +726,7 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
   // 2. 常规函数体：降为结构化 if/else 链（不注入盲目 assume(false)）
   const scrutVal = ctx.ops.lowerExpr(e.scrutinee, out, ctx);
   const scrutTy = virExprTy(scrutVal);
+  const scrutRoot = getExprRoot(ctx, scrutVal);
   const scrutVar = freshTmp(ctx, "match_s");
   out.push({ kind: "decl", name: scrutVar, ty: scrutTy, init: scrutVal, span: e.scrutinee.span });
   const scrutRef: VirExpr = { kind: "var", name: scrutVar, ty: scrutTy };
@@ -653,17 +735,22 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
   if (resVar !== null) {
     out.push({ kind: "decl", name: resVar, ty: resTy, init: defaultDummyExpr(resTy, ctx.adtState.defs), span: e.span });
   }
+  const armRoots: ViewRootTree[] = [];
 
   const lowerArmBody = (armBody: Expr | import("../core/ast.ts").Block, armSpan: SourceSpan, armOut: VirStmt[]): void => {
     if (armBody.kind === "Block") {
       const tail = ctx.ops.lowerBlock(armBody, armOut, ctx);
       if (resVar !== null && tail !== null) {
-        armOut.push({ kind: "assign", target: resVar, value: coerceExprToType(tail, resTy, armSpan), span: armSpan });
+        const coerced = coerceExprToType(tail, resTy, armSpan, ctx);
+        armRoots.push(getExprRoot(ctx, coerced));
+        armOut.push({ kind: "assign", target: resVar, value: coerced, span: armSpan });
       }
     } else {
       const v = ctx.ops.lowerExpr(armBody, armOut, ctx);
       if (resVar !== null) {
-        armOut.push({ kind: "assign", target: resVar, value: coerceExprToType(v, resTy, armSpan), span: armSpan });
+        const coerced = coerceExprToType(v, resTy, armSpan, ctx);
+        armRoots.push(getExprRoot(ctx, coerced));
+        armOut.push({ kind: "assign", target: resVar, value: coerced, span: armSpan });
       }
     }
   };
@@ -671,7 +758,7 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
   const lowerArms = (idx: number, curOut: VirStmt[]): void => {
     if (idx >= e.arms.length) return;
     const arm = e.arms[idx]!;
-    const plan = buildPatternPlan(scrutRef, scrutTy, arm.pattern, ctx);
+    const plan = buildPatternPlan(scrutRef, scrutTy, arm.pattern, ctx, scrutRoot);
 
     // 末臂且无守卫、模式恒真（通配符/纯绑定）：直接执行，免额外分支
     if (idx === e.arms.length - 1 && arm.guard === null && plan.cond.kind === "bool_lit" && plan.cond.value) {
@@ -721,7 +808,24 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
 
   lowerArms(0, out);
 
-  return resVar !== null ? { kind: "var", name: resVar, ty: resTy } : { kind: "bool_lit", value: true };
+  if (resVar === null) {
+    return { kind: "bool_lit", value: true };
+  }
+  const resExpr: VirExpr = { kind: "var", name: resVar, ty: resTy };
+  if (virTypeContainsView(resTy)) {
+    if (armRoots.length === 0) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "match 视图表达式缺少可静态溯源的返回分支", e.span);
+    }
+    let unified = armRoots[0]!;
+    for (let i = 1; i < armRoots.length; i += 1) {
+      unified = unifyViewRootTrees(unified, armRoots[i]!, e.span);
+    }
+    if (unified.kind !== "none") {
+      ctx.viewVarRoots.set(resVar, unified);
+      setExprRoot(ctx, resExpr, unified);
+    }
+  }
+  return resExpr;
 }
 
 // ============================================================================
@@ -771,23 +875,31 @@ export function lowerNullCoalesce(e: BinaryExpr, out: VirStmt[], ctx: FnLowerCtx
   if (lhsTy.kind !== "option") {
     throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "`??` 左操作数必须为可空类型 T?", e.left.span);
   }
+  const lhsRoot = getExprRoot(ctx, lhs);
+  const someRoot: ViewRootTree = lhsRoot.kind === "option" ? lhsRoot.inner : ROOT_TREE_NONE;
   const ids = optionAdtIds(lhsTy.inner);
   const resTy = exprResultType(e, ctx);
 
   if (ctx.inSpecExpr) {
-    const rhs = coerceExprToType(ctx.ops.lowerExpr(e.right, out, ctx), resTy, e.right.span);
-    const someVal = coerceExprToType(
+    const rhs = coerceExprToType(ctx.ops.lowerExpr(e.right, out, ctx), resTy, e.right.span, ctx);
+    const rawSome: VirExpr = setExprRoot(
+      ctx,
       { kind: "adt_field", adtId: ids.adtId, selectorName: ids.valSel, target: lhs, ty: lhsTy.inner },
-      resTy,
-      e.span,
+      someRoot,
     );
-    return {
+    const someVal = coerceExprToType(rawSome, resTy, e.span, ctx);
+    const res: VirExpr = {
       kind: "ite",
       cond: { kind: "adt_is", adtId: ids.adtId, ctorName: ids.someCtor, target: lhs },
       thenExpr: someVal,
       elseExpr: rhs,
       ty: resTy,
     };
+    if (virTypeContainsView(resTy)) {
+      const unified = unifyViewRootTrees(getExprRoot(ctx, someVal), getExprRoot(ctx, rhs), e.span);
+      return setExprRoot(ctx, res, unified);
+    }
+    return res;
   }
 
   const optVar = freshTmp(ctx, "nc_opt");
@@ -797,24 +909,27 @@ export function lowerNullCoalesce(e: BinaryExpr, out: VirStmt[], ctx: FnLowerCtx
   const resVar = freshTmp(ctx, "nc_res");
   out.push({ kind: "decl", name: resVar, ty: resTy, init: defaultDummyExpr(resTy, ctx.adtState.defs), span: e.span });
 
+  const rawSomeVal: VirExpr = setExprRoot(
+    ctx,
+    { kind: "adt_field", adtId: ids.adtId, selectorName: ids.valSel, target: optRef, ty: lhsTy.inner },
+    someRoot,
+  );
+  const coercedSome = coerceExprToType(rawSomeVal, resTy, e.span, ctx);
   const thenStmts: VirStmt[] = [
     {
       kind: "assign",
       target: resVar,
-      value: coerceExprToType(
-        { kind: "adt_field", adtId: ids.adtId, selectorName: ids.valSel, target: optRef, ty: lhsTy.inner },
-        resTy,
-        e.span,
-      ),
+      value: coercedSome,
       span: e.span,
     },
   ];
   const elseStmts: VirStmt[] = [];
   const rhs = ctx.ops.lowerExpr(e.right, elseStmts, ctx);
+  const coercedRhs = coerceExprToType(rhs, resTy, e.right.span, ctx);
   elseStmts.push({
     kind: "assign",
     target: resVar,
-    value: coerceExprToType(rhs, resTy, e.right.span),
+    value: coercedRhs,
     span: e.right.span,
   });
 
@@ -825,5 +940,13 @@ export function lowerNullCoalesce(e: BinaryExpr, out: VirStmt[], ctx: FnLowerCtx
     elseStmts,
     span: e.span,
   });
-  return { kind: "var", name: resVar, ty: resTy };
+  const resExpr: VirExpr = { kind: "var", name: resVar, ty: resTy };
+  if (virTypeContainsView(resTy)) {
+    const unified = unifyViewRootTrees(getExprRoot(ctx, coercedSome), getExprRoot(ctx, coercedRhs), e.span);
+    if (unified.kind !== "none") {
+      ctx.viewVarRoots.set(resVar, unified);
+      setExprRoot(ctx, resExpr, unified);
+    }
+  }
+  return resExpr;
 }

@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { buildProgramTypeIndex } from "../../src/fv/adt.ts";
+import { CLOSED_BUILTIN_MODEL_KEYS, CLOSED_BUILTIN_MODEL_SET } from "../../src/fv/builtins_model.ts";
 import { decodeCounterexample, parseSExprs, parseZ3ModelMap } from "../../src/fv/counterexample.ts";
 import { formatVerificationReportText, parseVerifyArgs, verifyProgram } from "../../src/fv/index.ts";
 import { cutLoopsToCfg } from "../../src/fv/loop_cut.ts";
@@ -25,6 +26,7 @@ import { emitSmtScript, renderStandaloneGoalSmt } from "../../src/fv/smt_emit.ts
 import { isZ3VersionSupported, parseZ3Version, probeZ3, solveEmittedScript } from "../../src/fv/solver_proc.ts";
 import { generatePassiveVc } from "../../src/fv/vcgen.ts";
 import { lowerProgramToVir, parseJennyIntLiteral } from "../../src/fv/vir_lower.ts";
+import { BUILTIN_METHODS_RAW } from "../../src/sema/builtins.gen.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 
 function lowerSingleSnippet(src: string, targetBits: 32 | 64 = 64, opts: { readonly level?: "panic_free" | "contracts" | "full" } = {}) {
@@ -98,13 +100,10 @@ export async function runUnitTests(): Promise<{ readonly passed: number; readonl
     assert.equal(parseJennyIntLiteral("0xff"), 255n);
   });
 
-  // 2. 设计卡 FC-1～FC-13 失败关闭全矩阵（FVM-3a 仍未支持构造）
-  await test("FC-1/FC-2/FC-4/FC-6/FC-7：浮点/切片/数组/泛型函数/错误返回/带标签跳转/try_as/pub或pkg字段@verify struct/含域字段struct/自定义Eq/?? diverge 一律 FV_UNSUPPORTED_CONSTRUCT", () => {
+  // 2. 设计卡 FC-1～FC-15 失败关闭全矩阵（保留 FVM-3a 仍未支持构造；切片/数组/泛型函数已在 FVM-3b 放开）
+  await test("FC-1/FC-2/FC-4/FC-6/FC-7：浮点/错误返回/带标签跳转/try_as/pub或pkg字段@verify struct/含域字段struct/自定义Eq/?? diverge 一律 FV_UNSUPPORTED_CONSTRUCT", () => {
     const cases: readonly [string, string][] = [
       ["f64", `@verify fn f(x: f64) -> f64 { return x }`],
-      ["slice", `@verify fn f(s: []i64) -> isize { return s.len() }`],
-      ["array", `@verify fn f(a: [4]i64) -> i64 { return a[0] }`],
-      ["generic_fn", `@verify fn f<T>(x: T) -> T { return x }`],
       ["result_ret", `error MyErr { Bad }\n@verify fn f(x: i64) -> i64 ! MyErr { return x }`],
       ["labeled_break", `@verify fn f() -> i64 { :outer while true { break :outer }; return 0 }`],
       ["try_as", `@verify fn f(x: i64) -> bool { val _: i8 = x.try_as<i8>() catch { 0 }; return true }`],
@@ -805,7 +804,195 @@ impl Eq for W<i64> {
     }
   });
 
-  console.log(`\n[FVM-2/3a 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
+  // 14. FVM-3b：ViewSlice / Array Int Elem_T / slice_bad_length vs slice_index_bounds 黄金快照
+  await test("FVM-3b smt_emit：ViewSlice ADT、(Array Int Elem_T) 与 slice_bad_length / slice_index_bounds 双目标快照", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("full")
+pub fn split_at_snap<T>(s: []T, mid: isize) -> ([]T, []T)
+    requires 0 <= mid && mid <= s.len()
+    ensures result.p0.len() == mid && result.p1.len() == s.len() - mid
+{
+    val head: []T = s.slice(0, mid)
+    val tail: []T = s.slice(mid, s.len() - mid)
+    return (head, tail)
+}
+`);
+    if (lowered.items[0]!.outcome.kind !== "vir") {
+      assert.fail(`split_at_snap 应成功降级: ${JSON.stringify(lowered.items[0]?.outcome)}`);
+    }
+    const vc = generatePassiveVc(cutLoopsToCfg(lowered.items[0]!.outcome.vir));
+    const smt = emitSmtScript(vc);
+    assert.equal(smt.encoding, "int");
+    const text = renderStandaloneGoalSmt(smt, 0);
+    assert.ok(text.includes("(declare-sort Elem_T 0)"), "泛型切片必须发射 (declare-sort Elem_T 0)");
+    assert.ok(text.includes("(declare-datatype ViewSlice "), "切片描述符必须发射 ViewSlice ADT");
+    assert.ok(text.includes("(Array Int Elem_T)"), "根存储必须声明 (Array Int Elem_T)");
+    assert.ok(vc.goals.some((g) => g.kind === "slice_bad_length"), "s.slice 必须发射独立 slice_bad_length 目标");
+    assert.ok(vc.goals.some((g) => g.kind === "slice_index_bounds"), "s.slice 必须发射独立 slice_index_bounds 目标");
+  });
+
+  // 15. FVM-3b：loop_cut F1 单元锁（d0 采样位于 condStmts 之前，decreases_nonneg 位于 loop_body 内）
+  await test("FVM-3b loop_cut F1：d0 采样位于 condStmts 之前且 decreases_nonneg 仅在 loop_body 发射", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("full")
+fn bump(mut x: i64) -> bool
+    requires x < 100
+    ensures x == old(x) + 1 && result == true
+{
+    x = x + 1
+    return true
+}
+
+@verify("full")
+pub fn spin_check() {
+    var x: i64 = 5
+    while bump(mut x)
+        invariant 0 <= x && x <= 10
+        decreases x
+    {
+        x = x - 1
+    }
+}
+`);
+    const spin = lowered.items.find((it) => it.name === "spin_check");
+    assert.ok(spin !== undefined && spin.outcome.kind === "vir");
+    const cfg = cutLoopsToCfg(spin.outcome.vir);
+    const entryBlock = cfg.blocks.find((b) => b.id === cfg.entry);
+    assert.ok(entryBlock !== undefined);
+    const d0Idx = entryBlock.ops.findIndex((op) => op.kind === "assign" && op.target.startsWith("$lc_d0_"));
+    const havocIdx = entryBlock.ops.findIndex((op) => op.kind === "havoc" && op.target === "x");
+    const condPreIdx = entryBlock.ops.findIndex((op) => op.kind === "assign" && op.target.startsWith("$pre_"));
+    assert.ok(havocIdx >= 0 && d0Idx > havocIdx, `d0 采样须在 loop Havoc 之后（havoc=${havocIdx}, d0=${d0Idx}）`);
+    assert.ok(condPreIdx > d0Idx, `F1：d0 采样须早于 condStmts（d0=${d0Idx}, condPre=${condPreIdx}）`);
+    const bodyBlock = cfg.blocks.find((b) => b.id.startsWith("loop_body_"));
+    assert.ok(bodyBlock !== undefined);
+    assert.ok(
+      bodyBlock.ops.some((op) => op.kind === "assert" && op.goal.kind === "decreases_nonneg"),
+      "decreases_nonneg 必须在 loop_body 入口检查",
+    );
+  });
+
+  // 16. FVM-3b：FC 失败关闭矩阵（跨根合并、嵌套视图、切片相等、非根数组、元素带不变式、TypeFn 非 @trusted、未入表内建）
+  await test("FVM-3b FC-1/2/8/9/10/12/14：跨根合并/嵌套视图/切片相等/非根数组/元素不变式/TypeFn/未入表内建一律失败关闭", () => {
+    const cases: readonly [string, string][] = [
+      ["cross_root_if", `@verify fn f(a: []i64, b: []i64, c: bool) -> isize { val v: []i64 = if c { a } else { b }; return v.len() }`],
+      ["cross_root_rebind", `@verify fn f(a: mut []i64, b: mut []i64, c: bool) -> isize { var r: mut []i64 = a; if c { r = b }; return r.len() }`],
+      ["nested_view_slice", `@verify fn f(s: [][]i64) -> isize { return s.len() }`],
+      ["slice_eq", `@verify fn f(a: []i64, b: []i64) -> bool { return a == b }`],
+      ["array_eq", `@verify fn f(a: [2]i64, b: [2]i64) -> bool { return a == b }`],
+      ["opaque_tuple_eq", `@verify fn f<T: Eq>(a: (T, i64), b: (T, i64)) -> bool { return a == b }`],
+      ["unmodeled_builtin_reverse_bits", `@verify fn f(x: u64) -> u64 { return x.reverse_bits() }`],
+      ["unmodeled_builtin_swap_bytes", `@verify fn f(x: u64) -> u64 { return x.swap_bytes() }`],
+      ["unmodeled_builtin_encode_utf8", `@verify fn f(c: char, dst: mut []u8) -> isize { return c.encode_utf8(dst) }`],
+      ["typefn_outside_trusted", `@verify fn f(s: mut []i64, cb: fn(mut []i64) -> void) { cb(s) }`],
+      ["trusted_assign_call_defect_b", `fn g(mut y: i64) -> i64 { y = 1; return 1 }\n@verify fn f() -> i64 { var x: i64 = 0; var z: i64 = 0; @trusted("ext") z = g(mut x); return x }`],
+      ["invariant_elem_slice", `struct Pos { v: i64\n invariant self.v >= 0 }\n@verify pub fn f(s: []Pos) -> isize { return s.len() }`],
+      ["invariant_elem_mut_slice", `struct Pos { v: i64\n invariant self.v >= 0 }\n@verify pub fn f(s: mut []Pos) -> isize { return s.len() }`],
+      ["invariant_elem_array", `struct Pos { v: i64\n invariant self.v >= 0 }\n@verify pub fn f(a: [2]Pos) -> isize { return a.len() }`],
+      ["array_in_struct", `struct Wrap { arr: [2]i64 }\n@verify fn f(w: Wrap) -> i64 { return 0 }`],
+      ["array_in_tuple", `@verify fn f(t: ([2]i64, i64)) -> i64 { return t.p1 }`],
+      ["array_nested", `@verify fn f(a: [2][3]i64) -> isize { return a.len() }`],
+      ["array_return", `@verify fn f() -> [2]i64 { return [1, 2] }`],
+      ["dyn_trait_method", `trait K { fn k(self) -> i64 }\n@verify fn f(d: dyn K) -> i64 { return d.k() }`],
+      ["user_trait_method_on_T", `trait K { fn k(self) -> i64 }\n@verify fn f<T: K>(x: T) -> i64 { return x.k() }`],
+      ["nested_index_field_assign", `struct Pair { a: i64\n b: i64 }\n@verify fn f(s: mut []Pair) requires s.len() > 0 { s[0].a = 1 }`],
+      ["non_root_array_lit_index", `@verify fn f() -> i64 { return [1, 2][0] }`],
+    ];
+    for (const [label, src] of cases) {
+      const lowered = lowerSingleSnippet(src);
+      assert.equal(lowered.items.length, 1, `${label} 应收集 1 个目标`);
+      const out = lowered.items[0]!.outcome;
+      assert.equal(out.kind, "error", `${label} 必须失败关闭`);
+      assert.equal(out.diag.code, "FV_UNSUPPORTED_CONSTRUCT", `${label} 必须报 FV_UNSUPPORTED_CONSTRUCT`);
+    }
+  });
+
+  // 17. FVM-3b：call_graph @verify struct S 覆盖默认模式 mut []S（补充 FC）
+  await test("FVM-3b call_graph：@verify struct S 必须捕获默认模式 mut []S 形参函数并失败关闭", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("contracts")
+pub struct Pos {
+    v: i64
+    invariant self.v >= 0
+}
+pub fn touch_slice(s: mut []Pos) {
+    val _n: isize = s.len()
+}
+`);
+    const hit = lowered.items.find((it) => it.name === "touch_slice");
+    assert.ok(hit !== undefined, "@verify struct Pos 的覆盖计划必须纳入默认模式 mut []Pos 的 pub fn touch_slice");
+    assert.equal(hit.outcome.kind, "error");
+    assert.equal(hit.outcome.diag.code, "FV_UNSUPPORTED_CONSTRUCT");
+  });
+
+  // 18. FVM-3b：封闭 R17/P-42 建模表反向校对 sema/builtins.gen.ts（373 键 + 无 saturating_neg）
+  await test("FVM-3b builtins_model：373 键 100% 存在于去重后 BUILTIN_METHODS_RAW 且无误拼 saturating_neg", () => {
+    const rawKeySet = new Set<string>(BUILTIN_METHODS_RAW.map((m) => `${m.host}.${m.name}`));
+    assert.equal(CLOSED_BUILTIN_MODEL_KEYS.length, 373, `封闭建模表键数须为 373，实测 ${CLOSED_BUILTIN_MODEL_KEYS.length}`);
+    assert.equal(CLOSED_BUILTIN_MODEL_SET.size, CLOSED_BUILTIN_MODEL_KEYS.length, "封闭建模表不得包含重复键");
+    for (const k of CLOSED_BUILTIN_MODEL_KEYS) {
+      assert.ok(rawKeySet.has(k), `封闭建模表键 \`${k}\` 不存在于 sema/builtins.gen.ts#BUILTIN_METHODS_RAW`);
+    }
+    for (const host of ["i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize"]) {
+      assert.equal(
+        CLOSED_BUILTIN_MODEL_SET.has(`${host}.saturating_neg`),
+        false,
+        `规范 R17 不存在 ${host}.saturating_neg，禁止误入表`,
+      );
+    }
+  });
+
+  // 19. FVM-3b：counterexample 解码 ViewSlice、Ordering、Elem_T 与 s.len()
+  await test("FVM-3b counterexample：解码 ViewSlice、Ordering、Elem_T 与切片 s.len()", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("contracts")
+fn probe_view<T: Ord>(s: []T, x: T) -> bool
+    requires s.len() > 0
+{
+    val o: Ordering = s[0].cmp(x)
+    return o == Ordering.Equal
+}
+`);
+    if (lowered.items[0]!.outcome.kind !== "vir") {
+      assert.fail(`probe_view 应成功降级: ${JSON.stringify(lowered.items[0]?.outcome)}`);
+    }
+    const vc = generatePassiveVc(cutLoopsToCfg(lowered.items[0]!.outcome.vir));
+    const viewDef = vc.fn.adtDefs.find((d) => d.id === "ViewSlice")!;
+    const ordDef = vc.fn.adtDefs.find((d) => d.displayName === "Ordering")!;
+    assert.ok(viewDef && ordDef, "应生成 ViewSlice 与 Ordering ADT");
+    const lenSsa = vc.inputVars.get("s.len()")!;
+    const xSsa = vc.inputVars.get("x")!;
+    const sVar = vc.vars.find((v) => v.sourceName === "s")!;
+    const oVar = vc.vars.find((v) => v.sourceName === "o")!;
+    const lessCtor = ordDef.ctors.find((c) => c.variantName === "Less")!.ctorName;
+    const raw = `(
+      (define-fun ${lenSsa} () Int 5)
+      (define-fun ${xSsa} () Elem_T Elem_T!val!0)
+      (define-fun ${sVar.ssaName} () ViewSlice (${viewDef.ctors[0]!.ctorName} 1 3))
+      (define-fun ${oVar.ssaName} () ${ordDef.id} ${lessCtor})
+    )`;
+    const fakeGoal = {
+      id: "g0",
+      kind: "fn_ensures" as const,
+      span: vc.fn.span,
+      label: "test",
+      reachVar: "r",
+      expr: { kind: "bool_lit" as const, value: false },
+      visibleVars: new Map<string, string>([
+        ["s", sVar.ssaName],
+        ["o", oVar.ssaName],
+        ["x", xSsa],
+      ]),
+    };
+    const ce = decodeCounterexample(raw, vc, fakeGoal);
+    assert.equal(ce.inputs["s.len()"], "5");
+    assert.equal(ce.inputs.x, "Elem_T!val!0");
+    assert.equal(ce.stateAtGoal.s, "slice(off=1, len=3)");
+    assert.equal(ce.stateAtGoal.o, "Ordering.Less");
+    assert.equal(ce.stateAtGoal.x, "Elem_T!val!0");
+  });
+
+  console.log(`\n[FVM-2/3a/3b 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
   return { passed, failed };
 }
 

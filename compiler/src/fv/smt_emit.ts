@@ -16,6 +16,7 @@
 
 import type { SmtEncodingMode } from "./types.ts";
 import {
+  VIEW_SLICE_ADT_ID,
   type VirAdtDef,
   type VirExpr,
   type VirIntType,
@@ -50,7 +51,11 @@ function bvConstSmt(v: bigint, width: number): string {
   return `(_ bv${u.toString(10)} ${width})`;
 }
 
-function sortOfType(ty: VirType, mode: SmtEncodingMode): string {
+function sanitizeSortSuffix(name: string): string {
+  return name.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+function sortOfType(ty: VirType, mode: SmtEncodingMode, targetBits: 32 | 64): string {
   switch (ty.kind) {
     case "bool":
     case "unit":
@@ -59,6 +64,15 @@ function sortOfType(ty: VirType, mode: SmtEncodingMode): string {
       return mode === "bitvec" ? `(_ BitVec ${ty.bits})` : "Int";
     case "char":
       return mode === "bitvec" ? "(_ BitVec 32)" : "Int";
+    case "slice":
+      return VIEW_SLICE_ADT_ID;
+    case "array":
+    case "array_storage": {
+      const idxSort = mode === "bitvec" ? `(_ BitVec ${targetBits})` : "Int";
+      return `(Array ${idxSort} ${sortOfType(ty.elem, mode, targetBits)})`;
+    }
+    case "opaque_param":
+      return `Elem_${sanitizeSortSuffix(ty.name)}`;
     case "struct":
     case "enum":
       return ty.id;
@@ -68,8 +82,6 @@ function sortOfType(ty: VirType, mode: SmtEncodingMode): string {
     case "tuple":
       if (ty.id !== undefined) return ty.id;
       throw new Error("内部错误：VirTupleType 缺少规范 ADT id");
-    default:
-      throw new Error(`内部错误：smt_emit 遇到未支持类型 ${ty.kind}`);
   }
 }
 
@@ -77,10 +89,10 @@ function isIntType(ty: VirType): ty is VirIntType {
   return ty.kind === "int";
 }
 
-function emitAdtDeclaration(def: VirAdtDef, mode: SmtEncodingMode): string {
+function emitAdtDeclaration(def: VirAdtDef, mode: SmtEncodingMode, targetBits: 32 | 64): string {
   const ctors = def.ctors.map((c) => {
     if (c.fields.length === 0) return `(${c.ctorName})`;
-    const fields = c.fields.map((f) => `(${f.selectorName} ${sortOfType(f.ty, mode)})`).join(" ");
+    const fields = c.fields.map((f) => `(${f.selectorName} ${sortOfType(f.ty, mode, targetBits)})`).join(" ");
     return `(${c.ctorName} ${fields})`;
   });
   return `(declare-datatype ${def.id} (${ctors.join(" ")}))`;
@@ -149,7 +161,7 @@ function emitTypeRangeConstraint(
 // Int 模式表达式发射
 // ============================================================================
 
-function emitIntExpr(e: VirExpr): string {
+function emitIntExpr(e: VirExpr, targetBits: 32 | 64): string {
   switch (e.kind) {
     case "int_lit":
       return intLitSmt(e.value);
@@ -161,15 +173,17 @@ function emitIntExpr(e: VirExpr): string {
       return e.value.toString(10);
     case "var":
       return e.name;
+    case "opaque_dummy":
+      return `__jn_dummy_Elem_${sanitizeSortSuffix(e.name)}`;
     case "unary": {
-      const op = emitIntExpr(e.operand);
+      const op = emitIntExpr(e.operand, targetBits);
       if (e.op === "!") return `(not ${op})`;
       if (e.op === "-") return `(- ${op})`;
       throw new Error(`内部错误：Int 模式不应出现位运算一元符 ${e.op}`);
     }
     case "binary": {
-      const l = emitIntExpr(e.left);
-      const r = emitIntExpr(e.right);
+      const l = emitIntExpr(e.left, targetBits);
+      const r = emitIntExpr(e.right, targetBits);
       switch (e.op) {
         case "+": return `(+ ${l} ${r})`;
         case "-": return `(- ${l} ${r})`;
@@ -201,7 +215,7 @@ function emitIntExpr(e: VirExpr): string {
       }
     }
     case "cast": {
-      const op = emitIntExpr(e.operand);
+      const op = emitIntExpr(e.operand, targetBits);
       if (e.toTy.kind === "char") return op;
       const bits = BigInt(e.toTy.bits);
       const mod = 1n << bits;
@@ -211,43 +225,70 @@ function emitIntExpr(e: VirExpr): string {
       const half = 1n << (bits - 1n);
       return `(let ((_jn_r (mod ${op} ${mod.toString(10)}))) (ite (>= _jn_r ${half.toString(10)}) (- _jn_r ${mod.toString(10)}) _jn_r))`;
     }
+    case "int_wrap": {
+      const op = emitIntExpr(e.operand, targetBits);
+      const bits = BigInt(e.ty.bits);
+      const mod = 1n << bits;
+      if (!e.ty.signed) {
+        return `(mod ${op} ${mod.toString(10)})`;
+      }
+      const half = 1n << (bits - 1n);
+      return `(let ((_jn_w (mod ${op} ${mod.toString(10)}))) (ite (>= _jn_w ${half.toString(10)}) (- _jn_w ${mod.toString(10)}) _jn_w))`;
+    }
     case "ite":
-      return `(ite ${emitIntExpr(e.cond)} ${emitIntExpr(e.thenExpr)} ${emitIntExpr(e.elseExpr)})`;
+      return `(ite ${emitIntExpr(e.cond, targetBits)} ${emitIntExpr(e.thenExpr, targetBits)} ${emitIntExpr(e.elseExpr, targetBits)})`;
     case "adt_ctor":
-      return e.args.length === 0 ? e.ctorName : `(${e.ctorName} ${e.args.map(emitIntExpr).join(" ")})`;
+      return e.args.length === 0 ? e.ctorName : `(${e.ctorName} ${e.args.map((a) => emitIntExpr(a, targetBits)).join(" ")})`;
     case "adt_field":
-      return `(${e.selectorName} ${emitIntExpr(e.target)})`;
+      return `(${e.selectorName} ${emitIntExpr(e.target, targetBits)})`;
     case "adt_is":
-      return `((_ is ${e.ctorName}) ${emitIntExpr(e.target)})`;
+      return `((_ is ${e.ctorName}) ${emitIntExpr(e.target, targetBits)})`;
+    case "array_select":
+      return `(select ${emitIntExpr(e.array, targetBits)} ${emitIntExpr(e.index, targetBits)})`;
+    case "array_store":
+      return `(store ${emitIntExpr(e.array, targetBits)} ${emitIntExpr(e.index, targetBits)} ${emitIntExpr(e.value, targetBits)})`;
+    case "array_const":
+      return `((as const ${sortOfType(e.ty, "int", targetBits)}) ${emitIntExpr(e.value, targetBits)})`;
+    case "uf_call":
+      return e.args.length === 0 ? e.fnName : `(${e.fnName} ${e.args.map((a) => emitIntExpr(a, targetBits)).join(" ")})`;
+    case "bit_op": {
+      if ((e.op === "widening_mul_lo" || e.op === "widening_mul_hi") && isIntType(e.ty)) {
+        const a = emitIntExpr(e.args[0]!, targetBits);
+        const b = emitIntExpr(e.args[1]!, targetBits);
+        const mod = (1n << BigInt(e.ty.bits)).toString(10);
+        return e.op === "widening_mul_lo" ? `(mod (* ${a} ${b}) ${mod})` : `(div (* ${a} ${b}) ${mod})`;
+      }
+      throw new Error(`内部错误：Int 模式不应出现位级原语 ${e.op}`);
+    }
   }
 }
 
 // ============================================================================
-// BitVec 模式表达式发射（含 130 位有符号数学溢出/停机扩展）
+// BitVec 模式表达式发射（含 130 位有符号数学溢出/停机扩展与 P-42 位级原语）
 // ============================================================================
 
-function extendToMathBv(e: VirExpr): string {
+function extendToMathBv(e: VirExpr, targetBits: 32 | 64): string {
   if (e.kind === "math_int") return bvConstSmt(e.value, MATH_BV_WIDTH);
   if (e.kind === "int_lit") return bvConstSmt(e.value, MATH_BV_WIDTH);
   if (e.kind === "char_lit") return bvConstSmt(BigInt(e.value), MATH_BV_WIDTH);
   if (e.kind === "binary" && e.mathOnly) {
-    const l = extendToMathBv(e.left);
-    const r = extendToMathBv(e.right);
+    const l = extendToMathBv(e.left, targetBits);
+    const r = extendToMathBv(e.right, targetBits);
     if (e.op === "+") return `(bvadd ${l} ${r})`;
     if (e.op === "-") return `(bvsub ${l} ${r})`;
     if (e.op === "*") return `(bvmul ${l} ${r})`;
   }
   if (e.kind === "ite" && isMathExpr(e)) {
-    return `(ite ${emitBvExpr(e.cond)} ${extendToMathBv(e.thenExpr)} ${extendToMathBv(e.elseExpr)})`;
+    return `(ite ${emitBvExpr(e.cond, targetBits)} ${extendToMathBv(e.thenExpr, targetBits)} ${extendToMathBv(e.elseExpr, targetBits)})`;
   }
   const ty = virExprTy(e);
   if (ty.kind === "char") {
-    return `((_ zero_extend ${MATH_BV_WIDTH - 32}) ${emitBvExpr(e)})`;
+    return `((_ zero_extend ${MATH_BV_WIDTH - 32}) ${emitBvExpr(e, targetBits)})`;
   }
   if (!isIntType(ty)) {
     throw new Error(`内部错误：extendToMathBv 收到非整型表达式 ${e.kind}`);
   }
-  const inner = emitBvExpr(e);
+  const inner = emitBvExpr(e, targetBits);
   const diff = MATH_BV_WIDTH - ty.bits;
   if (diff === 0) return inner;
   return ty.signed ? `((_ sign_extend ${diff}) ${inner})` : `((_ zero_extend ${diff}) ${inner})`;
@@ -260,16 +301,49 @@ function isMathExpr(e: VirExpr): boolean {
   return false;
 }
 
-function alignShiftAmount(rhs: VirExpr, rhsTy: VirIntType, targetBits: number): string {
-  const r = emitBvExpr(rhs);
-  if (rhsTy.bits === targetBits) return r;
-  if (rhsTy.bits < targetBits) {
-    return `((_ zero_extend ${targetBits - rhsTy.bits}) ${r})`;
+function alignShiftAmount(rhs: VirExpr, rhsTy: VirIntType, shiftWidth: number, targetBits: 32 | 64): string {
+  const r = emitBvExpr(rhs, targetBits);
+  if (rhsTy.bits === shiftWidth) return r;
+  if (rhsTy.bits < shiftWidth) {
+    return `((_ zero_extend ${shiftWidth - rhsTy.bits}) ${r})`;
   }
-  return `((_ extract ${targetBits - 1} 0) ${r})`;
+  return `((_ extract ${shiftWidth - 1} 0) ${r})`;
 }
 
-function emitBvExpr(e: VirExpr): string {
+function emitBvClz(bvSym: string, inW: number, outW: number): string {
+  let acc = bvConstSmt(BigInt(inW), outW);
+  for (let i = 0; i < inW; i += 1) {
+    acc = `(ite (= ((_ extract ${i} ${i}) ${bvSym}) #b1) ${bvConstSmt(BigInt(inW - 1 - i), outW)} ${acc})`;
+  }
+  return acc;
+}
+
+function emitBvCtz(bvSym: string, inW: number, outW: number): string {
+  let acc = bvConstSmt(BigInt(inW), outW);
+  for (let i = inW - 1; i >= 0; i -= 1) {
+    acc = `(ite (= ((_ extract ${i} ${i}) ${bvSym}) #b1) ${bvConstSmt(BigInt(i), outW)} ${acc})`;
+  }
+  return acc;
+}
+
+function emitBvPopcnt(bvSym: string, inW: number, outW: number): string {
+  const ext = outW - 1;
+  let terms: string[] = [];
+  for (let i = 0; i < inW; i += 1) {
+    terms.push(`((_ zero_extend ${ext}) ((_ extract ${i} ${i}) ${bvSym}))`);
+  }
+  while (terms.length > 1) {
+    const next: string[] = [];
+    for (let i = 0; i < terms.length; i += 2) {
+      if (i + 1 < terms.length) next.push(`(bvadd ${terms[i]!} ${terms[i + 1]!})`);
+      else next.push(terms[i]!);
+    }
+    terms = next;
+  }
+  return terms[0]!;
+}
+
+function emitBvExpr(e: VirExpr, targetBits: 32 | 64): string {
   switch (e.kind) {
     case "int_lit":
       return bvConstSmt(e.value, e.ty.bits);
@@ -281,20 +355,22 @@ function emitBvExpr(e: VirExpr): string {
       return bvConstSmt(BigInt(e.value), 32);
     case "var":
       return e.name;
+    case "opaque_dummy":
+      return `__jn_dummy_Elem_${sanitizeSortSuffix(e.name)}`;
     case "unary": {
-      const op = emitBvExpr(e.operand);
+      const op = emitBvExpr(e.operand, targetBits);
       if (e.op === "!") return `(not ${op})`;
       if (e.op === "-") return `(bvneg ${op})`;
       if (e.op === "~") return `(bvnot ${op})`;
       throw new Error(`未知一元符 ${e.op}`);
     }
     case "binary": {
-      if (e.op === "&&") return `(and ${emitBvExpr(e.left)} ${emitBvExpr(e.right)})`;
-      if (e.op === "||") return `(or ${emitBvExpr(e.left)} ${emitBvExpr(e.right)})`;
+      if (e.op === "&&") return `(and ${emitBvExpr(e.left, targetBits)} ${emitBvExpr(e.right, targetBits)})`;
+      if (e.op === "||") return `(or ${emitBvExpr(e.left, targetBits)} ${emitBvExpr(e.right, targetBits)})`;
 
       if (e.mathOnly || isMathExpr(e.left) || isMathExpr(e.right)) {
-        const l = extendToMathBv(e.left);
-        const r = extendToMathBv(e.right);
+        const l = extendToMathBv(e.left, targetBits);
+        const r = extendToMathBv(e.right, targetBits);
         switch (e.op) {
           case "+": return `(bvadd ${l} ${r})`;
           case "-": return `(bvsub ${l} ${r})`;
@@ -316,14 +392,14 @@ function emitBvExpr(e: VirExpr): string {
         if (!isIntType(resTy) || !isIntType(rTy)) {
           throw new Error("内部错误：移位运算操作数非整型");
         }
-        const l = emitBvExpr(e.left);
-        const rAligned = alignShiftAmount(e.right, rTy, resTy.bits);
+        const l = emitBvExpr(e.left, targetBits);
+        const rAligned = alignShiftAmount(e.right, rTy, resTy.bits, targetBits);
         if (e.op === "<<") return `(bvshl ${l} ${rAligned})`;
         return resTy.signed ? `(bvashr ${l} ${rAligned})` : `(bvlshr ${l} ${rAligned})`;
       }
 
-      const l = emitBvExpr(e.left);
-      const r = emitBvExpr(e.right);
+      const l = emitBvExpr(e.left, targetBits);
+      const r = emitBvExpr(e.right, targetBits);
 
       if (e.op === "==" || e.op === "!=") {
         return e.op === "==" ? `(= ${l} ${r})` : `(not (= ${l} ${r}))`;
@@ -356,7 +432,7 @@ function emitBvExpr(e: VirExpr): string {
       }
     }
     case "cast": {
-      const inner = emitBvExpr(e.operand);
+      const inner = emitBvExpr(e.operand, targetBits);
       const fromBits = e.fromTy.kind === "char" ? 32 : e.fromTy.bits;
       const fromSigned = e.fromTy.kind === "char" ? false : e.fromTy.signed;
       const toBits = e.toTy.kind === "char" ? 32 : e.toTy.bits;
@@ -369,23 +445,72 @@ function emitBvExpr(e: VirExpr): string {
         ? `((_ sign_extend ${diff}) ${inner})`
         : `((_ zero_extend ${diff}) ${inner})`;
     }
+    case "int_wrap": {
+      const w = e.ty.bits;
+      const mathVal = extendToMathBv(e.operand, targetBits);
+      return `((_ extract ${w - 1} 0) ${mathVal})`;
+    }
     case "ite": {
       if (isMathExpr(e)) {
-        return `(ite ${emitBvExpr(e.cond)} ${extendToMathBv(e.thenExpr)} ${extendToMathBv(e.elseExpr)})`;
+        return `(ite ${emitBvExpr(e.cond, targetBits)} ${extendToMathBv(e.thenExpr, targetBits)} ${extendToMathBv(e.elseExpr, targetBits)})`;
       }
-      return `(ite ${emitBvExpr(e.cond)} ${emitBvExpr(e.thenExpr)} ${emitBvExpr(e.elseExpr)})`;
+      return `(ite ${emitBvExpr(e.cond, targetBits)} ${emitBvExpr(e.thenExpr, targetBits)} ${emitBvExpr(e.elseExpr, targetBits)})`;
     }
     case "adt_ctor":
-      return e.args.length === 0 ? e.ctorName : `(${e.ctorName} ${e.args.map(emitBvExpr).join(" ")})`;
+      return e.args.length === 0 ? e.ctorName : `(${e.ctorName} ${e.args.map((a) => emitBvExpr(a, targetBits)).join(" ")})`;
     case "adt_field":
-      return `(${e.selectorName} ${emitBvExpr(e.target)})`;
+      return `(${e.selectorName} ${emitBvExpr(e.target, targetBits)})`;
     case "adt_is":
-      return `((_ is ${e.ctorName}) ${emitBvExpr(e.target)})`;
+      return `((_ is ${e.ctorName}) ${emitBvExpr(e.target, targetBits)})`;
+    case "array_select":
+      return `(select ${emitBvExpr(e.array, targetBits)} ${emitBvExpr(e.index, targetBits)})`;
+    case "array_store":
+      return `(store ${emitBvExpr(e.array, targetBits)} ${emitBvExpr(e.index, targetBits)} ${emitBvExpr(e.value, targetBits)})`;
+    case "array_const":
+      return `((as const ${sortOfType(e.ty, "bitvec", targetBits)}) ${emitBvExpr(e.value, targetBits)})`;
+    case "uf_call":
+      return e.args.length === 0 ? e.fnName : `(${e.fnName} ${e.args.map((a) => emitBvExpr(a, targetBits)).join(" ")})`;
+    case "bit_op": {
+      if (!isIntType(e.ty)) throw new Error(`内部错误：bit_op ${e.op} 结果类型非整型`);
+      if (e.op === "widening_mul_lo" || e.op === "widening_mul_hi") {
+        const w = e.ty.bits;
+        const a = emitBvExpr(e.args[0]!, targetBits);
+        const b = emitBvExpr(e.args[1]!, targetBits);
+        if (e.op === "widening_mul_lo") return `(bvmul ${a} ${b})`;
+        return `((_ extract ${2 * w - 1} ${w}) (bvmul ((_ zero_extend ${w}) ${a}) ((_ zero_extend ${w}) ${b})))`;
+      }
+      if (e.op === "rotl" || e.op === "rotr") {
+        const w = e.ty.bits;
+        const x = emitBvExpr(e.args[0]!, targetBits);
+        const nTy = virExprTy(e.args[1]!);
+        if (!isIntType(nTy)) throw new Error("内部错误：rotate 移位量非整型");
+        const nAligned = alignShiftAmount(e.args[1]!, nTy, w, targetBits);
+        const mask = bvConstSmt(BigInt(w - 1), w);
+        const wConst = bvConstSmt(BigInt(w), w);
+        const zero = bvConstSmt(0n, w);
+        const body =
+          e.op === "rotl"
+            ? `(bvor (bvshl _jn_x _jn_k) (bvlshr _jn_x (bvsub ${wConst} _jn_k)))`
+            : `(bvor (bvlshr _jn_x _jn_k) (bvshl _jn_x (bvsub ${wConst} _jn_k)))`;
+        return `(let ((_jn_x ${x}) (_jn_k (bvand ${nAligned} ${mask}))) (ite (= _jn_k ${zero}) _jn_x ${body}))`;
+      }
+      const xExpr = e.args[0]!;
+      const xTy = virExprTy(xExpr);
+      if (!isIntType(xTy)) throw new Error(`内部错误：位计数 ${e.op} 操作数非整型`);
+      const inW = xTy.bits;
+      const outW = e.ty.bits;
+      const xSmt = emitBvExpr(xExpr, targetBits);
+      if (e.op === "clz") return `(let ((_jn_b ${xSmt})) ${emitBvClz("_jn_b", inW, outW)})`;
+      if (e.op === "ctz") return `(let ((_jn_b ${xSmt})) ${emitBvCtz("_jn_b", inW, outW)})`;
+      if (e.op === "clo") return `(let ((_jn_b (bvnot ${xSmt}))) ${emitBvClz("_jn_b", inW, outW)})`;
+      if (e.op === "cto") return `(let ((_jn_b (bvnot ${xSmt}))) ${emitBvCtz("_jn_b", inW, outW)})`;
+      return `(let ((_jn_b ${xSmt})) ${emitBvPopcnt("_jn_b", inW, outW)})`;
+    }
   }
 }
 
-export function emitSmtExpr(e: VirExpr, mode: SmtEncodingMode): string {
-  return mode === "bitvec" ? emitBvExpr(e) : emitIntExpr(e);
+export function emitSmtExpr(e: VirExpr, mode: SmtEncodingMode, targetBits: 32 | 64 = 64): string {
+  return mode === "bitvec" ? emitBvExpr(e, targetBits) : emitIntExpr(e, targetBits);
 }
 
 // ============================================================================
@@ -405,9 +530,10 @@ const JN_TDIV_TREM_DEFS: readonly string[] = [
 
 export function emitSmtScript(vc: PassiveVcProgram): EmittedSmtScript {
   const encoding: SmtEncodingMode = vc.fn.usesBitwise ? "bitvec" : "int";
+  const targetBits = vc.fn.targetBits;
   const preambleLines: string[] = [
-    "; Jenny Formal Verifier (FVM-3a) SMT-LIB2 Script",
-    `; fn: ${vc.fn.fnKey} | targetBits: ${vc.fn.targetBits} | encoding: ${encoding}`,
+    "; Jenny Formal Verifier (FVM-3b) SMT-LIB2 Script",
+    `; fn: ${vc.fn.fnKey} | targetBits: ${targetBits} | encoding: ${encoding}`,
     "(set-logic ALL)",
   ];
 
@@ -415,21 +541,46 @@ export function emitSmtScript(vc: PassiveVcProgram): EmittedSmtScript {
     preambleLines.push(...JN_TDIV_TREM_DEFS);
   }
 
-  // 0. 拓扑有序发射全部聚合体 declare-datatype（Int / BitVec 双档一致）
+  // 0a. 声明透明泛型元素未解释 Sort Elem_<T> 与占位哑元（须早于引用它们的 declare-datatype）
+  for (const tp of vc.fn.opaqueParams) {
+    const clean = sanitizeSortSuffix(tp);
+    preambleLines.push(`(declare-sort Elem_${clean} 0)`);
+    preambleLines.push(`(declare-const __jn_dummy_Elem_${clean} Elem_${clean})`);
+  }
+
+  // 0b. 拓扑有序发射全部聚合体 declare-datatype（含 ViewSlice / Ordering / Opt_* / Tup_* / struct / enum）
   const adtDefMap = new Map<string, VirAdtDef>();
   for (const def of vc.fn.adtDefs) {
     adtDefMap.set(def.id, def);
-    preambleLines.push(emitAdtDeclaration(def, encoding));
+    preambleLines.push(emitAdtDeclaration(def, encoding, targetBits));
+  }
+
+  // 0c. 声明 Elem_T 协议 Trait 零公理未解释函数（须晚于 Ordering 等 ADT 声明）
+  for (const uf of vc.fn.ufDecls) {
+    const argSorts = uf.argTys.map((t) => sortOfType(t, encoding, targetBits)).join(" ");
+    const retSort = sortOfType(uf.retTy, encoding, targetBits);
+    preambleLines.push(`(declare-fun ${uf.name} (${argSorts}) ${retSort})`);
   }
 
   // 1. 声明全部 SSA 变量
   for (const v of vc.vars) {
-    preambleLines.push(`(declare-const ${v.ssaName} ${sortOfType(v.ty, encoding)})`);
+    preambleLines.push(`(declare-const ${v.ssaName} ${sortOfType(v.ty, encoding, targetBits)})`);
   }
 
-  // 2. 注入递归类型值域与 char Unicode 标量值域约束（Int/BitVec 双档均执行，封堵 S6）
+  // 2. 注入递归类型值域、char Unicode 标量值域与切片根长度非负约束（Int/BitVec 双档均执行，封堵 S6）
   for (const v of vc.vars) {
     if (!v.enforceRange) continue;
+    if (v.nonNegInt === true && v.ty.kind === "int") {
+      const [, maxV] = intTypeBounds(v.ty);
+      if (encoding === "bitvec") {
+        preambleLines.push(
+          `(assert (and (bvsle (_ bv0 ${v.ty.bits}) ${v.ssaName}) (bvsle ${v.ssaName} ${bvConstSmt(maxV, v.ty.bits)})))`,
+        );
+      } else {
+        preambleLines.push(`(assert (and (<= 0 ${v.ssaName}) (<= ${v.ssaName} ${intLitSmt(maxV)})))`);
+      }
+      continue;
+    }
     const rangeClause = emitTypeRangeConstraint(v.ssaName, v.ty, encoding, adtDefMap);
     if (rangeClause !== null) {
       preambleLines.push(`(assert ${rangeClause})`);
@@ -438,13 +589,13 @@ export function emitSmtScript(vc: PassiveVcProgram): EmittedSmtScript {
 
   // 3. 发射全部顶层路径/赋值/phi 守卫公理
   for (const ax of vc.axioms) {
-    preambleLines.push(`(assert ${emitSmtExpr(ax, encoding)})`);
+    preambleLines.push(`(assert ${emitSmtExpr(ax, encoding, targetBits)})`);
   }
 
   // 4. 发射逐目标否定断言
   const goals: EmittedSmtGoal[] = vc.goals.map((g) => ({
     goal: g,
-    assertionLine: `(assert (and ${g.reachVar} (not ${emitSmtExpr(g.expr, encoding)})))`,
+    assertionLine: `(assert (and ${g.reachVar} (not ${emitSmtExpr(g.expr, encoding, targetBits)})))`,
   }));
 
   return { encoding, preambleLines, goals };
