@@ -2,7 +2,7 @@
 
 - **任务 ID**：`T-20261214-p06-1-backtick-raw-multiline-string`
 - **所属批次**：`B-20261214-p06-1`（Wave 2B 第 2 拍编译器前端线，`P-06 v2.2` 切片 1；与 `B-20261214-fvm-3b` 物理 0 文件重叠并行）
-- **当前阶段**：第 0 步设计卡（待核对线确认后进入实施）
+- **当前阶段**：实施完成（🔎 自检通过，待独立验收）
 - **基线分支与提交**：工作分支 `orch/T-20261214-p06-1-backtick-raw-multiline-string`（起点 `b3ae2afd4`，对照基准 `develop @ 5986b05e1`）
 - **交接单**：[`docs/handoff/T-20261214-p06-1-backtick-raw-multiline-string.md`](../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md)
 - **上位权威依据**：
@@ -313,11 +313,75 @@
 
 ---
 
+---
+
+## 4. 实施记录与提交态实测
+
+### 4.1 实施提交链
+
+| 阶段 | 提交短哈希 | 内容摘要 | 修法性质 |
+| :--- | :---: | :--- | :---: |
+| 第 0 步设计卡 | `d62d6a7b7` | 触点扫描、设计卡、`impact-predict`（`claude-acceptance` 核对 `PASS_WITH_NOTES`：`c39159b4b` / `234b29f57`） | 设计卡 |
+| 主实现 | `edaf71e47` | `R14`(154)/`R15`(163)/`R16` 同步及生成物刷新、新建 `core/string_lit.ts` 唯一编解码真值源、统一全仓 10 处平行解码、实现 `scanRawString()` 与 `E0119` 全链路透传、`blocksSema` 阻断、3 处非 `Literal` 拦截、13 条语料 + 单元/E50 测试 + 批次 fuzz 种子表（52 文件） | **根本解决**（零临时补丁） |
+| 单测补强 | `d40618110` | 补强 `tests/lexer/run_tests.ts` #34 等长 Space/Tab 混用 `E0119` 断言，确保 M2 撤回变异同时击杀单测与语料 | **根本解决** |
+| 测试修复 | `aee61657b` | 补齐 `tests/diagnostics/run_tests.ts` #25 `frontendRun`/`checkFiles` 显式参数（E19）并修正 `E0119-P3`/`P5` 多行串闭合列缩进（E16） | **根本解决** |
+| Q1=B 授权顺手修 | `ab5222ee7` | 按用户决策 `Q1=B` 将 `compiler/tests/lower/c99_abi_lower_tests.ts` T04 的 2 个 `D397` 探针内置为夹具源码（不碰 `docs/design/archive/`），解除基线 `df2feb770` 归档断链 | **根本解决** |
+
+### 4.2 失败关闭防线落位清单（FC-1～FC-11）
+
+| 编号 | 落地位置（`file:line`） | 验证覆盖 |
+| :--- | :--- | :--- |
+| **FC-1** | `compiler/src/frontend/lexer.ts:445-451`（未闭合报普通词法错→`E0105`） | `E0105-N57.jn`、`E0105-N58.jn`、`tests/lexer/run_tests.ts` #34 |
+| **FC-2** | `compiler/src/frontend/lexer.ts:465-477`（`!isHorizWs(lastLine.rawText)` 锚闭合 `` ` `` 单报 `E0119`） | `E0119-N1.jn`、`tests/lexer/run_tests.ts` #34、撤回变异 M1 |
+| **FC-3** | `compiler/src/frontend/lexer.ts:489-513`（`!ln.rawText.startsWith(pBase)` 精确字节前缀逐行报 `E0119`） | `E0119-N2..N5.jn`、`tests/lexer/run_tests.ts` #34、撤回变异 M2 |
+| **FC-4** | `compiler/src/frontend/lexer.ts:176-180,398,448,453,459,474,516`（`sawNewline` 保存/还原 + 跨行 `spanFrom`/`makeSpan`） | `tests/lexer/run_tests.ts` #33、撤回变异 M4 |
+| **FC-5** | `compiler/src/check_file.ts`、`module/package.ts`、`tools/spec_audit_lib.ts`、`tools/k0_axiom_examples.ts`、`tests/sema/syntax_tests.ts`、`tests/sema/m1_gate.ts` + `sema/check.ts`（`blocksSema` 纳 `E0119`） | `tests/diagnostics/run_tests.ts` #25（`.jn`/`.jni`/`parseSource`/`spec_audit`）、撤回变异 M5 |
+| **FC-6** | `compiler/src/syntax/core_decl/index.ts`（`import c`、`ErrorVariant`）、`compiler/src/syntax/spin_meta/index.ts`（`test` 块）拒 `tok.rawString === true` 报 `E0105` | `tests/parser/run_tests.ts`（3 项非 `Literal` `E0105` 断言） |
+| **FC-7** | `compiler/src/core/safe_scope.ts`、`core/operator_attr.ts`、`verify/decl_check/operators.ts`、`frontend/rd_parser.ts` 均经 `decodeJennyStringLit` | `E0112-N35.jn`（`@safe(\`\`)`）、`E0119-P2.jn`、`tests/diagnostics/run_tests.ts` #25（配对异引号零 `E0114`） |
+| **FC-8** | `compiler/src/core/string_lit.ts`（7 规范转义优先，其余 C0/DEL 用 `\u{hex}`，UTF-8/emoji 原样保留） | `tests/lexer/run_tests.ts` #30（含 `0x01`/`0x1B`/`0x7F`/UTF-8/emoji）、`tests/parser/run_tests.ts`（`E8` 往返恒等） |
+| **FC-9** | `compiler/src/sema/const_eval.ts`、`sema/spin_prune.ts`、`sema/builtin_index.ts`、`sema/builtin_sync.ts` 统一调 `decodeJennyStringLit` | `E0119-P3.jn`、`E0119-P4.jn`、`E0119-P5.jn`、`tests/sema/const_fn_tests.ts`（8/8）、`tests/sema/spin_if_tests.ts`（32/32） |
+| **FC-10** | `compiler/src/backend/js/gen.ts`、`compiler/src/backend/c99/context.ts` 委托 `decodeJennyStringLit`/`decodeJennyCharLit`（删 `c99` 废除 `"""` 死分支并修 `unquoteJennyChar` 对 `'\"'` 缺陷） | `compiler/tools/c99_diff.ts` `G5:p06_1_backtick_raw_multiline_string`（`E50` Clang + GCC 全绿，含 `D251` 字符/字符串转义全集） |
+| **FC-11** | `R14`（154 产生式）、`R15`（163 码 / 129 已用全名）、`R16` 及 `grammar-sync`/`diag-sync`/`attr-sync` 生成物 | `E1`、`E2`、`E3`、`E5`、`E8`、`E11`、`E15` 与 `regress --catalog` 全绿 |
+
+### 4.3 提交态验证与实测数字
+
+1. **G2 先写用例跑红基线**：实现词法前先落齐 13 条新增 `spec_corpus` 用例（`E0119-N1..N5`、`E0119-P1..P5`、`E0112-N35`、`E0105-N57..N58`），实跑红灯基线 **11 / 13 失败**（仅 `E0105-N57`/`N58` 因基线将 `` ` `` 判非法字符原即报 `E0105`）。
+2. **主控自检门禁（`node tools/orchestrator.ts verify` @ `ab5222ee7`，耗时 `521.0s`，已由主控入账）**：
+   - `preflight`：通过（跳过第 2 项三件套闭环，待文档提交后由 `PREFLIGHT` 秒级核对并复用）；
+   - `impact_scan` 预测比对：**PASS**（预期外变化 `0`，唯一变化文件 `docs/tests/2026-12-11_p06_p23b_review_probes/b1.jn` 由 `E0105` 转为 0 诊断接受，与 `impact-predict` 100% 吻合）；
+   - `patch_census.py`（当前树 vs `develop` 基准树）：**合计 `S=108 (+0) F=45 (+0) T=7 (+0) R=214 (+0) W=171 (+0) K=39 (+0) G=13 (+0)`**，全部 7 项指标零增长；
+   - `regress`：**50 / 50 通过**（含 `E1` `grammar-check` 154 产生式、`E2` `diag-check` 163 码、`E3` `attr-check` 18 属性零漂移、`E6` 词法 35/35、`E8` 解析 38/38、`E11` 诊断 25/25、`E15` 规范审计 57 条、`E16` 规范语料 3518 条 `run 3496/3496` 覆盖 `137/137` 码、`E19` `tsc` 0 错误、`E37` 零新增模块级状态、`E43` 156 文件 0 违规、`E49` 20/20、`E50` C99 黄金差分 Clang `runtimeDiffPassed=86, compileOnlyDriverLimitPassed=4, exempt=0, failed=0` + GCC 常驻档通过）；
+   - `regress --catalog`：**一致**。
+3. **跨序复核（因改动触及 `E16X_FULL_TRIGGERS` 中的 `compiler/src/check_file.ts`）**：
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**`3518 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0`**（退出码 `0`，耗时 `189.5s`）。
+4. **导出副本 5 项撤回变异自证（`git archive HEAD` 临时副本上实跑，未改动工作区）**：
+   - **M1**（撤回 `!isHorizWs(lastLine.rawText)` 闭合行独占校验）→ `tests/lexer/run_tests.ts` #34 **红**（CAUGHT）；
+   - **M2**（撤回 `startsWith(pBase)` 精确字节前缀，改为仅按长度比对）→ `tests/lexer/run_tests.ts` #34 **红** + `E0119-N3.jn` / `E0119-N4.jn` 变为 0 诊断漏放（CAUGHT）；
+   - **M3**（撤回双写反引号 ```` `` ```` LL(1) 前瞻）→ `tests/lexer/run_tests.ts` #31 **红** + `E0119-P1.jn` 报 2 条误拒诊断（CAUGHT）；
+   - **M4**（撤回 `scanRawString` 的 `sawNewline` 保存/还原）→ `tests/lexer/run_tests.ts` #33 `return` ASI 断言**红**（CAUGHT）；
+   - **M5**（撤回 `check_file.ts` 与 `spec_audit_lib.ts` 的 `d.code` 透传）→ `tests/diagnostics/run_tests.ts` #25 **红**（CAUGHT）。
+5. **批次独立种子差分模糊（登记至本批次 `docs/orchestrator/batches/B-20261214-p06-1/fuzz_seeds.json`，未碰全局 `docs/tests/fuzz_seeds.json`）**：
+   - `seed=139125000`（`--n 3000`）：语料种子 `3049`，变异体 `2039`，`308234` 步，接受 `299`（干净 `213`、未验证 `86`、**健全性缺陷 `0（内存）/ 0（类型）`**），拒绝 `1739`，不可达变多 `0`；审计缺陷 `1`（逐字命中基线既有开放台账 **`D384`** `E0345-P105.jn` 去掉类型标注 `[GC_AUDIT_MISSED_ROOT]`，与本单无关）；
+   - `seed=139125001`（`--n 3000`）：退出码 **`0`**；语料种子 `3049`，变异体 `2048`，`292844` 步，接受 `293`（干净 `217`、未验证 `76`、**健全性缺陷 `0（内存）/ 0（类型）`**），拒绝 `1755`，不可达变多 `0`，**审计缺陷 `0`**。
+6. **台账 `D251` 核实与处理**：
+   - 核实 `backend/js/gen.ts` 早期已改手动循环支持 `\u{...}`，但 `sema/const_eval.ts` 仍残留 `JSON.parse` 漂移、`backend/c99/context.ts:196` `unquoteJennyChar` 存在 `'\"'` 转义翻倍缺陷；
+   - 本单将全仓 10 处字符串/字符解码收归 `compiler/src/core/string_lit.ts` 并补双端回归（`tests/lexer/run_tests.ts` #30 + `E50` `G5:p06_1_backtick_raw_multiline_string`），已将 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d251) 中 `D251` 总览短状态更新为 `待验收` 并在 `- **状态轨迹**：` 末尾追加记录，留待验收线独立复核后关闭。
+
+### 4.4 没做 / 交接给验收线与后续切片
+
+- 未做 `P06-2` / `P06-3` 任何内容（`f"..."` / `` f`...` ``、`StringBuf`、`FmtWrite` / `Display` / `Debug`、`FORMAT_ERROR_IN_MEMORY`、`G-62`）；
+- 严守红线未触碰 `compiler/src/fv/**`、`compiler/tests/fv/**`、`library/builtin/**`、`library/std/**`、`formal/**`、`docs/design/archive/**`、全局 `docs/tests/fuzz_seeds.json`；
+- 独立验收线可复核 `--full`、独立留出探针、`D251` 关闭条件以及提案 `P-06` 的 `P06-1` 验收标记。
+
+---
+
 ## 需留意事项（告知）
 
 1. **红线目录 `compiler/src/fv/adt.ts:79` 保持未改**：该文件归属并行批 `B-20261214-fvm-3b` 严禁触碰；本单采用方案 A+ 输出规范化双引号串后，`fv/adt.ts` 对常规反引号字符串（含换行、反斜杠、双引号、反引号、中文 UTF-8）已零改动兼容；若后续形式化验证需精确支持含内嵌 `\0` 或 `\u{...}` 转义的字符串字面量，可在后续单将 `fv/adt.ts:79` 切至 `core/string_lit.ts:decodeJennyStringLit`（`E43` 规则 9a 已放行 `fv/` 导入 `src/core/**`）。
-2. **顺手统一 `sema/const_eval.ts:1302` 等 10 处平行字符串解码**：基线 `const_eval.ts` 使用 `JSON.parse` 兜底 `slice(1, -1)` 存在 `\0`/`\'`/`\u{...}` 漂移，本单按交接单 §2.2 #2 统一收归 `core/string_lit.ts` 一并根治。
-3. **影响面预判唯一存量变化文件**：`docs/tests/2026-12-11_p06_p23b_review_probes/b1.jn` 为 2026-12-11 提案评审现状探针（原期望 `E0105`），本单落地后转为合法接受（已登记 `impact-predict` `expected_new_accept`）。
+2. **顺手根治并双端锁定台账 `D251`**：统一全仓 10 处平行字符串/字符解码至 `compiler/src/core/string_lit.ts`，同步消除 `sema/const_eval.ts` 的 `JSON.parse` 漂移与 `backend/c99/context.ts` `unquoteJennyChar` 的 `'\"'` 缺陷；已更新 `docs/ledger/compiler.md` `D251` 为 `待验收` 并在 `E50` 与词法单测补双端回归。
+3. **按用户决策 `Q1=B` 顺手修复基线 `develop` 既有的 `E49 T04` 归档断链**：`develop`（`5986b05e1`）历史归档提交 `df2feb770` 迁走 `docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/` 时漏改 `compiler/tests/lower/c99_abi_lower_tests.ts:875`（`join(...)` 拼接路径）；按 `Q1=B` 授权已将 2 个 `D397` 探针内置为夹具源码（不碰只读归档目录），解除 `E49` 阻塞（合并回 `develop` 后亦可同时解除并行批 `B-20261214-fvm-3b` 的同一阻塞）。
+4. **批次新种子 fuzz 双号记录**：`seed=139125000` 命中基线既有开放台账 `D384`（`E0345-P105.jn` `[GC_AUDIT_MISSED_ROOT]`，健全性缺陷 `0/0`），顺延取同批次 `seed=139125001` 退出码 `0`（健全性缺陷 `0/0`、审计缺陷 `0`），两号均已登记至本批次 `docs/orchestrator/batches/B-20261214-p06-1/fuzz_seeds.json`。
+5. **影响面预判唯一存量变化文件**：`docs/tests/2026-12-11_p06_p23b_review_probes/b1.jn` 由 `E0105` 转为 0 诊断接受，已通过 `impact_scan` 预测比对（预期外变化 `0`）。
 
 ## 流程摩擦
 

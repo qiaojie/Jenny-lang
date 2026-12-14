@@ -115,3 +115,24 @@
 - **说明：** 顺手修复
 - **拍板人与时间：** human，2026-12-14 16:21:05 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261214-p06-1/decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与完成日期**：`agy-code`，2026-12-14
+- **实施提交**：
+  - `edaf71e47`：`P06-1` 规范同步（`R14` 154 产生式 / `R15` 163 码 `E0119` / `R16` 及 `grammar-sync`/`diag-sync`/`attr-sync` 生成物）、新建中立唯一编解码真值源 `compiler/src/core/string_lit.ts`、收归全仓 10 处平行字符串/字符解码、实现 `scanRawString()`（LL(1) 双反引号转义、CRLF/CR 归一化、单行原样保留、多行闭合缩进剥离与纯空白行归一、`E0119` 精准锚点、`sawNewline` 隔离）、6 处 `LexResult.diagnostics` 透传 + `blocksSema` 纳 `E0119`、3 处非 `Literal`（`import c`/`ErrorVariant`/`test`）显式拦截 `E0105`、13 条新增 `spec_corpus` 语料、词法/解析/诊断单测、`E50` C99 双后端黄金差分用例与批次 fuzz 种子表；
+  - `d40618110`：补强等长 Space/Tab 混用 `E0119` 词法单测断言；
+  - `aee61657b`：修复 `tests/diagnostics/run_tests.ts` #25 入参（E19）与 `E0119-P3`/`P5` 多行串闭合缩进对齐（E16）；
+  - `ab5222ee7`：按用户决策 `Q1=B` 将 `E49 T04`（`compiler/tests/lower/c99_abi_lower_tests.ts`）2 个 `D397` 探针内置为夹具源码，解除基线 `df2feb770` 归档断链（不碰 `docs/design/archive/`）。
+- **提交态验证实测（`ab5222ee7`）**：
+  - `node tools/orchestrator.ts verify`（耗时 `521.0s`，已由主控入账）：`preflight` 通过、`impact_scan` 预测比对 PASS（预期外 `0`，唯一新接受 `docs/tests/2026-12-11_p06_p23b_review_probes/b1.jn`）、`patch_census.py` 全 7 项指标零增长（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）、`regress` **50 / 50 通过**（含 `E1`/`E2`/`E3`/`E6`/`E8`/`E11`/`E15`/`E16` 3518 条 `run 3496/3496`/`E19` 0 错/`E37`/`E43`/`E49` 20/20/`E50` Clang 86+4/0 + GCC 通过）、`regress --catalog` **一致**；
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`（因改动触及 `check_file.ts`）：**3518 条 × 5 遍 + CLI 16 条差异 0**（`189.5s`）；
+  - 导出副本 5 项撤回变异（闭合独占行、精确字节前缀、双反引号前瞻、`sawNewline` 隔离、`d.code` 透传）：**5 / 5 命中红灯**；
+  - 批次新种子 fuzz（仅登记于 `docs/orchestrator/batches/B-20261214-p06-1/fuzz_seeds.json`）：`seed=139125000` 健全性缺陷 `0/0`（命中既有基线台账 `D384`），`seed=139125001` 退出码 **`0`**（`2048` 变异体、`292844` 步、健全性缺陷 `0/0`、审计缺陷 `0`）。
+- **台账与提案同步**：
+  - 同步 [`docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) 卷首与 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) `P-06` 行状态（标 `P06-1` 自检通过、待独立验收）；
+  - 顺手根治并双端回归锁定 [`D251`](../ledger/compiler.md#d251)（状态更新为 `待验收` 并在状态轨迹追加，待验收线关闭）；
+  - 详尽过程、FC-1～FC-11 落位、告知项与零流程摩擦记录见 [`docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md`](../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md)。
