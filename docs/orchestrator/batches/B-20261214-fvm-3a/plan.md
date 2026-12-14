@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 暂停 | 第 0 步：写设计卡（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 暂停 | 第 0 步：核对设计卡（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -137,6 +137,12 @@
 - **做了什么**：这次审的是您拍板 A 之后的新方案：把“类型的 == 是不是用户写的”这个判断放到一个公共模块里，检查器和验证器共用一份。方向是对的，但有一处会继续漏：一个类型同时有 trait 默认的 == 和一个同名的普通方法时，方案按“没有用户 ==”处理，可我实测 jrt 和 C99 运行时都会调用用户写的 ==，当前分支的验证器也确实把一个必然违例的程序证成了“已验证”。另外方案里检查器还留着一份自己的判定逻辑，没真正做到只有一份。所以退回重写一次设计卡，改法都很具体，不需要您再拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m34s · 测试耗时 0s · Token 3.99M（in 42 / out 20.8k / think 12.6k / cache 3.76M） · $2.83 · 23 轮
 - **相关产出**：[docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 14：第 0 步：触点扫描与设计卡（2026-12-14 11:28:16 +09:00）
+
+- **做了什么**：已按核对线的全部五项修订意见和两项答复完成了第 0 步结构设计卡修订，仍未改动任何实现代码。现在设计把检查器里原本的提供者与算符枚举整段下沉到中立模块里作为唯一实现：检查器通过回调注入原有匹配逻辑保证行为逐位不变，验证器则用同一枚举器产出不做固有遮蔽过滤的类型头级保守视图，并读入包含被导入模块实现文件的完整文件集合，从而同时守住运行期健全性并避开既有分歧。排查出的固有同名方法遮蔽特征默认体三方分歧和常量求值第三份扫描表已分别领号登记进台账 D477 与 D478，不留隐性遗留，可交核对线复核后进入编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m34s · 测试耗时 0s · Token 109.1k（in 70.2k / out 38.8k / think 10.0k / cache 4.74M） · 6 轮
+- **相关产出**：提交 `bc3a85b7` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -144,9 +150,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 2h0m（Agent 1h23m + 测试 37m1s）
-- **累计 Token 与费用**：agy 1.67M · claude 22.30M ($11.66)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 2h6m（Agent 1h29m + 测试 37m1s）
+- **累计 Token 与费用**：agy 1.78M · claude 22.30M ($11.66)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 7 项）**：
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议由验收线/排期评估是否入台账跟踪。
