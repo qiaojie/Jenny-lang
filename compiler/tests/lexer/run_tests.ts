@@ -469,13 +469,22 @@ test("P06-1 E0119 精准诊断与锚点：闭合未独占行（含双反引号�
   assert.equal(rCr.diagnostics.length, 1);
   assert.equal(rCr.diagnostics[0]!.code, E0119);
 
-  // 闭合合法后，两条违规正文行逐行报 E0119，分别指向第 3 行与第 5 行
-  const rMulti = lex("val s = `\n    ok\n  short\n    ok2\n\t\ttab\n    `", "m.jn");
+  // 闭合合法后，两条违规正文行逐行报 E0119，分别指向第 3 行与第 5 行（后者为等长 4 Tab vs 4 Space 混用）
+  const rMulti = lex("val s = `\n    ok\n  short\n    ok2\n\t\t\t\ttab\n    `", "m.jn");
   assert.equal(rMulti.diagnostics.length, 2);
   assert.equal(rMulti.diagnostics[0]!.code, E0119);
   assert.equal(rMulti.diagnostics[0]!.span.startLine, 3);
+  assert.match(rMulti.diagnostics[0]!.message, /缩进不足/);
   assert.equal(rMulti.diagnostics[1]!.code, E0119);
   assert.equal(rMulti.diagnostics[1]!.span.startLine, 5);
+  assert.match(rMulti.diagnostics[1]!.message, /Space\/Tab/);
+
+  // 反向等长混用：闭合行为 2 Tab，正文为 2 Space，同样报 E0119
+  const rRevMix = lex("val s = `\n\t\tok\n  space\n\t\t`", "rm.jn");
+  assert.equal(rRevMix.diagnostics.length, 1);
+  assert.equal(rRevMix.diagnostics[0]!.code, E0119);
+  assert.equal(rRevMix.diagnostics[0]!.span.startLine, 3);
+  assert.match(rRevMix.diagnostics[0]!.message, /Space\/Tab/);
 
   // 未闭合反引号串报普通词法错（code === undefined，下游映 E0105，不映 E0119）
   const rEof = lex("val s = ```", "eof.jn");
