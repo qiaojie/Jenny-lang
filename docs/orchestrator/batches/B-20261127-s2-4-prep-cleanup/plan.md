@@ -109,7 +109,7 @@
 
 - **做了什么**：这一单修了两件事。第一件，泛型代码里一些写法本该报错，以前只在函数签名和字段上查，函数体里不查，现在函数体里也查了，所有检查都收进一个入口。第二件，结构体字段里存的闭包以前一调用就崩，函数直接返回的闭包调用后会泄漏内存，这两个问题都修好了。我另外写了 31 个测试：改动前它们全部漏报、泄漏或崩溃，改动后全部正确，合法写法也没有被误拦，所以判定通过。另外提醒两点：一是实施方登记的 D299（可空的闭包没判空就能直接调用，运行时会出错）是改动前就有的严重问题，建议尽快单独排一单；二是有一处小防护目前没有测试锁住，因为能锁它的那条测试被已知的崩溃问题 D290 挡住了，等 D290 修好后要补上。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m36s · 测试耗时 13m41s · Token 6.49M（in 94 / out 46.1k / think 10.4k / cache 6.25M） · $3.75 · 50 轮
-- **相关产出**：提交 `2f56a189` · [docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance.md](../../../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md) · [docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/h01_enum_payload_opt_handle.jn](../../../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/h01_enum_payload_opt_handle.jn)（共 60 个探针文件） · [docs/handoff/T-20261127-s2-4-prep-cleanup.md](../../../handoff/T-20261127-s2-4-prep-cleanup.md)
+- **相关产出**：提交 `2f56a189` · [docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance.md](../../../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/h01_enum_payload_opt_handle.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/h01_enum_payload_opt_handle.jn)（共 60 个探针文件） · [docs/handoff/T-20261127-s2-4-prep-cleanup.md](../../../handoff/T-20261127-s2-4-prep-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

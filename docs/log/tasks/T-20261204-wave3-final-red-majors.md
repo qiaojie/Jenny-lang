@@ -15,15 +15,15 @@
 
 | 台账 | 严重度 | 复现命令 / 探针 | 基线实测输出（verbatim 摘录） | 精准落点（`文件:行号`） |
 | :--- | :-: | :--- | :--- | :--- |
-| **`D372`** | 🔴 Major | `bash docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/run_probes.sh "$PWD/compiler"`（`H05`/`H05b`/`H05c`） | `t_local: illtyped \| jrt：gc fn 上没有内建方法 take`；`t_plain_field: illtyped \| 同上`；`t_null_take: illtyped \| gcRefVal 期望 gc 引用，得到 null`；`t_gc_t_local` / `t_gc_t_plain_field: illtyped \| 未定义的方法 rec.take`；`t_gc_field` / `t_gc_t_gc_field` / `t_heap_fn_local: pass` | `compiler/src/backend/lower/gc_guards.ts:1106-1155`（Case A 在 `peelLastGcEdge === null` 时未设 `handledAsMethod = true`，落入 Case B 并经 `asStrongGcForProjection` `:396-399` 剥去 `TypeNullable` 按直接强 `gc` 发射 `isDirectAutoDeref`）；`compiler/src/backend/js/gen.ts:6352-6366`；`compiler/runtime/jrt.ts:4122-4172` |
-| **`D373`** | 🔴 Major | `node compiler/src/jenny.ts run docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（`D373a`/`b`/`c`） | `D373a` / `D373b` / `D373c` 均 `check` 零诊断、`run` 报 `violation [UAF] 位置 <临时> 的存储已释放`（分别于 `:20:3`、`:30:3`、`:41:22`） | `compiler/src/backend/js/gen.ts:3205-3237`（`IsTestExpr` 分支 `:3209` 在 `declareMatches` `:3214` 与 `loopBodyStmts` `:3216` 前提前 `rt.tend(m)`，且漏发 `rt.consumeMatchHost` + `J.compUnlinkIfMoved` + `exclMark`；`&&` 分支 `:3228` 在 `loopBodyStmts` `:3230` 前提前 `rt.tend(m)`） |
-| **`D374a`** | 🔴 Major | 同上探针 `D374a_optchain_unique_arg_double_drop` + 新增探针 [`step0_repro.jn`](../../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D374a_mid` | `D374a`：`check` 零诊断、`run` 报 `violation [DOUBLE_DROP] 堆块 ? 被重复释放 @:50:3`；对照 `val x: Res? = w?.r` 已报 `E0211`；多跳中间段 `w?.r?.n` 基线偶然 `pass`（仅因 `gen.ts:4335` 未把 `w?.r` 挂入 `rt.tmp`） | `compiler/src/verify/ownership_checker.ts:5367-5378`（`checkExpr` `case "field"` 对 `optional === true` 未检查结果/中间段 `UniqueMove`）；`compiler/src/backend/js/gen.ts:4333-4342` / `:6293-6296`；`compiler/runtime/jrt.ts:5364-5367` |
+| **`D372`** | 🔴 Major | `bash docs/design/archive/v0.2-acceptance-probes/2026-12-03_jrt_fault_teardown_fixes_probes/run_probes.sh "$PWD/compiler"`（`H05`/`H05b`/`H05c`） | `t_local: illtyped \| jrt：gc fn 上没有内建方法 take`；`t_plain_field: illtyped \| 同上`；`t_null_take: illtyped \| gcRefVal 期望 gc 引用，得到 null`；`t_gc_t_local` / `t_gc_t_plain_field: illtyped \| 未定义的方法 rec.take`；`t_gc_field` / `t_gc_t_gc_field` / `t_heap_fn_local: pass` | `compiler/src/backend/lower/gc_guards.ts:1106-1155`（Case A 在 `peelLastGcEdge === null` 时未设 `handledAsMethod = true`，落入 Case B 并经 `asStrongGcForProjection` `:396-399` 剥去 `TypeNullable` 按直接强 `gc` 发射 `isDirectAutoDeref`）；`compiler/src/backend/js/gen.ts:6352-6366`；`compiler/runtime/jrt.ts:4122-4172` |
+| **`D373`** | 🔴 Major | `node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（`D373a`/`b`/`c`） | `D373a` / `D373b` / `D373c` 均 `check` 零诊断、`run` 报 `violation [UAF] 位置 <临时> 的存储已释放`（分别于 `:20:3`、`:30:3`、`:41:22`） | `compiler/src/backend/js/gen.ts:3205-3237`（`IsTestExpr` 分支 `:3209` 在 `declareMatches` `:3214` 与 `loopBodyStmts` `:3216` 前提前 `rt.tend(m)`，且漏发 `rt.consumeMatchHost` + `J.compUnlinkIfMoved` + `exclMark`；`&&` 分支 `:3228` 在 `loopBodyStmts` `:3230` 前提前 `rt.tend(m)`） |
+| **`D374a`** | 🔴 Major | 同上探针 `D374a_optchain_unique_arg_double_drop` + 新增探针 [`step0_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D374a_mid` | `D374a`：`check` 零诊断、`run` 报 `violation [DOUBLE_DROP] 堆块 ? 被重复释放 @:50:3`；对照 `val x: Res? = w?.r` 已报 `E0211`；多跳中间段 `w?.r?.n` 基线偶然 `pass`（仅因 `gen.ts:4335` 未把 `w?.r` 挂入 `rt.tmp`） | `compiler/src/verify/ownership_checker.ts:5367-5378`（`checkExpr` `case "field"` 对 `optional === true` 未检查结果/中间段 `UniqueMove`）；`compiler/src/backend/js/gen.ts:4333-4342` / `:6293-6296`；`compiler/runtime/jrt.ts:5364-5367` |
 | **`D374b`** | 🔴 Major | 同上探针 `D374b_optchain_temp_leak` | `check` 零诊断、`run` 报 `leak [LEAK] box ? 结束时仍存活`（2 处堆块泄漏） | `compiler/src/backend/js/gen.ts:4335`（`const t = this.gp(e.target).code` 未经 `this.gplace(e.target)`，右值临时宿主 `mk_wrap()` 未登记 `rt.tmp`） |
 | **`D375`** | 🔴 Major | 同上探针 `D375_heap_closure_own_init_double_drop` | `check` 零诊断、`run` 报 `violation [DOUBLE_DROP] 堆块 ? 被重复释放 @:60:47` | `compiler/src/backend/js/gen.ts:2345-2354`（`c.mode === "own"` 且 `c.init !== null` 时调用 `this.gv(c.init)` 发 `rt.use` 复制而非 `OwnExpr` / `rt.take` 移交与清根）；`compiler/src/backend/lower/gc_roots.ts:775-780`（`nullifyPoints` 漏计 `cap.mode === "own" && cap.init !== null` 的具名位置） |
-| **`D376`** | 🔴 Major | [`step0_repro.jn`](../../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D376a`（`val (c, d) = own tmp`）& `D376b`（`guard (own opt) is some(x) else`） | `D376a` / `D376b` 均 `check` 零诊断、`run` 报 `violation [UAF] 位置 <临时> 的存储已释放`（`:25:15`、`:31:15`）；对照 `val (own c, d) = own tmp`、`val (c, d) = tmp`、`if (own opt) is some(x)`、`match (own opt)` 均 `pass` | `compiler/src/verify/ownership_checker.ts:3204`（`placeRoots` 无条件剥离 `cur.kind === "own"`，将 `own tmp` 返回为 `local:tmp@seq` 而非 `["temp"]`，致 `checkBind:1858` 的 `E0207` 守卫漏判） |
+| **`D376`** | 🔴 Major | [`step0_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D376a`（`val (c, d) = own tmp`）& `D376b`（`guard (own opt) is some(x) else`） | `D376a` / `D376b` 均 `check` 零诊断、`run` 报 `violation [UAF] 位置 <临时> 的存储已释放`（`:25:15`、`:31:15`）；对照 `val (own c, d) = own tmp`、`val (c, d) = tmp`、`if (own opt) is some(x)`、`match (own opt)` 均 `pass` | `compiler/src/verify/ownership_checker.ts:3204`（`placeRoots` 无条件剥离 `cur.kind === "own"`，将 `own tmp` 返回为 `local:tmp@seq` 而非 `["temp"]`，致 `checkBind:1858` 的 `E0207` 守卫漏判） |
 | **`D377`** | 🟡 Minor | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747009 --gc-audit=stress --show 2` | **实测核正**：变异体 `fn wire(c: gc Ctrl) { c.on_ev = make_cb(own c) }` **已被 `jenny check` 拒绝报 `E0211_IMPLICIT_MOVE_FORBIDDEN`**（原台账误记为“`check` 零诊断放行”）；但 `fuzz` 仍将拒绝体送 `jrt` 且 `corpus.ts:405` 对所有 `GC_AUDIT_*` 判 `auditDefect`，触发 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED] 复合根 #4(stack_local:<驱动持有 c>)` | `compiler/src/backend/js/gen.ts:4237-4243`（`OwnExpr` 对 `IdentExpr`/`SelfExpr` 走 `emitClearRoot(cellJs, this.lookupBindSlot(nm), st)`，当 `c` 为只读/mut 形参时 `lookupBindSlot` 为 `null` 致清根空操作且跳过 `else` 的 `J.compUnlinkIfMoved`；同构点 `gen.ts:2352` 闭包无初值 `own` 捕获） |
 | **`D378`** | 🟡 Minor | `grep -rn "放入内层块" compiler/ docs/tests/` | 命中 4 处，全在 `ownership_checker.ts`（`:140`、`:142`、`:3357`、`:3668`）；`compiler/tests/` 与 `docs/tests/` 中 0 处文案断言引用“放入内层块” | `compiler/src/verify/ownership_checker.ts:140, :142, :3357, :3668` |
-| **`D379`**（第 0 步新检出，连带修复） | 🔴 Major | [`step0_repro.jn`](../../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D379a`（`own b.s`）、`D379b`（`own a[0]`）、`D379c`（`own w.c`） | 3 项均 `check` 零诊断、`run` 报 `violation [READ_MOVED]`（`字段 BoxS.s 已移出`、`字段 [].0 已移出`、`字段 WrapGc.c 已移出`） | `compiler/src/backend/js/gen.ts:4235-4244`（非 `drop` 钩子内结构性 `SharedValue` 字段/元素按 `core/02 §3.3` 与 `E0214-P2.jn` 放行并保持宿主 `Alive`，但 `OwnExpr` 统一发射 `rt.take` → `jrt.ts:7324` `moveField` 标为已移出） |
+| **`D379`**（第 0 步新检出，连带修复） | 🔴 Major | [`step0_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D379a`（`own b.s`）、`D379b`（`own a[0]`）、`D379c`（`own w.c`） | 3 项均 `check` 零诊断、`run` 报 `violation [READ_MOVED]`（`字段 BoxS.s 已移出`、`字段 [].0 已移出`、`字段 WrapGc.c 已移出`） | `compiler/src/backend/js/gen.ts:4235-4244`（非 `drop` 钩子内结构性 `SharedValue` 字段/元素按 `core/02 §3.3` 与 `E0214-P2.jn` 放行并保持宿主 `Alive`，但 `OwnExpr` 统一发射 `rt.take` → `jrt.ts:7324` `moveField` 标为已移出） |
 
 ---
 
@@ -123,12 +123,12 @@
 
 ### 0.5 探针维度、原型实测摘要与撤回变异规划
 
-#### 原型实测摘要（导出副本 `/tmp`，原型代码未提交；探针已提交至 [`docs/tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn`](../../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn)）
+#### 原型实测摘要（导出副本 `/tmp`，原型代码未提交；探针已提交至 [`docs/design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn)）
 
 - **原型改动**：仅在导出副本修改 `compiler/src/verify/ownership_checker.ts` 两处——① `placeRoots`（`:3204`）对 `cur.kind === "own" && this.ownMoves(cur.inner)` 返回 `["temp"]`（`D376`）；② `checkExpr` `case "field"`（`:5367-5378`）对最外层 `e.optional && classify(tyOf(e)) === "unique"` 报 `E0211` 并对链式 `e.optional` 穿透中间段（`D374a` 推荐方案 A2）。
 - **全仓 `impact_scan.ts` 实测（8,050 个 `.jn`/`.jni` 文件，耗时 79.6 秒）**：
   - 可比文件：8,050；相同：**8,049**；新增拒绝：**1**；新增接受：**0**；其他诊断变化：**0**。
-  - 唯一新增拒绝：`docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（错误 0→2，精确命中第 50 行两处 `peek_opt(w?.r)` 报 `E0211_IMPLICIT_MOVE_FORBIDDEN`）。全仓既有语料 **0 误拒、0 回归**。
+  - 唯一新增拒绝：`docs/design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（错误 0→2，精确命中第 50 行两处 `peek_opt(w?.r)` 报 `E0211_IMPLICIT_MOVE_FORBIDDEN`）。全仓既有语料 **0 误拒、0 回归**。
 
 #### 撤回变异规划（实施阶段在导出副本逐刀执行，每刀必红）
 
@@ -152,7 +152,7 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": []
@@ -199,7 +199,7 @@
 ### 1. G2 先写用例跑红实录（实施前基线）
 
 - 新增 10 个规范语料（1 反例分支 = 1 文件）：`E0211-N125/N126/N127/N128/P29`、`E0207-N89/N90/P40`、`E0214-N11/P4`；实现前在基线上实测 `E0211-N125/N126/N127` 与 `E0207-N89/N90` 均零诊断放行（跑红）。
-- 新增 2 个拆分复现探针（不改历史 `step0_new_majors_repro.jn`）：`docs/tests/2026-12-04_wave3_final_red_majors_step0/d373_d374b_d375_pos_repro.jn` 与 `d374a_neg_repro.jn`。
+- 新增 2 个拆分复现探针（不改历史 `step0_new_majors_repro.jn`）：`docs/design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_step0/d373_d374b_d375_pos_repro.jn` 与 `d374a_neg_repro.jn`。
 - 新增 `E20` 7 组端到端执行回归（`exec_tests.ts` #192–#198）与 `E18` 1 组 `gcEnterMethodGuard` 三分支单测（`jrt_tests.ts` #144）；实现前在基线上即于 `D372` `local_fn_some: illtyped` 跑红。
 
 ### 2. G3 改动清单与 FC 落点映射（提交 `d73ba929`）
@@ -230,12 +230,12 @@
 - **回测清单 `node tools/regress.ts --catalog`**：出处 **314** 个 ID，清单 **314** 个 ID，一致。
 - **影响面扫描 `node tools/impact_scan.ts "$BASE" "$CURR"`**：
   - 可比文件 8,050 个：**相同 8,049，新增拒绝 1，新增接受 0，其他诊断变化 0**。
-  - 唯一新增拒绝：`docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn:50:19` 与 `:50:36`（`E0211_IMPLICIT_MOVE_FORBIDDEN`）——与第 0 步 `impact-predict` 100% 一致，**预测外影响 0**。
+  - 唯一新增拒绝：`docs/design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn:50:19` 与 `:50:36`（`E0211_IMPLICIT_MOVE_FORBIDDEN`）——与第 0 步 `impact-predict` 100% 一致，**预测外影响 0**。
 - **补丁统计 `python3 docs/tests/patch_census.py "$CURR/compiler" "$BASE/compiler"`**：
   - 合计：`S=78 (+0)`、`F=28 (+1，gen.ts FnCtx.isDropHook)`、`T=9 (+0)`、`R=264 (+0)`、`W=128 (+0)`、`K=45 (+0)`、`G=11 (+0)`。
 - **文档审计 `node compiler/tools/docs_audit.ts`**：`AGENTS.md` 5.3 KB、`MEMORY.md` 37.0 KB（§1 4.3 KB）、失效链接 **0 个**（223 个文件）。
 - **定向探针与基线复现 100% 清零**：
-  - `H05`/`H05b`/`H05c`（`bash docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/run_probes.sh "$PWD/compiler"`）：全部 `pass | leaks=[]`。
+  - `H05`/`H05b`/`H05c`（`bash docs/design/archive/v0.2-acceptance-probes/2026-12-03_jrt_fault_teardown_fixes_probes/run_probes.sh "$PWD/compiler"`）：全部 `pass | leaks=[]`。
   - 拆分探针 `d373_d374b_d375_pos_repro.jn`：`run：5 项，通过 5，未通过 0`。
   - 拆分探针 `d374a_neg_repro.jn`：`check：共 2 条诊断（2 错误，0 警告）`（两处 `E0211_IMPLICIT_MOVE_FORBIDDEN`）。
   - `D378` 零残留复核：`grep -rn "放入内层块\|内层块 \`{ \.\.\. }\`" compiler/src/ compiler/tests/ docs/tests/` → `compiler/src/` 与 `docs/tests/` **0 命中**（仅 `exec_tests.ts:12149/12151` 反向断言串本身）。

@@ -5,7 +5,7 @@
 - **验收对象**：`85e73021`（相对 merge-base `2b3969a7` 改动 18 个文件；最终代码提交 `3c7dd440`，其后只有日志、交接单与编排文档）
 - **基线副本**：`/tmp/jenny_orch_export_2r48dI`（merge-base `2b3969a7`，只读）
 - **交接单**：[`T-20261205-slice-c-4-explicit-stack-perf.md`](../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)；**任务日志**：[`T-20261205-slice-c-4-explicit-stack-perf.md`](../log/tasks/T-20261205-slice-c-4-explicit-stack-perf.md)
-- **留出探针**：[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/`](./2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/)
+- **留出探针**：[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/)
 - **结论**：**已验收**（附 1 条新登记结构债 `D393`，非本单范围、不阻塞 `D139` 关闭）
 
 ---
@@ -59,7 +59,7 @@
 
 ## 5. 五维留出探针
 
-探针目录：[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/`](./2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/)。`gen_probes.mjs` 生成深链两档（`N=300` 基线 CLI 可跑；`N=900` 超过基线 CLI 上限 544）；`run_probes.sh <待验根> <基线根>` 走 CLI 两侧对照；`decl_only.ts <树根> <文件…>` 只跑 `checkDeclRules`，把 `decl_check` 与下游递归分开。
+探针目录：[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/)。`gen_probes.mjs` 生成深链两档（`N=300` 基线 CLI 可跑；`N=900` 超过基线 CLI 上限 544）；`run_probes.sh <待验根> <基线根>` 走 CLI 两侧对照；`decl_only.ts <树根> <文件…>` 只跑 `checkDeclRules`，把 `decl_check` 与下游递归分开。
 
 > 计数口径：`run_probes.sh` 按“码集合 + 汇总行条数”输出——超长源码行渲染时下划线行被截断，按行数码会失真（`d06` 曾显示本单 35 条、基线 20 条，实际两侧都是 300 条且位置逐条一致）。
 >

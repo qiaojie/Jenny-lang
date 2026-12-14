@@ -21,7 +21,7 @@
 
 ## 2. 留出探针
 
-目录 [`2026-11-19_typeset_const_acceptance_probes/`](./2026-11-19_typeset_const_acceptance_probes/)，都用 `run --fn good` 跑。“起点”是 `fd783171`，“当前”是 `c4fe7511`。另外 `D193` 验收的 `h07`、`h07b`、`h07c`、`h08`、`h08b`、`h13*`、`h14`，以及配对单的 `q07`，当前都按预期转为接受（见 `impact_scan`）。
+目录 [`2026-11-19_typeset_const_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/)，都用 `run --fn good` 跑。“起点”是 `fd783171`，“当前”是 `c4fe7511`。另外 `D193` 验收的 `h07`、`h07b`、`h07c`、`h08`、`h08b`、`h13*`、`h14`，以及配对单的 `q07`，当前都按预期转为接受（见 `impact_scan`）。
 
 | 探针 | 起点 | 当前 | 说明 |
 | :-- | :-- | :-- | :-- |

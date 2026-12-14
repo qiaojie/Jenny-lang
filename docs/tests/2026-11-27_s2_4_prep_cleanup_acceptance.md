@@ -18,7 +18,7 @@
 
 **核对实施方的数字**：regress 41/41、E16 `2436/2436`、E20 `100 passed`、`--catalog` 一致、`patch_census` `R -1` / `W` 净 0，都和主控实测一致。实施方的 fuzz 用的是种子 `228163000`（`n=3000`，0/0），主控用的是 `228163001`，两个种子都已登记在批次 `fuzz_seeds.json`，没有冲突。`impact_scan` 新增拒绝 4、其他变化 10，与日志和 Q1 决策单的逐条说明一致；`library/`、`benchmarks/`、`compiler/tests/spec_corpus/` 都没有变化。
 
-## 2. 留出探针（五维；输入与脚本见 [`2026-11-27_s2_4_prep_cleanup_acceptance_probes/`](./2026-11-27_s2_4_prep_cleanup_acceptance_probes/)，`bash run_probes.sh <仓根>` 可逐格复现）
+## 2. 留出探针（五维；输入与脚本见 [`2026-11-27_s2_4_prep_cleanup_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/)，`bash run_probes.sh <仓根>` 可逐格复现）
 
 全部探针都是验收线自己写的，没有照搬实施方的语料。基线和待验各跑一遍。
 

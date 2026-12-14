@@ -3,7 +3,7 @@
 - **任务：** [`T-20261115-own-callsite-d114-d115`](../handoff/T-20261115-own-callsite-d114-d115.md)，[实施方日志](../log/tasks/T-20261115-own-callsite-d114-d115.md)
 - **被验提交：** `3cd6da3a`（规范 + `diag-sync`）、`51055e56`（编译器）、`70bdc42e`（语料清理）、`c60483e0`、`46d0ab4b`、`17e2da5d`；起点 `c660246e`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-15
-- **留出探针：** [`2026-11-15_own_callsite_probes/`](./2026-11-15_own_callsite_probes/)（14 个）
+- **留出探针：** [`2026-11-15_own_callsite_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-15_own_callsite_probes/)（14 个）
 
 ## 1. 结论
 

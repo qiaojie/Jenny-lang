@@ -28,7 +28,7 @@
 
 ## 3. 撤回变异（6 刀，各在 `os.tmpdir()` 独立副本只改一处，跑 `tools/spec_corpus.ts --strict`）
 
-脚本：[`2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs`](./2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs)
+脚本：[`2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs)
 
 | 刀 | 撤回内容 | 实测 | 判定 |
 | :--- | :--- | :--- | :--- |
@@ -41,7 +41,7 @@
 
 ## 4. 五维留出探针（49 格）
 
-脚本：[`run_probes.mjs`](./2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs) + [`probes.mjs`](./2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs)；用法 `node run_probes.mjs <待验副本根> <基线副本根>`，每格跑 `jenny check --allow-vnext`，比对诊断码集合，并附基线实测。**实测合计：符合 45，不符 4。**
+脚本：[`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs) + [`probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs)；用法 `node run_probes.mjs <待验副本根> <基线副本根>`，每格跑 `jenny check --allow-vnext`，比对诊断码集合，并附基线实测。**实测合计：符合 45，不符 4。**
 
 ### 4.1 不符的 4 格（同一根因，本单引入）
 

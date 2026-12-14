@@ -25,7 +25,7 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 ## 必读
 
 - **next/04：** §4.3、§4.5（后端检查消除前提表）、§9.2（两类前提）；对照 [next/03](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L584 的 KB 消除条件 E-2（P-35 附录 D.4 第 5 点）；
-- **P-35：** R2、§4.1 T1、T3、T12、T12b、§5 N19、§7 第 2 步第 2 条、附录 A 的 A-M3、附录 D 的 D-M1、附录 B Q3；探针 [`review/cx01`、`cx03`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)；
+- **P-35：** R2、§4.1 T1、T3、T12、T12b、§5 N19、§7 第 2 步第 2 条、附录 A 的 A-M3、附录 D 的 D-M1、附录 B Q3；探针 [`review/cx01`、`cx03`](../design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/README.md)；
 - **第 1 单：** 设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md`（重点是“给第 2 单留的接口”与块释放可观测）、任务日志、验收报告；
 - **独立性护栏：** [next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行；本单的前提判定器不得 import `verify/` 的任何结论；
 - **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2。
@@ -153,7 +153,7 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 - **结论：** 退回返工
 - **验收线与日期：** `claude-acceptance`，2026-11-25（编排模式首轮，验收对象 `8dff6eb9`）
-- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md)；留出探针 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
+- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md)；留出探针 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
 - **实现：** 判定器、`arena_rt.ts` B1-A 微调、四层开关透传审阅合格，修法性质均为根本；29 个单文件留出探针 + 4 个跨模块 / 配对入口 + 7 条过检复核版，开 / 关消除全部一致，本单健全性缺陷 0。
 - **退回原因（漏测）：** 撤回设计卡 `FC2-8` 的三处控制流防线（`while` 循环头清空、`for` 循环头清空、`if` 分支汇合清空）后，`E41` 与 `jrt_tests` 全绿，开消除模式会产生 `violation(UAF)`，只有验收线探针 `h07` / `h30` / `h19` / `h21` 能抓到。
 - **必改清单：**

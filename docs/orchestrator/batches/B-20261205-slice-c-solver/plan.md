@@ -80,7 +80,7 @@
 
 - **做了什么**：这一单新建了类型推断求解器的底座，还没有接入编译器正式流程，所以全量回归、模糊测试和影响面扫描都是零差异，对拍工具也确认能抓到差异。但我做的留出探针查出两个问题。第一，多个数字字面量和 null 混在同一个分支里时，有的数字会漏掉“转成可空类型”的标注，而且漏不漏取决于分支的书写顺序。第二，有一种合法的约束组合会让求解器把一个类型绑定成包含它自己，提交结果时直接栈溢出。问题都出在这一单新写的代码里，原因清楚、修改范围小，所以退回实施线修复并补测试，不需要您拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m41s · 测试耗时 23m48s · Token 5.89M（in 78 / out 43.4k / think 16.8k / cache 5.65M） · $3.59 · 43 轮
-- **相关产出**：提交 `0e8e181d` · [docs/tests/2026-12-05_slice_c_1_solver_core_acceptance.md](../../../tests/2026-12-05_slice_c_1_solver_core_acceptance.md) · [docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts](../../../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
+- **相关产出**：提交 `0e8e181d` · [docs/tests/2026-12-05_slice_c_1_solver_core_acceptance.md](../../../tests/2026-12-05_slice_c_1_solver_core_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts](../../../design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
 
 #### 步骤 4：返工修改（第 1 轮）（2026-12-05 23:19:45 +09:00）
 
@@ -98,7 +98,7 @@
 
 - **做了什么**：上一轮退回的两个问题都修好了：数字和 null 混在分支里时，不管怎么排列顺序，标注结果都一致；之前会栈溢出的那种约束组合也不再崩溃。我补了 7 个专门针对修复代码的新探针，加上首轮 13 个，20 个全部通过；把修复逐处撤掉后，测试都能变红，说明这些修复确实被测试锁住了。全量回归和模糊测试都是零问题，所以通过。另有两点留给下一单 C-2 接入时注意，现在不影响任何正式功能。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m23s · 测试耗时 32m49s · Token 2.67M（in 22 / out 17.9k / think 4.5k / cache 2.41M） · $2.80 · 12 轮
-- **相关产出**：提交 `ec36fcff` · [docs/tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md](../../../tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md) · [docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts](../../../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
+- **相关产出**：提交 `ec36fcff` · [docs/tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md](../../../tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts](../../../design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
 
 #### 任务 T-20261205-slice-c-2-literals-shells · 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349）
 
@@ -136,7 +136,7 @@
 
 - **做了什么**：这一单把字面量和 if、match、catch、?? 四种控制流的类型推导搬进了新求解器，删掉了旧的 FlexMask 补丁。原先 `*2` 这类写法会让检查器崩溃，控制流结果直接 `.as<T>()` 也会崩，null 和小数混在一起赋给可空整数会被放过——这几项都修好了，换模块、换导入方式也查过，结果都对。退回是因为带进来一个新问题：像 `(1 << 3).as<i64>()`、`(1 << 3, 2).p0` 这类“字面量移位放进转换、元组、数组或泛型参数”的合法写法，新版要么让检查器内部崩溃，要么误报“类型推不出”，旧版都能正常通过。根因在求解器里一个缺口，改起来是局部修复，已列明返工条目，可以直接交回实施线。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m6s · 测试耗时 7m27s · Token 7.43M（in 110 / out 56.8k / think 13.0k / cache 7.19M） · $4.07 · 55 轮
-- **相关产出**：提交 `83e0d9e0` · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md) · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/local/H01_deref_float.jn](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/local/H01_deref_float.jn)（共 100 个探针文件） · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
+- **相关产出**：提交 `83e0d9e0` · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/local/H01_deref_float.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/local/H01_deref_float.jn)（共 100 个探针文件） · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
 
 #### 步骤 7：返工修改（第 1 轮）（2026-12-06 20:36:42 +09:00）
 
@@ -160,7 +160,7 @@
 
 - **做了什么**：这一轮实施方把上次退回的问题修好了：`(1 << 3).as<i64>()` 这类写法不再崩溃或误报，也补了对应测试，上一轮的全部探针都通过。但验收线这次多测了“移位结果放进小数位置”，比如 `val a: f64 = 1 << 1`。新版检查器直接放行，运行时才报类型错乱；旧版会正确拒绝。这个漏洞首轮就有，是我上一轮没测到。它和上次的问题根子相同：新求解器没把“移位结果的类型就是左边操作数的类型”这条规则建成一条硬约束，只靠零碎补强去补。同类问题连续两轮出现，按规矩要先出一个结构性的修法再动手，所以这次退回，并建议由您确认后再继续。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m21s · 测试耗时 1m9s · Token 4.93M（in 42 / out 30.1k / think 7.8k / cache 4.85M） · $2.03 · 22 轮
-- **相关产出**：提交 `6243407b` · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework/S01_float_shift.jn](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework/S01_float_shift.jn)（共 23 个探针文件） · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework.md) · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
+- **相关产出**：提交 `6243407b` · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework/S01_float_shift.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework/S01_float_shift.jn)（共 23 个探针文件） · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework.md) · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
 
 #### 步骤 11：人工决策 Q1（选 A）（2026-12-06 20:59:53 +09:00）
 
@@ -184,7 +184,7 @@
 
 - **做了什么**：这一轮实施方按您批准的方案，在求解器里把“移位结果的类型就是左边操作数的类型”建成了一条结构上的硬规则。上一轮被放过去的小数位置移位（如 `val a: f64 = 1 << 1`）现在都会被拒绝，前两轮查出的问题也都修好了，没有剩下放行坏程序的漏洞。只剩一个小毛病：移位次数写成含小数的 if/match 表达式时（如 `1 << (if c { 2.5 } else { 1.5 })`），报错码是 E0345，旧版是 E0313。程序照样被拒，只是错误码不同。这是上一轮“恢复 E0313”的要求没做全，又已经是第三轮了，所以请您定：直接收尾、把这个码的问题登记留给后续单（推荐），还是再退回改一轮。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m8s · 测试耗时 1m11s · Token 5.95M（in 40 / out 33.7k / think 7.1k / cache 5.84M） · $2.40 · 22 轮
-- **相关产出**：提交 `73512218` · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01_shift_amount_if_float.jn](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01_shift_amount_if_float.jn)（共 11 个探针文件） · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md) · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
+- **相关产出**：提交 `73512218` · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01_shift_amount_if_float.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01_shift_amount_if_float.jn)（共 11 个探针文件） · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md) · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
 
 #### 步骤 15：人工决策 Q2（选 A）（2026-12-06 21:38:07 +09:00）
 
@@ -245,7 +245,7 @@
 
 - **做了什么**：这一单删掉了编译器里四张跨趟记账表，改成一趟推导直接写结果。`new heap Vec.new()` 和泛型结构体字段 `Vec.new()` 原先会让编译器崩溃，类型集里的字面量原先定错类型，这些都修好了，撤回变异也能精准抓到。没过的地方有三处。第一，`id(null) == null` 这类“null 参与泛型推断”的写法，只要外层函数自己也有个叫 T 的类型参数（这是最常见的写法），就仍然会被放过。第二，“泛型函数名直接当值用”的报错新分支，没有任何测试锁住，把它注释掉之后所有门禁照样全绿。第三，`null == id(null)` 会多报一条无关的 E0312 错误。三处都是本单范围内的局部修复，退回实施线修。另外登记了基线就有的小问题 D391，不算本单的缺陷。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m20s · 测试耗时 1m8s · Token 11.69M（in 136 / out 59.6k / think 22.3k / cache 11.40M） · $5.35 · 71 轮
-- **相关产出**：提交 `dcc113a9` · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md) · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/a01_gfv_no_expect.jn](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/a01_gfv_no_expect.jn)（共 55 个探针文件） · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
+- **相关产出**：提交 `dcc113a9` · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/a01_gfv_no_expect.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/a01_gfv_no_expect.jn)（共 55 个探针文件） · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
 
 #### 步骤 7：返工修改（第 1 轮）（2026-12-07 01:02:12 +09:00）
 
@@ -275,7 +275,7 @@
 
 - **做了什么**：这一轮实施方把首轮退回的三处都改好了。判断“泛型参数有没有推出来”改成看推导结果本身，不再看名字，所以外层函数也叫 T 时不会再误放行。泛型函数名当值用的报错补上了测试。`null == id(null)` 也不再多报一条无关错误。我逐一撤回关键代码，相应测试都会变红，说明这些修复都有测试锁住，所以这一单按已验收收尾。复核中还发现一个老问题：给 `T?` 参数传非空值、又没有类型标注时推不出 T（如 `wrap(3) == null`）。基线其实是靠漏洞蒙混过关，真用到 T 时运行期会失败；现在改成编译期直接报错。仓库现有代码都没用到这种写法，已登记 D392 留后续修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m15s · 测试耗时 7m52s · Token 11.28M（in 76 / out 30.5k / think 9.0k / cache 11.15M） · $3.63 · 40 轮
-- **相关产出**：提交 `5e5312fc` · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r01_undet_recv_method.jn](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r01_undet_recv_method.jn)（共 8 个探针文件） · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md) · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
+- **相关产出**：提交 `5e5312fc` · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r01_undet_recv_method.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r01_undet_recv_method.jn)（共 8 个探针文件） · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md) · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
 
 #### 步骤 12：合入本地 develop 并关闭（2026-12-07 01:26:09 +09:00）
 
@@ -312,7 +312,7 @@
 
 - **做了什么**：这一单把类型检查里处理很长表达式（比如几千项相加、很长的方法链）的递归改成了循环。检查器自身不再因为表达式太深而爆栈，可检上限从 544 项提到了 2,905 项，常规耗时守卫也明显变快。我复现了实施方报的上限数字，回退两处关键改动后测试都会按预期报错；按五个维度写的深链探针两侧结论一致，剩下的爆栈都出在下游所有权检查，那部分本来就不在本单范围内，基线上也一样。另外发现一个性能问题：全是字面量的超长链和带报错的超长链检查起来特别慢，900 项要几分钟，基线只要几秒。查下来根子是之前切片就有的“每层都重算一遍”结构，以前被深度截断掩盖了（截断又快又会误报），检查结论本身没有错，所以登记为结构债 D393 留给后续处理，不挡本单通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1h4m · 测试耗时 1m54s · Token 10.65M（in 142 / out 63.1k / think 24.7k / cache 10.46M） · $4.41 · 73 轮
-- **相关产出**：提交 `eb555306` · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md) · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/gen_probes.mjs](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/gen_probes.mjs)（手写小探针 + 按需生成器；原 42 个静态生成压测大文件已移出追踪，见同目录 `README.md`） · [docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
+- **相关产出**：提交 `eb555306` · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/gen_probes.mjs](../../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/gen_probes.mjs)（手写小探针 + 按需生成器；原 42 个静态生成压测大文件已移出追踪，见同目录 `README.md`） · [docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
 
 #### 步骤 6：合入本地 develop 并关闭（2026-12-07 04:18:22 +09:00）
 

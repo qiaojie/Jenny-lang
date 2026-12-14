@@ -5,7 +5,7 @@
 - **验收对象：** `orch/T-20261125-d242-d245-decl-rules` @ `1376f62b`（相对 merge-base `dd856477`，改动 225 个文件；相对上一轮 `2cc95923` 增量 125 个文件）
 - **对照基线：** merge-base `dd856477` 只读导出副本
 - **上一轮报告：** [`2026-11-25_d242_d245_decl_rules_acceptance_rework.md`](./2026-11-25_d242_d245_decl_rules_acceptance_rework.md)（F1）
-- **留出探针：** 本轮 [`2026-11-26_d242_d245_rework2_probes/`](./2026-11-26_d242_d245_rework2_probes/README.md)；上一轮 [`2026-11-25_d242_d245_rework_probes/`](./2026-11-25_d242_d245_rework_probes/README.md)（本轮全部重跑）
+- **留出探针：** 本轮 [`2026-11-26_d242_d245_rework2_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_d242_d245_rework2_probes/README.md)；上一轮 [`2026-11-25_d242_d245_rework_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_d242_d245_rework_probes/README.md)（本轮全部重跑）
 
 ## 1. 主控实测事实（照录，未重跑）
 

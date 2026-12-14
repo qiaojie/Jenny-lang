@@ -85,7 +85,7 @@
 
 | 验证项 | 命令 | 实测结果 |
 | :--- | :--- | :--- |
-| 留出探针全量复跑 | `bash docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/run_probes.sh` | 6/6 探针在 `HEAD = b0381a12` 复现结果与首轮评审报告完全一致（`s01` `E0345 ×1`、`s02` `E0345 ×2`、`s03` `E0345 ×1`、`s04` `E0345 ×2`、`d347` 0 诊断、`d348` `TyCoverageError`） |
+| 留出探针全量复跑 | `bash docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/run_probes.sh` | 6/6 探针在 `HEAD = b0381a12` 复现结果与首轮评审报告完全一致（`s01` `E0345 ×1`、`s02` `E0345 ×2`、`s03` `E0345 ×1`、`s04` `E0345 ×2`、`d347` 0 诊断、`d348` `TyCoverageError`） |
 | 文档断链检查 | `cd compiler && node tools/docs_audit.ts` | 核心文档失效链接 **0 个（200 个文件）**（退出码 1 系基线既有 `MEMORY.md` 40.7 KB 体积超限，本单未改动 `MEMORY.md`） |
 | 预检 | `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop` | 提交态复跑退出码 `0`（见最终预检校验） |
 
@@ -103,13 +103,13 @@
 | :--- | :--- | :--- |
 | **1. 重写 `?null ⊔ ?int/?float` 规则 + 14 探针逐格手推** | 复跑 `rework/run.sh`（10/10 与复核报告完全一致：`r01`～`r03`/`r09`/`r10` 接受，`r04`～`r06` 各 `E0312 ×2`，`r07`/`r08` 各 `E0345 ×1`），并补跑 54 个边界探针（覆盖 `??` 有/无期望、`if`/`match`/数组/元组交错 `null`、浮点/整数混合、泛型实参、无期望 `if`/`match` 遇 `Fixed(i64)`）与精读 `synth.ts:418-488, 630-665, 682-756`、`check.ts:447-485, 1903-1911` | §3.1.1 新增无自然型的 `Free(?opt_int)` / `Free(?opt_float)` 与递归谓词 `hasNaturalType`；§3.1.2 显式单列 `PeerEq` / `Coalesce`；§3.1.3 重写合一表与规则 N/P（兄弟字面量自然型不约束 `null`、Phase 2b 仅对 `hasNaturalType === true` 整侧兜底、外部约束决定接受/`E0345`/`E0312`），新增**表 2 完整手推 `r01`～`r10` 与 `s01`～`s04` 共 14 格**；同步更新 §0、§3.1.4、§3.2 时序、§3.5、§4 `FC-4`/`FC-5`、§5.4 `M1-3`、§6.1 `C-1` |
 | **2. 删掉未经批准的 S-4 条数收敛，保持 `s04` 现行 2 条 `E0345`** | 实测 `s04`（`E0345 ×2`）及对照变体 `(if c { null } else { x }) == o`（`E0345 ×1`）、`(match c { true -> { null } false -> { x } }) == o`（接受）：精准对应 `synth.ts:751` 仅在无外层 `want` 的 `if` 壳报壳级 `E0345` 且不拦截后续外层下推 | 卷首定位铁律、§3.1.3 规则 N.2、§3.5 B.5、§5.1 `C-2` 白名单（4 项 → 3 项）：彻底删除 S-4，明确 `s04` 保持现行 2 条 `E0345`，不扩大范围 |
-| **3. 修正三处小误** | 核对 `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn` 与 `docs/ledger/compiler.md` `D318` 原文 | §5.1 `C-2` 白名单第 3 项探针名改为 `d348_shell_cast_recv.jn`；§5.1 `C-3` 白名单第 4 项、§3.5 与本日志告知项中 `D318` 描述改为“类型集形参上的用户 `impl` 关联函数 `T.mk(...)`”；卷首定位铁律与封闭清单同步收口 |
+| **3. 修正三处小误** | 核对 `docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn` 与 `docs/ledger/compiler.md` `D318` 原文 | §5.1 `C-2` 白名单第 3 项探针名改为 `d348_shell_cast_recv.jn`；§5.1 `C-3` 白名单第 4 项、§3.5 与本日志告知项中 `D318` 描述改为“类型集形参上的用户 `impl` 关联函数 `T.mk(...)`”；卷首定位铁律与封闭清单同步收口 |
 
 ### 6.2 返工第 2 轮验证记录（提交态实测）
 
 | 验证项 | 命令 | 实测结果 |
 | :--- | :--- | :--- |
-| 复核留出探针全量复跑 | `bash docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/run.sh` | 10/10 探针在 `HEAD = b0381a12` 实测结果与设计卡 §3.1.3 表 2 逐格一致（`r01`～`r03`/`r09`/`r10` 接受；`r04`～`r06` 各 `E0312 ×2`；`r07`/`r08` 各 `E0345 ×1`） |
+| 复核留出探针全量复跑 | `bash docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework/run.sh` | 10/10 探针在 `HEAD = b0381a12` 实测结果与设计卡 §3.1.3 表 2 逐格一致（`r01`～`r03`/`r09`/`r10` 接受；`r04`～`r06` 各 `E0312 ×2`；`r07`/`r08` 各 `E0345 ×1`） |
 | 扩展边界探针验证 | `cd compiler && node --input-type=module` 调 `frontendRun(fp, true, false)` | 覆盖 54 个相关边界用例（含 `??` 有/无期望、`[null, 1] == [2, null]`、`(null, 1) == (2, null)`、`(if c { null } else { 1.5 }) == 1`、`s04` 变体等），全部与设计卡 v3 规则 N/P 吻合 |
 | 文档断链检查 | `cd compiler && node tools/docs_audit.ts` | 核心文档失效链接 **0 个（200 个文件）**（退出码 1 系基线既有 `MEMORY.md` 40.7 KB 体积超限，本单未改动 `MEMORY.md`） |
 | 预检 | `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop` | 提交态复跑退出码 `0`（见最终预检校验） |

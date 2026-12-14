@@ -20,9 +20,9 @@
 
 - **台账：** [`D127`](../ledger/compiler.md#d127)（🔴 Major，部分关闭）、[`D232`](../ledger/compiler.md#d232)（🔴 Major，开放）。
 - **`D127` 剩余范围**（2026-11-22 P-33 拍板收窄、2026-11-23 `ArenaStorable` 移出后）：next/01 §4.1 第 4 条其余两阶段良构谓词与外层 `T?` 的实例化后复查，**含函数体**（`new` 结果类型、局部绑定类型）。复现：
-  - [`a8_body_only.jn`](../tests/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn)、[`a8_body_opt.jn`](../tests/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn)（函数体内 `heap T` 以 `heap U` 实例化零诊断，应报 `E0305`；对照 `a8_field_inst.jn`、`a8_boxed_ret.jn` 已报）；
-  - [`r06_body_opt_borrow.jn`](../tests/2026-11-22_p33_review_probes/r06_body_opt_borrow.jn)（体内 `val y: T? = null` 代入 `borrow S`）、[`r12_struct_guard_handle.jn`](../tests/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn)（`H<G>` 的 `TreeOnly`）。
-- **`D232`：** `struct N<T> { x: T? }` 以 `N<handle S>`（代入后 `handle? S`）与 `N<dyn Sh>`（代入后 `dyn Sh?`）实例化零诊断。复现 [`v01_opt_handle.jn`](../tests/2026-11-22_p33_review_probes/v01_opt_handle.jn)、[`v02_opt_dyn.jn`](../tests/2026-11-22_p33_review_probes/v02_opt_dyn.jn)。按 P-33 Q4-A1 报 `E0305`。
+  - [`a8_body_only.jn`](../design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn)、[`a8_body_opt.jn`](../design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn)（函数体内 `heap T` 以 `heap U` 实例化零诊断，应报 `E0305`；对照 `a8_field_inst.jn`、`a8_boxed_ret.jn` 已报）；
+  - [`r06_body_opt_borrow.jn`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r06_body_opt_borrow.jn)（体内 `val y: T? = null` 代入 `borrow S`）、[`r12_struct_guard_handle.jn`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn)（`H<G>` 的 `TreeOnly`）。
+- **`D232`：** `struct N<T> { x: T? }` 以 `N<handle S>`（代入后 `handle? S`）与 `N<dyn Sh>`（代入后 `dyn Sh?`）实例化零诊断。复现 [`v01_opt_handle.jn`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/v01_opt_handle.jn)、[`v02_opt_dyn.jn`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/v02_opt_dyn.jn)。按 P-33 Q4-A1 报 `E0305`。
 - **要做：**
   1. **根因定位**：实例化点现在只复查签名、字段与类型实参位，函数体内类型在哪一步没有代入后重查；写进日志，附文件与函数名。
   2. **唯一入口**：实例化后复查只有一个入口，对签名、字段、类型实参位、函数体内类型（`new` 结果、局部绑定、`as` 目标等，第 0 步列全）统一代入后过一遍 next/00 §1.7.1 组合矩阵与 next/01 §4.1 第 4 条两阶段谓词。谓词按表登记，S2.4 只需往表里加 `gc` 相关行（`MayContainStrongGc` 的 `E0213`、`E0335`），不再改入口。
@@ -35,7 +35,7 @@
 
 - **台账：** [`D289`](../ledger/compiler.md#d289)、[`D291`](../ledger/compiler.md#d291)（均 Minor）。
 - **`D289` 现象**：`struct Holder { f: heap fn(i64) -> i64 }`，`h.f(4)` 检查器零诊断，`jenny run` 报 `illtyped jrt：未定义的方法 rec.f`。`gen.ts` 对 `FieldExpr` 被调者没有区分方法调用与函数类型字段调用。
-- **`D291` 现象**：`fn mk(k: i64) -> heap fn() -> i64`，`return mk(k)()` 零诊断但 `jrt` 报 `[LEAK]`；先绑定再调用正常；`a.mk(k)()` 同样泄漏。复现 [`d291_callee_temp_heap_fn_leak.jn`](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d291_callee_temp_heap_fn_leak.jn)。
+- **`D291` 现象**：`fn mk(k: i64) -> heap fn() -> i64`，`return mk(k)()` 零诊断但 `jrt` 报 `[LEAK]`；先绑定再调用正常；`a.mk(k)()` 同样泄漏。复现 [`d291_callee_temp_heap_fn_leak.jn`](../design/archive/v0.2-acceptance-probes/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d291_callee_temp_heap_fn_leak.jn)。
 - **要做：**
   1. 根因定位写进日志（`D291` 台账只做了初判：被调表达式为右值时没有像右值接收者 / 操作数那样进语句级临时槽，core/03 §3.4）。
   2. **`D289`**：被调者是函数类型字段时按 `callee.ty` 识别，生成“取字段后调用”；判断只在一处，方法调用路径不受影响。
@@ -129,7 +129,7 @@
 
 - **结论：** 已验收
 - **验收线 / 日期：** `claude-acceptance`，2026-11-27；验收对象 `4306b5eb`，基线 merge-base `ec2eff7e`
-- **报告：** [`2026-11-27_s2_4_prep_cleanup_acceptance.md`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)；留出探针 [`2026-11-27_s2_4_prep_cleanup_acceptance_probes/`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/)
+- **报告：** [`2026-11-27_s2_4_prep_cleanup_acceptance.md`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)；留出探针 [`2026-11-27_s2_4_prep_cleanup_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/)
 - **要点：**
   1. 门禁按主控实测：regress 41/41、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `228163001` 健全性缺陷 0/0；`patch_census` `R -1`、`W` 净 0。
   2. 修法性质：`D127` + `D232`、`D289`、`D291` 三项都判为**根本**。

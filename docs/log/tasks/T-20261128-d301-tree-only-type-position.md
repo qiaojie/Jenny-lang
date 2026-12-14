@@ -75,7 +75,7 @@
 
 ### 1.4 位置矩阵实测（基线 `abf6deaf` vs 原型）
 
-全部探针文件已提交至 [`docs/tests/2026-11-28_d301_tree_only_step0/`](../../tests/2026-11-28_d301_tree_only_step0/README.md)，并在导出副本上对照实测（`G` 为 `struct G { g: borrow S }`）：
+全部探针文件已提交至 [`docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_step0/`](../../design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_step0/README.md)，并在导出副本上对照实测（`G` 为 `struct G { g: borrow S }`）：
 
 | 类型形态 | 字段 | 形参 | 返回 | 局部 | 类型实参 (`Vec<…>`) | 别名 (`type A = …`) | `static` / `@tls static` (`--allow-vnext`) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -120,7 +120,7 @@
    - 边界反例：同行 `val x: gc G = new gc G { ... }`（验证仅报 `E0335` 且不重复）、`impl G` 内 `gc Self`、`[sizeof<gc G>()]u8`、跨模块非泛型别名 `import a.{AG}`；
    - `E0713` 反例（`vnext: true`）：`ThreadLocal<handle S>` / `ThreadLocal<gc S>` 具体字段、形参、返回、局部、类型实参、别名；
    - 对照正例（`expect: -`）：非 `TreeOnly` 载荷的 `handle(own) S` / `gc S` / `gc(weak) S` / `Vec<gc S>` 与合法 `gc dyn` / `gc fn`、`ThreadLocal<i64>`。
-2. **4 条既有夹具改写方案**（已在 `docs/tests/2026-11-28_d301_tree_only_step0/r01..r04` 实测通过）：
+2. **4 条既有夹具改写方案**（已在 `docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_step0/r01..r04` 实测通过）：
    - `compiler/tests/spec_corpus/E0106/E0106-N63.jn`：原为 `fn bad(h: handle Holder) -> i64 ! HandleError { return h.get_mut()?.rd.bump() }`。裁定 A 下 `handle Holder` 报 `E0335` 且 `arena(mut)` 亦不许含 `borrow`，`h.get_mut()?.rd.bump()` 场景已无法合法构造；改写为 `fn bad(mut r: borrow(mut) Holder) -> i64 { return r.rd.bump() }`，保住“经写 guard 投影路径穿过只读 guard `borrow Node` 禁调 `mut self` 报 `E0106`”原检验目标（实测单报 `E0106`）。
    - `compiler/tests/spec_corpus/E0227/E0227-N35.jn`：原为 `mut hh: handle(own) Hold` + `var r: borrow(mut) Hold = hh.get_mut()?`。改写为 `own g: borrow(mut) Hold` + `var r: borrow(mut) Hold = own g` + `r.slot = v[i]`，精准命中同一 `fenceLocalOwner` 条件 ③ 分支（`M-ESC-02k`，实测单报 `E0227`）。
    - `compiler/tests/spec_corpus/E0227/E0227-N36.jn`：同 `N35` 改写并保留 `@safe("probe")`，实测报 `E0227, W0307`（与原 `expect` 一致）。
@@ -145,7 +145,7 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/check/H49_e0335_typepos_align.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/check/H49_e0335_typepos_align.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
@@ -157,18 +157,18 @@
     "compiler/tests/spec_corpus/E0713/E0713-N1.jn",
     "compiler/tests/spec_corpus/E0713/E0713-N2.jn",
     "compiler/tests/spec_corpus/E0713/E0713-N3.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k2_alias_getmut_outside.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k3_placecall.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k4_safe_inside.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k2_alias_getmut_outside.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k3_placecall.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k4_safe_inside.jn"
   ]
 }
 ```
 
 逐类说明：
-1. **新增拒绝（1）**：`docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/check/H49_e0335_typepos_align.jn`（`0 → 2 E0335`）——该文件是 `S2.4-1` 验收时记录“D301 收口前 `gc Cache` 与 `handle Cache` 类型位均不报”的历史探针，归档不动。
+1. **新增拒绝（1）**：`docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/check/H49_e0335_typepos_align.jn`（`0 → 2 E0335`）——该文件是 `S2.4-1` 验收时记录“D301 收口前 `gc Cache` 与 `handle Cache` 类型位均不报”的历史探针，归档不动。
 2. **其他变化——既有 `E0335` 语料（5）**：`E0335-N1`、`N6`、`N16`、`N17/case.jn`、`N19`（均为 `1 → 2 E0335`）——函数返回类型行写了 `-> handle(own) Cache` 或 `-> gc Cache`，现返回类型行与函数体内 `new` / 泛型调用行各自报 1 条 `E0335`，期望诊断码集仍为 `{E0335}`，全部通过。
 3. **其他变化——既有 `E0713` 语料（3）**：`E0713-N1`、`N2`、`N3`（同码 `E0713`，报错列号由第 1 列 `static` 移至 `ThreadLocal<...>` 起始列 `14`/`16`）——因统一收口至 `walkTypes` 类型位，期望码不变，全部通过。
 4. **其他变化——历史 `docs/tests/2026-11-14_*` 探针（6）**：`n1`、`n3`、`k1`～`k4`（原已有 `E0227`，现形参 `mut hh: handle(own) Hold` 增报 1 条 `E0335`）——历史评审探针归档不动。

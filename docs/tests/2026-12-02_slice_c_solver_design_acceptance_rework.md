@@ -30,7 +30,7 @@
 
 ### 3.1 `?null ⊔ ?int` 规则过宽，改变了现行接受集合与报错码（阻断）
 
-探针放在 [`2026-12-02_slice_c_solver_design_acceptance_probes/rework/`](./2026-12-02_slice_c_solver_design_acceptance_probes/rework/)，用 `bash run.sh [jenny.ts]` 复现。HEAD 与 merge-base 副本结果完全相同：
+探针放在 [`2026-12-02_slice_c_solver_design_acceptance_probes/rework/`](../design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework/)，用 `bash run.sh [jenny.ts]` 复现。HEAD 与 merge-base 副本结果完全相同：
 
 | 探针 | 程序 | HEAD 实测 | 按 v2 卡规则推出 | 差异 |
 | :--- | :--- | :--- | :--- | :--- |

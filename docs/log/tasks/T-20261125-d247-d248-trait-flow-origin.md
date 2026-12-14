@@ -17,9 +17,9 @@
 | TypeScript 类型检查 | `cd compiler && npm run typecheck` | `0` 错误（exit=0） |
 | 模块级状态守卫 | `cd compiler && node tools/state_guard.ts` | 规则自检 22/22 通过；扫描 14 项模块级状态，登记 14 项（复位 11、豁免 3），一致 |
 | 补丁指标基线 | `python3 docs/tests/patch_census.py compiler` | 总计 `S=51, F=21, T=6, R=282, W=104, K=36, G=9` |
-| `D247` 复现探针（`check`） | `node compiler/src/jenny.ts check docs/tests/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn` | `exit=0`（0 诊断，与 `README.md` 一致） |
-| `D247` 复现探针（`run`） | `node compiler/src/jenny.ts run --unchecked --fn f docs/tests/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn` | `exit=1`，运行期 `[UAF] 字符串缓冲已释放` |
-| `D248` 复现探针组 | `node docs/tests/2026-11-24_d236_acceptance_probes/run_probes.mjs . --only=H2` | **8/10 符合**；`H20`/`H22`～`H25`/`H27`～`H29` 均 OK；`H21_assoc_proj_ret_gen`（`check exit=0`，`run` 报 `UAF`）与 `H26_assoc_proj_named_outer`（`check exit=0`，`run` 报 `UAF`）均 100% 复现 `D248` |
+| `D247` 复现探针（`check`） | `node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn` | `exit=0`（0 诊断，与 `README.md` 一致） |
+| `D247` 复现探针（`run`） | `node compiler/src/jenny.ts run --unchecked --fn f docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn` | `exit=1`，运行期 `[UAF] 字符串缓冲已释放` |
+| `D248` 复现探针组 | `node docs/design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/run_probes.mjs . --only=H2` | **8/10 符合**；`H20`/`H22`～`H25`/`H27`～`H29` 均 OK；`H21_assoc_proj_ret_gen`（`check exit=0`，`run` 报 `UAF`）与 `H26_assoc_proj_named_outer`（`check exit=0`，`run` 报 `UAF`）均 100% 复现 `D248` |
 
 ---
 
@@ -306,11 +306,11 @@
 - 扫描文件：**4552** 个（可比 4552，内容不同 0），总耗时 131.5 秒；
 - **相同**：**4549** 个；
 - **新增拒绝**：**1** 个（规范本该拒，精确命中 `D247` 复现例，**0 误拒**）：
-  - `docs/tests/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn`（错误 `0 → 1`：`+ :6:44 E0203_VIEW_STRUCT_ESCAPE`）；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn`（错误 `0 → 1`：`+ :6:44 E0203_VIEW_STRUCT_ESCAPE`）；
 - **新增接受**：**0** 个；
 - **其他诊断变化**：**2** 个（均为既有 `expect: E0515` 负例，错误 `1 → 2`，新增规范本该报的 `E0515`，**0 误拒**）：
   - `compiler/tests/spec_corpus/E0515/E0515-N43.jn`（`+ :15:30 E0515` on `new heap a.get()`）；
-  - `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn`（`+ :8:55 E0515` on `new heap own a.get()`）。
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn`（`+ :8:55 E0515` on `new heap own a.get()`）。
 
 ### 10.2 导出副本 v2 关键门禁实测（`regress --only E9,E16,E34,E36,E37,E40` + `patch_census`）
 - `npm run typecheck`：**0** 错误；
@@ -327,12 +327,12 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
     "compiler/tests/spec_corpus/E0515/E0515-N43.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn"
   ]
 }
 ```
@@ -440,7 +440,7 @@
 | `M13` | `compat.ts#compatCo` 撤回 `isUnresolvedConcreteProj` 失败关闭支 | `E0345-N320.jn` 零诊断通过（退化为 `OwnedBuf`） | ✅ 红 |
 
 ### 12.4 返工全量实测汇总（提交前终态实测）
-- **独立验收 50 格留出探针**：`node docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs --verbose` → **50 / 50 与期望一致**（`A01`～`A18` 20/20、`B01`～`B28` 30/30；`B01`/`B24`/`B26` 零诊断且 `jrt` 跑通，`B21`/`B25` 仅报期望码无 `E0345`，`B27`/`B28` 报 `E0345`）；
+- **独立验收 50 格留出探针**：`node docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs --verbose` → **50 / 50 与期望一致**（`A01`～`A18` 20/20、`B01`～`B28` 30/30；`B01`/`B24`/`B26` 零诊断且 `jrt` 跑通，`B21`/`B25` 仅报期望码无 `E0345`，`B27`/`B28` 报 `E0345`）；
 - **`D236` 留出探针 `--only=H2`**：**10 / 10 与期望一致**；
 - **TypeScript 类型检查**：`cd compiler && npm run typecheck` → **0 错误**；
 - **`flow_summary_tests.ts`**：**58 / 58 通过**（含 `T58`）；

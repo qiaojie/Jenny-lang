@@ -8,7 +8,7 @@
 | 产物 | 位置 |
 | :-- | :-- |
 | 清点报告（逐处结论、实测、总表、归属建议） | [`docs/tests/2026-11-15_spec_pending_markers_census.md`](../../tests/2026-11-15_spec_pending_markers_census.md) |
-| 探针与原样输出 | `docs/tests/2026-11-15_spec_pending_markers_census_probes/`（`results.txt` 是逐文件诊断码与 `run` 结果；`matrix.sh`、`matrix_result.txt` 是构造器矩阵逐格） |
+| 探针与原样输出 | `docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/`（`results.txt` 是逐文件诊断码与 `run` 结果；`matrix.sh`、`matrix_result.txt` 是构造器矩阵逐格） |
 | 台账新项 | `docs/tests/2026-11-06_r15_deferred_issues.md`：`D123`～`D134` 共 12 条，另加一行 2026-11-16 日志 |
 | 规范标注修改 | `core/01`、`core/02`、`core/04`、`next/00`、`next/01`、`next/08` 共 6 卷，只改状态标注文字 |
 

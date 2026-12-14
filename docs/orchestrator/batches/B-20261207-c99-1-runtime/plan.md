@@ -120,7 +120,7 @@
 
 - **做了什么**：这一单用纯 C 写出了运行时底座：内存分配、字符串、错误与故障处理、帧栈、Arena 和句柄表。我按规范独立写了 21 组对抗测试，在 clang/gcc、64/32 位、单/多线程和内存消毒器下运行，实现本身没有发现错误。退回的原因是新加的 E48 门禁有漏洞。第一，未定义行为检测档报错后程序仍正常退出，往代码里故意埋一个整数溢出，门禁照样全绿。第二，句柄表销毁期间“归还借用时不得补做析构”这条规则没有测试锁住，撤回这段逻辑后测试也全绿。第三，64 位正式构建会冒出一条编译警告。这三处都是小改动，交回实施线补齐即可。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m19s · 测试耗时 1m50s · Token 12.87M（in 120 / out 83.0k / think 23.5k / cache 12.57M） · $5.94 · 60 轮
-- **相关产出**：提交 `02add20f` · [docs/tests/2026-12-06_c99_1a_rt_core_acceptance.md](../../../tests/2026-12-06_c99_1a_rt_core_acceptance.md) · [docs/tests/2026-12-06_c99_1a_rt_core_probes/README.md](../../../tests/2026-12-06_c99_1a_rt_core_probes/README.md)（共 7 个探针文件） · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+- **相关产出**：提交 `02add20f` · [docs/tests/2026-12-06_c99_1a_rt_core_acceptance.md](../../../tests/2026-12-06_c99_1a_rt_core_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/README.md)（共 7 个探针文件） · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
 
 #### 步骤 10：返工修改（第 1 轮）（2026-12-07 03:44:40 +09:00）
 
@@ -222,7 +222,7 @@
 
 - **做了什么**：这一单新写的 C 运行时 GC 引擎和黄金事件流整体质量不错。20 万节点深链和大环在 256 KiB 小栈下不爆栈，事件流逐字节符合标准格式，各档裁剪也没有残留符号，没有发现内存安全问题。但有一处和 jrt 不一致：域退出第 5 步清理泄漏环时，如果析构钩子里新建 gc 对象，C 版会直接中止进程，jrt 和规范都允许这种写法。这条限制是验收线自己在第 0 步补充里举例要求的，现在核对规范原文后撤回。另外“域退出后恢复拆除计数”这条要求没有测试锁住，所以退回实施线做两处小修：去掉这条多加的限制，再补两条测试。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m42s · 测试耗时 53s · Token 8.53M（in 106 / out 56.3k / think 19.0k / cache 8.23M） · $4.73 · 56 轮
-- **相关产出**：提交 `3d56f8d9` · [docs/tests/2026-12-06_c99_1b_rt_gc_acceptance.md](../../../tests/2026-12-06_c99_1b_rt_gc_acceptance.md) · [docs/tests/2026-12-06_c99_1b_rt_gc_probes/README.md](../../../tests/2026-12-06_c99_1b_rt_gc_probes/README.md)（共 4 个探针文件） · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+- **相关产出**：提交 `3d56f8d9` · [docs/tests/2026-12-06_c99_1b_rt_gc_acceptance.md](../../../tests/2026-12-06_c99_1b_rt_gc_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1b_rt_gc_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-06_c99_1b_rt_gc_probes/README.md)（共 4 个探针文件） · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
 
 #### 步骤 14：返工修改（第 1 轮）（2026-12-07 07:15:00 +09:00）
 
@@ -240,7 +240,7 @@
 
 - **做了什么**：上轮退回的两处小问题都改好了。第一处：域退出清理泄漏环时，析构钩子里新建 gc 对象不再导致进程直接中止，行为和参考实现、规范一致。第二处：“出错后恢复拆除计数”这条要求补上了测试。我在两种编译器上重跑了全部单测和上轮的对抗探针，全部通过；把修复逐处撤回后，测试都会报错，说明测试确实锁住了修复，因此通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m24s · 测试耗时 0s · Token 1.89M（in 14 / out 9.7k / think 1.9k / cache 1.84M） · $0.86 · 9 轮
-- **相关产出**：提交 `fd415543` · [docs/tests/2026-12-06_c99_1b_rt_gc_acceptance_rework.md](../../../tests/2026-12-06_c99_1b_rt_gc_acceptance_rework.md) · [docs/tests/2026-12-06_c99_1b_rt_gc_probes/README.md](../../../tests/2026-12-06_c99_1b_rt_gc_probes/README.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+- **相关产出**：提交 `fd415543` · [docs/tests/2026-12-06_c99_1b_rt_gc_acceptance_rework.md](../../../tests/2026-12-06_c99_1b_rt_gc_acceptance_rework.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1b_rt_gc_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-06_c99_1b_rt_gc_probes/README.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
 
 #### 步骤 17：合入本地 develop 并关闭（2026-12-07 07:21:41 +09:00）
 

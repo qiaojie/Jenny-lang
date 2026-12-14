@@ -15,18 +15,18 @@
 
 ### 0.1 基线现状与实测复现（`HEAD` @ `bb865254`）
 
-全部基线与原型探针已固化至 [`docs/tests/2026-12-03_d342_shell_implicit_move_step0/`](../../tests/2026-12-03_d342_shell_implicit_move_step0/README.md)。
+全部基线与原型探针已固化至 [`docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/README.md)。
 
-1. **`D342` 五类产值壳 / 短路点位基线实测（[`baseline_d342_repro.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn)）**：
-   - `node compiler/src/jenny.ts check docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn`：**`check：零诊断通过`（0 错误，0 警告）**；
-   - `node compiler/src/jenny.ts run docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn`：**11 项全部违例（0 通过，11 violation）**：
+1. **`D342` 五类产值壳 / 短路点位基线实测（[`baseline_d342_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn)）**：
+   - `node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn`：**`check：零诊断通过`（0 错误，0 警告）**；
+   - `node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn`：**11 项全部违例（0 通过，11 violation）**：
      - 点位 ① 值位 / 只读实参 / 字段目标 `if`/`match`：`1_val_if_read_moved`、`2_peek_if_read_moved`、`11_field_on_if_read_moved` 均报 `[READ_MOVED] 槽 r1 已移交`（`ownership_checker.ts:1354` `checkBranch` 仅在 `tail.kind === "branch"` 时下传 `dest`，其余臂尾在 `:1646` 走 `checkExpr(st.expr, "discard")` 只读路径，且 `:1051` `checkBlock` 与 `:1603` `case "block"` 均未下传 `tailDest` 致嵌套块内壳亦丢失 `dest`）；
      - 点位 ② `return` 位置非拥有绑定：`3_ret_if_ro_double_drop`（只读形参 `r1: Res`）与 `4_ret_match_borrow_double_drop`（借用模式绑定 `r`）均报 `[DOUBLE_DROP]`（`ownership_checker.ts:2293-2298` `checkReturn` 遇 `branch` 直接调 `checkExpr(value, "ret")` 返回，而 `checkBranch` 未对臂尾执行 `checkReturn` 消费与所有权校验）；
      - 点位 ③ `catch` 表达式（`valueFromCond === true`）：`8_catch_no_own_cond_double_drop`（`val y = r catch _ { own r2 }`）与 `9_discard_catch_double_drop`（`r catch _ { r2 };`）均报 `[DOUBLE_DROP]`；**关键实测冲突**：`5_ret_catch_owned_uaf_gen_conflict`（`return r catch _ { r2 }`，本地拥有 `r: Res ! MyErr` 不写 `own`）报 **`[UAF] 堆块 ? 已释放`**！根因在 `backend/js/gen.ts:4212-4213` 对 `CatchExpr.inner` 恒发射 `rt.use(vr.code)` 复制而非移交，函数出口 `rt.unwindTo` 释放 `r` 导致返回值悬垂（对照 `return (own r) catch _ { r2 }` 经 `rt.take(r)` 与 `rt.retBinding(r2)` 在 `jrt` 实测通过）；
      - 点位 ④ 二元 `a ?? b`（`seq` 且 `op === "??"`）：`6_ret_qq_owned_uaf`（`return o1 ?? r2`）报 `[UAF]`、`10_discard_qq_double_drop`（`o1 ?? r2;`）报 `[DOUBLE_DROP]`（`ownership_checker.ts:5044` 仅对 `e.exprs` 逐项 `checkExpr` 只读求值，既未校验消费又未按短路分支处理右操作数——实测 `val y = (own o) ?? (own r2)` 还将 `r2.mayLive` 错误置 `false` 造成 `D133` `DropEff` 漏报 `E0204`）；
      - 点位 ⑤ 发散 `o ?? return/break/continue`（`coalesce`）：`7_coalesce_twice_double_drop`（两次 `o ?? return 0`）报 `[DOUBLE_DROP]`（`ownership_checker.ts:4674` `checkCoalesce` 仅调 `this.checkExpr(e.left)` 只读检查）。
 
-2. **外围全 `BcExpr` 扫描新照出的 4 项基线既有独立 🔴 Major（[`baseline_extra_major_repro.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)）**：
+2. **外围全 `BcExpr` 扫描新照出的 4 项基线既有独立 🔴 Major（[`baseline_extra_major_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)）**：
    - 基线 `check`：**零诊断通过**；基线 `run`：**6 项全部违例（0 通过，6 violation）**，均已按规则从 `origin/meta/ledger-seq` 领号登记到 [`docs/ledger/compiler.md`](../../ledger/compiler.md)：
      - **`D359`**：`PropagateExpr`（`o?` / `r?`）作用于具名 `UniqueMove` 绑定——`D359a`（`peek(o?)`）报 `[UAF]`，`D359b`（`return o?`）报 `[DOUBLE_DROP]`，`D359c`（`r?.n`，`D96` 改写为 `FieldExpr(PropagateExpr(r), n)`）报 `[DOUBLE_DROP]`；
      - **`D360`**：`gen.ts:2666,2680`（`block(b, null)` / `loopBodyStmts`）对无分号丢弃块尾嵌套 `IfExpr` 调 `gp` 而非 `exprStmt`——`D360` 报 `[READ_MOVED]`；
@@ -160,8 +160,8 @@
   - `spec_corpus --only E0204`：**94/94 通过**（`gap 0`、`known 0`）；
   - `spec_corpus --only E0211`：**104/104 通过**（`gap 0`、`known 0`）；
   - `node --test tests/runtime/ownership_tests.ts`：**15/15 通过**；
-  - [`proto_neg_e0211.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/proto_neg_e0211.jn)（16 组负例）：精确产出 **24 条错误（23 `E0211` + 1 `E0201`），0 警告**；
-  - [`proto_pos_run.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/proto_pos_run.jn)（9 组正例）：`check` 零诊断，**`run` 9/9 通过，0 违例**；
+  - [`proto_neg_e0211.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/proto_neg_e0211.jn)（16 组负例）：精确产出 **24 条错误（23 `E0211` + 1 `E0201`），0 警告**；
+  - [`proto_pos_run.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/proto_pos_run.jn)（9 组正例）：`check` 零诊断，**`run` 9/9 通过，0 违例**；
   - `D133` `DropEff` 6 组专项对照（基线 vs 原型）：
     - `return if c { r } else { r }`：基线误报 `E0204` → 原型 **0 误报**；
     - `return if c { r } else { mk() }`：基线/原型均精确报 **`E0204`**；
@@ -171,8 +171,8 @@
     - `return if c { val x = mk(); x } else { mk() }`：基线误报 `E0204` → 原型 **0 误报**；
   - **全仓 `impact_scan.ts` 实测（7,382 个 `.jn`/`.jni` 文件，总耗时 80.2s）**：
     - `相同 7380`；**`新增拒绝 0`**；**`新增接受 0`**；**`其他诊断变化 2`**（均为既有负例探针文件补齐此前漏报的 `E0211`）：
-      1. `docs/tests/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn:22:32`（错误 `1→2`）：该文件第 21 行 `val f: E<C> = e` 基线已报 `E0211`（歧义关联类型保守按 `UniqueMove` 判），第 22 行 `return match e { E.P(x) -> { x } _ -> { 0 } }` 补报同源 `E0211`；
-      2. `docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn:41:32, :42:18`（错误 `12→14`）：该负例探针 `fn c9(f: heap? fn(i64) -> i64)` 将只读 `UniqueMove` 形参 `f` 连续两次用于 `f ?? mk(...)` 无 `own`，补报 2 条 `E0211`。
+      1. `docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn:22:32`（错误 `1→2`）：该文件第 21 行 `val f: E<C> = e` 基线已报 `E0211`（歧义关联类型保守按 `UniqueMove` 判），第 22 行 `return match e { E.P(x) -> { x } _ -> { 0 } }` 补报同源 `E0211`；
+      2. `docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn:41:32, :42:18`（错误 `12→14`）：该负例探针 `fn c9(f: heap? fn(i64) -> i64)` 将只读 `UniqueMove` 形参 `f` 连续两次用于 `f ?? mk(...)` 无 `own`，补报 2 条 `E0211`。
 
 ---
 
@@ -194,8 +194,8 @@
   "expected_new_reject": [],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn",
-    "docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn"
   ]
 }
 ```
@@ -218,13 +218,13 @@
 
 ## 需留意事项（告知）
 
-1. **新登记 4 项基线既有独立 🔴 Major 健全性缺陷（已通过 `ledger_seq.ts` 领号写入 [`docs/ledger/compiler.md`](../../ledger/compiler.md)，全部附可复现探针 [`baseline_extra_major_repro.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)，请单独高优排期）**：
+1. **新登记 4 项基线既有独立 🔴 Major 健全性缺陷（已通过 `ledger_seq.ts` 领号写入 [`docs/ledger/compiler.md`](../../ledger/compiler.md)，全部附可复现探针 [`baseline_extra_major_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)，请单独高优排期）**：
    - **`D359`**：`PropagateExpr`（`o?` / `r?`）作用于具名 `UniqueMove` 绑定时，`peek(o?)` 漏报致 `[UAF]`、`return o?` 检查器置 `moved` 但 `gen.ts` 退回 `rt.use` 复制致 `[DOUBLE_DROP]`、`r?.n`（`Res ! E` 经 `D96` 改写）致 `[DOUBLE_DROP]`；
    - **`D360`**：`gen.ts:2666,2680`（`block(b, null)` / `loopBodyStmts`）对无分号丢弃块尾嵌套 `IfExpr`/`MatchExpr` 调 `gp` 而非 `exprStmt`，触发 `[READ_MOVED]`；
    - **`D361`**：`val` 解构借用语句级临时值（`val (a, b) = mk_pair()`）未拦且不延寿，触发 `[UAF]`（且 `borrow_cfg/build.ts:486` 将非消费壳宿主降为 `discard`）；
    - **`D362`**：`CatchExpr` 擦除为栈 `dyn`（`val d: dyn Show = r catch _ { r2 }`）经语句临时 `$v` 调 `rt.dynOf`，触发 `[UAF]`。
 2. **`D133` `DropEff` 精度顺带收益**：统一收口 `return` 壳消费（`markMoved` + `phiMoved`）与 `??` 真短路分支后，实测消除 2 处基线 `E0204` 误报（`return if c { r } else { r }` 与臂内局部返还）及 1 处 `E0204` 漏报（`(own o) ?? (own r2)` 短路未移出 `r2`）。
-3. **`impact-predict` 2 个既有负例探针变化**：`docs/tests/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn`（`1→2`）与 `docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn`（`12→14`）均为基线已拒负例文件，补齐此前漏报的 `E0211`；全仓其余 7,380 个文件零变化（新增拒绝 `0`、新增接受 `0`）。
+3. **`impact-predict` 2 个既有负例探针变化**：`docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn`（`1→2`）与 `docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn`（`12→14`）均为基线已拒负例文件，补齐此前漏报的 `E0211`；全仓其余 7,380 个文件零变化（新增拒绝 `0`、新增接受 `0`）。
 4. **批次 Fuzz 种子登记**：已从本批次号段 `[684224000, 684225000)` 分配 `684224000` 写入 [`docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json`](../../orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json)（`phase: "IMPLEMENTING"`，未改全局 `docs/tests/fuzz_seeds.json`）。
 5. **语句丢弃位 `catch` 口径与回归用例**：`r catch _ { r2 };`（`UniqueMove` 具名绑定缺 `own`）因 `gen.ts:2913,4212` 恒按值求值并 `rt.discard`，静态统一报 `E0211`（`E0211-N105.jn`）；补齐 `(own r) catch _ { own r2 };` 后正常运行 0 违例（`E0211-P21.jn`），`void ! E` 与 `i64 ! NErr` 语句位 `catch` 零误伤。
 6. **既有 M1 单测夹具同步**：`compiler/tests/sema/run_tests.ts:825-875` 中 2 条早期 M1 `?? return/break/continue` 单测夹具此前把 `x: heap? Node`（只读 `UniqueMove` 形参）无 `own` 传入 `??`（恰属 `D342` 缺陷形态），已同步改写为 `own x: heap? Node` + `(own x) ?? return p` 与 `x: i64?`，保持原测试意图并恢复 `E9` 全绿。

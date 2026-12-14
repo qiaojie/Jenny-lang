@@ -93,7 +93,7 @@
 
 - **做了什么**：这一单只写了切片 C 推导引擎重构的设计卡，没改代码。卡对现状的盘点做得扎实：行号、补丁统计、各个矩阵和语料的数字我都复跑核对过，全部对得上。问题出在“重构后语义完全不变”这一节：按卡里的合一规则手推了 20 个小程序，有 3 处推出的报错码或条数和现在的编译器不同；另外发现现在的编译器会放过 `id(null) == null` 这类规范要求拒绝的写法。卡里写“没有需要用户裁定的事项”，这和实测不符，所以停下来请你拍板：这两处分歧以现行行为为准还是按规范改正，之后再退回实施线修卡。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m54s · 测试耗时 2s · Token 6.60M（in 100 / out 49.4k / think 18.4k / cache 6.37M） · $3.67 · 51 轮
-- **相关产出**：提交 `3f5c29e5` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance.md) · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn)（共 7 个探针文件） · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+- **相关产出**：提交 `3f5c29e5` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn)（共 7 个探针文件） · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
 
 #### 步骤 4：人工决策 Q1（选 A）（2026-12-02 17:31:31 +09:00）
 
@@ -117,7 +117,7 @@
 
 - **做了什么**：实施方按你拍的 Q1 选 A 修了设计卡：两处改正、计数勘误、补登 D347/D348 都落实了。但“null 和数字字面量写在同一个 if 两臂或同一个数组里”这条规则改得过宽：照新卡实现，像 `(if c { null } else { 1 }) ?? 2` 这种现在合法、能跑通的程序会被判成错误，另有 3 处报错码会从 E0312 变成 E0345。另外卡里自己加了一项“重复报错 2 条收成 1 条”，这不在你批准的范围内。这是同一处规则第二次没写对，上一轮我给的返工指引也概括得太宽，这次已把现行编译器在各种场景下的实际行为整理成对照表和 10 个探针，退回实施线照着改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m7s · 测试耗时 0s · Token 2.71M（in 24 / out 23.1k / think 9.9k / cache 2.44M） · $2.92 · 13 轮
-- **相关产出**：提交 `fe95f45c` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn)（共 11 个探针文件） · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+- **相关产出**：提交 `fe95f45c` · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn)（共 11 个探针文件） · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
 
 #### 步骤 8：人工决策 Q2（选 A）（2026-12-02 18:05:16 +09:00）
 
@@ -141,7 +141,7 @@
 
 - **做了什么**：实施方按你的 Q2 决定重写了“null 和数字写在同一个 if 或数组里”的规则，删掉了未经批准的条数改动。我逐格复核的 14 个场景都和现行编译器一致，设计卡主体已经可以收尾。复核中又发现一个现有编译器的漏洞：`val r: i64? = if c { null } else { 1.5 }` 能通过检查，运行时才出类型错。新规则会顺手修好它，但它不在你批准的改动清单里，需要你点头。另外有一处报错条数还对不上，这块规则已经第三次在边角出偏差，我建议不再让设计卡逐条描述现行编译器的报错细节，改由实施时的逐节点对拍工具来兜底。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m35s · 测试耗时 0s · Token 3.71M（in 26 / out 25.9k / think 7.1k / cache 3.63M） · $1.68 · 14 轮
-- **相关产出**：提交 `0c1487f7` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a3_null_shell_cmp_null.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a3_null_shell_cmp_null.jn)（共 4 个探针文件） · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+- **相关产出**：提交 `0c1487f7` · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a3_null_shell_cmp_null.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a3_null_shell_cmp_null.jn)（共 4 个探针文件） · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
 
 #### 步骤 12：人工决策 Q3（选 A）（2026-12-02 18:35:21 +09:00）
 

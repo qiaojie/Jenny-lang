@@ -91,7 +91,7 @@
 
 - **做了什么**：这单的数学部分没有问题：三条定理都证明了，我在临时副本上做了 6 刀破坏测试，比如去掉 Deferred 句柄的追踪、把作用域出口改成先摘根，6 刀全部让证明编译失败，说明定理确实锁住了关键规则。问题出在交给下游的测试向量：文件里每个用例只给了“几个对象、几个盒”这样的计数和结论，没有给对象之间怎么连、哪些是根、用的是哪种审计器。S2.6 拿到它没法在运行时复现场景，这和第 0 步已确认的格式不符，实施方也没有说明为什么改。第 0 步约定的“gc 对象经句柄载荷又指回自己”这种跨界环用例也被删掉了，几处判定标签名和对照表编号也对不上，所以退回补齐。这次返工只改向量导出和文档，不用动定理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m7s · 测试耗时 25m6s · Token 6.77M（in 84 / out 38.2k / think 16.3k / cache 6.51M） · $3.86 · 45 轮
-- **相关产出**：提交 `6d52a09b` · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+- **相关产出**：提交 `6d52a09b` · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
 
 #### 步骤 6：返工修改（第 1 轮）（2026-11-30 18:52:06 +09:00）
 
@@ -109,7 +109,7 @@
 
 - **做了什么**：上一轮退回的测试向量已经补全。现在每个用例都写明了对象之间怎么连、哪些是根、用的是哪种审计器、每个对象的期望结果。我另写了一个只看这份 JSON、不看 Lean 的独立脚本，24 个用例重算后全部对上，下游 S2.6 可以直接拿来用。之前缺的“gc 对象经句柄又指回自己”的跨界环用例已补回；判定标签名四处统一；向量里的堆状态改为由证明保证合法，不再手填。三条定理本身没改，9 刀破坏测试全部让证明编译失败，所以通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m15s · 测试耗时 32m52s · Token 4.06M（in 30 / out 14.7k / think 1.8k / cache 3.76M） · $3.37 · 16 轮
-- **相关产出**：提交 `0a44161b` · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+- **相关产出**：提交 `0a44161b` · [docs/design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py](../../../design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py) · [docs/design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
 
 #### 步骤 9：合入本地 develop 并关闭（2026-11-30 19:44:39 +09:00）
 

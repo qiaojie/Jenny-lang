@@ -4,7 +4,7 @@
 - **分支和起点：** 从 `develop` 的最新提交（不早于 `37878abe`）拉新分支 `D172`，起点写进日志。
 - **依据：**
   - 台账 [`D172`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - [D169 验收报告](../tests/2026-11-18_d169_acceptance.md) §2、§4 第 1 条，探针在 [`2026-11-18_d169_acceptance_probes/`](../tests/2026-11-18_d169_acceptance_probes/)；
+  - [D169 验收报告](../tests/2026-11-18_d169_acceptance.md) §2、§4 第 1 条，探针在 [`2026-11-18_d169_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_d169_acceptance_probes/)；
   - next/01 §1.2 第 60 行（第三类算符只对数值标量开放）；
   - core/01 第 39 行（移位右操作数为整数）；
   - 临时措施 `T11`（`builtinLacksBinaryOp`）。

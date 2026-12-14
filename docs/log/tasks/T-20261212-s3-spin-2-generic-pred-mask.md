@@ -19,11 +19,11 @@
 
 | 样本 | 基线实测输出 | 原因定位（`文件:行号`） |
 | :--- | :--- | :--- |
-| `docs/tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn` | `check：零诊断通过。` | 探针写的是第一类静态常量 `@spin if true { 42 } else { "hello" }`，由 `sema/spin_prune.ts:938-979` 在 `resolveModule` 前静态裁剪掉未选中的 `else` 块，符合已拍板的 `R19 §2.2` / `P-30` 拍板 3A |
-| `docs/tests/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn` | `check：零诊断通过。` | 同上，条件为 `@spin if true`，未选中 `else` 块（`undeclared_ident + "bad_type"`）在 `resolveModule` 前已裁剪 |
-| `docs/tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn` | `4:14 [E0109_DEFERRED_FEATURE_NOT_IN_MVP] 第二类泛型类型谓词 @spin if T is <Pred> 暂未在当前版本开放（R19 §2.6，留待 S3-Spin-2）` | `sema/spin_prune.ts:594-601` 遇到 `IsTestExpr` 直接发 `E0109` |
-| `docs/tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn` | `8:14 [E0109_DEFERRED_FEATURE_NOT_IN_MVP]`（同上） | `sema/spin_prune.ts:594-601` 在进入 `resolver`/`decl_check` 前即被 `E0109` 拦截，尚未按普通泛型规则报 `E0344` + `E0339` |
-| `docs/tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn` | `18:12 [E0201_USE_AFTER_OWN] 绑定 p 已移交，不能再复制` | 条件为静态 `@spin if true`，已裁剪后正确报 `E0201` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn` | `check：零诊断通过。` | 探针写的是第一类静态常量 `@spin if true { 42 } else { "hello" }`，由 `sema/spin_prune.ts:938-979` 在 `resolveModule` 前静态裁剪掉未选中的 `else` 块，符合已拍板的 `R19 §2.2` / `P-30` 拍板 3A |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn` | `check：零诊断通过。` | 同上，条件为 `@spin if true`，未选中 `else` 块（`undeclared_ident + "bad_type"`）在 `resolveModule` 前已裁剪 |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn` | `4:14 [E0109_DEFERRED_FEATURE_NOT_IN_MVP] 第二类泛型类型谓词 @spin if T is <Pred> 暂未在当前版本开放（R19 §2.6，留待 S3-Spin-2）` | `sema/spin_prune.ts:594-601` 遇到 `IsTestExpr` 直接发 `E0109` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn` | `8:14 [E0109_DEFERRED_FEATURE_NOT_IN_MVP]`（同上） | `sema/spin_prune.ts:594-601` 在进入 `resolver`/`decl_check` 前即被 `E0109` 拦截，尚未按普通泛型规则报 `E0344` + `E0339` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn` | `18:12 [E0201_USE_AFTER_OWN] 绑定 p 已移交，不能再复制` | 条件为静态 `@spin if true`，已裁剪后正确报 `E0201` |
 | 混合条件 `@spin if spin.target_os == "windows" && T is TrivialCopy`（默认 Linux 目标） | `check：零诊断通过。` | `sema/spin_prune.ts:727-733` 左操作数折为 `false` 直接短路跳过右侧 `T is TrivialCopy` |
 | 混合条件 `@spin if spin.target_os == "windows" && T is TrivialCopy`（`--target-os=windows`） | `2:45 [E0109_DEFERRED_FEATURE_NOT_IN_MVP]` | 左操作数折为 `true`，继续求值右侧 `T is TrivialCopy` 命中 `spin_prune.ts:594` 报 `E0109` |
 
@@ -285,20 +285,20 @@
 
 检索口径：`rg -n "@spin if.* is |T is " compiler/tests/ docs/tests/ library/ benchmarks/ --glob '*.jn' --glob '*.jni'`。
 - `compiler/tests/spec_corpus/E0109/E0109-N23.jn` 将在实施阶段更新内容（内容变更文件不计入 `impact_scan` 同内容对比集合）；
-- `docs/tests/2026-11-17_p30_spin_probes/p03`、`p04` 为第一类 `@spin if true`，基准与实施后均为零诊断（无变化）；
-- `docs/tests/2026-11-17_p30_spin_probes/p18` 与 `library/archive/v2.0_std/str/fmt.jn` 在解析阶段已报 `E0105` 阻断语义（无变化）；
+- `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p03`、`p04` 为第一类 `@spin if true`，基准与实施后均为零诊断（无变化）；
+- `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p18` 与 `library/archive/v2.0_std/str/fmt.jn` 在解析阶段已报 `E0105` 阻断语义（无变化）；
 - 以下两份未改动探针预期发生变化：
-  - `docs/tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn`：由 `E0109` 变为零诊断通过；
-  - `docs/tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn`：由 `E0109` 变为 `E0344` + `E0339`。
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn`：由 `E0109` 变为零诊断通过；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn`：由 `E0109` 变为 `E0344` + `E0339`。
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn"
   ]
 }
 ```
@@ -314,7 +314,7 @@
 ## 请验收线确认项
 
 1. **历史探针 `p03`/`p04` 与第二类泛型双检的对应口径**
-   - **依据**：`docs/tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn` 与 `p04_spin_if_unselected_branch_err_neg.jn` 为 `2026-11-17` 历史文件，源码写的是第一类常量条件 `@spin if true`。按已拍板并落地的 `R19 §2.2` 与 `P-30 v2` 拍板 3A，第一类未选中死分支在 `resolveModule` 前静态裁剪、零诊断通过（基线 `07fa31f20` 实测如此）。
+   - **依据**：`docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn` 与 `p04_spin_if_unselected_branch_err_neg.jn` 为 `2026-11-17` 历史文件，源码写的是第一类常量条件 `@spin if true`。按已拍板并落地的 `R19 §2.2` 与 `P-30 v2` 拍板 3A，第一类未选中死分支在 `resolveModule` 前静态裁剪、零诊断通过（基线 `07fa31f20` 实测如此）。
    - **确认口径**：本单保持第一类 `@spin if true` 静态裁剪行为不变（不破坏原 `p03`/`p04` 历史文件结果），而在 `compiler/tests/sema/spin_if_tests.ts` 与 `compiler/tests/spec_corpus/` 中为第二类普通泛型 `@spin if T is <Pred>` 新增对应正反例，闭环值位置双分支类型不匹配（`E0345`，`p03` 语义）与双分支全检（`E0347`/`E0345`，`p04` 语义）。
 2. **既有语料 `E0109-N23.jn` 与 `c99_abi_lower_tests.ts:1029` 的升级口径**
    - **依据**：`compiler/tests/spec_corpus/E0109/E0109-N23.jn` 原锁死 `T is TrivialCopy` 报 `E0109`（`S3-Spin-1`），`compiler/tests/lower/c99_abi_lower_tests.ts:1029-1041` 原用 `SpinExpr(form: "if")` 验证 `CLEANUP_UNSUPPORTED_EXPR`。

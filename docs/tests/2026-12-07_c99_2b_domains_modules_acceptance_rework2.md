@@ -5,7 +5,7 @@
 - **验收对象**：`a2b19937`（返工代码 `19e4405c`，记录 `d98ba894`）
 - **基线**：merge-base 只读导出副本；首轮提交 `d41441aa`、上一轮 `a116d59c` 的 `/tmp` 导出副本仅作对照，已删除
 - **前序报告**：[首轮](./2026-12-07_c99_2b_domains_modules_acceptance.md)、[第 1 轮返工复核](./2026-12-07_c99_2b_domains_modules_acceptance_rework.md)
-- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](./2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW05`～`RW07`
+- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW05`～`RW07`
 - **结论**：**待用户裁定**（硬熔断：复核轮仍有本单范围内的健全性缺陷，不能放行；同类问题第二轮复发，须写结构方案）
 
 ## 1. 门禁事实

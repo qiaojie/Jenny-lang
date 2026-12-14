@@ -154,7 +154,7 @@
 
 - **结论：** 已验收
 - **验收线：** `claude-acceptance`，2026-11-26，验收对象 `64d050f7`（merge-base `538c63ca`）
-- **报告：** [`2026-11-26_paired_sig_closeout_acceptance.md`](../tests/2026-11-26_paired_sig_closeout_acceptance.md)；留出探针目录 [`2026-11-26_paired_sig_closeout_acceptance_probes/`](../tests/2026-11-26_paired_sig_closeout_acceptance_probes/)（43 个用例目录，待验副本与基线副本逐条对照）
+- **报告：** [`2026-11-26_paired_sig_closeout_acceptance.md`](../tests/2026-11-26_paired_sig_closeout_acceptance.md)；留出探针目录 [`2026-11-26_paired_sig_closeout_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/)（43 个用例目录，待验副本与基线副本逐条对照）
 - **门禁（主控实测）：** `regress --full` 41/41，`--catalog` 一致；`patch_census` 7 列零增量；`impact_scan` 预测之外的变化 0 处；新种子 `198873001` 的 `fuzz` 健全性缺陷 0 / 0
 - **修法性质：** `D263`、`D264`、`D265` + `D266`、`D271` 都是根本解决：具体投影只经 `decl_index.resolveAssocChainResult` 一个入口归一，两条按宿主名特判的捷径已删除；检查范围只在 `frontendRun` 一处决定；没有临时补丁
 - **撤回变异：** 本线独立做 4 刀（多块失败关闭、`impl` 关联常量 `E0317`、测试区与声明区分刀、`.jn` 侧补齐视图），另复跑实施方 `M4a`、`M4b` 两刀，都精准转红

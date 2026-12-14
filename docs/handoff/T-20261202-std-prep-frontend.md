@@ -36,7 +36,7 @@
 ## 1. 必读
 
 - 提案与台账：[`P-36 v2`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §1.1、§3.1、§7.1、附录 A/C/D；[`compiler.md`](../ledger/compiler.md) `#d339`、`#d340`。
-- 归档复现探针：[`docs/tests/2026-12-02_p36_p37_review_probes/p36/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`r11b_lru_clean`、`r17_effect_std_probe.mjs`、`r09c_dual_inherent_final`、`r01c_private_import_leak`、`r11c_lru_take_run`）。
+- 归档复现探针：[`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/`](../design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/README.md)（`r11b_lru_clean`、`r17_effect_std_probe.mjs`、`r09c_dual_inherent_final`、`r01c_private_import_leak`、`r11c_lru_take_run`）。
 - 规范与源码：[`next/02 §5.1`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)、[`core/04 §5.1–§5.2`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`predicates.ts`](../../compiler/src/sema/predicates.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts)、[`package.ts`](../../compiler/src/module/package.ts)、[`blueprint_signature.ts`](../../compiler/src/frontend/blueprint_signature.ts)、[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)。
 
 ## 2. 要做什么
@@ -132,7 +132,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线与对象**：`claude-acceptance`，合并后提交 `69f9c491`（基线 merge-base `41148229`）；报告 [`2026-12-02_std_prep_frontend_acceptance.md`](../tests/2026-12-02_std_prep_frontend_acceptance.md)，探针 [`2026-12-02_std_prep_frontend_acceptance_probes/`](../tests/2026-12-02_std_prep_frontend_acceptance_probes/README.md)
+- **验收线与对象**：`claude-acceptance`，合并后提交 `69f9c491`（基线 merge-base `41148229`）；报告 [`2026-12-02_std_prep_frontend_acceptance.md`](../tests/2026-12-02_std_prep_frontend_acceptance.md)，探针 [`2026-12-02_std_prep_frontend_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/README.md)
 - **合格项**：D339 前半与后半、D346、D340 #1、D340 #3 均核对合格（根本修法）；主控实测 `regress --full --with-cli` 44/44、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `956296001` 缺陷 0/0；`compiler/runtime/` 与 `library/builtin/` 改动数 0
 - **退回原因（D340 #2）**：
   1. `surface/02 §4.3` 规则 ③ 要求“该 `impl` 声明在 `Target` 的定义或重导出模块中”，`package.ts` `buildVisibleImplFilter` 没有核对 impl 所在模块：留出探针 `H01`（私有导入模块里的 `impl Secret for Foo`，`Foo` 经门面 `pub import` 重导出）外部包调用 0 诊断放行，规范要求报 `E0339`；

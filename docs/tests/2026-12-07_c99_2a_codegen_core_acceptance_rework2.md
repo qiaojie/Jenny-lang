@@ -5,7 +5,7 @@
 - **复核对象**：`12e05dcc`（返工代码提交 `9c5921c1`；相对 merge-base `caaf8126` 改动 70 个文件）
 - **前序报告**：首轮 [`2026-12-07_c99_2a_codegen_core_acceptance.md`](./2026-12-07_c99_2a_codegen_core_acceptance.md)（F1–F12）、第 1 轮复核 [`2026-12-07_c99_2a_codegen_core_acceptance_rework.md`](./2026-12-07_c99_2a_codegen_core_acceptance_rework.md)（R1）
 - **用户决策**：Q1 选 A，再返工一轮修 R1（`decisions/T-20261207-c99-2a-codegen-core_Q1.md`）
-- **留出探针**：[`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](./2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)，本轮新增 `local/h19_boolopt2.jn`
+- **留出探针**：[`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)，本轮新增 `local/h19_boolopt2.jn`
 - **结论**：**已验收**
 
 ---

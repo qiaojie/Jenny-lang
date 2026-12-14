@@ -99,7 +99,7 @@
 
 - **做了什么**：这一单给解释器加了可选的性能计数钩子：按函数、按循环统计开销，并且能只算被测模块自己的开销。我在全部 3043 个语料单元上把钩子开、关各跑一遍，运行结果、事件流和步数都一致；关掉钩子时生成的代码和改动前逐字节相同；五个维度的留出探针统计也都正确，所以实现本身没有问题。退回的原因是测试没锁住几处关键逻辑：我故意删掉“循环里 return 时外层变量析构不算进循环”和“测试体里直接调用的闭包不算目标模块开销”这两段代码，确实会算错数，但现有测试照样全绿；热点榜排序的两个次级规则也没被测到。实施方只需要补断言，不用改实现。E38 超时我和基线交替各跑了 6 次，两边耗时区间重叠，本单也没改检查器代码，属于机器忙造成的抖动。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m35s · 测试耗时 46m43s · Token 8.91M（in 128 / out 51.6k / think 17.7k / cache 8.67M） · $4.29 · 66 轮
-- **相关产出**：提交 `e70037e1` · [docs/tests/2026-12-05_jrt_profiler_a2_acceptance.md](../../../tests/2026-12-05_jrt_profiler_a2_acceptance.md) · [docs/tests/2026-12-05_jrt_profiler_a2_probes/corpus_parity.ts](../../../tests/2026-12-05_jrt_profiler_a2_probes/corpus_parity.ts)（共 11 个探针文件） · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
+- **相关产出**：提交 `e70037e1` · [docs/tests/2026-12-05_jrt_profiler_a2_acceptance.md](../../../tests/2026-12-05_jrt_profiler_a2_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/corpus_parity.ts](../../../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/corpus_parity.ts)（共 11 个探针文件） · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
 
 #### 步骤 8：返工修改（第 1 轮）（2026-12-06 00:49:26 +09:00）
 

@@ -127,7 +127,7 @@
 
    这与提案第 12 项“复用 `E0317`”不同，按铁律 1 交用户确认（建议以现行 surface/02 §1 为准）。确认前不动这部分。`D77` ②③ 按现状已经完成。
 8. **`D77` ① 现状（实测，待用户确认范围）：** `.jni` 的 `jenny_decl` 里写无修饰符的 `fn`、`struct`、`enum` 都零诊断（surface/02 §1“严禁出现”没有任何检查）。全仓命中：`library/builtin/` 19 处 `@builtin` 内部声明，以及 P-26 自己的 2 个探针件（`probes/same/c.jni`、`v2/fx/app/lib/pj.jni`）。建议对全部顶层声明统一检查、`@builtin` 内建蓝图豁免，新码第 0 步取号。
-9. **复现件已不能直接用：** `docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jn` 故意写了与 `.jni` 不一致的 `struct`，在今天的编译器上整个 `lib` 包都报 `E0114` / `E0115`，`run_rows.py` 的 57 行全部被这两条诊断淹没。第 0 步重测影响面与逐行现状时，把夹具复制到本单 `docs/tests/<日期>_p26_step0/` 下，并拆掉 `ps` / `pj` 的干扰；原证据目录不改。影响面数字（提案 §2）以 `impact_scan` 在新基线上重测为准。
+9. **复现件已不能直接用：** `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jn` 故意写了与 `.jni` 不一致的 `struct`，在今天的编译器上整个 `lib` 包都报 `E0114` / `E0115`，`run_rows.py` 的 57 行全部被这两条诊断淹没。第 0 步重测影响面与逐行现状时，把夹具复制到本单 `docs/tests/<日期>_p26_step0/` 下，并拆掉 `ps` / `pj` 的干扰；原证据目录不改。影响面数字（提案 §2）以 `impact_scan` 在新基线上重测为准。
 10. **门禁分档：** 实施自检跑 `regress` 与 `--catalog`（不跑 `--full` / `--with-cli`）；`--full` 由验收线跑。§3 的两个种子 `fuzz`、`impact_scan` 门禁与 `--allow-vnext` 两遍照旧。
 11. **验收流程：** 本批由新起的编排器后台进程运行，验收线在 `orch/T-20261117-p26-field-visibility-acc` worktree 里自己提交（`T-20261126-orch-acceptance-self-commit`，已合入）。
 

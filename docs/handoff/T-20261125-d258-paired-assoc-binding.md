@@ -28,7 +28,7 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
 - [surface/02](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1“签名与声明一致”（第 22～27 行）与“`impl` 配对按实体目标模式”；
 - [next/01](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.1（关联类型绑定、`Self.Name` 投影与归一）、§1.5（`impl` 目标模式）；
 - [next/08](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0114` 行；
-- 台账 [`D258`](../ledger/compiler.md)；[D247/D248 返工复核报告](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md) §4.3；[留出探针](../tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs) `C10`；
+- 台账 [`D258`](../ledger/compiler.md)；[D247/D248 返工复核报告](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md) §4.3；[留出探针](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs) `C10`；
 - `D247` + `D248` 返工在 `decl_index.ts` `resolveAssocBinding` 里对配对重复登记做了合并去重。本单的检查要在去重**之前**发现不一致，不能被去重掩盖；
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[规范变更 SOP](../rules/spec_change_sop.md)（改 next/08 后跑 `diag-sync` / `diag-check`）。
 

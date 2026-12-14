@@ -20,7 +20,7 @@
 
 ### 第 1 段：设计卡（`152848fa` 之前已提交）
 
-见设计卡 §0～§9 与基线探针 [`docs/tests/2026-12-02_dropeff_baseline_probes/`](../../tests/2026-12-02_dropeff_baseline_probes/README.md)：基准 `cfec213f` 上 8 个负例全部零诊断（应报 `E0204`）。
+见设计卡 §0～§9 与基线探针 [`docs/design/archive/v0.2-acceptance-probes/2026-12-02_dropeff_baseline_probes/`](../../design/archive/v0.2-acceptance-probes/2026-12-02_dropeff_baseline_probes/README.md)：基准 `cfec213f` 上 8 个负例全部零诊断（应报 `E0204`）。
 
 ### 第 2 段：实现与语料
 

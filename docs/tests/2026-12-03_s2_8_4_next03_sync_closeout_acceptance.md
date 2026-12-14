@@ -6,7 +6,7 @@
 - **验收对象提交**：`8e15af4f`（实现提交 `e5138a05`；相对 merge-base `4895bf34` 改动 13 个文件）
 - **基线对照副本**：`/tmp/jenny_orch_export_6GsfrL`（merge-base，只读）
 - **交接单**：[`T-20261202-s2-8-4-next03-sync-closeout.md`](../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
-- **留出探针与复现脚本**：[`2026-12-03_s2_8_4_next03_sync_closeout_probes/`](./2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)
+- **留出探针与复现脚本**：[`2026-12-03_s2_8_4_next03_sync_closeout_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)
 
 ## 结论
 

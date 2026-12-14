@@ -3,7 +3,7 @@
 - **验收方**：`claude-acceptance`（2026-11-29）
 - **验收对象**：`b4109c8e`（实现提交 `5044797a`），相对 merge-base `395aa38a` 改动 74 个文件
 - **交接单**：[`T-20261129-std-prep-assoc-fn.md`](../handoff/T-20261129-std-prep-assoc-fn.md)；**任务日志**：[`T-20261129-std-prep-assoc-fn.md`](../log/tasks/T-20261129-std-prep-assoc-fn.md)
-- **留出探针**：[`2026-11-28_std_prep_assoc_fn_acceptance_probes/`](./2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)
+- **留出探针**：[`2026-11-28_std_prep_assoc_fn_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)
 - **结论**：**退回返工**（缺测试锁 `test_gap`；未发现健全性缺陷）
 
 ## 1. 门禁实测（主控在导出副本上代跑，验收线直接采用）
@@ -44,7 +44,7 @@
 
 ## 4. 五维留出探针
 
-明细见[探针 README](./2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)。
+明细见[探针 README](../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)。
 
 | 维度 | 探针 | 结果 |
 | :-- | :-- | :-- |

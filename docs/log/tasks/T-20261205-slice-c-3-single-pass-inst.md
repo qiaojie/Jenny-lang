@@ -192,27 +192,27 @@
 经全仓 `git grep` 扫描与基线实测（`HEAD = afd58652`），预期 `impact_scan.ts` 全部可比文件中发生诊断变化的文件如下：
 
 - `expected_new_accept`（3 个，按第 0 步核对补充第 1 条补齐 `b05_generic_struct_vec.jn`）：
-  - `docs/tests/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn`：基线抛 `TyCoverageError`（`CallExpr` 缺 `ty`）→ 修复 `D282` 后零诊断通过；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn`：基线抛 `TyCoverageError`（`CallExpr` 缺 `ty`）→ 修复 `D282` 后零诊断通过；
   - `docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/k01_generic_struct_vecnew.jn`：基线抛 `TyCoverageError`（`ConstructExpr` 缺 `ty`）→ 修复 `D331` 后零诊断通过；
   - `docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b05_generic_struct_vec.jn`：基线抛 `TyCoverageError`（`ConstructExpr@12:22`，与 `k01` 同根 `D331`）→ 修复 `D331` 后零诊断通过；
 - `expected_other_change`（4 个，含 1 个 `D347` + 3 个 `D318` 预警）：
-  - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn`：基线仅对照 `f4` 报 `E0345 ×1` → 修复 `D347`（`Q1=A`）后 `f1`～`f4` 报 `E0345 ×4`；
-  - `docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn`、`docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn`、`docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn`：设计卡 §5.1 第 4 项预警的不同根 `D318` 语句位探针（基线抛 `TyCoverageError`，单趟实例化收口后可能转为失败关闭 `E0348`；无论是否命中均**不关闭 `D318`**，实施后按实测在日志注记）；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn`：基线仅对照 `f4` 报 `E0345 ×1` → 修复 `D347`（`Q1=A`）后 `f1`～`f4` 报 `E0345 ×4`；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn`、`docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn`、`docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn`：设计卡 §5.1 第 4 项预警的不同根 `D318` 语句位探针（基线抛 `TyCoverageError`，单趟实例化收口后可能转为失败关闭 `E0348`；无论是否命中均**不关闭 `D318`**，实施后按实测在日志注记）；
 - `expected_new_reject`（0 个）：全仓现有可比文件中无新增拒绝（`E0345-P44`/`P48`/`P97`、`W0304-P2`/`P5` 中 `f(null) == ...` 经逐文件核实均为非泛型具体 `T?` 形参函数）。
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn",
     "docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b05_generic_struct_vec.jn",
     "docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/k01_generic_struct_vecnew.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn",
-    "docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn",
-    "docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn",
-    "docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn"
   ]
 }
 ```
@@ -277,9 +277,9 @@
 
 1. **`docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b05_generic_struct_vec.jn`（与 `k01` 同根 `D331`）**：在 `78143758` 上 `jenny check` 实测 **0 诊断通过**（已列 `expected_new_accept`，无剩余诊断）。
 2. **`D318` 语句位 3 个历史探针（红线核查，不关闭 `D318`）**：
-   - `docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn`：仍抛 `TyCoverageError`（`CallExpr@6:28`，与基线完全一致）；
-   - `docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn`：仍抛 `TyCoverageError`（`CallExpr@5:28`，与基线完全一致）；
-   - `docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn`：仍抛 `TyCoverageError`（`CallExpr@5:34`，与基线完全一致）；
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn`：仍抛 `TyCoverageError`（`CallExpr@6:28`，与基线完全一致）；
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn`：仍抛 `TyCoverageError`（`CallExpr@5:28`，与基线完全一致）；
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn`：仍抛 `TyCoverageError`（`CallExpr@5:34`，与基线完全一致）；
    - 结论：严守第 0 步核对补充确认项 2 红线，未触碰 `D318` 提供者分支，**不关闭 `D318`**。
 
 ### 6.4 失败关闭防线 `FC-1`～`FC-12` 精确 `文件:行号` 回填（`78143758`）
@@ -352,7 +352,7 @@
 | **回归目录一致性** | `cd compiler && node tools/regress.ts --catalog`（经 `verify`） | **一致** |
 | **全仓影响扫描** | `impact_scan`（经 `verify`） | **✅ PASS，预测外变化 0 处** |
 | **`patch_census` 自动实跑** | `python3 docs/tests/patch_census.py compiler`（经 `verify`） | **全仓 `S=78 F=29 T=5(-4) R=243(-19) W=127 K=47 G=12`**（`decl_check*` `T=0`、`R -19`，返工零新增补丁） |
-| **关键验收探针复测（13 文件）** | `node compiler/src/jenny.ts check docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/<probe>` | `c01`: 2× `E0345`（0 `E0312`）；`c12`/`c13`: 1× `E0345`；`c14`/`c15`: 2× `E0345`（0 `E0339`）；`c16`: 3× `E0345`（0 `E0312`/0 `E0339`）；`c07`/`c17`/`c19`/`a14`: **0 诊断通过**；`a01`: `E0311` + `E0345`；`a02`: 1× `E0345`；`a13`: 1× `E0345` |
+| **关键验收探针复测（13 文件）** | `node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/<probe>` | `c01`: 2× `E0345`（0 `E0312`）；`c12`/`c13`: 1× `E0345`；`c14`/`c15`: 2× `E0345`（0 `E0339`）；`c16`: 3× `E0345`（0 `E0312`/0 `E0339`）；`c07`/`c17`/`c19`/`a14`: **0 诊断通过**；`a01`: `E0311` + `E0345`；`a02`: 1× `E0345`；`a13`: 1× `E0345` |
 
 ### 7.4 返工导出副本 4 刀撤回变异实测（在 `git archive 3b11b41f` 临时副本执行并清理）
 

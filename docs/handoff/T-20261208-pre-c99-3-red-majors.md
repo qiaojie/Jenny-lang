@@ -6,7 +6,7 @@
 - **必读：**
   - [`docs/ledger/compiler.md`](../ledger/compiler.md) 条目 [`D404`](../ledger/compiler.md#d404)、[`D405`](../ledger/compiler.md#d405)、[`D406`](../ledger/compiler.md#d406)、[`D396`](../ledger/compiler.md#d396)
   - [`docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md) §3（`D404`/`D405`/`D406` 实测复现与关联风险）
-  - [`docs/tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md) 与探针 [`run_probes.mjs`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs)（`D04`–`D13`）
+  - [`docs/tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md) 与探针 [`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs)（`D04`–`D13`）
   - 现行规范：[`R03` §1.1 / §1.2 / §1.5 `IT-1`](../design/specs/reference/03_traits_and_generics.md)、[`R15` `E0513`/`E0516`](../design/specs/reference/15_diagnostics_registry.md)、[`R13`](../design/specs/reference/13_gc_and_managed_heap.md)
   - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)
 - **结构设计卡：** **必需（`step0_required: true`）**——第 0 步先在任务日志 `docs/log/tasks/T-20261208-pre-c99-3-red-majors.md` 写完整 4 项触点扫描、单一真值源改法、失败关闭防线（FC 清单）与 `impact-predict` 代码块，经 `claude-acceptance` 核对通过后再进入编码
@@ -40,7 +40,7 @@
 ### 3.1 🔴 [`D404`](../ledger/compiler.md#d404)：C99 `return` 局部可变容器二次释放（`attempting double-free`）
 
 - **已核触点**：`compiler/src/backend/c99/emit_stmt.ts:1196–1240`（`emitReturnStmt` 与 `consumeValOwnership`）；同步普查 `emit_expr.ts` / `emit_stmt.ts` 中所有隐式移出路径（如块尾表达式返回值、`if`/`match` 分支返回局部、`var` 局部 `Vec`/`String`/`heap`/含堆成员结构体/`Vec<gc T>`）。
-- **复现探针**：`docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW11_temp_field_matrix2/{m3.jn,k2.jn,k4.jn}`。
+- **复现探针**：`docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW11_temp_field_matrix2/{m3.jn,k2.jn,k4.jn}`。
 - **根本修法**：统一令 `return local`（含 `var` 与 `val`、写过的 `Vec<T>`/`SlotBuf<T>`/`String`/`heap`/自定义聚合体）与 `return own local` 走同一所有权移出失活路径，返回拷贝完成后立刻将源局部 `_alive` 置 `false`（并按需清零 GC 影子槽），彻底杜绝 `emitScopeExitDrops` 对已返出局部二次析构。
 - **回归锁**：在 `compiler/tests/c99/core_tests.ts`（或 `domains_modules_tests.ts`，均由 `E49` 驱动）新增回归矩阵，覆盖 `var`/`val` × `Vec<i64>` / `Vec<gc T>` / `String` / 含 `Vec` 结构体 × 直接 `return v` 与条件分支 `return v`，在 Linux `--sanitize=address,undefined` 与 `JENNY_RT_AUDIT_ALLOC=1` 下 `live_allocs == 0`、0 报错。
 
@@ -50,7 +50,7 @@
   - `:468–474` `BinaryExpr`：去掉 `e.op !== "==" && e.op !== "!="` 的错误排除（只要左操作数为用户名义类型或泛型形参且可能解析到用户 `@operator` / `impl Eq` / `impl Ord` 方法，即按保守口径判为可能命中安全点）；
   - `IndexExpr`（及 `IndexAssign`）：不再只递归子表达式，对目标为用户名义类型且可能带 `@operator("[]")` / `@operator("[]=")` 的表达式判为安全点；
   - 同步普查 `UnaryExpr`（含用户 `@operator`）、`ForStmt` 及复合赋值等算符点位，确保 14 个白名单用户算符全覆盖。
-- **复现探针**：`docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW12_user_op_safepoint/{q1_user_index.jn,q2_user_eq.jn}`。
+- **复现探针**：`docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW12_user_op_safepoint/{q1_user_index.jn,q2_user_eq.jn}`。
 - **回归锁**：在 `compiler/tests/lower/gc_lower_tests.ts`（`E44`）补齐 `q1`/`q2` 同构计划层锁（断言匿名临时宿主写入 `tempRootByExpr`），并确认 `q1`/`q2` 在 `jrt` 默认档与 `--gc-audit=stress` 档均 0 漏根。
 
 ### 3.3 ⚪ [`D405`](../ledger/compiler.md#d405)：C99 后端补齐 14 个白名单用户 `@operator` 方法单态化与调用生成
@@ -68,7 +68,7 @@
   - **检查器**：`compiler/src/verify/decl_check/decl_rules.ts:544–568`（固有 `impl` 孤儿检查）、`decl_index.ts`、`impl_pat.ts`、以及 `compiler/src/verify/borrow_cfg/`（确认 `impl Alias` 展开后方法借用签名与 `impl S` 走同一目标键，且 `impl A` 与 `impl S` 同名方法正确触发 `E0317` 重叠冲突！）；
   - **后端**：`compiler/src/backend/js/gen.ts:868–894`（`collectImpl` 的 `implOwner(it)` 展开类型别名到真实名义类型键）、`compiler/src/backend/lower/mono.ts` & `gc_guards.ts` & `gc_roots.ts` & `compiler/src/backend/c99/`（确保 `type A = S; impl A { ... }` 在 `jrt` 与 C99 均正常分派）；
   - **规范与真值源**：同步 [`R03 §1.1` 第 2 条](../design/specs/reference/03_traits_and_generics.md#L24) 与 [`R15` `E0513`](../design/specs/reference/15_diagnostics_registry.md#L145)（仅补写方案 A1 口径），跑 `diag-sync` + `diag-check` + `spec_audit`。
-- **复现探针**：`docs/tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs` 的 `D04`–`D13`。
+- **复现探针**：`docs/design/archive/v0.2-acceptance-probes/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs` 的 `D04`–`D13`。
 - **回归锁**：在 `compiler/tests/spec_corpus/E0513/` 补充正反例语料（覆盖：`type V = Vec<i64>; impl V` 报 `E0513`、`type I = i64; impl I` 报 `E0513`、`type MS = mut []i64; impl MS` 报 `E0513`、`type T = (i64, i64); impl T` 报 `E0513`、`type H = heap S; impl H` 报 `E0516`、`type A = S; impl A` 合法且 `jrt` + C99 均可调用 `s.n()`、以及多级别名与 `impl A`+`impl S` 同名方法冲突报 `E0317`）。
 
 ---

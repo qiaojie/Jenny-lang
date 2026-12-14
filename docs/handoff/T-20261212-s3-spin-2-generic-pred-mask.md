@@ -19,7 +19,7 @@
    - [`docs/design/specs/reference/19_comptime_and_spin.md`](../design/specs/reference/19_comptime_and_spin.md)（`R19`）
    - [`docs/design/specs/reference/03_traits_and_generics.md`](../design/specs/reference/03_traits_and_generics.md)（`R03 §3.2`/`§3.3`/`§4.1`/`§4.2`）
 2. **现行参考探针目录**：
-   - `docs/tests/2026-11-17_p30_spin_probes/`（重点对应 `p03_spin_if_branch_type_mismatch_neg.jn`、`p04`、`p05`、`p06_spin_if_generic_user_trait_neg.jn`）
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`（重点对应 `p03_spin_if_branch_type_mismatch_neg.jn`、`p04`、`p05`、`p06_spin_if_generic_user_trait_neg.jn`）
 3. **必读工程规则**：
    - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
    - [`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)

@@ -29,7 +29,7 @@
 
 ## 3. 撤回变异（7 刀，各在 `os.tmpdir()` 独立副本只改一处）
 
-脚本：[`2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs`](./2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs)（本轮新增 M7；M5 另跑诊断单测）
+脚本：[`2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs)（本轮新增 M7；M5 另跑诊断单测）
 
 | 刀 | 撤回内容 | 实测 | 判定 |
 | :--- | :--- | :--- | :--- |
@@ -43,7 +43,7 @@
 
 ## 4. 五维留出探针（56 格）
 
-脚本：[`run_probes.mjs`](./2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs) + [`probes.mjs`](./2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs)；在待验副本与 merge-base 基线副本上同跑。上一轮 49 格之外，本轮新增 7 格专门检查 R1 修复后“豁免是否过宽”（H17～H19e）。
+脚本：[`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs) + [`probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs)；在待验副本与 merge-base 基线副本上同跑。上一轮 49 格之外，本轮新增 7 格专门检查 R1 修复后“豁免是否过宽”（H17～H19e）。
 
 **实测：首跑 55 格符合、1 格不符（H19）；H19 经核定为 R4 允许的漏报（见下），改期望后 56/56 符合。**
 

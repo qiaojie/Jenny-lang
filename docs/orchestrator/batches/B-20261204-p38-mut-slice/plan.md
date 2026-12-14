@@ -93,7 +93,7 @@
 
 - **做了什么**：这一步把切片拆成只读 []T 和可写 mut []T，重写了借用检查器，并修了 mut dyn 和 arena 的几个大漏洞。我写的 60 多个独立探针和 6 刀撤回变异里，借用检查器、跨模块、arena 运行期检查都按预期工作。但发现一个新问题：修 D371 时生成代码的那一步，只在程序用了 gc 时才和检查器用同一套判断；普通程序里，一个同时装着 Vec 和切片的元组写 own 不会被移走，结果同一块内存被释放两次（DOUBLE_DROP）。改动前的版本跑同样的程序是正常的，所以退回实施线，让它统一用检查器那套判断并补回归测试，修改范围只有一个函数。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m56s · 测试耗时 5m38s · Token 10.21M（in 158 / out 56.7k / think 12.4k / cache 9.97M） · $4.61 · 82 轮
-- **相关产出**：提交 `6374d682` · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance.md](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md) · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn)（共 81 个探针文件） · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
+- **相关产出**：提交 `6374d682` · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance.md](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn)（共 81 个探针文件） · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
 
 #### 步骤 6：返工修改（第 1 轮）（2026-12-04 12:37:23 +09:00）
 
@@ -111,7 +111,7 @@
 
 - **做了什么**：上一轮查出的“释放两次”问题已经修好：生成代码现在不管程序有没有用 gc，都和检查器用同一套判断，我之前写的 74 个探针和新补的 11 个全部通过。不过我做了个反向试验：把这次修复的关键一行删掉，现有测试照样全过，只有我新写的探针报错。被漏掉的恰好是 D371 当初被发现时那种写法：不用 gc 的程序里，从 arena 借出的可写切片先 own 一下再接着用。代码本身没问题，退回去只要补一条测试、再记一刀验证，修完就能收尾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m22s · 测试耗时 5m40s · Token 4.38M（in 40 / out 20.8k / think 4.5k / cache 4.31M） · $1.69 · 21 轮
-- **相关产出**：提交 `162275c3` · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/H70_d371_arena_nongc.jn](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/H70_d371_arena_nongc.jn)（共 8 个探针文件） · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md) · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
+- **相关产出**：提交 `162275c3` · [docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/H70_d371_arena_nongc.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/H70_d371_arena_nongc.jn)（共 8 个探针文件） · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md) · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
 
 #### 步骤 9：返工修改（第 2 轮）（2026-12-04 13:03:57 +09:00）
 
@@ -167,7 +167,7 @@
 
 - **做了什么**：这一单给参考执行器 jrt 加了一个独占借用“哨兵”：程序绕过检查器同时写同一块数据时，运行期会当场报错。它在该报错的地方都报了，形式化和知识包也已同步。但我写的留出探针发现，它也会冤枉合法程序：像 `once(mut c) + c.x`、`first(v.as_mut_slice()) + v[0]`、`if f(v.as_mut_slice()) > 0 { v.push(1) }` 这类检查器放行、旧版正常运行的常见写法，现在会误报，其中第二种还是知识包亲自推荐的写法。原因是借用标记挂在“整条语句的临时值”上，要到语句结束才释放，比检查器认定的借用结束点晚。这是本单引入、根因清楚的局部问题，退回实施线修一轮即可。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m38s · 测试耗时 5m43s · Token 9.78M（in 134 / out 49.2k / think 13.1k / cache 9.52M） · $4.53 · 71 轮
-- **相关产出**：提交 `932e76bf` · [docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md](../../../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md) · [docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/byp/B01_bypass.jn](../../../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/byp/B01_bypass.jn)（共 26 个探针文件） · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
+- **相关产出**：提交 `932e76bf` · [docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md](../../../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/byp/B01_bypass.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/byp/B01_bypass.jn)（共 26 个探针文件） · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
 
 #### 步骤 6：返工修改（第 1 轮）（2026-12-04 16:13:03 +09:00）
 
@@ -185,7 +185,7 @@
 
 - **做了什么**：上一轮退回的问题是：运行期的独占借用检查会把合法写法误报成违规，比如 `if f(v.as_mut_slice()) > 0 { v.push(1) }`。这一轮实施方让借用标记在“这次调用或运算用完”时就释放，不再拖到整条语句结束。我复测了上轮的 12 个误报，另写了 15 种没点名的同类写法，全部正常运行、算出的值都对；又写了 8 个真违规的绕检程序，依然都能抓到，说明没有因为提前释放而放过真问题。门禁全绿，形式化台账 FM2 和 P-38 提案已标为已验收；todo.md 里那个复选框验收线没有写权限，需要合入后补勾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m14s · 测试耗时 5m43s · Token 6.28M（in 50 / out 22.9k / think 5.2k / cache 5.99M） · $3.82 · 26 轮
-- **相关产出**：提交 `9e3a38a0` · [docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/rework/byp/C01_carried_reborrow.jn](../../../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/rework/byp/C01_carried_reborrow.jn)（共 17 个探针文件） · [docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md](../../../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md) · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
+- **相关产出**：提交 `9e3a38a0` · [docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/rework/byp/C01_carried_reborrow.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/rework/byp/C01_carried_reborrow.jn)（共 17 个探针文件） · [docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md](../../../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md) · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
 
 #### 步骤 9：合入本地 develop 并关闭（2026-12-04 16:32:40 +09:00）
 

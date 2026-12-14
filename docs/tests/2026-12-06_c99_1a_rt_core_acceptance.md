@@ -4,7 +4,7 @@
 - **验收日期**：2026-12-07（报告文件名按编排提示词定为 `2026-12-06_c99_1a_rt_core_acceptance.md`）
 - **验收对象**：工作分支 `orch/T-20261207-c99-1a-rt-core` 提交 `9dd160c2`（实现提交 `13f4ba3c`，相对 merge-base `2b3969a7` 改动 28 个文件）
 - **交接单**：[`docs/handoff/T-20261207-c99-1a-rt-core.md`](../handoff/T-20261207-c99-1a-rt-core.md)；任务日志：[`docs/log/tasks/T-20261207-c99-1a-rt-core.md`](../log/tasks/T-20261207-c99-1a-rt-core.md)
-- **留出探针**：[`2026-12-06_c99_1a_rt_core_probes/`](./2026-12-06_c99_1a_rt_core_probes/README.md)
+- **留出探针**：[`2026-12-06_c99_1a_rt_core_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/README.md)
 - **结论**：**退回返工**（实现本身经留出探针核对正确、健全性缺陷 0；但 3 处门禁/测试锁缺口与 1 处生产构建警告需补，详见 §6）
 
 ---
@@ -73,7 +73,7 @@
 
 本单是纯 C 运行时，五维映射为：① 本模块直接 API 正反例；② 真实上限（白盒 `#include` 源文件直接置 `gen`/`borrow`/`rc` 到 `0xFFFFFFFE` 等，而非测试钩子调低上限）；③ 跨模块重入（析构钩子内建句柄、钩子内访问其他表项、级联析构）；④ 构建配置维度（clang/gcc × 64/32 位 × ST1/ST0 × 消毒器 × 强制分块 × 默认生产配置）；⑤ 失败关闭子进程（生产构建真实进程退出）。
 
-**实测**：`bash docs/tests/2026-12-06_c99_1a_rt_core_probes/run_probes.sh` → **64 通过 / 4 失败**（2 编译器 × 34 格）。
+**实测**：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/run_probes.sh` → **64 通过 / 4 失败**（2 编译器 × 34 格）。
 
 | 编号 | 内容 | clang | gcc |
 | :---: | :--- | :---: | :---: |
@@ -111,7 +111,7 @@ H21-W 四格失败即 F1；64 位默认生产构建去掉 `-Werror` 后 `nm -g` 
 1. **F2**：`compiler/tests/c99_rt/run_tests.ts` 消毒器档加 `-fno-sanitize-recover=all`（并建议驱动对任一档 stderr 含 `runtime error:` 一律判红）；任务日志补记“注入有符号溢出 UB → `E48` 消毒器档变红”的撤回变异实测输出。
 2. **F3**：`runtime/c99/tests/test_rt_handle.c` 补 `Destroying` 协议锁：(a) 主柄析构时有活 guard → `Deferred` → `__jn_handle_table_destroy` 跳过 → 归还 guard 后**不得**析构、轻微事件计数 +1、`gen` 不重复递增；(b) `Live` 表项带活 guard 被防御跳过，同样归还后不析构，`Drained` 后 `get` 得 `Invalid`。任务日志记录“删 `handle_finish_deferred_if_ready` 中 `g_htab.state == JN_HTAB_OPEN` 判定 → `E48` 变红”的实测输出。
 3. **F1**：消除 64 位默认生产构建的 `vm_release` 未使用警告（例如把它与唯一调用方一起放进测试宏门控，或给出其他不引入新语义的处理）；`run_tests.ts` 新增“全模块默认生产配置”档：四个 `.c` 全编、不定义 `JENNY_RT_TEST_FATAL_TRAP`、`-Werror`、64 位（宿主支持时加 32 位），并对产物 `nm -g` 断言零 `_for_test` 符号。
-4. 同步更新任务日志实测数字、`regression_catalog.md` `E48` 行（目标值/实测）与交接单完成汇总；返工后 `node docs/tests/2026-12-06_c99_1a_rt_core_probes/run_probes.sh` 应为全绿（复核轮将复跑）。
+4. 同步更新任务日志实测数字、`regression_catalog.md` `E48` 行（目标值/实测）与交接单完成汇总；返工后 `node docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/run_probes.sh` 应为全绿（复核轮将复跑）。
 
 ## 需留意事项（告知）
 

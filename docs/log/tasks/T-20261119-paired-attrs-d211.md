@@ -79,8 +79,8 @@
 - 文件：当前树 3635 个；可比 3623 个；只在当前有 12 个（新增 6 条语料）；内容不同 0。
 - 结果：**相同 3616；新增拒绝 4；新增接受 2；其他诊断变化 1**。`library/builtin/`、`library/std/`、`benchmarks/`、既有语料零变化。
 - 逐条对账：
-  - 新增拒绝（4）：`docs/tests/2026-11-19_paired_acceptance_probes/e04_alias_restated_diff/case.{jn,jni}`、`e05_trait_restated_diff/case.{jn,jni}`（均报 `E0114`，对应 `D211`）。
-  - 新增接受（2）：`docs/tests/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.{jn,jni}`（原 `E0114` 消失，对应 `U1`）。
+  - 新增拒绝（4）：`docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/e04_alias_restated_diff/case.{jn,jni}`、`e05_trait_restated_diff/case.{jn,jni}`（均报 `E0114`，对应 `D211`）。
+  - 新增接受（2）：`docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.{jn,jni}`（原 `E0114` 消失，对应 `U1`）。
   - 其他诊断变化（1）：归档文件 `library/archive/v2.0_std/ffi/c_abi.jn`（原有 54 错 → 61 错，新增 7 条 `E0112` 为配对 `c_abi.jni` 上旧 v2.0 `@bits` / `@extern_c` 由 `check_file.ts` 透传所致，非新增拒绝）。
 
 ### 5.3 补丁指标（`patch_census.py`：`73d9ecc5` vs `49be1658` 导出副本）

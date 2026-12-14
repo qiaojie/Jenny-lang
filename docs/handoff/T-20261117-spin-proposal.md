@@ -48,7 +48,7 @@
 
 动机与现状实测、三方取舍、语义与推演（第 2 个问题必须有纸面推演）、正反例表、落地触点清单、实施拆分、回测反查、待裁定项。
 
-- **正反例表：** 每行写“现状（检查器 / `jrt`）”和“落地后”，现状一栏全部实测。探针放在 `docs/tests/2026-11-17_p30_spin_probes/`（日期按实际），附运行脚本与结果文件。
+- **正反例表：** 每行写“现状（检查器 / `jrt`）”和“落地后”，现状一栏全部实测。探针放在 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`（日期按实际），附运行脚本与结果文件。
 - **用例要覆盖：**
   - `@spin if` 两分支类型不同；
   - 未选中分支里有类型错误；
@@ -96,7 +96,7 @@
        - **问题 8（`.jni` 与跨模块可见性）**：补齐 `SpinDecl` 的 `[Visibility]`、`[TypeParams]` 与 `@spin dsl` 文法，明确公开契约签名在 `.jni`、生成实现在 `.jn` $\rightarrow$ `.spun`。
        - **问题 9（与 `P-29` `...T` 及 `P-16` 的边界）**：模式 I 支持已物化元组 `(...T)` 上的 `sizeof` / `alignof` / `typeid` 与 `(...T) is TrivialCopy`；模式 II 的两阶段 `.spun` 架构直接为 `P-29` 变长包展开与 `P-16` 结构展开提供零冲突底座。
        - **问题 10（真值源与诊断码）**：给出 `SpinDecl` / `SpinExpr`（含 `@spin dsl`）EBNF 修订，对比复用 `E0344` 与新增 `E0355_SPIN_EVAL_ERROR` 方案。
-  2. **现状实测探针集（18 个探针 + 运行脚本 + 原始输出）**：[`docs/tests/2026-11-17_p30_spin_probes/`](../tests/2026-11-17_p30_spin_probes/README.md)（含 [`run_all.ts`](../tests/2026-11-17_p30_spin_probes/run_all.ts) 与 [`results_current.txt`](../tests/2026-11-17_p30_spin_probes/results_current.txt)），实测额外检出非块尾语句位置 `@spin if` 触发 `TyCoverageError` ICE（`p02b`、`p15`）及 `resolver.ts` 漏绑 `@spin fn` 形参作用域（`p09`～`p14`）等实现断链。
+  2. **现状实测探针集（18 个探针 + 运行脚本 + 原始输出）**：[`docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/README.md)（含 [`run_all.ts`](../design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/run_all.ts) 与 [`results_current.txt`](../design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/results_current.txt)），实测额外检出非块尾语句位置 `@spin if` 触发 `TyCoverageError` ICE（`p02b`、`p15`）及 `resolver.ts` 漏绑 `@spin fn` 形参作用域（`p09`～`p14`）等实现断链。
   3. **提案索引与 `P-07` 卷首更新**：
      - [`docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md`](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 卷首已加注“§2.1、§2.2 由 `P-30` 接续”；
      - [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 与 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) 已登记 `P-30`（状态“待评审”）。

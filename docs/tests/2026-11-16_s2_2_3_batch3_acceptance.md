@@ -3,7 +3,7 @@
 - **任务：** [`T-20261116-s2-2-3-batch3`](../handoff/T-20261116-s2-2-3-batch3.md)，[实施方日志](../log/tasks/T-20261116-s2-2-3-batch3.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/archive/s2_2_3_jrt_handle_borrow_design.md) v2 §2.8、§9 Batch 3，附录 F
 - **被验提交：** `1ba316e4`（规范）、`96c17732`（`D140`）、`d3d2ab22`（`D141`）、`4f129860`（`D142`）、`16dc7ed5`（Batch 3）、`68a13c31`（`D140` 区分格）、`9fff3189`（日志）；起点 `6bafffbd`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
-- **留出探针：** [`2026-11-16_s2_2_3_batch3_acceptance_probes/`](./2026-11-16_s2_2_3_batch3_acceptance_probes/)：
+- **留出探针：** [`2026-11-16_s2_2_3_batch3_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-16_s2_2_3_batch3_acceptance_probes/)：
   - 4 个 `.jn`，`b3a_probes.sh` 在起点和终态上各跑一遍，输出 `results.txt`；
   - 1 个直接调 `Runtime` 的 `c03_destroy.ts`。它引用主检出的 `jrt.ts`，所以只在终态上有意义；
   - 撤回变异脚本 `b3a_mutate.py` / `b3a_run.sh`，输出 `mutation_results.txt`；

@@ -169,7 +169,7 @@
 ## 验收结论
 
 - **结论：** 不通过（待用户裁定）
-- **验收线：** `claude-acceptance`（2026-11-23），验收对象 `5bdee34f`，报告 [`2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)，探针 [`2026-11-23_s2_3_1a_arena_gate_typing_probes/`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/)
+- **验收线：** `claude-acceptance`（2026-11-23），验收对象 `5bdee34f`，报告 [`2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)，探针 [`2026-11-23_s2_3_1a_arena_gate_typing_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/)
 - **门禁（主控实测）：** `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0 处、新种子 `20280012` fuzz 0/0。
 - **挂红原因（健全性红线，`soundness_defects = 3`）：**
   1. **F1（本单引入）：** 用结构模式解构无品牌 arena 指针（`if n is Node { kind: k }`、`match n { Node { kind: k } -> … }`，`n` 为 `null` 也一样）0 错误接受，绕过 `get()` 校验直接读字段；FC-1 失败关闭漏了这条路径（next/04 §4.1 → `E0329` / `E0216`）。

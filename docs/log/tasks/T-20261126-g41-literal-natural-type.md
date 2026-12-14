@@ -20,9 +20,9 @@
 
 ## 第 0 步：现状矩阵重测与正反例表（交接单 §5 #1 & SOP §3 第 1 步）
 
-复测脚本已提交至 [`docs/tests/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs`](../../tests/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs)（说明见 [`README.md`](../../tests/2026-11-27_g41_literal_natural_type_step0/README.md)），仓库根执行 `node docs/tests/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs` 可一键复现以下全 127 格实测。
+复测脚本已提交至 [`docs/design/archive/v0.2-acceptance-probes/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs`](../../design/archive/v0.2-acceptance-probes/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs)（说明见 [`README.md`](../../design/archive/v0.2-acceptance-probes/2026-11-27_g41_literal_natural_type_step0/README.md)），仓库根执行 `node docs/design/archive/v0.2-acceptance-probes/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs` 可一键复现以下全 127 格实测。
 
-### 1.1 起草探针全量重测（`docs/tests/2026-11-26_g41_drafting_probes/`，32 支）
+### 1.1 起草探针全量重测（`docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/`，32 支）
 
 在 `P-29` 第一步合入后基线 `37dbaf9b` 上实测，全部 32 支结果与 `b41639ca` 逐项一致：
 
@@ -263,7 +263,7 @@
 
 - **现行 `library/`（`builtin/`、`std/`、`patterns/`）与 `benchmarks/`**：**0 变化**。
 - **`expected_new_reject`**：**0 个**（全仓无既有零诊断文件含无约束 `null` 或 `[]`）。
-- **`expected_new_accept`**：**10 个**——9 个落在 `docs/tests/2026-11-26_g41_drafting_probes/`（标量比较 3、`D288` 窄整型数组/嵌套 3、`D295` 崩溃 2、泛型全字面量元组 1），以及实施期全仓 `impact_scan` 实测补录的 1 个历史探针 `docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn`（`return (1, 2).eq((1, 2))`，基线因方法接收者只认标量报 `E0348`，本单设计卡 §2.2 #5 将方法接收者 `bt0` 收口至 `resolveExprType` 后按目标规则接受；第 0 步仅按 `E0312` / `TyCoverageError` 检索故未预先命中，详见文末“需留意事项”）。
+- **`expected_new_accept`**：**10 个**——9 个落在 `docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/`（标量比较 3、`D288` 窄整型数组/嵌套 3、`D295` 崩溃 2、泛型全字面量元组 1），以及实施期全仓 `impact_scan` 实测补录的 1 个历史探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d03_methods.jn`（`return (1, 2).eq((1, 2))`，基线因方法接收者只认标量报 `E0348`，本单设计卡 §2.2 #5 将方法接收者 `bt0` 收口至 `resolveExprType` 后按目标规则接受；第 0 步仅按 `E0312` / `TyCoverageError` 检索故未预先命中，详见文末“需留意事项”）。
 - **`expected_other_change`**：**38 个**（`compiler/tests/` 3 个 [含 `E0312-N2.jn` 列号从 `(` 精准移至 `null`]、`docs/tests/` 11 个 [8 个历史探针去掉多余 `E0312` + `a_oob.jn` 去多余 `E0345` + `empty_arr.jn` 崩溃转 `E0312` + `null_t.jn` 列号移至 `null`]、只读归档 `library/archive/v2.0_std/` 24 个既有报错文件去掉其中 `E0312`）。
 - 注：`E0312-N1.jn` 与 `E0311-N20.jn` 已在实施阶段翻转/更新文件内容，`impact_scan` 按 sha256 不同自动跳过，不计入差异；`--allow-vnext` 下的实际差异集合与默认门禁**完全一致**（均为 `newReject 0 / newAccept 10 / otherChange 38`）。
 
@@ -271,32 +271,32 @@
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/a_narrow.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/a_narrow_r.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/generic_noexp.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/match_t.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/nest_at.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/nest_narrow.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/s_flt_eq.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/s_int_eq.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/s_int_lt.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d03_methods.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/a_narrow.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/a_narrow_r.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/generic_noexp.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/match_t.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/nest_at.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/nest_narrow.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/s_flt_eq.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/s_int_eq.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/s_int_lt.jn"
   ],
   "expected_other_change": [
     "compiler/tests/lexer/corpus/mvp_sample.jn",
     "compiler/tests/parser/corpus/full_constructs.jn",
     "compiler/tests/spec_corpus/E0312/E0312-N2.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a2_loop_drop.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a3_ok.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/e312_a.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/e312_b.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/e312_d.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn",
-    "docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn",
-    "docs/tests/2026-11-20_p32_1_acceptance_probes/q08_mix_in_param.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/a_oob.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/empty_arr.jn",
-    "docs/tests/2026-11-26_g41_drafting_probes/null_t.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a2_loop_drop.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a3_ok.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/e312_a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/e312_b.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/e312_d.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-20_p32_1_acceptance_probes/q08_mix_in_param.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/a_oob.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/empty_arr.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/null_t.jn",
     "library/archive/v2.0_std/core/any.jn",
     "library/archive/v2.0_std/core/cmp.jni",
     "library/archive/v2.0_std/core/error.jn",
@@ -416,7 +416,7 @@
 - 种子 `311762007` 已从并追加登记到 [`docs/orchestrator/batches/B-20261126-wave1-tail/fuzz_seeds.json`](../../orchestrator/batches/B-20261126-wave1-tail/fuzz_seeds.json)（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`。
 - 实测：接受 351（干净 254、未验证 97，**健全性缺陷 0（内存）/ 0（类型）**）；拒绝 1744（违例 218、illtyped 482、内存规则无违例 161、内存规则未验证 125、非内存规则 758）；疑似误拒率 48.2%（161 / 334）；225,350 步；R5b 0。
 
-#### （3）第 0 步 127 格矩阵复测（`node docs/tests/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs`）
+#### （3）第 0 步 127 格矩阵复测（`node docs/design/archive/v0.2-acceptance-probes/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs`）
 - **127 / 127 格全部精准命中锁定目标**（32 支起草探针全对 + 70 格正交矩阵全对，零“或”字歧义 + 25 项嵌套/无自然型/越界/顺序无关边界全对；零 `TyCoverageError`）。
 
 #### （4）Q1 补充 #2：成对 `jrt` 窄整型溢出 / 求值验证（`compiler/tests/runtime/exec_tests.ts:4097` #99）
@@ -578,7 +578,7 @@
 
 ## 需留意事项（告知）
 
-1. **`impact_scan` 补录 1 支历史探针 `docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn`**：该探针仅含 `fn f() -> bool { return (1, 2).eq((1, 2)) }`，基线因方法接收者 `bt0` 只认裸标量而报 `E0348`；本单按设计卡 §2.2 #5 将方法接收者统一收口到 `resolveExprType` 后按目标规则接受。第 0 步扫描全仓仅按 `E0312` / `TyCoverageError` 过滤未预先命中该 `E0348` 文件，实施期已补录入 `impact-predict` `expected_new_accept` 并在此单列告知。
+1. **`impact_scan` 补录 1 支历史探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d03_methods.jn`**：该探针仅含 `fn f() -> bool { return (1, 2).eq((1, 2)) }`，基线因方法接收者 `bt0` 只认裸标量而报 `E0348`；本单按设计卡 §2.2 #5 将方法接收者统一收口到 `resolveExprType` 后按目标规则接受。第 0 步扫描全仓仅按 `E0312` / `TyCoverageError` 过滤未预先命中该 `E0348` 文件，实施期已补录入 `impact-predict` `expected_new_accept` 并在此单列告知。
 2. **唯一入口 `resolveExprType` 落位调整至 `synth.ts`（第 4 层）、`joinFlexFallbackTy` 落位 `compat.ts`（第 3 层）**：均严格遵守 `decl_split_manifest.ts` 分层 DAG 规则（零新增上行边），`literals.ts` 保持纯叶工具。
 3. **Q1 补充 #1（既有合法程序窄整型定型收口）与 #4（`jrt` 全仓 0 分歧）**：5 类基线抢先默认 `i64` 的位置现已统一改为“约束优先、自然型兜底”（详见“待裁定项”盘点表与 `exec_tests.ts` #99）；对全仓 688 个双接受单元 / 7,097 次 `jrt` 执行对比结果为 **0 分歧**。
 4. **`val (a, b) = (1, 2)` 保持 `E0311`（与 P-29 `E0311-N21` 对齐）**：`synth` 保持纯约束合成、不做自然型兜底，无标注绑定与解构（规则一）零放宽。

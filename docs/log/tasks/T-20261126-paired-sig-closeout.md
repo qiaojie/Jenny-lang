@@ -42,10 +42,10 @@
 | 2 | `compiler/tests/spec_corpus/E0704/E0704-N11/case.jn` | `pub static G_DOC: shared(mutex) Doc = ...` | **语料改写（交接单已列；依赖 Q2）**：删去 `case.jn` 中重述；**注意**：删后 `check case.jn --allow-vnext` 须依赖 Q2 检查 `case.jni` `jenny_decl` 才能继续报 `E0704` |
 | 3 | `compiler/tests/spec_corpus/E0118/E0118-N7/case.jn` | `const HIDDEN: i64 = 1` | **语料改写（交接单已列）**：删去 `case.jn` 中重述（隔离实测删后 `check case.jn` 仍报 `E0118`） |
 | 4 | **`compiler/tests/spec_corpus/E0118/E0118-N8/case.jn`** | **`@tls static HIDDEN: i64 = 1`** | **语料改写（本次扫描新增发现，交接单漏列因带 `@tls` 前缀）**：删去 `case.jn` 中重述（隔离实测删后 `check case.jn --allow-vnext` 仍报 `E0118`） |
-| 5 | `docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 5` | 历史验收探针，不改文件，纳入 `impact-predict` `expected_new_reject`（因包级检查 `a` 重述，三文件均由 0 错变为 `E0317`） |
-| 6 | `docs/tests/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 5` | 同上，纳入 `impact-predict` `expected_new_reject` |
-| 7 | `docs/tests/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 5` | 同上，纳入 `impact-predict` `expected_new_reject` |
-| 8 | `docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 4` | 同上，纳入 `impact-predict` `expected_new_reject` |
+| 5 | `docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 5` | 历史验收探针，不改文件，纳入 `impact-predict` `expected_new_reject`（因包级检查 `a` 重述，三文件均由 0 错变为 `E0317`） |
+| 6 | `docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 5` | 同上，纳入 `impact-predict` `expected_new_reject` |
+| 7 | `docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 5` | 同上，纳入 `impact-predict` `expected_new_reject` |
+| 8 | `docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/{a.jn,a.jni,case.jn}` | `pub const K: i64 = 4` | 同上，纳入 `impact-predict` `expected_new_reject` |
 
 - **既有 `E0115` 语料核对：** `compiler/tests/spec_corpus/E0115/` 现有 5 条（`N1` `pub fn`、`N2` `pub struct`、`N3` `impl pub fn`、`N4` `pub type`、`P1` 私有项），**尚无** `.jn` 多出未声明 `pub const` / `pub static` / `impl pub const` 的 `E0115` 语料，本单按交接单 §2 第 4 条补齐。
 
@@ -66,16 +66,16 @@
 - **检索方法：** 进程内逐对运行 `checkFile(jni, allowVnext)` 与 `checkFile(jn, allowVnext)`（跳过 `.jni` 含围栏或解析错误的对），收集 `.jni` 检出而 `.jn` 漏出的全部诊断码（区分 `jenny_decl` 与 `jenny_test`）。
 - **结果：** 全仓 368 对中仅 **9 处** `.jni` 存在 `.jn` 漏出的诊断，**0 处误报**：
   - `jenny_test` 段（7 处）：
-    1. `docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5g_foo_sig/case.jn`（`E0345`，`D271` 复现件）
-    2. `docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5h_private_foo/case.jn`（`E0347`，`D271` 复现件）
-    3. `docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5d_private_helper/case.jn`（`E0347`，既有负探针）
-    4. `docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5f_pub_sig/case.jn`（`E0345`，既有负探针）
-    5. `docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/d4b_decl_member_import_sig/case.jn`（`E0345`，既有负探针）
-    6. `docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d262/t4_paired/case.jn`（`E0201`，既有负探针）
+    1. `docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5g_foo_sig/case.jn`（`E0345`，`D271` 复现件）
+    2. `docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5h_private_foo/case.jn`（`E0347`，`D271` 复现件）
+    3. `docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5d_private_helper/case.jn`（`E0347`，既有负探针）
+    4. `docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5f_pub_sig/case.jn`（`E0345`，既有负探针）
+    5. `docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/d4b_decl_member_import_sig/case.jn`（`E0345`，既有负探针）
+    6. `docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d262/t4_paired/case.jn`（`E0201`，既有负探针）
     7. `library/std/mem/mod.jn`（`W0203` 警告，0 错误 → `expected_other_change`）
     8. `library/archive/v2.0_std/prim/limits.jn`（原 8 错增 1 条 `E0311` → `expected_other_change`）
   - `jenny_decl` 段（1 处，仅 Q2-A 命中）：
-    9. `docs/tests/2026-11-19_p32_trait_alias_probes/cases/r7_04_pub_alias_private_member/a.jn`（`E0347`，既有 `P-32` 规则 7 负探针：`a.jni` 的 `pub type Leak` 引用 `a.jn` 私有 `trait PrivTr`）
+    9. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/cases/r7_04_pub_alias_private_member/a.jn`（`E0347`，既有 `P-32` 规则 7 负探针：`a.jni` 的 `pub type Leak` 引用 `a.jn` 私有 `trait PrivTr`）
 
 ### 2.5 AST 节点构造与浅拷贝触点清单
 
@@ -212,7 +212,7 @@
 - 6 个内容变更文件（`E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn`、`E0515-P16/a.jni`、`E0515-P16/a.jn`）由 `impact_scan` 归入 `contentDiffers`，不计入可比差；
 - **`expected_new_reject`（34 文件，默认与 `--allow-vnext` 两遍逐项完全相同）：**
   - `s11`/`s12`/`s14`/`s15` × `{a.jn, a.jni, case.jn}`（12 文件）：`D264` `.jn` 重述 `const K` 报 `E0317`；
-  - `s20`/`s20b`/`s20c`/`s20d`/`s26` × `{a.jn, a.jni, case.jn}`（15 文件）：`docs/tests/2026-11-19_typeset_const_acceptance_probes/` 历史探针中 `a.jn` 声明 `impl Lim { pub const A; pub const B }` 而 `a.jni` 未声明，被第 0 步纳入的同触点连带修复（`impl` 未声明 `pub const` → `E0115`）检出（历史探针不修改）；
+  - `s20`/`s20b`/`s20c`/`s20d`/`s26` × `{a.jn, a.jni, case.jn}`（15 文件）：`docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/` 历史探针中 `a.jn` 声明 `impl Lim { pub const A; pub const B }` 而 `a.jni` 未声明，被第 0 步纳入的同触点连带修复（`impl` 未声明 `pub const` → `E0115`）检出（历史探针不修改）；
   - `r7_04/a.jn`（1 文件）：Q2-A `.jn` 入口检 `a.jni` `jenny_decl` 新增既有 `E0347`；
   - `d262/t4_paired`、`d4b`、`a5d`/`a5f`/`a5g`/`a5h`（6 文件）：`D271` `.jn` 入口检配对 `jenny_test` 新增既有测试区错误；
 - **`expected_other_change`（默认 8 文件；`--allow-vnext` 为其精确子集 6 文件，不含前 2 个门禁相关 `.jni`）：**
@@ -222,40 +222,40 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-19_p32_trait_alias_probes/cases/r7_04_pub_alias_private_member/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/case.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/a.jn",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/a.jni",
-    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/case.jn",
-    "docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d262/t4_paired/case.jn",
-    "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/d4b_decl_member_import_sig/case.jn",
-    "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5d_private_helper/case.jn",
-    "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5f_pub_sig/case.jn",
-    "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5g_foo_sig/case.jn",
-    "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5h_private_foo/case.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/cases/r7_04_pub_alias_private_member/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s12_qualified_const/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s14_dep_sig_named_const/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d262/t4_paired/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/d4b_decl_member_import_sig/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5d_private_helper/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5f_pub_sig/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5g_foo_sig/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5h_private_foo/case.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
@@ -263,8 +263,8 @@
     "compiler/tests/spec_corpus/E0301/E0301-N4/case.jn",
     "compiler/tests/spec_corpus/E0345/E0345-N320.jn",
     "compiler/tests/spec_corpus/E0704/E0704-N11/case.jni",
-    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h74/a.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h21_five_dims/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h74/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h21_five_dims/case.jn",
     "library/archive/v2.0_std/prim/limits.jn",
     "library/std/mem/mod.jn"
   ]
@@ -360,7 +360,7 @@
 1. **新登记范围外基线崩溃 [`D290`](../../ledger/compiler.md#d290)（第 0 步核对补充 #7）：** 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（如 `impl Lim { pub fn get() -> i64 }` → `Lim.get()`）时 `jenny check` 抛 `TyCoverageError`（`CallExpr` 无类型），已按 `node tools/ledger_seq.ts alloc D 1` 领号登记为 `D290`（开放），本单未修；`D264` 语料已避开该写法。
 2. **`D266` 清理 `keyNorm` 与配对失败关闭的连带诊断（第 0 步核对补充 #3）：** 按 Q1-A 与补充 #3，歧义 `Holder.Item` 不再归一后，在 `R01s`（单文件）除声明位 `E0345` 外会连带报 `E0511`（`impl Gn for Holder` 与 trait `Self.Item` 签名不匹配），在 `R01`（配对，`.jni` 写 `Holder.Item`、`.jn` 写 `i64`）除 `.jni` 声明位 `E0345` 与 `E0511` 外会连带在 `.jn` 处报 `E0114`；未新增任何未裁定的抑制规则，`check case.jn` 与 `check case.jni` 结论完全对称。
 3. **`next/01 §1.1 第 3 条` 同步补句（第 0 步核对补充 #6）：** 除 `next/08` `E0317`/`E0345` 出处列与说明外，已按 `spec_change_sop` §3 第 3 步与补充 #6 在 `docs/design/specs/next/01_traits_and_generics.md` §1.1 第 3 条正文同步补一句“若宿主存在多个提供同名关联类型的 `impl` 产生歧义，则不归一并在声明/类型位报 `E0345_TYPE_MISMATCH`（用户 2026-11-26 Q1-A，台账 D266）”，措辞与决策单 Q1-A 完全一致，交验收线核对。
-4. **连带修复 `impl` 未声明 `pub const` → `E0115` 检出 1 条语料与 15 个历史探针文件：** `E0515-P16/a.jn` 与 `docs/tests/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26}/a.jn` 均存在 `a.jn` 写 `impl Lim { pub const A; pub const B }` 而 `a.jni` 漏声明的既有问题；本单已将 `E0515-P16` 迁至 `a.jni`（`check`/`run` 全绿），5 个历史探针目录（15 文件）维持只读并补录进 §5 `impact-predict`。
+4. **连带修复 `impl` 未声明 `pub const` → `E0115` 检出 1 条语料与 15 个历史探针文件：** `E0515-P16/a.jn` 与 `docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26}/a.jn` 均存在 `a.jn` 写 `impl Lim { pub const A; pub const B }` 而 `a.jni` 漏声明的既有问题；本单已将 `E0515-P16` 迁至 `a.jni`（`check`/`run` 全绿），5 个历史探针目录（15 文件）维持只读并补录进 §5 `impact-predict`。
 5. **既有单测 `T55`（`flow_summary_tests.ts`）对齐 Q2-A：** `T55` 原断言 `checkFile(.jn)` 不检查 `.jni` 声明区 `BadS`；按用户决策 Q2-A，`checkFile(.jn)` 与 `checkFile(.jni)` 对 `.jni` `jenny_decl` 结论现已对称（均恰报 2 条 `E0203` 不翻倍），同时新增 `checkModule(.jn, [bp])` 断言（恰报 1 条 `E0203`）继续锁死 `D247-C` 单层 `traitDefaultOnly` 隔离不变式。
 
 ## 流程摩擦

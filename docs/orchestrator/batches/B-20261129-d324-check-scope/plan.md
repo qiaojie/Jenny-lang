@@ -61,7 +61,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261129-d324-check-scope.md](../../../handoff/T-20261129-d324-check-scope.md)
-- 依据：台账 [`D324`](../../../ledger/compiler.md#d324)；探针 [`h07_jni_entry/`](../../../tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/)
+- 依据：台账 [`D324`](../../../ledger/compiler.md#d324)；探针 [`h07_jni_entry/`](../../../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
@@ -111,7 +111,7 @@
 
 - **做了什么**：这一单修好了两个漏洞：以 .jni 为入口检查时，配对 .jn 的函数体以前完全不查；run 以前只查入口文件，被导入模块里的错误会直接送进运行时。我写了 13 个探针，覆盖私有函数、成员导入、两跳导入、同名不同包、没被导入的坏模块不误拒、标准库正例等情况，在旧版、新版上各跑一遍：旧版全部漏检或照常执行，新版该拒的拒、该过的过。我还独立补跑了 6 刀撤回变异，逐一去掉关键修复，测试全部变红，说明测试真能锁住这些修复。全量回归 42/42、影响面扫描没有预测外变化、fuzz 没有健全性缺陷，所以通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 24s · 测试耗时 0s · Token 279.7k（in 6 / out 2.3k / think 99 / cache 266.2k） · $0.19 · 3 轮
-- **相关产出**：提交 `c8ab0738` · [docs/tests/2026-11-30_d324_check_scope_acceptance.md](../../../tests/2026-11-30_d324_check_scope_acceptance.md) · [docs/tests/2026-11-30_d324_check_scope_acceptance_probes/h10_dep_parse/Tapestry.toml](../../../tests/2026-11-30_d324_check_scope_acceptance_probes/h10_dep_parse/Tapestry.toml)（共 42 个探针文件） · [docs/handoff/T-20261129-d324-check-scope.md](../../../handoff/T-20261129-d324-check-scope.md)
+- **相关产出**：提交 `c8ab0738` · [docs/tests/2026-11-30_d324_check_scope_acceptance.md](../../../tests/2026-11-30_d324_check_scope_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_acceptance_probes/h10_dep_parse/Tapestry.toml](../../../design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_acceptance_probes/h10_dep_parse/Tapestry.toml)（共 42 个探针文件） · [docs/handoff/T-20261129-d324-check-scope.md](../../../handoff/T-20261129-d324-check-scope.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

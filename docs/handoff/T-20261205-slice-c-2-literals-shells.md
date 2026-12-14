@@ -85,7 +85,7 @@
 
 - **结论：** 退回返工
 - **验收线 / 日期：** `claude-acceptance`，2026-12-06（`ACCEPTING` 首轮，验收对象 `d7848fb8`）
-- **报告：** [`docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md)；留出探针 [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`）
+- **报告：** [`docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md)；留出探针 [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`）
 - **退回原因：** 本单引入 1 处回归（同一根因）——字面量移位（如 `1 << 3`）在 `.as<T>()` 接收者、元组分量、两元素均为移位的数组字面量、泛型实参元组中时，`solver.ts` 只读求解不对挂起 `Shift` 左侧的 `?int` 做自然型兜底：`.as` 位抛 `TyCoverageError`，其余位置误报 `E0348`（探针 `R01`–`R09`、`H34`、`M07`、`M10`；基线全部零诊断通过且实跑正确）。属合法程序被拒，不计健全性缺陷。
 - **返工条目：**
   1. 在 `solver.ts` 根本修复：`solveInferExpr` Phase 2b、`solveArrayLitInfer`、泛型兜底（`collectProbeInfers`/`solveParamFallbackInfer`）遇挂起 `Shift` 结果变量时把左操作数 `?int` 默认化为 `i64`；不得在 `CastExpr`/元组分支按语法形状特判。留出探针 `run.sh` 须全绿（`R09` 恢复 `E0345`）。

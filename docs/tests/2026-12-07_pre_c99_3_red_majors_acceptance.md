@@ -4,7 +4,7 @@
 - **验收对象：** `e46f59e5`（实施代码提交 `70fdcc55` / `c19bf114` / `033ccf36`，其后仅文档与 `plan.md` 同步；相对 merge-base `484c2a53` 改动 56 个文件）；验收 worktree 起点 `9caba548`（仅多主控登记 fuzz 种子的文档提交）
 - **基线对照：** merge-base `484c2a53` 只读导出副本 `/tmp/jenny_orch_export_7dmzgz`
 - **交接单：** [`T-20261208-pre-c99-3-red-majors.md`](../handoff/T-20261208-pre-c99-3-red-majors.md)；报告名按编排提示词取 `2026-12-07_pre_c99_3_red_majors_acceptance.md`
-- **留出探针：** [`2026-12-07_pre_c99_3_red_majors_acceptance_probes/`](./2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md)
+- **留出探针：** [`2026-12-07_pre_c99_3_red_majors_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md)
 
 ## 结论
 

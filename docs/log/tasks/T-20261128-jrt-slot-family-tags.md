@@ -190,7 +190,7 @@
 
 #### 0.4.4 `D308` 实测结论（交接单 §3 第 6 条）
 
-在导出副本严格原型上运行 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §3（覆盖 `<T: Numeric>` 与 `<T: Float>` 泛型体内的带注解 `val a: T = 1`、变量 `var b: T = 2`、赋值 `b = x + 1`、`b = 2`、元组 `(1, x)`、数组 `[1, 2]`、比较 `x == 1`、浮点方法 `x.total_cmp(1)`、泛型结构体 `BoxN<T> { v: 1 }`，并分别以 `i64` / `u8` / `f64` / `f32` 实例化）：
+在导出副本严格原型上运行 [`run_step0_probes.ts`](../../design/archive/v0.2-acceptance-probes/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §3（覆盖 `<T: Numeric>` 与 `<T: Float>` 泛型体内的带注解 `val a: T = 1`、变量 `var b: T = 2`、赋值 `b = x + 1`、`b = 2`、元组 `(1, x)`、数组 `[1, 2]`、比较 `x == 1`、浮点方法 `x.total_cmp(1)`、泛型结构体 `BoxN<T> { v: 1 }`，并分别以 `i64` / `u8` / `f64` / `f32` 实例化）：
 - **实测结果：`check: accepted []`，`run: pass`（零误报，精确值断言全通过）**。
 - **原因**：`D308` 使整数字面量在 AST 上落成 `e.ty = i64`，`gen.ts` `LiteralExpr` 对 `i64` 仍发射**无位宽** `rt.lit("1")`（`w === null`），因此到达槽位/算术/容器/返回边界时，统一经 `coerce()` / `coerceFloatLitForType()` 按 `__tdN.name` 正确定型为 `f64`/`f32`/`u8`/`i64`，不会触发已定宽 `IntV` 误报。
 - **结论**：本单**不修改检查器**，`D308` 保持开放（后续由切片 C `D41` 推导引擎重构一并根治）。
@@ -199,7 +199,7 @@
 
 ### 0.5 第 0 步导出副本原型改动摘要、全仓扫雷实测与归类表
 
-#### 0.5.1 原型改动摘要（仅在 `/tmp/jenny_b2b_proto` 验证，已清理未提交；探针已提交至 `docs/tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts`）
+#### 0.5.1 原型改动摘要（仅在 `/tmp/jenny_b2b_proto` 验证，已清理未提交；探针已提交至 `docs/design/archive/v0.2-acceptance-probes/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts`）
 
 - `compiler/runtime/jrt.ts`：`Cell` 增 `ty: string | null`；`Rec` 增可选 `fieldTys`/`elemTy`；`TypeDesc` 增可选 `fieldTypes`；新增 `normalizeSlotTy`、`canWidenInt`、`resolveRecKey`、`coerceCellWrite`、`coerceFieldWrite`、`resolveRecFieldTy`、`dictSlotTy`、`coerceAgainstExisting`；重写 `coerce()`（肯定式分派 + 复用 `coerceFloatLitForType` + `D103` `externCalls` 保护 + `char` 与可空标量）；删除 `checkScalarWrite`；`decl`/`assign`/`lwrite`/`swapWriteLoc`/`envCell`/`bindPayload`/`box`/`newHandle`/`allocStack`/`arenaAllocObj`/`push`/`reserveVec`/`insertVec`/`retOk`/`arr`/`field`/`moveField` 全部接入；`NON_SCALAR_KINDS` 补齐；连带修 `binopForType` 移位右操作数与 `call()` 多层 `Loc` 解引。
 - `compiler/runtime/arena_rt.ts`：`ArenaHost` 用 `coerceCellWrite`/`coerceFieldWrite` 替换 `checkScalarWriteField`；`arenaAllocObj` 传 `innerTy`；`write_single` 的 `fp.length === 0` 与 `fp.length > 0` 均经统一入口核对并写回定型值。
@@ -223,8 +223,8 @@
 | `library/std/`（7 个模块） | **6 / 6 非 `mem` 模块 `pass`**，`0 illtyped`、`0 violation` | 覆盖 `env`/`fs`/`io`/`math`/`net`/`process`（各 1 test 均 `pass`）；`mem` 仍为基线既有 `unrunnable`（泛型 `swap` 缺检查器实例化注解） |
 | 批次号段 3 种子 × `fuzz --n 3000` | **全部 `0（内存）/ 0（类型）` 健全性缺陷** | `506477000`：变异 2041、接受 324（干净 228）、`0/0`、R5b=0；`506477001`：变异 2045、接受 318（干净 225）、`0/0`、R5b=0；`506477002`：变异 2049、接受 319（干净 232）、`0/0`、R5b=0 |
 | `H11` / `H13` `--unchecked`（坏分支实参） | 跨族 8 例全部 **`illtyped`**；越界 `s3c` 报 **`fault (INTEGER_OVERFLOW)`** | 详见下表（已定位 `s3d` 为 `(a)` 类 `gen.ts` `armTail`→`retValue` 泄漏外层 `fn.ret` bug，纳入 §0.5.4 #4 修复后 `s3d` 精确触发 `fault: INTEGER_OVERFLOW`） |
-| `D307` 区间 5 种写法端点 `e.ty` 核对（[`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §2） | **5/5 写法端点与 `itemTy` 均为 `u8`** | 实测 `0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10` 全部 `check diags: []`、`itemTy=u8`、`left.ty=u8`、`right.ty=u8`；仍采用 `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)` 兜底防泛型区间退化 |
-| 元组同符号拓宽 6 场景探针（[`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §4） | 检查器 **全部 `accepted []`** | 覆盖 `decl`、`struct` 字段构造+重赋值、`return`、形参、泛型 `id<(i64, i64)>`、嵌套元组 `((i32, u8), i8)→((i64, u16), i64)` 后写入超 `i32` 大数，实施期经 `coerce()` 重挂 `fieldTys` 全绿 |
+| `D307` 区间 5 种写法端点 `e.ty` 核对（[`run_step0_probes.ts`](../../design/archive/v0.2-acceptance-probes/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §2） | **5/5 写法端点与 `itemTy` 均为 `u8`** | 实测 `0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10` 全部 `check diags: []`、`itemTy=u8`、`left.ty=u8`、`right.ty=u8`；仍采用 `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)` 兜底防泛型区间退化 |
+| 元组同符号拓宽 6 场景探针（[`run_step0_probes.ts`](../../design/archive/v0.2-acceptance-probes/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §4） | 检查器 **全部 `accepted []`** | 覆盖 `decl`、`struct` 字段构造+重赋值、`return`、形参、泛型 `id<(i64, i64)>`、嵌套元组 `((i32, u8), i8)→((i64, u16), i64)` 后写入超 `i32` 大数，实施期经 `coerce()` 重挂 `fieldTys` 全绿 |
 
 **H11 / H13 `--unchecked` 基线 vs 原型对照实测（显式传坏分支实参）：**
 
@@ -453,7 +453,7 @@
 
 ## 做了什么
 
-- 第 0 步：完成触点扫描、全量 13 处 `.value =`/`.f[...] =` 直接写点审计闭合、单一 `coerce()` 判定表与元组同符号拓宽重挂 `fieldTys` 设计卡，以及探针脚本 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) 提交并通过第 0 步独立核对（`PASS_WITH_NOTES`）。
+- 第 0 步：完成触点扫描、全量 13 处 `.value =`/`.f[...] =` 直接写点审计闭合、单一 `coerce()` 判定表与元组同符号拓宽重挂 `fieldTys` 设计卡，以及探针脚本 [`run_step0_probes.ts`](../../design/archive/v0.2-acceptance-probes/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) 提交并通过第 0 步独立核对（`PASS_WITH_NOTES`）。
 - 一轮实施（先写红灯用例再实现）：
   - 在 `jrt.ts` / `arena_rt.ts` 实现统一 `coerce()` 判定、槽位/字段/容器/返回边界族标签、递归元组重挂（含快路径与借用 `Loc` 保护）并删除 `checkScalarWrite`；
   - 在 `gen.ts` / `run.ts` 接入 `slotTyCode()`、结构体 `fieldTypes`、泛型构造实参代换、修 `D307` 及 3 项 §4.3 连带修复（`D310`～`D312`）；

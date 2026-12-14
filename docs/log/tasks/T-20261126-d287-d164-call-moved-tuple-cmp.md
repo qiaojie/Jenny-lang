@@ -128,24 +128,24 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn",
-    "docs/tests/2026-11-17_p29_probes/cases/d08_cmp_literal.jn",
-    "docs/tests/2026-11-17_p29_probes/cases/d09_cmp_literal_lt.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d01_eq.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d08_cmp_literal.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d09_cmp_literal_lt.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-17_s2_2_4_acceptance_probes/d144/lit_tup_f_eq.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_4_acceptance_probes/d144/lit_tup_f_eq.jn"
   ]
 }
 ```
 
 **导出副本全仓 `impact_scan` 实测（`origin/develop` vs `29a43b87`，5362 个可比文件，耗时 108.1s）：**
 - **相同**：5357；**只在当前有**：27（本单新增语料）；**预测外差异**：**0**。
-- **新增拒绝（1）**：`docs/tests/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn`（`0 → 2`，两处 `E0201_USE_AFTER_OWN`，均来自 `D287`）。
+- **新增拒绝（1）**：`docs/design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn`（`0 → 2`，两处 `E0201_USE_AFTER_OWN`，均来自 `D287`）。
 - **新增接受（3）**：`d01_eq.jn`（`TyCoverageError → 0`）、`d08_cmp_literal.jn`（`TyCoverageError → 0`）、`d09_cmp_literal_lt.jn`（`E0345 → 0`），全部来自 `D164`。
-- **其他诊断变化（1）**：`docs/tests/2026-11-17_s2_2_4_acceptance_probes/d144/lit_tup_f_eq.jn`（`E0348 × 2 → E0339 × 1`：“类型 `(F, i64)` 不满足 `Eq`”），属 `D164` 同根因改进。
+- **其他诊断变化（1）**：`docs/design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_4_acceptance_probes/d144/lit_tup_f_eq.jn`（`E0348 × 2 → E0339 × 1`：“类型 `(F, i64)` 不满足 `Eq`”），属 `D164` 同根因改进。
 
 ---
 

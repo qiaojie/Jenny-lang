@@ -17,7 +17,7 @@
 
 ## 3. 实测证据与影响面
 
-1）基线 bb865254 实测 docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn：jenny check 0 诊断，jenny run 11/11 违例，其中 5_ret_catch_owned_uaf_gen_conflict（return r catch _ { r2 }，r 与 r2 均为本地拥有 Res ! MyErr / Res）触发 violation [UAF] 堆块已释放；2）导出副本方案 A 原型（仅改 ownership_checker.ts，要求 catch 成功边在所有位置均显式 own、catch 臂尾在 return 位仍免写 own）实测：tsc 0 错误，proto_pos_run.jn（含 return (own r) catch _ { r2 }）9/9 运行通过且 0 违例，proto_neg_e0211.jn 16 组负例精确报 24 条错误（23 条 E0211_IMPLICIT_MOVE_FORBIDDEN + 1 条 E0201_USE_AFTER_OWN），spec_corpus E0204 94/94、E0211 104/104、ownership_tests.ts 15/15 全过，全仓 7,382 个文件 impact_scan 新增拒绝 0、新增接受 0、仅 2 个既有负例探针（r07_two_traits_host_tc_ok.jn 与 f1_local.jn）补报漏检的 E0211。
+1）基线 bb865254 实测 docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn：jenny check 0 诊断，jenny run 11/11 违例，其中 5_ret_catch_owned_uaf_gen_conflict（return r catch _ { r2 }，r 与 r2 均为本地拥有 Res ! MyErr / Res）触发 violation [UAF] 堆块已释放；2）导出副本方案 A 原型（仅改 ownership_checker.ts，要求 catch 成功边在所有位置均显式 own、catch 臂尾在 return 位仍免写 own）实测：tsc 0 错误，proto_pos_run.jn（含 return (own r) catch _ { r2 }）9/9 运行通过且 0 违例，proto_neg_e0211.jn 16 组负例精确报 24 条错误（23 条 E0211_IMPLICIT_MOVE_FORBIDDEN + 1 条 E0201_USE_AFTER_OWN），spec_corpus E0204 94/94、E0211 104/104、ownership_tests.ts 15/15 全过，全仓 7,382 个文件 impact_scan 新增拒绝 0、新增接受 0、仅 2 个既有负例探针（r07_two_traits_host_tc_ok.jn 与 f1_local.jn）补报漏检的 E0211。
 
 ## 4. 备选方案详细对比
 

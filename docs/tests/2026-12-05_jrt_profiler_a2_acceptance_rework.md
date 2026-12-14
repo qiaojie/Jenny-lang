@@ -3,7 +3,7 @@
 - **验收线**：`claude-acceptance`（返工复核，编排批次 `B-20261205-jrt-profiler-a2`）
 - **复核对象**：`d8ddba43`（相对 merge-base `1182a735` 共改 30 个文件；相对上一轮验收对象 `7fbd102a`，编译器源码与 `library/` 都没改，只改了 `compiler/tests/runtime/profiler_tests.ts`、`regression_catalog.md` 的 `E45` 一行和流程文档）
 - **首轮报告**：[`2026-12-05_jrt_profiler_a2_acceptance.md`](./2026-12-05_jrt_profiler_a2_acceptance.md)（退回原因：撤回 `V3`、`V4`、`V6`、`V7` 后 `E45` 仍全绿）
-- **留出探针**：沿用首轮目录 [`2026-12-05_jrt_profiler_a2_probes/`](./2026-12-05_jrt_profiler_a2_probes/)，本轮没有新增验证格
+- **留出探针**：沿用首轮目录 [`2026-12-05_jrt_profiler_a2_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/)，本轮没有新增验证格
 - **实测日期**：2026-12-06
 - **结论**：**已验收**（修法性质：根本）
 

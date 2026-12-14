@@ -36,7 +36,7 @@
 
 ## 3. 五维留出探针
 
-目录：[`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](./2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（运行器 `run_probes.ts`，实测输出 `results_current.txt`）。共 **76 格**（运行期 67 格 + `D260` 检查器 9 格），**全部符合规范期望**。
+目录：[`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（运行器 `run_probes.ts`，实测输出 `results_current.txt`）。共 **76 格**（运行期 67 格 + `D260` 检查器 9 格），**全部符合规范期望**。
 
 | 编号 | 维度 | 格数 | 要点 | 结果 |
 | :-- | :-- | :-: | :-- | :-- |

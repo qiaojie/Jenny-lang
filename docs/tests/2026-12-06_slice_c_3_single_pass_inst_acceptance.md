@@ -5,7 +5,7 @@
 - **待验提交：** `0c70ca3e`（编译器末次改动 `78143758`；相对 merge-base `019fed60` 改动 27 个文件）
 - **交接单：** [`docs/handoff/T-20261205-slice-c-3-single-pass-inst.md`](../handoff/T-20261205-slice-c-3-single-pass-inst.md)
 - **任务日志：** [`docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md`](../log/tasks/T-20261205-slice-c-3-single-pass-inst.md)
-- **留出探针：** [`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](./2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)（54 个 `.jn` + `run_probes.sh`）
+- **留出探针：** [`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)（54 个 `.jn` + `run_probes.sh`）
 - **结论：** **退回返工**（`REWORK`，首轮；本单健全性缺陷 0；返工 3 项，均为本单范围内的局部修复或补测试锁）
 
 ---
@@ -41,7 +41,7 @@
 
 ## 3. 五维留出探针（54 个，两树对照）
 
-运行：`bash docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/run_probes.sh <待验树> <基线树>`（基线树 = merge-base `019fed60` 只读副本）。维度覆盖：本地（全部）、成员 / 方法（C04、E 组）、模块限定（A13/A14 `std.mem.replace`）、同名异源（C05/C06/C12–C16：调用方与被调形参同名、形参与可见类型同名）、内建与用户泛型对照（C17–C20）。配对 `.jni/.jn` 维度本单改动只涉单文件检查器路径，未单设。
+运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/run_probes.sh <待验树> <基线树>`（基线树 = merge-base `019fed60` 只读副本）。维度覆盖：本地（全部）、成员 / 方法（C04、E 组）、模块限定（A13/A14 `std.mem.replace`）、同名异源（C05/C06/C12–C16：调用方与被调形参同名、形参与可见类型同名）、内建与用户泛型对照（C17–C20）。配对 `.jni/.jn` 维度本单改动只涉单文件检查器路径，未单设。
 
 | 组 | 探针 | 待验树 | 基线 | 判定 |
 | :-- | :-- | :-- | :-- | :-- |

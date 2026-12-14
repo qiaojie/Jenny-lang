@@ -85,7 +85,7 @@
 
 - **做了什么**：这一单把几个纯语义模块从检查器目录搬到了中立层，又新加了一道检查导入方向的门禁 E43。搬家部分逐字核过，没有改任何逻辑，回归 43 项全过，影响扫描为 0，fuzz 也干净。问题在新门禁：后端 JS 目录如果用"先跳出 compiler 目录再绕回来"、绝对路径或 file:// 这三种写法去导入检查器模块，门禁不会报。其中第一种写法类型检查能过，也能正常加载。交接单明确要求目录穿越也要抓到，所以退回去补上路径锚定，并补 3 条自检用例。改动只涉及一个脚本。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m53s · 测试耗时 10m25s · Token 3.61M（in 68 / out 30.3k / think 9.1k / cache 3.43M） · $2.50 · 35 轮
-- **相关产出**：提交 `a8e471ef` · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md) · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
+- **相关产出**：提交 `a8e471ef` · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
 
 #### 步骤 4：返工修改（第 1 轮）（2026-12-01 01:21:29 +09:00）
 
@@ -109,7 +109,7 @@
 
 - **做了什么**：上一轮退回的问题是导入方向门禁有漏洞：后端代码用“绕出 compiler 目录再绕回来”、绝对路径或 file:// 这三种写法引用检查器模块时，门禁不报。这次修法是先把所有路径统一换算成相对 compiler 根目录的标准路径，凡是指到根目录外面的导入一律拦下。我把原来那三种写法和新试的三种（带查询串、大写协议名、借用别的文件的白名单）都跑了一遍，全部能抓到。合法代码没有被误报，回归、影响扫描和 fuzz 也都正常，所以这一单通过。还有一种写法门禁拦不住，就是把路径里的字母换成百分号编码；不过这种写法过不了类型检查，整体还是会被拦下，这一点记作提醒。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m40s · 测试耗时 11m · Token 2.16M（in 24 / out 11.4k / think 1.8k / cache 2.11M） · $0.96 · 13 轮
-- **相关产出**：提交 `28e35d3b` · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
+- **相关产出**：提交 `28e35d3b` · [docs/design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
 
 #### 步骤 8：合入本地 develop 并关闭（2026-12-01 01:43:46 +09:00）
 

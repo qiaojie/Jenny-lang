@@ -3,7 +3,7 @@
 - **任务：** [交接单](../handoff/T-20261117-s2-2-exit-fixes.md)，[实施方日志](../log/tasks/T-20261117-s2-2-exit-fixes.md)
 - **被验提交：** `05c1c85e`（`D148`）、`76c9a7a3`（`D149`）、`8e9c31dd`（`D150`）、`5a30fcc0`（`D151`）、`7f88c898`（`D152`）、`7e843750`（日志）；本单起点 `17208359`；`S2.2` 起点 `5946d67`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-17
-- **留出探针：** [`2026-11-17_s2_2_exit_fixes_acceptance_probes/`](./2026-11-17_s2_2_exit_fixes_acceptance_probes/)（说明见其中 `README.md`）
+- **留出探针：** [`2026-11-17_s2_2_exit_fixes_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_exit_fixes_acceptance_probes/)（说明见其中 `README.md`）
 
 ## 1. 结论
 

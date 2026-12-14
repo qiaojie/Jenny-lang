@@ -232,7 +232,7 @@
   - `E0329-N1.jn`（`fn f(n: arena Node)` 形参无品牌直访：来源域未知，证不出）
   - `E0329-N2`～`N7`（1a 返工锁死的 6 类未证明直接访问反例：均来自形参/跨函数未知域，退役 `T13` 后由 `ArenaKillTracker` 仍稳报 `E0329`）
 - **由反例转为正例（因直访可证）**：
-  - `docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h03_direct_access_failclosed.jn` 中第 21 行 `d14`：`(new arena(a) Node { kind: 1 }).kind` 同作用域新建立即直访（存活 ∧ 非空，1b 后应接受；该文件其余 21 条 `E0329` 均来自无品牌形参/未判空，继续报 `E0329`）。已计入 §7 `impact-predict`。
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h03_direct_access_failclosed.jn` 中第 21 行 `d14`：`(new arena(a) Node { kind: 1 }).kind` 同作用域新建立即直访（存活 ∧ 非空，1b 后应接受；该文件其余 21 条 `E0329` 均来自无品牌形参/未判空，继续报 `E0329`）。已计入 §7 `impact-predict`。
 - **`gap` / `known` 转 `run`（本单主动更新的 `spec_corpus`）**：
   - `E0321-N1/P1`、`E0322-N1/P1`、`E0329-P1`、`E0330-N1/P1`、`E0303-N1/P1`、`E0331-P1`
   - 已由 Q2c 拍板一并转 `run`：`E0332-N1/P1`、`E0333-N1/P1`、`E0334-N1/P1`
@@ -351,13 +351,13 @@
   "expected_other_change": [
     "compiler/tests/naming/corpus_old.jn",
     "compiler/tests/surface/corpus_old.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/m2/m2a_arena_brand.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/m2/m2e_arena_brand_nullable.jn",
-    "docs/tests/2026-11-19_checker_minors_acceptance_probes/h202.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h03_direct_access_failclosed.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h08_brand_gate_still_closed.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h14_narrow_to_gate.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h17_brand_closure_param.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/m2a_arena_brand.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/m2e_arena_brand_nullable.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h202.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h03_direct_access_failclosed.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h08_brand_gate_still_closed.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h14_narrow_to_gate.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h17_brand_closure_param.jn"
   ]
 }
 ```

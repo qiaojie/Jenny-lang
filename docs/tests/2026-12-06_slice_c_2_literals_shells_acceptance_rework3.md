@@ -22,7 +22,7 @@
 
 ## 2. 本轮实测
 
-验收线在待验树上复跑留出探针（`bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`，107 项）：**100 OK / 7 MISMATCH**，结果和二轮复核完全相同。7 项 MISMATCH 分别是：
+验收线在待验树上复跑留出探针（`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`，107 项）：**100 OK / 7 MISMATCH**，结果和二轮复核完全相同。7 项 MISMATCH 分别是：
 
 - `rework2/T01`–`T04`（4 项）：移位量是含浮点字面量的 `if`/`match` 壳时报 `E0345`，基线报 `E0313`。用户 Q2 选 A 同意本单收尾，本轮登记为 **`D390`**；
 - `rework2/V01`（1 项）：基线既有 **`D388`**，仍开放；

@@ -22,7 +22,7 @@
 
 ## 2. 逐项核对与修法性质
 
-留出探针在 [`2026-11-19_checker_minors_acceptance_probes/`](./2026-11-19_checker_minors_acceptance_probes/)，都是实施前没有公开的写法。下面各表的“起点”列是 `cffb58a6`，“当前”列是 `bf62277a`。
+留出探针在 [`2026-11-19_checker_minors_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/)，都是实施前没有公开的写法。下面各表的“起点”列是 `cffb58a6`，“当前”列是 `bf62277a`。
 
 ### 2.1 `D205`：`invariant` 里的类型集候选
 

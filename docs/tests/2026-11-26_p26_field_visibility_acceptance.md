@@ -42,7 +42,7 @@
 
 ## 3. 五维留出探针
 
-脚本：[`2026-11-26_p26_field_visibility_probes/run_probes.mjs`](./2026-11-26_p26_field_visibility_probes/run_probes.mjs)（每格在 `/tmp` 生成带 `Tapestry.toml`、同包兄弟模块和 `dep` 依赖包的目录单元，对入口跑 `jenny.ts check`，按码集合比对）。
+脚本：[`2026-11-26_p26_field_visibility_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-26_p26_field_visibility_probes/run_probes.mjs)（每格在 `/tmp` 生成带 `Tapestry.toml`、同包兄弟模块和 `dep` 依赖包的目录单元，对入口跑 `jenny.ts check`，按码集合比对）。
 
 - **待验提交：** 符合 **50 / 50**
 - **merge-base 基线：** 符合 14 / 50。14 条正例全部与基线一致（没有新增误拒）；36 条反例在基线上全部漏报（零诊断，或 `H10` 报旧码 `E0314`、`H35` 报 `E0348`、`H52` 只报 `E0214`）
@@ -89,7 +89,7 @@
 2. **实施方连带修复 #3（`checkFieldAccess` 的 `Self` 宿主分支）没有语料锁定：** W6 撤掉后语料全绿，只有留出探针 `H35` 变红。因为 `D284`，这种写法撤与不撤都会被拒，变化的只是报 `E0519` 还是 `E0348`，不影响接受与拒绝，所以不退回。建议修 `D284` 时同批补 `other: Self` 跨模块读私有字段的反例。
 3. **`E0118` 的 `@builtin` 豁免分支在用户代码里不可达：** 用户代码写 `@builtin` 本身就报 `E0112`；内建蓝图走内建加载器。所以 W4 撤掉豁免后语料全绿，只能靠 `impact_scan` 在 `library/builtin/` 上看到“其他诊断变化”。这是覆盖面提醒，不是漏测缺陷。
 4. **`.jni` 契约只在以 `.jni` 为入口时检查：** 以配对的 `.jn` 或下游模块为入口时，`.jni` 里 `requires` 引用的字段不做检查。基线上不存在的字段 `E0339` 也是这样，属于按文件入口检查的既有口径，回归和 `impact_scan` 逐文件检查能覆盖。本单 `E0519` 以 `.jni` 为入口时正常报（`H43`）。
-5. **`impact_scan` 新增拒绝全部落在只读历史目录** `docs/tests/2026-11-11_d61_field_visibility_probes/`（实施日志列 8 条新增拒绝、10 条其他变化），`library/`、`benchmarks/` 都是 0。主控实测预测外变化 0。
+5. **`impact_scan` 新增拒绝全部落在只读历史目录** `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/`（实施日志列 8 条新增拒绝、10 条其他变化），`library/`、`benchmarks/` 都是 0。主控实测预测外变化 0。
 6. **`regression_catalog.md` 可能与 `S2.3-3` 并行改动冲突**（派发前核对第 2 条已知），后合入的一方手工合并。
 
 ## 7. 流程摩擦

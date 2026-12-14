@@ -4,7 +4,7 @@
 - **分支和起点：** 从 `develop` 的最新提交拉新分支 `D175`。要求 `develop` 已合入分支 `D173`（不早于 `ad40fd34`）。起点写进日志。
 - **依据：**
   - 台账 [`D175`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - [D173 验收报告](../tests/2026-11-18_d173_acceptance.md) §2，探针在 [`2026-11-18_d173_acceptance_probes/`](../tests/2026-11-18_d173_acceptance_probes/)；
+  - [D173 验收报告](../tests/2026-11-18_d173_acceptance.md) §2，探针在 [`2026-11-18_d173_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_d173_acceptance_probes/)；
   - [D173 任务日志](../log/tasks/T-20261118-d173-float-bitops.md) §5、§6；
   - next/01 §1.2 第 3 条（`@operator` 签名）；
   - core/01 §1.4（兼容位置）。

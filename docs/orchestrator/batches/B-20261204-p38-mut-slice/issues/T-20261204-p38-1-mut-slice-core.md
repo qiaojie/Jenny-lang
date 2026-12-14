@@ -15,5 +15,5 @@
 ## P3：验收返工
 
 - 发现于：ACCEPTING，2026-12-04 12:55:50 +09:00
-- 现象：验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现经复核正确、健全性缺陷已清零，只缺一条非 gc arena 守卫形态的回归断言和一刀撤回变异记录；与上一轮“实现判定写错”的根因不同，返工清单具体到可以直接照搬的探针。）：在 compiler/tests/runtime/exec_tests.ts #186（不含 gc 语法、断言 ld.gcLower === undefined 的 d371_non_gc.jn 程序）补 D371 原始形态：arena(mut) []i64 经 get_mut()? 得到守卫 m: mut []i64，内层块里 val k = own m 并写 k，内层块结束后在外层再写读 m，断言 0 违例和精确返回值（可直接照搬留出探针 docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/H70_d371_arena_nongc.jn，期望值 253）。；在任务日志补一刀撤回变异：删去 gen.ts 里非 gc 程序构建 PredIndex 的那一行（this.predIndex = createPredIndex(lowerInput)）后，上一条新增断言必须报 READ_MOVED 变红，逐字记下输出行；实现代码本身不需要改。
+- 现象：验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现经复核正确、健全性缺陷已清零，只缺一条非 gc arena 守卫形态的回归断言和一刀撤回变异记录；与上一轮“实现判定写错”的根因不同，返工清单具体到可以直接照搬的探针。）：在 compiler/tests/runtime/exec_tests.ts #186（不含 gc 语法、断言 ld.gcLower === undefined 的 d371_non_gc.jn 程序）补 D371 原始形态：arena(mut) []i64 经 get_mut()? 得到守卫 m: mut []i64，内层块里 val k = own m 并写 k，内层块结束后在外层再写读 m，断言 0 违例和精确返回值（可直接照搬留出探针 docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/H70_d371_arena_nongc.jn，期望值 253）。；在任务日志补一刀撤回变异：删去 gen.ts 里非 gc 程序构建 PredIndex 的那一行（this.predIndex = createPredIndex(lowerInput)）后，上一条新增断言必须报 READ_MOVED 变红，逐字记下输出行；实现代码本身不需要改。
 

@@ -1,7 +1,7 @@
 # T-20261203-p38-mut-slice-redteam-review：`P-38`（显式只读切片 `[]T` 与独占可变切片 `mut []T`）`v1` 独立红队评审与边界预扫
 
 - **来自 / 交给：** agy-code（提案起草）→ `claude-acceptance`（`opus-high`，独立红队评审，非提案作者）
-- **执行模式：** 手动独立评审单（不改现行规范卷、生成物、编译器源码或语料；仅在提案文末追加 `## 附录 A：独立红队评审报告（claude-acceptance，2026-12-03）`、按需在 `docs/tests/2026-12-03_p38_review_probes/` 留存只读实测探针、并补齐本单末尾“完成情况汇总”）。
+- **执行模式：** 手动独立评审单（不改现行规范卷、生成物、编译器源码或语料；仅在提案文末追加 `## 附录 A：独立红队评审报告（claude-acceptance，2026-12-03）`、按需在 `docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/` 留存只读实测探针、并补齐本单末尾“完成情况汇总”）。
 - **分支和起点：** 从当前 `develop`（含 `0dd2aa1c` `P-38 v1` 草案）直接创建独立 worktree 分支 `T-20261203-p38-mut-slice-redteam-review`，评审完成后提交待用户审阅合入（或直接在本机按手动单流程交用户）。
 - **评审对象：** [`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（`v1`），关联 [`D367`](../ledger/compiler.md#d367)、[`AF1`](../ledger/ai_friction.md#af1)、[`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)。
 - **规范变更 SOP 依据：** [`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 2 步（独立评审 + 四张正交微矩阵边界预扫，评审结论按 **Blocker / Major / Minor** 分级，并核验/补充 §8 `P38-Q1`～`Q8` 待裁定清单）。
@@ -46,7 +46,7 @@
 - **工作位置 / 分支：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261203-p38-mut-slice-redteam-review`，分支 `T-20261203-p38-mut-slice-redteam-review`（起点 `develop` @ `62df1396`），未推送、未合入 `develop`。
 - **交付：**
   1. [`explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) 文末追加 **附录 A：独立红队评审报告（claude-acceptance，2026-12-03）**；
-  2. 只读实测探针 [`docs/tests/2026-12-03_p38_review_probes/`](../tests/2026-12-03_p38_review_probes/)（16 个 `Q*.jn` + `run_probes.sh`，提交态 16/16 符合，退出码 `0`）；
+  2. 只读实测探针 [`docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/)（16 个 `Q*.jn` + `run_probes.sh`，提交态 16/16 符合，退出码 `0`）；
   3. 任务日志 [`docs/log/tasks/T-20261203-p38-mut-slice-redteam-review.md`](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)。
 - **总体结论：需修订后再拍板（建议出 `v2`）。** 方向认可（`[]T` 恒只读 / `mut []T` 独占可写是 `D233`/`D335`/`D337`/`D367`/`AF1` 的正确根因方向），但：
   - **Blocker ×2**：**B1** 提案说要沿用的 `mut dyn` 独占锁只锁宿主、不锁独占视图绑定自身。实测 6 处漏洞（派生视图不冻结、复制、经函数返回、闭包捕获、泛型 `id`，均 `check` 零诊断，其中 5 处 `jrt` 报 `[STALE_REF]`，另一处两个独占视图并存且无任何报错）；`v2` 须定义借链令牌与流向分类表，并同批修 `mut dyn`。**B2** 写权随类型走后，泛型 `f(u, u)` / `id(u)` 可复制出独占视图（Q02、Q11 实测），建议首版禁止独占视图作泛型实参。

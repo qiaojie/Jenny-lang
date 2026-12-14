@@ -6,7 +6,7 @@
 - **首轮报告**：[`2026-11-26_s2_3_3_arena_closeout_acceptance.md`](./2026-11-26_s2_3_3_arena_closeout_acceptance.md)（结论“待用户裁定”，阻塞项为其 §5 两条规则口径）
 - **用户裁定**：决策 Q2 选 A——按现行规范对齐：撤掉句柄临时 guard 的静态主柄位置锁与 `mut` 实参的 Arena 域锁检查，保留 Arena 临时接收者 + `own a` / `drop` 的 `E0202`
 - **结论**：**已验收**
-- **留出探针**：沿用首轮目录 [`2026-11-26_s2_3_3_arena_closeout_acceptance_probes/`](./2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md)，本轮全部重跑，期望按 Q2 调整（见 §3）
+- **留出探针**：沿用首轮目录 [`2026-11-26_s2_3_3_arena_closeout_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md)，本轮全部重跑，期望按 Q2 调整（见 §3）
 
 ---
 

@@ -18,7 +18,7 @@ Builtin-Prep-2 的全部实现、规范同步、45/45 导出副本回归、批�
 ## 3. 实测证据与影响面
 
 node tools/preflight.ts --task T-20261202-builtin-prep-2 --base develop（merge-base b81bb302 -> HEAD 89edd3e4）第 6 项退出码 2（其余 1/2/3/4/5/7/8 全 PASS，9 SKIP）：
-- [其他诊断变化] docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn（错误 1→1）：源码为 return s.as_str().trim()，基准因 str 无 trim 报 E0339@3:10，现因 str.trim 落地且 ret_view="selfIn" 正确改报 E0207_LOCAL_VIEW_RETURN_ESCAPE@3:3；
+- [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn（错误 1→1）：源码为 return s.as_str().trim()，基准因 str 无 trim 报 E0339@3:10，现因 str.trim 落地且 ret_view="selfIn" 正确改报 E0207_LOCAL_VIEW_RETURN_ESCAPE@3:3；
 - [其他诊断变化] library/archive/v2.0_std/str/str_view.jn（错误 175→170）：归档只读旧库调用 str.byte_at 的 8 处 E0339 消退（其中 3 处因旧库与 i64 比较露出 E0345）；
 - [其他诊断变化] library/archive/v2.0_std/time/clock.jn（错误 97→94）：归档只读旧库调用 str.byte_at 的 3 处 E0339 消退。
 全仓新增拒绝 0、新增接受 0；benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn 0 差异。

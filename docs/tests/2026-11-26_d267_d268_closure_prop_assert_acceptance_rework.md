@@ -3,7 +3,7 @@
 - **验收线：** claude-acceptance（`opus-high`），2026-11-26
 - **验收对象：** `orch/T-20261126-d267-d268-closure-prop-assert` @ `d4927c0d`（相对 merge-base `dc451210` 改动 33 个文件）
 - **交接单：** [`T-20261126-d267-d268-closure-prop-assert.md`](../handoff/T-20261126-d267-d268-closure-prop-assert.md)；**任务日志：** [`T-20261126-d267-d268-closure-prop-assert.md`](../log/tasks/T-20261126-d267-d268-closure-prop-assert.md)
-- **探针：** [`2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/`](./2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/README.md)
+- **探针：** [`2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/README.md)
 - **结论：** **退回返工**。`D267` 修复合格；`D268` 还有 1 处本单引入的检查器 / `jrt` 分派不一致（测试区 `assert` 与 `.jn` 私有 `fn assert`），其中一格构成类型健全性缺陷。`D270`（fuzz 过滤）修复合格。
 
 ## 1. 主控实测事实（直接采用，未重跑）
@@ -66,7 +66,7 @@ X4 的实际效果见探针 `c2_unloaded_import.jn`：基线对未装载外部�
 
 ## 5. 五维留出探针（D268）与 D267 留出探针
 
-全表见[探针 README](./2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/README.md)。摘要：
+全表见[探针 README](../design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/README.md)。摘要：
 
 - **本地**（`a1`、`a6`、`c1`）：局部闭包 / 局部非函数遮蔽，基线 = 当前，正确。
 - **成员导入**（`a2`）：基线被劫持为内建（pass），当前执行用户函数（fault），修好。

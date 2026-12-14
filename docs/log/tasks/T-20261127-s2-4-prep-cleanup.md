@@ -285,7 +285,7 @@
 检索口径：用 Python 脚本全仓遍历全部 `.jn` / `.jni`（排除 `.git/`、`node_modules/`、`docs/design/archive/`），按以下特征逐一筛查并对命中文件实跑基线 `jenny check`：
 - 泛型声明含 `T?` 且同文件出现 `handle` / `dyn` / `arena` / `borrow` / `gc(weak)`（14 个文件）；
 - 泛型函数含 `typeid<` 且同文件出现 `str` / `[]`（12 个文件）；
-- 历史复现目录 `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_*.jn`（12 个）与 `docs/tests/2026-11-22_p33_review_probes/*.jn`（25 个）；
+- 历史复现目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_*.jn`（12 个）与 `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/*.jn`（25 个）；
 - 含 `ThreadLocal<` 的泛型声明（0 个）；
 - `library/` 与 `benchmarks/` 全量扫描：0 处会新增拒绝（`library/builtin/arena.jni` 的 `ArenaRef<T>.get_opt() -> T?` 仅针对 `arena T`，`T` 不能是 `handle`/`arena`/`dyn`）。
 
@@ -297,23 +297,23 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-22_p33_review_probes/r06_body_opt_borrow.jn",
-    "docs/tests/2026-11-22_p33_review_probes/v01_opt_handle.jn",
-    "docs/tests/2026-11-22_p33_review_probes/v02_opt_dyn.jn",
-    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r06_body_opt_borrow.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/v01_opt_handle.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/v02_opt_dyn.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_boxed.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn",
-    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn",
-    "docs/tests/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn",
-    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12_typeid_view_neg.jn",
-    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12b_typeid_view_inferred.jn",
-    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_boxed.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_local.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12_typeid_view_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12b_typeid_view_inferred.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn"
   ]
 }
 ```
@@ -418,11 +418,11 @@
 - 与第 0 步 `impact-predict` 核对：
   - **命中原预测（9 个）**：新增拒绝 `r06_body_opt_borrow.jn`、`v01_opt_handle.jn`、`v02_opt_dyn.jn`（3 个）；其他变化 `a8_body_only.jn`、`a8_body_opt.jn`、`a8_boxed.jn`、`r12_struct_guard_handle.jn`、`h12_typeid_view_neg.jn`、`h12b_typeid_view_inferred.jn`（6 个）。
   - **经用户决策 Q1 选 A 确认并补入 `impact-predict` 的 5 个 `docs/tests/` 历史反例探针（均属 `D127` 预期内漏报收口，0 误报）**：
-    1. `[新增拒绝]` `docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn`（错误 `0→1`，+ `E0340`）：该探针首行注释明确期望 `tid<str>()` 报 1 条 `E0340`，原 `fnTypeidParams` 旁路漏报显式 `tid<str>()`，本单收口后按预期报出；
-    2. `[其他变化]` `docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn`（错误 `1→2`，+ `E0340`）：同上，补齐第 14 行 `tid<str>()` 的 `E0340`；
-    3. `[其他变化]` `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn`（错误 `3→4`，+ `E0305`）：`Box { v: new heap U { v: 1 } }` 推断构造（`ctorInst`）同步补齐 `E0305`；
-    4. `[其他变化]` `docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn`（错误 `1→2`，+ `E0305`）：传递泛型别名 `HB2<str>` → `HB<str>` → `heap str` 补齐 `E0305`；
-    5. `[其他变化]` `docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn`（错误 `2→3`，+ `E0305`）：原名即 `p02_boxed_body_leak`，补齐调用点 `f(own u)` 的 `E0305`。
+    1. `[新增拒绝]` `docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn`（错误 `0→1`，+ `E0340`）：该探针首行注释明确期望 `tid<str>()` 报 1 条 `E0340`，原 `fnTypeidParams` 旁路漏报显式 `tid<str>()`，本单收口后按预期报出；
+    2. `[其他变化]` `docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn`（错误 `1→2`，+ `E0340`）：同上，补齐第 14 行 `tid<str>()` 的 `E0340`；
+    3. `[其他变化]` `docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_local.jn`（错误 `3→4`，+ `E0305`）：`Box { v: new heap U { v: 1 } }` 推断构造（`ctorInst`）同步补齐 `E0305`；
+    4. `[其他变化]` `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn`（错误 `1→2`，+ `E0305`）：传递泛型别名 `HB2<str>` → `HB<str>` → `heap str` 补齐 `E0305`；
+    5. `[其他变化]` `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn`（错误 `2→3`，+ `E0305`）：原名即 `p02_boxed_body_leak`，补齐调用点 `f(own u)` 的 `E0305`。
 
 ---
 

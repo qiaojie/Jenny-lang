@@ -91,7 +91,7 @@
 
 - **做了什么**：三个问题都修到了根上：gc/heap 装视图结构体的漏报改成全部由一处统一检查；带常量参数的泛型结构体上，方法的借用检查不再被跳过；带 ensures 契约的函数返回独占切片时，不再误报借用已释放。我另写了 39 个对抗探针（D381 19 个、D386 17 个、D387 3 个）对照新旧两版：旧版漏放的写法新版全部拦下，正常写法照常运行，开放的红牌问题因此清零。验收中顺带发现两个旧版就有的小问题，已登记 D394、D395，不是这次引入的。其中 D394 需要你定个规则：返回独占切片的函数，契约里能否直接读原容器（检查器放行，但运行时报冲突）。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m29s · 测试耗时 5m15s · Token 12.44M（in 156 / out 75.6k / think 22.5k / cache 12.18M） · $5.42 · 80 轮
-- **相关产出**：提交 `3bf20e91` · [docs/tests/2026-12-07_pre_c99_red_majors_acceptance.md](../../../tests/2026-12-07_pre_c99_red_majors_acceptance.md) · [docs/tests/2026-12-07_pre_c99_red_majors_acceptance_probes/README.md](../../../tests/2026-12-07_pre_c99_red_majors_acceptance_probes/README.md)（共 67 个探针文件） · [docs/handoff/T-20261207-pre-c99-red-majors.md](../../../handoff/T-20261207-pre-c99-red-majors.md)
+- **相关产出**：提交 `3bf20e91` · [docs/tests/2026-12-07_pre_c99_red_majors_acceptance.md](../../../tests/2026-12-07_pre_c99_red_majors_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_acceptance_probes/README.md)（共 67 个探针文件） · [docs/handoff/T-20261207-pre-c99-red-majors.md](../../../handoff/T-20261207-pre-c99-red-majors.md)
 
 #### 步骤 7：合入本地 develop 并关闭（2026-12-07 09:26:10 +09:00）
 

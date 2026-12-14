@@ -5,7 +5,7 @@
 - **依据：**
   - [设计卡](../plan/archive/user_op_call_unification_design.md) v2 正文，以及附录 B（v2 修订对照）、附录 C（第 2 轮评审）；
   - 台账 `D179`、`D180`、`D181`、`D184`、`D185`、`D186`、`D188`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
-  - 探针：[v1](../tests/2026-11-18_user_op_call_design_probes/)、[第 1 轮评审](../tests/2026-11-18_user_op_call_design_review_probes/)、[v2](../tests/2026-11-18_user_op_call_design_v2_probes/)、[第 2 轮评审](../tests/2026-11-18_user_op_call_design_review2_probes/)、[D176 / D177 验收](../tests/2026-11-18_d176_d177_acceptance_probes/)；
+  - 探针：[v1](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_probes/)、[第 1 轮评审](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_review_probes/)、[v2](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_v2_probes/)、[第 2 轮评审](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_review2_probes/)、[D176 / D177 验收](../design/archive/v0.2-acceptance-probes/2026-11-18_d176_d177_acceptance_probes/)；
   - [实施 SOP](../rules/implementation_sop.md)（附结构设计卡的任务：G4 日志逐号对照防线清单填 `文件:行号`）、[规范变更 SOP](../rules/spec_change_sop.md)（`R6` 的措辞同批切换）。
 - **修法性质：** 预期为**根本**。唯一定义处有五个：统一登记、`pickProvider`、`opCallOf`、`memberCallSig`、`operatorShapeErrors`。
 

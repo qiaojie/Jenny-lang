@@ -67,7 +67,7 @@
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn"
   ],
   "expected_other_change": []
 }
@@ -108,7 +108,7 @@
 - **回测清单校验**（`node tools/regress.ts --catalog`）：出处 309 个 ID，清单 309 个 ID，一致。
 - **文档审计**（`docs_audit.ts`）：`AGENTS.md` 4.9 KB、`MEMORY.md` 35.8 KB、`MEMORY.md §1` 5.5 KB，**失效链接 0 个**（147 个文件）。
 - **新种子模糊测试**（`node tools/fuzz.ts --n 3000 --seed 202611261 --show 0`）：语料种子 1969，变异体 2382（跳过 618），接受 412（干净 288，未验证 124），**健全性缺陷 0（内存）/ 0（类型）**，不可达语句变多 0（R5b）。
-- **影响面对比**（`impact_scan.ts`，merge-base `dc451210` → `67926ef4`）：可比 4876 个，相同 4875，**新增拒绝 0**，**新增接受 1**（仅 `docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn`，错误 1→0，原 `D267` `TyCoverageError`），其他诊断变化 0；只在当前树新增 13 个语料文件。与 `impact-predict` 100% 匹配。
+- **影响面对比**（`impact_scan.ts`，merge-base `dc451210` → `67926ef4`）：可比 4876 个，相同 4875，**新增拒绝 0**，**新增接受 1**（仅 `docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn`，错误 1→0，原 `D267` `TyCoverageError`），其他诊断变化 0；只在当前树新增 13 个语料文件。与 `impact-predict` 100% 匹配。
 - **补丁指标**（`python3 docs/tests/patch_census.py <HEAD>/compiler <merge-base>/compiler`）：
   - 合计：`S=51 (+0)`、`F=21 (+0)`、`T=6 (+0)`、`R=301 (+0)`、`W=106 (+0)`、`K=38 (+0)`、`G=9 (+0)`——**全部 7 项零增长**。
 
@@ -171,7 +171,7 @@
 - **G2 先红与根因修复（提交 `22813fef`）**：
   - **R1（根本修复）**：先在 `compiler/tests/runtime/exec_tests.ts` 补 `a5e` / `a5c` 同构锁并跑红（`actual: 'illtyped', expected: 'pass'`）；再将 `compiler/src/resolve/stamp_package.ts` `stampInputs` 改为单向配对——以 `isBlueprintTestSeg(m)`（`m.module === null && m.items.length > 0 && m.items.every(it => it.kind === "BlueprintTestBlock" || it.kind === "BlueprintAssert")`）识别无 `module` 头的测试段，仅测试段单向把同文件非测试段（`jenny_decl`）作为蓝图，`jenny_decl` / `.jn` 绝不反向把测试段纳入蓝图；
   - **R2（补锁）**：新增语料 `compiler/tests/spec_corpus/E0345/E0345-P94.jn`（`import extpkg.m.{assert}` 后调用 `assert(1)` 与 `assert(1, 2)`，`expect: -`，`exec: skip 依赖未装载，外部成员不可执行`），锁死 `call_sig.ts` 与 `check.ts:1179` 经 `isBuiltinAssertCall` 识别外部成员导入而非内建 `assert(bool)`。
-- **验收探针实测（`docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/`）**：
+- **验收探针实测（`docs/design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/`）**：
   - `a5e_private_sig/case.jni`：`check` 0 错误、`run` 1/1 **pass**（原 `illtyped`）；
   - `a5c_paired_private_test/case.jni`：`check` 0 错误、`run` 1/1 **pass**（原 `fault`）；
   - `a5_paired/case.jni`：`check` 0 错误、`run` **fault** `INDEX_OUT_OF_BOUNDS`（公开 `pub fn assert` 遮蔽保持生效）；

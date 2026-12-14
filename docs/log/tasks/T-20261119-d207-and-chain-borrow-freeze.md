@@ -69,7 +69,7 @@
 - 修后验证：
   - 成对同构网格：**180 / 180 格全绿**（核心 176 格 + 结构形态 4 格）。
   - 规范语料 `E0202`：6 条新增语料全绿（`run 1632/1632`）。
-  - 验收探针目录（`docs/tests/2026-11-19_checker_minors_acceptance_probes/`）：`h200_chain_move`、`h200_cond_move`、`h200_cond_mut`、`h200_mutborrow`、`x_cond_body`、`x_mut_write` 全部报 `E0202`；`h200_chain_use` 零诊断。
+  - 验收探针目录（`docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/`）：`h200_chain_move`、`h200_cond_move`、`h200_cond_mut`、`h200_mutborrow`、`x_cond_body`、`x_mut_write` 全部报 `E0202`；`h200_chain_use` 零诊断。
   - `jrt` 运行正例：`E0202-P24`（`--fn good`）`✓ good：pass`；`E0202-P25`（`--fn good`）`✓ good：pass`。
 
 ---
@@ -96,12 +96,12 @@
 - 文件：当前树 3511 个；可比 3505 个；只在当前有 6 个（新增 `E0202-N68`～`N71`、`P24`～`P25`）；内容不同 0。
 - 结果：**相同 3499；新增拒绝 6；新增接受 0；其他诊断变化 0**。`library/`、`benchmarks/`、既有语料零变化。
 - 新增拒绝逐条对账（全部对应台账 `D207`，与交接单停点 4 预期清单完全一致）：
-  1. `docs/tests/2026-11-19_checker_minors_acceptance_probes/h200_chain_move.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
-  2. `docs/tests/2026-11-19_checker_minors_acceptance_probes/h200_cond_move.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
-  3. `docs/tests/2026-11-19_checker_minors_acceptance_probes/h200_cond_mut.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
-  4. `docs/tests/2026-11-19_checker_minors_acceptance_probes/h200_mutborrow.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
-  5. `docs/tests/2026-11-19_checker_minors_acceptance_probes/x_cond_body.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
-  6. `docs/tests/2026-11-19_checker_minors_acceptance_probes/x_mut_write.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
+  1. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h200_chain_move.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
+  2. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h200_cond_move.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
+  3. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h200_cond_mut.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
+  4. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h200_mutborrow.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
+  5. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/x_cond_body.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
+  6. `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/x_mut_write.jn`：0 → 1（`E0202_VIEW_INVALIDATION`）
 
 ### 5.3 补丁指标（`patch_census.py`：`bf7b55b2` vs `0c608d70` 导出副本）
 

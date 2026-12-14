@@ -24,7 +24,7 @@
 
 ## 2. 五维留出探针
 
-探针存档在 [`2026-11-23_s2_3_0_arena_spec_probes/`](./2026-11-23_s2_3_0_arena_spec_probes/README.md)，全部在 `be8bb965` 导出副本上实测。
+探针存档在 [`2026-11-23_s2_3_0_arena_spec_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/README.md)，全部在 `be8bb965` 导出副本上实测。
 
 | 编号 | 维度 | 构造 | 期望 | 实测 | 判定 |
 | :-: | :--- | :--- | :--- | :--- | :-: |

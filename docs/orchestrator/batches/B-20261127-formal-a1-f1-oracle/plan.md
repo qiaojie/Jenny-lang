@@ -102,7 +102,7 @@
 
 - **做了什么**：这一单给形式化模型补了三态谓词和机器证明，导出了一份冻结的“标准答案”向量，并新增 E42 门禁，用这份答案逐格比对编译器。我在干净副本上把 Lean 证明和导出重跑了一遍，结果一致。故意改坏编译器、答案文件、豁免表和 Lean 定义，每一刀都能被拦下。我还另外构造了 51 个答案里没有的类型格，模型和编译器全部吻合，按您 Q1 选 A 定下的 E0327 口径也成立。所以判通过；有几条小提醒（FM01 台账写的是 8 格，实际是 10 格；级联双码靠手写表维护；E42 不检查 Lean 与答案文件是否同步，这项留给 A2），都不影响合入。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m18s · 测试耗时 16m32s · Token 9.25M（in 124 / out 44.0k / think 11.1k / cache 8.99M） · $4.41 · 64 轮
-- **相关产出**：提交 `8d7438b5` · [docs/tests/2026-11-27_formal_a1_f1_oracle_acceptance.md](../../../tests/2026-11-27_formal_a1_f1_oracle_acceptance.md) · [docs/tests/2026-11-27_formal_a1_f1_oracle_probes/Holdout.lean](../../../tests/2026-11-27_formal_a1_f1_oracle_probes/Holdout.lean)（共 6 个探针文件） · [docs/handoff/T-20261127-formal-a1-f1-oracle.md](../../../handoff/T-20261127-formal-a1-f1-oracle.md)
+- **相关产出**：提交 `8d7438b5` · [docs/tests/2026-11-27_formal_a1_f1_oracle_acceptance.md](../../../tests/2026-11-27_formal_a1_f1_oracle_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-27_formal_a1_f1_oracle_probes/Holdout.lean](../../../design/archive/v0.2-acceptance-probes/2026-11-27_formal_a1_f1_oracle_probes/Holdout.lean)（共 6 个探针文件） · [docs/handoff/T-20261127-formal-a1-f1-oracle.md](../../../handoff/T-20261127-formal-a1-f1-oracle.md)
 
 #### 步骤 8：合入本地 develop 并关闭（2026-11-28 02:36:31 +09:00）
 

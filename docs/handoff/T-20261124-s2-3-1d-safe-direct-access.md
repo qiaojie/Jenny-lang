@@ -25,7 +25,7 @@
   - core/02 §2.3、§2.3.1 第 4 条、§4.1；core/04 §7.4、§7.5；
   - next/05 §2.3（`HandleError.Borrowed` 对照）；next/03 §8.6（E-2）；
   - P-07 §3.3、§3.4。
-- **探针：** [`2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)，作者探针 19 个，评审探针 16 个（含 `cx01`～`cx03`）。
+- **探针：** [`2026-11-23_p35_brandless_arena_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/README.md)，作者探针 19 个，评审探针 16 个（含 `cx01`～`cx03`）。
 - **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
 
 ---
@@ -186,7 +186,7 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 
 - **结论：** 退回返工
 - **验收线 / 时间：** `claude-acceptance`，2026-11-25（首轮正式验收），对象提交 `da153049`
-- **报告：** [`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md`](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；留出探针与撤回变异脚本在 [`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/`](../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs)
+- **报告：** [`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md`](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；留出探针与撤回变异脚本在 [`docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs)
 - **门禁（主控事实）：** `regress --full` 40/40，`--catalog` 一致，`impact_scan` 意外变化 0，新种子 `20280019` fuzz 健全性缺陷 0/0。
 - **通过的部分：** `@safe` 放行 `E0329` 单一入口与 Q10 闭包边界、`T13` 退役、R3 静态规则与 `E0324` 单点、`D246`、Q12 单对象 `get()` 借用、手写变体清单根治，修法均判根本；撤回变异 6 刀中 5 刀精准变红；P-35 35 个既有探针复跑全部达标；49 格五维留出探针符合 45 格。
 - **必改清单：**

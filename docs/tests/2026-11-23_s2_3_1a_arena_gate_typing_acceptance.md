@@ -4,7 +4,7 @@
 - **验收线：** `claude-acceptance`（2026-11-23）
 - **验收对象：** `5bdee34f`（相对 merge-base `f7741b2f`，改动 157 个文件）
 - **对照基线：** merge-base 只读副本（`f7741b2f`）
-- **探针目录：** [`2026-11-23_s2_3_1a_arena_gate_typing_probes/`](./2026-11-23_s2_3_1a_arena_gate_typing_probes/)（运行器 `run_probes.mjs`、变异驱动 `mutate.mjs`、结果 `results_current.txt`）
+- **探针目录：** [`2026-11-23_s2_3_1a_arena_gate_typing_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/)（运行器 `run_probes.mjs`、变异驱动 `mutate.mjs`、结果 `results_current.txt`）
 - **结论：** **不通过（待用户裁定）**——健全性红线：发现 2 个本单引入的“接受了应拒程序”缺陷与 1 个既有同类缺陷（见 §5），另有 1 个检查器崩溃与 2 处漏测。修法都比较机械，建议用户裁定后退回同分支小返工。
 - **返工复核（2026-11-23，对象 `6a79e27b`）：** **已验收**（附注意项），见文末 §9。首轮结论保留作历史。
 
@@ -25,7 +25,7 @@
 
 ## 2. 留出探针（验收线独立构造，实施前未公开）
 
-运行方式：`node run_probes.mjs <compiler 根> <探针目录或文件>`。“行”指探针文件内行号；`E0311`（绑定类型本行不可见）是探针没写类型标注引起的噪声，不计入判断。全部结果见 [`results_current.txt`](./2026-11-23_s2_3_1a_arena_gate_typing_probes/results_current.txt)。
+运行方式：`node run_probes.mjs <compiler 根> <探针目录或文件>`。“行”指探针文件内行号；`E0311`（绑定类型本行不可见）是探针没写类型标注引起的噪声，不计入判断。全部结果见 [`results_current.txt`](../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/results_current.txt)。
 
 | 编号 | 维度 | 构造 | 期望 | 实测 | 判定 |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -178,7 +178,7 @@ F1 与 `D242` 有交集：如果 `D242` 按“模式类型头必须与被测类�
 | `impact_scan` | 可比文件 4248 个；预测清单之外的变化 0 处 |
 | 新种子 `fuzz` | 种子 `20280013`，退出码 0，健全性缺陷 0（内存）/ 0（类型），R5b 不可达语句变多 0 |
 
-### 9.2 首轮问题逐项复测（首轮探针原样重跑，结果见 [`results_current.txt`](./2026-11-23_s2_3_1a_arena_gate_typing_probes/results_current.txt)）
+### 9.2 首轮问题逐项复测（首轮探针原样重跑，结果见 [`results_current.txt`](../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/results_current.txt)）
 
 | 首轮问题 | 首轮探针 | 返工后实测 | 判定 |
 | :--- | :--- | :--- | :---: |

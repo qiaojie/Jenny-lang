@@ -3,7 +3,7 @@
 - **任务 ID**：[`T-20261114-s2-2-2-fence-provenance-design`](../../handoff/T-20261114-s2-2-2-fence-provenance-design.md)（v1）；[`T-20261114-s2-2-2-fence-provenance-design-v2`](../../handoff/T-20261114-s2-2-2-fence-provenance-design-v2.md)（v2、v3 修订）
 - **起草 / 修订 / 评审**：`antigravity` 起草 v1（`f65cd3a7`）→ `claude-acceptance` 第 1 轮评审需修订（`385e71e0`，附录 A）→ `claude-code` 修订为 v2（附录 B 是逐条对照）→ 第 2 轮评审需小修（`ddb772e2`，附录 C）→ `claude-code` 修订为 v3（附录 D）→ 交 `claude-acceptance` 第 3 轮评审。评审通过并经用户确认后再派编码，默认 `claude-code`
 - **分支与基准提交**：`S2.2`，v2 基准 `HEAD = 7e34e34d`（v2 修订单所在提交）。`compiler/` 树与 v1 基准 `067ddf4f`、第 2 轮被验提交 `264bebb0` 完全一致（`git diff --stat 067ddf4f 7e34e34d -- compiler` 为空）。本卡所有 `文件:行号` 与实测输出都在 `7e34e34d` 上重新核对、重新运行。v3 在 `2997909d` 上修订，`compiler/` 与 `7e34e34d` 相同（`git diff --stat 7e34e34d 2997909d -- compiler` 为空），§1.2 的位置与输出仍然成立；附录 D 新贴的三段输出在 `2997909d` 上运行
-- **关联验收报告**：[第 2 批第 1 轮验收](../../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../../tests/2026-11-14_s2_2_2_batch2_rework_probes)、[结果表](../../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes)（[结果表](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）；第 2 轮设计评审[探针](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes)（`n1`、`n3`）
+- **关联验收报告**：[第 2 批第 1 轮验收](../../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes)、[结果表](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes)（[结果表](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）；第 2 轮设计评审[探针](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes)（`n1`、`n3`）
 - **合规依据**：[实施 SOP](../../rules/implementation_sop.md) §4.1、§4.2 第 3 条；[编译器架构图纸](../../rules/compiler_architecture_guide.md) §1
 - **状态**：✅ **定稿**（`v3`；第 3 轮评审通过，见附录 E；用户 2026-11-14 确认）。Batch 1 已验收（[`T-20261114-s2-2-2-fence-batch1`](../../handoff/T-20261114-s2-2-2-fence-batch1.md)）；Batch 2 + 3 合成一个任务、分两段提交，已派：[`T-20261115-s2-2-2-fence-batch2-3`](../../handoff/T-20261115-s2-2-2-fence-batch2-3.md)
 - **用户裁定**：§9 的 `R1`～`R5` 用户 2026-11-14 均按建议取 A（见 §9 “裁定”列）。正文里写成“取 A / 取 B”两支的地方，实现按 A 支执行，B 支保留作记录
@@ -89,57 +89,57 @@
 **第 1 组：赋值、解构、`match`、`is`、`for own` 装进去的围栏 guard，`E0227` 漏报（只有 `W0201`，加 `@safe` 后零诊断）**
 
 ```text
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a02_assign_then_store.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a02_assign_then_store.jn:8:3
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a02_assign_then_store.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a02_assign_then_store.jn:8:3
   |   ^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 被存入比它更长寿的位置 s：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a02_assign_then_store.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a02_assign_then_store.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a03_assign_then_ownarg.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a03_assign_then_ownarg.jn:8:9
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a03_assign_then_ownarg.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a03_assign_then_ownarg.jn:8:9
   |         ^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a04_assign_then_return.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a04_assign_then_return.jn:8:12
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a04_assign_then_return.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a04_assign_then_return.jn:8:12
   |            ^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a05_val_struct_pattern.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a05_val_struct_pattern.jn:7:3
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a05_val_struct_pattern.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a05_val_struct_pattern.jn:7:3
   |   ^^^^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 被存入比它更长寿的位置 s：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a05_val_struct_pattern.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a05_val_struct_pattern.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a06_match_bind.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a06_match_bind.jn:7:22
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a06_match_bind.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a06_match_bind.jn:7:22
   |                      ^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 被存入比它更长寿的位置 s：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d01_match_direct_ownarg.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d01_match_direct_ownarg.jn:6:26
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d01_match_direct_ownarg.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d01_match_direct_ownarg.jn:6:26
   |                          ^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_d01.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_d01.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d12_is_direct.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d12_is_direct.jn:5:91
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d12_is_direct.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d12_is_direct.jn:5:91
   |                                                                                           ^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 被存入比它更长寿的位置 s：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a09_for_own.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a09_for_own.jn:7:33
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a09_for_own.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a09_for_own.jn:7:33
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d15_struct_field_assign_reg.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d15_struct_field_assign_reg.jn:7:12
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d15_struct_field_assign_reg.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d15_struct_field_assign_reg.jn:7:12
   |            ^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 ```
@@ -147,24 +147,24 @@ check：通过，1 条警告。
 **第 2 组：管道 `own g |> sinkg()` 与载体 `own self` 接收者 `w.put(mut acc)`**
 
 ```text
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a11_pipe_own.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a11_pipe_own.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d03_pipe_own_then_use.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d03_pipe_own_then_use.jn:7:10
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d03_pipe_own_then_use.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d03_pipe_own_then_use.jn:7:10
   |          ^^^ [E0201_USE_AFTER_OWN] 绑定 g 已移交，不能再复制
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_d03_pipe.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_d03_pipe.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a10_own_self_recv.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a10_own_self_recv.jn:6:69
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a10_own_self_recv.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a10_own_self_recv.jn:6:69
   |                                                                     ^^^^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a10_own_self_recv.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a10_own_self_recv.jn:6:69
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a10_own_self_recv.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a10_own_self_recv.jn:6:69
   |                                                                     ^^^^^^^^ [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
 check：通过，1 条警告。
 ```
@@ -174,52 +174,52 @@ check：通过，1 条警告。
 **第 3 组：根对象锁漏报、两份来源定义分歧多叠的 `W0201`、`D112` 与 `D110`**
 
 ```text
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b04_assign_reg_lock.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/b04_assign_reg_lock.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b14_if_arm_guard.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/b14_if_arm_guard.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d02_match_direct_lock.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d02_match_direct_lock.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d10_val_pattern_lock.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d10_val_pattern_lock.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d11_for_own_lock.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d11_for_own_lock.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d06_if_arm_escape.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d06_if_arm_escape.jn:6:3
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d06_if_arm_escape.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d06_if_arm_escape.jn:6:3
   |   ^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 被存入比它更长寿的位置 s：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d06_if_arm_escape.jn:6:3
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d06_if_arm_escape.jn:6:3
   |   ^^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `s`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
   = 修复建议：undefined
 check：共 2 条诊断（1 错误，1 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d13_assign_arm.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d13_assign_arm.jn:5:69
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d13_assign_arm.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d13_assign_arm.jn:5:69
   |                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 被存入比它更长寿的位置 s：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d13_assign_arm.jn:5:69
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d13_assign_arm.jn:5:69
   |                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `s`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
   = 修复建议：undefined
 check：共 2 条诊断（1 错误，1 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d07_if_arm_return.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d07_if_arm_return.jn:7:3
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d07_if_arm_return.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d07_if_arm_return.jn:7:3
   |   ^^^^^^^^^^^^ [W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/d07_if_arm_return.jn:6:3
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/d07_if_arm_return.jn:6:3
   |   ^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能经 `return` 带出围栏（普通对象的计数槽是函数内的编译期槽位，离开围栏后调用方的析构、`own`、`mut` 看不到它；`@safe` 不豁免。需要跨函数持有时改用 `handle T`，next/05 §5.2）
   = 修复建议：undefined
 check：共 2 条诊断（1 错误，1 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b01_disjoint_field_write.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/b01_disjoint_field_write.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b02_disjoint_field_mut.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/b02_disjoint_field_mut.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b03_disjoint_field_overwrite.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/b03_disjoint_field_overwrite.jn
 check：零诊断通过。
 ```
 
@@ -228,38 +228,38 @@ check：零诊断通过。
 **第 4 组：`island` 丢状态（`D111`）与控制流跳转（附录 A M2）**
 
 ```text
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i0_block_own_twice.jn
- --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i0_block_own_twice.jn:5:13
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i0_block_own_twice.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i0_block_own_twice.jn:5:13
   |             ^ [E0201_USE_AFTER_OWN] 绑定 x 已移交，不能再 own
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i1_rcheck_drop_then_use.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i1_rcheck_drop_then_use.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i2_rcheck_own_twice.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i2_rcheck_own_twice.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i3_uncheck_own_twice.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i3_uncheck_own_twice.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i5_mask_own_twice.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i5_mask_own_twice.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i6_rcheck_loop_own.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i6_rcheck_loop_own.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l0_block_break.jn
- --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l0_block_break.jn:9:13
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l0_block_break.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l0_block_break.jn:9:13
   |             ^ [E0201_USE_AFTER_OWN] 绑定 x 已移交，不能再 own
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l1_rcheck_break.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l1_rcheck_break.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l2_uncheck_continue.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l2_uncheck_continue.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l3_mask_break.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l3_mask_break.jn
 check：零诊断通过。
 ```
 
@@ -268,35 +268,35 @@ check：零诊断通过。
 **第 5 组：“围栏外的位置”（附录 A M1）与 `raise`（附录 A m5）**
 
 ```text
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k4_safe_inside.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k4_safe_inside.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k2_alias_getmut_outside.jn
- --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k2_alias_getmut_outside.jn:6:5
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k2_alias_getmut_outside.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k2_alias_getmut_outside.jn:6:5
   |     ^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `r`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
   = 修复建议：undefined
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k3_placecall.jn
- --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k3_placecall.jn:5:5
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k3_placecall.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k3_placecall.jn:5:5
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `hh`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
   = 修复建议：undefined
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/k5_mut_param_alias_inside.jn
- --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/k5_mut_param_alias_inside.jn:5:5
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/k5_mut_param_alias_inside.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/k5_mut_param_alias_inside.jn:5:5
   |     ^^^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `out`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
   = 修复建议：undefined
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/k6_local_owner_inside.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/k6_local_owner_inside.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a01_raise_err.jn
- --> docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/a01_raise_err.jn:6:14
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a01_raise_err.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/a01_raise_err.jn:6:14
   |              ^^^^^^^^ [E0217_PAYLOAD_NOT_PLAIN] `Er.A` 的载荷字段 `#0` 不是 Tier-1 纯值
 check：共 1 条诊断（1 错误，0 警告）。
 ```
@@ -636,7 +636,7 @@ flowchart LR
 
 ### 6.5 映射表：报告 §2 的 15 行、`results.tsv` 的全部 `❌`、评审探针与 v2 探针
 
-报告 §2 的 15 行、第 2 轮 [`results.tsv`](../../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 的 22 个 `❌`（17 个基础探针加 5 个 `safe_*`）与 3 个待裁定，评审 [`results.tsv`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv) 的 7 个 `❌`（`i1`、`i2`、`i3`、`i5`、`i6`、`k1`、`k4`），v2 新增探针，以及第 2 轮设计评审的 `n1`、`n3` 与误报守卫 `c04`：
+报告 §2 的 15 行、第 2 轮 [`results.tsv`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 的 22 个 `❌`（17 个基础探针加 5 个 `safe_*`）与 3 个待裁定，评审 [`results.tsv`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv) 的 7 个 `❌`（`i1`、`i2`、`i3`、`i5`、`i6`、`k1`、`k4`），v2 新增探针，以及第 2 轮设计评审的 `n1`、`n3` 与误报守卫 `c04`：
 
 | 来源 | 探针 | `7e34e34d` 实测（§1.2） | 修完期望 | 矩阵格 | 收口批次 / 位置 |
 | :- | :--- | :--- | :--- | :--- | :--- |
@@ -802,7 +802,7 @@ v1 把 IR 改动、来源传递、`E0227` 搬迁、`decl_check` 退役、`D110` 
 
 - **评审人 / 日期**：`claude-acceptance`，2026-11-14
 - **结论**：❌ **需修订**（5 项 Major、8 项 Minor）。总方向成立（来源只放在所有权检查器的绑定状态里，`decl_check` 只留产生点），四项必含内容齐全，报告 §2 的 15 行与 `results.tsv` 的 22 个 `❌` 全部映射到矩阵格，没有写入任何未经确认的用户裁定。修完下列各项后交第 2 轮评审。
-- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes)（10 个，[结果表](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)），均在 `067ddf4f` 上实测。
+- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes)（10 个，[结果表](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)），均在 `067ddf4f` 上实测。
 
 ### A.1 已核实成立的部分（v2 保留）
 
@@ -821,7 +821,7 @@ v1 把 IR 改动、来源传递、`E0227` 搬迁、`decl_check` 退役、`D110` 
 ### A.2 Major（必须修）
 
 **M1. “围栏外的位置”用的水位规则会漏掉在围栏内新建、但指向围栏外存储的写 guard。**
-§1.3 第 2 条和 §2.6 第 2 行把“围栏外”定义成 `(dst.isParam && dst.mode === "mut") || dst.seq < fenceSeq`，背后的假设是“在围栏内新建的绑定都在围栏出口前析构”。但绑定析构，不等于它指向的对象析构。反例 [`k1`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn)：
+§1.3 第 2 条和 §2.6 第 2 行把“围栏外”定义成 `(dst.isParam && dst.mode === "mut") || dst.seq < fenceSeq`，背后的假设是“在围栏内新建的绑定都在围栏出口前析构”。但绑定析构，不等于它指向的对象析构。反例 [`k1`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn)：
 
 ```text
 rcheck(v) {
@@ -892,7 +892,7 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 ## 附录 B：v2 修订对照（`claude-code`，2026-11-14）
 
 - **基准**：`7e34e34d`（`compiler/` 与 v1 基准 `067ddf4f` 相同）。正文直接改写为 v2，附录 A 原样保留。
-- **新增探针**：[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes)：`k5`（`mut` 形参写入，对照）、`k6`（围栏内拥有存储的局部，正例）、`l0`（普通块里 `break` 的对照）、`l1`～`l3`（三种块里的 `break` / `continue`）。实测输出在 §1.2 第 4、5 组。
+- **新增探针**：[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes)：`k5`（`mut` 形参写入，对照）、`k6`（围栏内拥有存储的局部，正例）、`l0`（普通块里 `break` 的对照）、`l1`～`l3`（三种块里的 `break` / `continue`）。实测输出在 §1.2 第 4、5 组。
 
 ### B.1 Major
 
@@ -932,7 +932,7 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 
 - **评审人 / 日期**：`claude-acceptance`，2026-11-14
 - **结论**：❌ **需小修**（1 项 Major，2 项 Minor）。附录 A 里除 M1 以外的各项都已改好；M1 的新判定式仍有一个漏报和一个误报，原因相同，修法很小。只要按 C.2 改完 §2.6 第 2 行和相关的矩阵格、变异，第 3 轮只核对这一处。
-- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes)（[结果表](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/results.tsv)）。
+- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review2_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes)（[结果表](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/results.tsv)）。
 
 ### C.1 核实通过
 
@@ -952,7 +952,7 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 
 条件 ③ 要求“`b.ty` 本身不是引用哨兵”。它只检查写入路径的根，判错了两种情形：
 
-- **漏报（[`n1`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn)）：** 写 guard 装在拥有存储的局部的字段里：
+- **漏报（[`n1`](../../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn)）：** 写 guard 装在拥有存储的局部的字段里：
   ```text
   rcheck(v) {
     var w: W = W { r: hh.get_mut()? }   // struct W { r: borrow(mut) Hold }
@@ -1014,16 +1014,16 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 在 `2997909d` 上的实测（命令、`-->`、带码的 `^^^`、`= 修复建议：undefined` 与汇总行原样保留，规则同 §1.2）：
 
 ```text
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn
 check：零诊断通过。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn
- --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn:7:5
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn:7:5
   |     ^^^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `w`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
   = 修复建议：undefined
 check：共 1 条诊断（1 错误，0 警告）。
 
-$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/c04_assign_inner_local.jn
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/c04_assign_inner_local.jn
 check：零诊断通过。
 ```
 

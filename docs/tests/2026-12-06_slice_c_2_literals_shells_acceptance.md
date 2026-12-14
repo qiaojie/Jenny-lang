@@ -3,7 +3,7 @@
 - **验收线：** `claude-acceptance`（编排批次 `B-20261205-slice-c-solver` 第 2 / 4 单，`ACCEPTING` 首轮）
 - **验收对象：** `d7848fb8`（相对 merge-base `2fac4229`，改动 29 个文件）；验收 worktree 起点 `513092d6` = 待验提交 + 主控登记 fuzz 种子
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_fW8jHP`（逐条两侧实跑）
-- **留出探针：** [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](./2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`，真实 CLI `jenny check` / `jenny run`；目录含 `case.jni` 时以 `.jni` 为入口检查配对 `.jn`）
+- **留出探针：** [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`，真实 CLI `jenny check` / `jenny run`；目录含 `case.jni` 时以 `.jni` 为入口检查配对 `.jn`）
 - **结论：** **退回返工**——留出探针检出 **1 处本单引入的回归**（同一根因，9 个探针命中）：字面量移位 `1 << 3` 嵌在 `.as<T>()` 接收者、元组分量、两元素均为移位的数组字面量、泛型实参元组里时，新求解器只读入口推不出类型；`.as<T>()` 位抛 `TyCoverageError` 内部崩溃，元组 / 数组位误报 `E0348`。基线同样的程序零诊断通过且实跑正确。其余交付（`FlexMask` 清零、`D327`/`D348`/`D349` 主路径、`S-3`、`coerce` 合并单写、台账只追加）核对通过。
 
 ---
@@ -25,7 +25,7 @@
 
 ## 2. 五维留出探针（待验树 / 基线两侧实测）
 
-> 运行：`bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`。`expect` 是按规范应得的诊断码集合（`-` 为零诊断，`!CRASH` 表示内部异常）。
+> 运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`。`expect` 是按规范应得的诊断码集合（`-` 为零诊断，`!CRASH` 表示内部异常）。
 > 合计：待验树 **57 项 OK、22 项 MISMATCH**（MISMATCH 全部来自同一处移位回归，见 §3）；基线 51 项 OK、28 项 MISMATCH（基线的 MISMATCH 全是本单要修的 `D327`/`D348`/`D349`/`S-3`，本单修好了）。
 
 ### 2.1 维度 1：本地（`local/`，44 个文件）
@@ -99,7 +99,7 @@
 | MX-1 | `literals.ts` `litRangeCheck`/`negLitRangeCheck` 撤回 `unwrapLitTarget`（恢复 `scalarOf(expected)`） | `E0313-N36`/`N37`/`N38` 三条全红（缺 `E0313`）；留出探针 H14–H20、H23 全部退回零诊断。说明 `D349` 修复的落点就是 `unwrapLitTarget` 这一处（实施日志把 `solver.ts` 规则 N.1 也列为落点，单撤 `unwrapLitTarget` 就足以让全部 `D349` 用例变红） |
 | MX-2 | `check.ts` `UnaryExpr("*")` 撤回 `resolveExprType` 兜底与 `*null` 的 `derefOf` | `E0345-N431` 变红（`TyCoverageError`）；H01、H02、H04–H07 退回 `TyCoverageError`，H03 退回只报 `E0312` |
 | MX-3 | `solver.ts` `commitSession` 撤回 `combineCoerces` 与 `pendingCoerces` 并入 | `solver_tests`（E47）断言失败（写入次数 ≠ 1） |
-| MX-4 | 撤回 `9faf207f` 算术结果“不得是 `TypeNullable`/`TypeResult`”的守卫 | `spec_corpus` 全量仍 **3099/3099 全绿**；`docs/tests/2026-11-18_d172_acceptance_probes/e9_lit_plus_nullable.jn` 从 `E0345` 变成 `E0339`（仍拒，只是码变了）。**这个守卫只有 `impact_scan` 看的探针在锁，`spec_corpus` 没有语料锁**（见返工条目 3） |
+| MX-4 | 撤回 `9faf207f` 算术结果“不得是 `TypeNullable`/`TypeResult`”的守卫 | `spec_corpus` 全量仍 **3099/3099 全绿**；`docs/design/archive/v0.2-acceptance-probes/2026-11-18_d172_acceptance_probes/e9_lit_plus_nullable.jn` 从 `E0345` 变成 `E0339`（仍拒，只是码变了）。**这个守卫只有 `impact_scan` 看的探针在锁，`spec_corpus` 没有语料锁**（见返工条目 3） |
 
 实施方 7 刀（`M2-1`～`M2-6`，`M2-4` 两种方式）：日志写明了每刀的撤回位置与变红语料。验收线复核了 MX-1 / MX-2 / MX-3，分别和实施方的 `M2-6` / `M2-3` / `E47 #40` 结论一致。
 

@@ -100,7 +100,7 @@
 
 - **做了什么**：这一单搭好了 C99 后端需要的布局、调用约定、清理计划和单态化底座，并把三处重复的“析构钩子判定”合成了一处。我把新旧实现放在全量语料上同时跑来对比，效果检查没有任何差异，也没有发现新引入的安全问题。退回的原因是：布局公式里结构体和枚举这两类仍保留了两份独立代码，没有做到交接单拍板的“单一公式”，实施方自报却写成已经完成，好在改动很小。另外，合并重复实现时顺手修好了旧版的一个漏洞：某种写法下的程序会被接受，运行时却读到已释放的内存。我把它登记为 D397，要求返工时补上回归测试锁住。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m33s · 测试耗时 2m23s · Token 2.90M（in 30 / out 18.4k / think 3.3k / cache 2.66M） · $2.66 · 15 轮
-- **相关产出**：提交 `a257c761` · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance.md) · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md)（共 5 个探针文件） · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+- **相关产出**：提交 `a257c761` · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md)（共 5 个探针文件） · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
 
 #### 步骤 8：返工修改（第 1 轮）（2026-12-07 13:31:52 +09:00）
 
@@ -129,7 +129,7 @@
 
 - **做了什么**：上次退回的问题已改好：布局计算现在只剩一套公式，我让新旧两版在全量测试里同时跑了两万多次，结果完全一致；上一轮查出的“接受后读已释放内存”的漏洞也有了测试，故意把旧代码放回去，测试会立刻报错。复核时还发现这次改动顺手修好了旧版的一个问题：两个包里有同名类型时，sizeof 会算错（16，正确是 24）。这个问题已登记为 D398，还需要补一个测试来防止它回退。另外，实施方首轮把“已修”的记录误写进了两条无关的问题记录（D344、D345），我已追加更正说明，这两条仍是未修状态。所以这一单可以通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m48s · 测试耗时 2m9s · Token 9.89M（in 74 / out 30.2k / think 8.7k / cache 9.79M） · $3.14 · 38 轮
-- **相关产出**：提交 `d32bb1ec` · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md)（共 5 个探针文件） · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+- **相关产出**：提交 `d32bb1ec` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md)（共 5 个探针文件） · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
 
 #### 步骤 13：合入本地 develop 并关闭（2026-12-07 13:49:08 +09:00）
 
@@ -158,6 +158,6 @@
   - 新登记台账 D398（🔴 Major，基线既有）：布局求值的防环键按书写路径拼接，同名异源类型会碰撞，sizeof 算错（探针得 16，应为 24）；本单返工改用唯一名后已消除，待补回归锁后关闭，已在 todo.md 新增后续待办。
   - 首轮实施提交把 D343 的“已修，待独立验收”轨迹误追加到了 D344、D345 两张卡片；本轮已追加更正子项，两条仍开放，总览行没有受影响（上一轮验收没有发现，属验收线遗漏）。
   - D343、D397 本轮已验收关闭（根本修复）。
-  - E49 T04 现在直接读 docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/d397_*.jn，这两个探针文件已成为门禁输入，移动或删除会让 E49 变红。
+  - E49 T04 现在直接读 docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_0_abi_lower_acceptance_probes/d397_*.jn，这两个探针文件已成为门禁输入，移动或删除会让 E49 变红。
   - 门禁覆盖面提醒：drop_eff 的结构性投影、param_placement 的 unknown 方向和 D397 只有 E49 能抓到，E49 不能降为可选。
 <!-- ORCH:END:human_summary -->

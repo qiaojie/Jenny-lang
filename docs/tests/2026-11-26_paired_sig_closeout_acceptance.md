@@ -60,7 +60,7 @@
 
 ## 4. 五维留出探针
 
-探针目录：[`2026-11-26_paired_sig_closeout_acceptance_probes/`](./2026-11-26_paired_sig_closeout_acceptance_probes/)。共 43 个用例目录，运行脚本是 `run.sh`，全量结果在 `results.txt`，每条命令都在待验副本（T）和 merge-base 基线副本（B）上各跑一次，对照退出码和诊断码。
+探针目录：[`2026-11-26_paired_sig_closeout_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/)。共 43 个用例目录，运行脚本是 `run.sh`，全量结果在 `results.txt`，每条命令都在待验副本（T）和 merge-base 基线副本（B）上各跑一次，对照退出码和诊断码。
 
 | 维度 | 探针（T 结论；B 结论） | 判定 |
 | :--- | :--- | :--- |

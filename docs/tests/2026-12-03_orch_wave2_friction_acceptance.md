@@ -59,7 +59,7 @@
 
 ## 4. 留出探针（环境与边界盲测）
 
-探针源码：[`2026-12-03_orch_wave2_friction_probes/probe_c.ts`](./2026-12-03_orch_wave2_friction_probes/probe_c.ts)（复制到 `tools/tests/` 下运行；Q5b / Q6 需环境变量指向真实 fuzz 清单与导出树）。
+探针源码：[`2026-12-03_orch_wave2_friction_probes/probe_c.ts`](../design/archive/v0.2-acceptance-probes/2026-12-03_orch_wave2_friction_probes/probe_c.ts)（复制到 `tools/tests/` 下运行；Q5b / Q6 需环境变量指向真实 fuzz 清单与导出树）。
 
 | 编号 | 维度 | 内容 | 结果 |
 | :--- | :--- | :--- | :--- |

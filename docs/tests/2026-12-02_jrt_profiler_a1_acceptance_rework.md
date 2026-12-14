@@ -3,7 +3,7 @@
 - **验收线**：claude-acceptance（返工复核，编排批次 `B-20261201-jrt-profiler-a1`）
 - **验收对象**：`0d9b2b10`（验收前合并基准 `develop` `41148229` 的合并提交；相对 merge-base `41148229` 改动 21 个文件）；返工补测提交 `f20ea9ae`
 - **上一轮报告**：[`2026-12-02_jrt_profiler_a1_acceptance.md`](./2026-12-02_jrt_profiler_a1_acceptance.md)（退回返工，`test_gap`：撤回变异 A2 / A5 下 `E45` 仍全绿）
-- **留出探针**：[`2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`](./2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts)（沿用首轮 13 格，本轮未新增格）
+- **留出探针**：[`2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`](../design/archive/v0.2-acceptance-probes/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts)（沿用首轮 13 格，本轮未新增格）
 - **结论**：**已验收**（修法性质：根本；返工只补常驻断言，实现代码未改）
 
 ---
@@ -55,7 +55,7 @@
 
 ## 4. 留出探针复跑
 
-在待验树上运行 `JENNY_PROBE_BASE=/tmp/jenny_orch_export_pyUeqK node docs/tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`：**13 / 13 通过**。其中 H11（不带 `--profile` 的 CLI 与基线逐字符一致）这次对照的是新 merge-base（`41148229`）的基线副本；H13 在全部 2875 个语料单元 × 4 驱动变体共 19028 条结果上，关态与开态差异 0（唯一的 `STACK_OVERFLOW` 单元步数浮动，首轮已经用基线副本确认与本单无关）。
+在待验树上运行 `JENNY_PROBE_BASE=/tmp/jenny_orch_export_pyUeqK node docs/design/archive/v0.2-acceptance-probes/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`：**13 / 13 通过**。其中 H11（不带 `--profile` 的 CLI 与基线逐字符一致）这次对照的是新 merge-base（`41148229`）的基线副本；H13 在全部 2875 个语料单元 × 4 驱动变体共 19028 条结果上，关态与开态差异 0（唯一的 `STACK_OVERFLOW` 单元步数浮动，首轮已经用基线副本确认与本单无关）。
 
 ---
 

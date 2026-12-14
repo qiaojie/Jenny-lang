@@ -105,7 +105,7 @@
 
 - **做了什么**：这一单修了四个老问题：C99 后端在 return 局部容器时重复释放内存；用户自定义 ==、[] 等运算符在 GC 下漏登记临时对象；C99 不支持用户自定义运算符；经类型别名写 impl 能绕过孤儿规则。我另写了 18 组新探针（跨模块、.jni 配对、同名类型、泛型等写法），修复后全部通过，而同样的探针在修复前的代码上会报内存错误或漏根。我还逐个撤回了 5 处关键改动，每次都有测试变红，说明新加的测试确实锁住了修复，所以给通过。验收中另发现两个修复前就存在、和本单无关的小问题，已登记为 D407 和 D408，留给后续单处理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m50s · 测试耗时 2m2s · Token 8.98M（in 94 / out 39.4k / think 6.8k / cache 8.87M） · $3.15 · 49 轮
-- **相关产出**：提交 `ab12304d` · [docs/tests/2026-12-07_pre_c99_3_red_majors_acceptance.md](../../../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md) · [docs/tests/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md](../../../tests/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md)（共 41 个探针文件） · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
+- **相关产出**：提交 `ab12304d` · [docs/tests/2026-12-07_pre_c99_3_red_majors_acceptance.md](../../../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md)（共 41 个探针文件） · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
 
 #### 步骤 9：合入本地 develop 并关闭（2026-12-08 05:13:53 +09:00）
 

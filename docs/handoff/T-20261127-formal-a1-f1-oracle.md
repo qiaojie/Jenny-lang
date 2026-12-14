@@ -124,7 +124,7 @@
 
 - **结论：** 已验收
 - **验收线 / 时间：** `claude-acceptance`，2026-11-28；验收对象 `1146c963`（merge-base `fae5badc`）
-- **报告：** [`docs/tests/2026-11-27_formal_a1_f1_oracle_acceptance.md`](../tests/2026-11-27_formal_a1_f1_oracle_acceptance.md)；留出探针 `docs/tests/2026-11-27_formal_a1_f1_oracle_probes/`
+- **报告：** [`docs/tests/2026-11-27_formal_a1_f1_oracle_acceptance.md`](../tests/2026-11-27_formal_a1_f1_oracle_acceptance.md)；留出探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-27_formal_a1_f1_oracle_probes/`
 - **门禁（主控事实块）：** `regress --full --with-cli` 42/42（`E42` `predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)`）、`--catalog` 一致、`impact_scan` 预测外变化 0；未触及 `compiler/src`，免跑 fuzz
 - **Lean 侧（验收副本实测）：** `lake build` 21/21、0 warning；`jenny_proto` F0 17/17、F1 103/103、F2 29/29；`audit_axioms.lean` 185/185 只依赖标准公理；`--dump-f1-vectors` 与冻结向量逐字节一致
 - **对抗：** 撤回变异 7 刀（编译器谓词分支、Q1=A 的 `E0327` 发码点、向量篡改、已关闭台账 owner、`FM01` 关闭、删豁免、Lean `needsDrop3` 不健全化）全部精准变红；失败关闭边界探针 26 项全部符合；向量集之外 51 格（20 谓词 + 31 矩阵）Lean 模型与编译器零失配

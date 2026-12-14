@@ -79,7 +79,7 @@
 
 - **结论：** 已验收
 - **验收线 / 日期**：`claude-acceptance`，2026-12-03；验收对象 `8e15af4f`（实现 `e5138a05`）
-- **报告**：[`2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md`](../tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md)；探针 [`2026-12-03_s2_8_4_next03_sync_closeout_probes/`](../tests/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)
+- **报告**：[`2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md`](../tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md)；探针 [`2026-12-03_s2_8_4_next03_sync_closeout_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)
 - **门禁**（主控实测）：`regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外变化 0，`E15` 177 条（四卷受控五维全 0），`E20` 173 passed，`E23`/`E24` 健全性缺陷 0/0。
 - **修法性质**：3 项全部根本解决（文书同步、`ZERO_DEBT_VOLUMES` 四卷锁死、三码绕检测试），无临时措施。
 - **留出探针**：零债六维注入 H01–H09 全部按预期失败关闭（D4 对照格不入门禁）；绕检 H10–H18（形参、遮蔽成对、`.jni`/`.jn` 配对、模块限定、`§8.4` 两轨）静态码与运行期后果全部符合预期。

@@ -127,7 +127,7 @@
 
 - **做了什么**：这一单把参考执行器 jrt 收紧了：整数和布尔、整数和浮点、不同结构体之间互相比较或混算，以前会被悄悄转换后照算，现在一律当类型错误报出来。按你拍板的 Q1 选 A，检查器也补上了 match/is 字面量模式的类型与范围检查：以前 i64 写 true、u8 写 300 都能通过，现在分别报 E0345 和 E0313。我自己写了 62 个对照探针，覆盖本地、跨模块导入、同名不同源、蓝图配对和绕过检查器这几种情况，新代码全部正确，旧代码有 34 处出错。故意把关键修改逐处撤回再跑门禁，都能被抓出来，所以判通过。有一点要提醒：控制流矩阵（E28 SH/ 段）的通过格里没有浮点类型的格子，“整数字面量按浮点输出”这条目前只靠一个语料锁住，建议在 B2b 补上。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m13s · 测试耗时 6m14s · Token 9.83M（in 146 / out 60.0k / think 17.1k / cache 9.57M） · $4.72 · 77 轮
-- **相关产出**：提交 `ea85df05` · [docs/tests/2026-11-27_jrt_strict_eq_binop_acceptance.md](../../../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md) · [docs/tests/2026-11-27_jrt_strict_eq_binop_acceptance_probes/h01_local_pos.jn](../../../tests/2026-11-27_jrt_strict_eq_binop_acceptance_probes/h01_local_pos.jn)（共 67 个探针文件） · [docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
+- **相关产出**：提交 `ea85df05` · [docs/tests/2026-11-27_jrt_strict_eq_binop_acceptance.md](../../../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-27_jrt_strict_eq_binop_acceptance_probes/h01_local_pos.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-27_jrt_strict_eq_binop_acceptance_probes/h01_local_pos.jn)（共 67 个探针文件） · [docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

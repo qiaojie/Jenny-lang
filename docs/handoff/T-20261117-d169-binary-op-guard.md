@@ -21,7 +21,7 @@
 | `t19` | `char + char` | 同类 |
 | `t20` | `bool + bool` | 同类 |
 
-探针在 `docs/tests/2026-11-17_p31_builtin_probes/cases/`。根因在 `decl_check.ts` 第 7693 行附近：二元算符的拦截只查 `idx.structs`、`idx.enums` 和类型形参，`checkBinaryCompat` 只拦字面量操作数。
+探针在 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p31_builtin_probes/cases/`。根因在 `decl_check.ts` 第 7693 行附近：二元算符的拦截只查 `idx.structs`、`idx.enums` 和类型形参，`checkBinaryCompat` 只拦字面量操作数。
 
 ## 要做什么
 

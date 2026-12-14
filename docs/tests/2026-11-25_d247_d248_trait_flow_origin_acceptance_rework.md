@@ -3,7 +3,7 @@
 - **验收线**：`claude-acceptance`（2026-11-25，编排批次 `B-20261122-s2-wave1`）
 - **验收对象**：`f540305f`（相对 merge-base `60697b92` 共改动 107 个文件；相对首轮验收对象 `3b64a037` 的增量触及编译器源码 35 个文件）
 - **首轮报告**：[`2026-11-25_d247_d248_trait_flow_origin_acceptance.md`](./2026-11-25_d247_d248_trait_flow_origin_acceptance.md)（退回返工，返工项 R1～R3）
-- **留出探针**：[`2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs`](./2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)。首轮 50 格，本轮追加 `C01`～`C14` 共 15 格，合计 65 格。
+- **留出探针**：[`2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)。首轮 50 格，本轮追加 `C01`～`C14` 共 15 格，合计 65 格。
 - **结论**：**已验收**（`PASS_WITH_NOTES`）。本单健全性缺陷 0。另登记 1 条基线既有、根因独立的类型健全缺陷 **`D258`**。
 
 ## 1. 主控实测事实（编排器代跑，原样采用）

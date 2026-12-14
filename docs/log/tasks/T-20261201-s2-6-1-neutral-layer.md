@@ -180,7 +180,7 @@
   - `node tools/regress.ts --catalog`：`出处 309 个 ID，清单 309 个 ID，一致。` ✅
   - `cd compiler && npm run typecheck`（`tsc -p .`）：**0 错误** ✅
   - `npm --prefix tools run typecheck`：**0 错误** ✅
-  - 验收留出探针 `bash docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh <导出副本>`：**退出码 `0`，`漏报格数：0`** ✅：
+  - 验收留出探针 `bash docs/design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh <导出副本>`：**退出码 `0`，`漏报格数：0`** ✅：
     - `[H00]` 未变异基线：`rc=0`（18 文件 0 违规，自检 29/29）
     - `[H01]`～`[H03]`：全部红 ✅
     - `[H04]` 越根折回：`红（符合期望）` — `src/backend/js/gen.ts:6131 -> ../../../../compiler/src/verify/ownership_checker.ts（规则：backend/js/ 禁止导入检查器规则模块 verify/{safe_attr,arena,ownership_checker,borrow_cfg,gc}）` ✅

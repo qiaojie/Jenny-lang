@@ -172,13 +172,13 @@
 > **说明**：基于 `HEAD = cb29a8e5` 全仓 `.jn`/`.jni` 实测检索。`expected_*` 仅列两棵树路径与内容均相同的可比文件；拟在 `C-2` 中从 `E0345/` 迁至 `E0313/` 的 4 条既有语料（`E0345-N376`～`N379`）因路径/内容变更会被 `impact_scan` 归入“只在一边有”而非可比集合，不列于下表（若核对线要求原地保留 `E0345-N376..N379` 仅改 `expect`，同样归“内容不同”跳过比较）。
 
 - **`expected_new_reject`（2 文件）**：
-  - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn`：基线零诊断（`jrt` `illtyped`）→ 按 `Q3=A`（`D349`）报 3 条 `E0313`；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn`：基线零诊断（`jrt` `illtyped`）→ 按 `Q3=A`（`D349`）报 3 条 `E0313`；
   - `docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn`：`var o: i64? = null; o = 2.5`，与 `D349` 同根（`litRangeCheck` 原漏解包 `TypeNullable`，基线零诊断并在 `jrt` 触发 `illtyped`）→ 按 `Q3=A`（`D349`）稳定报 1 条 `E0313`。
 - **`expected_new_accept`（1 文件）**：
-  - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn`：基线抛 `TyCoverageError`（`errors = 1`）→ 按 `FC-11`（`D348`）零诊断通过。
+  - `docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn`：基线抛 `TyCoverageError`（`errors = 1`）→ 按 `FC-11`（`D348`）零诊断通过。
 - **`expected_other_change`（5 文件）**：
-  - `docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn`：基线抛 `TyCoverageError`（`1 +* 2`）→ 按 `FC-9`（`D327`）稳定报 `E0345`；
-  - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/s03_tuple_lit_float_join.jn`：基线报 `E0345` → 按 `Q1=A`（`S-3`）统一报 `E0313`；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn`：基线抛 `TyCoverageError`（`1 +* 2`）→ 按 `FC-9`（`D327`）稳定报 `E0345`；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/s03_tuple_lit_float_join.jn`：基线报 `E0345` → 按 `Q1=A`（`S-3`）统一报 `E0313`；
   - `docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2a.jn`：基线报 `E0345`（`[(x, 1), (2.5, 2)][0].p0`）→ 按 `Q1=A` / `FC-3` 共用 `unifyJoin` 统一报 `E0313`；
   - `docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2b.jn`：基线报 `E0345`（`(if c { (x, 1) } else { (2.5, 2) }).p0`）→ 按 `Q1=A`（`S-3`）统一报 `E0313`；
   - `docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2c.jn`：基线报 `E0345`（`[(x, 1), (2.5, 2)][0].p0 > 1.0`）→ 按 `Q1=A` / `FC-3` 共用 `unifyJoin` 统一报 `E0313`。
@@ -187,17 +187,17 @@
 {
   "expected_new_reject": [
     "docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn",
-    "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn",
     "docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2a.jn",
     "docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2b.jn",
     "docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2c.jn",
-    "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/s03_tuple_lit_float_join.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/s03_tuple_lit_float_join.jn"
   ]
 }
 ```
@@ -330,7 +330,7 @@
 | **全仓影响扫描** | `impact_scan`（经 `verify`） | **预测外变化 0 处** |
 | **`patch_census` 实测** | `verify` 第 8 项（`45ae3d1c` vs `2fac4229`） | **`S=78 F=29(+1) T=9 R=262(-2) W=127(-1) K=47 G=12`**（与首轮持平，零补丁增长） |
 | **离线双树全量逐节点对拍** | `cd compiler && node tools/solver_diff.ts --base 2fac4229` | **10,967 单元、306,486 Core 节点，白名单命中 0，预测外差异 0**（6 集全 0，耗时 133.0s） |
-| **验收留出探针全集** | `bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh "$(pwd)"` | **退出码 0，79 / 79 全部 OK**（`H34`、`M07`、`M10`、`R01`～`R09` 全绿，`R09` 恢复精确报 `E0345`） |
+| **验收留出探针全集** | `bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh "$(pwd)"` | **退出码 0，79 / 79 全部 OK**（`H34`、`M07`、`M10`、`R01`～`R09` 全绿，`R09` 恢复精确报 `E0345`） |
 
 ### 7.4 返工撤回变异实测（`git archive 45ae3d1c` 临时导出副本，测完已清理）
 
@@ -392,7 +392,7 @@
 | **全仓影响扫描** | `impact_scan`（经 `verify`） | **预测外变化 0 处** |
 | **`patch_census` 实测** | `verify` 第 8 项（`965441b3` vs `23dbe008`） | **`S=78 F=29(+1) T=9 R=262(-2) W=127(-1) K=47 G=12`**（与首轮持平，零补丁增长） |
 | **离线双树全量逐节点对拍** | `cd compiler && node tools/solver_diff.ts --base 23dbe008` | **10,968 单元、306,486 Core 节点，白名单命中 0，预测外差异 0**（6 集全 0，耗时 134.5s） |
-| **验收留出探针全集** | `bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh "$(pwd)"` | **退出码 0，94 / 94 全部 OK**（`rework/S01`～`S10`/`S12`～`S14` 均 `E0339`、`S11` 实跑通过、`S15` `E0313`；首轮 `R01`～`R09`/`H34`/`M07`/`M10` 79 项全绿） |
+| **验收留出探针全集** | `bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh "$(pwd)"` | **退出码 0，94 / 94 全部 OK**（`rework/S01`～`S10`/`S12`～`S14` 均 `E0339`、`S11` 实跑通过、`S15` `E0313`；首轮 `R01`～`R09`/`H34`/`M07`/`M10` 79 项全绿） |
 
 ### 8.5 二轮返工撤回变异实测（`git archive 965441b3` 临时导出副本，测完已清理）
 

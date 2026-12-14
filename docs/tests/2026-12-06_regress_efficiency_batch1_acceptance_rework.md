@@ -6,7 +6,7 @@
 - **导出副本：** 待验 `git archive 25ed3b7d`，基线 `git archive 1182a735`（均在会话临时目录，用完删除）
 - **首轮报告：** [`2026-12-06_regress_efficiency_batch1_acceptance.md`](./2026-12-06_regress_efficiency_batch1_acceptance.md)
 - **交接单：** [`T-20261205-regress-efficiency-batch1.md`](../handoff/T-20261205-regress-efficiency-batch1.md)（含《交接单勘误（2026-12-06）》）
-- **留出探针：** 沿用首轮 [`2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts`](./2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts)；本轮另做的两条探针是一次性命令，写在 §5
+- **留出探针：** 沿用首轮 [`2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts`](../design/archive/v0.2-acceptance-probes/2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts)；本轮另做的两条探针是一次性命令，写在 §5
 - **结论：** **已验收**（附 2 条非阻塞后续项，见 §7）
 
 ## 一句话结论

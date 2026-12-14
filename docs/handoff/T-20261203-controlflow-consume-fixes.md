@@ -11,7 +11,7 @@
 
 ## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
 
-1. **逐条基线复现与前后端 1:1 对齐设计**：在基线导出副本上运行 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) 逐条复现 `D359a`/`b`/`c`、`D360`、`D361`、`D362`，给出单一架构方案：
+1. **逐条基线复现与前后端 1:1 对齐设计**：在基线导出副本上运行 [`baseline_extra_major_repro.jn`](../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) 逐条复现 `D359a`/`b`/`c`、`D360`、`D361`、`D362`，给出单一架构方案：
    - **`D359`（`PropagateExpr` `o?` / `r?` 作用于具名 `UniqueMove` 绑定）**：
      - 区分直接解包产值（`peek(o?)`、`val x = o?`、`return o?`）与 `D96` 链式借用（`r?.n` 改写的 `FieldExpr(PropagateExpr(r), n)`）：
        - 直接解包产值位（`dest === "value"`）：非 `own` 具名 `UniqueMove` 绑定（`o?` / `r?`）按消费位统一报 `E0211`（须写 `(own o)?`），且 `gen.ts` 对 `(own o)?` 按移交消费不触发 `[UAF]` / `[DOUBLE_DROP]`；
@@ -27,7 +27,7 @@
 
 ## 1. 必读
 
-- 规范与台账：[`core/02 §3.1 / §4.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`compiler.md #d359`～`#d362`](../ledger/compiler.md#d359)（及 `#d363`）、[`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)。
+- 规范与台账：[`core/02 §3.1 / §4.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`compiler.md #d359`～`#d362`](../ledger/compiler.md#d359)（及 `#d363`）、[`baseline_extra_major_repro.jn`](../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)。
 - 源码与测试：`compiler/src/verify/ownership_checker.ts`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/backend/js/gen.ts`、`compiler/tests/spec_corpus/{E0211,E0207,E0205}/`、`compiler/tests/runtime/{ownership_tests,exec_tests}.ts`。
 
 ## 2. 要做什么
@@ -50,7 +50,7 @@
 ## 4. 完成标准
 
 1. `impact_scan` 除第 0 步预测项外 **0 预测外变化**；`npm run typecheck` 0 错误；四个 `*-check` 零漂移。
-2. 干净导出副本上 `cd compiler && node tools/regress.ts` **全项通过**，`--catalog` 一致；`E34` `capability` 0 新增；[`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) 中 `D359a`/`b`/`c`、`D360`、`D361`、`D362` 全部不再出现“过检后运行违例”。
+2. 干净导出副本上 `cd compiler && node tools/regress.ts` **全项通过**，`--catalog` 一致；`E34` `capability` 0 新增；[`baseline_extra_major_repro.jn`](../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) 中 `D359a`/`b`/`c`、`D360`、`D361`、`D362` 全部不再出现“过检后运行违例”。
 3. 本批次新种子 `fuzz` 常规档、`--gc-audit=stress` 档与 `--gc-fault` 档均 `0` 健全性缺陷、`0` 审计缺陷、`0` R5b。
 4. **撤回变异（导出副本上做，每刀必红）**：
    - **M1（`D359`）**：撤回 `PropagateExpr` 消费检查或 `gen.ts` `retValue`/`r?.n` 修复，确认对应语料或 `run` 用例变红；
@@ -101,7 +101,7 @@
 
 - **结论：** 退回返工
 - **验收线与时间：** `claude-acceptance`，2026-12-04；验收对象 `70879a24`（实现 `054f8a1f`）
-- **报告：** [`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md`](../tests/2026-12-03_controlflow_consume_fixes_acceptance.md)；留出探针 [`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/`](../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)
+- **报告：** [`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md`](../tests/2026-12-03_controlflow_consume_fixes_acceptance.md)；留出探针 [`docs/design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)
 - **门禁：** 主控事实块 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `675988007` 健全性缺陷 0/0；验收线 8 刀撤回变异全部翻红；五维留出探针 16 组，除下条外全部符合期望。
 - **必改（R1，`D359` 泛型漏路径，局部修复）：** 泛型函数里拥有绑定的 `return o?`（`own o: T?` 形参、`T?` / `T ! E` 拥有局部）及返回臂尾 `return if c { o? } else { null }` 新报 `E0211`，而同函数的 `return o` 与具体类型的 `return o?` 不报。根因是 `checkReturnConsume` / 返回臂尾在返回类型 `isViewTy` 为真时直接 `checkExpr`，落进本单新加的 `unwrap` → `copyPlace`。按 `return o` 同一套逻辑处理“`unwrap` 内层为整绑定路径”（拥有绑定 `markMoved`、非拥有报 `E0211`、保留 `D133` 失败边），补泛型正例与只读形参反例；锁定探针 `local/h02b_ret_prop_generic.jn` 返工后应 0 诊断、run 0 违例。
 - **台账：** `D359`～`D363` 本轮不追加“已验收”，复核通过后收尾；`D373`～`D375` 仍开放。
@@ -117,7 +117,7 @@
   - [`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts#L2511-L2580)：抽出 `returnWholeBinding` 供 `checkReturnConsume` 整绑定返回与 `isViewTy(rt)` 分支下的直接整绑定 `unwrap`（非 `await`、非 `ToDyn` 擦除）共用，对拥有 `unique`/`shared` 绑定执行 `markMoved`、非拥有绑定报 `E0211` 并保留 `D133` 失败边 `notePlaceFailEdges`；未在 `case "unwrap"` 新增语法特判。
   - 新增 `spec_corpus/E0211` 正例 `E0211-P28.jn`（覆盖泛型 `own o: T?` 的 `return o?`、`if` 臂尾、`match` 臂尾、`T?`/`T ! E` 拥有局部与 `catch` 恢复臂 `r2?` 及 `str?` 对照）与 4 条单分支反例 `E0211-N121.jn`～`N124.jn`（泛型只读/`mut` 形参与 `if` 臂尾及 `Id<T ! MyErr>`）；扩展 `ownership_tests.ts` #19 实跑泛型成功与空/失败路径。
 - **提交态实测摘要（`2436c445` 干净导出副本）**：
-  - 锁定探针 [`h02b_ret_prop_generic.jn`](../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h02b_ret_prop_generic.jn)：`check` **0 诊断**、`run --fn entry` **`1/1` pass（0 违例 0 泄漏）**；
+  - 锁定探针 [`h02b_ret_prop_generic.jn`](../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h02b_ret_prop_generic.jn)：`check` **0 诊断**、`run --fn entry` **`1/1` pass（0 违例 0 泄漏）**；
   - `node tools/regress.ts`：**46/46 通过**（`E16` 规范语料 `run 3007/3007`、`E21` 所有权 `22 passed`、`E23`/`E24` `0/0` 健全性缺陷、`E34` `capability 0`、四大真值源 0 漂移）；`--catalog`：`310/310` 一致；
   - `patch_census`：合计 `S 72(+3)、F 27、T 9、R 272(-1)、W 125、K 41、G 11`（较首轮零增量）；
   - 独立撤回变异 **M1c**：`E0211` `144/145`（`P28` 翻红）、`ownership_tests.ts` 翻红、`h02b_ret_prop_generic.jn` 翻红（2 条 `E0211`）；

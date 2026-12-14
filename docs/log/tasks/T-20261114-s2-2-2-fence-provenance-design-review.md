@@ -10,7 +10,7 @@
 
 1. **通读与核对：** 读完设计卡 588 行。逐条核对 §1.1 引用的规范原文（`next/05`、`next/08`）；抽查 §1.2～§5 引用的 `文件:行号`，涉及 `ownership_checker.ts`、`decl_check.ts`、`borrow_cfg/{ir,build}.ts`、`core/lower.ts`、`sema/check.ts`。
 2. **复跑设计卡 §1.2 的 24 个探针：** 诊断码、行列、汇总结论都对得上，但输出文本是重新组织过的，不是原样（附录 A M3）。
-3. **新写 10 个评审探针：** 放在 `docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/`。
+3. **新写 10 个评审探针：** 放在 `docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/`。
    - `i0`～`i6` 核实 `island` 会丢掉移交状态：`rcheck`、`uncheck`、`mask` 三种块都会丢，主检出 `S2.1c` 上也能复现。
    - `k1`～`k4` 检查设计卡 v1 的水位规则：围栏内新建的写 guard 别名漏报 `E0227`。
 4. **补丁指标：** 实跑 `patch_census.py`，基线与设计卡一致；但设计卡预期的变化与它自己写的实现对不上（附录 A m4）。
@@ -29,7 +29,7 @@
 
 1. **输出复核：** 用脚本取出 §1.2 的 45 条命令，在 `7e34e34d` 上重跑，按卷中写明的删行规则过滤后逐行比对，**0 处差异**。附录 A 与 `385e71e0` 逐字一致。
 2. **行号抽查：** 抽查 12 处新行号，全部对得上；`core/04` 第 9 行的引文和 `a01` 的实测也对得上。
-3. **新探针：** `docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/` 下新写 `n1`、`n3` 两个探针。
+3. **新探针：** `docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/` 下新写 `n1`、`n3` 两个探针。
 4. **对照存量正例：** 用 `c04` 推演 v2 的判定式，发现 M1′：“围栏内”只看根绑定的类型，写 guard 装在字段里会漏报（`n1`），围栏内 `borrow T` 局部的整体覆写会误报（`c04`、`a02`、`a03`、`b04`、`d14`）。
 5. **结论：** 需小修，意见见设计卡附录 C。
 6. **待确认：** `7c4c1c17` 自报的“用户裁定 `R1`～`R5` 均取 A”，验收线没有看到，已向用户确认。

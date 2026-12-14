@@ -55,7 +55,7 @@
 
 7 刀全部变红，每一刀都有门禁锁住。V4 只由 `E9` 的一条语义单测锁住，见告知项第 3 条。
 
-## 4. 五维留出探针（目录 [`2026-12-02_d342_shell_implicit_move_acceptance_probes/`](./2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)）
+## 4. 五维留出探针（目录 [`2026-12-02_d342_shell_implicit_move_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)）
 
 每个探针都在待验树与 merge-base 基线上各跑一次 `jenny check`；带 `entry` 的还跑 `run`（基线侧加 `--unchecked`）。所列结果均为实测。
 

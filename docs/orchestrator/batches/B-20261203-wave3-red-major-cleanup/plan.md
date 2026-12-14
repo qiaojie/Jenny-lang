@@ -95,7 +95,7 @@
 
 - **做了什么**：这一单修的是参考执行器在“程序中途出错、需要清理现场”时的 7 个漏洞（漏释放内存、垃圾回收漏根、清理顺序错乱等），同时去掉了之前为绕开这些漏洞加的临时开关。我在基线和新代码上对照跑了自己写的六组探针，又逐个撤掉修复点看测试能否抓住：12 刀都被测试抓到；另 2 刀没被抓到，查明是多余的防线，或只能经另一个老问题的路径才走得到，不影响结论，所以判定通过。验收中还查出一个早就存在、与本单无关的老问题：局部变量或普通结构体字段上的可空托管引用调用 .take() 会在运行时报类型错误。已登记为 D372，留待后续排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 21m53s · 测试耗时 9m18s · Token 12.78M（in 142 / out 59.5k / think 19.8k / cache 12.50M） · $5.39 · 76 轮
-- **相关产出**：提交 `14197b8e` · [docs/tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md](../../../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md) · [docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/H01_d358_variants.jn](../../../tests/2026-12-03_jrt_fault_teardown_fixes_probes/H01_d358_variants.jn)（共 14 个探针文件） · [docs/handoff/T-20261203-jrt-fault-teardown-fixes.md](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md)
+- **相关产出**：提交 `14197b8e` · [docs/tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md](../../../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_jrt_fault_teardown_fixes_probes/H01_d358_variants.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-03_jrt_fault_teardown_fixes_probes/H01_d358_variants.jn)（共 14 个探针文件） · [docs/handoff/T-20261203-jrt-fault-teardown-fixes.md](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md)
 
 #### 步骤 7：合入本地 develop 并关闭（2026-12-04 01:26:03 +09:00）
 
@@ -145,7 +145,7 @@
 
 - **做了什么**：这一单修的是“?”解包、丢弃位置的嵌套 if、临时值解构和 catch 擦成 dyn 这几处检查器放行但运行时内存出错的问题。实测基线上这些写法都会出现释放后使用或重复释放，新代码下全部消失，撤回任何一处修复都会被测试抓到。退回的原因只有一个：在泛型函数里，把自己拥有的可空值用 `return o?` 返回，现在会被误报“不能隐式复制”，可同一函数里的 `return o` 和具体类型下的 `return o?` 都能通过，这不符合交接单“与 return r 对齐”的要求。这个问题不涉及内存安全，修复范围小，可以由实施线直接改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m16s · 测试耗时 5m32s · Token 9.54M（in 120 / out 71.1k / think 29.6k / cache 9.24M） · $5.11 · 62 轮
-- **相关产出**：提交 `4f33207e` · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance.md) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)（共 23 个探针文件） · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+- **相关产出**：提交 `4f33207e` · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)（共 23 个探针文件） · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
 
 #### 步骤 8：返工修改（第 1 轮）（2026-12-04 03:35:42 +09:00）
 
@@ -163,7 +163,7 @@
 
 - **做了什么**：上一轮退回的问题是：在泛型函数里，用 `return o?` 返回自己拥有的值会被误报错误。这次实施方让它和 `return o` 走同一套判断，误报已经消失；借来的值照样会被拒绝，返回局部视图之类的老规则也没有被放松。我把修复撤回后试了两次，测试都能马上报错，说明新加的用例确实锁住了这处改动。全量回归、新种子模糊测试都没有发现内存安全问题，D359～D363 这 5 条台账已标为“已验收”。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m19s · 测试耗时 5m30s · Token 3.18M（in 24 / out 12.5k / think 2.2k / cache 3.12M） · $1.25 · 13 轮
-- **相关产出**：提交 `5b76f1b4` · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h12_rework_generic_ret.jn](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h12_rework_generic_ret.jn) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md) · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+- **相关产出**：提交 `5b76f1b4` · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h12_rework_generic_ret.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h12_rework_generic_ret.jn) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md) · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
 
 #### 步骤 11：合入本地 develop 并关闭（2026-12-04 03:47:54 +09:00）
 

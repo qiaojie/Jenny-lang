@@ -47,7 +47,7 @@
 | :--- | :--- | :--- |
 | H01 | `regress` 真实 CLI 入口：`--jobs abc`、`--jobs` 不带值、`--jobs=2.5`、`--jobs=-1`、`--with-cli` 不带 `--full`；`spec_corpus --strict --fast` | 全部退出 2 ✅ |
 | H02 | `JENNY_REGRESS_JOBS=0 node tools/regress.ts --catalog` | 退出 2：`--catalog` 不用并发数，也被坏环境变量挡住（R6 小问题） |
-| H05 | 3 个**真实进程**同时 `withHeavyGateLock`，每个持锁 800ms（[`lock_probe.ts`](./2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts)） | 互不重叠，排队回调 12 次，结束后锁文件已释放 ✅ |
+| H05 | 3 个**真实进程**同时 `withHeavyGateLock`，每个持锁 800ms（[`lock_probe.ts`](../design/archive/v0.2-acceptance-probes/2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts)） | 互不重叠，排队回调 12 次，结束后锁文件已释放 ✅ |
 | H06 | 同一进程并发调用两次 | 执行顺序 `1s,2s,1e,2e`：判定重入只看 PID，同进程不互斥，第一个调用结束后就删掉锁，第二个还在跑。现在一个进程只跑一个批次、批内任务串行，所以不构成缺陷，只作告知 |
 | H04a | 锁文件为空（持锁方 `openSync('wx')` 之后、写入之前的瞬间） | 6ms 就被当作僵死锁删掉并接管（R6） |
 | H04b | 锁文件 JSON 被截断（里面是活 PID） | 1ms 就被删掉并接管（R6） |

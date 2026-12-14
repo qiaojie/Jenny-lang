@@ -34,9 +34,9 @@
 
 文档小瑕疵：任务日志 §5.3 第 5 条里的 Q1 决策单链接少了 `B-20261122-d233/decisions/` 两级目录（文首和 §2 的链接是对的）。
 
-## 3. 五维留出探针（`docs/tests/2026-11-22_d233_acceptance_probes/`，完整输出见 `results.txt`）
+## 3. 五维留出探针（`docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/`，完整输出见 `results.txt`）
 
-运行：`node docs/tests/2026-11-22_d233_acceptance_probes/run_probes.mjs <仓库根> [输出文件]`。标 `run: unchecked` 的探针另用 `jenny.ts run --unchecked` 绕过检查器，看参考执行是否真的改写调用方值。
+运行：`node docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/run_probes.mjs <仓库根> [输出文件]`。标 `run: unchecked` 的探针另用 `jenny.ts run --unchecked` 绕过检查器，看参考执行是否真的改写调用方值。
 
 | 编号 | 维度 | 构造 | 期望 | 实测 | 判定 |
 | :--- | :--- | :--- | :--- | :--- | :--- |

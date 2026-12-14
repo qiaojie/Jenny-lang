@@ -128,7 +128,7 @@
 
 - **做了什么**：这一单给整数补了位计数、循环移位和不会溢出的取绝对值，给浮点补了 29 个数学函数，修正了舍入、取最值和夹取在负零与 NaN 上的错误行为，还新增了数组批量追加。追加时元素不可复制会在编译期直接报错；复制中途出故障也能干净回滚，不泄漏、不改原数组。我自己撤掉了 5 处关键逻辑，每次都有测试变红；另外写了 37 个实现方没见过的刁钻用例，涉及跨包导入、别名、闭包、遮蔽、负零与 NaN 等，全部符合预期，所以判通过。实施方 fuzz 报的那 1 例类型缺陷，我核实是测试工具丢了包信息造成的误报，真实编译器会正确报错；已登记为 D364 留待以后修，不影响本单。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m6s · 测试耗时 9m19s · Token 9.32M（in 112 / out 46.8k / think 11.4k / cache 9.11M） · $4.06 · 58 轮
-- **相关产出**：提交 `8cd8833a` · [docs/tests/2026-12-02_builtin_prep_1_acceptance.md](../../../tests/2026-12-02_builtin_prep_1_acceptance.md) · [docs/tests/2026-12-02_builtin_prep_1_probes/README.md](../../../tests/2026-12-02_builtin_prep_1_probes/README.md)（共 49 个探针文件） · [docs/handoff/T-20261202-builtin-prep-1.md](../../../handoff/T-20261202-builtin-prep-1.md)
+- **相关产出**：提交 `8cd8833a` · [docs/tests/2026-12-02_builtin_prep_1_acceptance.md](../../../tests/2026-12-02_builtin_prep_1_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_builtin_prep_1_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-02_builtin_prep_1_probes/README.md)（共 49 个探针文件） · [docs/handoff/T-20261202-builtin-prep-1.md](../../../handoff/T-20261202-builtin-prep-1.md)
 
 #### 步骤 9：验收前合并基准并解冲突（1 个文件）（2026-12-03 03:59:23 +09:00）
 
@@ -196,7 +196,7 @@
 
 - **做了什么**：这一单让字符串长度和切片统一按 UTF-8 字节计算，新增了只读字节视图 as_bytes、from_utf8 等构造方法和 9 个常用查询方法，并修好了 D170。我另写了 41 个实施方没见过的测试：试图借 encode_utf8、闭包、函数值、跨模块函数等写法改写字符串字节，全部被拦下；表情符号在四种字符串载体上的长度、切片、遍历和查找结果都正确；各种畸形 UTF-8 也都按标准拒绝。我又故意撤掉 4 处关键逻辑，其中 3 处测试立刻报错。没报错的那处是第二道兜底防线，主防线在时它本来就测不到，不影响放行，已写进告知。另外顺手发现一个与本单无关的老问题：字符字面量直接写 '🦀' 会被误判为语法错误，已登记为 D366。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m14s · 测试耗时 8m48s · Token 10.47M（in 130 / out 49.2k / think 13.0k / cache 10.24M） · $4.40 · 68 轮
-- **相关产出**：提交 `8b005410` · [docs/tests/2026-12-03_builtin_prep_2_acceptance.md](../../../tests/2026-12-03_builtin_prep_2_acceptance.md) · [docs/tests/2026-12-03_builtin_prep_2_acceptance_probes/H01_local_encode_utf8_into_as_bytes/Tapestry.toml](../../../tests/2026-12-03_builtin_prep_2_acceptance_probes/H01_local_encode_utf8_into_as_bytes/Tapestry.toml)（共 74 个探针文件） · [docs/handoff/T-20261202-builtin-prep-2.md](../../../handoff/T-20261202-builtin-prep-2.md)
+- **相关产出**：提交 `8b005410` · [docs/tests/2026-12-03_builtin_prep_2_acceptance.md](../../../tests/2026-12-03_builtin_prep_2_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_2_acceptance_probes/H01_local_encode_utf8_into_as_bytes/Tapestry.toml](../../../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_2_acceptance_probes/H01_local_encode_utf8_into_as_bytes/Tapestry.toml)（共 74 个探针文件） · [docs/handoff/T-20261202-builtin-prep-2.md](../../../handoff/T-20261202-builtin-prep-2.md)
 
 #### 步骤 9：合入本地 develop 并关闭（2026-12-03 14:13:19 +09:00）
 
@@ -234,7 +234,7 @@
 
 - **做了什么**：这一单补齐了切片 swap/as_mut_slice、元素借用期间禁止经别名切片覆写（D335/D337）、定长数组切片回写、SlotBuf 槽位读写下标和切片扩展 Trait 分派，71 个独立构造的探针结果都对，门禁也全部通过。但我把“元素冻结跨函数传递”这段逻辑删掉以后，整个回归仍然全绿，说明这条新写进规范的规则没有任何用例守着，以后被改坏也不会有人发现，所以退回让实施线补 3～4 条用例，工作量很小。另外查出两个以前就有、和本单无关的问题，已登记：D367 是严重的内存安全漏洞（同一个 Vec 的只读切片和可写切片一起传进同一个函数，可能读到已释放内存），需要您定调用点规则；D368 是自定义下标类型上的 `s[0] += 2` 实际不生效。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m17s · 测试耗时 5m26s · Token 16.69M（in 176 / out 79.1k / think 23.6k / cache 16.33M） · $7.07 · 91 轮
-- **相关产出**：提交 `fe1c8fc5` · [docs/tests/2026-12-03_builtin_prep_3_acceptance.md](../../../tests/2026-12-03_builtin_prep_3_acceptance.md) · [docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/H01_match_arm_borrow.jn](../../../tests/2026-12-03_builtin_prep_3_acceptance_probes/H01_match_arm_borrow.jn)（共 68 个探针文件） · [docs/handoff/T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
+- **相关产出**：提交 `fe1c8fc5` · [docs/tests/2026-12-03_builtin_prep_3_acceptance.md](../../../tests/2026-12-03_builtin_prep_3_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/H01_match_arm_borrow.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/H01_match_arm_borrow.jn)（共 68 个探针文件） · [docs/handoff/T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
 
 #### 步骤 6：返工修改（第 1 轮）（2026-12-03 16:22:08 +09:00）
 
@@ -298,7 +298,7 @@
 - **累计 Token 与费用**：agy 1.37M · claude 13.79M ($6.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-2.md) · [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [详细流水](runs/T-20261202-builtin-prep-2.md)
 - **需你留意的任务事项（共 12 项）**：
-  - 按用户决策 Q1 选 A，已将 3 处因新增 str.trim/str.byte_at 导致的纯 otherChange（docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn、library/archive/v2.0_std/str/str_view.jn、library/archive/v2.0_std/time/clock.jn；新增拒绝 0、新增接受 0）补入 impact-predict 并经 preflight 验证 0 预测外变化；benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn 实测 0 差异。
+  - 按用户决策 Q1 选 A，已将 3 处因新增 str.trim/str.byte_at 导致的纯 otherChange（docs/design/archive/v0.2-acceptance-probes/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn、library/archive/v2.0_std/str/str_view.jn、library/archive/v2.0_std/time/clock.jn；新增拒绝 0、新增接受 0）补入 impact-predict 并经 preflight 验证 0 预测外变化；benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn 实测 0 差异。
   - 按 SOP §4.3 与核对补充纳入 3 项同触点连带根本修复：① ownership_checker.ts FlowImpl.retRo/destsRo 同步修复既有 S4 wrapper 漏报（E0106-N81 基线 0 诊断 -> E0106）；② jrt.ts 清理未声明死分支 parse_int/parse_float；③ gen.ts unquote 由 JSON.parse 改为对齐 lexer.ts ESCAPE_MAP + \\u{...} 的手写解码（修复 \\0/\\'/\\u{...} 字符与字符串字面量解码错误）。
   - 范围外既有问题告知：compiler/src/frontend/lexer.ts:386-412 scanChar() 按 UTF-16 码元计数，导致非 BMP 裸字符字面量 '🦀' 误报 E0105（实得 2 个），而转义写法 '\\u{1F980}' 正常；因 lexer.ts 不在本单触点未扩改，exec_tests 使用 '\\u{1F980}' 实测 4 字节标量，建议后续单列词法清债。
   - char.encode_utf8 端到端单测按定界以 Vec<u8>.as_slice() 与 new stack [N]u8 作可变切片载体，[N]u8 切片写回缺陷 D336 仍留第 3 单 Builtin-Prep-3 修复。

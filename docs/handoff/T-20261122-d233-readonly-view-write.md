@@ -6,7 +6,7 @@
 - **工作位置：** 编排模式独立 worktree（不碰主工作区）
 - **必读：**
   - 台账 [`docs/ledger/compiler.md`](../ledger/compiler.md) 的 `D233`；
-  - 复核探针：[`docs/tests/2026-11-22_p07_d2_review_probes/`](../tests/2026-11-22_p07_d2_review_probes/results.txt)（`q1`～`q5`，`q1`、`q5` 是对照组）；
+  - 复核探针：[`docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/results.txt)（`q1`～`q5`，`q1`、`q5` 是对照组）；
   - 规范：core/02 §3 位置表（[`core/02_ownership_and_borrowing.md`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) 第 270～287 行，尤其第 276 行“视图路径默认只读”、第 285 行“不允许……经只读视图……或只读绑定形成可写位置”）；core/02 §1 第 32 行（视图赋值得到同源新视图，`Origin` 不变）；core/03 §2（`Origin` 传播）；
   - 背景：P-07 附录 F M1（[`compile_time_spin_and_syntax_tail_proposal.md`](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)，在 `P07-D2` 分支）——P-07 §3.3 在 `S2.3` 的安全论证依赖本项；
   - [`implementation_sop.md`](../rules/implementation_sop.md) §4.1、§5。
@@ -104,7 +104,7 @@
 ## 验收结论
 
 - **结论：** 不通过（待用户裁定）
-- **验收线：** claude-acceptance，2026-11-22；验收对象 `33b9a598`；报告 [`docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md`](../tests/2026-11-22_d233_readonly_view_write_acceptance.md)，探针 [`docs/tests/2026-11-22_d233_acceptance_probes/`](../tests/2026-11-22_d233_acceptance_probes/results.txt)
+- **验收线：** claude-acceptance，2026-11-22；验收对象 `33b9a598`；报告 [`docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md`](../tests/2026-11-22_d233_readonly_view_write_acceptance.md)，探针 [`docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/results.txt)
 - **门禁（主控实测）：** `regress --full` 40/40；`--catalog` 一致；`patch_census` 7 类无增量；`impact_scan` 可比文件 4185 个、预测外 0 处；新种子 `20280008` fuzz 健全性缺陷 0 / 0。
 - **撤回变异：** 验收线 4 刀（只读源根、FC-9、S4(a) 路径中段、`!ro` 令牌）全部变红。
 - **挂红原因（健全性缺陷 1 个）：** 留出探针 H10 / H14 中，外层只读形参派生的视图被闭包写借用捕获；闭包自己有同名 `mut` 形参时，`checkOriginWritable` 按裸名调 `lookupParam`，命中的是闭包形参，于是判为可写。程序 0 诊断通过，运行时改写了调用方的只读数据。改名对照 H11 能正确拒绝；反方向的 H12 则误拒了合法写法。根因是 `in:` / `place:` 来源令牌不带形参身份。
@@ -134,7 +134,7 @@
 ## 验收结论
 
 - **结论：** 已验收
-- **轮次：** 返工第 1 轮复核（claude-acceptance，2026-11-22）；复核对象 `b913524d`；报告 [`docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md`](../tests/2026-11-22_d233_readonly_view_write_acceptance.md) §8；探针输出 [`results_rework1.txt`](../tests/2026-11-22_d233_acceptance_probes/results_rework1.txt)
+- **轮次：** 返工第 1 轮复核（claude-acceptance，2026-11-22）；复核对象 `b913524d`；报告 [`docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md`](../tests/2026-11-22_d233_readonly_view_write_acceptance.md) §8；探针输出 [`results_rework1.txt`](../design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/results_rework1.txt)
 - **修法性质：** 根本解决。来源令牌带上形参序号身份，由唯一入口 `lookupTokenBinding` 按身份解析，没有语法形状特判，也没有新增临时措施。
 - **门禁（主控实测）：** `regress --full` 40/40；`--catalog` 一致；`patch_census` 7 类无增量；`impact_scan` 可比文件 4185 个、预测外 0 处；新种子 `20280009` fuzz 健全性缺陷 0 / 0。
 - **留出探针：** 首轮 H01～H21 复跑，H10 / H14 改为报 E0106，H12 误拒消失，其余与首轮一致。新增 H15～H19（闭包返回洗白、两层闭包同名遮蔽、兄弟分支序号复用、闭包返回逃逸）全部符合预期。健全性缺陷 0。

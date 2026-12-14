@@ -29,7 +29,7 @@
 
 合并后实测：四个 `*-check` 零漂移，compiler `tsc` 0 错误，诊断单测 23/23，语法自检 17/17，默认 `regress` 41/41。其余文件（next/08、next/10、core/01、core/02、next/00、next/01、proposal/README、spec_gap_ledger 等）由 Git 自动合并；按编号查过 G-/D- 台账，没有重号。
 
-## 3. 留出探针（五维映射；脚本与输入见 [`2026-11-26_s2_4_0_gc_spec_probes/`](./2026-11-26_s2_4_0_gc_spec_probes/)，`run_probes.sh <基线> <待验>` 逐格复现）
+## 3. 留出探针（五维映射；脚本与输入见 [`2026-11-26_s2_4_0_gc_spec_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/)，`run_probes.sh <基线> <待验>` 逐格复现）
 
 本单只改规范与真值源，编译器里唯一会被用户代码观察到的变化，是 `FaultCode` 多了一个变体；`gc` 新登记的条目都在 `E0109` 门禁之后。所以五维探针用在 `FaultCode` 新变体的各条入口上，并另外核对门禁内外 `gc` 写法有没有泄漏。
 

@@ -72,7 +72,7 @@
 
 ## 4. 留出探针（工具类任务映射为环境与边界盲测）
 
-脚本入库：[`2026-11-28_orch_wave1_friction_probes/`](./2026-11-28_orch_wave1_friction_probes/)。
+脚本入库：[`2026-11-28_orch_wave1_friction_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_orch_wave1_friction_probes/)。
 
 **`probe_markers.ts`（H01–H30，直接调用 `findUnconfirmedPreRunMarkers`）：29 格全部符合期望，1 格记录。**
 

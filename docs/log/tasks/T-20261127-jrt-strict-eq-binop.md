@@ -155,7 +155,7 @@
   - `SH/catch/*`：**19 格**（`exp` 6 + `noexp` 5 + `top_disc` 4 + `nest_disc` 4）
   - `SH/coal/*`（`??`）：**22 格**（`exp` 6 + `noexp` 8 + `top_disc` 4 + `nest_disc` 4）
   - 小计：`20 + 19 + 19 + 22 = 80` 格（覆盖全部 4×4×4 = 64 基础正交组合，零跳过 + 16 格正反细分；接受格全部断言 `expectRet` 并锁 `forbid: ["E0313", "E0345", "E0348"]`，拒绝格锁 `E0313` / `E0345`）。
-- **第 0 步额外 `ADV/` 对抗探针：28 格**（[`run_sh_probe.ts`](../../tests/2026-11-28_jrt_strict_eq_binop_step0/run_sh_probe.ts) Part B，不计入 E28 `SH/` 80 格；`run_sh_probe.ts` 合计 108 格 0 不符）。
+- **第 0 步额外 `ADV/` 对抗探针：28 格**（[`run_sh_probe.ts`](../../design/archive/v0.2-acceptance-probes/2026-11-28_jrt_strict_eq_binop_step0/run_sh_probe.ts) Part B，不计入 E28 `SH/` 80 格；`run_sh_probe.ts` 合计 108 格 0 不符）。
 
 ---
 

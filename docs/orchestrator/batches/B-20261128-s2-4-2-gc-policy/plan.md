@@ -115,7 +115,7 @@
 
 - **做了什么**：gc_policy 三档的主体做得扎实：清单 [build] 校验、命令行覆盖、forbid 全目标禁 gc、强引用环检测都按规范实现了。我另外写了 25 个没公开的探针，又做了 4 刀撤回实验，大部分都过了。只有一个问题：检查 .jn 文件时，如果错误或警告落在配对的 .jni 蓝图里，报出的行号会错一两行，指到错误的源码，正确的那条还被去重吞掉了；同时检查两个文件时，同一条还会报两次。这不影响该不该报错，但违反了第 0 步约定的“落点与入口无关”，修法清楚、范围也在本单内，所以退回实施线自动返工一轮。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m2s · 测试耗时 0s · Token 6.57M（in 72 / out 42.9k / think 15.3k / cache 6.41M） · $3.09 · 37 轮
-- **相关产出**：提交 `1f3176ad` · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance.md) · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)（共 39 个探针文件） · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
+- **相关产出**：提交 `1f3176ad` · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)（共 39 个探针文件） · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
 
 #### 步骤 9：返工修改（第 1 轮）（待用户裁定）（2026-11-28 21:01:58 +09:00）
 
@@ -145,7 +145,7 @@
 
 - **做了什么**：上一轮退回的问题是：检查 .jn 文件时，配对 .jni 里的错误行号算错。这次返工让所有诊断统一按真实文件行号计算，没有只给新加的两个码打补丁，属于根本修法；顺带把一个老语料原来报错的行号也改对了，这一点您在 Q2 已经认可。我把上一轮的 25 个探针全部重跑，又专门加了 6 个多段 .jni 的对抗探针，31 个全部通过；全量回归 42/42 和新种子模糊测试也都是绿的。所以本单判为已验收，P-04 第 1 步的状态行已标为已验收。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m30s · 测试耗时 6m53s · Token 3.08M（in 24 / out 14.0k / think 2.5k / cache 3.02M） · $1.26 · 13 轮
-- **相关产出**：提交 `7626befc` · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)（共 7 个探针文件） · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_rework.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance_rework.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
+- **相关产出**：提交 `7626befc` · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)（共 7 个探针文件） · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_rework.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance_rework.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

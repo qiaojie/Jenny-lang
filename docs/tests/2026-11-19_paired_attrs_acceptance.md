@@ -22,7 +22,7 @@
 
 ## 2. 留出探针
 
-目录 [`2026-11-19_paired_attrs_acceptance_probes/`](./2026-11-19_paired_attrs_acceptance_probes/) 下有 13 个探针，每个是一组配对。“起点”列是 `49be1658`，“当前”列是 `ae6c50f4`。诊断码统计包括 `--ai-json` 的 `segments` 和 `pairedDiagnostics` 两部分。
+目录 [`2026-11-19_paired_attrs_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/) 下有 13 个探针，每个是一组配对。“起点”列是 `49be1658`，“当前”列是 `ae6c50f4`。诊断码统计包括 `--ai-json` 的 `segments` 和 `pairedDiagnostics` 两部分。
 
 | 探针 | 起点 | 当前 | 说明 |
 | :-- | :-- | :-- | :-- |

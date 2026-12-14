@@ -4,7 +4,7 @@
 - **验收对象**：`73d37612`（相对 merge-base `ffd195a7` 改动 19 个文件；功能实现提交 `59a3fce7`）
 - **交接单**：[`docs/handoff/T-20261201-jrt-profiler-a1.md`](../handoff/T-20261201-jrt-profiler-a1.md)
 - **任务日志**：[`docs/log/tasks/T-20261201-jrt-profiler-a1.md`](../log/tasks/T-20261201-jrt-profiler-a1.md)
-- **留出探针**：[`2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`](./2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts)
+- **留出探针**：[`2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`](../design/archive/v0.2-acceptance-probes/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts)
 - **结论**：**退回返工**（`test_gap`：实现核对正确、零语义入侵经全语料实测确认；但 2 刀撤回变异在常驻单测 `E45` 下仍全绿，按验收 SOP §4 第 3 条判漏测，退回补锁死断言）
 
 ---
@@ -73,7 +73,7 @@
 
 ## 4. 留出探针（`holdout_probes.ts`，13 / 13 通过）
 
-运行：`JENNY_PROBE_BASE=<基线副本根> node docs/tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`（实测 ~40 秒）。正例全部内置 `jenny check` 零诊断前置校验；H07 的 UAF 反例显式豁免（测运行期违例后的清栈隔离）。
+运行：`JENNY_PROBE_BASE=<基线副本根> node docs/design/archive/v0.2-acceptance-probes/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`（实测 ~40 秒）。正例全部内置 `jenny check` 零诊断前置校验；H07 的 UAF 反例显式豁免（测运行期违例后的清栈隔离）。
 
 | 编号 | 维度映射 | 内容 | 结果 |
 | :-: | :--- | :--- | :--- |

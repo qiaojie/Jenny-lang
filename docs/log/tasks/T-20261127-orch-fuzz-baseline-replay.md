@@ -127,7 +127,7 @@
 - 真实入口：`node tools/orchestrator.ts status` 退出码 0、未挂起；`node tools/orchestrator.ts validate B-20261127-jrt-strict` 输出“validate 通过”，退出码 0
 - fuzz 清单实测：本单 worktree 上 `node tools/fuzz.ts --n 3000 --seed <S> --show 0 --out <dir>`，S = 311762008～311762013（`B-20261126-wave1-tail` 已登记过的旧种子，复用作回归，不新领号）六个种子全部 0 / 0，`defects.json` 为 `{ schema: 1, seed, defects: [] }`
 
-**真实重放演示（完成标准 3）**，脚本 [`replay_demo.ts`](../../tests/2026-11-27_orch_fuzz_baseline_replay/replay_demo.ts) 直接调用编排器的 `triageFuzzDefects()`（与 `doAccepting` 同一入口）：
+**真实重放演示（完成标准 3）**，脚本 [`replay_demo.ts`](../../design/archive/v0.2-acceptance-probes/2026-11-27_orch_fuzz_baseline_replay/replay_demo.ts) 直接调用编排器的 `triageFuzzDefects()`（与 `doAccepting` 同一入口）：
 
 1. **基线既有（D304 / D305，B1 未合入，两者仍开放）：** 以 H08、H09 两个探针生成清单；基线树 = `develop` @ `ea969db0` 的 `git archive` 导出，待验树 = 本单 worktree。结论 `all_baseline`：
    - H08：两侧都是 `accepted/bad · [DOUBLE_DROP] guard（arena_slice_mut …）被重复析构` → 基线既有

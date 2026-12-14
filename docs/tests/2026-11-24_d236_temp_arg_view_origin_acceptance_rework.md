@@ -31,7 +31,7 @@
 
 ## 3. 留出探针复跑
 
-在 `cfd06747` 上重跑上一轮的 [`run_probes.mjs`](./2026-11-24_d236_acceptance_probes/run_probes.mjs)（32 条）：**28/32 与期望一致**，与上一轮结果相同。剩下 4 条全部是已登记的既有问题：
+在 `cfd06747` 上重跑上一轮的 [`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/run_probes.mjs)（32 条）：**28/32 与期望一致**，与上一轮结果相同。剩下 4 条全部是已登记的既有问题：
 
 | 探针 | 结果 | 处理 |
 | :--- | :--- | :--- |

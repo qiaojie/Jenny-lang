@@ -5,7 +5,7 @@
   - 不另拉分支，不直接提交在 `develop` 上，不改写已有提交。
 - **必读：**
   - 台账 `D213`、`D214`、`D215`；
-  - [`D193` 验收报告](../tests/2026-11-19_d193_acceptance.md) §2、§4、§5，留出探针在 [`2026-11-19_d193_acceptance_probes/`](../tests/2026-11-19_d193_acceptance_probes/)；
+  - [`D193` 验收报告](../tests/2026-11-19_d193_acceptance.md) §2、§4、§5，留出探针在 [`2026-11-19_d193_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_d193_acceptance_probes/)；
   - next/00 第 626～628 行（`TypeParamConstraint` / `TypeUnionBound`）；
   - next/01 §3.3 第 4 条（常量实参经 CTFE 求值，值相等即同一实例）；
   - [实施 SOP](../rules/implementation_sop.md) §3～§5。

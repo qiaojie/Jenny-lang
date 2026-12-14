@@ -102,7 +102,7 @@
 
 - **做了什么**：这一单给 jrt 加了一个默认关闭的旁路计数器：加 --profile 时统计分配、复制、检查次数和内存局部性，不加时行为完全不变。我把全部 2875 个语料单元开关两种模式各跑了一遍，共 19028 条结果全部一致；不带 --profile 的命令行输出和基线逐字符相同；门禁和 fuzz 也全绿。退回的原因只有一个：有两处“防止重复计数”的逻辑删掉后，常驻测试照样全绿，以后有人改坏了也发现不了。实施线补两条精确断言就能收尾，不需要改实现。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m11s · 测试耗时 5m15s · Token 7.87M（in 100 / out 50.5k / think 13.7k / cache 7.60M） · $4.28 · 52 轮
-- **相关产出**：提交 `071810c7` · [docs/tests/2026-12-02_jrt_profiler_a1_acceptance.md](../../../tests/2026-12-02_jrt_profiler_a1_acceptance.md) · [docs/tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts](../../../tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+- **相关产出**：提交 `071810c7` · [docs/tests/2026-12-02_jrt_profiler_a1_acceptance.md](../../../tests/2026-12-02_jrt_profiler_a1_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts](../../../design/archive/v0.2-acceptance-probes/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
 
 #### 步骤 7：返工修改（第 1 轮）（2026-12-02 20:58:39 +09:00）
 

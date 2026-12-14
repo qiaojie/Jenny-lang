@@ -4,7 +4,7 @@
 - **验收线：** `claude-acceptance`，2026-11-25（编排模式 `ACCEPTING`，复核轮）
 - **验收对象：** `fac88d1f`（merge-base `6e0b9fd8`，改动 75 个文件；相对上轮 `8dff6eb9` 的代码增量是 `compiler/src/backend/js/arena_elide.ts` 与 `compiler/tools/arena_elide_diff.ts`）
 - **上轮报告：** [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](./2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md)（退回原因：`FC2-8` 控制流防线漏测、E41 用例过不了 `check`）
-- **留出探针：** [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](./2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)（沿用首轮，追加复核轮结果一节）
+- **留出探针：** [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)（沿用首轮，追加复核轮结果一节）
 - **结论：** **已验收**
 
 ---

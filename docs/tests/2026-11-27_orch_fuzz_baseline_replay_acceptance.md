@@ -67,7 +67,7 @@
 
 ## 4. 真实重放演示与反例
 
-全部用 [`replay_demo.ts`](./2026-11-27_orch_fuzz_baseline_replay/replay_demo.ts)（直接调编排器 `triageFuzzDefects()`）在真实导出树上跑。基线树 = `git archive ea969db0`，待验树 = `git archive aabc4deb`。
+全部用 [`replay_demo.ts`](../design/archive/v0.2-acceptance-probes/2026-11-27_orch_fuzz_baseline_replay/replay_demo.ts)（直接调编排器 `triageFuzzDefects()`）在真实导出树上跑。基线树 = `git archive ea969db0`，待验树 = `git archive aabc4deb`。
 
 | # | 缺陷程序 | 基线树 / 待验树 | 结论 | 逐条 |
 | :-- | :-- | :-- | :-- | :-- |

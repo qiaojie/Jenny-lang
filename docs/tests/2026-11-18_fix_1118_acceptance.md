@@ -47,7 +47,7 @@
 
 ## 4. 留出探针（起点 → 当前）
 
-见 [`2026-11-18_fix_1118_acceptance_probes/`](./2026-11-18_fix_1118_acceptance_probes/)。
+见 [`2026-11-18_fix_1118_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_fix_1118_acceptance_probes/)。
 
 | 探针 | 写法 | 起点 | 当前 | 判断 |
 | :--- | :--- | :--- | :--- | :--- |

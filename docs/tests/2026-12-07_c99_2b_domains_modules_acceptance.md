@@ -4,7 +4,7 @@
 - **验收对象**：`d41441aa`（合并基准 `996afaff` 后的待验提交；验收 worktree 起点 `1239c242` 只多登记 fuzz 种子），相对 merge-base 改动 39 个文件
 - **对照基线**：merge-base 只读副本 `/tmp/jenny_orch_export_q0cgc1`
 - **交接单**：[`T-20261207-c99-2b-domains-modules.md`](../handoff/T-20261207-c99-2b-domains-modules.md)；任务日志：[`T-20261207-c99-2b-domains-modules.md`](../log/tasks/T-20261207-c99-2b-domains-modules.md)
-- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](./2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)
+- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)
 - **结论**：**退回返工**（跨模块 `enum` 在 C99 下编不过，属交接单 §3.2 列明的本单交付；另有两处核心运行期机制没有测试锁住）
 
 ---

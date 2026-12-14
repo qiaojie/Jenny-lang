@@ -43,7 +43,7 @@
 
 ## 3. 五维留出探针
 
-探针目录：[`2026-11-28_s2_4_1_gc_gate_static_probes/`](./2026-11-28_s2_4_1_gc_gate_static_probes/)，回放 `bash run_probes.sh <仓库根>`。每个文件首个 `// expect:` 行给期望码（`-` 为零诊断，警告不计）。
+探针目录：[`2026-11-28_s2_4_1_gc_gate_static_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/)，回放 `bash run_probes.sh <仓库根>`。每个文件首个 `// expect:` 行给期望码（`-` 为零诊断，警告不计）。
 
 **实测**：待验提交 `check` / `pkg` 66 / 66 符合、`run` 5 / 5 符合（失败 0 项）；同一批探针在基线（`--allow-vnext`）上 49 / 66 不符，说明探针测到的是本单新增规则。
 

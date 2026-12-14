@@ -95,7 +95,7 @@
 
 - **做了什么**：这一单让编译器在 if/match/catch 和 ?? 的结果里遇到独占资源却没写 own 时直接报错。改之前这类代码能编译过，运行时会出现重复释放、读到已搬走的值等内存错误。我在基线和新版本上各跑了 40 组自己写的对抗用例，又把关键检查逐个撤掉验证测试能抓住，全部符合预期，也没有误伤正常写法，所以给通过。另外顺手发现一个老问题：分支里取 heap 闭包视图时少报一条 E0205，基线本来就有，和本单无关，已登记为 D363 留待以后排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m39s · 测试耗时 8m · Token 9.00M（in 134 / out 53.1k / think 12.1k / cache 8.77M） · $4.24 · 70 轮
-- **相关产出**：提交 `414c2b79` · [docs/tests/2026-12-02_d342_shell_implicit_move_acceptance.md](../../../tests/2026-12-02_d342_shell_implicit_move_acceptance.md) · [docs/tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md](../../../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)（共 64 个探针文件） · [docs/handoff/T-20261202-d342-shell-implicit-move.md](../../../handoff/T-20261202-d342-shell-implicit-move.md)
+- **相关产出**：提交 `414c2b79` · [docs/tests/2026-12-02_d342_shell_implicit_move_acceptance.md](../../../tests/2026-12-02_d342_shell_implicit_move_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)（共 64 个探针文件） · [docs/handoff/T-20261202-d342-shell-implicit-move.md](../../../handoff/T-20261202-d342-shell-implicit-move.md)
 
 #### 步骤 8：合入本地 develop 并关闭（2026-12-03 03:39:43 +09:00）
 

@@ -3,7 +3,7 @@
 - **任务：** [`T-20261115-small-fixes-d103-d104-d106-d113`](../handoff/T-20261115-small-fixes-d103-d104-d106-d113.md)，[实施方日志](../log/tasks/T-20261115-small-fixes-d103-d104-d106-d113.md)
 - **被验提交：** `4c7c202e`、`a1444ab2`（`D104`），`c1176c4c`（`D106`），`c6d4ec07`（`D103`），`78cb3afd`（`D113`），`5ed0824a`（日志与回测清单）；起点 `29bf4823`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-15
-- **探针：** [`2026-11-15_small_fixes_probes/`](./2026-11-15_small_fixes_probes/)
+- **探针：** [`2026-11-15_small_fixes_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-15_small_fixes_probes/)
 
 ## 1. 结论
 

@@ -24,7 +24,7 @@
 ## 已知现状（验收线 2026-11-25 在 `develop` @ `858c2d49` 实测，第 0 步要自己复核）
 
 - **`compiler/runtime/jrt.ts`（4,884 行）没有 Arena 的任何结构**；`backend/js/gen.ts` 遇到 `new arena` 抛 `Unsupported("new arena（vnext）")`，`BumpArena` 是未定义名字。两者都归“不可执行”，**失败关闭成立**，没有静默放行。
-- **基线探针** [`docs/tests/2026-11-25_s2_3_2_baseline/`](../tests/2026-11-25_s2_3_2_baseline/README.md)：4 个探针 `check --allow-vnext` 全部零诊断，`run --fn main` 全部 `unrunnable`。
+- **基线探针** [`docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2_baseline/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2_baseline/README.md)：4 个探针 `check --allow-vnext` 全部零诊断，`run --fn main` 全部 `unrunnable`。
 - **语料：** 26 条写着 `exec: skip`、理由指向 `S2.3-2`（`grep -rh "exec: *skip" compiler/tests/spec_corpus | grep -c S2.3-2`），分布在 `E0322`、`E0323`～`E0325`、`E0327`～`E0329`、`E0331`、`E0515`、`W0306`、`W0307`。另有 `compiler/tests/builtins/run_tests.ts:1578` 注明 `ArenaError.error_code` 属本单。
 - **独立性护栏的现状：** [next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行规定 `backend/js/`、`runtime/jrt.ts` 不得 import `verify/` 的任何**结论**。`gen.ts` 目前已 import `verify/type_names.ts`、`verify/decl_check.ts`（`typedCore`、`checkDeclRules`）、`verify/decl_check/type_utils.ts`、`verify/decl_check/impl_pat.ts`（`gen.ts:19`、`:60`～`:62`）。第 0 步说明这些属于“定型注解 / 纯工具”还是“检查结论”；**本单新增的 Arena 逻辑不得 import `verify/safe_attr.ts`、`verify/arena/*` 或所有权检查器的任何判定**。
 
@@ -46,7 +46,7 @@
 - **next/08：** §2 `E0322`～`E0329`；§4 `ARENA_STALE_ACCESS`、`ARENA_SLICE_BAD_LENGTH`、`BORROW_COUNT_OVERFLOW`、`RUNTIME_BORROW_VIOLATION`（Arena 侧表部分）、`OUT_OF_MEMORY`、`ARENA_BORROW_VIOLATION`（退役）；
 - **core/04** §7（故障分级、§7.4 MVP 终止进程、§7.5 `FaultCode`）；**core/02** §2.3.1 第 4 条、§4.1（借用绑定的受控入口含 `p.get()?` / `p.get_mut()?`）、§4.7（守卫在每个出口恰好释放一次）；
 - **内建：** `library/builtin/arena.jni`、`domains.jni`（`ArenaError { Invalid, Borrowed }`）、`marker.jni`（`FaultCode.ArenaStaleAccess`）；
-- **P-35：** §3.1 R1～R6 的运行期部分、§4.1 T1～T12b、§5 P1～P11 与 N19、§7 第 2 步、附录 B（Q4、Q8、Q11、Q12、Q14 与“交给实施单”第 1 条）、附录 D.4、D.5；探针目录 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）；
+- **P-35：** §3.1 R1～R6 的运行期部分、§4.1 T1～T12b、§5 P1～P11 与 N19、§7 第 2 步、附录 B（Q4、Q8、Q11、Q12、Q14 与“交给实施单”第 1 条）、附录 D.4、D.5；探针目录 [`docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）；
 - **先例：** [`S2.2-3` jrt 设计卡](../plan/archive/s2_2_3_jrt_handle_borrow_design.md)，重点 §2.6 出口解锁单一机制、§2.9 `gen` / `jrt` 分工、§6 失败关闭防线、§7.4 反例运行级验证格、§8 `exec: skip` 去向。本单的守卫释放**沿用 §2.6 的机制，不另起一套**；
 - **执行语义：** [`m2b_reference_execution_semantics.md`](../plan/archive/m2b_reference_execution_semantics.md) §0；[next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行（独立性护栏）、§3.1 第 4 条（反例运行级验证）；
 - **前序：** [`S2.3-1d` 交接单](./T-20261124-s2-3-1d-safe-direct-access.md)“失败关闭清单”与 FC-11、[任务日志](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md)、[验收报告](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；
@@ -281,7 +281,7 @@
 
 - **结论：** 退回返工
 - **Agent 和时间：** `claude-acceptance`，2026-11-25
-- **验收对象：** `1cfce95a`；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md)，留出探针 [`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)
+- **验收对象：** `1cfce95a`；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md)，留出探针 [`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)
 - **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `20280024` fuzz 0/0；验收线补跑 `jrt_tests` 91、`exec_tests` 89、`builtins` 31 均通过；五维 + 对抗留出探针 76 格全部符合规范；健全性缺陷 0。
 - **修法性质：** 中立层分类器下沉、`arena_rt.ts` 运行期本体、`ArenaEmitter` 单一出口、`D260` 均为根本；`T14` 为已登记临时措施。Q1、Q2 决策均已落实。
 - **退回原因（漏测，不是实现错误）：** 撤回变异 V6（`@safe` 复制位 `*p` 改发只读借用）与 V7（调用级 Arena 守卫拖到语句末释放）在 `jrt_tests` / `exec_tests` / `spec_corpus` 上全部仍绿，只有验收线留出探针 `h09`、`h10` 变红；另 `proposal/README.md` P-35 一行状态栏被整格改写，丢了 `S2.3-1d` 的已验收轨迹。

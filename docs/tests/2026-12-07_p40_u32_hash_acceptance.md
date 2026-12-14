@@ -4,7 +4,7 @@
 - **验收对象**：`orch/T-20261207-p40-u32-hash` @ `b4998b23`（实现提交 `40cce1d8`；merge-base `4c47c8ab`，改动 29 个文件）
 - **基线副本**：`/tmp/jenny_orch_export_R7TZB0`（merge-base，只读）
 - **交接单**：[`docs/handoff/T-20261207-p40-u32-hash.md`](../handoff/T-20261207-p40-u32-hash.md) · **任务日志**：[`docs/log/tasks/T-20261207-p40-u32-hash.md`](../log/tasks/T-20261207-p40-u32-hash.md)
-- **留出探针**：[`2026-12-07_p40_u32_hash_acceptance_probes/`](./2026-12-07_p40_u32_hash_acceptance_probes/README.md)
+- **留出探针**：[`2026-12-07_p40_u32_hash_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_p40_u32_hash_acceptance_probes/README.md)
 
 ## 结论
 
@@ -44,7 +44,7 @@
 
 ## 3. 留出探针（五维）
 
-期望值不是从 `jrt` 输出抄来的。验收线按提案 §3.2 的 C 公式独立写了 [`oracle.c`](./2026-12-07_p40_u32_hash_acceptance_probes/oracle.c)，用 `clang` 编译后算出期望值；字符串值与 C99 运行时单测 `test_rt_core.c` 的黄金值（`""` 为 `0xab3e7c0b`，`"a"`、`"q"`、`"xa"`、`"xq"`、`"jenny"` 也都一致）逐位相同。
+期望值不是从 `jrt` 输出抄来的。验收线按提案 §3.2 的 C 公式独立写了 [`oracle.c`](../design/archive/v0.2-acceptance-probes/2026-12-07_p40_u32_hash_acceptance_probes/oracle.c)，用 `clang` 编译后算出期望值；字符串值与 C99 运行时单测 `test_rt_core.c` 的黄金值（`""` 为 `0xab3e7c0b`，`"a"`、`"q"`、`"xa"`、`"xq"`、`"jenny"` 也都一致）逐位相同。
 
 | 探针 | 维度 | 待验树 `b4998b23` | 基线 `4c47c8ab` |
 | :--- | :--- | :--- | :--- |

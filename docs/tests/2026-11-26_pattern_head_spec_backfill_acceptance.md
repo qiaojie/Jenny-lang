@@ -32,7 +32,7 @@
 | M1 | 三份 `grammar-sync` 生成物头部 sha256 退回基线值（模拟改了 next/00 却不跑 `grammar-sync`） | `grammar-check` 退出码 1 ✅ 变红 |
 | M2 | next/08 `E0345` 行触发描述改回 `T ! (E1 \| E2)` 写法 | `diag-check` 退出码 1，报 90 处问题（首条“§2 行列数应为 6”）✅ 变红，证实任务日志“需留意事项”第 1 条 |
 
-## 4. 留出探针（docs/tests/2026-11-26_pattern_head_spec_backfill_probes/，实施前未公开）
+## 4. 留出探针（docs/design/archive/v0.2-acceptance-probes/2026-11-26_pattern_head_spec_backfill_probes/，实施前未公开）
 
 用验收对象的编译器（`jenny check --allow-vnext`）逐条核对新条文中**没有语料锁定**或**跨条款交叉**的断言：
 

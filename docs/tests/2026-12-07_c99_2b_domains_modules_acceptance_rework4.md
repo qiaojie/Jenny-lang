@@ -12,7 +12,7 @@
   同时把 `RW08`、`RW09` 纳入对拍矩阵。
 - **基线**：merge-base 只读副本 `/tmp/jenny_orch_export_k0hjbO`
 - **前序报告**：[首轮](./2026-12-07_c99_2b_domains_modules_acceptance.md)、[第 1 轮](./2026-12-07_c99_2b_domains_modules_acceptance_rework.md)、[第 2 轮](./2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)、[第 3 轮](./2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)
-- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](./2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW11`～`RW14`
+- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW11`～`RW14`
 - **结论**：**已验收**（`PASS_WITH_NOTES`）
   - 本单修复合格，本单范围内的健全性缺陷为 0。
   - 新登记 3 条基线既有、根因独立的台账：`D404`、`D405`、`D406`。

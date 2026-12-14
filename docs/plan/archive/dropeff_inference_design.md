@@ -59,7 +59,7 @@
 
 ### 1.3 实测：今天漏报的 `E0204`
 
-探针在 [`docs/tests/2026-12-02_dropeff_baseline_probes/`](../../tests/2026-12-02_dropeff_baseline_probes/README.md)。根包 `allow_effects = []`，依赖 `lib`（授予 `IO`），`lib.io.Res` 的钩子执行 `io.println`。基准 `cfec213f` 实测：
+探针在 [`docs/design/archive/v0.2-acceptance-probes/2026-12-02_dropeff_baseline_probes/`](../../design/archive/v0.2-acceptance-probes/2026-12-02_dropeff_baseline_probes/README.md)。根包 `allow_effects = []`，依赖 `lib`（授予 `IO`），`lib.io.Res` 的钩子执行 `io.println`。基准 `cfec213f` 实测：
 
 | 探针 | 析构点 | 实测 | 期望 |
 | :-- | :-- | :-- | :-- |

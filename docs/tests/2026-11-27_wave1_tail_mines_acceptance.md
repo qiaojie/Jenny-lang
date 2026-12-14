@@ -3,7 +3,7 @@
 - **验收线：** claude-acceptance（编排批次 `B-20261127-wave1-tail-mines`，`ACCEPTING`）
 - **验收对象：** `c3989f57`（主控对齐 `origin/develop` 后的合并提交；相对 merge-base `90396617` 改动 50 个文件；实现提交 `98d24041`、`2d399b61`、`ec93e580`、`aea075bf`）
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_ZueKwU`
-- **留出探针：** [`2026-11-27_wave1_tail_mines_acceptance_probes/`](./2026-11-27_wave1_tail_mines_acceptance_probes/)（`run_probes.sh [基线根目录]` 一键复跑）
+- **留出探针：** [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/)（`run_probes.sh [基线根目录]` 一键复跑）
 - **结论：退回返工**（`D304` 的检查器扩修引入 1 个健全性缺陷：守卫根 `var` 重赋值后清掉域锁，经函数调用派生的副本存活时 `drop` 所属 `BumpArena` 被放行，`jrt` 报 `[UAF]`；基线对同一程序报 `E0202`。`D305` + `D299`、`D306` 两组本身合格）
 
 ## 1. 门禁实测（主控在导出副本上的确定性实测，照录）
@@ -33,7 +33,7 @@
 
 ## 3. 五维留出探针
 
-复跑：`bash docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/run_probes.sh /tmp/jenny_orch_export_ZueKwU`（待验 = `c3989f57` 树，基线 = merge-base 副本）。
+复跑：`bash docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/run_probes.sh /tmp/jenny_orch_export_ZueKwU`（待验 = `c3989f57` 树，基线 = merge-base 副本）。
 
 | 探针 | 期望 | 待验 check | 基线 check | 待验 run | 基线 run |
 | :-- | :-- | :-- | :-- | :-- | :-- |

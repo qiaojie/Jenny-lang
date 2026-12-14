@@ -93,10 +93,10 @@
    - **`library/builtin/`、`library/std/`、`benchmarks/seed_10/`：0 变化**；
    - **新增拒绝（5，均已对账并获用户 2026-11-19 确认）：**
      - `compiler/tests/spec_corpus/E0114/E0114-N13/case.jni`（`0→2`，`D212` 透传配对 `.jn` 的 `E0105`）
-     - `docs/tests/2026-11-19_paired_acceptance_probes/b05_local_shadow_jn/case.jn`（`0→1`，`D210` `E0317`）
-     - `docs/tests/2026-11-19_paired_attrs_acceptance_probes/h07_trait_supertrait_diff/case.jn`（`0→2`，`D212` `E0105`）
-     - `docs/tests/2026-11-19_paired_attrs_acceptance_probes/h10_parse_err_jni/case.jn`（`0→1`，`D212` `E0105`）
-     - `docs/tests/2026-11-19_paired_attrs_acceptance_probes/h11_path_colon_jni/case.jn`（`0→1`，`D212` `E0110`）
+     - `docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/b05_local_shadow_jn/case.jn`（`0→1`，`D210` `E0317`）
+     - `docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h07_trait_supertrait_diff/case.jn`（`0→2`，`D212` `E0105`）
+     - `docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h10_parse_err_jni/case.jn`（`0→1`，`D212` `E0105`）
+     - `docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h11_path_colon_jni/case.jn`（`0→1`，`D212` `E0110`）
    - **其他诊断变化（145 = 2 探针 + 5 语料辅助文件 + 27 旧阶段基准 + 111 归档文件）：**
      - `docs/tests/`（2，`D208` 消叠报）：`2026-11-18_d169_acceptance_probes/a16_char_minus_assign_rhs_int.jn`（`2→1`）、`2026-11-19_checker_minors_acceptance_probes/h204_compound.jn`（`2→1`）；
      - `compiler/tests/spec_corpus/`（5）：`E0114-N14/{a.jni,b.jni,case.jni}`（`1→1`，因 `case.jn` 加 1 行 `note:` 导致行号 +1）、`W0304-N14/{case.jn,case.jni}`（警告 `1→2`，`D212` 双向透传解析期警告，用户 2026-11-19 确认）；

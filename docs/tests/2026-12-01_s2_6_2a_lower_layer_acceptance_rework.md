@@ -33,7 +33,7 @@
 
 ## 3. 独立留出探针
 
-探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/`](./2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/)。
+探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/)。
 
 ### 3.1 守卫点位差分复跑（回归面）
 

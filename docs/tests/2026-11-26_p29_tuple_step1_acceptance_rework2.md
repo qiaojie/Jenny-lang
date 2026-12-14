@@ -2,7 +2,7 @@
 
 - **验收线：** `claude-acceptance`，2026-11-27
 - **验收对象：** `1bd6bdcc`（已合并基准 `55049a15`）；验收 worktree 起点 `ad07046c` 只多一笔主控登记 fuzz 种子的文档提交
-- **交接单：** [`T-20261126-p29-tuple-step1.md`](../handoff/T-20261126-p29-tuple-step1.md)；上一轮报告：[`2026-11-26_p29_tuple_step1_acceptance_rework.md`](./2026-11-26_p29_tuple_step1_acceptance_rework.md)；留出探针：[`2026-11-26_p29_tuple_step1_acceptance_probes/`](./2026-11-26_p29_tuple_step1_acceptance_probes/README.md)
+- **交接单：** [`T-20261126-p29-tuple-step1.md`](../handoff/T-20261126-p29-tuple-step1.md)；上一轮报告：[`2026-11-26_p29_tuple_step1_acceptance_rework.md`](./2026-11-26_p29_tuple_step1_acceptance_rework.md)；留出探针：[`2026-11-26_p29_tuple_step1_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/README.md)
 - **本轮背景：** 上一轮验收认定 P-29 第一步全部合格，只因 `D296` 的修法比 next/01 §3.3 条文更严（探针 H07f、H07e 新报 `E0345`）挂起，交用户裁定。用户在 **Q5 选 A**：接受现行严格口径，登记新台账，本单收尾。
 
 ## 结论

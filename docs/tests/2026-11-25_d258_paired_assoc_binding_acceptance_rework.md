@@ -4,7 +4,7 @@
 - **验收线：** `claude-acceptance`，2026-11-25
 - **复核对象：** `orch/T-20261125-d258-paired-assoc-binding` @ `bad27194`（返工实现 `87fa839b`），对照 merge-base `d762e24b`；上一轮报告 [2026-11-25_d258_paired_assoc_binding_acceptance.md](./2026-11-25_d258_paired_assoc_binding_acceptance.md)
 - **结论：** **已验收**（根本解决；健全性缺陷 0；另登记 1 条基线既有范围外条目 `D266`）
-- **探针：** 首轮留出探针 [`run_probes.mjs`](./2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs)（26 条）；本轮对抗探针 [`run_probes_rework.mjs`](./2026-11-25_d258_paired_assoc_binding_probes/run_probes_rework.mjs)（9 条）
+- **探针：** 首轮留出探针 [`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs)（26 条）；本轮对抗探针 [`run_probes_rework.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d258_paired_assoc_binding_probes/run_probes_rework.mjs)（9 条）
 
 ---
 

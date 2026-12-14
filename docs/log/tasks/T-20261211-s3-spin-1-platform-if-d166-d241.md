@@ -12,10 +12,10 @@
 
 ## 0. 现状基线复现（`HEAD` @ `417602349` 实测）
 
-在 `compiler/` 下实跑 `docs/tests/2026-11-17_p30_spin_probes/` 与 `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn`，并校验基线审计工具：
+在 `compiler/` 下实跑 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/` 与 `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn`，并校验基线审计工具：
 
 1. **`D241`（非块尾语句位 `@spin if` / `@spin expr` 触发 `TyCoverageError` ICE）**：
-   - 命令：`cd compiler && node src/jenny.ts check ../docs/tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn`
+   - 命令：`cd compiler && node src/jenny.ts check ../docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn`
    - 实测抛出内部异常（退出码非 0）：
      - `TyCoverageError` 位于 `compiler/src/verify/ty_coverage.ts:59` ← `checkModuleReport` (`compiler/src/sema/check.ts:269`) ← `runFrontendCore` (`compiler/src/check_file.ts:341`)：
      - `内部错误：覆盖不变式不成立——decl_check 未报错，但 3 个值位置的表达式没有类型（SpinExpr@p02b:5:5、LiteralExpr@p02b:6:13、LiteralExpr@p02b:8:13）`
@@ -321,41 +321,41 @@
 
 ## 6. `impact-predict`（全仓 `.jn` / `.jni` 诊断变化预测）
 
-说明：通过 `rg -l "@spin|\bconst\s+fn\b|\bconst\s*\{" --glob '*.jn' --glob '*.jni' --glob '!docs/design/archive/**' --glob '!**/perf_probes/**' --glob '!**/node_modules/**' .` 扫描全仓，确认 `compiler/tests/spec_corpus/` 与 `benchmarks/seed_10/` **0 文件命中**；变化全部集中在 `docs/tests/2026-11-17_p30_spin_probes/`、`docs/tests/2026-11-23_s2_3_0_arena_spec_probes/`、`benchmarks/stage3_spin/B20_spin_binary_codec/` 与 `library/archive/v2.0_std/str/fmt.jn`：
+说明：通过 `rg -l "@spin|\bconst\s+fn\b|\bconst\s*\{" --glob '*.jn' --glob '*.jni' --glob '!docs/design/archive/**' --glob '!**/perf_probes/**' --glob '!**/node_modules/**' .` 扫描全仓，确认 `compiler/tests/spec_corpus/` 与 `benchmarks/seed_10/` **0 文件命中**；变化全部集中在 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`、`docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/`、`benchmarks/stage3_spin/B20_spin_binary_codec/` 与 `library/archive/v2.0_std/str/fmt.jn`：
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p30_spin_probes/p01_spin_if_expr_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p02_spin_if_stmt_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p07_spin_if_platform_cfg_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p07c_spin_if_top_level_decl_pos.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p01_spin_if_expr_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p02_spin_if_stmt_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p07_spin_if_platform_cfg_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p07c_spin_if_top_level_decl_pos.jn"
   ],
   "expected_other_change": [
     "benchmarks/stage3_spin/B20_spin_binary_codec/spin_binary_codec.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p09_spin_fn_pure_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p14b_spin_fn_cross_module.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p18b_spin_template_spun_err_neg.jn",
-    "docs/tests/2026-11-17_p30_spin_probes/p19_spin_for_break_neg.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09b_spin_val_position.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p09_spin_fn_pure_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p14b_spin_fn_cross_module.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p18b_spin_template_spun_err_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p19_spin_for_break_neg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h09b_spin_val_position.jn",
     "library/archive/v2.0_std/str/fmt.jn",
     "library/archive/v2.0_std/str/fmt.jni"
   ]
@@ -464,8 +464,8 @@
 - **`impact_scan` 全量对账（共比对 9482 文件，预测外变化 0 处）**：
   - 第 0 步预测的 26 处变化全部命中（`predictedButUnchanged: []`）；
   - 实测额外发现的 3 处均为预期内拒绝态诊断文案/恢复变化，已逐项核对并补入 `impact-predict`：
-    1. `docs/tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn`（7 错 → 9 错：第 8 行已退役 `@spin expr` 报针对性 `E0105`，`@spin fn` 报 `E0109`，维持拒绝态）；
-    2. `docs/tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn`（6 错 → 7 错：第 3 行已取消 `@spin dsl` 报针对性 `E0105` 并恢复解析，维持拒绝态）；
+    1. `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn`（7 错 → 9 错：第 8 行已退役 `@spin expr` 报针对性 `E0105`，`@spin fn` 报 `E0109`，维持拒绝态）；
+    2. `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn`（6 错 → 7 错：第 3 行已取消 `@spin dsl` 报针对性 `E0105` 并恢复解析，维持拒绝态）；
     3. `library/archive/v2.0_std/str/fmt.jni`（235 错 → 235 错：归档错序写法 `@spin pub fn` 报错文案由“`@spin` 后期望 `fn`”同步为“`@spin` 顶层声明后期望 `if` 或 `fn`”，错数与拒绝态不变）。
 
 ### 5. 没做 / 交接给后续切片

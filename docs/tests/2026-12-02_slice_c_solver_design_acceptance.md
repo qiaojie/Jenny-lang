@@ -59,7 +59,7 @@
 
 **`SH/` 抽 7 格（按卡中 `ShellContext` 规则手推，结果都和矩阵锁定的期望一致）：** `SH/if/noexp/mix_cont_bad_f`（E0313）、`SH/if/noexp/cross_fam`（E0345）、`SH/if/nest_disc/cross_fam`（接受）、`SH/coal/noexp/flt_mix`（6.5）、`SH/coal/noexp/cross_fam_add`（E0345）、`SH/catch/exp/lit_oob`（E0313）、`SH/match/top_disc/cross_fam`（接受）。E28 实测 88 格全绿。
 
-**`G-41` / 合一表抽 20 例，在 HEAD 上实测**（探针放在 [`2026-12-02_slice_c_solver_design_acceptance_probes/`](./2026-12-02_slice_c_solver_design_acceptance_probes/)，`bash run_probes.sh [jenny.ts]` 两侧复现，merge-base 副本结果相同）：
+**`G-41` / 合一表抽 20 例，在 HEAD 上实测**（探针放在 [`2026-12-02_slice_c_solver_design_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/)，`bash run_probes.sh [jenny.ts]` 两侧复现，merge-base 副本结果相同）：
 
 一致的（卡中规则推出的结果 = HEAD）：`1 < 2.5` 接受（`?int ⊔ ?float = ?float`）；`x < 2.5`、`(if c { x } else { 2.5 }) == 1` 报 E0313（`Fixed(i64) ⊔ ?float`）；`eqq(u, 300)`、`(if c { u } else { 300 }) == u` 报 E0313；`(if c { 1 } else { u }) == 1` 接受；`eqq(1, 2.5)` 报 E0515（`f64` 不满足 `Eq`）；`[1, 2.5] == [1.0, 2.0]`、`(1, x) == (2.5, 3)` 报 E0339；`val t: (f64, u8) = if c { (1, u) } else { (2.5, 3) }` 接受；`eqq(null, null)` 报 1 条 E0345。
 

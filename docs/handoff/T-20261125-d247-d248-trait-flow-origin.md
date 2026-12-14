@@ -9,7 +9,7 @@
 
 ## 背景
 
-两条都是健全性 Major，都会造成运行期 UAF，都是 `D236` 第 0 步与验收里查出、根因与 `D236` 不同的既有缺陷。用户 2026-11-24 两次拍板“另开独立修复单”（`D236` 决策单 Q1、Q2），2026-11-25 定两条合成一单。2026-11-25 在 `develop` @ `1d0d8506` 上复现，见 [复现探针](../tests/2026-11-25_d247_d248_repro/README.md)。
+两条都是健全性 Major，都会造成运行期 UAF，都是 `D236` 第 0 步与验收里查出、根因与 `D236` 不同的既有缺陷。用户 2026-11-24 两次拍板“另开独立修复单”（`D236` 决策单 Q1、Q2），2026-11-25 定两条合成一单。2026-11-25 在 `develop` @ `1d0d8506` 上复现，见 [复现探针](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_repro/README.md)。
 
 **`D247`：trait 默认方法体内经 `self` 调其他 trait 方法、写进 `mut` 去向时漏报 `E0203`。**
 
@@ -45,7 +45,7 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 - [core/03](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)：§1.1（`IsView`）、§2、§3.3、§3.3a（K1-I0）、§3.4、§3.6（两层摘要与调用点选用表，尤其“未被覆盖的 trait 默认方法”一行）、§3.7；
 - [next/01](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.1（默认实现与关联类型投影 `T.Item`）；
 - [D236 交接单](./T-20261123-d236-temp-arg-view-origin.md)“第 0 步核对补充”与[任务日志](../log/tasks/T-20261123-d236-temp-arg-view-origin.md) §2.4、§3（`R5_default_*` 各格）、N6(b)：`flowContractEdges`、`Self` 哨兵与代换、`mapTok("in")` 的 `hasUnknown` 失败关闭守卫都是 `D236` 刚落地的，本单在其上修，不另起一套；
-- 台账 [`D247`、`D248`](../ledger/compiler.md)；[D236 验收报告](../tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md) §4 与[留出探针](../tests/2026-11-24_d236_acceptance_probes/run_probes.mjs)（`H21`～`H29`）；
+- 台账 [`D247`、`D248`](../ledger/compiler.md)；[D236 验收报告](../tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md) §4 与[留出探针](../design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/run_probes.mjs)（`H21`～`H29`）；
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
 
 ## 用户已定
@@ -62,7 +62,7 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 
 在任务日志 `docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md` 交以下内容：
 
-1. **复跑复现探针**：在起点提交（含 1d）上跑 [复现探针](../tests/2026-11-25_d247_d248_repro/README.md) 与 `run_probes.mjs --only=H2`，记录结果；和 README 对不上的逐条说明。
+1. **复跑复现探针**：在起点提交（含 1d）上跑 [复现探针](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_repro/README.md) 与 `run_probes.mjs --only=H2`，记录结果；和 README 对不上的逐条说明。
 2. **台账扫描（坑 5）：** 用 `默认方法`、`viaDefault`、`关联类型`、`投影`、`Self`、`FlowContract`、`isView`、`retMayBeView` 检索 `docs/ledger/`，逐条标出“本单处理 / 不相关”。`D249`（泛型 trait 形参同名误报 `E0345`）在 `decl_check` 签名代入，不在本单范围，除非第 0 步证明同根。
 3. **根因定位，两条分开做**：用调试输出或单测打印漏报探针与对照组在同一位置的令牌集合，写明根因所在的函数与行号，以及它违反 core/03 哪一条。台账里的线索逐条核实，不成立的写明。
    - `D247`：默认方法体的 `FlowImpl` 推导、体内 `self.m()` 的签名解析、静态 `viaDefault` 调用的 `calleeKey`；
@@ -156,7 +156,7 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线 / 日期 / 对象**：`claude-acceptance`，2026-11-25，`3b64a037`。报告：[`2026-11-25_d247_d248_trait_flow_origin_acceptance.md`](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance.md)；探针：[`run_probes.mjs`](../tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（50 格，44/50 与期望一致）。
+- **验收线 / 日期 / 对象**：`claude-acceptance`，2026-11-25，`3b64a037`。报告：[`2026-11-25_d247_d248_trait_flow_origin_acceptance.md`](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance.md)；探针：[`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（50 格，44/50 与期望一致）。
 - **通过的部分**：`D247` 的 20 格留出探针全部符合期望（默认方法体 `Self` 建模、同名劫持防护、静态 `viaDefault` 复用默认体 `FlowImpl`、配对 `.jni` 默认体）；`D248` 视图侧失败关闭覆盖本地、成员导入、模块限定、同名、依赖配对与复合包装各形态；`H2` 组 10/10；4 刀撤回变异（`calleeKey` 复用、`Self` 约束注入、调用点投影代换、投影“可能是视图”判定）全部变红；台账只追加；修法性质中 `D247` 与 `D248` 视图侧均为根本解决。本单健全性缺陷 0。
 - **退回原因（R1，本单引入的误拒）**：`decl_check` 调用点把 `T.Item` 代换成 `Host.Item` 时丢了投影所属的 trait；同模块配对 `.jni`/`.jn` 的同一个 `impl` 关联类型绑定被登记了两次。两种情况下 `resolveAssocBinding` 都因有歧义返回 `null`，随后按宿主名义类型比较，导致合法程序误报 `E0345`（`B01`、`B24`、`B26`，基线接受），配对反例也多报一个 `E0345`（`B21`、`B25`）。
 - **返工项**：见报告 §7 的 R1～R3。R1 要保留投影所属 trait，并合并配对重复登记，补正例和反例语料；R2 要用语料锁住 `B27`、`B28`（类型混淆反例），仍解不出的投影要失败关闭，否则留在 `D257`；R3 改正日志里三处前后不一致，并把错挂的文档注释挪回原处。
@@ -188,6 +188,6 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 ## 复核结论
 
 - **结论：** 已验收
-- **验收线 / 日期 / 对象**：`claude-acceptance`，2026-11-25，`f540305f`。报告：[`2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md`](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md)；探针：[`run_probes.mjs`](../tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（首轮 50 格 + 复核追加 15 格，65/65 与期望一致）。
+- **验收线 / 日期 / 对象**：`claude-acceptance`，2026-11-25，`f540305f`。报告：[`2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md`](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md)；探针：[`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（首轮 50 格 + 复核追加 15 格，65/65 与期望一致）。
 - **返工核对**：R1（投影代换保留所属 trait、配对 `.jni`/`.jn` 重复绑定合并）、R2（未归一具体投影失败关闭）、R3（日志与注释修正）都已落实，修法性质都是根本解决；3 刀撤回变异全部变红；`H2` 组 10/10。本单健全性缺陷 0。
 - **台账**：`D247`、`D248`、`D257` 已追加“已验收（根本）”。新登记 **`D258`**（Major，类型健全，基线既有，与本单根因独立）：配对 `.jni`/`.jn` 写了不同的关联类型绑定时，蓝图一致性检查不报，跨模块使用会在 run 时 `illtyped`，待另开单。`D254`、`D255`、`D256` 仍开放。

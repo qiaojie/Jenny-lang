@@ -17,7 +17,7 @@
    - 原子领号登记 [`compiler.md`](../../ledger/compiler.md)：
      - **`D337`（🔴 Major）**：单点切片下标 `sliceExpr[i]` 派生的模式/位置借用绑定（含内联临时切片得空锁 `{}`）、栈 `dyn` 擦除与复合包裹/闭包捕获初值漏将 `Origin(sliceExpr)` 纳入 `elemFrozen` 触发 `[UAF]`/`[STALE_REF]`/`illtyped`；
      - **`D338`（🔴 Major）**：`decl_check` 内建方法调用从不检查 `BuiltinSig.typeParamBounds`，且只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place`。
-   - 关键对抗探针已永久归档至 [`docs/tests/2026-12-02_p36_p37_review_probes/`](../../tests/2026-12-02_p36_p37_review_probes/README.md)。
+   - 关键对抗探针已永久归档至 [`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/`](../../design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/README.md)。
 
 ## 2. `v2` 修订闭环、定点复核与用户拍板定案
 

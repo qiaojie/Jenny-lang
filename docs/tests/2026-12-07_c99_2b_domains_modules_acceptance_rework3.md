@@ -6,7 +6,7 @@
 - **背景**：用户裁定 Q1 选 A：先出结构方案（逐字段消费 `FnShadowPlan` + 穷尽守卫 + 对拍矩阵），再同批修 RR3 与 `D402` 的两种形态
 - **基线**：merge-base 只读副本 `/tmp/jenny_orch_export_PUiqEO`。上一轮验收对象 `a2b19937` 另导出到 `/tmp` 作对照，已删除
 - **前序报告**：[首轮](./2026-12-07_c99_2b_domains_modules_acceptance.md)、[第 1 轮复核](./2026-12-07_c99_2b_domains_modules_acceptance_rework.md)、[第 2 轮复核](./2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)
-- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](./2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW08`～`RW10`
+- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW08`～`RW10`
 - **结论**：**待用户裁定**
 
 触发硬熔断。Q1 要求修的 RR3 与 `D402` 都已根治，但对抗探针又查出一项本单范围内的健全性缺陷（RR4）：jrt 干净通过的程序，C99 默认构建出现二次释放，并且副作用被重复执行。另外还查出一项降级层的基线既有缺口（`D403`），它在 C99 上表现为真实的内存错误。

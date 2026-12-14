@@ -3,7 +3,7 @@
 > **性质**：只读推演，不改 P-20、规范、编译器、语料。
 > **执行**：`claude-code`，2026-11-11；状态“自检通过，待独立验收”。
 > **依据**：[P-20 v3.1](../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)；现行 [`next/05`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)（候选卷，尚未改成 P-20 的主柄 / 弱柄模型）；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步的四张微矩阵、第 2 步第 5 条的边界预扫；复盘决策 `R6`（[草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.2 第 2 项、§6）。
-> **预扫基线**：`S2.1c` 的 `3dcf00e`（`jenny check`，门禁内 + `--allow-vnext` 旁路）。复现件在 [`2026-11-11_p20_precheck_probes/`](./2026-11-11_p20_precheck_probes/)。
+> **预扫基线**：`S2.1c` 的 `3dcf00e`（`jenny check`，门禁内 + `--allow-vnext` 旁路）。复现件在 [`2026-11-11_p20_precheck_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-11_p20_precheck_probes/)。
 > **用户裁定更新（2026-11-11）**：A 类 `P20-R1`～`R7` 与 B 类 `P20-R8`～`R11` 已由用户拍板（其中 `P20-R3`、`P20-R6` 按与现行规范一致的修正口径落锤），详见文末 **[§7 用户裁定记录](#7-用户裁定记录2026-11-11)**；`P-20 v3.1` 整案拍板完成，`S2.2-0` 按 §7 口径同批合入规范。
 
 ---
@@ -136,7 +136,7 @@
 
 ## 4. 对照现行检查器的只读预扫（备 `S2.2-1`）
 
-**方法。** 33 个场景模板 × 5 个构造器 × 两种模式，共 264 次 `jenny check`（`3dcf00e`）：默认模式（门禁内）与 `--allow-vnext` 旁路（只用来看门禁后面的检查器怎么处理，不是用户路径）。`O` / `ON` 的新文法在检查器里过不了，只跑门禁内。另有 7 个跨模块探针（同名异源、别名、可见性）。模板、探针和原始结果见[复现件](./2026-11-11_p20_precheck_probes/)。
+**方法。** 33 个场景模板 × 5 个构造器 × 两种模式，共 264 次 `jenny check`（`3dcf00e`）：默认模式（门禁内）与 `--allow-vnext` 旁路（只用来看门禁后面的检查器怎么处理，不是用户路径）。`O` / `ON` 的新文法在检查器里过不了，只跑门禁内。另有 7 个跨模块探针（同名异源、别名、可见性）。模板、探针和原始结果见[复现件](../design/archive/v0.2-acceptance-probes/2026-11-11_p20_precheck_probes/)。
 
 ### 4.1 门禁内今天报什么
 

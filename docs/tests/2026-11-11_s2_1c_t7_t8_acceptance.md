@@ -21,7 +21,7 @@
 | 标准 | 结果 |
 | :-- | :-- |
 | 八项齐全（`spec_change_sop.md` §3 第 1 步） | 齐：动机与实测 §1、影响面 §2、取舍 §3.1、语义与推演 §3、正反例 §6（28 行）、触点 §7、拆分 §8、回测反查 §10；`.jni` 配合单列 §4 |
-| 正反例“现状”栏是实测 | 是，复现件在 `docs/tests/2026-11-11_d61_field_visibility_probes/` |
+| 正反例“现状”栏是实测 | 是，复现件在 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/` |
 | 候选方案并列，不替用户选 | 四个方案并列，建议 B，§9 列 10 项待裁定 |
 | 登记提案总表 | 已登记（P-26） |
 | 提案作者之外的 Agent 独立评审 | 已做（`antigravity`，附录 B：2 Blocker、3 Major、4 Minor，结论“有条件通过”） |

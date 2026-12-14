@@ -4,7 +4,7 @@
 - **验收对象**：`2ccf27b5`（相对 merge-base `1899a697`，改动 9 个文件；规范提交 `7e7db795`，日志提交 `217dbdd0`，其余为编排器 `plan.md` 同步）
 - **交接单**：[`docs/handoff/T-20261205-spec-clean-3-domains.md`](../handoff/T-20261205-spec-clean-3-domains.md)；任务日志：[`docs/log/tasks/T-20261205-spec-clean-3-domains.md`](../log/tasks/T-20261205-spec-clean-3-domains.md)
 - **权威方案**：[`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §2.2、§3.14–§3.16、§3.18、§4
-- **留出探针目录**：[`2026-12-05_spec_clean_3_domains_probes/`](./2026-12-05_spec_clean_3_domains_probes/)
+- **留出探针目录**：[`2026-12-05_spec_clean_3_domains_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_3_domains_probes/)
 - **结论**：**已验收**（附告知事项，回执 `PASS_WITH_NOTES`）
 
 ---

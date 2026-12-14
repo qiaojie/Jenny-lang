@@ -59,7 +59,7 @@
 
 ### 3.1 留出探针
 
-探针目录：[`2026-12-02_s2_8_3_next04_cross_sync_probes/`](./2026-12-02_s2_8_3_next04_cross_sync_probes/)，运行：`bash docs/tests/2026-12-02_s2_8_3_next04_cross_sync_probes/run_probes.sh <仓库根>`（每个目录 `case.jn` 首行写期望码，用真实 CLI `jenny check --ai-json` 做码集合精确比对；多模块探针带 `Tapestry.toml` + `a.jn`，配对探针带 `case.jni`）。
+探针目录：[`2026-12-02_s2_8_3_next04_cross_sync_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_3_next04_cross_sync_probes/)，运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_3_next04_cross_sync_probes/run_probes.sh <仓库根>`（每个目录 `case.jn` 首行写期望码，用真实 CLI `jenny check --ai-json` 做码集合精确比对；多模块探针带 `Tapestry.toml` + `a.jn`，配对探针带 `case.jni`）。
 
 | 编号 | 维度 | 构造 | 期望（依据） | 待验树 | 基线 |
 | :--- | :--- | :--- | :--- | :---: | :---: |

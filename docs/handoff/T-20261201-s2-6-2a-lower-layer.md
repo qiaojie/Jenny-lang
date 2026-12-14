@@ -135,7 +135,7 @@
 ## 验收结论
 
 - **结论：** 待用户裁定
-- **验收方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md)，留出探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_probes/`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/)
+- **验收方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md)，留出探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/)
 - **通过的部分**：主控实测 `regress --full --with-cli` 44/44、`impact_scan` 预测外 0、`fuzz` 0 缺陷；`GcTypeDesc` 与守卫报告 schema 和设计卡逐字一致；11 个迁移函数归一化后比对，判定分支一致；守卫点位和 `gen.ts` 实际发射差分（规范语料 46 单元 + `E20` 全部 S2.5 源码 20 段），没有漏报（差异只有静态排除运行期必假的 `isUniqueAt` 守卫和列号口径）；独立撤回变异 20 刀里 15 刀变红（含交接单点名的 `mut` 标记、`returnTransitRoot`、`call_arg_mut` 能力 3 刀；另 1 刀为等价变异）。
 - **待裁定 F1**：trait 默认方法体整体没有被 `lower/` 降级（`fnPlans` 缺计划、`guardAuditReport` 漏 `gen.ts` 实际发射的守卫点位、方法体里的闭包缺计划）。`gen.ts` 是逐 impl 发射默认方法体的，而设计卡 §3.1 的 `fnPlans` 和守卫点位都以 AST 节点为键，没有规定默认方法怎么挂键、`Self` 怎么表示。直接补会遇到 `Self` 为 `deferred`、触发 FC-3 抛错。选项见报告 §8（推荐 A：追加按 impl 展开的只读计划字段，守卫点位加 impl 维度）。
 - **同轮应修（修法清楚）**：F2 `hasTransitiveUserDrop` 不跟进类型实参，`Vec<Res>`、`W<Res>` 的析构点漏识别为 `user_drop_hook` 安全点；F3 `nullable_narrow` / `match_pat_borrow` / `closure_capture` / `for_unique_iter` 四种守卫的能力集合没有逐项断言（变异 A5、A15、A18～A20 存活）。
@@ -169,7 +169,7 @@
 ## 复核结论
 
 - **结论：** 退回返工
-- **复核方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md)，探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/)
+- **复核方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md)，探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/)
 - **通过的部分**：按决策 Q1=A 实现的 F1 逐 impl 展开、F2、F3、F4①②③ 经独立探针核对，产物都正确。默认方法的守卫点位跟 gen.ts 一一对应，覆盖本地多 impl、泛型 trait、模块限定、成员导入、同名异源、配对 `.jni`/`.jn`；每个 impl 的计划按 Self 正确区分；首轮存活的能力集合变异 5/5 变红；守卫差分回归面没有退化。
 - **退回原因（`test_gap`）**：R1，F1 有 3 个关键点没有测试锁，撤回后产物出错而 `E44` 仍然全绿（B5 闭包环境不按 impl 隔离导致含 gc 环境漏追踪；B9 默认方法的 KA 守卫槽丢失；B7 viaDefault 只读调用的能力变过严）。R2，`fnPlans` / `closureEnvTypeIdx` 里给默认方法内闭包写了首个 impl 的占位条目，会削弱 FC-7“缺计划即断言”，需要删除或注明并断言。R3，`handle(own)` drop 传递缺测试锁。
 - **台账**：本轮不追加 `T18` 的验收状态。

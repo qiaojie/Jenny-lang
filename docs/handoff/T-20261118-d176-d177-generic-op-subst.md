@@ -4,7 +4,7 @@
 - **分支和起点：** 从 `develop` 的最新提交拉新分支 `D176`。要求 `develop` 已合入分支 `D175`（不早于 `6ad8b062`）；若届时未合入，从 `D175` 分支的最新提交拉，并在日志写明。
 - **依据：**
   - 台账 [`D176`、`D177`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - [D175 验收报告](../tests/2026-11-18_d175_acceptance.md) §4，探针在 [`2026-11-18_d175_acceptance_probes/`](../tests/2026-11-18_d175_acceptance_probes/)（`g1`、`g2`、`g5`）；
+  - [D175 验收报告](../tests/2026-11-18_d175_acceptance.md) §4，探针在 [`2026-11-18_d175_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_d175_acceptance_probes/)（`g1`、`g2`、`g5`）；
   - next/01 §1.2 第 3 条（`@operator` 签名）、§1.5（`impl` 实例匹配）；
   - core/01 §1.4。
 - **修复性质：** 预期两项都是**根本修复**：复用方法调用已有的类型代入与兼容判定，不在算符分支另写一份。

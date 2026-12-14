@@ -13,11 +13,11 @@
 
 ### 1.1 三个既有复现探针基线复跑
 
-| 探针文件 | 基线命令与实测结果 | 与 `docs/tests/2026-11-25_wave1b_repro/README.md` 核对 |
+| 探针文件 | 基线命令与实测结果 | 与 `docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/README.md` 核对 |
 | :--- | :--- | :--- |
-| [d256.jn](../../tests/2026-11-25_wave1b_repro/d256.jn) | `check --allow-vnext`：`exit=0`（0 诊断）；`run --unchecked --fn main`：`exit=1`，`✗ main：violation [READ_MOVED] 槽 a 已移交 @docs/tests/2026-11-25_wave1b_repro/d256.jn:10:29` | 100% 复现（健全性 Major：漏报 `E0201`） |
-| [d255.jn](../../tests/2026-11-25_wave1b_repro/d255.jn) | `check --allow-vnext`：`exit=1`，`E0203_VIEW_STRUCT_ESCAPE`（`heap` 的载荷不得是视图类型 `Item`，行 4:22） | 100% 复现（误拒 + 诊断名截断为 `Item`） |
-| [d254.jn](../../tests/2026-11-25_wave1b_repro/d254.jn) | `check --allow-vnext`：`exit=1`，`E0348_TYPE_NOT_PROVABLE`（`return it.next()`，行 7:10） | 100% 复现（类型推不出 `E0348`） |
+| [d256.jn](../../design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d256.jn) | `check --allow-vnext`：`exit=0`（0 诊断）；`run --unchecked --fn main`：`exit=1`，`✗ main：violation [READ_MOVED] 槽 a 已移交 @docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d256.jn:10:29` | 100% 复现（健全性 Major：漏报 `E0201`） |
+| [d255.jn](../../design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d255.jn) | `check --allow-vnext`：`exit=1`，`E0203_VIEW_STRUCT_ESCAPE`（`heap` 的载荷不得是视图类型 `Item`，行 4:22） | 100% 复现（误拒 + 诊断名截断为 `Item`） |
+| [d254.jn](../../design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d254.jn) | `check --allow-vnext`：`exit=1`，`E0348_TYPE_NOT_PROVABLE`（`return it.next()`，行 7:10） | 100% 复现（类型推不出 `E0348`） |
 
 ### 1.2 基线门禁与统计
 
@@ -209,7 +209,7 @@
    - `E0203-N43.jn` 定义 `trait Inner { type Item: NonView } trait Outer { type It: Inner; fn fetch(self) -> Self.It.Item } fn leak<T: Outer>(t: T, mut dst: T.It.Item) -> void { dst = t.fetch() }`，在 `D248` 时因只做单级 `assocNonView` 而期望 `E0203`。
    - 按本单“单级与多级 `T.It.Item` 统一走单一入口”设计，`Outer.It: Inner` + `Inner.Item: NonView` **已证明** `T.It.Item: NonView`，`E0203-N43.jn` 由 1 错变为 0 错（与交接单第 65 行“`E0203-N30`～`N44` 结论不变”直接冲突）。
    - **建议（选项 A）**：全栈保持单级/多级统一语义，把 `E0203-N43.jn` 改为 `trait Inner { type Item }`（无 `NonView`）锁定多级失败关闭 `E0203`，另增 `Inner { type Item: NonView }` 作为多级正例精度用例。
-2. **`docs/tests/2026-11-25_wave1b_repro/d254.jn` 修复 `E0348` 后暴露真实的 `E0207` 健全性错误**：
+2. **`docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d254.jn` 修复 `E0348` 后暴露真实的 `E0207` 健全性错误**：
    - `d254.jn` 写的是 `trait Iter { type Item; fn next(self) -> Self.Item }`（`Item` **无 `: NonView`**），并在 `f` 内建局部变量 `val it: T.It = t.make_it()` 后 `return it.next()`。
    - 消除 `E0348` 后，`it.next()` 走 `FlowContract` 产出 `local:it@1`，而 `T.It.Item` 未排除视图，故正确报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`——**这是真健全性防线**（反例：`struct MyIter { buf: String }` 实现 `type Item = str; fn next(self) -> str { return self.buf.as_str() }`，返回后局部 `it` 析构即悬垂视图！）。
    - 给 `Iter.Item` 加上 `: NonView`（探针 #32），或把 `it: T.It` 改为形参而非局部（探针 #33），均零错误通过且 `jrt` 实跑 `✓ main：pass`（探针 #42）。
@@ -238,13 +238,13 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-25_wave1b_repro/d256.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d256.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-11-25_wave1b_repro/d255.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d255.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-25_wave1b_repro/d254.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d254.jn"
   ]
 }
 ```
@@ -258,7 +258,7 @@
 2026-11-25 18:30 项目负责人拍板 **选项 A**（按建议）：
 1. 确认“抽象关联类型投影（`T.Item`/`Self.Item`/`T.It.Item`）与裸类型形参 `T` 同口径”，单级与多级统一走单一入口；
 2. 确认更新 `compiler/tests/spec_corpus/E0203/E0203-N43.jn` 为无 `NonView` 的多级失败关闭反例，并补多级 `NonView` 正例 `E0203-P14.jn`；
-3. 确认 `docs/tests/2026-11-25_wave1b_repro/d254.jn` 消除 `E0348` 后改报 `E0207_LOCAL_VIEW_RETURN_ESCAPE` 为健全行为（锁定反例 `E0207-N80.jn` 与正例 `E0207-P35.jn`）；
+3. 确认 `docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d254.jn` 消除 `E0348` 后改报 `E0207_LOCAL_VIEW_RETURN_ESCAPE` 为健全行为（锁定反例 `E0207-N80.jn` 与正例 `E0207-P35.jn`）；
 4. 确认保留 `ownership_checker.classify → storageClass(model, ty, scope)` 带来的裸形参复合包装 `Bx<T>`/`T?` 同源修复（锁定反例 `E0211-N59.jn`/`N60.jn`）。
 
 ### 8.2 先红后绿与语料清单（一分支一文件）
@@ -371,6 +371,6 @@
 
 - **第 0 步（已上报，经 Q1 拍板解决）**：
   1. 交接单 `docs/handoff/T-20261125-assoc-proj-category.md` §"用户已定"（第 35 行）注明“开跑前请用户确认，确认结果由验收线补记在本节”，且 §"需要停下来问"（第 78 行）要求未确认时发 `NEED_HUMAN`，但编排器在确认结果未写回交接单的情况下已启动 `STEP0_IMPL`；第 0 步完成全部设计卡与隔离原型实测后发出 `NEED_HUMAN`，已由 Q1 拍板解决。
-  2. 交接单第 65 行（要求 `D247`/`D248` 语料 `E0203-N30`～`N44` 结论不变）及 `docs/tests/2026-11-25_wave1b_repro/README.md`（预期 `d254.jn` 零错误）与“单级/多级投影统一入口”及 `core/03 §3.3` 视图逃逸健全性存在实质冲突；已由 Q1 拍板选项 A 解决。
+  2. 交接单第 65 行（要求 `D247`/`D248` 语料 `E0203-N30`～`N44` 结论不变）及 `docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/README.md`（预期 `d254.jn` 零错误）与“单级/多级投影统一入口”及 `core/03 §3.3` 视图逃逸健全性存在实质冲突；已由 Q1 拍板选项 A 解决。
 - **本轮编码实施阶段（`IMPLEMENTING`）**：无新流程摩擦。
 - **本轮返工阶段（`REWORK`）**：无新流程摩擦。

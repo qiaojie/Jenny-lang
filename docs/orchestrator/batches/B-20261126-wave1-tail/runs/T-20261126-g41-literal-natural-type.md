@@ -47,7 +47,7 @@
 
 ## 任务告知与需留意事项
 
-- 全仓 impact_scan 补录 1 支历史探针 docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
+- 全仓 impact_scan 补录 1 支历史探针 docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
 - 唯一入口 resolveExprType 实施时由初稿第 3 层 literals.ts 调整至第 4 层 synth.ts:303，以遵守 decl_split_manifest.ts 分层 DAG（零新增上行边、literals.ts 保持纯叶工具）。
 - Q1 补充 #1 已完整盘点 5 类由“抢先取 i64”改回“取已定型窄整型对侧”的合法程序触点，并配齐 exec_tests #99 成对 i32 溢出验证（补充 #2）；Q1 补充 #4 全仓双接受单元 jrt 差分（688 单元 / 7,097 次执行）结果 0 分歧。
 - val (a, b) = (1, 2) 与 val t = (1, 2) 保持 E0311（规则一零放宽）；同根因顺带清障 5 类顺序不对称及裸 null 零诊断漏报；台账 G-41、D288、D295 已追加待独立验收状态。

@@ -39,7 +39,7 @@
 ## 1. 必读
 
 - 提案与台账：[`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §3.4、§3.5、§3.6、§5、§6、附录 A/C/D；[`builtin_gaps.md`](../ledger/builtin_gaps.md) `BG4`～`BG6`；[`compiler.md`](../ledger/compiler.md) `#d338`。
-- 归档探针：[`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`r06_inherent_impl_bounds_hole.jn`、`r06b_pipe_range_char.jn`）。
+- 归档探针：[`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/`](../design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/README.md)（`r06_inherent_impl_bounds_hole.jn`、`r06b_pipe_range_char.jn`）。
 - 规范与源码：[`core/01 §1.3`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`surface/03 §2`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)、[`library/builtin/vec.jni`](../../library/builtin/vec.jni)、[`builtin_precond_hosts.ts`](../../compiler/src/core/builtin_precond_hosts.ts)、[`builtin_sync.ts`](../../compiler/src/sema/builtin_sync.ts)、[`builtin_index.ts`](../../compiler/src/sema/builtin_index.ts)、[`call_sig.ts`](../../compiler/src/verify/decl_check/call_sig.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`jrt.ts`](../../compiler/runtime/jrt.ts)。
 
 ## 2. 要做什么
@@ -130,7 +130,7 @@
 ## 验收结论
 
 - **结论：** 已验收
-- **验收线：** `claude-acceptance`，2026-12-03；报告 [`2026-12-02_builtin_prep_1_acceptance.md`](../tests/2026-12-02_builtin_prep_1_acceptance.md)；留出探针 [`2026-12-02_builtin_prep_1_probes/`](../tests/2026-12-02_builtin_prep_1_probes/README.md)
+- **验收线：** `claude-acceptance`，2026-12-03；报告 [`2026-12-02_builtin_prep_1_acceptance.md`](../tests/2026-12-02_builtin_prep_1_acceptance.md)；留出探针 [`2026-12-02_builtin_prep_1_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_builtin_prep_1_probes/README.md)
 - **验收对象：** 合并提交 `86b9ba94`（已合入 `develop` `788c23af`，解冲突清单见报告 §7）
 - **门禁（主控实测）：** `regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外 0，`patch_census` 差量 0，新种子 `598707001` fuzz 健全性缺陷 0/0
 - **对抗：** 验收线 5 刀撤回变异全部变红；37 个五维留出探针全部符合

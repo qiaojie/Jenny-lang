@@ -3,7 +3,7 @@
 - **任务：** [`T-20261116-checker-small-d73-d82-d86-d136`](../handoff/T-20261116-checker-small-d73-d82-d86-d136.md)，[实施方日志](../log/tasks/T-20261116-checker-small-d73-d82-d86-d136.md)
 - **被验提交：** `e1d4ef9e`（规范与登记）、`c8de6eb5`（`D73`）、`e0a965d6`（`D82`）、`4093e0aa`（`D86`）、`d4772c0d`（`D136`）、`b80ce536`（`D86` 拆函数）、`df0cd83e`（日志）；起点 `c82c0c10`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
-- **留出探针：** [`2026-11-16_checker_small_acceptance_probes/`](./2026-11-16_checker_small_acceptance_probes/)：10 个探针，`results.txt` 里有起点与终态的对照；变异脚本 `n_mutate.py` / `n_run.sh`，输出 `mutation_results.txt`
+- **留出探针：** [`2026-11-16_checker_small_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-16_checker_small_acceptance_probes/)：10 个探针，`results.txt` 里有起点与终态的对照；变异脚本 `n_mutate.py` / `n_run.sh`，输出 `mutation_results.txt`
 
 ## 1. 结论
 

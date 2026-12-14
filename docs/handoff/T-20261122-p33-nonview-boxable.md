@@ -8,7 +8,7 @@
   - 提案 [`P-33`](../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)：**附录 F（拍板结论）为准**；正文 §3（语义与归纳表）、§3.4（规则落点）、§4（正反例表）、§5（触点清单）。附录 A～E 是评审过程，只在需要理解来龙去脉时看。
   - **命名：** 提案正文写的 `Owned`，落地时一律写成 **`NonView`**（附录 F Q8），包括 `marker.jni`、规范卷、诊断文案、语料与代码标识符；提案正文不改。
   - 台账：[`docs/ledger/compiler.md`](../ledger/compiler.md) 的 `D125`、`D127`、`D128`、`D231`、`D232`；[`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 的 `G-32`。
-  - 探针：[`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../tests/2026-11-22_p33_owned_boxable_probes/results.txt)（`p01`～`p14`）、[`docs/tests/2026-11-22_p33_review_probes/`](../tests/2026-11-22_p33_review_probes/results.txt)（`r` / `v` / `w` 三组）。
+  - 探针：[`docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/results.txt)（`p01`～`p14`）、[`docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/results.txt)（`r` / `v` / `w` 三组）。
   - 规则：[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3～5 步（同批落地、先真值源后 sync）；[`implementation_sop.md`](../rules/implementation_sop.md) §4.1、§5；[`lessons.md`](../rules/lessons.md) 第 9 条（规范示例要能被编译器解析）。
 - **结构设计卡：** 本单含第 0 步（`step0_required: true`）。先在任务日志 `docs/log/tasks/T-20261122-p33-nonview-boxable.md` 交触点扫描、结构方案与 ` ```json impact-predict ` 清单，验收线核对后再编码。
 
@@ -133,7 +133,7 @@
 
 - **结论：** 已验收
 - **验收线：** claude-acceptance（`opus-high`），2026-11-22；验收对象 `96d3312e`
-- **报告：** [`docs/tests/2026-11-22_p33_nonview_boxable_acceptance.md`](../tests/2026-11-22_p33_nonview_boxable_acceptance.md)；探针 [`2026-11-22_p33_nonview_boxable_acceptance_probes/`](../tests/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt)
+- **报告：** [`docs/tests/2026-11-22_p33_nonview_boxable_acceptance.md`](../tests/2026-11-22_p33_nonview_boxable_acceptance.md)；探针 [`2026-11-22_p33_nonview_boxable_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt)
 - **门禁（主控实测）：** `regress --full` 40 / 40；`--catalog` 一致；`patch_census` `R 270（-1）`，其余列不变；`impact_scan` 预测外变化 0；新种子 fuzz `20280007` 健全性缺陷 0 / 0。
 - **留出探针：** 五维共 63 个，应拒的全部拒绝，应过的全部通过（11 个 `jrt` 正例断言值）；健全性缺陷 0。
 - **撤回变异：** 验收线另行设计 6 刀（`boxableType` 可空分支、`checkTraitImpl` 标记超 trait、Q5 `dyn` 拦截、类型集逐候选、`param_unknown`、`Self` 收紧），在门禁层全部变红。

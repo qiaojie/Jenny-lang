@@ -17,7 +17,7 @@
 
 ## 3. 实测证据与影响面
 
-1) D349（新登记）：`val r: i64? = if c { null } else { 1.5 }`、`return (if c { null } else { 1.5 }) ?? 2`（函数返回 i64）、match 臂同形，HEAD b0381a12 与 merge-base 都零诊断；jrt 运行到 1.5 分支时报“illtyped：number 不能定型为 i64”。这违反 core/01 §1.1 第 4 条“浮点字面量出现在整数上下文报 E0313”。对照组 `val r: i64 = if c { 1 } else { 1.5 }`、`o ?? 1.5` 都正确报 E0313。卡中规则 N.1（?opt_float 遇 i64? 对浮点叶子报 E0313）会把它改为拒绝。探针 docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn（期望 3 条 E0313，实得 0）。2) a3：`(if c { null } else { x }) == null` HEAD 只报壳级 E0345 ×1；按卡中规则 N.2 与 Phase 2c，还会再报 1～2 条 E0312。其余对抗格 a1～a16 中 14 格与卡一致；rework/r01～r10 和 s01～s04 全部一致。报告 docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md。
+1) D349（新登记）：`val r: i64? = if c { null } else { 1.5 }`、`return (if c { null } else { 1.5 }) ?? 2`（函数返回 i64）、match 臂同形，HEAD b0381a12 与 merge-base 都零诊断；jrt 运行到 1.5 分支时报“illtyped：number 不能定型为 i64”。这违反 core/01 §1.1 第 4 条“浮点字面量出现在整数上下文报 E0313”。对照组 `val r: i64 = if c { 1 } else { 1.5 }`、`o ?? 1.5` 都正确报 E0313。卡中规则 N.1（?opt_float 遇 i64? 对浮点叶子报 E0313）会把它改为拒绝。探针 docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn（期望 3 条 E0313，实得 0）。2) a3：`(if c { null } else { x }) == null` HEAD 只报壳级 E0345 ×1；按卡中规则 N.2 与 Phase 2c，还会再报 1～2 条 E0312。其余对抗格 a1～a16 中 14 格与卡一致；rework/r01～r10 和 s01～s04 全部一致。报告 docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md。
 
 ## 4. 备选方案详细对比
 

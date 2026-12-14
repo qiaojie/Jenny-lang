@@ -41,7 +41,7 @@
 
 ## 4. 留出探针回归
 
-前序探针目录 [`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](./2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md) 在 `f8930893` 上整套重跑：运行期 67 格（含 `RT_OPTS` 测试钩子 2 格）的结果种类、返回值与故障码，与前一轮 `results_current.txt` **逐格一致**（比对时去掉了随运行顺序变化的 `gen` / 块号 / 点位）；`D260` 检查器 9 格结论不变（5 种 `null` 进类型集写法报 `E0345`，3 个正例零诊断，坏候选整数字面量仍报）。
+前序探针目录 [`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md) 在 `f8930893` 上整套重跑：运行期 67 格（含 `RT_OPTS` 测试钩子 2 格）的结果种类、返回值与故障码，与前一轮 `results_current.txt` **逐格一致**（比对时去掉了随运行顺序变化的 `gen` / 块号 / 点位）；`D260` 检查器 9 格结论不变（5 种 `null` 进类型集写法报 `E0345`，3 个正例零诊断，坏候选整数字面量仍报）。
 
 ## 5. 修法性质
 

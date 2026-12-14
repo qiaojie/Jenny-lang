@@ -43,7 +43,7 @@
 
 ## 3. 五维留出探针（实施前未公开，`h01`～`h74`，共 63 个）
 
-探针目录：[`2026-11-22_p33_nonview_boxable_acceptance_probes/`](./2026-11-22_p33_nonview_boxable_acceptance_probes/)（`run_probes.mjs` 生成并执行，`results.txt` 是本轮实测原表）。每个子场景单独成文件；正例都走 `jrt` 并用 `assert` 断言具体值。
+探针目录：[`2026-11-22_p33_nonview_boxable_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/)（`run_probes.mjs` 生成并执行，`results.txt` 是本轮实测原表）。每个子场景单独成文件；正例都走 `jrt` 并用 `assert` 断言具体值。
 
 **汇总：63 个探针，应拒的全部拒绝，应过的全部通过（含 11 个 `jrt` 正例 `run:pass`），0 个健全性缺口。** 有 12 个探针除期望码外还多报了探针写法本身引起的码（无标注局部 `val h = …` 的 `E0311`、`own self.x` 部分移出的 `E0214`、为外包 trait 写 impl 的孤儿规则 `E0513`、形参与内建标记同名的 `E0316`），与 P-33 无关。只有 1 个诊断码与规范不一致（`h28`，仍然拒绝，见 §6 提示 1）。
 
@@ -59,7 +59,7 @@
 
 ## 4. 撤回变异（验收线独立设计，每次只改一处，跑完即恢复）
 
-脚本：[`mutate.mjs`](./2026-11-22_p33_nonview_boxable_acceptance_probes/mutate.mjs)。每刀都跑全量 `spec_corpus.ts`、`predicates/run_tests.ts` 和全部 63 个留出探针。
+脚本：[`mutate.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/mutate.mjs)。每刀都跑全量 `spec_corpus.ts`、`predicates/run_tests.ts` 和全部 63 个留出探针。
 
 | 刀 | 撤回内容 | 规范语料 | 谓词单测 | 留出探针 | 判定 |
 | :-: | :--- | :--- | :--- | :--- | :--- |

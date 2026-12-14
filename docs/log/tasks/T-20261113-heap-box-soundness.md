@@ -50,11 +50,11 @@
 
 | 文件 | 变化 | 结论 |
 | :-- | :-- | :-- |
-| `docs/tests/2026-11-13_explicit_deref_probes/cases/01`、`02` | 零诊断 → `E0345` | **真违例**（探针本身，`D97`） |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-13_explicit_deref_probes/cases/01`、`02` | 零诊断 → `E0345` | **真违例**（探针本身，`D97`） |
 | 同上 `03` | 零诊断 → `E0216` | **真违例**（`D97`） |
 | 同上 `04`、`05a` | 零诊断 → `E0202` | **真违例**（`D98`） |
 | 同上 `06a` | 零诊断 → `E0106` | **真违例**（`D99`，第 2 批） |
-| `docs/tests/2026-11-11_nullable_slice_probes/cases/k1_display_other_ctors.jn` | `E0211` + `E0345` → `E0345` | 去掉一条叠加诊断（`val a: i64 = h`，`h: heap P?`，一个错一条）；仍被拒。**不是新增拒绝** |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/cases/k1_display_other_ctors.jn` | `E0211` + `E0345` → `E0345` | 去掉一条叠加诊断（`val a: i64 = h`，`h: heap P?`，一个错一条）；仍被拒。**不是新增拒绝** |
 
 **`library/`、`benchmarks/`、`compiler/tests/`、其余 `docs/tests/` 的 `.jn` / `.jni`：新增拒绝 0，误拒 0。** （`--allow-vnext` 模式下 `E0109-N6` 的“差异”只是内部错误消息里带的导出目录路径，诊断码相同。）
 

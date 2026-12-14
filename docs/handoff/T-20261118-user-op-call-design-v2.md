@@ -6,7 +6,7 @@
 - **必读：**
   - [设计卡](../plan/archive/user_op_call_unification_design.md) 全文，尤其是**附录 A**；
   - [第 1 轮评审交接单](./T-20261118-user-op-call-design-review.md)、[评审任务日志](../log/tasks/T-20261118-user-op-call-design-review.md)；
-  - 探针：[`2026-11-18_user_op_call_design_review_probes/`](../tests/2026-11-18_user_op_call_design_review_probes/)（含 `results_runs.txt`）、[`2026-11-18_user_op_call_design_probes/`](../tests/2026-11-18_user_op_call_design_probes/)；
+  - 探针：[`2026-11-18_user_op_call_design_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_review_probes/)（含 `results_runs.txt`）、[`2026-11-18_user_op_call_design_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_probes/)；
   - 台账 `D179`～`D181`、`D183`～`D187`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
   - [实施 SOP](../rules/implementation_sop.md) §4.1 第 7 条、§4.2；[规范变更 SOP](../rules/spec_change_sop.md)（`R6` 要改规范措辞）。
 - **结构设计卡：** 本任务就是修订设计卡（SOP §4.2 第 3 条）。
@@ -84,6 +84,6 @@
 - **附录 A 的更正：** A.5 以 `r02` 证 IT-4(c) 的前提不成立（附录 B.3 第 1 条）。
 - **`D183`：** 不并入，理由见附录 B.5，未列待裁定。
 - **待用户裁定：** `R9`（`D188` 是否并入，建议 A）。
-- **探针：** [`2026-11-18_user_op_call_design_v2_probes/`](../tests/2026-11-18_user_op_call_design_v2_probes/)（21 个）。v1 与第 1 轮的探针在 `cf6622ba` 上重跑，结论不变。
+- **探针：** [`2026-11-18_user_op_call_design_v2_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_v2_probes/)（21 个）。v1 与第 1 轮的探针在 `cf6622ba` 上重跑，结论不变。
 - **任务日志：** [`T-20261118-user-op-call-design-v2`](../log/tasks/T-20261118-user-op-call-design-v2.md)。
 - **下一步：** 交 `claude-acceptance` 做第 2 轮评审（只评修订处）。

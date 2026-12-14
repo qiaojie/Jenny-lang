@@ -11,11 +11,11 @@
 
 - 提案正文：[`docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md`](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)（`P-35 v1`，A 级语言变更，待独立评审与用户拍板）
 - 提案总索引：[`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md)（登记 `P-35`，总表 34 → 35 份）
-- 现状实测探针：[`docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`](../../tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs) 与结果归档 [`README.md`](../../tests/2026-11-23_p35_brandless_arena_probes/README.md)
+- 现状实测探针：[`docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`](../../design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/run_probes.mjs) 与结果归档 [`README.md`](../../design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/README.md)
 
 ## 2. 实测验证
 
-- `node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`：19 个探针在 `develop` @ `5d45eb40` 下全部实跑（默认模式与 `--allow-vnext`），结果逐行入表；抽查 `n12` `jrt run` 确认 `BumpArena` 尚不可执行（随 `S2.3-2`）。
+- `node docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`：19 个探针在 `develop` @ `5d45eb40` 下全部实跑（默认模式与 `--allow-vnext`），结果逐行入表；抽查 `n12` `jrt run` 确认 `BumpArena` 尚不可执行（随 `S2.3-2`）。
 - `node compiler/tools/docs_audit.ts`：核心文档失效链接 0 个（135 个文件）；新文档内全部 27 条相对链接校验 0 失效。
 - 拍板前未修改任何现行规范卷、四大真值源、编译器源码或语料。
 

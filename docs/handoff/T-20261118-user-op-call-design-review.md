@@ -6,7 +6,7 @@
 - **必读：**
   - [设计卡](../plan/archive/user_op_call_unification_design.md) 全文；
   - [D176 / D177 验收报告](../tests/2026-11-18_d176_d177_acceptance.md) §4、§5；
-  - 探针：[`2026-11-18_user_op_call_design_probes/`](../tests/2026-11-18_user_op_call_design_probes/)，以及 [`2026-11-18_d176_d177_acceptance_probes/`](../tests/2026-11-18_d176_d177_acceptance_probes/) 的 `h1`、`h1m`、`k1_d179_slice_param`；
+  - 探针：[`2026-11-18_user_op_call_design_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_probes/)，以及 [`2026-11-18_d176_d177_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_d176_d177_acceptance_probes/) 的 `h1`、`h1m`、`k1_d179_slice_param`；
   - 台账 `D175`、`D176`、`D179`、`D180`、`D181`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
   - [实施 SOP](../rules/implementation_sop.md) §4.1 第 7 条、§4.2；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1。
 - **已定事项（不再讨论）：** 设计卡 §9 的 `R1`～`R4` 用户 2026-11-18 均取 A：
@@ -25,7 +25,7 @@
 
 1. **现状断言属实吗？**
    - §1.2 每个 `文件:行号` 都要逐个打开核对；
-   - §1.3 的探针要在 `HEAD` 上用 `vrun.ts`（`docs/tests/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts`）重跑，结果原样贴进附录；
+   - §1.3 的探针要在 `HEAD` 上用 `vrun.ts`（`docs/design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts`）重跑，结果原样贴进附录；
    - §1.1 的规范引文逐字核对。
 2. **站点清单全吗？**
    - 自己 `grep` 一遍。凡是回答“这个接收者有没有某个用户算符”或“用户算符的签名是什么”的代码，都要在 §1.2 表里，包括 `findTraitBoundOperator`、`explicitEqFor`、`satisfiesTrait` 的 `Eq` 分支、`validateOperatorMethod`；
@@ -45,7 +45,7 @@
    - 成对同构矩阵的维度要补什么。至少考虑：`own self` 接收者、`T?` / `Result` 返回、trait 约束里的算符（类型形参接收者）、`heap` 接收者、`==` / `!=`；
    - 撤回变异的 4 刀能不能各自独立变红。
 
-**自己再找反例：** 不限于设计卡列出的形态，至少补 5 个自己设计的探针，看现状或改后方案会不会出错。探针放进 `docs/tests/2026-11-18_user_op_call_design_review_probes/`，结果表写进附录 A。
+**自己再找反例：** 不限于设计卡列出的形态，至少补 5 个自己设计的探针，看现状或改后方案会不会出错。探针放进 `docs/design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_review_probes/`，结果表写进附录 A。
 
 ## 不做什么
 
@@ -79,6 +79,6 @@
   - `M5`：v1 的 `candidateSupports*` 构造会误拒正确程序，已在变异副本上实测；
   - `M2`：一元门控不展开别名，`D181` 的别名变体会漏过；
   - `M4`：`op=` 的返回 `Self` 按裸头名判定。
-- **自补探针：** 28 个，结果表见附录 A.8，探针在 [`2026-11-18_user_op_call_design_review_probes/`](../tests/2026-11-18_user_op_call_design_review_probes/)。
+- **自补探针：** 28 个，结果表见附录 A.8，探针在 [`2026-11-18_user_op_call_design_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_review_probes/)。
 - **台账：** 新登记 `D184`、`D185`（Major）和 `D186`、`D187`（Minor）；`D181` 补测两个变体。
 - **待用户裁定：** `R5`～`R8`（附录 A.10），每项都给了建议。按交接单，评审结论是“需修订”时，由用户决定 v2 交谁做。

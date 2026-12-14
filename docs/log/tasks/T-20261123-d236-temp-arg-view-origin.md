@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收（实现提交 `0271cde3`、`4640d9b4`）
-- **来源：** [交接单 `T-20261123-d236-temp-arg-view-origin`](../../handoff/T-20261123-d236-temp-arg-view-origin.md)、[复测探针与结果](../../tests/2026-11-23_d236_scope_probes/README.md)、[编译器台账 `D236` / `D247`](../../ledger/compiler.md)
+- **来源：** [交接单 `T-20261123-d236-temp-arg-view-origin`](../../handoff/T-20261123-d236-temp-arg-view-origin.md)、[复测探针与结果](../../design/archive/v0.2-acceptance-probes/2026-11-23_d236_scope_probes/README.md)、[编译器台账 `D236` / `D247`](../../ledger/compiler.md)
 - **分支和起点：** `orch/T-20261123-d236-temp-arg-view-origin`，`9b95216e`（对照基准 `origin/develop` `ab00da31`）
 
 ---
@@ -16,7 +16,7 @@
   - `cd compiler && npm run typecheck`：0 错误。
   - `cd compiler && node tools/state_guard.ts`（E37）：self-test 22 项全过；扫描 14 项模块级状态，登记 14 项（复位 11、豁免 3），一致。
   - `python3 docs/tests/patch_census.py compiler`：合计 `S=51, F=22, T=6, R=270, W=105, K=35, G=9`。
-- **复跑 `node docs/tests/2026-11-23_d236_scope_probes/run_probes.mjs`（起点 `9b95216e`，15/15 与 README 基线 `7739792a` 完全一致，1a 合入无变化）：**
+- **复跑 `node docs/design/archive/v0.2-acceptance-probes/2026-11-23_d236_scope_probes/run_probes.mjs`（起点 `9b95216e`，15/15 与 README 基线 `7739792a` 完全一致，1a 合入无变化）：**
 
 | 探针 | 起点 `9b95216e` 实测 | 导出副本原型修复后实测 | 与 README 期望一致 |
 | :--- | :--- | :--- | :---: |
@@ -330,7 +330,7 @@
 - **G2 先红实测（将 `4640d9b4` 最终 58 条语料与 `flow_summary_tests.ts` 拷入导出副本 `dc8c18c5`）：**
   - `spec_corpus.ts --strict`：`1878 / 1920` 通过，**42 / 58 条新增语料红**（`E0202-N78`～`N83`/`N89`/`N90`、`E0203-N27`～`N29`、`E0207-N34`～`N57`/`N60`～`N63`/`N65`/`N66`、`E0207-P19`；其余 16 条为 6 个对照组 + 8 条正例 + N2 防回归锁 `E0207-N58`/`N59`）。
   - `flow_summary_tests.ts`：`T48`、`T49`、`T52` FAIL（`T50`/`T51` 为对照与正例通过）。
-- **复测探针 `node docs/tests/2026-11-23_d236_scope_probes/run_probes.mjs`（`4640d9b4`）：** 15 / 15 全部符合规范期望，3 个 UAF 探针（`k01_temp_literal`、`temp_call_result`、`generic_temp`）均在 `check` 阶段拦截（`exit=1 E0207, E0202`）。
+- **复测探针 `node docs/design/archive/v0.2-acceptance-probes/2026-11-23_d236_scope_probes/run_probes.mjs`（`4640d9b4`）：** 15 / 15 全部符合规范期望，3 个 UAF 探针（`k01_temp_literal`、`temp_call_result`、`generic_temp`）均在 `check` 阶段拦截（`exit=1 E0207, E0202`）。
 - **四大 `*-check` + `typecheck`（导出副本 `4640d9b4`）：**
   - `grammar-check`：通过（四方一致，零漂移）。
   - `diag-check`：通过（137 码 / 21 别名 / 24 panic 名）。

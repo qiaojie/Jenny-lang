@@ -82,7 +82,7 @@
 - `Vec<i64> ==` / `<`、`Vec<String> ==`、`SlotBuf<i64> ==` 都报 `E0339`；主柄 `==` 起点已报 `E0339`，补格守住；`heap T` 的 `==` 仍只报 `E0216`，没有多报 `E0339`（`judge` 只处理 `TypeName`，`heap` 是 `TypeRef`）。
 - 正例守住：`String` / `str` / `Range` 的 `==`，`f64 <`，`f32 ==`（`E0339-P18`；E28 `scalar_float`、`scalar_float32`）。`Range` 的 `<` 起点已被拒，E28 `CMP/builtin/Range_i64/lt` 守住。
 - **`impact_scan`（`D149` + `D150` 合并，起点 `17208359` 对终态）：** 门禁与 `--allow-vnext` 两遍结果相同——可比 2668 个文件，相同 2653，**新增拒绝 4，新增接受 8，其他诊断变化 3**，只在当前有 25（本单新增的 25 条语料，不比较），内容不同 0。**判据之外的差异为 0：**
-  - 新增接受 8，都在验收线探针目录 `docs/tests/2026-11-17_s2_2_4_acceptance_probes/`，都是 `D149` 的格：`d144/arr_p_eq`、`tup_p_eq`、`weak_arr_eq`、`weak_tup_eq`，`d144b/bound_p`、`bound_weak`、`nullable_p`、`struct_weak_eq`；
+  - 新增接受 8，都在验收线探针目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_4_acceptance_probes/`，都是 `D149` 的格：`d144/arr_p_eq`、`tup_p_eq`、`weak_arr_eq`、`weak_tup_eq`，`d144b/bound_p`、`bound_weak`、`nullable_p`、`struct_weak_eq`；
   - 新增拒绝 4，也都在探针目录，都是 `D150` 的格：`d144/vec_eq`、`d144b/slotbuf_eq`、`string_vec_eq`、`vec_lt`；
   - 其他诊断变化 3：`d144/weak_nullable_eq`、`d144b/nullable_weak`（`(handle N)?` 是 `E0301` 的非法类型，原本多报一条 `E0339`，现在只剩 `E0301`；探针本身的瑕疵）、`d144b/run_vec_eq`（`[2]P ==` 接受，`Vec` 的 `==` 与 `<` 新报 `E0339`）；
   - `library/`、`benchmarks/`、既有语料：**0 个差异**。停止条件里的“`library/` / `benchmarks/` 变成拒绝”没有触发。

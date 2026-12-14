@@ -4,7 +4,7 @@
 - **验收对象：** `e020e49a`（相对 merge-base `4e7a94e6` 改动 274 个文件；相对上一轮验收对象 `c30dcfcd`，编译器源码与 `library/` **零改动**，只改了 `compiler/tests/runtime/exec_tests.ts` 与文档）
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_GJzeE0`
 - **前序报告：** 首轮 [`2026-12-04_p38_1_mut_slice_core_acceptance.md`](./2026-12-04_p38_1_mut_slice_core_acceptance.md)（退回：`gen.ts` 非 gc 回退分支 `DOUBLE_DROP`）、复核第 1 轮 [`2026-12-04_p38_1_mut_slice_core_acceptance_rework.md`](./2026-12-04_p38_1_mut_slice_core_acceptance_rework.md)（退回：D371 非 gc 原始形态缺回归锁）
-- **留出探针：** [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](./2026-12-04_p38_1_mut_slice_core_acceptance_probes/)（本轮未新增，沿用前两轮共 85 项检查）
+- **留出探针：** [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)（本轮未新增，沿用前两轮共 85 项检查）
 - **结论：** **已验收**（修法性质：根本）。本单健全性缺陷 0；上一轮唯一的退回项（回归锁）已补齐并经验收线撤回变异 MR2 证实生效。
 
 ---
@@ -46,7 +46,7 @@
 
 ## 4. 留出探针（待验副本 `e020e49a` 全量重跑）
 
-`bash docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/run.sh <待验副本>`：退出码 0，**85 项检查全部符合**（`local/` 39 文件、`mod/` 7 个包、`arena/` H50/H51、`d371/` H60～H66、`rework/` H70～H73）。
+`bash docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/run.sh <待验副本>`：退出码 0，**85 项检查全部符合**（`local/` 39 文件、`mod/` 7 个包、`arena/` H50/H51、`d371/` H60～H66、`rework/` H70～H73）。
 
 ---
 

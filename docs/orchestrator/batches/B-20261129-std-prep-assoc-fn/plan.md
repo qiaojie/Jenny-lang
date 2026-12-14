@@ -91,7 +91,7 @@
 
 - **做了什么**：这一单修好了“.jni 声明、.jn 实现”时调用 Boxy.new()、Lim.get() 这类无 self 关联函数会崩溃、跑不起来的问题。修法放在正确的位置，属根本修复，门禁全过；我另写的 14 个刁钻用例也都对，包括本模块和依赖模块的同名类型、各种位置的写法。退回的原因只有一个：修复里有一段“.jn 省略算符标注时沿用 .jni 上的 @operator”的配套逻辑，误删它就会把 a + b 这类合法写法误判为错误，但实施方现有测试锁不住它（他们只测了 ==，而 == 本身有兜底）；另有一个防御性分支同样没有测试锁。需要补两条测试，不涉及实现方向。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 6m4s · 测试耗时 12m3s · Token 3.71M（in 68 / out 31.0k / think 8.9k / cache 3.55M） · $2.39 · 35 轮
-- **相关产出**：提交 `ee9b0160` · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance.md) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)（共 31 个探针文件） · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
+- **相关产出**：提交 `ee9b0160` · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)（共 31 个探针文件） · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
 
 #### 步骤 6：返工修改（第 1 轮）（2026-11-29 04:42:36 +09:00）
 
@@ -109,7 +109,7 @@
 
 - **做了什么**：这一单修好了“.jni 声明、.jn 实现”时调用 Boxy.new()、Lim.get() 这类无 self 关联函数会崩溃、跑不起来的问题。上轮退回只是缺两条测试，这轮都处理了：实施方补了一条用 + 算符的测试，我故意把对应逻辑删掉后，这条测试确实变红；另一个没有实际作用的防御分支已删掉，我新写的刁钻用例在删除后照样全部通过。门禁全过，没有发现安全性问题，D290、D320 两条台账已标为已验收。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m38s · 测试耗时 7m54s · Token 1.88M（in 22 / out 7.9k / think 529 / cache 1.85M） · $0.78 · 12 轮
-- **相关产出**：提交 `459887d1` · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jn](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jn) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jni](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jni) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md) · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
+- **相关产出**：提交 `459887d1` · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jn) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jni](../../../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jni) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md) · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -122,7 +122,7 @@
 - **累计 Token 与费用**：agy 1.01M · claude 6.15M ($3.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [详细流水](runs/T-20261129-std-prep-assoc-fn.md)
 - **需你留意的任务事项（共 8 项）**：
-  - 既有探针 docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn 由崩溃 TyCoverageError 转为正常报 E0305（与设计卡 impact-predict 一致，library/ 与 benchmarks/ 零变化）。
+  - 既有探针 docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn 由崩溃 TyCoverageError 转为正常报 E0305（与设计卡 impact-predict 一致，library/ 与 benchmarks/ 零变化）。
   - 配对 .jn 中 `val b = Boxy.new()`（省略目标类型标注）由旧的 E0311+E0348 正常收敛为与单文件 .jn 一致的 E0311+E0345（已落单分支反例 E0345-N425）。
   - D318 经第 0 步实测与核对确认属不同根因（泛型类型集实例化，与无 self 关联函数配对无关），本单未并入且未改动 D318 台账，留待后续类型集专项单处理。
   - 已全面落实第 0 步核对补充建议：复用前端唯一真值键 surface_ast.implEntityKey（未改 impl_pat.ts），并抽取共享辅助 findImplEntityForMethod 供 post_inst.ts 与 gc_cycle_graph.ts 共用。

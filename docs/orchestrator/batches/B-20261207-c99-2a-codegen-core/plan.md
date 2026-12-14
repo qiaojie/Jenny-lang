@@ -95,7 +95,7 @@
 
 - **做了什么**：这一单新写了把 Jenny 编译成 C 再生成原生程序的后端，自动门禁全绿，实施方自己写的 11 个测试也都过了。验收时另写了一批小程序，逐个函数和参考解释器 jrt 比结果，查出 12 处问题：写 `val a: i8 = -128` 这类整数最小值时，原生程序会误报溢出；闭包按 own 捕获的字符串永远不释放，会泄漏；`Counter.new()` 这种类型关联函数，以及泛型结构体的方法、常量泛型，基本都编译不了；另外还有几种写法生成的 C 代码编译报错，浮点转字符串的结果也和 jrt 不一样。这些都是本单新代码引入的，修复路径清楚，所以退回实施线返工。D398 的回归锁本身验证有效，等返工通过后再一起关闭。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m46s · 测试耗时 2m36s · Token 12.15M（in 176 / out 68.0k / think 15.7k / cache 11.87M） · $5.40 · 91 轮
-- **相关产出**：提交 `2e5be91c` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance.md) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)（共 20 个探针文件） · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+- **相关产出**：提交 `2e5be91c` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)（共 20 个探针文件） · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
 
 #### 步骤 7：返工修改（第 1 轮）（2026-12-07 16:49:07 +09:00）
 
@@ -113,7 +113,7 @@
 
 - **做了什么**：实施方这一轮把上次退回的 12 个问题全部修好了：整数最小值不再误报、闭包不再泄漏、关联函数和泛型方法能用了，浮点转字符串也和参考解释器逐字一致（抽查 100 个值全对）。复核时又查出一个首轮漏掉的问题：可空布尔值 `bool?` 的“空”在生成的 C 代码里是未定义行为，用 clang 开优化编译后，“空”会被当成“真”，判空、哈希、take 全部算错；不开优化或换 gcc 时恰好正确，所以之前的测试没发现。按规则，复核轮仍有健全性缺陷就不能放行，需要您决定是否让实施线再返工一轮，修法很局部（把 `bool?` 的 C 存储类型改成字节）。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m26s · 测试耗时 2m36s · Token 8.92M（in 70 / out 31.4k / think 6.8k / cache 8.82M） · $2.95 · 36 轮
-- **相关产出**：提交 `16b13a98` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)（共 8 个探针文件） · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+- **相关产出**：提交 `16b13a98` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)（共 8 个探针文件） · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
 
 #### 步骤 10：人工决策 Q1（选 A）（2026-12-07 17:15:33 +09:00）
 
@@ -137,7 +137,7 @@
 
 - **做了什么**：按您选的方案 A，实施方把可空布尔值 `bool?` 在 C 里的存储类型从 bool 改成了一个字节的整数，未定义行为从根上消除了。我在调试编译、clang 和 gcc 优化编译、内存与未定义行为检查器、32 位五种编译方式下复测，原来算错的用例全部和参考解释器一致；另外新写了 8 个场景（函数传参、枚举里装 `bool?`、结构体比较和哈希等），结果也都一致。把修复撤掉后新加的测试会立刻报错，说明测试确实锁住了这个问题。三轮下来首轮的 12 项和这次的 1 项都已解决，本单验收通过，D398 也一并关闭；剩下几条是留给后续 C99-2b、C99-3 的提醒，不影响合入。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m56s · 测试耗时 2m53s · Token 3.69M（in 24 / out 13.0k / think 1.4k / cache 3.64M） · $1.28 · 13 轮
-- **相关产出**：提交 `82664c49` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/local/h19_boolopt2.jn](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/local/h19_boolopt2.jn) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+- **相关产出**：提交 `82664c49` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/local/h19_boolopt2.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/local/h19_boolopt2.jn) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
 
 #### 步骤 14：合入本地 develop 并关闭（2026-12-07 17:44:15 +09:00）
 

@@ -18,8 +18,8 @@ S2.4-1（T-20261128-s2-4-1-gc-gate-static）全部代码实现、真值源同步
 ## 3. 实测证据与影响面
 
 1. preflight.ts 第 6 项实测输出（对比 origin/develop merge-base 625ec48d → HEAD 09c97dc6）：
-   - [其他诊断变化] docs/tests/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn  基准 12 错 [E0109...] → 当前 1 错 [E0211_IMPLICIT_MOVE_FORBIDDEN@12:26]
-   - [其他诊断变化] docs/tests/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn  基准 10 错 [E0109...] → 当前 1 错 [E0211_IMPLICIT_MOVE_FORBIDDEN@12:26]
+   - [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn  基准 12 错 [E0109...] → 当前 1 错 [E0211_IMPLICIT_MOVE_FORBIDDEN@12:26]
+   - [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn  基准 10 错 [E0109...] → 当前 1 错 [E0211_IMPLICIT_MOVE_FORBIDDEN@12:26]
    （默认模式全仓可比 6095 项：相同 6059、新增拒绝 0、新增接受 11、其他诊断变化 25；合计 36 项正好对应原预测 13 expected_new_accept + 23 expected_other_change，仅这 2 项桶位错位。）
 
 2. 两份文件第 10～12 行完全相同（均为 S2.4-0 阶段仅测 `jenny parse` 的历史探针）：

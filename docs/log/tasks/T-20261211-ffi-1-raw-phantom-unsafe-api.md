@@ -221,21 +221,21 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-15_s2_2_2_fence_batch1_probes/q2_mask_break_ok.jn",
-    "docs/tests/2026-11-15_s2_2_2_fence_batch1_probes/q7_block_in_closure_ok.jn",
-    "docs/tests/2026-11-15_s2_2_2_fence_batch1_probes/r2_closure_mask_tail_void.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch1_probes/q2_mask_break_ok.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch1_probes/q7_block_in_closure_ok.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch1_probes/r2_closure_mask_tail_void.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
     "compiler/tests/spec_corpus/E0204/E0204-N3/case.jn",
-    "docs/tests/2026-11-14_d105_acceptance_probes/mask_new_name.jn",
-    "docs/tests/2026-11-14_d105_acceptance_probes/widen_mask.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i5_mask_own_twice.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l3_mask_break.jn",
-    "docs/tests/2026-11-15_s2_2_2_fence_batch1_probes/q5_nested_blocks.jn",
-    "docs/tests/2026-11-15_s2_2_2_fence_batch1_probes/r1_closure_mask_tail.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/e307_r.jn",
-    "docs/tests/2026-11-26_pattern_head_spec_backfill_probes/h15_raw_shell_pattern.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_d105_acceptance_probes/mask_new_name.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_d105_acceptance_probes/widen_mask.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i5_mask_own_twice.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/l3_mask_break.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch1_probes/q5_nested_blocks.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch1_probes/r1_closure_mask_tail.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/e307_r.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_pattern_head_spec_backfill_probes/h15_raw_shell_pattern.jn"
   ]
 }
 ```

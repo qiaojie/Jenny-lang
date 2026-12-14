@@ -14,7 +14,7 @@
 
 ### 1.1 同机实测基线数据（2026-12-10，Linux `aarch64` 2 核）
 
-使用 [`decl_only.ts`](../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/decl_only.ts) 在 `/tmp` 临时探针上实测（仅测 `lex + parse + coreOf + checkDeclRules`，不含下游所有权检查）：
+使用 [`decl_only.ts`](../../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/decl_only.ts) 在 `/tmp` 临时探针上实测（仅测 `lex + parse + coreOf + checkDeclRules`，不含下游所有权检查）：
 
 | 探针形态 | `N = 50` | `N = 100` | `N = 200` | `N = 300` | `N = 900` | 诊断结论 | 实测增长阶 |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |

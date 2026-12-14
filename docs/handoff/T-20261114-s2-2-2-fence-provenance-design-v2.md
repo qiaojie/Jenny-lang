@@ -7,7 +7,7 @@
   - [设计卡](../plan/archive/s2_2_2_fence_provenance_design.md) 全文，尤其是**附录 A**（第 1 轮评审意见）；
   - [原交接单](./T-20261114-s2-2-2-fence-provenance-design.md)：设计目标、要守住的两条用户规则、四项必含内容、矩阵维度、不做什么，**仍然全部有效**；
   - [第 2 轮验收报告](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md) §2、§3、§6；
-  - [评审探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)及其[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)；
+  - [评审探针](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)及其[结果表](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)；
   - 台账 `D108`、`D110`、`D111`、`D112`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
   - [实施 SOP](../rules/implementation_sop.md) §4.2。
 - **结构设计卡：** 本任务就是修订设计卡（SOP §4.2 第 3 条）
@@ -53,7 +53,7 @@
 
 - **状态：** 🔎 自检通过，待独立评审（第 2 轮）
 - **Agent 和时间：** claude-code，2026-11-14
-- **交付：** [设计卡 v2](../plan/archive/s2_2_2_fence_provenance_design.md)（卷首状态 `v2`，基准 `7e34e34d`；附录 A 原样，附录 B 逐条对照 M1～M5、m1～m8）；v2 探针 6 个（[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)）。
+- **交付：** [设计卡 v2](../plan/archive/s2_2_2_fence_provenance_design.md)（卷首状态 `v2`，基准 `7e34e34d`；附录 A 原样，附录 B 逐条对照 M1～M5、m1～m8）；v2 探针 6 个（[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)）。
 - **要点：**
   - M1：“围栏内”只认本围栏内新建的、拥有存储的局部（`fenceLocalOwner` 五个条件），`k1`、`k4` 归新格 `M-ESC-02k`；新增 `R5`（`E0326` 的范围）。
   - M2：`mask` / `uncheck` 按 `R4` 同批改成普通块（建议同批，届时删除 `island` 表达式变体）；块内移交后再用、块内 `break` / `continue` 生效列为 Batch 1 的预期新增拒绝（新探针 `l1`～`l3` 实测现状零诊断）。

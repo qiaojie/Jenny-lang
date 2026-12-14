@@ -17,7 +17,7 @@ S2.6-2a 新建的 backend/lower/ 要为“全部 FnDecl”生成 FnShadowPlan（
 
 ## 3. 实测证据与影响面
 
-探针 docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/p_trait_default_method.ts：trait Bump 的默认方法 bump_via 里写了 g.x = 5，gen.ts 生成代码在 p.jn:7:5 发射了 rt.gcAssignWrite，lower 的 guardAuditReport 条目数为 0；fnPlans 里只有 S.get 和 main_like，没有 bump_via；方法体里的栈闭包也没有计划；mayContainStrongGc(Self) 为 deferred，lookupTypeIdx(Self) 抛 LowerUnsupportedError（UNREGISTERED_TYPE）。其他部分都核对通过：主控 regress --full --with-cli 44/44、impact_scan 预测外 0、fuzz 种子 874191000 缺陷 0；守卫点位和 gen.ts 实际发射差分（规范语料 46 单元、E20 S2.5 源码 20 段）没有漏报；独立变异 20 刀 15 红。同轮另有两项修法清楚的问题：F2 hasTransitiveUserDrop 不跟进类型实参（Vec<Res>、W<Res> 析构点漏识别为安全点）；F3 四种守卫的能力集合缺精确断言（变异 A5、A15、A18～A20 存活）。详见验收报告 §3～§5、§8。
+探针 docs/design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/p_trait_default_method.ts：trait Bump 的默认方法 bump_via 里写了 g.x = 5，gen.ts 生成代码在 p.jn:7:5 发射了 rt.gcAssignWrite，lower 的 guardAuditReport 条目数为 0；fnPlans 里只有 S.get 和 main_like，没有 bump_via；方法体里的栈闭包也没有计划；mayContainStrongGc(Self) 为 deferred，lookupTypeIdx(Self) 抛 LowerUnsupportedError（UNREGISTERED_TYPE）。其他部分都核对通过：主控 regress --full --with-cli 44/44、impact_scan 预测外 0、fuzz 种子 874191000 缺陷 0；守卫点位和 gen.ts 实际发射差分（规范语料 46 单元、E20 S2.5 源码 20 段）没有漏报；独立变异 20 刀 15 红。同轮另有两项修法清楚的问题：F2 hasTransitiveUserDrop 不跟进类型实参（Vec<Res>、W<Res> 析构点漏识别为安全点）；F3 四种守卫的能力集合缺精确断言（变异 A5、A15、A18～A20 存活）。详见验收报告 §3～§5、§8。
 
 ## 4. 备选方案详细对比
 

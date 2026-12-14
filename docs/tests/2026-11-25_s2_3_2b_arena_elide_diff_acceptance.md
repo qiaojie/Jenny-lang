@@ -4,7 +4,7 @@
 - **验收线：** `claude-acceptance`，2026-11-25（编排模式 `ACCEPTING`，首轮）
 - **验收对象：** `orch/T-20261125-s2-3-2b-arena-elide-diff` @ `8dff6eb9`；merge-base `6e0b9fd8`；相对基线改动 19 个文件
 - **交接单 / 任务日志：** [`T-20261125-s2-3-2b-arena-elide-diff.md`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)、[任务日志](../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md)
-- **留出探针：** [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](./2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
+- **留出探针：** [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
 - **结论：** **退回返工**（实现未发现健全性缺陷；`FC2-8` 控制流防线无任何门禁锁住，撤回后全绿，按验收 SOP §4 第 3 条判漏测）
 
 ---
@@ -45,7 +45,7 @@
 
 ## 3. 五维留出探针（`H01`…）
 
-全部探针先过 `jenny check`（零错误），再在导出副本上开 / 关两次装载比对。详细清单与命令见[探针目录 README](./2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)，原始输出 [`results_real.txt`](./2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/results_real.txt)。
+全部探针先过 `jenny check`（零错误），再在导出副本上开 / 关两次装载比对。详细清单与命令见[探针目录 README](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)，原始输出 [`results_real.txt`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/results_real.txt)。
 
 | 编号 | 维度 | 构造 | 关消除 | 开消除 | 结论 |
 | :-- | :-: | :-- | :-- | :-- | :-: |

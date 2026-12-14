@@ -40,9 +40,9 @@
 
 执行命令（在工作树 `/home/ubuntu/workspace/.worktrees/jenny/P07-D2` 根目录）：
 ```bash
-node docs/tests/2026-11-22_p07_d2_arena_probes/run_probes.mjs
+node docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/run_probes.mjs
 ```
-输出已完整存档于 [`docs/tests/2026-11-22_p07_d2_arena_probes/results.txt`](../../tests/2026-11-22_p07_d2_arena_probes/results.txt)：
+输出已完整存档于 [`docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/results.txt`](../../design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/results.txt)：
 
 | 探针 | 源形参可变性 | `jenny.ts check` / `run` 实测结果 | 性质说明 |
 | :--- | :--- | :--- | :--- |
@@ -60,7 +60,7 @@ node docs/tests/2026-11-22_p07_d2_arena_probes/run_probes.mjs
 
 ## 3. 自检与门禁核验（提交前实测）
 
-- [x] `node docs/tests/2026-11-22_p07_d2_arena_probes/run_probes.mjs`（基线 `35a59c9d`，全部 14 项探针复跑与预期一致，`p15b`～`p17b` 均退出码 `0`）
+- [x] `node docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/run_probes.mjs`（基线 `35a59c9d`，全部 14 项探针复跑与预期一致，`p15b`～`p17b` 均退出码 `0`）
 - [x] `node compiler/tools/docs_audit.ts`（核心文档失效链接 `0` 个 / 130 个文件；`T-20261122-p07-f-revision.md` 已闭环）
 - [x] `node compiler/tools/docs_links.ts`（本次触及的 5 份 Markdown 文件均 `0` 失效链接）
 - [x] 附录 A～F 逐字节比对（相对 `412001d9` `diff -u` 零差异，`APPENDICES A-F BYTE-IDENTICAL: OK`）

@@ -13,7 +13,7 @@
 
 ## 2. 完整背景与具体现象
 
-任务 T-20261125-assoc-proj-category 已完成第 0 步全量触点清查、设计卡、42+5 组正交与 5 维模块实测以及隔离原型全仓影响面预扫（4627 文件）。发停原因有三项需项目负责人一次性拍板：（1）交接单 §“用户已定”第 35 行注明“抽象关联类型投影与裸类型形参同口径”开跑前待用户确认且第 78 行要求未确认时发 NEED_HUMAN，但交接单尚未补记确认；（2）统一单级与多级投影（T.It.Item）的约束解析后，既有语料 compiler/tests/spec_corpus/E0203/E0203-N43.jn（trait Inner { type Item: NonView } + trait Outer { type It: Inner }）由报 E0203 变为 0 错，与交接单第 65 行“D247/D248 语料 E0203-N30～N44 结论不变”直接冲突；（3）既有复现探针 docs/tests/2026-11-25_wave1b_repro/d254.jn 在消除 E0348 后暴露真实健全性错误 E0207_LOCAL_VIEW_RETURN_ESCAPE（因其 Iter.Item 无 NonView 约束而 it 为局部绑定，返回 it.next() 在具体实现绑定 str 借用 self 字段时会产生悬垂视图），与 README 预期的“零错误通过”不一致。此外，将 ownership_checker.classify 统一委托给带作用域的 borrow_cfg/types.ts#storageClass 后，会一并堵住裸形参复合包装 Bx<T>/T? 隐式复制触发 jrt READ_MOVED 的同源漏洞且全仓 0 误伤，请一并确认纳入本单。
+任务 T-20261125-assoc-proj-category 已完成第 0 步全量触点清查、设计卡、42+5 组正交与 5 维模块实测以及隔离原型全仓影响面预扫（4627 文件）。发停原因有三项需项目负责人一次性拍板：（1）交接单 §“用户已定”第 35 行注明“抽象关联类型投影与裸类型形参同口径”开跑前待用户确认且第 78 行要求未确认时发 NEED_HUMAN，但交接单尚未补记确认；（2）统一单级与多级投影（T.It.Item）的约束解析后，既有语料 compiler/tests/spec_corpus/E0203/E0203-N43.jn（trait Inner { type Item: NonView } + trait Outer { type It: Inner }）由报 E0203 变为 0 错，与交接单第 65 行“D247/D248 语料 E0203-N30～N44 结论不变”直接冲突；（3）既有复现探针 docs/design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/d254.jn 在消除 E0348 后暴露真实健全性错误 E0207_LOCAL_VIEW_RETURN_ESCAPE（因其 Iter.Item 无 NonView 约束而 it 为局部绑定，返回 it.next() 在具体实现绑定 str 借用 self 字段时会产生悬垂视图），与 README 预期的“零错误通过”不一致。此外，将 ownership_checker.classify 统一委托给带作用域的 borrow_cfg/types.ts#storageClass 后，会一并堵住裸形参复合包装 Bx<T>/T? 隐式复制触发 jrt READ_MOVED 的同源漏洞且全仓 0 误伤，请一并确认纳入本单。
 
 ## 3. 实测证据与影响面
 

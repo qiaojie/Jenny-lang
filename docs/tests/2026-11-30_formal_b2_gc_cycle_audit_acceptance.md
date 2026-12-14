@@ -49,7 +49,7 @@
 | 向量只含公开可观测量 | ⚠️ 无 `jrt` 私有字段，但**缺失必需字段**，见 §5 R1 | — |
 | 只改向量时第 9 项运行 `X5` | ✅ | `classifyFormalPaths` 按 `LEAN_VECTOR_EXPORTS` 相对路径归组，`case12` 的 `12a` / `12b` / `12d` 实测通过 |
 
-## 4. 撤回变异（6 刀，每刀只动一处，`/tmp` 副本，脚本见 [`withdraw_mutations.py`](./2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py)）
+## 4. 撤回变异（6 刀，每刀只动一处，`/tmp` 副本，脚本见 [`withdraw_mutations.py`](../design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py)）
 
 | 刀 | 改动 | `lake build JennyCore.GcCycleAudit` | 失败落点（节选） |
 | :-: | :--- | :--- | :--- |

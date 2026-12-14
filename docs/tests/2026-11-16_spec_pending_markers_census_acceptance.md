@@ -4,7 +4,7 @@
 - **被验提交：** `5cf84660`（规范标注）、`2d40e116`（清点报告与探针、台账）、`e6f67f00`（日志与汇总）；起点 `1bd9343d`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
 - **方式：** 抽查。这张单不改编译器，验收重点是三件事：清单有没有漏；删掉的标记是不是真的已实现、有没有语料兜底；登记的问题是否属实、严重程度是否定对。
-- **留出探针：** [`2026-11-16_census_acceptance_probes/`](./2026-11-16_census_acceptance_probes/)（3 个）
+- **留出探针：** [`2026-11-16_census_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-16_census_acceptance_probes/)（3 个）
 
 ## 1. 结论
 

@@ -23,7 +23,7 @@
    - **同触点去重闭环（含 §4.3 连带修复项）**：
      - 将 `checkMissingImpls`（`:333–345`）、`checkMissingEnsures`（`:346–361`）与 `T4-M4` 配对门禁（`:388–397`）移入 `if (runSema)` 共享同一 `seen` 集合去重：
        - 防止 `.jni` 入口执行 `checkPairedSide(jnSide)` 后，与 `:346–361` 重复报 `E0104`、与 `T4-M4` 重复报延迟类型名 `E0109`（否则 `type_identity_tests.ts:181` 方向二 `Channel<i64>` 会双报 `E0109` 导致 `e109 == 3 !== 2`）；
-       - **连带修复项（满足实施 SOP §4.3 全部 4 项门槛）**：`T4-M4` 共享 `seen` 同时消除基线既有 `.jn` 入口对配对 `.jni` 延迟类型名（如 `ThreadLocal`）的同位置重复双报 `E0109`（全仓唯一受影响 `.jn` 文件：`docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn`，错误 `4 → 3`，接受/拒绝结论不变，详见 §5 与确认项）。
+       - **连带修复项（满足实施 SOP §4.3 全部 4 项门槛）**：`T4-M4` 共享 `seen` 同时消除基线既有 `.jn` 入口对配对 `.jni` 延迟类型名（如 `ThreadLocal`）的同位置重复双报 `E0109`（全仓唯一受影响 `.jn` 文件：`docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn`，错误 `4 → 3`，接受/拒绝结论不变，详见 §5 与确认项）。
    - **支持可选 `pkgAnchor?: string` 锚点包视图切换**（`frontendRun` / `frontendRunAll` 末尾可选参数，默认 `undefined` 不改变任何既有调用方）：
      - 当 `cmdRun` 批量检查导入闭包文件时传入 `pkgAnchor = entryFile`；每次 `frontendRun` 仍全新调用 `loadPackage(pkgAnchor)`（零 WeakMap/WeakSet 跨调用串扰，守住 `E37`），并在 `anchored.modules` 中匹配当前 `file` 对应的 `LoadedModule`，以浅视图 `{ ...anchored, entry: matched }` 传入 `checkModule`；
      - 根治了无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录（如 `exec_tests.ts:4334` `dir/a/pkg.jn`）作为闭包文件被检查时 `findPkgRoot` 向上逃逸到父包报假 `E0514` 的问题，同时保证全闭包共享根包的 `gc_policy` 与 `allow_effects` 包图视角。
@@ -105,7 +105,7 @@
 
 ## 3. 现状矩阵实测与原型验证（基线 `a01b794e`）
 
-> 全部 9 格均经真实 CLI（`node compiler/src/jenny.ts check|run`）实测；完整探针源文件已提交至 [`docs/tests/2026-11-30_d324_check_scope_step0/`](../../tests/2026-11-30_d324_check_scope_step0/README.md)（含子包锚点探针 `c10_subpkg_pkg_jni/`）供核对线复核。
+> 全部 9 格均经真实 CLI（`node compiler/src/jenny.ts check|run`）实测；完整探针源文件已提交至 [`docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/`](../../design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/README.md)（含子包锚点探针 `c10_subpkg_pkg_jni/`）供核对线复核。
 
 | # | 场景 | `check` 入口 `.jn`（基线 → 原型） | `check` 入口 `.jni`（基线 → 原型） | `run` 入口 `.jni`（基线 → 原型） | `run` 入口 `.jn`（适用时，基线 → 原型） |
 | :-: | :-- | :-- | :-- | :-- | :-- |
@@ -198,29 +198,29 @@
     "compiler/tests/spec_corpus/E0511/E0511-N7/case.jni",
     "compiler/tests/spec_corpus/E0515/E0515-N63/case.jni",
     "compiler/tests/spec_corpus/E0520/E0520-N8/lib/mod.jni",
-    "docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q01_kind_clash/case.jni",
-    "docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q02_jn_double_local/case.jni",
-    "docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q03_fn_local_plus_import/case.jni",
-    "docs/tests/2026-11-19_paired_acceptance_probes/b05_local_shadow_jn/case.jni",
-    "docs/tests/2026-11-22_d233_acceptance_probes/h20_pkg/lib/mod.jni",
-    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h72/a.jni",
-    "docs/tests/2026-11-25_assoc_proj_category_probes/h17_paired_double_own/case.jni",
-    "docs/tests/2026-11-25_assoc_proj_category_probes/r12_paired_string/case.jni",
-    "docs/tests/2026-11-25_d242_d245_rework_probes/a11_paired_neg/case.jni",
-    "docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d5_paired/case.jni",
-    "docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p1_paired_struct_dyn/case.jni",
-    "docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p2_paired_impl_method/case.jni",
-    "docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jni",
-    "docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f5_paired_neg/case.jni",
-    "docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/h05_paired_neg/case.jni",
-    "docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/pkg/J01/case.jni",
-    "docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h07_jni_only_trait_impl/case.jni",
-    "docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h09_noexp_stmt/case.jni",
-    "docs/tests/2026-11-28_std_prep_jrt_fixes_probes/h02_pkg/src/main.jni",
-    "docs/tests/2026-11-28_std_prep_jrt_fixes_probes/h03_dict_consumers/h03.jni",
-    "docs/tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/mv.jni",
-    "docs/tests/2026-11-29_std_prep_assoc_fn_step0/dup_same_file/d.jni",
-    "docs/tests/2026-11-29_std_prep_assoc_fn_step0/paired_noexp/p1.jni"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/q01_kind_clash/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/q02_jn_double_local/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/q03_fn_local_plus_import/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/b05_local_shadow_jn/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/h20_pkg/lib/mod.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h72/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/h17_paired_double_own/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/r12_paired_string/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_d242_d245_rework_probes/a11_paired_neg/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d5_paired/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p1_paired_struct_dyn/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p2_paired_impl_method/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f5_paired_neg/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/h05_paired_neg/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/pkg/J01/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h07_jni_only_trait_impl/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h09_noexp_stmt/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/h02_pkg/src/main.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/h03_dict_consumers/h03.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/mv.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/dup_same_file/d.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/paired_noexp/p1.jni"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
@@ -236,29 +236,29 @@
     "compiler/tests/spec_corpus/E0520/E0520-N10/case.jni",
     "compiler/tests/spec_corpus/W0308/W0308-N11/pa/mod.jni",
     "compiler/tests/spec_corpus/W0308/W0308-N12/case.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/pair/pr.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jni",
-    "docs/tests/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.jni",
-    "docs/tests/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jni",
-    "docs/tests/2026-11-19_paired_attrs_acceptance_probes/h02_safe_method_nosafe/case.jni",
-    "docs/tests/2026-11-19_paired_attrs_acceptance_probes/h04_op_plus_safe/case.jni",
-    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h74/a.jni",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jni",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h07_jni_safe_empty/case.jni",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h21_five_dims/case.jni",
-    "docs/tests/2026-11-26_d242_d245_rework3_probes/s8_paired_jni/case.jni",
-    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h10_d264_generic_impl_renamed_tp_const/case.jni",
-    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h12_d264_pkg_static_restate/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/pair/pr.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h02_safe_method_nosafe/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h04_op_plus_safe/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h74/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h07_jni_safe_empty/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h21_five_dims/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d242_d245_rework3_probes/s8_paired_jni/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h10_d264_generic_impl_renamed_tp_const/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h12_d264_pkg_static_restate/case.jni",
     "docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H05n_paired_neg/case.jni",
-    "docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn",
-    "docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jni",
-    "docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/p2_paired_fn_sig/case.jni",
-    "docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/pkg/J02/case.jni",
-    "docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/pkg/J03/case.jni",
-    "docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/h06_forbid_paired_jni/m.jni",
-    "docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/r01_multiseg_forbid/m.jni",
-    "docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h05_trait_default/case.jni",
-    "docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h06_overlap_generic_spec/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/p2_paired_fn_sig/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/pkg/J02/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/pkg/J03/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/h06_forbid_paired_jni/m.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/r01_multiseg_forbid/m.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h05_trait_default/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_assoc_fn_acceptance_probes/h06_overlap_generic_spec/case.jni",
     "library/archive/v2.0_std/prim/limits.jni",
     "library/std/env/mod.jni"
   ]
@@ -288,7 +288,7 @@
 ## 请验收线确认项
 
 1. **`T4-M4` 配对门禁接入 `seen` 去重与 `m_tl_paired.jn` 唯一 `.jn` `otherChange`（实施 SOP §4.3 连带修复）**：
-   - **依据**：`check_file.ts:388–397` 原先未查 `seen`，在 `.jni` 入口补上 `checkPairedSide(jnSide)` 后，若不接入 `seen`，`type_identity_tests.ts:181` 方向二（`p.jn` 含 `Channel<i64>`）会同时由 `checkModule` 的 `checkTypeWellformed` 和 `T4-M4` 各报 1 条同位置 `E0109` 导致 `e109 == 3` 失败。统一接入 `seen` 去重后，`.jni` 与 `.jn` 两侧对称且消除了基线既有双报 bug——全仓仅影响 1 个历史探针 `.jn` 文件（`docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn`，错误 `4 → 3`，消去重复 `E0109`，不改接受/拒绝结论，`spec_corpus` 零变化）。满足实施 SOP §4.3 连带修复 4 项门槛，请确认放行并纳入 `impact-predict`。
+   - **依据**：`check_file.ts:388–397` 原先未查 `seen`，在 `.jni` 入口补上 `checkPairedSide(jnSide)` 后，若不接入 `seen`，`type_identity_tests.ts:181` 方向二（`p.jn` 含 `Channel<i64>`）会同时由 `checkModule` 的 `checkTypeWellformed` 和 `T4-M4` 各报 1 条同位置 `E0109` 导致 `e109 == 3` 失败。统一接入 `seen` 去重后，`.jni` 与 `.jn` 两侧对称且消除了基线既有双报 bug——全仓仅影响 1 个历史探针 `.jn` 文件（`docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn`，错误 `4 → 3`，消去重复 `E0109`，不改接受/拒绝结论，`spec_corpus` 零变化）。满足实施 SOP §4.3 连带修复 4 项门槛，请确认放行并纳入 `impact-predict`。
 2. **`cmdRun` 经 `pkgAnchor` 在根包锚点图下对 `collectRunFiles` 全量文件运行 `frontendRunAll`（含 `E0109` 包装前缀去重归一化）**：
    - **依据**：交接单 §2 要求 `run` 装载清单与检查清单唯一且复用 `frontendRunAll`。原型实测发现直接对依赖子包 `dir/a/pkg.jn`（无 `Tapestry.toml`、仅含 `pkg.jni` 门面，见 `exec_tests.ts:4334`）单独 `loadPackage(file)` 会触发 `D326` 向上逃逸报假 `E0514`。通过 `pkgAnchor = entryFile` 每次全新 `loadPackage(pkgAnchor)` 并按 `resolve()` 切 `entry` 视图，既避免假 `E0514` 又保住 `WeakMap` 零串扰与根包构建策略统一；同时不跳过同茎另一侧，保住“检查清单 ≡ 装载清单”的 Fail-Closed 不变式（`E20` 耗时仅 `+0.09s`）。请确认该工程口径。
 3. **双入口诊断对称边界（494/494 双侧解析干净单元 0 差异；40 对含解析期错误单元维持既有 `D271` / `E0110-N2` 阻断口径）**：
@@ -334,57 +334,57 @@
 
 ```text
 === Row 1: H07 (mv.jni / mv.jn) ===
-$ node compiler/src/jenny.ts check docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni
- --> docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jni
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
 5 |   val u: String = own s
   |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
 check：共 1 条诊断（1 错误，0 警告）。  (EXIT=1)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni
- --> docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jni
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
 5 |   val u: String = own s
   |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
 run：check 未通过（1 错误），拒绝执行。  (EXIT=1)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni --unchecked
-✗ docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni:7：violation  [READ_MOVED] 槽 s 已移交 @docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jni --unchecked
+✗ docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jni:7：violation  [READ_MOVED] 槽 s 已移交 @docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
 run：1 项，通过 0，未通过 1（violation 1）；未经 check（--unchecked）。  (EXIT=1)
 
 === Row 2: 同包跨模块 sub.jn 两次 own s ===
-$ node compiler/src/jenny.ts check docs/tests/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jni
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jni
 check：零诊断通过。  (EXIT=0，符合范围 B)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jn --fn f
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jn --fn f
  --> .../c2_pkg_sub/src/sub.jn:5:23
 5 |   val u: String = own s
   |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
 run：check 未通过（1 错误），拒绝执行。  (EXIT=1)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jni
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jni
  --> .../c2_pkg_sub/src/sub.jn:5:23
 5 |   val u: String = own s
   |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
 run：check 未通过（1 错误），拒绝执行。  (EXIT=1)
 
 === Row 3: 未声明名字 HashMap ===
-$ node compiler/src/jenny.ts check docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jni
- --> docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jn:3:10  [E0347_UNDECLARED_NAME]
- --> docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jn:3:30  [E0347_UNDECLARED_NAME]
+$ node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c3_undecl/u.jni
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c3_undecl/u.jn:3:10  [E0347_UNDECLARED_NAME]
+ --> docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c3_undecl/u.jn:3:30  [E0347_UNDECLARED_NAME]
 check：共 2 条诊断（2 错误，0 警告）。  (EXIT=1)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jni
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c3_undecl/u.jni
 run：check 未通过（2 错误），拒绝执行。  (EXIT=1)
 
 === 正例配对与正例跨模块 ===
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c8_pos_pair/ok.jni
-✓ docs/tests/2026-11-30_d324_check_scope_step0/c8_pos_pair/ok.jni:7：pass
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c8_pos_pair/ok.jni
+✓ docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c8_pos_pair/ok.jni:7：pass
 run：1 项，通过 1，未通过 0。  (EXIT=0)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jni
-✓ docs/tests/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jni:8：pass
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jni
+✓ docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jni:8：pass
 run：1 项，通过 1，未通过 0。  (EXIT=0)
 
-$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jn --fn f
+$ node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jn --fn f
 ✓ f：pass
 run：1 项，通过 1，未通过 0。  (EXIT=0)
 ```
@@ -421,7 +421,7 @@ run：1 项，通过 1，未通过 0。  (EXIT=0)
 
 - 本步扫描发现并经 `ledger_seq.ts alloc` 领号新登记 3 项范围外基线既有 Minor（均与 `D324` 根因独立，本单不修）：[`D325`](../../ledger/compiler.md#d325)（`jenny check <目录>` 抛未捕获 `EISDIR`）、[`D326`](../../ledger/compiler.md#d326)（无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录独立跑 `jenny check` 时 `findPkgRoot` 向上逃逸报假 `E0514`）、[`D327`](../../ledger/compiler.md#d327)（`decl_check` 对 `*<非引用标量>` 如 `1 +* 2` 未报错且触发 `TyCoverageError`）。
 - 实施阶段同步修复 2 处既有测试夹具：`compiler/tests/sema/gc_policy_tests.ts`（`GC-P9`/`GC-P10` `.jni` 入口期望更新为与 `.jn` 对称）与 `compiler/tests/sema/pkg_identity_tests.ts`（`FC-8` 依赖夹具 `a_b2.jn` 隐含 `E0501` 改为 `a/b.jn`）。
-- `T4-M4` 配对门禁接入 `seen` 去重顺手根治了 `.jn` 入口对配对 `.jni` 延迟类型名同位置双报 `E0109` 的既有重复诊断，使 `docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn` 计入 `expected_other_change`（错误 `4 → 3`，接受/拒绝零变化）。
+- `T4-M4` 配对门禁接入 `seen` 去重顺手根治了 `.jn` 入口对配对 `.jni` 延迟类型名同位置双报 `E0109` 的既有重复诊断，使 `docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/p01_xmod/src/m_tl_paired.jn` 计入 `expected_other_change`（错误 `4 → 3`，接受/拒绝零变化）。
 - `library/std/env/mod.jni` 修复后将同步报出配对 `library/std/env/mod.jn:12:10` 既有的 1 条 `W0203_REDUNDANT_OWN` 警告（`0` 错误），列入 `expected_other_change`。
 
 ## 流程摩擦

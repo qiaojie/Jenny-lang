@@ -42,7 +42,7 @@
 
 ## 4. 留出探针（基线 → 当前）
 
-见 [`2026-11-19_mainline3_acceptance_probes/`](./2026-11-19_mainline3_acceptance_probes/)。
+见 [`2026-11-19_mainline3_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_mainline3_acceptance_probes/)。
 
 | 探针 | 写法 | 基线 | 当前 | 判断 |
 | :--- | :--- | :--- | :--- | :--- |

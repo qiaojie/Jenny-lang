@@ -28,7 +28,7 @@
 | `pre-D329`（`a8ff6574~1`）上 `--ops=fault --n 400 --seed 888` 检出 4 条 `D329` | 本单 `corpus.ts` 补丁打不上那棵更早的树，**验收线没有复现** | 未复核 |
 | `regress` 46 / 46、`--catalog` 309 / 309、`patch_census` 增减 0 | 见 §1 | 一致 |
 
-## 3. 留出探针（`docs/tests/2026-12-03_fuzz_gc_fault_ops_probes/probe_h.ts`，15 / 15 通过）
+## 3. 留出探针（`docs/design/archive/v0.2-acceptance-probes/2026-12-03_fuzz_gc_fault_ops_probes/probe_h.ts`，15 / 15 通过）
 
 纯工具任务，按 SOP §3 把五维映射为环境与边界盲测；涉及 CLI 的都经真实入口 `node tools/fuzz.ts` 跑。
 

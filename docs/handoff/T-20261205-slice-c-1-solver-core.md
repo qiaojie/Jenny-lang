@@ -65,7 +65,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线：** `claude-acceptance`（2026-12-05）；**验收对象：** `0ec626e5`；**报告：** [`2026-12-05_slice_c_1_solver_core_acceptance.md`](../tests/2026-12-05_slice_c_1_solver_core_acceptance.md)；**留出探针：** [`solver_probes.ts`](../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)（13 格，符合 9，不符 4）
+- **验收线：** `claude-acceptance`（2026-12-05）；**验收对象：** `0ec626e5`；**报告：** [`2026-12-05_slice_c_1_solver_core_acceptance.md`](../tests/2026-12-05_slice_c_1_solver_core_acceptance.md)；**留出探针：** [`solver_probes.ts`](../design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)（13 格，符合 9，不符 4）
 - **门禁：** 主控 `regress --full --with-cli` 47/47、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `fuzz` `464971000` 缺陷 0/0；`M1-1`～`M1-3` 验收线复现变红，`solver_diff` 端到端注入（只改 `coerce`）变红，退出码 1
 - **退回原因（本单引入，局部修复）：**
   1. **B1**：`int ⊔ int` / `int ⊔ float` / `float ⊔ float` 合并后，等价类没有记录全部数值叶子，再遇 `null` 时被链接的叶子漏掉 `NullLift`，提交成 `i64?`，结果随合流顺序变化（H01 / H02 / H09）

@@ -16,7 +16,7 @@
 
 ## 2. B1 复核
 
-- **复现脚本：** 首轮的 [`repro_hook_tla.sh`](./2026-11-26_orch_acceptance_self_commit_probes/repro_hook_tla.sh) 在 `f3a69ed0` 上，CLI 入口与 import 方式都是退出码 0，不再出现 “unsettled top-level await”。
+- **复现脚本：** 首轮的 [`repro_hook_tla.sh`](../design/archive/v0.2-acceptance-probes/2026-11-26_orch_acceptance_self_commit_probes/repro_hook_tla.sh) 在 `f3a69ed0` 上，CLI 入口与 import 方式都是退出码 0，不再出现 “unsettled top-level await”。
 - **修法（R1）：** `git` / `repoRootOf` / `showAt` 搬到 `tools/lib/git_exec.ts`，台账解析与只追加校验搬到 `tools/lib/ledger_rules.ts`，两者只依赖 Node 内置模块；`preflight.ts` 原样再导出，旧调用方不用改；`accept_rules.ts` 与 `ledger_seq.ts` 改从叶子模块导入；`hookPreCommit` 改为静态导入。判定为**根本**：循环本身被消除，没有靠去掉顶层 `await` 绕开。
 - **真实 `git commit` 探针（本单钩子，`GIT_CONFIG_*` 注入，与编排器做法相同）：** 12 格全部符合期望，也都没有出现顶层 `await` 警告。
 

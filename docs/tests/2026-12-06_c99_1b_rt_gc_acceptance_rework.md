@@ -39,7 +39,7 @@
 
 三处门控都分别被锁住。实施日志 §5.3 中 `MR1`、`MR2` 的红法与复演结果一致。
 
-## 4. 留出探针重放（`docs/tests/2026-12-06_c99_1b_rt_gc_probes/`）
+## 4. 留出探针重放（`docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1b_rt_gc_probes/`）
 
 首轮探针原样重放，`run_probes.sh` 未改：
 

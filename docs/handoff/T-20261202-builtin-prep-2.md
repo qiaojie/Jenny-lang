@@ -36,7 +36,7 @@
 ## 1. 必读
 
 - 提案与台账：[`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §3.2、§5、§6、附录 C.2 #2、附录 D；[`builtin_inherent_impl.md`](../ledger/builtin_inherent_impl.md) §4.3（方案 C 封闭清单）；[`builtin_gaps.md`](../ledger/builtin_gaps.md) `BG2`；[`compiler.md`](../ledger/compiler.md) `#d170`。
-- 归档探针：[`p3_utf8_d170.jn`](../tests/2026-12-02_p37_builtin_probes/p3_utf8_d170.jn)。
+- 归档探针：[`p3_utf8_d170.jn`](../design/archive/v0.2-acceptance-probes/2026-12-02_p37_builtin_probes/p3_utf8_d170.jn)。
 - 规范与源码：[`core/01 §1.3 & §3`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`next/09`](../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)、[`library/builtin/string.jni`](../../library/builtin/string.jni)、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)、[`rd_parser.ts`](../../compiler/src/frontend/rd_parser.ts)、[`builtin_sync.ts`](../../compiler/src/sema/builtin_sync.ts)、[`ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`jrt.ts`](../../compiler/runtime/jrt.ts)、[`arena_rt.ts`](../../compiler/runtime/arena_rt.ts)。
 
 ## 2. 要做什么

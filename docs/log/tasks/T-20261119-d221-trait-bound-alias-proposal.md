@@ -6,7 +6,7 @@
 - **产出：**
   - 提案 [`trait_bound_alias_proposal.md`](../../design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md)（`P-32` `v2`，保留附录 B 原文不动，新增附录 C `v2` 修订对账表）；
   - 提案总表 [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) 登记并同步 `P-32 v2` 状态；
-  - 探针与实测目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../tests/2026-11-19_p32_trait_alias_probes/README.md)（共 55 个探针：`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个、`run_probes.mjs`、`results_current.txt`、`README.md`）；
+  - 探针与实测目录 [`docs/design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/README.md)（共 55 个探针：`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个、`run_probes.mjs`、`results_current.txt`、`README.md`）；
   - 台账 [`2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md) `D221` 更新为“提案 `P-32 v2` 已按附录 B 修订，待验收线定点复核”，并按 M3 新登记一般性规范议题 `D227`。
 
 ## 1. 对照交接单与 SOP §3 第 1 步覆盖核对
@@ -24,7 +24,7 @@
 
 ## 2. 实测关键发现（基线 `678b1b3b`，Node `v26.12.1`）
 
-运行 `node docs/tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs`：`total=52, check_pass=7, jrt_run_pass=3`。实测检出的 5 项重要事实已写入提案 §1.2 与 §9：
+运行 `node docs/design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/run_probes.mjs`：`total=52, check_pass=7, jrt_run_pass=3`。实测检出的 5 项重要事实已写入提案 §1.2 与 §9：
 
 1. **内联展开对照组全绿（`c01`、`c05`、`c06`）**：`<T: Eq + Hash>`、`<T: TrivialCopy + Eq>`、`<T: Int + Hash>` 检查器零诊断且 `jrt` 运行通过，证实约束别名只需前端与检查器展开，不需改动 `jrt` 运行时值表示。
 2. **`D220` 存在延伸漏洞（`r4_03`、`r4_04`）**：`type E = Eq` 不仅在约束位报错不准，用在值位置（`fn(x: E)`、`val y: E = x`）、`dyn E` 和 `impl E for S` 时**现状均零诊断放行**。
@@ -36,7 +36,7 @@
 
 | 自检项 | 实测结果 |
 | :--- | :--- |
-| `node docs/tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs` | 退出码 0；`total=52, check_pass=7, jrt_run_pass=3`，与提案 §5 逐行一致 |
+| `node docs/design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/run_probes.mjs` | 退出码 0；`total=52, check_pass=7, jrt_run_pass=3`，与提案 §5 逐行一致 |
 | `cd compiler && node src/jenny.ts grammar-check` | 通过（142 产生式 / 49 关键字 / 14 级优先级，零漂移） |
 | `cd compiler && node src/jenny.ts diag-check` | 通过（134 码 / 20 别名 / 23 panic 名，零漂移） |
 | `cd compiler && node src/jenny.ts attr-check` | 通过（11 属性，零漂移） |
@@ -63,7 +63,7 @@
 | 自检项 | 实测结果 |
 | :--- | :--- |
 | 附录 B 原文字节比对（对照 `85314a12`） | `exact match: true`（`3534 === 3534` 字节，未改一字） |
-| `node docs/tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs` | 退出码 0；`total=55, check_pass=9, jrt_run_pass=4`（新增 `c08`、`c09` 通过检查，`c09` `jrt` 通过，`c09b` 报 `E0343` + `E0515`） |
+| `node docs/design/archive/v0.2-acceptance-probes/2026-11-19_p32_trait_alias_probes/run_probes.mjs` | 退出码 0；`total=55, check_pass=9, jrt_run_pass=4`（新增 `c08`、`c09` 通过检查，`c09` `jrt` 通过，`c09b` 报 `E0343` + `E0515`） |
 | `cd compiler && node src/jenny.ts grammar-check` | 通过（四方一致，零漂移） |
 | `cd compiler && node src/jenny.ts diag-check` | 通过（134 码 / 20 别名 / 23 panic 名，一致） |
 | `cd compiler && node src/jenny.ts attr-check` | 通过（11 属性，一致） |

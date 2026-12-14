@@ -13,7 +13,7 @@
   - 交接单文末“用户裁定（2026-11-23）”；
   - 台账 [`D243`～`D245`](../../../../ledger/compiler.md)；
   - P-34 提案及其独立评审附录 A（在 `develop` 上，本分支没有）：`docs/design/archive/v0.2-working-specs/proposals/arena_brand_parameterized_types_proposal.md`；
-  - 现状探针与评审探针（在 `develop` 上）：`docs/tests/2026-11-23_p34_brand_param_probes/`（`q*` 10 个，`review/` 下 `r*` / `s*` 23 个）。
+  - 现状探针与评审探针（在 `develop` 上）：`docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/`（`q*` 10 个，`review/` 下 `r*` / `s*` 23 个）。
 
 > **口径：**
 > - 文中“实测”均指上述探针在 `develop`（`7a65d07b` / `80e186d5`，含 `S2.3-1a`）或 1b 分支（`1fff0605`）上的 `jenny check` 结果。

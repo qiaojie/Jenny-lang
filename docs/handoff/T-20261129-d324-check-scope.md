@@ -24,7 +24,7 @@
 
 | # | 写法 | `check x.jn` | `check x.jni` | `run x.jni` |
 | :-: | :-- | :-- | :-- | :-- |
-| 1 | 探针 [`h07_jni_entry/`](../tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/)：`mv.jni` 声明 `pub fn f() -> i64` 并写 `f() => 1`；`mv.jn` 里对同一 `String` 连续两次 `own s` | 报 `E0201_USE_AFTER_OWN`，退出 1 | **零诊断**，退出 0 | **照常执行**，`violation [READ_MOVED] 槽 s 已移交 @mv.jn:5:23` |
+| 1 | 探针 [`h07_jni_entry/`](../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/)：`mv.jni` 声明 `pub fn f() -> i64` 并写 `f() => 1`；`mv.jn` 里对同一 `String` 连续两次 `own s` | 报 `E0201_USE_AFTER_OWN`，退出 1 | **零诊断**，退出 0 | **照常执行**，`violation [READ_MOVED] 槽 s 已移交 @mv.jn:5:23` |
 | 2 | 包内跨模块（`Tapestry.toml` + `src/`）：`main.jn` `import sub` 并调 `sub.g()`；`sub.jn` 的 `g` 里同样 `own s` 两次；`main.jni` 写 `f() => 1` | `check main.jn` **零诊断**（`check sub.jn` 单独跑才报 `E0201`） | **零诊断** | **照常执行**，`violation [READ_MOVED] … @sub.jn:5:23` |
 | 3 | 台账原文：`.jn` 里引用未声明名字（如 `HashMap`） | 报 `E0347` | 零诊断 | `unrunnable` |
 

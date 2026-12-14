@@ -32,7 +32,7 @@
 
 ## 2. 复核实测（验收线在合并后的待验树上跑）
 
-1. **五维留出探针重跑**：`bash docs/tests/2026-12-02_s2_8_2_next05_closeout_probes/run_probes.sh .`，21/21 与规范期望一致，退出码 0。结果与上一轮相同，H01～H21 明细见上一轮报告 §3.1。
+1. **五维留出探针重跑**：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_2_next05_closeout_probes/run_probes.sh .`，21/21 与规范期望一致，退出码 0。结果与上一轮相同，H01～H21 明细见上一轮报告 §3.1。
 2. **撤回变异抽检**（`/tmp` 副本，测完已删）：
    - RV1：`call_sig.ts` “不是返回 guard 的内建方法”分支 `E0348`→`E0339`。`spec_corpus --only=E0348` 里 `E0348-N26`、`N27` 失败，11/13 通过，退出码 1。🔴 变红。
    - RV2：`next/05` 段#9 `expect=E0112,W0201` 缩成 `expect=E0112`。`spec_audit` 退出码 1，报“段#9 expect 断言不符 … 多=[W0201_GUARD_ESCAPE]”。🔴 变红。

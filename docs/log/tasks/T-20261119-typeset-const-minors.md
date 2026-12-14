@@ -81,7 +81,7 @@
   1. 合法的普通类型名不可能同时是本模块 `constDecl`（`E0317` 禁止同层类型与值/常量同名）；
   2. 对字面量常量实参（`Gn<5>`、`[2]i64`）与常量形参（`Gn<N>`），求值结果与原实现完全相同；
   3. 仅对此前被误拒/报 unrunnable 的“具名常量作常量实参（`Gn<K>`、`[K]bool`）”与“复合常量表达式实参（`Gn<(2 + 3)>`）”按规范求值为十进制整数；
-- **`impact_scan` 预测：** `library/`、`benchmarks/`、既有语料应为 **0 变化**；`docs/tests/2026-11-19_d193_acceptance_probes/` 下 `h07`、`h07b`、`h07c`、`h08` 4 个留出探针预计转为接受（新增接受 4）。
+- **`impact_scan` 预测：** `library/`、`benchmarks/`、既有语料应为 **0 变化**；`docs/design/archive/v0.2-acceptance-probes/2026-11-19_d193_acceptance_probes/` 下 `h07`、`h07b`、`h07c`、`h08` 4 个留出探针预计转为接受（新增接受 4）。
 
 ---
 

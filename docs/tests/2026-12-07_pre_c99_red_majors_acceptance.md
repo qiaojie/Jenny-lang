@@ -53,7 +53,7 @@
 
 实施方自报的 M1a/M1b/M2a/M2b/M3 五刀与本节 V1–V3 方向一致，验收线没有逐刀重跑。
 
-## 5. 五维留出探针（`docs/tests/2026-12-07_pre_c99_red_majors_acceptance_probes/`）
+## 5. 五维留出探针（`docs/design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_acceptance_probes/`）
 
 两列分别是验收提交（新侧）和 merge-base 基线（`6c8cd984`）的 `check` 实测结果。
 

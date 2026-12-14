@@ -116,12 +116,12 @@
 
 ## 影响预测
 
-本单不改静态检查逻辑，全仓 `compiler/`、`library/` 与 `spec_corpus/` 新增静态拒绝为 **0**；唯一受影响的是 1 个只读历史验收探针 [`docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn`](../../tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn)，该历史探针直接引用已按 `G-37` 退役并从 `marker.jni` `FaultCode` 移除的 `FaultCode.ArenaSliceBadLength`（历史探针不改，预期报 `E0339`）：
+本单不改静态检查逻辑，全仓 `compiler/`、`library/` 与 `spec_corpus/` 新增静态拒绝为 **0**；唯一受影响的是 1 个只读历史验收探针 [`docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn)，该历史探针直接引用已按 `G-37` 退役并从 `marker.jni` `FaultCode` 移除的 `FaultCode.ArenaSliceBadLength`（历史探针不改，预期报 `E0339`）：
 
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": []

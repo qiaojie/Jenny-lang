@@ -14,10 +14,10 @@
 
 | 台账 | 严重度 | 复现命令 / 探针 | 基线实测输出（verbatim 摘录） | 精准落点（`文件:行号`） |
 | :--- | :-: | :--- | :--- | :--- |
-| **`D381`** | 🔴 Major | `node compiler/src/jenny.ts check docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn` 与 `run --fn u_vec_drop` / `u_stack_loop` / `u_vec_realloc`；另加 [`d381_local_and_expr_gc_view.jn`](../../tests/2026-12-07_pre_c99_red_majors_step0/d381_local_and_expr_gc_view.jn) | 官方探针：`check：零诊断通过。`；三函数运行全报 `violation [STALE_REF] 切片视图的缓冲区……已重新分配或释放`（`:12:10`、`:25:31`、`:37:10`）。扩展探针中，仅签名形参/返回值报 `E0203`，函数体内 `val b1 = new gc Box { … }`、实参位、丢弃位、分支位、`var h: heap? Box = null`、`var g: gc? []i64 = null`、`var gw: gc(weak) Box = null` 及 `new heap own raw_box` 均漏报 `E0203` | `compiler/src/verify/decl_check/bounds.ts:504,559-566,1250,1459,1508-1511`（`inFnWithBody === true` 跳过 `heap`/`gc` 与 `Vec`/`SlotBuf`/`SlotPut` 的 `E0203`）；`compiler/src/verify/decl_check/check.ts:948`（`checkNewExprRules` 传 `inFnWithBody = true`）；`compiler/src/verify/ownership_checker.ts:1948-1959`（`checkBind` 将 `checkViewContainer` 放在 `if (this.isViewTy(ty))` 内，而 `borrow_cfg/types.ts:644,665` 中 `star` 与 `isRefSentinel` 均非视图；`alloc:5780` 仅覆盖 `new heap Struct { … }`） |
-| **`D386`** | 🔴 Major | [`d386_const_generic_methods.jn`](../../tests/2026-12-07_pre_c99_red_majors_step0/d386_const_generic_methods.jn) 与 [`d386_const_generic_adv.jn`](../../tests/2026-12-07_pre_c99_red_majors_step0/d386_const_generic_adv.jn)；另测跨包 `ConstRes<4, i64>.drop` 效果传导 | `d386_const_generic_methods.jn`：`check：零诊断通过。`；`run --fn u_double_own` 报 `violation [READ_MOVED] 槽 ro 已移交 @:16:3`；`run --fn u_stale_slice` 报 `violation [STALE_REF] 切片视图的缓冲区……已重新分配或释放 @:23:10`。`d386_const_generic_adv.jn`（`<const N, T>`、`const CAP`、trait 默认方法、`@operator("[]")`）：`check：零诊断通过。`。跨包 `ConstRes<4, i64>.drop` 漏报调用包 `E0204` | `compiler/src/verify/borrow_cfg/build.ts:118,136,143-144,158,169,196,226-227,230,672-673,1262,1566,1585`（`coreType` 过滤 `TypeConstArg` 却留住标识符形 `N`/`CAP`，且 `structInfo`/`EnumDecl`/`implTps` 过滤 `!tp.isConst`，致 `ConstBuf<T, N>` 为 2 参而 `ConstBuf<i64, 4>` 为 1 参、`N` 不在 `implTps`）；`compiler/src/verify/borrow_cfg/types.ts:113,1113,1150,1160,1176`（`matchCorePattern` 全返 `null`）；`compiler/src/verify/effect_inferencer.ts:236,574,725-731,1428-1447,2160,2198-2200`（`implTpNames` 与 `structTypeParams` 过滤 `!tp.isConst` 致 `unifyImplTarget` 对 `const` 实参失败、`structTypeParams` 错位） |
+| **`D381`** | 🔴 Major | `node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn` 与 `run --fn u_vec_drop` / `u_stack_loop` / `u_vec_realloc`；另加 [`d381_local_and_expr_gc_view.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_step0/d381_local_and_expr_gc_view.jn) | 官方探针：`check：零诊断通过。`；三函数运行全报 `violation [STALE_REF] 切片视图的缓冲区……已重新分配或释放`（`:12:10`、`:25:31`、`:37:10`）。扩展探针中，仅签名形参/返回值报 `E0203`，函数体内 `val b1 = new gc Box { … }`、实参位、丢弃位、分支位、`var h: heap? Box = null`、`var g: gc? []i64 = null`、`var gw: gc(weak) Box = null` 及 `new heap own raw_box` 均漏报 `E0203` | `compiler/src/verify/decl_check/bounds.ts:504,559-566,1250,1459,1508-1511`（`inFnWithBody === true` 跳过 `heap`/`gc` 与 `Vec`/`SlotBuf`/`SlotPut` 的 `E0203`）；`compiler/src/verify/decl_check/check.ts:948`（`checkNewExprRules` 传 `inFnWithBody = true`）；`compiler/src/verify/ownership_checker.ts:1948-1959`（`checkBind` 将 `checkViewContainer` 放在 `if (this.isViewTy(ty))` 内，而 `borrow_cfg/types.ts:644,665` 中 `star` 与 `isRefSentinel` 均非视图；`alloc:5780` 仅覆盖 `new heap Struct { … }`） |
+| **`D386`** | 🔴 Major | [`d386_const_generic_methods.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_step0/d386_const_generic_methods.jn) 与 [`d386_const_generic_adv.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_step0/d386_const_generic_adv.jn)；另测跨包 `ConstRes<4, i64>.drop` 效果传导 | `d386_const_generic_methods.jn`：`check：零诊断通过。`；`run --fn u_double_own` 报 `violation [READ_MOVED] 槽 ro 已移交 @:16:3`；`run --fn u_stale_slice` 报 `violation [STALE_REF] 切片视图的缓冲区……已重新分配或释放 @:23:10`。`d386_const_generic_adv.jn`（`<const N, T>`、`const CAP`、trait 默认方法、`@operator("[]")`）：`check：零诊断通过。`。跨包 `ConstRes<4, i64>.drop` 漏报调用包 `E0204` | `compiler/src/verify/borrow_cfg/build.ts:118,136,143-144,158,169,196,226-227,230,672-673,1262,1566,1585`（`coreType` 过滤 `TypeConstArg` 却留住标识符形 `N`/`CAP`，且 `structInfo`/`EnumDecl`/`implTps` 过滤 `!tp.isConst`，致 `ConstBuf<T, N>` 为 2 参而 `ConstBuf<i64, 4>` 为 1 参、`N` 不在 `implTps`）；`compiler/src/verify/borrow_cfg/types.ts:113,1113,1150,1160,1176`（`matchCorePattern` 全返 `null`）；`compiler/src/verify/effect_inferencer.ts:236,574,725-731,1428-1447,2160,2198-2200`（`implTpNames` 与 `structTypeParams` 过滤 `!tp.isConst` 致 `unifyImplTarget` 对 `const` 实参失败、`structTypeParams` 错位） |
 | **连带项（`D386` 同触点）** | — | `borrow_cfg/build.ts:1587` vs `:1680` 代码核对 | Pass 1 `:1587` 生成 `implId = "${traitName ?? ""}\|${serCore(target)}${canonImplBoundsSuffix(item, boundCtx)}"`，Pass 2 `:1680` 生成 `implId = "${traitName ?? ""}\|${serCore(target)}"`（漏拼约束后缀），致带约束 `impl<T: NonView, const N: isize> ConstBuf<T, N>` 在 `ownership_checker.ts:3884` `calleeKey` 查不到 `FlowImpl`、静默回退 `FlowContract` | `compiler/src/verify/borrow_cfg/build.ts:1587,1680` |
-| **`D387`** | 🟡 Minor | [`d387_ensures_excl_view.jn`](../../tests/2026-12-07_pre_c99_red_majors_step0/d387_ensures_excl_view.jn)（`t_slice_reborrow_and_release` / `t_dyn_reborrow_and_release` / `t_fallible` / `t_ensures_fail`） | `check：零诊断通过。`；基线运行 `t_slice` / `t_slice_len` / `t_dyn` / `t_fallible` 四例全部报 `fault EXCLUSIVE_VIOLATION: 经已释放的独占借用标签 #1（创建于 …）执行读访问` | `compiler/src/backend/js/gen.ts:2679-2690`（`rt.decl("result", ${v}, false, ${st})` 将返回值放入临时 `ensures` 作用域，退出时 `rt.exit(st)`）；`compiler/runtime/jrt.ts:4739,4859`（`exit` / `discardScopesAndTempsTo` 对所有 `wasAlive` 槽无条件执行 `releaseExclTagsInValue(c.value)`，提前释放了返回值携带的独占标签） |
+| **`D387`** | 🟡 Minor | [`d387_ensures_excl_view.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_step0/d387_ensures_excl_view.jn)（`t_slice_reborrow_and_release` / `t_dyn_reborrow_and_release` / `t_fallible` / `t_ensures_fail`） | `check：零诊断通过。`；基线运行 `t_slice` / `t_slice_len` / `t_dyn` / `t_fallible` 四例全部报 `fault EXCLUSIVE_VIOLATION: 经已释放的独占借用标签 #1（创建于 …）执行读访问` | `compiler/src/backend/js/gen.ts:2679-2690`（`rt.decl("result", ${v}, false, ${st})` 将返回值放入临时 `ensures` 作用域，退出时 `rt.exit(st)`）；`compiler/runtime/jrt.ts:4739,4859`（`exit` / `discardScopesAndTempsTo` 对所有 `wasAlive` 槽无条件执行 `releaseExclTagsInValue(c.value)`，提前释放了返回值携带的独占标签） |
 
 ---
 
@@ -115,7 +115,7 @@
 - `python3 docs/tests/patch_census.py`：`ownership_checker.ts` `W` 16→15（`-1`），`borrow_cfg/build.ts` `W` 14→15（`+1`，新增纯函数 `constExprKey`），S/F/T/R/W/K/G 合计净增均为 **0**；
 - `node tools/spec_corpus.ts`：初始原型 3124/3127，定位并消除 `E0515-N84` 差错后，仅余 `E0302-N1`（预期对齐 Lean 4 `["E0203","E0302"]`）与 `E0515-N40`（预期补齐 `new heap s.as_str()` 的 `E0203`）；
 - `node tools/impact_scan.ts`（8,367 文件全仓对比）：**相同 8339；新增拒绝 1（`D381_gc_view_struct.jn`）；新增接受 0；其他诊断变化 27**（全部分类说明见 §0.7）；
-- **已提交的 Step 0 探针文件**（[`docs/tests/2026-12-07_pre_c99_red_majors_step0/`](../../tests/2026-12-07_pre_c99_red_majors_step0/)）：
+- **已提交的 Step 0 探针文件**（[`docs/design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_step0/`](../../design/archive/v0.2-acceptance-probes/2026-12-07_pre_c99_red_majors_step0/)）：
   - `d381_local_and_expr_gc_view.jn`（D381 局部与表达式位反例：基线仅 2 处 `E0203`，原型全部 11 处 `E0203` 全拦）
   - `d381_gc_erased_pos.jn`（D381 正例对照：原型 0 诊断且 `run --fn ok_gc_erased` `pass`）
   - `d386_const_generic_methods.jn`（D386 基线复现：基线 0 诊断且运行期 `[READ_MOVED]`/`[STALE_REF]`，原型 3 条精准报错 `E0106`/`E0201`/`E0202`）
@@ -148,7 +148,7 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
@@ -164,21 +164,21 @@
     "compiler/tests/spec_corpus/E0302/E0302-N1.jn",
     "compiler/tests/spec_corpus/E0515/E0515-N40.jn",
     "compiler/tests/spec_corpus/E0515/E0515-N84.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/proto/p12_vec_arg.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/proto/p16_vec_arg_control.jn",
-    "docs/tests/2026-11-22_d233_acceptance_probes/h05_nested_slice_mut.jn",
-    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h03.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p11_concrete_heap_str.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p12_concrete_vec_str.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h02_view_escape.jn",
-    "docs/tests/2026-11-25_assoc_proj_category_probes/h21_concrete_view_in_vec.jn",
-    "docs/tests/2026-11-25_assoc_proj_category_probes/h23b_concrete_view_vec_leak_read.jn",
-    "docs/tests/2026-11-25_assoc_proj_category_probes/r09_view_concrete_in_heap.jn",
-    "docs/tests/2026-11-25_assoc_proj_category_probes/r11_xpkg_view/case.jn",
-    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h24_d266_ambig_in_alias_and_nested/case.jn",
-    "docs/tests/2026-12-03_builtin_prep_2_acceptance_probes/H25_vec_of_views/case.jn",
-    "docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/local/H16_generic_opt.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/proto/p12_vec_arg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/proto/p16_vec_arg_control.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/h05_nested_slice_mut.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h03.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p11_concrete_heap_str.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p12_concrete_vec_str.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h02_view_escape.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/h21_concrete_view_in_vec.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/h23b_concrete_view_vec_leak_read.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/r09_view_concrete_in_heap.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/r11_xpkg_view/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h24_d266_ambig_in_alias_and_nested/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_2_acceptance_probes/H25_vec_of_views/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/local/H16_generic_opt.jn"
   ]
 }
 ```

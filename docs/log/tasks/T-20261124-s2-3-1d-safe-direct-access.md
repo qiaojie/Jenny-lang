@@ -42,7 +42,7 @@
   - `compiler/src/verify/skip_audit.ts`（`:44, :47` `arena`/`BumpArena` 仍归 `S2.3` 门禁记账至 `S2.3-2`）不改；
   - 可空窄化代码（`verify/decl_check/synth.ts:747-755` `hasArenaPrefixInExpr`、`verify/decl_check/type_utils.ts:551` `placeKey`）已使 `n11` 与切片下标报 `E0345`，仅改规范文字，代码不改。
 - **不动既有无关缺陷与历史只读探针文件**：
-  - `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn` 在基线 `ee3f6252` 触发 `TyCoverageError`（`@spin` 语句头无类型）：经核实该问题已在 `docs/ledger/compiler.md` 登记为 **`D241`**（关联 `D166`），本轮已在 `D241` 状态列补注 `ee3f6252` 复现记录，属不同根因，不属本单范围，不改。
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn` 在基线 `ee3f6252` 触发 `TyCoverageError`（`@spin` 语句头无类型）：经核实该问题已在 `docs/ledger/compiler.md` 登记为 **`D241`**（关联 `D166`），本轮已在 `D241` 状态列补注 `ee3f6252` 复现记录，属不同根因，不属本单范围，不改。
   - `docs/tests/` 下历史探针文件属只读证据，不改（其预期诊断变化已在 §7 `impact-predict` 完整申报）。
   - `D126` 其余行（`gc`/`shared`/`raw`）、`D127`/`D232` 泛型实例化后复查均不属本单范围，不动。
 - **零平行状态表与零模块级可变状态确认（E37）**：
@@ -175,7 +175,7 @@
 ### 3.1 `@safe` 单一入口、`assertTyCoverage` 预过滤与 `E0112` 一致性
 
 - **单一入口**：`compiler/src/verify/safe_attr.ts` 的 `applySafeSuppressions` 是全编译器唯一负责 `@safe` 覆盖区收集、放行 `E0329` / 消警 `W0201`、`W0306` 与发射 `W0307` 的入口。`decl_check` 与 `ownership_checker` 始终按统一规则发射 `E0329`，绝不私查 `@safe`。
-- **Q10 嵌套闭包体边界**：`collectFnSafeScope` 与 `collectStmtSafeScopes` 共用 `collectClosureBodySpans` 排除嵌套 `ClosureExpr.body`（并递归 `ClosureExpr.captures`）。因此函数级 `@safe` 不再覆盖闭包体内的 `E0329`、`W0201`、`W0306`。已核对 `W0201-P2.jn`、`W0201-P4.jn` 与 `docs/tests/2026-11-16_s2_2_3_batch1_probes/q04_exits.jn`：`W0201` 报在捕获位置（`body.span` 外），不受影响；**实施阶段仍须全量实测所有带 `@safe` 的 `spec_corpus` 语料与 `docs/tests` 探针**，若发现任何额外变化，立即补入 `impact-predict`。
+- **Q10 嵌套闭包体边界**：`collectFnSafeScope` 与 `collectStmtSafeScopes` 共用 `collectClosureBodySpans` 排除嵌套 `ClosureExpr.body`（并递归 `ClosureExpr.captures`）。因此函数级 `@safe` 不再覆盖闭包体内的 `E0329`、`W0201`、`W0306`。已核对 `W0201-P2.jn`、`W0201-P4.jn` 与 `docs/design/archive/v0.2-acceptance-probes/2026-11-16_s2_2_3_batch1_probes/q04_exits.jn`：`W0201` 报在捕获位置（`body.span` 外），不受影响；**实施阶段仍须全量实测所有带 `@safe` 的 `spec_corpus` 语料与 `docs/tests` 探针**，若发现任何额外变化，立即补入 `impact-predict`。
 - **`assertTyCoverage` 预过滤与 `E0112` 的一致性论证**：
   - `sema/check.ts:146` 改为以 `applySafeSuppressions(core, [...resolved.diagnostics, ...declDiags], { enableStmt: true, emitUnused: false })` 过滤后的残余错误决定是否运行 `assertTyCoverage`。
   - 前端解析期产生的 `E0112`（`frontend/rd_parser.ts:537,1304-1340` 空串 `@safe("")`、`.jni` 写 `@safe`、非法属性名/位置，及 `syntax/core_stmt/index.ts:48` 非 6 类语句写 `@safe`）存于 `check_file.ts` 的 `seg.diagnostics`，确实不在 `resolved.diagnostics` 与 `declDiags` 内；`decl_rules.ts` 产生的 `@operator` `E0112` 在 `declDiags` 内。
@@ -320,19 +320,19 @@
   "expected_new_reject": [],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/cx01_ro_method_kill.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v01_ro_param_field_write.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v02_slice_elem_write_via_field.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v03_slice_param_elem_write.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v03b_slice_mut_param_elem_write.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v03c_slice_var_local_elem_write.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v05_ro_method_direct.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v06_ro_method_deref.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h01_readonly_write_paths.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h03_direct_access_failclosed.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h09_escape_w0204.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h10_escape_positive_and_safe.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h22_safe_scopes.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/cx01_ro_method_kill.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v01_ro_param_field_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v02_slice_elem_write_via_field.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v03_slice_param_elem_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v03b_slice_mut_param_elem_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v03c_slice_var_local_elem_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v05_ro_method_direct.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v06_ro_method_deref.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h01_readonly_write_paths.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h03_direct_access_failclosed.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h09_escape_w0204.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h10_escape_positive_and_safe.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h22_safe_scopes.jn"
   ]
 }
 ```
@@ -444,7 +444,7 @@
   - E16 `spec_corpus --strict`：**共 1987 条：`run 1958 / 1958` 通过**、`gap 25`、`known 4`；
   - E19 `tsc` 0 错误；E23 / E24 健全性缺陷 `0 / 0`；E34 2071 单元 0 新发现；E36 6572 单元 0 冲突；E37 14/14 一致；E38 3/3 在阈值内。
 - **`node compiler/tools/regress.ts --catalog`**：出处 309 个 ID，清单 309 个 ID，一致。
-- **独立验收 49 格五维留出探针**（`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs`）：**符合 49，不符 0**（H01、H02、H13、H16 均转零诊断，H05 保持 `E0322`）。
+- **独立验收 49 格五维留出探针**（`docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs`）：**符合 49，不符 0**（H01、H02、H13、H16 均转零诊断，H05 保持 `E0322`）。
 - **R2 撤回变异实测**（`os.tmpdir()` 临时副本撤回 `arenaShadowHintOfCall`）：`diagnostics/run_tests.ts` 退出码 `1`，第 21 项失败变红。
 - **`node tools/preflight.ts --task T-20261124-s2-3-1d-safe-direct-access --base origin/develop`**：返工文档闭环提交后再次全量运行验证 8/8 通过。
 

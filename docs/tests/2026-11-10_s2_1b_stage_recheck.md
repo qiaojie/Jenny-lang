@@ -3,7 +3,7 @@
 > **验收线：** `claude-acceptance`，2026-11-10，用户指示开始。
 > **被测：** 分支 `S2.1b-5` 的 `0223669` 导出副本（`7f75269` 之后只有文档提交，编译器相同）。b-0～b-5 都已逐片验收。
 > **依据：** [检查器默认拒绝计划](../plan/archive/s2_1b_checker_fail_closed_plan.md) §7 的五项，§2 指标；[总计划](../plan/next_full_implementation_plan.md) §3.2（阶段末复验，含 S2.1b-5 新加的“公开 `skip()` 四类数字”）。
-> **探针：** [`2026-11-10_s2_1b_stage_recheck_probes/`](./2026-11-10_s2_1b_stage_recheck_probes/README.md)。
+> **探针：** [`2026-11-10_s2_1b_stage_recheck_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-10_s2_1b_stage_recheck_probes/README.md)。
 >
 > **结论：通过（2026-11-10）。** 条件项已补齐并核对（§8），S2.1 与 S2.1b 一起标记完成，解除 S2.2 阻塞。下面是复验当时的有条件结论。
 >

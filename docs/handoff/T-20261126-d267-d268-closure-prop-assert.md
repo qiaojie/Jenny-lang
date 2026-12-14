@@ -13,7 +13,7 @@
 ## 1. `D267`：闭包体内以 `expr?` 作语句时检查器内部崩溃
 
 - **台账：** [`D267`](../ledger/compiler.md#d267)（Minor，内部崩溃，失败关闭；基线既有）。
-- **现象：** `val cb = fn() -> void ! ArenaError { may_fail(1)? }` 让 `jenny check` 抛 `TyCoverageError`（“decl_check 未报错，但 1 个值位置的表达式没有类型（`PropagateExpr`）”）；同样的语句写在普通函数体里零诊断。探针：[`s6_closure_propagate.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn)（崩溃）、对照 [`s7_fn_propagate.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s7_fn_propagate.jn)（零诊断）。
+- **现象：** `val cb = fn() -> void ! ArenaError { may_fail(1)? }` 让 `jenny check` 抛 `TyCoverageError`（“decl_check 未报错，但 1 个值位置的表达式没有类型（`PropagateExpr`）”）；同样的语句写在普通函数体里零诊断。探针：[`s6_closure_propagate.jn`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn)（崩溃）、对照 [`s7_fn_propagate.jn`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s7_fn_propagate.jn)（零诊断）。
 - **要做：**
   1. **根因定位：** 找出闭包体语句位的 `PropagateExpr` 为什么没有定型 / 没回写 `ty`，与函数体的处理差在哪一处。写进日志，附文件与函数名。
   2. **正交扫描（实施 SOP §5 G2，一个分支一个文件）：** 语句位表达式种类（`expr?`、`catch`、调用、`if` / `match` 表达式作语句、块）× 闭包形态（栈闭包 `fn[...]`、`new heap fn`、嵌套闭包、闭包作实参直接传入）× 有无错误域（`! E`、`!`、无）。逐格记“起点崩溃 / 误报 / 正常”。同一根因的格一起修；根因不同的另登台账，不顺手修。
@@ -28,7 +28,7 @@
 - **用户裁定（2026-11-26）：** `assert` 不做全局内建，不抢占用户名字。
   - surface/02 §2 已写明 `assert(c)` 只是**测试区内建**，`jenny_decl` 区与 `.jn` 中没有这个名字。所以 `.jn` 里用户定义的 `fn assert` 是普通函数，调用它必须执行用户函数体。
   - **测试区里有用户声明的同名 `assert` 可见时，按用户声明解析，内建让位**（由“不抢占用户名字”推出，用户已确认按此起草）。
-- **现象：** [`s5_assert_dispatch.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s5_assert_dispatch.jn)：用户 `fn assert` 体内越界下标，`run` 却是 `pass`；同体改名后（[`s5b_control.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s5b_control.jn)）报 `INDEX_OUT_OF_BOUNDS`。原因：`backend/js/gen.ts` 对“非局部绑定、名为 `assert` 的 `IdentExpr`”一律发 `rt.assertTrue`，不看名字决议到谁。`backend/js/arena_elide.ts` 的 `PURE_FREE_FNS` 白名单按同一口径把 `assert` 当纯内建（探针 [`h12_user_assert_cb.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/h12_user_assert_cb.jn)）。
+- **现象：** [`s5_assert_dispatch.jn`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s5_assert_dispatch.jn)：用户 `fn assert` 体内越界下标，`run` 却是 `pass`；同体改名后（[`s5b_control.jn`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s5b_control.jn)）报 `INDEX_OUT_OF_BOUNDS`。原因：`backend/js/gen.ts` 对“非局部绑定、名为 `assert` 的 `IdentExpr`”一律发 `rt.assertTrue`，不看名字决议到谁。`backend/js/arena_elide.ts` 的 `PURE_FREE_FNS` 白名单按同一口径把 `assert` 当纯内建（探针 [`h12_user_assert_cb.jn`](../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/h12_user_assert_cb.jn)）。
 - **要做：**
   1. **规范（同批）：** surface/02 §2“测试区补充规则”的 `assert(c)` 一条末尾补一句，意思是：`assert` 不是保留名，测试区里若有用户声明的同名 `assert` 可见，按用户声明解析，内建让位（用户 2026-11-26 裁定，台账 `D268`）。措辞按规范卷文风写，不新增诊断码。
   2. **单一判定：** “这个调用是否是测试区内建 `assert`”只在一处判定（按名字决议结果：只有在测试区、且该名字没有决议到任何用户声明时才是内建）。生成器与 `arena_elide.ts` 的 `PURE_FREE_FNS` 都读这一处，不各写一份名字比较。判定放在后端可用的中立位置，**后端不得 import `verify/`**（独立性护栏）。

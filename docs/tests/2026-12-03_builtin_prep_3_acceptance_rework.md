@@ -48,7 +48,7 @@
 
 ## 4. 留出探针复跑
 
-首轮 [`2026-12-03_builtin_prep_3_acceptance_probes/`](./2026-12-03_builtin_prep_3_acceptance_probes/) 在待验树上复跑：`bash run_probes.sh .` 退出码 0，**71 格全部符合**（含 `H04`/`H05`/`H12`/`H19`/`H40`～`H43` 跨调用格与 `R01`/`R02` 运行格；`baseline_gap/d367`、`d368` 仍按现状复现）。
+首轮 [`2026-12-03_builtin_prep_3_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/) 在待验树上复跑：`bash run_probes.sh .` 退出码 0，**71 格全部符合**（含 `H04`/`H05`/`H12`/`H19`/`H40`～`H43` 跨调用格与 `R01`/`R02` 运行格；`baseline_gap/d367`、`d368` 仍按现状复现）。
 
 ## 5. 修法性质（沿用首轮独立结论）
 

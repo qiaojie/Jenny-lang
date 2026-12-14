@@ -4,7 +4,7 @@
 - **日期：** 2026-12-07（报告名沿用编排提示词指定的 `2026-12-06_…_rework.md`）
 - **待验提交：** `ef599791`（编译器末次改动 `3b11b41f`；相对 merge-base `e5a752f3` 改动 90 个文件，其中本轮相对首轮验收提交 `0c70ca3e` 的编译器增量为 13 个文件）
 - **首轮报告：** [`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](./2026-12-06_slice_c_3_single_pass_inst_acceptance.md)
-- **留出探针：** 首轮 54 个（[`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](./2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)）+ 本轮新增 8 个（`rework/r01`–`r08`）
+- **留出探针：** 首轮 54 个（[`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)）+ 本轮新增 8 个（`rework/r01`–`r08`）
 - **结论：** **已验收**（`PASS_WITH_NOTES`）：首轮 3 项返工全部落实并被测试锁住；本单健全性缺陷 0；另登记基线既有 `D392`（见 §5）
 
 ---

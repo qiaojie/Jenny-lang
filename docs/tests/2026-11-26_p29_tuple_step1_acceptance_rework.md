@@ -3,7 +3,7 @@
 - **验收线：** `claude-acceptance`，2026-11-27
 - **验收对象：** `9fabfb51`（相对 merge-base `d757770c` 改动 172 个文件）；验收 worktree 起点 `6a375062` 只多一笔主控登记 fuzz 种子的文档提交，编译器与 `9fabfb51` 相同
 - **交接单：** [`T-20261126-p29-tuple-step1.md`](../handoff/T-20261126-p29-tuple-step1.md)；任务日志：[`T-20261126-p29-tuple-step1.md`](../log/tasks/T-20261126-p29-tuple-step1.md)
-- **留出探针：** [`2026-11-26_p29_tuple_step1_acceptance_probes/`](./2026-11-26_p29_tuple_step1_acceptance_probes/README.md)
+- **留出探针：** [`2026-11-26_p29_tuple_step1_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/README.md)
 - **本轮背景：** 首轮验收因主控 fuzz 种子 `311762004` 照出 1 例类型健全性缺陷而退回。实施线查明这是基线既有缺陷 `D296`；用户在 Q3 选 B，授权本单顺手修复；Q4 接受 `library/archive/` 等 24 处预测外诊断变化。本轮是第一次完整独立验收。
 
 ## 结论
@@ -53,7 +53,7 @@
 | M3 | `gen.ts` 的 `fieldKeyFor` 不再把 `pN` 映射成 `"N"` | **转红**：`exec_tests` 在 `p29_step1.jn:7:35` 抛 `TypeConfusion`（期望记录，得到 undefined）；探针 H01、H03、H06、H07d 运行全部 `illtyped` |
 | M4 | `call_sig.ts` 的 `resolveTypeSetField` 在候选字段类型不一致时也按一致处理（D296 字段一侧） | **转红**：`E0345-N368` 缺 `E0345`；探针 H07c 漏报 |
 
-## 4. 五维留出探针（共 40 个探针文件或目录，明细见[探针目录 README](./2026-11-26_p29_tuple_step1_acceptance_probes/README.md)）
+## 4. 五维留出探针（共 40 个探针文件或目录，明细见[探针目录 README](../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/README.md)）
 
 | 维度 | 格 | 结论 |
 | :--- | :--- | :--- |

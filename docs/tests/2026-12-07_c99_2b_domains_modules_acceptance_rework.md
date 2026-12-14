@@ -4,7 +4,7 @@
 - **验收对象**：`a116d59c`（返工代码提交 `db6a4236`、日志提交 `67889e35`；验收 worktree 起点 `bd623211` 只多登记 fuzz 种子）。相对 merge-base `996afaff` 改动 73 个文件；相对上一轮验收提交 `d41441aa` 增量 46 个文件
 - **基线副本**：`/tmp/jenny_orch_export_LOBFth`（merge-base，只读）
 - **首轮报告**：[`2026-12-07_c99_2b_domains_modules_acceptance.md`](./2026-12-07_c99_2b_domains_modules_acceptance.md)
-- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](./2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW01`～`RW04`，追加在同一目录
+- **留出探针**：[`2026-12-07_c99_2b_domains_modules_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)，本轮新增 `RW01`～`RW04`，追加在同一目录
 - **结论**：**退回返工**。R1～R4 都已落实并锁住；本轮新发现一处本单范围内的 GC 缺陷：影子栈死槽没有置 `NULL`，压力审计报悬垂根
 
 ---

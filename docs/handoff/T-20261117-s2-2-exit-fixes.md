@@ -5,7 +5,7 @@
 - **开工条件：** `S2.2-4` 已有条件通过（[验收报告](../tests/2026-11-17_s2_2_4_acceptance.md)，2026-11-17）。用户 2026-11-17 同意把以下五项合成一张单，做完复验后 `S2.2` 准出。
 - **依据：**
   - 台账 [`D148`～`D152`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - `S2.2-4` 验收报告 §1、§3、§4，留出探针 [`2026-11-17_s2_2_4_acceptance_probes/`](../tests/2026-11-17_s2_2_4_acceptance_probes/)；
+  - `S2.2-4` 验收报告 §1、§3、§4，留出探针 [`2026-11-17_s2_2_4_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_4_acceptance_probes/)；
   - [`S2.2` 计划](../plan/archive/s2_2_handle_runtime_borrow_plan.md) §4 准出六条；[总计划](../plan/next_full_implementation_plan.md) §3.1、§3.4。
 - **规范变更级别：** 不改规范，也不改生成物。五项都按现行条文修：next/01 §1.2 第 2、3 条；core/02 §4.3 的“`own` 标记的消费型模式绑定”与 F3（消费型模式置 Moved）。修的过程中发现条文矛盾或没有写到的地方，停下来登记。
 - **必读：**

@@ -17,7 +17,7 @@
 
 - `D367` 探针：`check` 零诊断，`run --fn bad` 报 `[STALE_REF]`（`d367_param_slices_alias.jn:8:10`），与提案一致。
 - `E0106-N86` / `E0106-P26` / `E0106-N4` 复测与提案一致；语料计数 `mut <id>: []` 实测 42 处 / 34 个文件（提案写 41），`new stack` 43、`arena(mut) []` 45、`as_slice` / `as_mut_slice` 106 个文件一致。
-- 新建 16 个探针 [`docs/tests/2026-12-03_p38_review_probes/`](../../tests/2026-12-03_p38_review_probes/)，`bash run_probes.sh <仓库根>` 16/16 与头部 `expect` / `run` 一致，退出码 `0`。关键结果：
+- 新建 16 个探针 [`docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/`](../../design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/)，`bash run_probes.sh <仓库根>` 16/16 与头部 `expect` / `run` 一致，退出码 `0`。关键结果：
   - `mut dyn` 基线既有漏洞（`check` 零诊断）：Q01c（经独占视图派生的只读视图不冻结它）、Q01（复制后一读一写）、Q04（经函数返回转手）、Q05（闭包捕获）、Q11（泛型 `id`）、Q02（泛型 `f(u, u)`）均 `jrt` 报 `[STALE_REF]`；Q01d 两个同源独占视图并存且都写，`jrt` 也无故障。
   - Q03：`mut dyn` 形参调用点现行必须写 `mut`（`E0106`），与 `P38-Q3=3A` 相反。
   - Q06：元组解构出的切片按 S4 选项 a 只读（`E0106`），与 `split_at_mut` 解构写法冲突。

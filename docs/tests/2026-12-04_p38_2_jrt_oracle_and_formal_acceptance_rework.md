@@ -5,7 +5,7 @@
 - **验收对象提交：** `55b1eb00`（返工代码提交 `56bfbb4e`、日志提交 `7e7a5525`；相对 merge-base `9fc3d58f` 改动 115 个文件；相对上轮验收提交 `e64da1ea` 增量 38 个文件）
 - **基线对照副本：** `/tmp/jenny_orch_export_jeWbdp`（merge-base，只读）
 - **首轮报告：** [`2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md`](./2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md)
-- **留出探针：** [`2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](./2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)；本轮新增的格子放在同目录 `rework/` 下，并接入 `run.sh` 默认目标
+- **留出探针：** [`2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)；本轮新增的格子放在同目录 `rework/` 下，并接入 `run.sh` 默认目标
 - **结论：** **已验收**
 
 ## 一句话结论

@@ -4,7 +4,7 @@
 - **验收对象**：`orch/T-20261202-s2-8-z-promotion-closeout` 提交 `16720e84`（实现 `2923fbd9`，日志/汇总 `d7fe0801`，其后两笔为编排器 `plan.md` 同步）；验收 worktree 起点 `756feaca`（主控登记 fuzz 种子，与 `16720e84` 只差 `docs/orchestrator/` 种子表）
 - **对照基准**：merge-base `87f14ba1`（只读导出副本 `/tmp/jenny_orch_export_2vFIRr`）
 - **交接单**：[`T-20261202-s2-8-z-promotion-closeout.md`](../handoff/T-20261202-s2-8-z-promotion-closeout.md)；任务日志：[`T-20261202-s2-8-z-promotion-closeout.md`](../log/tasks/T-20261202-s2-8-z-promotion-closeout.md)
-- **留出探针**：[`2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/`](./2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/)（`bash run.sh <仓库根>`）
+- **留出探针**：[`2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/)（`bash run.sh <仓库根>`）
 - **结论**：**已验收**（`PASS_WITH_NOTES`）。`next/08` 19 项状态翻转无遗漏、无误翻，三卷 `next/07`、`next/05`、`next/04` 五条升格硬判据复核满足，**正式签发阶段 2（Wave 3 / `S2.8`）三卷升格“现行”准出结论**。验收中另检出 1 条**基线既有、范围外**的 🔴 健全性缺陷（新登记 `D381`，属 `gc` 域 `next/03`）与 1 条现行卷措辞残留（新登记 `G-55`），均不计入本单，详见 §5、§8。
 
 ---

@@ -115,7 +115,7 @@
 
 - **做了什么**：这一单把 .jni 和 .jn 配对比较里的四类问题一起收口：impl 形参约束不一致现在会报错；.jn 重述 .jni 已声明的常量或静态变量一律报 E0317；具体关联类型（如 Holder.Item）统一按唯一绑定归一，有歧义时在声明处报 E0345；以 .jn 为入口时，check 和 run 也会检查配对 .jni 的声明区和测试区。我在副本上逐一拆掉关键逻辑，每次都有对应用例变红；又写了 43 组新探针，从本地、导入、模块限定、同名异源、配对五个角度和改动前的基线逐条对比，结果都对。顺带发现两个改动前就有、和本单无关的小问题，已登记 D293、D294 留待以后排期，所以按“通过（带提醒）”放行。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m42s · 测试耗时 6m53s · Token 8.24M（in 120 / out 55.5k / think 17.1k / cache 7.99M） · $4.26 · 64 轮
-- **相关产出**：提交 `9b82bd88` · [docs/tests/2026-11-26_paired_sig_closeout_acceptance.md](../../../tests/2026-11-26_paired_sig_closeout_acceptance.md) · [docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt](../../../tests/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt)（共 161 个探针文件） · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
+- **相关产出**：提交 `9b82bd88` · [docs/tests/2026-11-26_paired_sig_closeout_acceptance.md](../../../tests/2026-11-26_paired_sig_closeout_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt](../../../design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt)（共 161 个探针文件） · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
 
 #### 步骤 8：合入前门禁（预演合并冲突）（2026-11-26 22:35:34 +09:00）
 
@@ -136,7 +136,7 @@
   - 按第 0 步核对补充 #7 经 ledger_seq.ts alloc 领号登记范围外基线崩溃 D290（配对 .jn 调用 .jni 声明的无 self 关联函数 Lim.get() 抛 TyCoverageError），本单未修，D264 语料已避开该写法。
   - 按第 0 步核对补充 #3，D266 清理 decl_rules.ts:100 keyNorm 捷径与配对失败关闭后，R01s（单文件）在声明位 E0345 之外连带报 E0511，R01（配对，check case.jn 与 check case.jni 完全对称）在 .jni 声明位 E0345 与 E0511 之外在 .jn 处连带报 E0114，未新增规范未裁定的抑制规则。
   - 按第 0 步核对补充 #6，除同步 next/08 E0317/E0345 出处列与说明外，已在 docs/design/specs/next/01_traits_and_generics.md §1.1 第 3 条正文同步补入歧义具体投影不归一并报 E0345_TYPE_MISMATCH 一句（措辞与决策单 Q1-A 一致），供验收线核对。
-  - 第 0 步纳入的同触点连带修复（impl 未声明 pub const 报 E0115）检出既有语料 E0515-P16/a.jn 与 5 个历史验收探针目录（docs/tests/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26} 共 15 文件）在 a.jn 写了 impl Lim { pub const A/B } 而 a.jni 漏声明；已将 E0515-P16 迁至 a.jni（check/run 全绿），15 个历史探针文件维持只读并补录进 impact-predict。
+  - 第 0 步纳入的同触点连带修复（impl 未声明 pub const 报 E0115）检出既有语料 E0515-P16/a.jn 与 5 个历史验收探针目录（docs/design/archive/v0.2-acceptance-probes/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26} 共 15 文件）在 a.jn 写了 impl Lim { pub const A/B } 而 a.jni 漏声明；已将 E0515-P16 迁至 a.jni（check/run 全绿），15 个历史探针文件维持只读并补录进 impact-predict。
   - 既有单测 compiler/tests/sema/flow_summary_tests.ts T55 已按用户决策 Q2-A 对齐：checkFile(.jn) 与 checkFile(.jni) 对 .jni 声明区结论对称（均恰报 2 条 E0203 不翻倍），并新增 checkModule(.jn, [bp]) 断言（恰报 1 条 E0203）继续锁死 D247-C 单层 traitDefaultOnly 隔离不变式。
   - 新登记范围外基线既有问题 D293（🟡 Minor 误拒）：泛型类型实参位的具体关联投影，如 Bx<Holder.Item>、Vec<Holder.Item>，即使唯一绑定也报 E0347；基线同样复现，不计入本单健全性缺陷。
   - 新登记范围外基线既有问题 D294（能力缺口，失败关闭）：jrt 读不了模块限定的跨模块常量 a.K（run 报 unrunnable），D264 禁止重述后这类写法会更常见；基线同样复现。

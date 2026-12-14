@@ -4,7 +4,7 @@
 - **验收线**：`claude-acceptance`，2026-12-07
 - **复核对象**：`92d2c3f5`（返工代码提交 `041c5a6c`；相对 merge-base `caaf8126` 改动 61 个文件）
 - **首轮报告**：[`2026-12-07_c99_2a_codegen_core_acceptance.md`](./2026-12-07_c99_2a_codegen_core_acceptance.md)（F1–F12）
-- **留出探针**：沿用 [`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](./2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)，复核轮新增 `local/h13`–`h18`
+- **留出探针**：沿用 [`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)，复核轮新增 `local/h13`–`h18`
 - **结论**：**不通过（待用户裁定）**。首轮 F1–F12 全部修复且有效，但复核轮新发现 1 个本单代码引入的类型健全性缺陷（R1：`bool?`）。按规则，复核轮仍有本单健全性缺陷必须红线交用户裁定
 
 ---

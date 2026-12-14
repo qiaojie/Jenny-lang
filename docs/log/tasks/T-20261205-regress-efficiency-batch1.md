@@ -108,7 +108,7 @@
 | 专项单测 | `node tools/tests/regress_efficiency_test.ts` | **22 / 22 通过**（含 R6 宽限期 / `--catalog`、M5） |
 | 编排器 V1 单测 | `node tools/tests/orchestrator_v1_test.ts` | **305 / 305 通过**（含 R1 模式标签、M4、`doPreflight→doAccepting` 复用与门禁锁端到端） |
 | 编排器 V1.1 单测 | `node tools/tests/orchestrator_v1_1_test.ts` | **242 / 242 通过** |
-| 验收留出探针复跑 | `node docs/tests/2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts main /tmp/lockprobe_recheck` | `H05` `overlap: false` / `lockLeft: false`、`H04a` `waitedMs: 3036`、`H04b` `waitedMs: 3049` |
+| 验收留出探针复跑 | `node docs/design/archive/v0.2-acceptance-probes/2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts main /tmp/lockprobe_recheck` | `H05` `overlap: false` / `lockLeft: false`、`H04a` `waitedMs: 3036`、`H04b` `waitedMs: 3049` |
 | E38 真实入口 | `cd compiler && node tools/check_perf_guard.ts && node tools/regress.ts --only E38` | `check_perf_guard.ts` 3/3 通过；`regress --only E38` ✅ `6.3s` |
 | 覆盖校验 | `cd compiler && node tools/regress.ts --catalog` | **314 / 314 一致** |
 | 全量默认回归 | `cd compiler && node tools/regress.ts` | **46 / 46 项通过**（`E13` `20 / 20 零诊断退出码 0`、`E38` `5.8s`），总耗时 `457.8s`（并发 2） |

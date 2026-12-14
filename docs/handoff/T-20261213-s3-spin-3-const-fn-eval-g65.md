@@ -21,7 +21,7 @@
    - [`docs/design/specs/reference/14_grammar_reference.md`](../design/specs/reference/14_grammar_reference.md)（`R14`）、[`15_diagnostics_registry.md`](../design/specs/reference/15_diagnostics_registry.md)（`R15`）、[`17_builtins_registry.md`](../design/specs/reference/17_builtins_registry.md)（`R17`）
 2. **关联台账与参考探针**：
    - [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md#g-65)（`G-65` 已拍板选 A）
-   - `docs/tests/2026-11-17_p30_spin_probes/`（重点对应 `p08`、`p08b_const_fn_and_const_block_pos.jn`、`p10_spin_fn_recursion_limit_neg.jn`、`p11_spin_fn_side_effect_neg.jn`、`p12_spin_const_and_array_len_pos.jn`、`p13_spin_in_jni_blueprint_neg.jn`、`p16_spin_fn_non_const_arg_neg.jn`）
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`（重点对应 `p08`、`p08b_const_fn_and_const_block_pos.jn`、`p10_spin_fn_recursion_limit_neg.jn`、`p11_spin_fn_side_effect_neg.jn`、`p12_spin_const_and_array_len_pos.jn`、`p13_spin_in_jni_blueprint_neg.jn`、`p16_spin_fn_non_const_arg_neg.jn`）
 3. **必读工程规则**：
    - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
    - [`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)

@@ -37,7 +37,7 @@
 
 ## 3. 独立探针
 
-探针都放在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_probes/`](./2026-12-01_s2_6_2a_lower_layer_acceptance_probes/)。夹具和 `gen.ts` 用同一个顺序：检查器接受，然后 `generateJs`（装好名字表），然后 `buildLowerGcInput` 和 `lowerModuleGc`。
+探针都放在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/)。夹具和 `gen.ts` 用同一个顺序：检查器接受，然后 `generateJs`（装好名字表），然后 `buildLowerGcInput` 和 `lowerModuleGc`。
 
 ### 3.1 守卫点位差分（lower 报告 vs `gen.ts` 实际发射）
 

@@ -14,7 +14,7 @@
 
 - **台账：** [`D287`](../ledger/compiler.md#d287)（🔴 Major，内存健全性；基线既有，`59a0b130` 导出副本同样复现）。
 - **现象：** `val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }` 之后 `drop cb`，再 `return cb()`，`jenny check` 零诊断；带错误通道的 `cb()?` 也一样。`run --unchecked` 两种都报 `[READ_MOVED] 槽 cb 已移交`，即释放后使用。
-- **复现件：** [`d287_drop_heap_closure_call.jn`](../tests/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn)（两个函数分别是 `cb()?` 与 `cb()`）。
+- **复现件：** [`d287_drop_heap_closure_call.jn`](../design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn)（两个函数分别是 `cb()?` 与 `cb()`）。
 - **来源：** `fuzz.ts --n 3000 --seed 20280030`，种子 `E0345/E0345-P87.jn`，变异“插入 drop cb”（[报告](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework2.md)）。
 
 ## 2. `D287`：要做什么
@@ -39,7 +39,7 @@
 
 - **台账：** [`D164`](../ledger/compiler.md#d164)（Minor；失败关闭的内部错误 + 一处误拒；基线既有）。
 - **现象：** `fn r1() -> bool { return (1, 2) == (1, 2) }`：`decl_check` 不报错，覆盖断言抛 `TyCoverageError`（“2 个值位置的表达式没有类型（`TupleExpr@…`）”），`jenny check` 以栈追踪退出。`(1, 2) < (1, 3)` 报 `E0345`（“`<` 的操作数须为数值类型，实得 `(i64, i64)`”）。同样的值先绑定成带类型的 `a`、`b` 再比较一切正常。`D144` 的比较矩阵只用带类型绑定，没覆盖字面量操作数。
-- **复现件：** [`d01_eq.jn`](../tests/2026-11-17_p29_probes/cases/d01_eq.jn)（崩溃）、[`d08_cmp_literal.jn`](../tests/2026-11-17_p29_probes/cases/d08_cmp_literal.jn)、[`d09_cmp_literal_lt.jn`](../tests/2026-11-17_p29_probes/cases/d09_cmp_literal_lt.jn)（误报），对照 [`d07_cmp_typed.jn`](../tests/2026-11-17_p29_probes/cases/d07_cmp_typed.jn)（正常）。
+- **复现件：** [`d01_eq.jn`](../design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d01_eq.jn)（崩溃）、[`d08_cmp_literal.jn`](../design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d08_cmp_literal.jn)、[`d09_cmp_literal_lt.jn`](../design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d09_cmp_literal_lt.jn)（误报），对照 [`d07_cmp_typed.jn`](../design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d07_cmp_typed.jn)（正常）。
 - **要做：**
   1. **根因定位：** 查清二元比较运算符遇元组字面量操作数时，为什么既不给操作数定型、又走了数值比较的分支。写进日志，附文件与函数名。
   2. **正交扫描（一格一个文件）：** 运算符（`==`、`!=`、`<`、`<=`、`>`、`>=`）× 操作数形态（两侧字面量、一侧字面量一侧带类型绑定、嵌套元组字面量、分量含整数字面量需要按另一侧定型、分量含 `str` / `bool` / 可空）× 位置（`return`、`if` 条件、`val` 初值、实参）。逐格记“起点崩溃 / 误报 / 正常”。同根因一起修，根因不同的另登台账。

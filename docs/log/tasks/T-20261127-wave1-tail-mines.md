@@ -42,13 +42,13 @@
 3. `Runtime.copy`（`jrt.ts:2156-2171`）没有 `case "guard"` 分支，落入 `default: return v`，直接返回同一个 `ArenaGuardV` 对象（共享同一 `v.res`）。派生副本退出作用域时 `dropValue` → `dropGuard` 提前释放 `res`、`activeSliceReads` 与 `KR`，原守卫 `m` 退出时再次释放 → **`DOUBLE_DROP`**。
 
 #### 致命发现：`ownership_checker` 现行实现**保证不了**派生视图不比原守卫长寿
-按交接单 §2 第 1 项核查 `ownership_checker.ts`，在基准 `cafdf7d6` 上构造 3 条最小化探针（已提交至 [`docs/tests/2026-11-27_wave1_tail_mines_step0/`](../../tests/2026-11-27_wave1_tail_mines_step0/)）：
+按交接单 §2 第 1 项核查 `ownership_checker.ts`，在基准 `cafdf7d6` 上构造 3 条最小化探针（已提交至 [`docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/`](../../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/)）：
 
 | 探针 | 写法摘要 | `jenny check` 实测 | `jenny run` 实测（基线） | 对照普通局部数组 `val arr = [10,20]` |
 | :--- | :--- | :--- | :--- | :--- |
-| [`p1_d304_assign_escape_uaf.jn`](../../tests/2026-11-27_wave1_tail_mines_step0/p1_d304_assign_escape_uaf.jn) | `var out: []i64 = ...; if true { val m = s.get_mut()?; out = m }; drop a; return out[0]` | **零诊断通过** | `violation [UAF]`（块 #1 已释放） | 报 `E0203`（目标比来源更长寿） |
-| [`p2_d304_block_tail_escape_uaf.jn`](../../tests/2026-11-27_wave1_tail_mines_step0/p2_d304_block_tail_escape_uaf.jn) | `val out = if true { val m = s.get_mut()?; m } else { ... }; drop a; return out[0]` | **零诊断通过** | `violation [UAF]`（块 #1 已释放） | 报 `E0202`（块尾视图局部令牌流出） |
-| [`p3_d304_subslice_escape_uaf.jn`](../../tests/2026-11-27_wave1_tail_mines_step0/p3_d304_subslice_escape_uaf.jn) | `var out: []i64 = ...; if true { val m = s.get_mut()?; out = m[0..2] }; drop a; return out[0]` | **零诊断通过** | `violation [UAF]`（块 #1 已释放） | 报 `E0203` |
+| [`p1_d304_assign_escape_uaf.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/p1_d304_assign_escape_uaf.jn) | `var out: []i64 = ...; if true { val m = s.get_mut()?; out = m }; drop a; return out[0]` | **零诊断通过** | `violation [UAF]`（块 #1 已释放） | 报 `E0203`（目标比来源更长寿） |
+| [`p2_d304_block_tail_escape_uaf.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/p2_d304_block_tail_escape_uaf.jn) | `val out = if true { val m = s.get_mut()?; m } else { ... }; drop a; return out[0]` | **零诊断通过** | `violation [UAF]`（块 #1 已释放） | 报 `E0202`（块尾视图局部令牌流出） |
+| [`p3_d304_subslice_escape_uaf.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/p3_d304_subslice_escape_uaf.jn) | `var out: []i64 = ...; if true { val m = s.get_mut()?; out = m[0..2] }; drop a; return out[0]` | **零诊断通过** | `violation [UAF]`（块 #1 已释放） | 报 `E0203` |
 
 **根因（精确到文件与行号）：**
 - 现行规范 `next/04 §4.1`（L342）明文规定：`get()` 与 `get_mut()` 产出的局部借用绑定**是自己的来源根 `Origin = {b}`**（局部令牌，存活期间持 `KR`，绑定死亡前块不释放）；`next/04 §4.2`（L388）规定：读者计数由借用点生成的隐式守卫持有，在守卫的每个运行析构的出口恰好释放一次。
@@ -96,7 +96,7 @@
 6. 非函数/不可调用报错分散在两处且口径不一：
    - [`check.ts:1305-1314`](../../../compiler/src/verify/decl_check/check.ts)（`checkRulesAt` `CallExpr`）：**仅查 `IdentExpr`**，报 `E0345`；
    - [`check.ts:383-404`](../../../compiler/src/verify/decl_check/check.ts)（`leafCompat`）：仅在有期望类型 `want !== null` 时兜底查 `IdentExpr` / `FieldExpr` / `synth`，报 `E0345`。
-   - **连带发现（[`p4_stmt_nonfn_callee_crash.jn`](../../tests/2026-11-27_wave1_tail_mines_step0/p4_stmt_nonfn_callee_crash.jn)）**：在语句位（`want === null`）调用非函数字段 `h.x(4)` 或非函数下标 `a[0](4)` 时，上述两处全不触发，`CallExpr.ty` 未写入，直接抛 **`TyCoverageError` 内部崩溃**！
+   - **连带发现（[`p4_stmt_nonfn_callee_crash.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/p4_stmt_nonfn_callee_crash.jn)）**：在语句位（`want === null`）调用非函数字段 `h.x(4)` 或非函数下标 `a[0](4)` 时，上述两处全不触发，`CallExpr.ty` 未写入，直接抛 **`TyCoverageError` 内部崩溃**！
 
 #### 唯一入口收口方案
 在 [`compiler/src/verify/decl_check/call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts) 建立**唯一函数值被调解析入口** `resolveCalleeFnValue(dc, callee, env)`：
@@ -134,7 +134,7 @@
 #### 现状与根因定位（`cafdf7d6` 实测）
 1. 仅 `check.ts:2339`（`ExprStmt`）传入 `where = "表达式语句"`。
 2. `checkShellRules`（`check.ts:1812-1855`）对无期望 `if`/`match` 的合流失败关闭（`E0345`）和 `armWant = merged.ty` 下推未排除丢弃位；同函数 `catch` 一支（`:1869`）仅靠 `where !== "表达式语句"` 排除顶层表达式语句。
-3. 实测证实三类误拒同根（见 [`p5_d306_fn_tail_and_nested_discard.jn`](../../tests/2026-11-27_wave1_tail_mines_step0/p5_d306_fn_tail_and_nested_discard.jn)）：
+3. 实测证实三类误拒同根（见 [`p5_d306_fn_tail_and_nested_discard.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/p5_d306_fn_tail_and_nested_discard.jn)）：
    - 顶层 `ExprStmt` 里的 `if`/`match`（`H14` `stmt_1..3`）报 `E0345`；
    - 外壳臂尾的**嵌套丢弃位** `if` / `match` / `catch`（如 `if c { if d { fi() } else { fb() } } else {}`、`if c { fallible() catch _ { fb() } } else {}`）经 `blockLits` → `checkRules` → `checkShellRules(..., where = undefined)` 进入，`where` 丢失，三者全报 `E0345`；
    - **`void` 函数体 / 多行闭包体 / 循环体 / `guard else` 尾部的无分号壳**（如 `fn g(c: bool) -> void { if c { fi() } else { fb() } }`、`fn g() -> void { fallible() catch _ { fb() } }`）经 `blockLits(dc, body, null, env)` 直接进入，`where` 为 `undefined`，`if`/`match`/`catch` 全报 `E0345`！

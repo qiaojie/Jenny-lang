@@ -4,7 +4,7 @@
 - **分支和起点：** 排在 `D176` / `D177` 验收之后（用户 2026-11-18 定 `D175`、`D176` / `D177` 先修），从 `develop` 的最新提交拉新分支 `D174`，起点写进日志。
 - **依据：**
   - 台账 [`D174`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - [D172 验收报告](../tests/2026-11-18_d172_acceptance.md) §2、§6，探针 [`e14_dyn_into_i64.jn`](../tests/2026-11-18_d172_acceptance_probes/e14_dyn_into_i64.jn)、[`e15_dyn_eq.jn`](../tests/2026-11-18_d172_acceptance_probes/e15_dyn_eq.jn)；
+  - [D172 验收报告](../tests/2026-11-18_d172_acceptance.md) §2、§6，探针 [`e14_dyn_into_i64.jn`](../design/archive/v0.2-acceptance-probes/2026-11-18_d172_acceptance_probes/e14_dyn_into_i64.jn)、[`e15_dyn_eq.jn`](../design/archive/v0.2-acceptance-probes/2026-11-18_d172_acceptance_probes/e15_dyn_eq.jn)；
   - next/01 §2（`dyn` / `heap dyn` / `gc dyn` 三态胖指针、7 类擦除入口）；
   - core/01 §1.4（兼容位置）；
   - P-07 附录 B.6（指针 `==` 总原则）。

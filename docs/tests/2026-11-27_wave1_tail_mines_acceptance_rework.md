@@ -3,7 +3,7 @@
 - **验收线：** claude-acceptance（编排批次 `B-20261127-wave1-tail-mines`，`ACCEPTING` 返工复核）
 - **验收对象：** `866f96fc`（主控对齐 `origin/develop` 后的合并提交；相对 merge-base `cfb2780c` 改动 92 个文件）。返工实现提交 `b0810ede`、`279d3547`（相对上一轮验收提交 `c3989f57`，编译器侧只改 `compiler/src/verify/ownership_checker.ts`，另增语料 `E0202-N105`～`N108`、`E0202-P29`）
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_St7RGF`
-- **首轮报告：** [`2026-11-27_wave1_tail_mines_acceptance.md`](./2026-11-27_wave1_tail_mines_acceptance.md)；留出探针同目录 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](./2026-11-27_wave1_tail_mines_acceptance_probes/)，本轮新增 `C_rework/` 9 个探针（追加进同一 `run_probes.sh`）
+- **首轮报告：** [`2026-11-27_wave1_tail_mines_acceptance.md`](./2026-11-27_wave1_tail_mines_acceptance.md)；留出探针同目录 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/)，本轮新增 `C_rework/` 9 个探针（追加进同一 `run_probes.sh`）
 - **结论：已验收**（首轮退回的健全性缺陷已清零，修法为根本；本单引入的健全性缺陷 0）
 
 ## 1. 门禁实测（主控在导出副本上的确定性实测，照录）
@@ -29,7 +29,7 @@
 
 ## 3. 留出探针（首轮 25 条 + 本轮新增 9 条）
 
-复跑：`bash docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/run_probes.sh /tmp/jenny_orch_export_St7RGF`（待验 = `866f96fc` 树，基线 = merge-base 副本；check 未通过、拒绝执行时 run 列为空）。
+复跑：`bash docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/run_probes.sh /tmp/jenny_orch_export_St7RGF`（待验 = `866f96fc` 树，基线 = merge-base 副本；check 未通过、拒绝执行时 run 列为空）。
 
 | A_arena/a01_ret_local_guard.jn | E0328 | E0328×1  | E0328×1  |  |  |
 | A_arena/a02_match_bind_escape.jn | E0203 | E0203×1  | - |  |  |

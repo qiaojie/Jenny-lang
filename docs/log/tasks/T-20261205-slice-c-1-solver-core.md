@@ -141,7 +141,7 @@
 - **提交号：** 首轮实现 `9482757a` + 首轮日志 `118eb9c8`；**返工实现 `87803a91`** + 本次返工 `docs(tasks)` 提交；
 - **达成的交接项：**
   1. 新建并返工收口 `compiler/src/verify/decl_check/solver.ts`（完整实现设计卡 §3.1–§3.2 局部双向约束求解器底座，数值等价类全量记账、InferNullable 独立内层解耦防环、`applyCompat` want 侧 occurs check、删除死代码 `protectedNumVars`，零模块级状态，零接入生产主流程）；
-  2. 新建并加固 `compiler/tests/sema/solver_tests.ts`（**39 / 39 全绿**，登记为 `E47` 与 `regression_catalog.md`）；验收留出探针 `docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts` **13 / 13 符合**；
+  2. 新建并加固 `compiler/tests/sema/solver_tests.ts`（**39 / 39 全绿**，登记为 `E47` 与 `regression_catalog.md`）；验收留出探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts` **13 / 13 符合**；
   3. 新建 `compiler/tools/solver_diff.ts`（提交态 `87803a91` 全 6 集 **10,971 单元 / 306,516 Core 节点**对拍基准 `1182a735` 预测外差异 **0**；端到端 `M1-4` 注入 `NullLift.to` 在 `grid` 3,143 单元精准检出 135 处差异，退出码 `1`）；
   4. 导出副本全量 `regress.ts` **47 / 47 全绿**（含 `E37` 一致、`E38` 3/3 在阈值内、`E47` 39/39）、`regress --catalog` **314 / 314 一致**；5 刀撤回变异（`M1-1`～`M1-4` + `V6`）全部精准变红；
 - **未做内容（按交接单 §2 留归后续切片）：** 未接入生产检查主流程（`C-2`/`C-3`）、未修改 `core/ast.ts` 或 `NON_CHILD_KEYS`、未关闭任何既有台账、未引入 `TEMP(Txx)` 或生产期双跑开关；
@@ -162,9 +162,9 @@
 
 ### 9.2 返工先红与提交态实测（提交 `87803a91` 导出副本）
 
-- **返工前先红基线：** `node docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts` → 13 格，符合 9，不符 4（`H01`/`H02`/`H09`/`H12`）。
+- **返工前先红基线：** `node docs/design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts` → 13 格，符合 9，不符 4（`H01`/`H02`/`H09`/`H12`）。
 - **返工后导出副本实测（`87803a91`）：**
-  - `node docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts --compiler "$W/cur/compiler"`：**13 / 13 符合（0 不符）**，退出码 `0`；
+  - `node docs/design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts --compiler "$W/cur/compiler"`：**13 / 13 符合（0 不符）**，退出码 `0`；
   - `cd compiler && node tests/sema/solver_tests.ts`：**39 / 39 通过**，退出码 `0`；
   - `git archive HEAD` 导出副本 `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**47 / 47 项全通过**（`E19` `tsc 0 错误`、`E37` `src` 16/16 一致、`E38` 3/3 探针全部在阈值内、`E47` 39/39 通过；总耗时 780.3s）、`--catalog` **314 / 314 一致**，退出码 `0`；
   - 导出副本 `solver_diff.ts --base "$W/base" --cur "$W/cur"`（全 6 集，vs `1182a735`）：**10,971 单元、306,516 Core 节点，白名单命中 0，预测外差异 0**（耗时 193.9s），退出码 `0`；

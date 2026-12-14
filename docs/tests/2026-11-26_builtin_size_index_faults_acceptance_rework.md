@@ -3,7 +3,7 @@
 - **验收方：** `claude-acceptance`（手动单，2026-11-26）
 - **验收对象：** 分支 `T-20261126-builtin-size-index-faults` @ `4a6014fb`（返工提交 `53b6c2f6` + 日志 `4a6014fb`），基线 `develop` @ `59a0b130`
 - **首轮报告：** [`2026-11-26_builtin_size_index_faults_acceptance.md`](./2026-11-26_builtin_size_index_faults_acceptance.md)（退回 R1～R3）
-- **留出探针：** 首轮目录 [`2026-11-26_builtin_size_index_faults_probes/`](./2026-11-26_builtin_size_index_faults_probes/README.md)，本轮追加 R01、R02
+- **留出探针：** 首轮目录 [`2026-11-26_builtin_size_index_faults_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/README.md)，本轮追加 R01、R02
 - **结论：** **已验收**（PASS_WITH_NOTES；新登记 `D283`，见“需留意事项”）
 
 ## 1. 门禁实测（导出副本 `git archive 4a6014fb`）

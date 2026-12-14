@@ -83,7 +83,7 @@
 
 - **做了什么**：这单把语法规范里的构造器组合矩阵改得和编译器一致（handle/borrow 套 dyn 或 fn 改报 E0203，arena 套含视图的类型报 E0327），形式化模型也已同步，原来 10 条"形式化滞后"豁免已全部清掉，这部分查下来都没问题。问题在诊断码注册表 next/08 的 E0327 说明：实施方把用户只对"arena T 经泛型别名代入含视图类型报 E0305"所做的裁定写成了通用规则，结果像 AS<str> 这种"arena 切片元素经泛型别名代入"的写法，按新文字该报 E0305，可另一卷规范和编译器实际都报 E0327，等于新造出一处跨卷矛盾。编译器不用改，只要把这句话限定到对象位，再补两条语料锁住边界，属于小修，退回实施线即可。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m59s · 测试耗时 6m53s · Token 3.83M（in 84 / out 31.4k / think 10.1k / cache 3.67M） · $2.41 · 43 轮
-- **相关产出**：提交 `e707d638` · [docs/tests/2026-11-28_next00_matrix_sync_acceptance.md](../../../tests/2026-11-28_next00_matrix_sync_acceptance.md) · [docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l01_struct_field_handle_dyn.jn](../../../tests/2026-11-28_next00_matrix_sync_acceptance_probes/l01_struct_field_handle_dyn.jn)（共 29 个探针文件） · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
+- **相关产出**：提交 `e707d638` · [docs/tests/2026-11-28_next00_matrix_sync_acceptance.md](../../../tests/2026-11-28_next00_matrix_sync_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l01_struct_field_handle_dyn.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l01_struct_field_handle_dyn.jn)（共 29 个探针文件） · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
 
 #### 步骤 4：返工修改（第 1 轮）（2026-11-28 17:01:44 +09:00）
 
@@ -101,7 +101,7 @@
 
 - **做了什么**：上一轮退回的问题是诊断码注册表里一句话写得太宽，把只针对"arena T 经泛型别名代入含视图类型"的裁定推广到了 arena 切片。这一轮实施方把这句话收窄到对象位，又补了两条测试用例锁住切片那一侧。我加测了本地和跨模块两组新探针，又故意把编译器改坏试了一刀，新测试都能抓到。规范、形式化模型、编译器三方现在一致，形式化滞后豁免已清零，可以合入；D126 只关了第 ① 部分，第 ② 部分（vNext 各行漏检）仍留给后续切片。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m9s · 测试耗时 8m32s · Token 1.63M（in 20 / out 10.6k / think 1.2k / cache 1.58M） · $0.87 · 11 轮
-- **相关产出**：提交 `cf8245b0` · [docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l13_generic_alias_obj_vs_elem.jn](../../../tests/2026-11-28_next00_matrix_sync_acceptance_probes/l13_generic_alias_obj_vs_elem.jn)（共 5 个探针文件） · [docs/tests/2026-11-28_next00_matrix_sync_acceptance_rework.md](../../../tests/2026-11-28_next00_matrix_sync_acceptance_rework.md) · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
+- **相关产出**：提交 `cf8245b0` · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l13_generic_alias_obj_vs_elem.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l13_generic_alias_obj_vs_elem.jn)（共 5 个探针文件） · [docs/tests/2026-11-28_next00_matrix_sync_acceptance_rework.md](../../../tests/2026-11-28_next00_matrix_sync_acceptance_rework.md) · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

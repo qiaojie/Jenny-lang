@@ -3,7 +3,7 @@
 - **验收线：** `claude-acceptance`（编排批次 `B-20261205-slice-c-solver` 第 1 / 4 单，返工第 1 轮复核）
 - **验收对象提交：** `4102edc4`（返工实现 `87803a91` + 日志 `33195154` / `ab7ac37a`；相对 merge-base `1182a735` 改动 15 个文件，相对上一轮验收 `0ec626e5` 改动 11 个文件，编译器部分只有 `solver.ts`、`solver_tests.ts`）
 - **上一轮报告：** [`2026-12-05_slice_c_1_solver_core_acceptance.md`](./2026-12-05_slice_c_1_solver_core_acceptance.md)（退回返工：B1 数值叶子记账漏项，B2 自引用绑定导致栈溢出，B3 单测漏锁）
-- **留出探针：** [`2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts`](./2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)（沿用首轮目录；复核轮在同一脚本追加 `H14`～`H20`）
+- **留出探针：** [`2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts`](../design/archive/v0.2-acceptance-probes/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)（沿用首轮目录；复核轮在同一脚本追加 `H14`～`H20`）
 - **结论：** **已验收**（返工修复合格，属根本修法；健全性缺陷 0）
 
 ---

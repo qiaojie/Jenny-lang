@@ -151,7 +151,7 @@
 
 ### 1.5 A.5 同根缺陷分类（14 条逐条在 `HEAD = b0381a12` 实测，含首轮验收新登记 `D347`/`D348`）
 
-- **实测方法**：对每条台账构造最小复现 `.jn`（或直接复跑验收留出探针 `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/`）运行 `node compiler/src/jenny.ts check`（`D308` 另用 `frontendRun` + `coreOf` 打印 Core AST `LiteralExpr.ty`；`D139` 另做 CLI 子进程二分测栈溢出极限）。
+- **实测方法**：对每条台账构造最小复现 `.jn`（或直接复跑验收留出探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/`）运行 `node compiler/src/jenny.ts check`（`D308` 另用 `frontendRun` + `coreOf` 打印 Core AST `LiteralExpr.ty`；`D139` 另做 CLI 子进程二分测栈溢出极限）。
 
 | 编号 | 现行台账状态 | `HEAD = b0381a12` 实测结果 | 代码根因定位 | 分类判定 | 切片 C 处置 |
 | :--- | :--- | :--- | :--- | :---: | :--- |

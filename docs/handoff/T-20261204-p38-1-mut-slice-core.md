@@ -30,7 +30,7 @@
 
 ## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
 
-1. **双轨令牌与 16 类流向精确落点设计**：对照实时 `ownership_checker.ts`、`borrow_cfg/` 与 `flow_summary.ts`，逐行给出 `Origin`（含 `arena_local:m@seq` 按种类判 `E0328`、按绑定块判 `E0207`/`E0203`、不看 `seq`——附录 E.3 #1）、`Loan`（`loan:x@seq`）、规则 0 统一祖先冲突原则、`reborrowParams`（`ret`/`dests` + 无 `FlowImpl` 保守重借）与 `D371` `gen.ts` `OwnExpr` 视图分支的精确修改点；对照 `docs/tests/2026-12-03_p38_review_probes/` 16 个探针与 `D367`/`D371` 探针做纸面推演。
+1. **双轨令牌与 16 类流向精确落点设计**：对照实时 `ownership_checker.ts`、`borrow_cfg/` 与 `flow_summary.ts`，逐行给出 `Origin`（含 `arena_local:m@seq` 按种类判 `E0328`、按绑定块判 `E0207`/`E0203`、不看 `seq`——附录 E.3 #1）、`Loan`（`loan:x@seq`）、规则 0 统一祖先冲突原则、`reborrowParams`（`ret`/`dests` + 无 `FlowImpl` 保守重借）与 `D371` `gen.ts` `OwnExpr` 视图分支的精确修改点；对照 `docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/` 16 个探针与 `D367`/`D371` 探针做纸面推演。
 2. **`next/04 §4.2` 全入口反向求交逐项清单（强制落实附录 E.3 #2）**：对照现行 `next/04 §4.2` 与 `arena_rt.ts` / `gen.ts`，**逐项列出全部读写与 `@safe` 入口**（包含但不限于 `get`、`get_opt`、`get_mut`、`set`、`for x in s`、`*p`、`*s`、`p.f`、`p.f = v`、`(*p).m(...)`、`s[i]`、`s[i] = v`、`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])`、`fn[mut p.f]`、`fn[mut s[i]]`），明确每项的字节区间计算、反向求交落点、冲突分流（`ArenaError.Borrowed` vs `RUNTIME_BORROW_VIOLATION`）及对应 `E46` 运行期反例。
 3. **`!ro` / `!ef` 完整清理与 4 项非切片职责迁移核对**：逐项核对提案 §3.3 规则 5 的 7 行表（`checkOriginWritable` 4 项非切片职责迁出、`isMutableViewTy` 收窄仅认 `IsExclusiveView`、撤销独占视图 S4a），确认无其他依赖 `!ro`/`!ef` 的遗漏路径。
 4. **全仓影响面扫描与回归锚点核对（`impact-predict`）**：
@@ -41,7 +41,7 @@
 ## 1. 必读
 
 - 提案与全部附录：[`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（正文 §1–§8 + 附录 A～G，尤其注意附录 E.3 与附录 G 末尾对 `N47`/`N48`/`N49` 的精确说明）
-- 基线探针与缺陷台账：[`docs/tests/2026-12-03_p38_review_probes/`](../tests/2026-12-03_p38_review_probes/)、[`docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn`](../tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn)、[`compiler.md`](../ledger/compiler.md#d367)（`D367`、`D369`、`D370`、`D371`）、[`ai_friction.md`](../ledger/ai_friction.md#af1)（`AF1`）
+- 基线探针与缺陷台账：[`docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/)、[`docs/design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn`](../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn)、[`compiler.md`](../ledger/compiler.md#d367)（`D367`、`D369`、`D370`、`D371`）、[`ai_friction.md`](../ledger/ai_friction.md#af1)（`AF1`）
 - 规范卷与 `std` 清单：[`next/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)、[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)、[`next/04`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)、[`next/07`](../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)、[`surface/03`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)、[`next/08`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[`next/09`](../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)、[`2026-12-01_std_modules_and_interfaces_plan.md`](../plan/2026-12-01_std_modules_and_interfaces_plan.md)
 
 ## 2. 要做什么
@@ -145,7 +145,7 @@
 
 - **结论：** 退回返工
 - **验收线 / 日期：** `claude-acceptance`，2026-12-04（`ACCEPTING` 首轮，验收对象 `e7eae5f1`）
-- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md)；留出探针 [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md)；留出探针 [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)
 - **退回原因（本单健全性缺陷 1 个）：** `gen.ts` `isViewExprType` 只在程序含 `gc` 语法时才用共享谓词 `isViewType ∧ ¬needsDrop`，非 gc 程序走手写回退判定（元组任一分量是视图即算纯视图）；于是 `(Vec<i64>, []i64)` 及其可空形态上的 `own` 不移交，检查器接受、运行期 `DOUBLE_DROP`（探针 `H61`/`H63`/`H65`；基线同程序通过；含 gc 的对照 `H66` 正确）。
 - **必改清单：**
   1. 删去 `isViewExprType` 的手写回退分支，非 gc 程序同样只用检查器同一谓词（不论是否含 `gc` 都取得 `PredIndex`，或改读检查器写在 Core 节点上的结果），不得按语法形状特判。
@@ -171,7 +171,7 @@
 
 - **结论：** 退回返工
 - **验收线 / 日期：** `claude-acceptance`，2026-12-04（返工复核第 1 轮，验收对象 `c30dcfcd`）
-- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance_rework.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md)；本轮新增留出探针 [`rework/`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/)
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance_rework.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md)；本轮新增留出探针 [`rework/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/)
 - **上一轮问题：** 已根本修复。`gen.ts` `isViewExprType` 对 gc 与非 gc 程序统一走检查器同一谓词（`createPredIndex`），`H61`/`H63`/`H65` 不再 `DOUBLE_DROP`，回归 #186 + 撤回变异 M6b 锁住；本单健全性缺陷清零，上一轮 74 项留出探针全部符合。
 - **退回原因（只缺回归锁，不改实现）：** 验收线撤回变异 MR2 删去“非 gc 程序也构建 `PredIndex`”那一行后，E20 与语料全绿，只有留出探针 `H70`（D371 台账原始形态：非 gc 程序里 arena 守卫 `mut []T` 内层 `own m` 后外层再写读 `m`）报 `READ_MOVED`。E20 唯一含 arena 守卫 `own` 的 #185 带 `gc` 语法，碰不到非 gc 路径。
 - **必改清单：**

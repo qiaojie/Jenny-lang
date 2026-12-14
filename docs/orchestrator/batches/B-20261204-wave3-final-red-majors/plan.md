@@ -98,7 +98,7 @@
 
 - **做了什么**：这一单修好了 8 个编译器问题：while 条件里的临时值被提前释放，?. 可选链复制独占值和泄漏，闭包 own 捕获重复释放，own 临时值解构后被借用，可空 gc 引用调 take 跑不起来，共享字段 own 之后再读报“已移出”，被拒程序进运行时留下 GC 残根，还有两处报错文案推荐了不存在的写法。我另写了一批测试，覆盖本地、跨模块导入、模块限定名、同名类型和 .jni/.jn 配对五个方面：修复后全部通过，换到修复前的代码上大量失败。我又逐个撤掉修复点：9 刀能被测试抓到，另 2 刀撤掉后在参考执行里看不出任何差别，属于观察不到的实现细节，不影响安全。所以通过，全仓开放的红色严重缺陷归零。另外发现一个旧问题：“宿主写 own、载荷也写 own”的写法会被误判报错，修复前就有，与本单无关，已登记为 D380 留后续处理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m33s · 测试耗时 5m46s · Token 11.60M（in 150 / out 60.8k / think 16.7k / cache 11.31M） · $5.27 · 79 轮
-- **相关产出**：提交 `42616348` · [docs/tests/2026-12-04_wave3_final_red_majors_acceptance.md](../../../tests/2026-12-04_wave3_final_red_majors_acceptance.md) · [docs/tests/2026-12-04_wave3_final_red_majors_acceptance_probes/A1_gc_nullable_take.jn](../../../tests/2026-12-04_wave3_final_red_majors_acceptance_probes/A1_gc_nullable_take.jn)（共 19 个探针文件） · [docs/handoff/T-20261204-wave3-final-red-majors.md](../../../handoff/T-20261204-wave3-final-red-majors.md)
+- **相关产出**：提交 `42616348` · [docs/tests/2026-12-04_wave3_final_red_majors_acceptance.md](../../../tests/2026-12-04_wave3_final_red_majors_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_acceptance_probes/A1_gc_nullable_take.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_acceptance_probes/A1_gc_nullable_take.jn)（共 19 个探针文件） · [docs/handoff/T-20261204-wave3-final-red-majors.md](../../../handoff/T-20261204-wave3-final-red-majors.md)
 
 #### 步骤 8：合入本地 develop 并关闭（2026-12-04 20:03:46 +09:00）
 

@@ -81,7 +81,7 @@
 
 - **做了什么**：这一单把语言规范全面切换到新的 17 章正式版，删掉了旧的三个规范目录，并按您拍板的 G-56～G-58 改了三处规范措辞。我逐项核对过：编译器自动生成的文件只变了出处路径，没有任何语义变化；三处措辞修订用实际程序验证过，与编译器现在的行为一致；全仓已经没有指向旧目录的有效链接，死链从 179 个降到 178 个。所以判定通过。另外记了两条后续小活，不影响合入：一是零债清单还缺一条测试锁，从清单删掉一章时测试不会报警；二是编译器报错文案、代码注释和几份规则文档里还写着旧卷号，需要另开单统一换成新代号。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m45s · 测试耗时 29m44s · Token 10.04M（in 150 / out 47.0k / think 9.4k / cache 9.86M） · $3.98 · 77 轮
-- **相关产出**：提交 `44bbe2be` · [docs/tests/2026-12-05_spec_clean_cutover_acceptance.md](../../../tests/2026-12-05_spec_clean_cutover_acceptance.md) · [docs/tests/2026-12-05_spec_clean_cutover_probes/g56a.jn](../../../tests/2026-12-05_spec_clean_cutover_probes/g56a.jn)（共 6 个探针文件） · [docs/handoff/T-20261205-spec-clean-cutover.md](../../../handoff/T-20261205-spec-clean-cutover.md)
+- **相关产出**：提交 `44bbe2be` · [docs/tests/2026-12-05_spec_clean_cutover_acceptance.md](../../../tests/2026-12-05_spec_clean_cutover_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_cutover_probes/g56a.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_cutover_probes/g56a.jn)（共 6 个探针文件） · [docs/handoff/T-20261205-spec-clean-cutover.md](../../../handoff/T-20261205-spec-clean-cutover.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事

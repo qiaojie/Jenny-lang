@@ -105,7 +105,7 @@
 
 - **做了什么**：这一单只改规范和内建登记，没动编译器逻辑。我把两批拍板逐条和改后的规范对了一遍，没发现超出拍板的内容；gc 仍关在 E0109 门禁里，门禁内外的写法和基线逐个对比都一样。用户能看到的变化只有一个：故障码枚举多了 GcCycleLeakDetected，所以列满旧 15 个变体、不写通配的 match 现在会报“不穷尽”，这是 P-04 拍板的预期结果。另外登记了两条留给 S2.4 的问题：一是 gc 字段能不能借成栈 dyn，规范里三处写法不一，基线就有这个分歧，需要您到时拍板；二是 weak() 方法的约束只写在说明里，没写进签名。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m38s · 测试耗时 13m35s · Token 11.20M（in 116 / out 46.7k / think 17.5k / cache 10.94M） · $4.85 · 60 轮
-- **相关产出**：提交 `6bd85d6e` · [docs/tests/2026-11-26_s2_4_0_gc_spec_acceptance.md](../../../tests/2026-11-26_s2_4_0_gc_spec_acceptance.md) · [docs/tests/2026-11-26_s2_4_0_gc_spec_probes/H01_fault_name.jn](../../../tests/2026-11-26_s2_4_0_gc_spec_probes/H01_fault_name.jn)（共 12 个探针文件） · [docs/handoff/T-20261127-s2-4-0-gc-spec.md](../../../handoff/T-20261127-s2-4-0-gc-spec.md)
+- **相关产出**：提交 `6bd85d6e` · [docs/tests/2026-11-26_s2_4_0_gc_spec_acceptance.md](../../../tests/2026-11-26_s2_4_0_gc_spec_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/H01_fault_name.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/H01_fault_name.jn)（共 12 个探针文件） · [docs/handoff/T-20261127-s2-4-0-gc-spec.md](../../../handoff/T-20261127-s2-4-0-gc-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

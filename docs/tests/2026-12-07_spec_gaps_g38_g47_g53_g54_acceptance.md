@@ -4,7 +4,7 @@
 > **验收对象**：`develop` `cd84e9f8`（实现提交 `5cc386f1` + 任务日志 `cd84e9f8`）；基准 `928f1142`（导出副本取 `62824177`，两者只差一份 `docs/log/tasks/` 任务日志，对编译器、语料、规范零影响）
 > **实施方**：`agy-code`
 > **结论**：**退回返工**（2 项必改 + 1 项文档修正；`G-38`、`G-54` 分项核对通过）
-> **留出探针**：[`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs`](./2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs)
+> **留出探针**：[`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs)
 
 ---
 

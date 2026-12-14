@@ -4,7 +4,7 @@
 - **日期**：2026-11-28
 - **验收对象**：`a852cf3a`（返工主体 `8b3e2c4a`；相对上一轮验收提交 `a79e2c8b` 编译器源码与 `library/` 零改动，相对 merge-base `240061e6` 改动 49 个文件）
 - **首轮报告**：[`2026-11-28_d298_typeset_sig_spec_acceptance.md`](./2026-11-28_d298_typeset_sig_spec_acceptance.md)（退回原因：撤回变异 M5 漏测）
-- **留出探针**：沿用首轮目录 [`2026-11-28_d298_typeset_sig_spec_acceptance_probes/`](./2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)，本轮未新增格
+- **留出探针**：沿用首轮目录 [`2026-11-28_d298_typeset_sig_spec_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)，本轮未新增格
 - **结论**：**已验收**
 
 ## 1. 门禁实测（主控在导出副本上代跑，直接采用）

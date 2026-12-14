@@ -142,7 +142,7 @@ interface ExclTagNode {
 
 ### 0.3 四张微矩阵与附录 A.9 双轨探针覆盖缺口审计
 
-基线实测：`P38-1`（`039a3669`）已新增 42 条 `spec_corpus` 用例（`E0106-N87..N96/P27..P28`、`E0202-N135..N142/P32`、`E0203-N61..N67`、`E0325-P4..P5`、`E0327-N9..N10`、`E0340-N9`、`E0345-N426..N427`、`E0515-N80..N85`、`W0203-N8`）。对照 [`docs/tests/2026-12-03_p38_review_probes/`](../../tests/2026-12-03_p38_review_probes/) 16 个探针与提案 §5 四张微矩阵，精确缺口如下：
+基线实测：`P38-1`（`039a3669`）已新增 42 条 `spec_corpus` 用例（`E0106-N87..N96/P27..P28`、`E0202-N135..N142/P32`、`E0203-N61..N67`、`E0325-P4..P5`、`E0327-N9..N10`、`E0340-N9`、`E0345-N426..N427`、`E0515-N80..N85`、`W0203-N8`）。对照 [`docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/`](../../design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/) 16 个探针与提案 §5 四张微矩阵，精确缺口如下：
 
 #### 1. 附录 A.9 16 探针双轨锁死审计
 
@@ -518,7 +518,7 @@ interface ExclTagNode {
 
 - **代码提交**：`56bfbb4e`（`[agy-code] fix(jrt): 对齐临时独占标签借用区间并补齐 P38-2 返工锁`）；
 - **干净导出副本验收探针（`git archive 56bfbb4e` → `/tmp/jenny_p38_2_rework_export_*`）**：
-  - `bash docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/run.sh "$TMPDIR"`：**EXIT 0，51 / 51 项（33 组探针）全部 OK**（`K01`–`K08` check+run 全 OK、`F01`–`F10` check+run 全 OK、`B01` × 14 全 `want=EXCLUSIVE_VIOLATION OK`、`B02` `want=EXCLUSIVE_VIOLATION OK`）；
+  - `bash docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/run.sh "$TMPDIR"`：**EXIT 0，51 / 51 项（33 组探针）全部 OK**（`K01`–`K08` check+run 全 OK、`F01`–`F10` check+run 全 OK、`B01` × 14 全 `want=EXCLUSIVE_VIOLATION OK`、`B02` `want=EXCLUSIVE_VIOLATION OK`）；
 - **类型检查、性能剖析与文档审计**：
   - `npm --prefix tools run typecheck`：**0 错误**；`cd compiler && npm run typecheck`：**0 错误**；
   - `cd compiler && node tests/runtime/profiler_tests.ts`：**14 / 14 passed**；

@@ -26,7 +26,7 @@
 
 ## 2. 五维留出探针（实施前未公开）
 
-脚本是 [`2026-11-22_d72_d226_cleanup_probes/run_probes.mjs`](./2026-11-22_d72_d226_cleanup_probes/run_probes.mjs)，用法 `node … <仓库根>`。每个探针在系统临时目录里单独落成一个包目录，跑完即删。D72 用的依赖夹具 `HOLD_DEP` 单独 `check` 零诊断，是合法程序。夹具里的 `wrap(h) -> str { return h.get() }` 经方法调用返回视图，流摘要必须拿到定型后的 `inst` 才能求准。反例都用 `run --unchecked` 确认运行期真有违例（`UAF`），排除误报。
+脚本是 [`2026-11-22_d72_d226_cleanup_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs)，用法 `node … <仓库根>`。每个探针在系统临时目录里单独落成一个包目录，跑完即删。D72 用的依赖夹具 `HOLD_DEP` 单独 `check` 零诊断，是合法程序。夹具里的 `wrap(h) -> str { return h.get() }` 经方法调用返回视图，流摘要必须拿到定型后的 `inst` 才能求准。反例都用 `run --unchecked` 确认运行期真有违例（`UAF`），排除误报。
 
 **提交态实测：17/17 通过**；另有 `K01` 一项记录为既有缺口。
 
@@ -53,7 +53,7 @@
 
 ## 3. 撤回变异（本线独立 5 刀，每刀在临时副本只动一处）
 
-脚本是 [`2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs`](./2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs)，用法 `node … <仓库根> <M1..M5>`。
+脚本是 [`2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs)，用法 `node … <仓库根> <M1..M5>`。
 
 | 刀 | 撤回点 | 实测 | 判定 |
 | :-: | :--- | :--- | :--- |

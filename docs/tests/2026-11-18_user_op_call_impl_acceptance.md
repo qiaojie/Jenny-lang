@@ -56,7 +56,7 @@ M4 是**等价变异**：`r05`、`v09` 在这个变异体上仍然报 `E0339`，
 
 ## 4. 留出探针（基准 `8015caeb` → 当前）
 
-见 [`2026-11-18_user_op_call_impl_acceptance_probes/`](./2026-11-18_user_op_call_impl_acceptance_probes/)。
+见 [`2026-11-18_user_op_call_impl_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_impl_acceptance_probes/)。
 
 | 探针 | 写法 | 基准 | 当前 | 判断 |
 | :--- | :--- | :--- | :--- | :--- |

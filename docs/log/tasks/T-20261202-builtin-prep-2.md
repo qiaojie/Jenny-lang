@@ -190,7 +190,7 @@
   "expected_new_reject": [],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn",
     "library/archive/v2.0_std/str/str_view.jn",
     "library/archive/v2.0_std/time/clock.jn"
   ]
@@ -225,7 +225,7 @@
 ## 需留意事项（告知）
 
 1. **第 0 步 `impact-predict` 遗漏 `docs/tests/` 与 `library/archive/v2.0_std/` 检索目录，实测 `impact_scan` 检出 3 处纯 `otherChange`（新增拒绝 0、新增接受 0）**：
-   - `docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn`（错误 `1→1`）：源码为 `return s.as_str().trim()`，基准因 `str` 无 `trim` 报 `E0339`，现因 `str.trim` 已落地且 `ret_view = "selfIn"` 正确改报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`；
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn`（错误 `1→1`）：源码为 `return s.as_str().trim()`，基准因 `str` 无 `trim` 报 `E0339`，现因 `str.trim` 已落地且 `ret_view = "selfIn"` 正确改报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`；
    - `library/archive/v2.0_std/str/str_view.jn`（错误 `175→170`）：归档只读旧库调用 `str.byte_at` 的 8 处 `E0339` 消退，其中 3 处因旧库与 `i64` 比较露出 `E0345`；
    - `library/archive/v2.0_std/time/clock.jn`（错误 `97→94`）：归档只读旧库调用 `str.byte_at` 的 3 处 `E0339` 消退。
    - `benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn`（核对补充 #8 关注点）实测 **0 差异**。

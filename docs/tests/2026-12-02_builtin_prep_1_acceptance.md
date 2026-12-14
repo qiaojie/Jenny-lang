@@ -4,7 +4,7 @@
 - **验收对象：** 合并提交 `86b9ba94`（`orch/T-20261202-builtin-prep-1` 合入 `develop` `788c23af`）；验收 worktree 起点 `a030b7ab` 比它只多一笔主控 fuzz 种子登记
 - **基线：** merge-base `788c23af`（只读导出副本 `/tmp/jenny_orch_export_qmDm8V`）
 - **交接单：** [`T-20261202-builtin-prep-1.md`](../handoff/T-20261202-builtin-prep-1.md)；**任务日志：** [`T-20261202-builtin-prep-1.md`](../log/tasks/T-20261202-builtin-prep-1.md)
-- **留出探针：** [`2026-12-02_builtin_prep_1_probes/`](./2026-12-02_builtin_prep_1_probes/README.md)
+- **留出探针：** [`2026-12-02_builtin_prep_1_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_builtin_prep_1_probes/README.md)
 - **结论：已验收**（回执 `PASS_WITH_NOTES`：本单修复合格；另登记 1 条范围外、基线既有的测试工具假阳性 `D364`）
 
 ## 1. 本单做了什么（摘要）
@@ -44,7 +44,7 @@
 
 ## 4. 五维留出探针
 
-跑法：`bash docs/tests/2026-12-02_builtin_prep_1_probes/run_probes.sh <仓库根>`。待验副本 **37 / 37 符合**；基线副本 7 / 37 符合（其余是新功能在基线不存在，报 `E0339` 未知方法等，属预期）。
+跑法：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-02_builtin_prep_1_probes/run_probes.sh <仓库根>`。待验副本 **37 / 37 符合**；基线副本 7 / 37 符合（其余是新功能在基线不存在，报 `E0339` 未知方法等，属预期）。
 
 | 编号 | 维度 | 内容 | 期望 | 待验实测 | 基线实测 |
 | :-- | :-- | :-- | :-- | :-- | :-- |

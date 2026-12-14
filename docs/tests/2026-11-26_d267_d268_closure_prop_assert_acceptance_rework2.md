@@ -3,7 +3,7 @@
 - **验收线：** claude-acceptance（`opus-high`），2026-11-26
 - **验收对象：** `orch/T-20261126-d267-d268-closure-prop-assert` @ `0a47a0da`（相对 merge-base `dc451210` 改动 75 个文件；相对上一轮验收对象 `d4927c0d` 的编译器增量只有 `resolve/stamp_package.ts`、`tests/runtime/exec_tests.ts`、`tests/spec_corpus/E0345/E0345-P94.jn`）
 - **前序：** [第 1 次复核报告](./2026-11-26_d267_d268_closure_prop_assert_acceptance_rework.md)（退回：R1 健全性、R2 测试锁）；用户决策 Q3 选 A（继续返工）。
-- **探针：** 本轮 [`2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/`](./2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/README.md)；上一轮探针全部复跑。
+- **探针：** 本轮 [`2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/README.md)；上一轮探针全部复跑。
 - **结论：** **已验收**（有告知项）。`D267`、`D268`、`D270` 都是根本修复；本单健全性缺陷 0。
 
 ## 1. 主控实测事实（直接采用，未重跑）

@@ -5,7 +5,7 @@
 - **验收对象：** `orch/T-20261125-d242-d245-decl-rules` @ `2cc95923`（相对 merge-base `dd856477`，改动 112 个文件）
 - **对照基线：** merge-base `dd856477` 只读导出副本
 - **交接单：** [`T-20261125-d242-d245-decl-rules.md`](../handoff/T-20261125-d242-d245-decl-rules.md)；任务日志：[`T-20261125-d242-d245-decl-rules.md`](../log/tasks/T-20261125-d242-d245-decl-rules.md)
-- **留出探针：** [`2026-11-25_d242_d245_rework_probes/`](./2026-11-25_d242_d245_rework_probes/README.md)
+- **留出探针：** [`2026-11-25_d242_d245_rework_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_d242_d245_rework_probes/README.md)
 
 ## 1. 主控实测事实（照录，未重跑）
 
@@ -53,7 +53,7 @@
 
 ## 5. 留出探针（五维）
 
-完整表见[探针 README](./2026-11-25_d242_d245_rework_probes/README.md)。
+完整表见[探针 README](../design/archive/v0.2-acceptance-probes/2026-11-25_d242_d245_rework_probes/README.md)。
 
 - **A（D242）**：本地（`impl` 内 `self` 同型 / 异型、泛型 `impl`、别名实参、别名被测值、嵌套变体载荷、元组载荷、`str`、`gc`、类型形参字段、`catch` 后 `AnyError`、`dyn` 向下转型正例）、成员导入 + 模块限定 + 跨包同名（枚举变体正反）、配对 `.jni`（枚举 / 结构正反）共 15 个探针，**全部符合期望**，近邻正例零误拒。
 - **B（D245 ② B2）**：`@tls static` 持含 `BumpArena` 结构零诊断（基线 `E0713`）。✅

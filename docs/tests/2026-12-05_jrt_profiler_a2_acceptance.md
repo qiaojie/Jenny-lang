@@ -3,7 +3,7 @@
 - **验收线**：`claude-acceptance`（独立验收，编排批次 `B-20261205-jrt-profiler-a2`）
 - **验收对象**：`7fbd102a`（相对 merge-base `1182a735`，16 个文件；核心实现提交 `ae277352`）
 - **交接单**：[`docs/handoff/T-20261205-jrt-profiler-a2.md`](../handoff/T-20261205-jrt-profiler-a2.md)
-- **留出探针目录**：[`2026-12-05_jrt_profiler_a2_probes/`](./2026-12-05_jrt_profiler_a2_probes/)
+- **留出探针目录**：[`2026-12-05_jrt_profiler_a2_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/)
 - **实测日期**：2026-12-06（宿主机 2 核，验收期间 `load average` 2.3–3.4，有其他批次并行）
 - **结论**：**退回返工**（实现本身经全语料与五维探针核对正确；3 处交接单点名的行为没被 `E45` 锁住，撤回后 `E45` 仍 22/22 全绿，按 [验收 SOP](../rules/acceptance_sop.md) §4 第 3 条判漏测，退回补锁死断言）
 
@@ -59,13 +59,13 @@
 
 | 编号 | 维度 / 对象 | 构造 | 期望 | 实测（待验 `7fbd102a`） |
 | :-: | :--- | :--- | :--- | :--- |
-| `H01` | 全语料开/关态语义零入侵 | [`corpus_parity.ts`](./2026-12-05_jrt_profiler_a2_probes/corpus_parity.ts)：规范语料 + 35 号 + seed_10 中检查器接受或拒绝的 3043 个单元，开态跑 5550 次，比对 `TestOutcome`（去掉 profile）、`events`、`minorEvents`、`stepCount` | 全等 | **3042/3043 全等**；唯一差异 `E0347-N3`，见下方说明 |
+| `H01` | 全语料开/关态语义零入侵 | [`corpus_parity.ts`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/corpus_parity.ts)：规范语料 + 35 号 + seed_10 中检查器接受或拒绝的 3043 个单元，开态跑 5550 次，比对 `TestOutcome`（去掉 profile）、`events`、`minorEvents`、`stepCount` | 全等 | **3042/3043 全等**；唯一差异 `E0347-N3`，见下方说明 |
 | `H02` | 全语料帧栈平衡 | 同上，在每次结果为 pass 的 `endTest` 结算前读 `fnStack` / `loopStack` | 两个栈都已空 | **残余帧单元 0** |
 | `H03` | 全语料 Arena 守恒 | 同上，源码含 arena 的 159 个单元，`elide` 开/关两侧都 pass 的 180 对 | `rtChecks(on) + elidedHits(on) == rtChecks(off)` | **守恒破缺 0**（语料里累计命中 4 次；`12b` 是专门构造的高命中用例） |
-| `H04` | 关态逐字节零差异 | [`offstate_bytes.ts`](./2026-12-05_jrt_profiler_a2_probes/offstate_bytes.ts)：同一语料分别用基线树和待验树的 `generateJs` 生成，默认选项和 `elideArenaChecks: true` 各一次 | 逐字节相同 | **6408/6408 一致** |
-| `H05` | 维度 1 本地 / 2 成员导入 / 3 模块限定 / 4 同名异源 | [`fixtures/h05_multimod_pkg`](./2026-12-05_jrt_profiler_a2_probes/fixtures/h05_multimod_pkg/)：同一个包里 `case` 和 `case.a` 两个模块，用 `import case.a.{helper}` 导入成员，写 `a.work(...)` 限定调用；`case.work` 与 `case.a.work` 同名；另有 `continue :outer` 和普通 `break` 的成对写法、递归 | 测试体直接调 `helper` / `a.work` 时 target 为 0；经目标函数间接调用时计入 target；两个同名 `work` 在 `topFunctions` 里分成两条，target 只计 `case.work`；`continue :outer` 与 `break` 两版内层循环的 steps / trips 相同；递归 `inclusiveSteps` 不重复累加 | **全部符合**（直接调用时 target steps=0；间接调用 35/35；同名的两条各 35，target 只有 35；两版内层循环都是 steps 16 / trips 4；`rec` calls=7、incl=14） |
-| `H06` | 维度 5 配对 `.jni` + `.jn` | [`fixtures/h06_paired`](./2026-12-05_jrt_profiler_a2_probes/fixtures/h06_paired/)：`.jn` 里实现 `impl` 方法、`@operator("+")`、用户 `drop`、方法里的循环中 `raise` 再在调用方 `catch`；测试体闭包分两种：直接调用、作为回调传给目标函数；外层预分配 `Vec` 传给目标函数 `push` | `@operator` 只计 1 次调用；闭包直接调用时 target 为 0，回调时计入；`raise` 跨循环后循环外的步数不计入 `inLoop`；外层 `Vec` 不计入 target 空间；从 `.jn` 或 `.jni` 进入，target 结果相同 | **全部符合**（`Pt.add` calls=1；直接调用 target 0、回调 18；`t_try_in_loop` 的 whole inLoop=18，正好等于该循环的 steps；`t_outer_vec` 的 target space 为 n/a；两种入口输出相同） |
-| `H07` | 循环内早退时外层局部的 drop 归属 | [`fixtures/h07_ret_in_loop_drop`](./2026-12-05_jrt_profiler_a2_probes/fixtures/h07_ret_in_loop_drop/)：函数先声明带用户 `drop` 的局部（drop 体内有循环），再在 `while` 里 `return` | 外层局部的 drop 不算进被 `return` 打断的那个循环 | **符合**：`m3.jn:15:3` steps=9，whole inLoop=20（=9 + drop 自身循环的 11）。这个探针也是撤回变异 `V3` 的判据 |
+| `H04` | 关态逐字节零差异 | [`offstate_bytes.ts`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/offstate_bytes.ts)：同一语料分别用基线树和待验树的 `generateJs` 生成，默认选项和 `elideArenaChecks: true` 各一次 | 逐字节相同 | **6408/6408 一致** |
+| `H05` | 维度 1 本地 / 2 成员导入 / 3 模块限定 / 4 同名异源 | [`fixtures/h05_multimod_pkg`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/fixtures/h05_multimod_pkg/)：同一个包里 `case` 和 `case.a` 两个模块，用 `import case.a.{helper}` 导入成员，写 `a.work(...)` 限定调用；`case.work` 与 `case.a.work` 同名；另有 `continue :outer` 和普通 `break` 的成对写法、递归 | 测试体直接调 `helper` / `a.work` 时 target 为 0；经目标函数间接调用时计入 target；两个同名 `work` 在 `topFunctions` 里分成两条，target 只计 `case.work`；`continue :outer` 与 `break` 两版内层循环的 steps / trips 相同；递归 `inclusiveSteps` 不重复累加 | **全部符合**（直接调用时 target steps=0；间接调用 35/35；同名的两条各 35，target 只有 35；两版内层循环都是 steps 16 / trips 4；`rec` calls=7、incl=14） |
+| `H06` | 维度 5 配对 `.jni` + `.jn` | [`fixtures/h06_paired`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/fixtures/h06_paired/)：`.jn` 里实现 `impl` 方法、`@operator("+")`、用户 `drop`、方法里的循环中 `raise` 再在调用方 `catch`；测试体闭包分两种：直接调用、作为回调传给目标函数；外层预分配 `Vec` 传给目标函数 `push` | `@operator` 只计 1 次调用；闭包直接调用时 target 为 0，回调时计入；`raise` 跨循环后循环外的步数不计入 `inLoop`；外层 `Vec` 不计入 target 空间；从 `.jn` 或 `.jni` 进入，target 结果相同 | **全部符合**（`Pt.add` calls=1；直接调用 target 0、回调 18；`t_try_in_loop` 的 whole inLoop=18，正好等于该循环的 steps；`t_outer_vec` 的 target space 为 n/a；两种入口输出相同） |
+| `H07` | 循环内早退时外层局部的 drop 归属 | [`fixtures/h07_ret_in_loop_drop`](../design/archive/v0.2-acceptance-probes/2026-12-05_jrt_profiler_a2_probes/fixtures/h07_ret_in_loop_drop/)：函数先声明带用户 `drop` 的局部（drop 体内有循环），再在 `while` 里 `return` | 外层局部的 drop 不算进被 `return` 打断的那个循环 | **符合**：`m3.jn:15:3` steps=9，whole inLoop=20（=9 + drop 自身循环的 11）。这个探针也是撤回变异 `V3` 的判据 |
 
 **`H01` 唯一差异 `E0347-N3`**：被检查器拒绝的单元里，`p2(a)` 无条件递归到宿主 JS 栈溢出（`STACK_OVERFLOW`）。两侧结论完全相同（fault、`STACK_OVERFLOW: 调用栈溢出`、事件流一致），只有 `stepCount` 不同：关态 3788，开态 3676（另一次跑出 3677）。原因是 `run.ts:340` 捕获的是宿主 `RangeError`，栈溢出时的深度由每个 JS 帧的大小决定；开钩子后每帧多一个 `const __pf`，能递归的深度少了约 3%。这个深度不属于抽象机语义，同一棵树上多跑几次也会有 ±1 的抖动，所以不算本单的语义入侵，记入“需留意事项”。
 

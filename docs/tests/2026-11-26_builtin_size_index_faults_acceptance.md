@@ -3,7 +3,7 @@
 - **验收方：** `claude-acceptance`（手动单，2026-11-26）
 - **验收对象：** 分支 `T-20261126-builtin-size-index-faults` @ `d6808c9b`（实现提交 `a033bd53` + 日志补全 `d6808c9b`），基线 `develop` @ `59a0b130`
 - **交接单：** [`T-20261126-builtin-size-index-faults.md`](../handoff/T-20261126-builtin-size-index-faults.md)；任务日志：[`T-20261126-builtin-size-index-faults.md`](../log/tasks/T-20261126-builtin-size-index-faults.md)
-- **留出探针：** [`2026-11-26_builtin_size_index_faults_probes/`](./2026-11-26_builtin_size_index_faults_probes/README.md)
+- **留出探针：** [`2026-11-26_builtin_size_index_faults_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_builtin_size_index_faults_probes/README.md)
 - **结论：** **退回返工**（1 项实现与设计卡不符，另有 2 项测试 / 文档小缺口；行为本身全部符合裁定，无健全性缺陷）
 
 ## 1. 门禁实测（导出副本 `git archive d6808c9b`）
@@ -14,7 +14,7 @@
 | 回测清单 | `node tools/regress.ts --catalog` | 出处 309 个 ID，清单 309 个 ID，一致 |
 | 提交前查漏 | `node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base develop`（实施 worktree） | 全部通过 |
 | 补丁普查 | `patch_census.py <待验>/compiler <基线>/compiler` | `S=51 F=21 T=6 R=300(-1) W=108(+1) K=38 G=9`，与任务日志一致；语义检查器各文件 0 增减 |
-| 影响面 | `impact_scan.ts <基线> <待验>` | 5184 文件；新增拒绝 1（`docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn`，`FaultCode.ArenaSliceBadLength` 退役报 `E0339` ×3，与 impact-predict 一致）；新增接受 0；其他变化 0 |
+| 影响面 | `impact_scan.ts <基线> <待验>` | 5184 文件；新增拒绝 1（`docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn`，`FaultCode.ArenaSliceBadLength` 退役报 `E0339` ×3，与 impact-predict 一致）；新增接受 0；其他变化 0 |
 | 新种子 fuzz | `fuzz.ts --n 3000 --seed 20280027 --show 0` | 变异体 2214；健全性缺陷 **0（内存）/ 0（类型）**；R5b 0；种子已登记 `docs/tests/fuzz_seeds.json` |
 
 ## 2. 五维留出探针（实施前未公开）
@@ -102,7 +102,7 @@
   - `reserve` 已经能由 `ensures self.cap() >= self.len() + additional` 识别，按名字的那一支可以去掉。
   - `truncate` 属于“非分配尺寸”，目前蓝图里没有能区分它的契约。以后再加同类接口时，建议在 `.jni` 里用属性或契约显式写明，不再按方法名分类。
 - **合并顺序：** 本单与 `P-26` 都改 next/08（运行期故障表与诊断表），后合入的一方要手工解冲突，并重跑 `diag-sync`。
-- 历史探针 `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn` 因 `FaultCode.ArenaSliceBadLength` 退役而报 `E0339`，属预期内变化，历史证据不改。
+- 历史探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn` 因 `FaultCode.ArenaSliceBadLength` 退役而报 `E0339`，属预期内变化，历史证据不改。
 - 台账 `D278`、`D279`、`T14`、`G-37` 本轮不追加“已验收”，返工复核通过后再追加。
 
 ## 流程摩擦

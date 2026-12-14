@@ -14,7 +14,7 @@
 
 1. **逐条基线复现与根因落点核对**：在干净基线导出副本上复现全部 3 条台账，给出**单一权威定义处**的根治设计卡（零平行表、零按语法形状特判）：
    - **`D381`（`new gc` 构造与函数体内局部 `gc` / `gc?` 类型标注内层为视图结构体漏报 `E0203`，`jrt` 报 `[STALE_REF]`）**：
-     - **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn`（实测 0 诊断；`run --fn u_vec_drop` / `u_stack_loop` / `u_vec_realloc` 均报 `[STALE_REF]`）。
+     - **复现**：`node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn`（实测 0 诊断；`run --fn u_vec_drop` / `u_stack_loop` / `u_vec_realloc` 均报 `[STALE_REF]`）。
      - **已知线索核查**：
        1. `compiler/src/verify/decl_check/bounds.ts`（`checkRefCtorInnerBoxable` `:497–566`）：在 `inFnWithBody === true` 时刻意跳过 `heap`/`gc`/`arena` 的 `E0203`，注释称交由 `ownership_checker.checkViewContainer` 唯一报 `E0203`；
        2. `compiler/src/verify/ownership_checker.ts`（`:1948–1959`）：局部绑定里 `this.checkViewContainer(ty, st.span)` 被放进了 `if (this.isViewTy(ty))` 分支内部——而 `gc Box` / `gc? Box` / `gc? []i64` / `heap? Box` / `Vec<Box>` 外层并非视图，导致函数体内局部标注与表达式位 `new gc Box { ... }`（如直传实参/返回值/弃值位）全部漏检！
@@ -35,7 +35,7 @@
 ## 1. 必读
 
 - 台账卡片：[`docs/ledger/compiler.md`](../ledger/compiler.md)（`D381`、`D386`、`D387` 详情卡）
-- 基线探针：[`docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn)
+- 基线探针：[`docs/design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn`](../design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn)
 - 现行规范：[`R07`](../design/specs/reference/07_storage_classes.md)、[`R08`](../design/specs/reference/08_ownership_and_borrowing.md)、[`R09`](../design/specs/reference/09_views_and_origin.md)、[`R13`](../design/specs/reference/13_gc_and_managed_heap.md)、[`R14 §1.7.1`](../design/specs/reference/14_grammar_reference.md)
 - 关键源码：`compiler/src/verify/decl_check/bounds.ts`、`compiler/src/verify/decl_check/check.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/src/verify/borrow_cfg/{build,types,ir}.ts`、`compiler/src/core/types.ts`、`compiler/src/verify/effect_inferencer.ts`、`compiler/src/backend/js/gen.ts`、`compiler/runtime/jrt.ts`
 

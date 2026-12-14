@@ -18,7 +18,7 @@
 
 **核对实施方的数字**：regress 42/42、E16 `2548/2548`、E42 `formal_lags=0` / `compiler_lags=20`、`impact_scan` 6118 可比文件零变化、X1–X5 全过，均与主控实测一致。日志 §4 表末行 `preflight` 写的是“将于日志提交后执行并核验退出码 0”，不是实测值（铁律 7）；主控 PREFLIGHT 阶段已实测通过，返工时请把该行改成实测结论或删去。
 
-## 2. 留出探针（五维；输入与脚本见 [`2026-11-28_next00_matrix_sync_acceptance_probes/`](./2026-11-28_next00_matrix_sync_acceptance_probes/)，在仓根执行 `bash docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/run_probes.sh <仓根>` 可逐格复现）
+## 2. 留出探针（五维；输入与脚本见 [`2026-11-28_next00_matrix_sync_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/)，在仓根执行 `bash docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/run_probes.sh <仓根>` 可逐格复现）
 
 每格跑 `check` 与 `check --allow-vnext` 两遍；基线副本与待验两侧输出**逐字相同**（编译器零改动的预期），下表只列一份。
 

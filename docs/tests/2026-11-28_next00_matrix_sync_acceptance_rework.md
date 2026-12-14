@@ -28,7 +28,7 @@
 | 2. 补语料 `AS<str>`、`AS<ViewS>` → `E0327` | `E0327-N7`（`AS<str>`）、`E0327-N8`（`AS<ViewS>`）各一文件，`expect: E0327`；`regression_catalog.md` E16 更新为 2579 条 | ✅ |
 | 3. 日志 `preflight` 行改为实测 | 已改 | ✅ |
 
-## 3. 留出探针（追加到首轮目录 [`2026-11-28_next00_matrix_sync_acceptance_probes/`](./2026-11-28_next00_matrix_sync_acceptance_probes/)，`bash docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/run_probes.sh <仓根>` 复现）
+## 3. 留出探针（追加到首轮目录 [`2026-11-28_next00_matrix_sync_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/)，`bash docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/run_probes.sh <仓根>` 复现）
 
 首轮 17 个探针（L01–L12、M1–M3、P1–P2）在新基线副本与待验两侧重跑，结果与首轮完全相同、两侧逐字相同。复核轮新增 2 个格，专门对准返工措辞的边界：
 

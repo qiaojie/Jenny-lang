@@ -33,9 +33,9 @@
 | `d254.jn` 消除 `E0348` 后改报 `E0207` 属于健全拦截 | 已落地：`E0207-N80`（反例）和 `E0207-P35`（正例）。撤回变异 M7 证实 `E0207-N80` 锁住了视图判定 |
 | 保留 `Bx<T>` / `T?` 复合包装同源修复 | 已落地：`E0211-N59` / `N60`。撤回变异 M1 证实已锁住 |
 
-## 3. 五维留出探针（`docs/tests/2026-11-25_assoc_proj_category_probes/`）
+## 3. 五维留出探针（`docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/`）
 
-用法：`BASE=<基线副本>/compiler/src/jenny.ts bash docs/tests/2026-11-25_assoc_proj_category_probes/run.sh <探针>`。下表“基线 / 本单”两列是 `check --allow-vnext` 的诊断码实测。
+用法：`BASE=<基线副本>/compiler/src/jenny.ts bash docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/run.sh <探针>`。下表“基线 / 本单”两列是 `check --allow-vnext` 的诊断码实测。
 
 | 编号 | 维度 | 构造 | 基线 | 本单 | 规范期望 | 判定 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |

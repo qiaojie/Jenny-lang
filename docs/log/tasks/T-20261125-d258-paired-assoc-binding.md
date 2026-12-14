@@ -15,7 +15,7 @@
 
 | 复现场景 | 命令 | 起点实测（`68bf1e50`） | 隔离原型实测 |
 | :--- | :--- | :--- | :--- |
-| `C10`（同模块配对：`.jni` `Item=str` / `.jn` `Item=i64` + `via_gt(h)`） | `node docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs --only=C10` | `exit=1`，仅报 `E0345`（无 `E0114`；脚本因期望 `ANY_ERR` 记 `1/1`） | `exit=1`，报 `E0114,E0345`（`impl` 与 `fn get` 报 `E0114`，`via_gt` 保持失败关闭 `E0345`） |
+| `C10`（同模块配对：`.jni` `Item=str` / `.jn` `Item=i64` + `via_gt(h)`） | `node docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs --only=C10` | `exit=1`，仅报 `E0345`（无 `E0114`；脚本因期望 `ANY_ERR` 记 `1/1`） | `exit=1`，报 `E0114,E0345`（`impl` 与 `fn get` 报 `E0114`，`via_gt` 保持失败关闭 `E0345`） |
 | 报告 §4.3 跨模块变体（`dep.jni` `Item=str; fn get(self) -> Self.Item`，`dep.jn` `Item=i64; fn get(self) -> i64 { return 42 }`，`case.jn` 当 `str` 用） | `jenny check dep.jn` / `check dep.jni` / `check case.jn` / `run case.jn --fn f` | 三次 `check` 均 `exit=0`（0 诊断）；`run --fn f` `exit=1`，**`illtyped`：`jrt：未定义的方法 int.len`** | `check dep.jn` / `dep.jni` / `case.jn` 均 `exit=1` 报 **`E0114`**（在 `dep.jn` 的 `impl` 与 `fn get` 处） |
 | 跨包变体（`app` 依赖本地路径包 `acme`，`acme/mod.jni` vs `acme/mod.jn` 同上） | `jenny check mod.jn` / `run mod.jn --fn f` | `check mod.jn` `exit=0`（0 诊断）；`run --fn f` `exit=1`，**`illtyped`：`jrt：未定义的方法 int.len`** | `check mod.jn` `exit=1` 报 **`E0114`**（落点 `deps/acme/mod.jn`） |
 
@@ -245,19 +245,19 @@
 在独立导出副本上执行 `node compiler/tools/impact_scan.ts /tmp/d258-base /tmp/d258-proto --report-only`（耗时 200.5 秒）：
 - **可比文件：** `4777` 个（全仓全部 `.jn` / `.jni`，`library/`、`benchmarks/`、`compiler/tests/spec_corpus/` 均含在内）；
 - **相同：** `4775` 个；
-- **新增拒绝：** `1` 个 —— `docs/tests/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jni`（`0 → 1`，新增 `E0114`：`.jni` 声明 `impl Tr for K { fn t(self) -> i64 }`、`.jn` 实现 `impl Tr for K { fn t(mut self) -> i64 }`，基线因 `:545` 跳过无 `pub` 的 trait `impl` 方法而漏检）；
+- **新增拒绝：** `1` 个 —— `docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jni`（`0 → 1`，新增 `E0114`：`.jni` 声明 `impl Tr for K { fn t(self) -> i64 }`、`.jn` 实现 `impl Tr for K { fn t(mut self) -> i64 }`，基线因 `:545` 跳过无 `pub` 的 trait `impl` 方法而漏检）；
 - **新增接受：** `0` 个；
-- **其他诊断变化：** `1` 个 —— `docs/tests/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jn`（`1 → 2`，在原有 `E0511` 上补报真实违例 `E0114`）；
+- **其他诊断变化：** `1` 个 —— `docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jn`（`1 → 2`，在原有 `E0511` 上补报真实违例 `E0114`）；
 - **结论：** 全仓 **0 处规范合法程序被误拒**。
 
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jni"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jni"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/e07_trait_impl_method_sig/case.jn"
   ]
 }
 ```
@@ -327,7 +327,7 @@
 | 回测清单覆盖 | `cd compiler && node tools/regress.ts --catalog` | **309/309 一致** |
 | 新种子模糊测试 | `node tools/fuzz.ts --n 3000 --seed 2026112588 --show 0` | 语料种子 1954、变异体 2409、接受 357（干净 257，未验证 100）、**健全性缺陷 0（内存）/ 0（类型）**、R5b 0 |
 | `patch_census` | `python3 docs/tests/patch_census.py compiler` | `S=51, F=21, T=6, R=302, W=106, K=38, G=9`（对起点 `68bf1e50` **7 列全部 `+0`**） |
-| `D247/D248` 留出探针 | `node docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs` | **65/65 与期望一致**（`C10` 报 `E0114,E0345`；其余 64 格结论不变） |
+| `D247/D248` 留出探针 | `node docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs` | **65/65 与期望一致**（`C10` 报 `E0114,E0345`；其余 64 格结论不变） |
 | 撤回变异 M1 | 撤掉 `1a` 节 `AssocTypeBinding` 比对（`if (bt !== mt)`） | **红**（`58/61`：`E0114-N25`、`N30`、`N34` 缺 `E0114`） |
 | 撤回变异 M2 | 撤掉 `ser()` 中 `Self.Name` 展开分支 | **红**（`55/61`：`E0114-P11`、`P12`、`P13`、`P14`、`P15`、`P17` 多 `E0114`） |
 | 撤回变异 M3 | 撤掉第 `1` 节 `!b.isTraitImpl` 放行 | **红**（`60/61`：`E0114-N32` 缺 `E0114`） |
@@ -354,6 +354,6 @@
 | 全量回归（含 `--full`） | `cd compiler && node tools/regress.ts --full` | **41/41 通过**（E16 `2110` 条 `run 2081/2081`、`gap 25`、`known 4`；E16x `2110 × 5` 遍差异 0；E23/E24 健全性 0/0；E27/E28/E29 0 异常；E36 冲突 0；E37 15/15；E40 0 绕过） |
 | 回测清单覆盖 | `cd compiler && node tools/regress.ts --catalog` | **309/309 一致** |
 | 新种子模糊测试 | `node tools/fuzz.ts --n 3000 --seed 2026112589 --show 0` | 语料种子 1957、变异体 2393、接受 391（干净 267，未验证 124）、**健全性缺陷 0（内存）/ 0（类型）**、R5b 0 |
-| 独立验收留出探针 | `node docs/tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs` | **符合 24 / 不符 2**：`L01`、`L02`、`L14` 全部转为 `OK`（零诊断 + `run=0`）；仅范围外 `L15`（`D265`）与 `X02`（`G-38`）保持不符，其余 21 格结论不变 |
+| 独立验收留出探针 | `node docs/design/archive/v0.2-acceptance-probes/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs` | **符合 24 / 不符 2**：`L01`、`L02`、`L14` 全部转为 `OK`（零诊断 + `run=0`）；仅范围外 `L15`（`D265`）与 `X02`（`G-38`）保持不符，其余 21 格结论不变 |
 | `patch_census` | `python3 docs/tests/patch_census.py compiler` | `S=51, F=21, T=6, R=302, W=106, K=38, G=9`（7 列全 `+0`） |
 | 撤回变异 M1～M5 | M1～M4 同 §8.4；新增 **M5**（撤掉 `base === env.selfType` 走 `expandSelfAssoc`） | **5/5 全红**：M1 `61/64`（`N25`/`N30`/`N34` 缺 `E0114`）、M2 `55/64`（`P11`～`P15`/`P17`～`P20` 多 `E0114`）、M3 `63/64`（`N32` 缺 `E0114`）、M4 `60/64`（`N33` 缺 `E0114`、`P18`～`P20` 多 `E0114`）、**M5 `61/64`（`P18`/`P19`/`P20` 多 `E0114`）** |

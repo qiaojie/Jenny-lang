@@ -4,7 +4,7 @@
 - **验收对象**：`orch/T-20261205-spec-clean-1-foundation` @ `86c01731`（相对 merge-base `6e720213`，改动 10 个文件；规范提交 `6ee6cd2f`）
 - **基线副本**：`/tmp/jenny_orch_export_v7YOuF`（merge-base，只读）
 - **交接单**：[`T-20261205-spec-clean-1-foundation.md`](../handoff/T-20261205-spec-clean-1-foundation.md)；**任务日志**：[`T-20261205-spec-clean-1-foundation.md`](../log/tasks/T-20261205-spec-clean-1-foundation.md)
-- **留出探针**：[`2026-12-05_spec_clean_1_foundation_acceptance_probes/`](./2026-12-05_spec_clean_1_foundation_acceptance_probes/)（`mutation/` 14 刀撤回变异、`defect/` 基线既有缺陷复现）
+- **留出探针**：[`2026-12-05_spec_clean_1_foundation_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_1_foundation_acceptance_probes/)（`mutation/` 14 刀撤回变异、`defect/` 基线既有缺陷复现）
 - **结论**：**已验收**（有告知事项：新登记 `D382`、`D383`、`G-58`，均为基线既有或跨单交叉问题，不计入本单缺陷）
 
 ---

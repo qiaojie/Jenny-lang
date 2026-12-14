@@ -5,7 +5,7 @@
 - **验收对象**：`orch/T-20261126-s2-3-3-arena-closeout` @ `3f9d75e4`（merge-base `ad81ed1e`，改动 52 个文件）
 - **基线对照副本**：merge-base 导出副本（只读）
 - **结论**：**待用户裁定**（本单自身交付合格、健全性缺陷 0；但 G-39 落地时新增的两类静态 `E0202` 与现行规范明文不一致或规范未写，按铁律 1 需用户裁定后才能收尾）
-- **留出探针**：[`2026-11-26_s2_3_3_arena_closeout_acceptance_probes/`](./2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md)
+- **留出探针**：[`2026-11-26_s2_3_3_arena_closeout_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md)
 
 ---
 

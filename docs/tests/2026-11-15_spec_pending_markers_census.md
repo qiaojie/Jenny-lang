@@ -1,7 +1,7 @@
 # 规范“编译器待补 / 待实施”标记清点
 
 - **任务：** [`T-20261115-spec-pending-markers-census`](../handoff/T-20261115-spec-pending-markers-census.md)（`claude-acceptance` → `claude-code`，用户 2026-11-15 指定）
-- **起点：** `S2.2` 的 `1bd9343d`；探针在这个提交上跑，`node compiler/src/jenny.ts check`（涉及运行期的跑 `run --fn`），输出原样存在 [`2026-11-15_spec_pending_markers_census_probes/results.txt`](./2026-11-15_spec_pending_markers_census_probes/results.txt)。
+- **起点：** `S2.2` 的 `1bd9343d`；探针在这个提交上跑，`node compiler/src/jenny.ts check`（涉及运行期的跑 `run --fn`），输出原样存在 [`2026-11-15_spec_pending_markers_census_probes/results.txt`](../design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/results.txt)。
 - **状态：** 自检通过，待独立验收。
 
 ## 1. 清单与口径
@@ -63,7 +63,7 @@
 
 ## 2. 逐处核对
 
-下面每处都写：规范要求什么、怎么测的、实测结果、结论。探针文件都在 [`2026-11-15_spec_pending_markers_census_probes/`](./2026-11-15_spec_pending_markers_census_probes/)，逐文件诊断码汇总在 `results.txt`。
+下面每处都写：规范要求什么、怎么测的、实测结果、结论。探针文件都在 [`2026-11-15_spec_pending_markers_census_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/)，逐文件诊断码汇总在 `results.txt`。
 
 ### 2.1 `core/02` §2.2.1 `new` 接管操作数 —— 已实现
 
@@ -144,7 +144,7 @@
 
 ### 2.7 `next/00` §1.7.1 构造器组合矩阵 —— 部分实现
 
-用脚本 [`matrix.sh`](./2026-11-15_spec_pending_markers_census_probes/matrix.sh) 生成 14 个外层 × 7 个内层的形参类型 `fn bad(p: 外层 内层)`，`--allow-vnext`，结果在 `matrix_result.txt`：
+用脚本 [`matrix.sh`](../design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/matrix.sh) 生成 14 个外层 × 7 个内层的形参类型 `fn bad(p: 外层 内层)`，`--allow-vnext`，结果在 `matrix_result.txt`：
 
 | 行 | 与规范矩阵 |
 | :-- | :-- |

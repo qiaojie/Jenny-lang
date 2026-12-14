@@ -129,7 +129,7 @@ Q1=A 要求的两项都已根治：
 
 - **做了什么**：这一单的存储域代码我用自己写的程序对着参考执行实测过，行为是对的：栈上分配、Arena、句柄、GC 回收都没出错，也没有内存泄漏。退回有两个原因。第一，交接单要求多模块打通 enum，但只要在依赖模块里构造它自己的枚举值，C 代码就编不过。第二，我故意删掉“函数返回时回收栈空间”和“GC 认出栈上结构体里的指针”这两段代码，新加的测试依旧全部通过，说明这两处现在没有测试守着。四条返工项都是局部修复加补测试，可以直接交回实施线。另外我发现两个原有缺陷，已登记台账留后续处理：结构体和枚举变体同名时检查器会认错，C99 后端不支持泛型函数接收泛型结构体。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m16s · 测试耗时 2m31s · Token 12.72M（in 160 / out 57.8k / think 17.1k / cache 12.48M） · $5.13 · 82 轮
-- **相关产出**：提交 `9cb58d88` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance.md) · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+- **相关产出**：提交 `9cb58d88` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 
 #### 步骤 10：返工修改（第 1 轮）（2026-12-07 21:02:51 +09:00）
 
@@ -147,7 +147,7 @@ Q1=A 要求的两项都已根治：
 
 - **做了什么**：上一轮退回的四项都改好了，也都有测试守着。跨模块的枚举现在能正常编译运行，三个模块里各有一个同名枚举的情况也测过，没有问题。这次查出一个新问题：GC 要求一个指针变量失效后，在下一次分配内存之前，就要从“根”登记表里清掉。现在 C99 生成的代码在三种情况下漏清了：内层代码块结束、把变量移交给别的函数、循环进入下一轮。压力审计模式能直接报出来，参考执行没有这个问题。眼下因为运行时延迟释放内存，暂时没造成实际损坏，但这是规范和交接单明确要求的，而且内存紧张时会变成真实的越界访问，所以退回修复。修法清楚，实施线照做即可。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m5s · 测试耗时 2m19s · Token 12.66M（in 88 / out 39.1k / think 9.7k / cache 12.52M） · $4.04 · 45 轮
-- **相关产出**：提交 `13b63f0a` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 19 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+- **相关产出**：提交 `13b63f0a` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 19 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 
 #### 步骤 13：返工修改（第 2 轮）（2026-12-07 21:39:04 +09:00）
 
@@ -165,7 +165,7 @@ Q1=A 要求的两项都已根治：
 
 - **做了什么**：上一轮要求的两项修复都做到了，但复核又发现两处内存安全问题。第一处是 C99 后端没有为作实参的 gc 临时对象登记根，默认构建下就会访问已回收的对象。第二处是可空值模式绑定被转交后，源值被重复释放；它的 String 版本在基线上就已存在。第一处与上一轮问题同属"影子栈计划消费不完整"，已连续两轮复发，建议先出结构方案，再同批修复这两处。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m13s · 测试耗时 2m37s · Token 6.80M（in 120 / out 43.2k / think 11.0k / cache 6.63M） · $3.43 · 64 轮
-- **相关产出**：提交 `16921371` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 21 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+- **相关产出**：提交 `16921371` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 21 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 
 #### 步骤 16：人工决策 Q1（选 A）（2026-12-08 00:00:30 +09:00）
 
@@ -212,7 +212,7 @@ Q1=A 要求的两项都已根治：
 
 - **做了什么**：上次要求修的两处内存问题都修好了，新加的防漏检查也确认有效。但复核又发现一个新问题：写成"调用生成 gc 对象的函数、再取它的字段，作为参数传给别的函数"时，C99 版本会把那个函数调用执行两次。结果是副作用重复，正常编译下也会出现重复释放内存；参考解释器上同一程序没有问题。另外还登记了一个老问题：共用的降级层漏登记了这类临时对象，参考解释器上本来就会报审计错误。建议退回，这两处一起修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m1s · 测试耗时 1m57s · Token 7.05M（in 92 / out 43.0k / think 11.7k / cache 6.82M） · $3.73 · 47 轮
-- **相关产出**：提交 `3eb2c802` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 42 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+- **相关产出**：提交 `3eb2c802` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 42 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 
 #### 步骤 24：人工决策 Q3（选 A）（2026-12-08 01:39:33 +09:00）
 
@@ -236,7 +236,7 @@ Q1=A 要求的两项都已根治：
 
 - **做了什么**：上一轮发现的两个问题都修好了：取 gc 对象字段再传参时不再把函数调用多执行一遍，这类临时对象也都正确登记、不会被误回收。我又补了几十个刁钻写法的测试，包括带副作用计数和跨模块的场景，四种运行档全部通过，因此这一单验收通过。测试中另外发现三个老问题，在改动前的基线版本上同样存在，与本单无关，已登记台账留待排期。其中"函数直接返回一个往里加过元素的局部列表会被释放两次"影响面较大，建议优先修；另外，以后 C99 支持用户自定义运算符之前，必须先修好配套的 D406。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 22m7s · 测试耗时 2m11s · Token 12.34M（in 102 / out 45.3k / think 10.0k / cache 12.20M） · $4.05 · 52 轮
-- **相关产出**：提交 `21eeb84e` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 55 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+- **相关产出**：提交 `21eeb84e` · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 55 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 
 #### 步骤 28：合入本地 develop 并关闭（2026-12-08 02:38:22 +09:00）
 

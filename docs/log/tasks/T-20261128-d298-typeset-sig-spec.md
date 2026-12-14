@@ -32,8 +32,8 @@
 
 | 维度 | 格说明 | 已有 `D296` 语料 | 本单新增语料 | 实测结果 |
 | :--- | :--- | :--- | :--- | :--- |
-| 反例 1 | 形参类型不同 + 字面量实参（[`h07f_d296_param_lit.jn`](../../tests/2026-11-26_p29_tuple_step1_acceptance_probes/h07f_d296_param_lit.jn) 同构） | — | `E0345-N416.jn` | 单报 `E0345` |
-| 反例 2 | `self` 模态不同 + `mut a: T` 调用（[`h07e_d296_mut_self.jn`](../../tests/2026-11-26_p29_tuple_step1_acceptance_probes/h07e_d296_mut_self.jn) 同构） | `E0345-N366.jn`（只读 `a: T`） | `E0345-N417.jn`（`mut a: T`） | 单报 `E0345` |
+| 反例 1 | 形参类型不同 + 字面量实参（[`h07f_d296_param_lit.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/h07f_d296_param_lit.jn) 同构） | — | `E0345-N416.jn` | 单报 `E0345` |
+| 反例 2 | `self` 模态不同 + `mut a: T` 调用（[`h07e_d296_mut_self.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/h07e_d296_mut_self.jn) 同构） | `E0345-N366.jn`（只读 `a: T`） | `E0345-N417.jn`（`mut a: T`） | 单报 `E0345` |
 | 反例 3 | 形参三态不同（`mut` vs 默认只读） | `E0345-N365.jn`（只读 vs `own`） | `E0345-N418.jn`（`mut` vs 只读） | 单报 `E0345` |
 | 反例 4 | 错误通道不同（`! E1` vs 无错误通道） | — | `E0345-N419.jn` | 单报 `E0345` |
 | 反例 5 | 返回类型不同 | **`E0345-N367.jn`**（`i64` vs `bool`） | 不重复加 | 既有覆盖通过 |
@@ -41,7 +41,7 @@
 | 反例 7 | 关联函数 `T.f(...)` 形参类型不同（内建 `T.from_le_bytes` on `i32 \| i64`：`[4]u8` vs `[8]u8`） | — | `E0345-N421.jn` | 单报 `E0345` |
 | 反例 8 | 内建方法候选不一致（`i32 \| i64` 上 `n.to_le_bytes()`：`[4]u8` vs `[8]u8`） | **`E0345-N369.jn`** | 不重复加 | 既有覆盖通过 |
 | 反例（附，非独立锁） | 泛型与非泛型形参对照（`A.m<U>(self, u: U)` vs `B.m(self, u: i64)`）；注：撤回泛型形参声明比较后会被第 1 个形参类型比较（`U` vs `i64`）兜住，**不是泛型形参声明比较分支的独立锁** | — | `E0345-N422.jn` | 单报 `E0345` |
-| 反例（返工补，独立锁） | 仅泛型形参声明不同（与留出探针 [`h06_generic_decl_isolated.jn`](../../tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/h06_generic_decl_isolated.jn) 同构：`A.m<const N: i64>(self) -> i64` vs `B.m<U>(self) -> i64`，调用 `a.m<3>()`；非 `self` 形参、返回类型、错误通道全同） | — | `E0345-N423.jn` | 单报 `E0345`（撤回变异单独变红） |
+| 反例（返工补，独立锁） | 仅泛型形参声明不同（与留出探针 [`h06_generic_decl_isolated.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/h06_generic_decl_isolated.jn) 同构：`A.m<const N: i64>(self) -> i64` vs `B.m<U>(self) -> i64`，调用 `a.m<3>()`；非 `self` 形参、返回类型、错误通道全同） | — | `E0345-N423.jn` | 单报 `E0345`（撤回变异单独变红） |
 | 其他既有 | 引用修饰（`borrow` vs `borrow(mut)`）、形参个数不同、字段类型不同 | `E0345-N363.jn`、`N364.jn`、`N368.jn` | 不重复加 | 既有覆盖通过 |
 | 正例 1 | 各候选签名完全一致（用户实例方法 `step(self, o: i64)` + 内建关联函数 `T.from_le_bytes` on `i32 \| u32`） | `E0345-P99.jn`（无 `assert`、无关联函数） | `E0345-P106.jn`（`good()` 含 `assert`） | 零诊断 + `jrt` `good` 通过 |
 | 正例 2 | 形参是候选自身类型（`fn m(self, o: A)` / `fn m(self, o: B)` 按 `T` 还原一致） | `E0345-P99.jn`（混排无 `assert`） | `E0345-P107.jn`（`good()` 含 `assert`） | 零诊断 + `jrt` `good` 通过 |

@@ -4,7 +4,7 @@
 - **验收对象：** `f50fa1a1`（相对 merge-base `23dbe008`，改动 135 个文件，其中编译器源码只改了 `compiler/src/verify/decl_check/solver.ts`；`check_file.ts`/`jenny_cli.ts` 的增量来自合入 `develop`，相对 merge-base 零差异）；验收 worktree 起点 `f7b21433` = 待验提交 + 主控登记 fuzz 种子
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_Ng8H2l`；另用 `git archive d7848fb8` 导出首轮待验树到 `/tmp`，用来判断问题是哪一轮引入的（测完已删除）
 - **上一轮报告：** [`2026-12-06_slice_c_2_literals_shells_acceptance.md`](./2026-12-06_slice_c_2_literals_shells_acceptance.md)
-- **留出探针：** [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](./2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（本轮新增 `rework/S01`–`S15`，`run.sh` 新增 `REJECT` 期望：须报任一 `E` 码且没有内部异常）
+- **留出探针：** [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（本轮新增 `rework/S01`–`S15`，`run.sh` 新增 `REJECT` 期望：须报任一 `E` 码且没有内部异常）
 - **结论：** **退回返工**。首轮 4 条返工条目都已做到，而且是根本修复。但验收线本轮新查出 **1 个健全性缺陷**：整数字面量移位进浮点去向（如 `val a: f64 = 1 << 1`、`g(1 << 1)` 传给 `f64` 形参、`(1 << 1) + 0.5`、`[1 << 1, 2.5]`），待验树零诊断放行，参考执行 `jrt` 报 illtyped“int 不能定型为 f64”；基线报 `E0339`/`E0345` 拒绝。这个缺陷首轮待验树 `d7848fb8` 就已存在，是首轮验收漏测。它和首轮的移位回归同一根因：`Shift` 约束的结果变量没有和左操作数绑成同一个类型。
 
 ---
@@ -37,7 +37,7 @@
 
 ## 3. 留出探针（待验树 / 基线两侧实测）
 
-> 运行：`bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`。共 94 个检查项（首轮 79 项 + 本轮 15 个 `rework/` 文件）。
+> 运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`。共 94 个检查项（首轮 79 项 + 本轮 15 个 `rework/` 文件）。
 > **待验树：81 OK / 13 MISMATCH**，MISMATCH 全是下面的浮点移位缺陷；`S15` 是另一处码漂移（见 §4.2）。**基线：66 OK / 28 MISMATCH**，基线的 MISMATCH 全是本单要修的 `D327`/`D348`/`D349`/`S-3`；本轮新增的 `S01`–`S15` 在基线上全部符合。
 
 ### 3.1 本轮新增（`rework/`）

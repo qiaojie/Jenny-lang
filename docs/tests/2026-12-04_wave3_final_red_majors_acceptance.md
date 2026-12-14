@@ -41,7 +41,7 @@
 
 ## 3. 五维留出探针
 
-探针目录：[`2026-12-04_wave3_final_red_majors_acceptance_probes/`](./2026-12-04_wave3_final_red_majors_acceptance_probes/)，一键脚本 `bash run_probes.sh <compiler 绝对路径>`（运行项均开 `--gc-audit=stress`）。
+探针目录：[`2026-12-04_wave3_final_red_majors_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_wave3_final_red_majors_acceptance_probes/)，一键脚本 `bash run_probes.sh <compiler 绝对路径>`（运行项均开 `--gc-audit=stress`）。
 
 | 探针 | 维度 / 覆盖要点 | 本单（`0af65e9d`） | 基线（merge-base `43f6fb8f`） |
 | :--- | :--- | :--- | :--- |
@@ -105,7 +105,7 @@
 1. **新登记 `D380`（🟡 Minor，基线既有静态误拒，不阻塞本单）**：`if (own o) is some(own x)`、`guard (own o) is some(own x) else`、`match own o { some(own x) -> … }`、`guard (own t) is (own c, d) else` 都误报 `E0201`（“绑定 o 已移交，不能再 own”），与 `val (own c, d) = own tmp` 放行不一致。merge-base 基线 1:1 复现，不触发运行违例，与本单根因独立，不计入健全性缺陷。影响：本单 D376 让 `guard (own o) is some(x)` 正确报 `E0207` 之后，其修复建议的第一条“改用 `own x`”在 `guard` 形态下会继续撞上这条 `E0201`；可用的写法是去掉宿主的 `own`（`guard o is some(own x)`）或先绑定局部变量。规范没有明文写“宿主 `own` + 载荷 `own`”是否合法，后续修之前要先核规范，必要时请用户裁定。
 2. **两刀等价变异（V6、V11）**：`optChainPath` 中间段是否浅复制、`&&` 链内无绑定 `is` 临时何时析构，在 `jrt` 层都观察不到差异，所以没有回归能锁住这两处实现细节；它们不影响健全性（真正的双重释放入口由检查器 `E0211` 锁住）。如果以后 C99 后端要求“中间段零复制”可观察，需要再补后端层面的断言。
 3. **被拒程序的运行期表现变化**：`own` 只读 / `mut` `gc` 形参这类被拒程序在 `--unchecked` 下，基线因为误把 `own` 降成复制而“通过”，本单改为正确移交后报 `[STALE_REF]`。fuzz 把它记为“拒绝且违例”，是检查器拒绝的佐证，不是回归。
-4. **影响面**：唯一预测内新增拒绝是历史探针 `docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（第 50 行两处 `peek_opt(w?.r)` 按 A2 报 `E0211`）；该文件属于前序任务，未改动，正例已拆分到本单探针。
+4. **影响面**：唯一预测内新增拒绝是历史探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（第 50 行两处 `peek_opt(w?.r)` 按 A2 报 `E0211`）；该文件属于前序任务，未改动，正例已拆分到本单探针。
 
 ## 流程摩擦
 

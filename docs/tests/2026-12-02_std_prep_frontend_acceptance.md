@@ -42,7 +42,7 @@
 
 ## 4. 五维留出探针
 
-探针文件与逐条实测见 [`2026-12-02_std_prep_frontend_acceptance_probes/README.md`](./2026-12-02_std_prep_frontend_acceptance_probes/README.md)。按问题归类：
+探针文件与逐条实测见 [`2026-12-02_std_prep_frontend_acceptance_probes/README.md`](../design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/README.md)。按问题归类：
 
 ### 4.1 不合格：规则 ③ 少了“impl 所在模块”的条件（本单范围，退回）
 

@@ -30,7 +30,7 @@
 
 ## 3. 五维留出探针
 
-探针目录：[`2026-12-03_builtin_prep_2_acceptance_probes/`](./2026-12-03_builtin_prep_2_acceptance_probes/)，一键复跑：`bash docs/tests/2026-12-03_builtin_prep_2_acceptance_probes/run_probes.sh <仓库根>`。
+探针目录：[`2026-12-03_builtin_prep_2_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_2_acceptance_probes/)，一键复跑：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_2_acceptance_probes/run_probes.sh <仓库根>`。
 - 静态格 `H*`：跑真实 CLI `jenny check`，把实际诊断码集合与 `// expect:` 精确比对。
 - 运行格 `R01`：跑 `jenny run --fn`，正例要求 `pass`，故障格要求输出里出现指定故障码。
 
@@ -78,7 +78,7 @@
 **说明：**
 1. 基线大多报 `E0339`，是因为基线还没有这些方法。H16–H18 和 H30 在基线已经报 `E0106`（或零诊断）：经 `str` 只读形参或跨模块函数返回的视图，基线本来就不可写，所以这几格只说明“改后没有放松”，分辨不出 `retRo` 是否生效。真正能分辨跨函数 `retRo` 的是 H19、H29（文案已变为 `!ro` 路径）以及撤回变异 V1。
 2. 交接单“验收线核查要点”点名的四项均已覆盖：4 字节 Emoji 在四种载体上的 `len`、区间切片、`for`、`find` 闭环（R01·four_carriers）；`as_bytes()` 的 `!ro` 加 `Place(self)` 双重保护（H01–H12、H19–H30）；RFC 3629 畸形序列边界（R01·from_utf8_edges / lossy_counts）。
-3. 交接单原始 D170 探针 `docs/tests/2026-12-02_p37_builtin_probes/p3_utf8_d170.jn`：待验提交 `run` 1 / 1 pass，基线 `fail`（第 3 行 assert）。
+3. 交接单原始 D170 探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-02_p37_builtin_probes/p3_utf8_d170.jn`：待验提交 `run` 1 / 1 pass，基线 `fail`（第 3 行 assert）。
 
 ## 4. 撤回变异（在 `/tmp/bp2_mut` 导出副本上做，每刀只改一处，测完复原并删除副本）
 

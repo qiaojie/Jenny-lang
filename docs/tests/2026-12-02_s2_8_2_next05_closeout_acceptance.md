@@ -57,7 +57,7 @@
 
 ### 3.1 五维留出探针
 
-探针目录：[`2026-12-02_s2_8_2_next05_closeout_probes/`](./2026-12-02_s2_8_2_next05_closeout_probes/)，运行：`bash docs/tests/2026-12-02_s2_8_2_next05_closeout_probes/run_probes.sh <仓库根>`（每个 `H*/case.jn` 首行写期望码，用真实 CLI `jenny check` 做精确集合比对）。
+探针目录：[`2026-12-02_s2_8_2_next05_closeout_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_2_next05_closeout_probes/)，运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_2_next05_closeout_probes/run_probes.sh <仓库根>`（每个 `H*/case.jn` 首行写期望码，用真实 CLI `jenny check` 做精确集合比对）。
 
 | 编号 | 维度 | 构造 | 期望（依据） | 待验树 | 基线 |
 | :--- | :--- | :--- | :--- | :---: | :---: |

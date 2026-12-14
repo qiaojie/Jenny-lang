@@ -11,7 +11,7 @@
 | 规范与登记 | `core/01` §2.1；`next/08` 新增 `E0352`（130 码），`E0314` 行去掉 `D124` |
 | 语料 | `spec_corpus/E0352/`（13 反 7 正）；`E0211-N31`～`N33`、`E0217-P2`（`D135`） |
 | 单元测试 | `tests/predicates`（2 项）、`tests/diagnostics`（1 项：位置 / 文案 / 修法）、`tests/runtime/exec_tests.ts`（1 项：绕过检查器的 `DOUBLE_DROP` 区分格） |
-| 探针与原样输出 | `docs/tests/2026-11-16_d124_fill_probes/`（`results_base.txt`、`results_run_base.txt` 是起点；`results_after.txt`、`results_run_after.txt` 是终态） |
+| 探针与原样输出 | `docs/design/archive/v0.2-acceptance-probes/2026-11-16_d124_fill_probes/`（`results_base.txt`、`results_run_base.txt` 是起点；`results_after.txt`、`results_run_after.txt` 是终态） |
 
 ## 1. 第 1 步实测（起点 `a4d797e4`，`check` 与 `run --fn`）
 

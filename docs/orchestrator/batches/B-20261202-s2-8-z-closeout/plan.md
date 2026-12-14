@@ -83,7 +83,7 @@
 
 - **做了什么**：这一单把栈动态分配、Handle、Arena 三卷规范正式升为“现行”，同时把诊断登记表里归属这三卷的 14 个错误码和 5 个运行期故障名改成现行，并加了测试防止它们被改回去。我逐码核对了翻转清单，又写了 42 个跨四个领域的新探针，结果全部符合预期，和改动前的基线逐行一致；故意把状态改错的 4 刀实验也都被测试拦了下来，所以签发三卷升格。验收中另外发现一个老问题（改动前就存在，与本单无关）：用 `new gc` 把含切片字段的结构体装进 gc 对象时，编译器漏报错误，运行时会读到已释放的内存。这个问题已登记为 🔴 D381，建议在 C99 后端开工前修掉。合入后，“全仓红牌归零”的说法需要相应更正。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m56s · 测试耗时 5m44s · Token 15.39M（in 174 / out 71.2k / think 16.1k / cache 15.06M） · $6.48 · 89 轮
-- **相关产出**：提交 `f38c84e1` · [docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md](../../../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md) · [docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/byp/B01_bypass.jn](../../../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/byp/B01_bypass.jn)（共 38 个探针文件） · [docs/handoff/T-20261202-s2-8-z-promotion-closeout.md](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md)
+- **相关产出**：提交 `f38c84e1` · [docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md](../../../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/byp/B01_bypass.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/byp/B01_bypass.jn)（共 38 个探针文件） · [docs/handoff/T-20261202-s2-8-z-promotion-closeout.md](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md)
 
 #### 步骤 6：合入本地 develop 并关闭（2026-12-04 21:01:34 +09:00）
 

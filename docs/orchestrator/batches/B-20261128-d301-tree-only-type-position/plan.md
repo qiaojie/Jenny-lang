@@ -106,7 +106,7 @@
 
 - **做了什么**：这一单把“含借用守卫的类型不能放进句柄或 gc 对象”从只在 new 构造点查，改成在字段、参数、返回值、局部变量、类型实参和别名等所有写出类型的地方都查；ThreadLocal 装域绑定值的漏报也一起补上了。我另写了 20 来个探针，覆盖本地、跨模块导入、模块限定、同名异源和蓝图/实现配对文件，结果都符合预期。我还把关键检查逐个撤掉做了 8 次实验，每次都有用例变红，说明测试能锁住改动。门禁全绿，没有发现健全性问题，所以判为通过。只有一个小提醒：同一行里有两处不同的违例时只报一条，程序照样会被拒绝。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 3m49s · 测试耗时 6m49s · Token 2.59M（in 52 / out 21.6k / think 4.3k / cache 2.44M） · $1.97 · 28 轮
-- **相关产出**：提交 `e0a348b2` · [docs/tests/2026-11-28_d301_tree_only_type_position_acceptance.md](../../../tests/2026-11-28_d301_tree_only_type_position_acceptance.md) · [docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md](../../../tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md)（共 26 个探针文件） · [docs/handoff/T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
+- **相关产出**：提交 `e0a348b2` · [docs/tests/2026-11-28_d301_tree_only_type_position_acceptance.md](../../../tests/2026-11-28_d301_tree_only_type_position_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md)（共 26 个探针文件） · [docs/handoff/T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事

@@ -37,7 +37,7 @@
 ## 1. 必读
 
 - 提案与台账：[`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §3.1、§3.3、§3.6、§5、§6、附录 A/C/D；[`builtin_inherent_impl.md`](../ledger/builtin_inherent_impl.md)（`BI1`）；[`ai_friction.md`](../ledger/ai_friction.md)（`AF1`）；[`compiler.md`](../ledger/compiler.md) `#d335`～`#d338`、`#d341`。
-- 归档探针：[`2026-12-02_p37_builtin_probes/`](../tests/2026-12-02_p37_builtin_probes/README.md)（`p1a`～`p1k`, `p2`, `p4`）与 [`2026-12-02_p36_p37_review_probes/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`p37/r01a`～`r05`, `r07`；`p36/r03`, `r04`, `r10`）。
+- 归档探针：[`2026-12-02_p37_builtin_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_p37_builtin_probes/README.md)（`p1a`～`p1k`, `p2`, `p4`）与 [`2026-12-02_p36_p37_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/README.md)（`p37/r01a`～`r05`, `r07`；`p36/r03`, `r04`, `r10`）。
 - 规范与源码：[`core/01 §2`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`core/02 §3.5 & §4.3`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.2 & §3.3`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`surface/03 §2–§3`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)、[`next/09`](../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)、`library/builtin/{vec, scalars, slots, arena}.jni`、`ownership_checker.ts`、`decl_check/{call_sig, check, decl_index, member_access}.ts`、`gen.ts`、`jrt.ts`。
 
 ## 2. 要做什么
@@ -127,7 +127,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线 / 日期：** `claude-acceptance`，2026-12-03；验收对象 `ddecaa36`；报告 [`2026-12-03_builtin_prep_3_acceptance.md`](../tests/2026-12-03_builtin_prep_3_acceptance.md)，留出探针 [`2026-12-03_builtin_prep_3_acceptance_probes/`](../tests/2026-12-03_builtin_prep_3_acceptance_probes/)（71 格全部符合）。
+- **验收线 / 日期：** `claude-acceptance`，2026-12-03；验收对象 `ddecaa36`；报告 [`2026-12-03_builtin_prep_3_acceptance.md`](../tests/2026-12-03_builtin_prep_3_acceptance.md)，留出探针 [`2026-12-03_builtin_prep_3_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/)（71 格全部符合）。
 - **门禁（主控实测）：** `regress --full --with-cli` 45/45、`--catalog` 一致、`impact_scan` 0 预测外、新种子 `598707006` fuzz 健全性 0/0、审计 0。
 - **判定依据：** 9 项修复实现正确、均为根本解决；但 `core/03 §3.3` 新增“`elemFrozen` 跨调用传播”（`FlowImpl.retEf` / `destsEf`）撤回后全仓门禁仍绿（验收线变异 V2 / V2b），属漏测（SOP §4 第 3 条）。
 - **返工清单：**

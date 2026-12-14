@@ -33,13 +33,13 @@
 
 | 项 | 首轮问题 | 复核结论 | 依据 |
 | :-: | :--- | :--- | :--- |
-| R1 | 向量缺图、根、审计器变体和逐对象观测量 | ✅ 已修 | 每条用例都有 `graph`（`gcObjs` / `uniqueBoxes` / `handleSlots` / `shadowRoots` / `compositeRoots`，全部使用逻辑名）、`auditorVariant`（7 种，带 `targetId` / `extraMarked`）、`exitOrder` 与结构化 `exitPlan`，以及 `expected.objects[{id, marked, rc, internalInDeg, balanced}]`。`AuditorVariant` 同时驱动 `evalMarkFn` 和导出，没有两套逻辑。**留出探针 [`vector_oracle.py`](./2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py)**：不读 Lean，只用 JSON 的 `graph` + `auditorVariant` 独立重算 rc 守恒、标记集和逐对象观测量，24 条用例 0 处不一致；删掉 `GCA-12` 的 `Deferred` 表项后报 2 处不一致，说明探针有效。可以确认下游能据此重建场景 |
+| R1 | 向量缺图、根、审计器变体和逐对象观测量 | ✅ 已修 | 每条用例都有 `graph`（`gcObjs` / `uniqueBoxes` / `handleSlots` / `shadowRoots` / `compositeRoots`，全部使用逻辑名）、`auditorVariant`（7 种，带 `targetId` / `extraMarked`）、`exitOrder` 与结构化 `exitPlan`，以及 `expected.objects[{id, marked, rc, internalInDeg, balanced}]`。`AuditorVariant` 同时驱动 `evalMarkFn` 和导出，没有两套逻辑。**留出探针 [`vector_oracle.py`](../design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py)**：不读 Lean，只用 JSON 的 `graph` + `auditorVariant` 独立重算 rc 守恒、标记集和逐对象观测量，24 条用例 0 处不一致；删掉 `GCA-12` 的 `Deferred` 表项后报 2 处不一致，说明探针有效。可以确认下游能据此重建场景 |
 | R2 | 跨界句柄环等用例缺失 | ✅ 已修 | `GCA-11`：`gc0` 持 `Live h0`，`h0 → gc0`，判 `ALL_REACHABLE`。`GCA-12`：`Deferred h0 → gc0 ↔ gc1`，判 `ALL_REACHABLE`。`GCA-13`：`Deferred` 经盒可达。`GCA-06`：复合根重边，`gc0` 的 rc 为 2。`GCA-17`：`omit_all_handles`。`GCA-20`：整环多标，判 `OVERMARK_MASKED_CYCLE`。`GCA-01`–`GCA-20` 与第 0 步 §0.6 逐号对应，另有出口三序 `GCA-21`–`23` 和白对象所属句柄 `GCA-24`。首轮删并的用例在任务日志 §2.1 第 2 条逐条写明了理由 |
 | R3 | 判定标签三处不一致 | ✅ 已修 | 卷首第 6 条、`classifyVerdict`、`formal/README.md` §3.1、JSON `verdictRules` 四处统一为 `AUDIT_IMBALANCE_DETECTED` / `OVERMARK_MASKED_CYCLE` / `ALL_REACHABLE` / `UNREACHABLE_CYCLE_CLEAN`，优先级相同。新增第 4 个输入 `allMarkedReachable` 的理由已写入日志：没有它，整环多标与真正全可达在 `(allBalanced, unreachableClean, uEmpty)` 上取值相同、无法区分。验收线认可这一理由 |
 | R4 | C.4 对照表用例号错位 | ✅ 已修 | 任务日志 §1.1 确认项 4 与 §1.3 C.4 表已按实际 24 条重写，与向量中的 `category` / `auditorVariant` 逐一对得上 |
 | R5 | 9 个手填 `rcField` 状态 | ✅ 已修 | 改由 `BuildOp` → `execBuildOp` → `runBuildOps` 从空堆构造。`execBuildOp_step` 证明每个 `BuildOp` 都对应一个 `Step`。新增公开定理 `all_vector_states_reachable` 覆盖 24 个状态，每个分支都要求 `runBuildOps … = some s` 由 `rfl` 成立，因此构造失败不会悄悄退回空堆。`gcCycleProbes` 还会对全部状态跑可判定的 `checkHeapInvB` / `checkAllLiveRootedB` / `checkDestroyQueueEmptyB` |
 
-## 4. 撤回变异（9 刀，每刀只动一处，`/tmp` 副本，脚本 [`withdraw_mutations.py`](./2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py)）
+## 4. 撤回变异（9 刀，每刀只动一处，`/tmp` 副本，脚本 [`withdraw_mutations.py`](../design/archive/v0.2-acceptance-probes/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py)）
 
 | 刀 | 改动 | 结果 | 失败落点（节选） |
 | :-: | :--- | :--- | :--- |

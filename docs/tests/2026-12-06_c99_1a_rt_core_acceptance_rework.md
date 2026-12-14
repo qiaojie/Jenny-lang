@@ -4,7 +4,7 @@
 - **复核日期**：2026-12-07（报告文件名按编排提示词定为 `2026-12-06_c99_1a_rt_core_acceptance_rework.md`）
 - **复核对象**：`3b2d07c0`（返工实现提交 `258d8036`，日志提交 `2b0a1983`；相对 merge-base `2b3969a7` 改动 36 个文件）
 - **首轮报告**：[`2026-12-06_c99_1a_rt_core_acceptance.md`](./2026-12-06_c99_1a_rt_core_acceptance.md)（退回 F1/F2/F3）
-- **留出探针**：[`2026-12-06_c99_1a_rt_core_probes/`](./2026-12-06_c99_1a_rt_core_probes/README.md)（复核轮未改动探针，原样复跑）
+- **留出探针**：[`2026-12-06_c99_1a_rt_core_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/README.md)（复核轮未改动探针，原样复跑）
 - **结论**：**已验收**
 
 ---
@@ -60,7 +60,7 @@
 
 ## 5. 留出探针复跑
 
-`bash docs/tests/2026-12-06_c99_1a_rt_core_probes/run_probes.sh` → **68 通过 / 0 失败**：
+`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_c99_1a_rt_core_probes/run_probes.sh` → **68 通过 / 0 失败**：
 
 - H01–H20（含 H18b）：clang/gcc × 64_ST1 / 64_ST0 / 32_ST1 / 32_ST0 / 不可恢复 ASan+UBSan（`h_stack` 加强制分块消毒器档）全绿；
 - H21-W：默认生产构建四模块 `-Werror` 零警告、`nm` 零 `_for_test` 符号，64/32 × ST1/ST0 × clang/gcc 共 8 格全绿；

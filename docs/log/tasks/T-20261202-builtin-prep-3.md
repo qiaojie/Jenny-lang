@@ -225,30 +225,30 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn",
-    "docs/tests/2026-12-02_p37_builtin_probes/p1k_callee_rebind_uaf.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r01a_pat_borrow_two_slices.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r01b_pat_borrow_param_and_temp.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r01c_narrow_and_val_item.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r02_dyn_erasure_slice_elem.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r03_closure_and_struct_wrap.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r04_handle_and_arena_slice.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p37/r07_readonly_idx_mut_borrow.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p37_builtin_probes/p1k_callee_rebind_uaf.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r01a_pat_borrow_two_slices.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r01b_pat_borrow_param_and_temp.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r01c_narrow_and_val_item.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r02_dyn_erasure_slice_elem.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r03_closure_and_struct_wrap.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r04_handle_and_arena_slice.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p37/r07_readonly_idx_mut_borrow.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p31_builtin_probes/cases/t08_slotbuf_index_read.jn",
-    "docs/tests/2026-11-17_p31_builtin_probes/cases/t09_slotbuf_index_write.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r03_slice_ext_slice/main.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r03_slice_ext_slice/main.jni",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r04_slice_ext_array/main.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p31_builtin_probes/cases/t08_slotbuf_index_read.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p31_builtin_probes/cases/t09_slotbuf_index_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r03_slice_ext_slice/main.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r03_slice_ext_slice/main.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r04_slice_ext_array/main.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-14_d105_acceptance_probes/widen_closure.jn",
-    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b13_closure_mut_capture.jn",
-    "docs/tests/2026-11-22_d233_acceptance_probes/h06_own_self_view.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_d105_acceptance_probes/widen_closure.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/b13_closure_mut_capture.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/h06_own_self_view.jn",
     "docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u19_trait_default_self.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r10_slotbuf_modify_deadlock/inplace.jn",
-    "docs/tests/2026-12-02_p37_builtin_probes/p4_slotbuf_index.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r10_slotbuf_modify_deadlock/inplace.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p37_builtin_probes/p4_slotbuf_index.jn",
     "library/archive/v2.0_std/slice/sort.jn"
   ]
 }

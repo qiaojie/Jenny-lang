@@ -164,7 +164,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线 / 日期：** claude-acceptance，2026-11-27；验收对象 `c3989f57`；报告 [`2026-11-27_wave1_tail_mines_acceptance.md`](../tests/2026-11-27_wave1_tail_mines_acceptance.md)，留出探针 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../tests/2026-11-27_wave1_tail_mines_acceptance_probes/)。
+- **验收线 / 日期：** claude-acceptance，2026-11-27；验收对象 `c3989f57`；报告 [`2026-11-27_wave1_tail_mines_acceptance.md`](../tests/2026-11-27_wave1_tail_mines_acceptance.md)，留出探针 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/)。
 - **门禁（主控实测）：** `regress --full --with-cli` 41 / 41，`--catalog` 一致，`patch_census` `S +2` / `R -2`，`impact_scan` 预测外 0，fuzz 种子 `719674001` 健全性缺陷 0 / 0。
 - **合格：** `D305` + `D299`（唯一入口 `resolveCalleeFnValue`）、`D306`（`discarded` 标志下传）五维探针与撤回变异全部符合，修法为根本解决；`D304` 运行期 `Runtime.copy` 候选 (a) 消除全族 `DOUBLE_DROP`。
 - **退回原因（本单引入的健全性缺陷 1 个）：** `ownership_checker` 在守卫宿主 `var` 重赋值时清掉域锁，而覆写守卫根时又不检查派生绑定是否存活；经函数调用派生的副本（`val v = id(out)`）存活时 `out = …; drop a` 被放行，`jrt` 报 `[UAF]`（探针 `b09`、`b11`；基线报 `E0202`）。同根还导致 `b01` / `b05` 覆写守卫根后 KR 与读侧表提前注销。另：声称补齐的 `branch` / `coalesce` 域锁传播实测未生效（`a08`、`a12`）。
@@ -179,7 +179,7 @@
   - `b0810ede`：在 `ownership_checker.ts` `frozenHit`/`frozenPlace` 接入 `parseArenaGuardBind(t)`（对局部 arena 守卫宿主 `var` 的非下标槽覆写、整变量 `mut` 出借与 `own`/`drop` 报 `E0202`，排除单元素下标 `m[0]` 与宿主自身），封闭 `b01`/`b05`/`b09`/`b11` 并保持 `a06`/`a10`/`E0325-P3` 放行；同步修正 `arenaDomainLocksOfExpr` 的 `branch`（改用 `armTailExpr` + `fallthrough`）与 `seq`（放开 `op === "??"`）两处递归；新增语料 `E0202-N105`（`b09` 形态）、`E0202-N106`（`b05` 形态）、`E0202-N107`（`a08` 形态）、`E0202-N108`（`a12` 形态）、`E0202-P29`（`a06` 正例，`mode: run`）。
   - `279d3547`：`arenaDomainLocksOfExpr` 的 `coalesce`/`seq`/`branch` 嵌套递归统一传 `allowSingleObjGet = false`，保持 `next/04 §4.2`（附录 F E-m1）单对象复制位（如 `opt ?? p.get()?`）不误挂域锁，E18（`jrt_tests`）与 E29（`AL/copy/coalesce_get_drop`）全绿。
 - **返工复测（导出副本 `279d3547`）：**
-  - `docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/run_probes.sh`：**25 / 25 全部符合预期**（`a06`/`a10` 放行且 `run pass`，`a08`/`a12`/`b01`/`b05`/`b09`/`b11` 全部报 `E0202`）；
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/run_probes.sh`：**25 / 25 全部符合预期**（`a06`/`a10` 放行且 `run pass`，`a08`/`a12`/`b01`/`b05`/`b09`/`b11` 全部报 `E0202`）；
   - `regress.ts`：**41 / 41 通过**（E16 2545 条 `run 2516/2516`，E18 `97 passed`，E19 `tsc 0`，E20 `104 passed`，E23/E24 健全性缺陷 `0 / 0`，E29 960 格 0 异常，E41 75 例分歧 0），`--catalog` **309 / 309 一致**；
   - 新种子 `fuzz --n 3000 --seed 719674002`（已追加登记至本批次 `fuzz_seeds.json`，未改全局表）：`2074` 变异体、`485553` 步、不可达变多 `0`、健全性缺陷 **`0（内存）/ 0（类型）`**；
   - `impact_scan.ts`（默认与 `--allow-vnext`，可比 `5915` 个文件）：预测外变化 **`0`**；`patch_census.py`：`S=54(+2)`、`R=285(-2)`，相对首轮零净增；

@@ -75,7 +75,7 @@
 
 - **做了什么**：这一单把内建哈希的返回类型从 u64 统一改成 u32，并让字符串哈希在缓存前先做一次全位打散，解决了低位扎堆碰撞的问题。验收线照提案里的 C 公式另写了一个独立计算器，jrt 算出的 42 个哈希值与它逐位相同，与 C 运行时单测的黄金值也一致。成员导入、模块限定、同名异源、配对 .jni/.jn 四个跨模块场景都跑通了，旧写法 `impl Hash -> u64` 会按预期报错。逐个撤回改动，除一处本来就观察不到的一致性改动外，每一刀都有探针变红。另外有两件小事要知道：一是标准库总提案 P-36 正文还写着旧的 `finish -> u64`，已加进待办；二是 P-40 卷首状态行的格式不在验收线写入钩子的放行范围内，没能追加“已验收”，需要收单时补一笔。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m30s · 测试耗时 1m29s · Token 7.52M（in 118 / out 47.3k / think 12.7k / cache 7.30M） · $3.79 · 61 轮
-- **相关产出**：提交 `9491535c` · [docs/tests/2026-12-07_p40_u32_hash_acceptance.md](../../../tests/2026-12-07_p40_u32_hash_acceptance.md) · [docs/tests/2026-12-07_p40_u32_hash_acceptance_probes/README.md](../../../tests/2026-12-07_p40_u32_hash_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261207-p40-u32-hash.md](../../../handoff/T-20261207-p40-u32-hash.md)
+- **相关产出**：提交 `9491535c` · [docs/tests/2026-12-07_p40_u32_hash_acceptance.md](../../../tests/2026-12-07_p40_u32_hash_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-07_p40_u32_hash_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-07_p40_u32_hash_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261207-p40-u32-hash.md](../../../handoff/T-20261207-p40-u32-hash.md)
 
 #### 步骤 4：合入本地 develop 并关闭（2026-12-07 10:12:04 +09:00）
 

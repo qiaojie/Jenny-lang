@@ -8,7 +8,7 @@
 - **必读：**
   - 台账 [`D124`、`D135`](../tests/2026-11-06_r15_deferred_issues.md)；
   - [决策单](../plan/archive/census_rulings_decision_sheet.md)第 1、2 项；
-  - [清点验收报告](../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3 第 1、2 条，探针 [`v01_fill_own_heap.jn`](../tests/2026-11-16_census_acceptance_probes/v01_fill_own_heap.jn)；清点探针 `2026-11-15_spec_pending_markers_census_probes/a4_fill_run`；
+  - [清点验收报告](../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3 第 1、2 条，探针 [`v01_fill_own_heap.jn`](../design/archive/v0.2-acceptance-probes/2026-11-16_census_acceptance_probes/v01_fill_own_heap.jn)；清点探针 `2026-11-15_spec_pending_markers_census_probes/a4_fill_run`；
   - core/01 §2.1 第 139～140 行（`fill` 语义、`E0314`）；next/07 §2 第 59 行（`new stack [n]T { fill: v }` 同样“按位复制到每个元素”）；`TrivialCopy` / `NeedsDrop` 谓词的现行定义（core/02、next/01，由你定位）；
   - [实施 SOP](../rules/implementation_sop.md) §4.1、§5。
 
@@ -88,7 +88,7 @@
 
 - **`D124`：** 新码 `E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY`（`next/08` 登记，130 码）。报在 `fill:` 后面的值上，点名使元素需要析构的字段 / 载荷 / 分量 / 层级，修法给逐元素写法。判定复用 `classifyStorage`，`trivialCopyBlame` 只负责下钻定位，没有第二份规则。`core/01` §2.1 写明违反时的码，`E0314` 行去掉 `D124`。
 - **`D135`：** 补 4 条语料（`E0211-N31`～`N33`、`E0217-P2`），起点行为已对，4 / 4 绿；`parent` 字段属 vNext，未补。
-- **语料：** `E0352` 13 反 7 正（起点反例 13 全红）；单元测试 3 类（`predicates` 2、`diagnostics` 1、`exec_tests` 区分格 1）；探针与输出在 `docs/tests/2026-11-16_d124_fill_probes/`。
+- **语料：** `E0352` 13 反 7 正（起点反例 13 全红）；单元测试 3 类（`predicates` 2、`diagnostics` 1、`exec_tests` 区分格 1）；探针与输出在 `docs/design/archive/v0.2-acceptance-probes/2026-11-16_d124_fill_probes/`。
 - **G4（提交态 `6e151d67`）：** `regress` 38 / 38，`--catalog` 309 / 309，四个 `*-check` 全过，`fuzz` 缺陷 0 / 0，`patch_census` 0 变化，`impact_scan` 新增拒绝 3（全是上两单留下的 `D124` 探针）、新增接受 0，门禁与 `--allow-vnext` 一致；撤回变异 A 13 红、B 7 红。
 - **`new stack`：** 已由 `E0310` 先拦，不改 `next/07`。
 - **台账：** `D124`、`D135` 改“已修，待验收线关闭”。

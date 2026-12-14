@@ -3,7 +3,7 @@
 - **验收方：** `claude-acceptance`（独立验收，返工复核，2026-12-01）
 - **验收对象：** `3eade591`。返工实现提交 `59654fc0`，相对 merge-base `3ef3604e` 共改 59 个文件；期间合入过一次 develop，即 `17109601`。
 - **首轮报告：** [`2026-11-30_s2_6_1_neutral_layer_acceptance.md`](./2026-11-30_s2_6_1_neutral_layer_acceptance.md)，结论为退回返工，原因是 E43 漏报 H04–H06。
-- **留出探针：** 沿用首轮脚本 [`e43_bypass_probes.sh`](./2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh)，本轮在同一脚本末尾追加了 H10–H14。
+- **留出探针：** 沿用首轮脚本 [`e43_bypass_probes.sh`](../design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh)，本轮在同一脚本末尾追加了 H10–H14。
 - **结论：** **已验收**
 
 ---

@@ -17,7 +17,7 @@ T-20261123-d236-temp-arg-view-origin（验收对象 33945f63）修复 D236。独
 
 ## 3. 实测证据与影响面
 
-探针 docs/tests/2026-11-24_d236_acceptance_probes/run_probes.mjs：H21（trait Gt { type Item; fn get(self) -> Self.Item }；fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }；val v: str = via_gt(Holder { s: buf.as_str() }) 后改写 buf 再读 v），在 33945f63 与基线 ab00da31 上都是 check 退出码 0、run --unchecked --fn f 报 UAF；H26（改成内层块具名局部 h，与临时值无关）结果相同；对照 H27（同一 trait 静态解析调用）正确报 E0202。根因：ownership_checker.ts checkRetView（第 1811 行）在返回类型不是视图时直接返回、不记录 FlowImpl.ret，而 borrow_cfg/types.ts isView（第 372 行）把投影名判成非视图。撤回变异 A1（去掉本单新加的 retMayBeView 守卫）后 H21 仍然漏报，证实不是本单引入。已登记台账 D248（开放，Major，健全性）；另登记 D249（Minor 误报：泛型 trait 形参与调用方形参同名时报 E0345，同构对 H15a/H15b、H16a/H16b）。报告：docs/tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md。
+探针 docs/design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/run_probes.mjs：H21（trait Gt { type Item; fn get(self) -> Self.Item }；fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }；val v: str = via_gt(Holder { s: buf.as_str() }) 后改写 buf 再读 v），在 33945f63 与基线 ab00da31 上都是 check 退出码 0、run --unchecked --fn f 报 UAF；H26（改成内层块具名局部 h，与临时值无关）结果相同；对照 H27（同一 trait 静态解析调用）正确报 E0202。根因：ownership_checker.ts checkRetView（第 1811 行）在返回类型不是视图时直接返回、不记录 FlowImpl.ret，而 borrow_cfg/types.ts isView（第 372 行）把投影名判成非视图。撤回变异 A1（去掉本单新加的 retMayBeView 守卫）后 H21 仍然漏报，证实不是本单引入。已登记台账 D248（开放，Major，健全性）；另登记 D249（Minor 误报：泛型 trait 形参与调用方形参同名时报 E0345，同构对 H15a/H15b、H16a/H16b）。报告：docs/tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md。
 
 ## 4. 备选方案详细对比
 

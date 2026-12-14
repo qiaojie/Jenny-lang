@@ -139,7 +139,7 @@ G-41 返工里，S2（已定型 `i64` 静默宽化 `f64`）、S3（`i64` 装 `2.
 
 - **结论：** 已验收
 - **验收线 / 时间：** `claude-acceptance`，2026-11-28；验收对象 `8b62f624`（已与 `origin/develop` 对齐）
-- **报告：** [`2026-11-27_jrt_strict_eq_binop_acceptance.md`](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)；留出探针 [`2026-11-27_jrt_strict_eq_binop_acceptance_probes/`](../tests/2026-11-27_jrt_strict_eq_binop_acceptance_probes/)
+- **报告：** [`2026-11-27_jrt_strict_eq_binop_acceptance.md`](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)；留出探针 [`2026-11-27_jrt_strict_eq_binop_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_jrt_strict_eq_binop_acceptance_probes/)
 - **门禁（主控实测）：** `regress --full --with-cli` 41/41，`--catalog` 一致，`impact_scan` 预测外 0 处，fuzz 种子 `114320003` 健全性缺陷 0/0
 - **撤回变异：** 11 刀（M1、M2、M2b、M2c、M3～M9）。M1、M2c、M3～M9 均被现有门禁抓红；M2 和 M2b 是双层防线互为兜底的等价变异，不算漏测
 - **留出探针：** 五维 62 格，候选 0 不符，基线 34 不符（都是本单修复点）

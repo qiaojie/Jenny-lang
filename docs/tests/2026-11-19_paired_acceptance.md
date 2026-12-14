@@ -30,7 +30,7 @@
 
 ## 3. 留出探针与新发现
 
-目录 [`2026-11-19_paired_acceptance_probes/`](./2026-11-19_paired_acceptance_probes/) 下有 26 个探针，每个是一个子目录，放 `case.jni` + `case.jn`，部分带 `Tapestry.toml` 做成多模块包。“起点”列是 `c5f2cc7d`，“当前”列是 `733cefb9`。
+目录 [`2026-11-19_paired_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/) 下有 26 个探针，每个是一个子目录，放 `case.jni` + `case.jn`，部分带 `Tapestry.toml` 做成多模块包。“起点”列是 `c5f2cc7d`，“当前”列是 `733cefb9`。
 
 | 探针 | 起点 | 当前 | 说明 |
 | :-- | :-- | :-- | :-- |

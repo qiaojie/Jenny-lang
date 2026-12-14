@@ -18,11 +18,11 @@
 ## 3. 实测证据与影响面
 
 preflight 第 6 项（merge-base ec2eff7e → HEAD 13c9ee84）预测外 5 处（均为 docs/tests/ 历史反例探针，0 误报）：
-1. [新增拒绝] docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn（0→1 错，+ E0340@14:18）：该探针首行注释写明“与 H13a 同构，结论须一致（1 条 E0340）”，原 fnTypeidParams 旁路漏报显式 tid<str>()，本单唯一入口补齐后按探针原意报 E0340。
-2. [其他诊断变化] docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn（1→2 错，+ E0340@14:18）：同上，补齐显式 tid<str>() 的 E0340。
-3. [其他诊断变化] docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn（3→4 错，+ E0305@4:41）：Box { v: new heap U { v: 1 } } 推断构造（ctorInst）同步补齐实例化点 E0305。
-4. [其他诊断变化] docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn（1→2 错，+ E0305@3:15）：传递泛型别名 HB2<str>→HB<str>→heap str 补齐 E0305。
-5. [其他诊断变化] docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn（2→3 错，+ E0305@6:40）：该探针原名即 p02_boxed_body_leak，补齐函数体实例化点 f(own u) 的 E0305。
+1. [新增拒绝] docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn（0→1 错，+ E0340@14:18）：该探针首行注释写明“与 H13a 同构，结论须一致（1 条 E0340）”，原 fnTypeidParams 旁路漏报显式 tid<str>()，本单唯一入口补齐后按探针原意报 E0340。
+2. [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn（1→2 错，+ E0340@14:18）：同上，补齐显式 tid<str>() 的 E0340。
+3. [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_local.jn（3→4 错，+ E0305@4:41）：Box { v: new heap U { v: 1 } } 推断构造（ctorInst）同步补齐实例化点 E0305。
+4. [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn（1→2 错，+ E0305@3:15）：传递泛型别名 HB2<str>→HB<str>→heap str 补齐 E0305。
+5. [其他诊断变化] docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn（2→3 错，+ E0305@6:40）：该探针原名即 p02_boxed_body_leak，补齐函数体实例化点 f(own u) 的 E0305。
 
 ## 4. 备选方案详细对比
 

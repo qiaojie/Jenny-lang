@@ -246,9 +246,9 @@
 - `library/archive/v2.0_std/mem/arena.jni`：基线实测 `97` 条解析期错误（`E0105`/`E0110`），不进入语义检查 → **预测不变**；
 - `library/archive/v2.0_std/pkg.jni`：基线实测 `65` 条解析期错误（`E0105`），不进入语义检查 → **预测不变**；
 - `library/archive/v2.0_std/rt/intrinsics.jni`：基线实测 `128` 条解析期错误（`E0105`），不进入语义检查 → **预测不变**；
-- `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h05_arena_names_five_dims/case.jn`：基线实测 `0` 诊断；用户本地/导入自定义 `BumpArena`/`ArenaRef` 等遮蔽内建 prelude，不触发 Arena 规则 → **预测不变（0 诊断，强制回归项）**；
-- `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h05_arena_names_five_dims/acme/mod.jn`：基线实测 `0` 诊断；`acme` 模块内用户自定义同名类型 → **预测不变（0 诊断）**；
-- 另：`docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h04_fn_safe_string_forms.jn` 中 2 处合法 `@safe` 均消除了 `W0201`、3 处非法已报 `E0112` → **预测不变**；`docs/tests/2026-11-17_s2_2_4_neg_probes/p07_e0227_n44_own_arg_in_fence.jn`、`docs/tests/2026-11-19_paired_attrs_acceptance_probes/h01_safe_method_jn/case.jn` 与 `a12`/`a13`/`b05` 的 `@safe` 均消除了 `W0201` → **预测不变**。
+- `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h05_arena_names_five_dims/case.jn`：基线实测 `0` 诊断；用户本地/导入自定义 `BumpArena`/`ArenaRef` 等遮蔽内建 prelude，不触发 Arena 规则 → **预测不变（0 诊断，强制回归项）**；
+- `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h05_arena_names_five_dims/acme/mod.jn`：基线实测 `0` 诊断；`acme` 模块内用户自定义同名类型 → **预测不变（0 诊断）**；
+- 另：`docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h04_fn_safe_string_forms.jn` 中 2 处合法 `@safe` 均消除了 `W0201`、3 处非法已报 `E0112` → **预测不变**；`docs/design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_4_neg_probes/p07_e0227_n44_own_arg_in_fence.jn`、`docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h01_safe_method_jn/case.jn` 与 `a12`/`a13`/`b05` 的 `@safe` 均消除了 `W0201` → **预测不变**。
 
 ### 7.3 未修改文件（参与 `impact_scan` 逐文件比对）的精确预测
 - `expected_new_accept`（4 个）：语句级 `@safe` 门禁放开后从 `E0109` 变为零错误（仅余 `W0307` 警告；含配对 `.jni` `h06_stmt_safe_contexts/case.jni`，因 `impact_scan` 同时按 `.jn` 与 `.jni` 两条路径登记）。
@@ -264,10 +264,10 @@
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jni",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/dep/mod.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h13_whitelist_no_overreject.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/dep/mod.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h13_whitelist_no_overreject.jn"
   ],
   "expected_other_change": [
     "compiler/tests/naming/corpus_old.jn",
@@ -286,27 +286,27 @@
     "compiler/tests/spec_corpus/E0334/E0334-N1.jn",
     "compiler/tests/spec_corpus/E0334/E0334-P1.jn",
     "compiler/tests/spec_corpus/W0204/W0204-P1.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/m2/m2b_arena.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/m2/m2f_arena_nullable.jn",
-    "docs/tests/2026-11-19_checker_minors_acceptance_probes/h202.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h01_stmt_safe_six_forms.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h02_stmt_safe_outside_grammar.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h03_stmt_safe_forbidden.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h10_stmt_safe_yield.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h11a_bounds_merge_annotated.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h12a_bounds_loop_annotated.jn",
-    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h14_whitelist_labeled_loops.jn",
-    "docs/tests/2026-11-16_s2_2_3_batch1_probes/q04_exits.jn",
-    "docs/tests/2026-11-16_s2_2_3_batch1_probes/q06_own_rows.jn",
-    "docs/tests/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.jn",
-    "docs/tests/2026-11-19_paired_attrs_acceptance_probes/h04_op_plus_safe/case.jn",
-    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a02_assign_then_store.jn",
-    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a05_val_struct_pattern.jn",
-    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a10_own_self_recv.jn",
-    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_d01.jn",
-    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_d03_pipe.jn",
-    "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k4_safe_inside.jn",
-    "docs/tests/2026-11-15_s2_2_2_fence_batch2_3_probes/x10_safe_push.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/m2b_arena.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/m2f_arena_nullable.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h202.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h01_stmt_safe_six_forms.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h02_stmt_safe_outside_grammar.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h03_stmt_safe_forbidden.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h10_stmt_safe_yield.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h11a_bounds_merge_annotated.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h12a_bounds_loop_annotated.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/h14_whitelist_labeled_loops.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-16_s2_2_3_batch1_probes/q04_exits.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-16_s2_2_3_batch1_probes/q06_own_rows.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_paired_attrs_acceptance_probes/h04_op_plus_safe/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a02_assign_then_store.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a05_val_struct_pattern.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_a10_own_self_recv.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_d01.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/safe_d03_pipe.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k4_safe_inside.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch2_3_probes/x10_safe_push.jn"
   ]
 }
 ```

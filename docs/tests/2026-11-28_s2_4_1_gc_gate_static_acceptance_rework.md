@@ -58,7 +58,7 @@
 
 ## 5. 留出探针回放
 
-首轮留出探针目录 [`2026-11-28_s2_4_1_gc_gate_static_probes/`](./2026-11-28_s2_4_1_gc_gate_static_probes/) 在合并后的本树上重放（`bash run_probes.sh <仓库根>`）：`check` / `pkg` 66 项 + `run` 5 项，**失败 0 项**（含 H51 / H52 / H53 / H48 四条首轮用来暴露漏锁的探针）。合并基准没有带来回退。
+首轮留出探针目录 [`2026-11-28_s2_4_1_gc_gate_static_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/) 在合并后的本树上重放（`bash run_probes.sh <仓库根>`）：`check` / `pkg` 66 项 + `run` 5 项，**失败 0 项**（含 H51 / H52 / H53 / H48 四条首轮用来暴露漏锁的探针）。合并基准没有带来回退。
 
 ## 6. 用户决策 Q3 落实核对
 

@@ -171,7 +171,7 @@
 
 - **做了什么**：这一单把旧规范里语言基础、类型、Trait、错误处理、模块这几部分，重新誊写成 5 份干净的正式章，旧文档一个字没动。我把 5 章里的示例代码全部抽出来跑了一遍：正例都能过，反例都只报它声称的那个错误码。每个反例撤掉触发点后错误都会消失，说明这些反例确实锁住了对应规则。顺带确认了实施方报的两个编译器老毛病在旧版本上也存在，已经登记待修。另外发现前一单写好的 4 处引用指错了节，原因是映射文档自己前后矛盾，不是这一单写错的，已登记交给第 4 单统一改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m20s · 测试耗时 13m32s · Token 9.05M（in 144 / out 47.0k / think 12.2k / cache 8.82M） · $4.22 · 74 轮
-- **相关产出**：提交 `43c1807e` · [docs/tests/2026-12-05_spec_clean_1_foundation_acceptance.md](../../../tests/2026-12-05_spec_clean_1_foundation_acceptance.md) · [docs/tests/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D382_catch_union_err_ty_coverage.jn](../../../tests/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D382_catch_union_err_ty_coverage.jn)（共 19 个探针文件） · [docs/handoff/T-20261205-spec-clean-1-foundation.md](../../../handoff/T-20261205-spec-clean-1-foundation.md)
+- **相关产出**：提交 `43c1807e` · [docs/tests/2026-12-05_spec_clean_1_foundation_acceptance.md](../../../tests/2026-12-05_spec_clean_1_foundation_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D382_catch_union_err_ty_coverage.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D382_catch_union_err_ty_coverage.jn)（共 19 个探针文件） · [docs/handoff/T-20261205-spec-clean-1-foundation.md](../../../handoff/T-20261205-spec-clean-1-foundation.md)
 
 #### 步骤 4：合入本地 develop 并关闭（2026-12-05 15:41:13 +09:00）
 
@@ -197,7 +197,7 @@
 
 - **做了什么**：这一单把旧版里栈动态分配、Arena、句柄、GC 四卷规范誊写成了新版正式章 R10–R13，只做了去噪和重排，另外按要求改正了 G-55 那一句旧措辞。我把新旧两版的诊断码和示例代码逐项比过，源卷有、新章没有的内容都属于本该剥离的历史记录或已退役的码，示例代码一个字没改；四章零债检查全部为 0，交叉引用也全部有效。有一处值得知道：R12 把“gc(weak) 不支持判等”这句旧话改成了“支持判等”。核实下来，这和 11-27 的拍板、内建蓝图以及编译器实际行为一致，属于修正过时的旧句，不是擅自改规则，所以判通过并附了几条提醒。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m26s · 测试耗时 17m26s · Token 7.14M（in 110 / out 35.0k / think 8.1k / cache 6.93M） · $3.47 · 57 轮
-- **相关产出**：提交 `4ec6511e` · [docs/tests/2026-12-05_spec_clean_3_domains_acceptance.md](../../../tests/2026-12-05_spec_clean_3_domains_acceptance.md) · [docs/tests/2026-12-05_spec_clean_3_domains_probes/h05_gc_weak_eq.jn](../../../tests/2026-12-05_spec_clean_3_domains_probes/h05_gc_weak_eq.jn) · [docs/tests/2026-12-05_spec_clean_3_domains_probes/xref_check.mjs](../../../tests/2026-12-05_spec_clean_3_domains_probes/xref_check.mjs) · [docs/handoff/T-20261205-spec-clean-3-domains.md](../../../handoff/T-20261205-spec-clean-3-domains.md)
+- **相关产出**：提交 `4ec6511e` · [docs/tests/2026-12-05_spec_clean_3_domains_acceptance.md](../../../tests/2026-12-05_spec_clean_3_domains_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_3_domains_probes/h05_gc_weak_eq.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_3_domains_probes/h05_gc_weak_eq.jn) · [docs/design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_3_domains_probes/xref_check.mjs](../../../design/archive/v0.2-acceptance-probes/2026-12-05_spec_clean_3_domains_probes/xref_check.mjs) · [docs/handoff/T-20261205-spec-clean-3-domains.md](../../../handoff/T-20261205-spec-clean-3-domains.md)
 
 #### 步骤 4：合入本地 develop 并关闭（2026-12-05 16:41:48 +09:00）
 

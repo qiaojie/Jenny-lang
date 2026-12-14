@@ -39,7 +39,7 @@
 
 首轮 8 刀（MA～MH）对应的代码本轮没有改动，结论沿用首轮报告 §3。
 
-## 4. 五维留出探针（[`2026-12-03_controlflow_consume_fixes_acceptance_probes/`](./2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)）
+## 4. 五维留出探针（[`2026-12-03_controlflow_consume_fixes_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)）
 
 首轮 16 组（H01～H11、`pkg/case.jn`、`pkg/case_pos.jn`、`pair/`、`shadow/`）在新树上复跑：**除 H02b 由“误拒”变为“0 诊断、run 通过”外，其余诊断与运行结果和首轮完全一致**（正例 run 全部通过，反例码与位置不变）。
 

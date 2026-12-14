@@ -188,43 +188,43 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_boxed.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p05_handle_generic_def.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p07_struct_box_view.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p08_struct_vec_view.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p13_struct_handle_view.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn",
-    "docs/tests/2026-11-22_p33_review_probes/r08_trait_vec_self.jn",
-    "docs/tests/2026-11-22_p33_review_probes/r10_dyn_send.jn",
-    "docs/tests/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_boxed.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p05_handle_generic_def.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p07_struct_box_view.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p08_struct_vec_view.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p13_struct_handle_view.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r08_trait_vec_self.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r10_dyn_send.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p04_vec_with_send.jn",
-    "docs/tests/2026-11-22_p33_review_probes/w02_alias_user_send.jn",
-    "docs/tests/2026-11-22_p33_review_probes/w03_send_i64.jn",
-    "docs/tests/2026-11-22_p33_review_probes/w04_send_struct.jn",
-    "docs/tests/2026-11-22_p33_review_probes/w08_sync_i64.jn",
-    "docs/tests/2026-11-22_p33_review_probes/w09_sharedvalue_string.jn",
-    "docs/tests/2026-11-22_p33_review_probes/w10_uniquemove_vec.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p04_vec_with_send.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/w02_alias_user_send.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/w03_send_i64.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/w04_send_struct.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/w08_sync_i64.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/w09_sharedvalue_string.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_review_probes/w10_uniquemove_vec.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_new_generic_T.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_new_generic_ok.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_local.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_bound.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_boxed_ret.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_explicit.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_field_inst.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_nonheap_ok.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_spec_ex.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p01_boxed_def.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p03_vec_generic_def.jn",
-    "docs/tests/2026-11-22_p33_owned_boxable_probes/p06_struct_box_heap.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_new_generic_T.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_new_generic_ok.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_body_local.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_bound.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_boxed_ret.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_explicit.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_field_inst.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_local.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_nonheap_ok.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a8_spec_ex.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p01_boxed_def.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p03_vec_generic_def.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_owned_boxable_probes/p06_struct_box_heap.jn"
   ]
 }
 ```

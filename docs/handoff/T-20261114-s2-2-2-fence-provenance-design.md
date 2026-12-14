@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → antigravity
 - **分支和起点：** `S2.2`（worktree `.worktrees/jenny/S2.2`），本文档所在提交
-- **必读：** [返工第 2 轮验收报告](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md) 全文（尤其 §2 根因、§3、§6）；[探针](../tests/2026-11-14_s2_2_2_batch2_rework_probes/) 与 [结果表](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)；[返工单](../handoff/T-20261114-s2-2-2-batch2-rework.md) 与 [实施方日志](../log/tasks/T-20261114-s2-2-2-batch2-rework.md) §1、§4；`next/05` §4.2、§5.1、§5.2、§6（条件 4、5 与 A-12）；[实施 SOP](../rules/implementation_sop.md) §4.2；[`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §1
+- **必读：** [返工第 2 轮验收报告](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md) 全文（尤其 §2 根因、§3、§6）；[探针](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/) 与 [结果表](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)；[返工单](../handoff/T-20261114-s2-2-2-batch2-rework.md) 与 [实施方日志](../log/tasks/T-20261114-s2-2-2-batch2-rework.md) §1、§4；`next/05` §4.2、§5.1、§5.2、§6（条件 4、5 与 A-12）；[实施 SOP](../rules/implementation_sop.md) §4.2；[`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §1
 - **结构设计卡：** 本任务就是写设计卡（SOP §4.2 第 3 条：验收线叫停、转结构方案）
 - **来由：** 用户 2026-11-14 同意叫停，转结构设计，指定由 `antigravity` 写设计文档。设计通过评审、经用户确认后，实现另派（默认 `claude-code`）。
 
@@ -105,7 +105,7 @@
 
 ## 评审意见（第 1 轮，claude-acceptance，2026-11-14）
 
-- **结论：** ❌ 需修订。意见写在[设计卡附录 A](../plan/archive/s2_2_2_fence_provenance_design.md#附录-aclaude-acceptance-评审第-1-轮对-f65cd3a7)，共 5 项 Major、8 项 Minor；评审探针见 [`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)。
+- **结论：** ❌ 需修订。意见写在[设计卡附录 A](../plan/archive/s2_2_2_fence_provenance_design.md#附录-aclaude-acceptance-评审第-1-轮对-f65cd3a7)，共 5 项 Major、8 项 Minor；评审探针见 [`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)。
 - **Major：**
   - M1：“围栏外”的水位规则漏掉在围栏内新建的写 guard 别名（探针 `k1`、`k4`）；
   - M2：`mask` / `uncheck` 的 `island` 也会丢掉移交，台账登记为 `D111`；

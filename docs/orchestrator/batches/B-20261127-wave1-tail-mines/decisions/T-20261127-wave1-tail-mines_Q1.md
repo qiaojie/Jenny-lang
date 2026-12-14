@@ -23,7 +23,7 @@
 
 ## 3. 实测证据与影响面
 
-全部实测基于 origin/develop（cafdf7d6）/ 当前分支 HEAD（d6396055），探针已提交至 docs/tests/2026-11-27_wave1_tail_mines_step0/：
+全部实测基于 origin/develop（cafdf7d6）/ 当前分支 HEAD（d6396055），探针已提交至 docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_step0/：
 1. D304 检查器逃逸实测 3/3 漏检并触发 [UAF]：
    - p1_d304_assign_escape_uaf.jn（外层 var out 承接内层块 val m = s.get_mut()? 后 drop a 再读 out[0]）：jenny check 零诊断通过，jenny run 报 violation [UAF] Arena 视图所属底层块 #1 已释放（对照普通局部数组 val arr = [10, 20] 同写法报 E0203）；
    - p2_d304_block_tail_escape_uaf.jn（if 块尾流出内层 val m = s.get_mut()? 后 drop a 再读 out[0]）：jenny check 零诊断通过，jenny run 报 violation [UAF] Arena 切片视图所属底层块 #1 已释放（对照普通局部数组同写法报 E0202）；

@@ -334,17 +334,17 @@
 {
   "expected_new_reject": [],
   "expected_new_accept": [
-    "docs/tests/2026-11-23_p04_v4_review_probes/ex2.jn",
-    "docs/tests/2026-11-23_p04_v4_review_probes/p8.jn",
-    "docs/tests/2026-11-26_s2_4_0_gc_spec_probes/H05_gc_default_gate.jn",
-    "docs/tests/2026-11-26_s2_4_0_gc_spec_probes/H06_vnext_weak_ops.jn",
-    "docs/tests/2026-11-26_wave2_gc_probes/gc_new.jn",
-    "docs/tests/2026-11-26_wave2_gc_probes/gc_run.jn",
-    "docs/tests/2026-11-26_wave2_gc_probes/gc_sig.jn",
-    "docs/tests/2026-11-26_wave2_gc_probes/gc_weak.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/02_gc_policy_cycles.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/06_gc_fn_capture.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/07_gc_traits_and_eq.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p04_v4_review_probes/ex2.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p04_v4_review_probes/p8.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/H05_gc_default_gate.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/H06_vnext_weak_ops.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_wave2_gc_probes/gc_new.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_wave2_gc_probes/gc_run.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_wave2_gc_probes/gc_sig.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_wave2_gc_probes/gc_weak.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/02_gc_policy_cycles.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/06_gc_fn_capture.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/07_gc_traits_and_eq.jn"
   ],
   "expected_other_change": [
     "compiler/tests/naming/corpus_old.jn",
@@ -353,26 +353,26 @@
     "compiler/tests/spec_corpus/E0307/E0307-N1.jn",
     "compiler/tests/spec_corpus/E0704/E0704-N5.jn",
     "compiler/tests/spec_corpus/E0713/E0713-P2.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_mis.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_mis2.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_new_unwrap_gc.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_new_unwrap_shared.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a1_unwrap_run.jn",
-    "docs/tests/2026-11-15_spec_pending_markers_census_probes/e307_gw2.jn",
-    "docs/tests/2026-11-23_p04_v4_review_probes/ex1.jn",
-    "docs/tests/2026-11-25_d242_d245_rework_probes/a6_neg_gc.jn",
-    "docs/tests/2026-11-26_d242_d245_step0/d_shared_modes.jn",
-    "docs/tests/2026-11-26_pattern_head_spec_backfill_probes/h08_gc_shell_pattern.jn",
-    "docs/tests/2026-11-26_s2_4_0_gc_spec_probes/H07_vnext_redundant_nullable.jn",
-    "docs/tests/2026-11-26_s2_4_0_gc_spec_probes/H08_vnext_unknown_method.jn",
-    "docs/tests/2026-11-26_wave2_gc_probes/gc_bogus.jn",
-    "docs/tests/2026-11-26_wave2_gc_probes/gc_mismatch.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/04_new_own_deref.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/05_gc_deref_and_methods.jn",
-    "docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f4_shadow_alias.jn",
-    "docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_mis.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_mis2.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_new_unwrap_gc.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_new_unwrap_shared.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/a1_unwrap_run.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-15_spec_pending_markers_census_probes/e307_gw2.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p04_v4_review_probes/ex1.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-25_d242_d245_rework_probes/a6_neg_gc.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_d242_d245_step0/d_shared_modes.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_pattern_head_spec_backfill_probes/h08_gc_shell_pattern.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/H07_vnext_redundant_nullable.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_s2_4_0_gc_spec_probes/H08_vnext_unknown_method.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_wave2_gc_probes/gc_bogus.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_wave2_gc_probes/gc_mismatch.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/04_new_own_deref.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/05_gc_deref_and_methods.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f4_shadow_alias.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn"
   ]
 }
 ```
@@ -448,7 +448,7 @@
 2. **`formal_diff`（`E42`）**：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`（删除 `S2.4` 2 条 + `D126` 2 条共 4 条 `compiler_lags`，未改动任何向量文件）。
 3. **批次模糊测试（种子 `420293000`，`n=3000`）**：`语料种子 2376；变异体 2081（跳过 919）；参考执行累计 188285 步；R5b 不可达语句变多 0；接受 321（干净 228，未验证 93），健全性缺陷 0（内存）/ 0（类型）`。已登记于 `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/fuzz_seeds.json`（未碰全局 `docs/tests/fuzz_seeds.json`）。
 4. **`impact_scan` & `preflight.ts`（对比 `origin/develop`）**：
-   - 首跑 `09c97dc6` 时 `preflight.ts` 第 1～5、7、8 项均 `PASS`，第 6 项因 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 在第 0 步误列进 `expected_new_accept`（实测由 12/10 错降为 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`，因其第 12 行 `parent.children.push(child)` 按 `core/02 §2.1` 与 `next/03 §5.4` 缺 `own`/`.clone()`）返回 `EXIT2`；经用户决策 Q2 选 A 确认两处 `E0211` 符合规范，授权将这两项由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
+   - 首跑 `09c97dc6` 时 `preflight.ts` 第 1～5、7、8 项均 `PASS`，第 6 项因 `docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 在第 0 步误列进 `expected_new_accept`（实测由 12/10 错降为 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`，因其第 12 行 `parent.children.push(child)` 按 `core/02 §2.1` 与 `next/03 §5.4` 缺 `own`/`.clone()`）返回 `EXIT2`；经用户决策 Q2 选 A 确认两处 `E0211` 符合规范，授权将这两项由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
    - **默认模式**：可比 `6095` 个文件 → `相同 6059；新增拒绝 0；新增接受 11；其他诊断变化 25`，全部命中修订后的 `impact-predict`，**预测外影响 0**（`preflight.ts` 1～8 项全 `PASS`，退出码 0）。
    - **`--allow-vnext` 模式**：可比 `6095` 个文件 → `相同 6079；新增拒绝 7；新增接受 3；其他诊断变化 6`（全部预期内）。
 5. **`patch_census.py compiler`**：起点 `S=54 / F=22 / T=7 / R=283 / W=113 / K=38 / G=9` → 终态 `S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`（`S/F/T/W/G` 零增；`R` 净减 1 来自 `verify/decl_check/unprovable.ts`；`K` 增 1 来自 `backend/js/gen.ts` `TEMP(T15)` 守卫；`ownership_checker.ts` 各项 `+0`）。
@@ -486,15 +486,15 @@
 
 ## 11. 返工 2 记录（2026-11-28，按用户决策 Q3 选 A 收口并行单新探针）
 
-- **背景**：并行单 `next00-matrix-sync` 新合入 `origin/develop` 并新增探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn`，其泛型别名实例化产生 `handle(own) dyn`/`handle fn`；本单在 `compiler/src/verify/decl_check/post_inst.ts` 的 `handle_tree_only` 行与 `gc_tree_only` 同构跳过 `inner.kind === "TypeDyn" || inner.kind === "TypeFn"`，去除与 `E0305_ILLEGAL_INSTANTIATION` 叠报的冗余 `E0335_TREE_ONLY_IN_HEAP`（拒绝结论不变，不放宽语义），故该新探针在主控 `impact_scan` 中落入 `otherChange`。
-- **处置（零编译器源码改动）**：按用户决策 Q3 选 A，已将 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 补入 §7 `impact-predict` 的 `expected_other_change`（25 → 26），并在 §9.1 修法性质表与下方需留意事项补记 `handle_tree_only` 去冗余叠报说明，重跑 `preflight.ts` 验证全项通过。
+- **背景**：并行单 `next00-matrix-sync` 新合入 `origin/develop` 并新增探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn`，其泛型别名实例化产生 `handle(own) dyn`/`handle fn`；本单在 `compiler/src/verify/decl_check/post_inst.ts` 的 `handle_tree_only` 行与 `gc_tree_only` 同构跳过 `inner.kind === "TypeDyn" || inner.kind === "TypeFn"`，去除与 `E0305_ILLEGAL_INSTANTIATION` 叠报的冗余 `E0335_TREE_ONLY_IN_HEAP`（拒绝结论不变，不放宽语义），故该新探针在主控 `impact_scan` 中落入 `otherChange`。
+- **处置（零编译器源码改动）**：按用户决策 Q3 选 A，已将 `docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 补入 §7 `impact-predict` 的 `expected_other_change`（25 → 26），并在 §9.1 修法性质表与下方需留意事项补记 `handle_tree_only` 去冗余叠报说明，重跑 `preflight.ts` 验证全项通过。
 
 ---
 
 ## 需留意事项（告知）
 
-- **业务裁定补记（用户决策 Q3 选 A）**：确认并行单 `next00-matrix-sync` 新合入探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 落入 `otherChange` 是因为 `post_inst.ts` `handle_tree_only` 跳过 `TypeDyn`/`TypeFn` 去除了与 `E0305` 叠报的冗余 `E0335`（仍保持 `E0305` 拒绝），符合预期，已补入 `impact-predict` 的 `expected_other_change` 并在日志补记。
-- **业务裁定补记（用户决策 Q2 选 A）**：确认 `S2.4-0` 两份仅解析探针 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 12 行 `parent.children.push(child)` 报 `E0211` 符合 `core/02 §2.1` 与 `next/03 §5.4`，已按授权在 `impact-predict` 中将二者由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
+- **业务裁定补记（用户决策 Q3 选 A）**：确认并行单 `next00-matrix-sync` 新合入探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 落入 `otherChange` 是因为 `post_inst.ts` `handle_tree_only` 跳过 `TypeDyn`/`TypeFn` 去除了与 `E0305` 叠报的冗余 `E0335`（仍保持 `E0305` 拒绝），符合预期，已补入 `impact-predict` 的 `expected_other_change` 并在日志补记。
+- **业务裁定补记（用户决策 Q2 选 A）**：确认 `S2.4-0` 两份仅解析探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 12 行 `parent.children.push(child)` 报 `E0211` 符合 `core/02 §2.1` 与 `next/03 §5.4`，已按授权在 `impact-predict` 中将二者由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
 - **业务裁定补记（用户决策 Q1 / `D301` 选 A）**：`E0335` 在 `gc` 宿主上的检查粒度与现行 `handle` 严格对齐——构造/擦除/捕获位（具体 + 泛型）与泛型实例化类型位（`gc_tree_only`）均报 `E0335`；具体非泛型类型标注位暂不拦，统一留待 `D301` 收口。
 - **连带根本修复同源问题汇总（SOP §4.3，已补语料锁死与台账推进）**：
   1. **`D315`（🔴 Major，基线 `heap` `return *p` 误拒/误放 `[UAF]`）**：`ownership_checker.ts` 返回值检查对 `deref` 改走 `copyPlace`（`core/02 §2.3.1` 第 4 条），已落 `E0211-P17` / `E0211-N94` 锁死并推进 `D315` 至「待验收」；

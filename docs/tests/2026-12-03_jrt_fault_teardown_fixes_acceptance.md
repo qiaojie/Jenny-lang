@@ -5,7 +5,7 @@
 - **验收对象：** `386adafd`（任务分支合并基准 `develop` `50757e0e` 后的 Merge commit；其后 `e5288733` 只登记批次 fuzz 种子 `675988005`）。相对 merge-base 改动 16 个文件。
 - **对照基线：** merge-base `50757e0e` 只读导出副本 `/tmp/jenny_orch_export_bywri9`
 - **交接单：** [`T-20261203-jrt-fault-teardown-fixes`](../handoff/T-20261203-jrt-fault-teardown-fixes.md)；**任务日志：** [`docs/log/tasks/T-20261203-jrt-fault-teardown-fixes.md`](../log/tasks/T-20261203-jrt-fault-teardown-fixes.md)
-- **留出探针：** [`2026-12-03_jrt_fault_teardown_fixes_probes/`](./2026-12-03_jrt_fault_teardown_fixes_probes/)（`run_probes.sh <compiler 绝对路径>` 一键复跑）
+- **留出探针：** [`2026-12-03_jrt_fault_teardown_fixes_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_jrt_fault_teardown_fixes_probes/)（`run_probes.sh <compiler 绝对路径>` 一键复跑）
 
 ## 结论
 
@@ -25,7 +25,7 @@
 | :--- | :--- | :--- |
 | `docs/ledger/compiler.md` | 两侧都在总览表末尾和条目详情末尾新增条目：基准侧新增 `D369`、`D370`（`T-20261203-p38-mut-slice-redteam-review` / `T-20261204-p38-v2-revision` 登记的 `mut dyn` 独占性缺陷），本单新增 `D371`（实施期 fuzz 检出的基线既有缺陷） | 三个编号都由 `ledger_seq.ts` 远端孤儿分支统一领号，没有撞号，两侧全部保留。摘要表和详情卡片两处都按编号顺序 `D369 → D370 → D371` 排列，不改任何一侧的条目内容。合并后 `grammar-check` / `diag-check` / `attr-check` / `builtin-check` 四项零漂移 |
 
-其余合入文件（P-38 提案与评审交接单、日志、`docs/tests/2026-12-03_p38_review_probes/`、`docs/plan/todo.md`）都是基准侧单方改动，没有冲突，也不涉及 `compiler/` 和 `library/`。
+其余合入文件（P-38 提案与评审交接单、日志、`docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/`、`docs/plan/todo.md`）都是基准侧单方改动，没有冲突，也不涉及 `compiler/` 和 `library/`。
 
 ## 1. 门禁实测（主控事实块，直接采用）
 

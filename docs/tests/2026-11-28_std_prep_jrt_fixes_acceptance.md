@@ -45,7 +45,7 @@
 
 ## 4. 五维留出探针
 
-探针入库：[`docs/tests/2026-11-28_std_prep_jrt_fixes_probes/`](./2026-11-28_std_prep_jrt_fixes_probes/)，`bash run.sh [<根目录>]` 一键复跑。全部正例都过 `check`（`run` 先跑 `check`）。
+探针入库：[`docs/design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_std_prep_jrt_fixes_probes/)，`bash run.sh [<根目录>]` 一键复跑。全部正例都过 `check`（`run` 先跑 `check`）。
 
 | 编号 | 维度 | 内容 | 待验 `3b80b5bd` | 基线 `395aa38a` |
 | :-: | :-- | :-- | :-- | :-- |

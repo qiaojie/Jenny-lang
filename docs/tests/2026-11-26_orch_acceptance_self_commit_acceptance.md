@@ -28,7 +28,7 @@
 - **后果：** 新机制上线后，验收线每次 `git commit` 都失败，看到的又只是一句莫名的 Node 警告：
   - 若验收线改用 `JENNY_SKIP_HOOKS=1` 绕过，钩子这道防线等于没有；
   - 若提交不了，收单会看到未提交改动 → 续接一次 → 仍失败 → `BLOCKED_HUMAN`。每张单的验收都会卡住。
-- **复现：** [`repro_hook_tla.sh`](./2026-11-26_orch_acceptance_self_commit_probes/repro_hook_tla.sh)
+- **复现：** [`repro_hook_tla.sh`](../design/archive/v0.2-acceptance-probes/2026-11-26_orch_acceptance_self_commit_probes/repro_hook_tla.sh)
 
 ## 3. 返工条目
 

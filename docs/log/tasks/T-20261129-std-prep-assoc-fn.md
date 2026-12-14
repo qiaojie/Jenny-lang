@@ -52,7 +52,7 @@
 
 **依据：**
 1. **`D290` / `D320` 的根因不在“关联函数定型入口缺用户 `impl` 分支”**：[`call_sig.ts:591-732`](../../../compiler/src/verify/decl_check/call_sig.ts#L591-L732) 已完整覆盖用户 `impl` 的非泛型与泛型关联函数定型与 `noteCall` 实例化注解（故单文件 `.jn` 与跨模块 `Boxy.new()` / `m.Boxy.new()` 基线已全通），故障纯因 [`decl_index.ts:282-415`](../../../compiler/src/verify/decl_check/decl_index.ts#L282-L415) 在配对 `.jni` / `.jn` 同时进入 `buildIndex` 时重复登记了两份 `ImplEntity` 提供者。
-2. **`D318` 是完全独立的单文件类型集能力缺口**：实测单文件探针 [`d318_check/`](../../tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_val.jn)（无任何 `.jni` 配对）在基线即复现——值位报 `E0348`、语句位抛 `TyCoverageError`——根因在 [`call_sig.ts:1419-1479`](../../../compiler/src/verify/decl_check/call_sig.ts#L1419-L1479) 的 `typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS` 未接 `pickProvider` 跨候选签名比对，属于类型集调用签名统一（`D296` / `D298` 线）的新增功能分支（约 80～100 行，超出 SOP §4.3 的同触点小改动门槛）。
+2. **`D318` 是完全独立的单文件类型集能力缺口**：实测单文件探针 [`d318_check/`](../../design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_val.jn)（无任何 `.jni` 配对）在基线即复现——值位报 `E0348`、语句位抛 `TyCoverageError`——根因在 [`call_sig.ts:1419-1479`](../../../compiler/src/verify/decl_check/call_sig.ts#L1419-L1479) 的 `typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS` 未接 `pickProvider` 跨候选签名比对，属于类型集调用签名统一（`D296` / `D298` 线）的新增功能分支（约 80～100 行，超出 SOP §4.3 的同触点小改动门槛）。
 3. 按交接单 §1 第 2 条：“不同根：本单不修，任务日志写明理由，台账 `D318` 不动。”
 
 ---
@@ -102,7 +102,7 @@
 
 ### 1.5 原型改动摘要（仅在导出副本验证，原型代码不提交）
 
-在 `git archive HEAD` 导出的临时副本上验证以下 3 处改动，实测 `npm run typecheck` **0 错误**、全部 12 组第 0 步探针（已提交至 [`docs/tests/2026-11-29_std_prep_assoc_fn_step0/`](../../tests/2026-11-29_std_prep_assoc_fn_step0/README.md)）全部达成预期、全仓 6,617 文件 `impact_scan` 零新增拒绝、零新增接受、仅 1 条预期内其他变化（见 §1.9）：
+在 `git archive HEAD` 导出的临时副本上验证以下 3 处改动，实测 `npm run typecheck` **0 错误**、全部 12 组第 0 步探针（已提交至 [`docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/`](../../design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/README.md)）全部达成预期、全仓 6,617 文件 `impact_scan` 零新增拒绝、零新增接受、仅 1 条预期内其他变化（见 §1.9）：
 1. `compiler/src/verify/decl_check/impl_pat.ts`：新增内部纯函数 `serPatCanon` 与导出函数 `canonImplIdOf(e)`（位置归一 `?0, ?1, ...` + `D94` 可空前缀包裹 `?(...)` + 引用构造器括号包裹 `(ctor ...)`）。
 2. `compiler/src/verify/decl_check/decl_index.ts`：`buildIndex` 提供者登记循环前按 `(modKey, canonImplIdOf)` 收集 `jnImplKeys`、`jnImplFns`、`bpStubFns`；`.jni` 侧 `m.body === null` 若 `jnImplFns` 已有实现则跳过；`.jni` 侧 trait `impl` 若 `jnImplKeys` 已有实现则跳过 `viaDefault` 织入；`opOfProv` 在 `.jn` 方法未显式写 `@operator` 时回退 `bpStubFns` 的 `ownOperatorOf`。
 3. `compiler/src/verify/decl_check/post_inst.ts`：`resolveCallTargetForInst` 按 `note.implId` 匹配 `idx.implEntities` 时优先选取含 `m.body !== null` 的实体。
@@ -111,7 +111,7 @@
 
 ### 1.6 矩阵现状实测（交接单 §2 第 1 条，基线 `1e2af0e9` vs 导出副本原型）
 
-全部探针源文件位于 [`docs/tests/2026-11-29_std_prep_assoc_fn_step0/`](../../tests/2026-11-29_std_prep_assoc_fn_step0/README.md)：
+全部探针源文件位于 [`docs/design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/`](../../design/archive/v0.2-acceptance-probes/2026-11-29_std_prep_assoc_fn_step0/README.md)：
 
 | 位置维度 \ 写法维度 | 非泛型 `Lim.get()` | 泛型零参 `Boxy.new()`（期望类型） | 泛型带参 `Boxy.with_val(x)`（实参定 `T`） | 对照：无期望 `val b = Boxy.new()` |
 | :--- | :--- | :--- | :--- | :--- |
@@ -172,14 +172,14 @@
 - `新增拒绝`：**0**；
 - `新增接受`：**0**；
 - `library/` 与 `benchmarks/`：**0** 变化；
-- `其他诊断变化`：**1** 条——`docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn`（该留出探针首行即注明“实测现态与基线同样抛 `TyCoverageError` 崩溃，即既有台账 `D290`，留作 `D290` 关闭后的回归件”：由 `<内部异常：TyCoverageError>` 变为正确报出 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，错误数 `1 → 1`）。
+- `其他诊断变化`：**1** 条——`docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn`（该留出探针首行即注明“实测现态与基线同样抛 `TyCoverageError` 崩溃，即既有台账 `D290`，留作 `D290` 关闭后的回归件”：由 `<内部异常：TyCoverageError>` 变为正确报出 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，错误数 `1 → 1`）。
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn"
   ]
 }
 ```
@@ -193,13 +193,13 @@
 ## 请验收线确认项
 
 1. **`D318` 不同根、不并入本单**：交接单 §1 第 2 条明确“第 0 步核对它与 `D290` / `D320` 是否同一缺口……不同根：本单不修，任务日志写明理由，台账 `D318` 不动”。现已实测证实 `D290`/`D320` 根因在 `decl_index.ts:buildIndex` 配对 `.jni`/`.jn` 重复登记两份 `ImplEntity`（`call_sig.ts` 已完整支持用户 `impl` 关联函数），而 `D318` 是单文件 `call_sig.ts:1419` `typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS` 未接入用户 `impl` 提供者的独立缺口。请核对线确认按“不同根不并入”推进，台账 `D318` 保持不动。
-2. **既有留出探针 `p3_paired_assoc_fn/case.jn` 进入 `expected_other_change` 且 `AssocTypeBinding` 保持既有去重口径**：全仓 `impact_scan` 唯一变化文件 `docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn` 原本就是 `D290` 的回归件（从 `TyCoverageError` 崩溃变为正确报出 `E0305`）；同时 `decl_index.ts` 不对 `AssocTypeBinding` 做按名抑制、仍交由 `resolveAssocBindingResult` 按绑定值去重，确保 `compiler/tests/spec_corpus/E0114/E0114-N35/case.jn` 的 `D258` 冲突诊断（`E0114, E0345`）零漂移。请核对线确认该工程口径。
+2. **既有留出探针 `p3_paired_assoc_fn/case.jn` 进入 `expected_other_change` 且 `AssocTypeBinding` 保持既有去重口径**：全仓 `impact_scan` 唯一变化文件 `docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn` 原本就是 `D290` 的回归件（从 `TyCoverageError` 崩溃变为正确报出 `E0305`）；同时 `decl_index.ts` 不对 `AssocTypeBinding` 做按名抑制、仍交由 `resolveAssocBindingResult` 按绑定值去重，确保 `compiler/tests/spec_corpus/E0114/E0114-N35/case.jn` 的 `D258` 冲突诊断（`E0114, E0345`）零漂移。请核对线确认该工程口径。
 
 ---
 
 ## 需留意事项（告知）
 
-- 导出副本原型全仓 `impact_scan` 实测确认，修复 `D290` + `D320` 后，历史留出探针 [`docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn`](../../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn)（原注“留作 `D290` 关闭后的回归件”）不再触发 `TyCoverageError` 崩溃，转为正确检出 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，已列入 `impact-predict.expected_other_change`。
+- 导出副本原型全仓 `impact_scan` 实测确认，修复 `D290` + `D320` 后，历史留出探针 [`docs/design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn)（原注“留作 `D290` 关闭后的回归件”）不再触发 `TyCoverageError` 崩溃，转为正确检出 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，已列入 `impact-predict.expected_other_change`。
 - 配对模块下“无期望类型推不出 `T` 的 `val b = Boxy.new()`”在基线因撞上配对双实体缺陷而报 `E0311 + E0348`（级联），修复后与单文件 `.jn`、跨模块及 `jenny_test` 统一对齐为 `E0311 + E0345`（非崩溃、非放行，属同一根因自然收敛）。
 - `D318` 已确认与 `D290`/`D320` 不同根（单文件 `typeSetAssocFuncSig` 缺用户 `impl` 提供者分支），按交接单 §1 第 2 条与第 0 步核对答复不并入本单，台账 `D318` 保持开放待后续排期。
 - 按第 0 步核对补充落实两项结构收敛：① 复用既有唯一键函数 `surface_ast.implEntityKey`（`impl_pat.ts` 未改，未新建第二份键函数）；② 抽取 `decl_index.ts:findImplEntityForMethod` 供 `post_inst.ts` 与同源触点 `gc_cycle_graph.ts` 共用（避免 `.jni` 在前时 GC 强环闭包静默漏报）。

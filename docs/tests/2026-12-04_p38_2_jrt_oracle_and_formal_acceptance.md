@@ -5,7 +5,7 @@
 - **验收对象提交：** `e64da1ea`（实施提交 `b802a788`；相对 merge-base `9fc3d58f` 改动 88 个文件），验收 worktree 起点 `e5f97fbd`
 - **基线对照副本：** `/tmp/jenny_orch_export_ZOAHQR`（merge-base，只读）
 - **交接单：** [`docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md`](../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
-- **留出探针：** [`2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](./2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)（`bash run.sh <仓库根>`）
+- **留出探针：** [`2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)（`bash run.sh <仓库根>`）
 - **结论：** **退回返工**
 
 ## 一句话结论
@@ -127,7 +127,7 @@
    - 修法写进任务日志并标明根本 / 临时；不要按探针语法形状逐个特判。
 2. **【锁死回归】** 把 `fp/F01`–`F10` 与 `ok/K02`、`K04` 作为合法正例加入 `exec_tests.ts`（或可执行的 `spec_corpus` 正例），断言计算值、`pass`，以及 `leakedExclusiveTags(0) === 0`；同时补“同一表达式先借出、后访问宿主”的变体（`match` 被匹配表达式、`if … is`、方法接收者 `.len()`）。
 3. **【补测】** 为 `jrt.ts:1934`“经只读降级标签写入”分支补一条直接单测（可照搬 `byp/B02_ro_write.jn`），确保撤回该分支会变红（V1 当前漏测）。
-4. **【复核】** 返工后在导出副本跑本报告的探针 `bash docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/run.sh <仓库根>`，要求全部 OK，再跑全量 `regress` 与 `--catalog`。
+4. **【复核】** 返工后在导出副本跑本报告的探针 `bash docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/run.sh <仓库根>`，要求全部 OK，再跑全量 `regress` 与 `--catalog`。
 
 ---
 

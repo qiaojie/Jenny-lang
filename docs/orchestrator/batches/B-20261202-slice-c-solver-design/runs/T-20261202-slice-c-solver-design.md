@@ -31,7 +31,7 @@
 ## 主控实测
 
 - 预检分步耗时：preflight 6s · regress 6m15s · regress --catalog 0s；合计 6m21s
-- skip_regress：开关失效：skip_regress 已打开，但改动触及回归输入（19 个：docs/ledger/compiler.md、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r02_int_null_coal.jn…），照常跑全量
+- skip_regress：开关失效：skip_regress 已打开，但改动触及回归输入（19 个：docs/ledger/compiler.md、docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn、docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn、docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn、docs/design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r02_int_null_coal.jn…），照常跑全量
 - preflight：退出码 0；regress 44/44；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · regress --catalog 0s · 导出基准树 1s；合计 2s

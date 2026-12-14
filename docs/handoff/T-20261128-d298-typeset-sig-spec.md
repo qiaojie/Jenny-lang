@@ -37,7 +37,7 @@
 
 - 反例（期望 `E0345`）：形参类型不同 + 字面量实参（H07f 同构）；`self` 模态不同（H07e 同构）；形参三态不同；错误通道不同；返回类型不同；具体类型实参（`n: i64` 传给 `i64` / `i32` 两个候选）；关联函数 `T.f(...)` 形参类型不同；内建方法候选不一致（若能构造）。
 - 正例（零诊断，可执行的加 `jrt` 断言）：各候选签名完全一致；形参是候选自身类型（按 `T` 还原后一致，如 `fn m(self, o: A)` / `fn m(self, o: B)`）。
-- 已有 `D296` 语料覆盖的格不重复加，日志列出对应关系。探针原件：[`h07f_d296_param_lit.jn`](../tests/2026-11-26_p29_tuple_step1_acceptance_probes/h07f_d296_param_lit.jn)、[`h07e_d296_mut_self.jn`](../tests/2026-11-26_p29_tuple_step1_acceptance_probes/h07e_d296_mut_self.jn)。
+- 已有 `D296` 语料覆盖的格不重复加，日志列出对应关系。探针原件：[`h07f_d296_param_lit.jn`](../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/h07f_d296_param_lit.jn)、[`h07e_d296_mut_self.jn`](../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/h07e_d296_mut_self.jn)。
 - 任何一格编译器实测与上述期望不符，停下问。
 
 ### 5. 台账
@@ -90,7 +90,7 @@
 
 - **结论：** 退回返工
 - **验收方 / 日期**：`claude-acceptance` / 2026-11-28；验收对象 `a79e2c8b`
-- **报告**：[`2026-11-28_d298_typeset_sig_spec_acceptance.md`](../tests/2026-11-28_d298_typeset_sig_spec_acceptance.md)；留出探针 [`2026-11-28_d298_typeset_sig_spec_acceptance_probes/`](../tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)
+- **报告**：[`2026-11-28_d298_typeset_sig_spec_acceptance.md`](../tests/2026-11-28_d298_typeset_sig_spec_acceptance.md)；留出探针 [`2026-11-28_d298_typeset_sig_spec_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)
 - **合格项**：`next/01 §3.3` 新款与正反例（逐个实测解析与诊断吻合）、`next/08` `E0345` 回填、8 条语料、台账（`D298` 只追加，`D318` / `G-46` 经远端序号分支核实领号）；五维留出探针本单与基线结论全一致，未发现规范与编译器矛盾的新格。
 - **退回原因（只缺测试锁）**：撤回变异 M5——把 `call_sig.ts` 用户方法分支的“泛型形参声明一致”比较整条撤掉，`E0345` 全部 507 条语料仍绿；`E0345-N422` 会被下一道形参类型比较兜住。隔离探针 `H06`（`A.m<const N: i64>(self)` vs `B.m<U>(self)`）撤回后零诊断放行。
 - **必改清单**：

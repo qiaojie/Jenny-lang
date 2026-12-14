@@ -47,7 +47,7 @@
 
 ## 4. 五维留出探针
 
-脚本：[`2026-11-24_d236_acceptance_probes/run_probes.mjs`](./2026-11-24_d236_acceptance_probes/run_probes.mjs)（不带参数跑本副本，带基线根目录参数跑对照）。共 32 条，下表是 `33945f63` 与基线 `ab00da31` 的实测结果。
+脚本：[`2026-11-24_d236_acceptance_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/run_probes.mjs)（不带参数跑本副本，带基线根目录参数跑对照）。共 32 条，下表是 `33945f63` 与基线 `ab00da31` 的实测结果。
 
 | 探针 | 维度 | 期望 | `33945f63` | 基线 | 说明 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -88,7 +88,7 @@
 - 撤回变异 A1（去掉本单新加的 `retMayBeView` 守卫）后，H21 / H26 仍然漏报，说明本单的守卫不是诱因。
 - core/03 §3.6 写明契约边涉及的类型“可能含视图，含 Self、类型形参、关联类型”。所以这是规范已覆盖、实现漏掉的路径。它与 D236 的根因（`FlowContract` 里 `Self` 与类型形参没有代换）不是同一处，按交接单第 0 步第 2 项属于“根因不同、另行处理”。实施方的正交扫描没有设“关联类型投影返回”这一行，所以第 0 步没有发现。
 
-## 5. 撤回变异（验收线独立 8 刀，脚本 [`mutations.mjs`](./2026-11-24_d236_acceptance_probes/mutations.mjs)）
+## 5. 撤回变异（验收线独立 8 刀，脚本 [`mutations.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/mutations.mjs)）
 
 每刀只改一处，跑全量语料、`flow_summary_tests` 与留出探针。
 

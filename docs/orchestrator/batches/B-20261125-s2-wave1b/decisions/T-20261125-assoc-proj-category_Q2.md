@@ -17,7 +17,7 @@
 
 ## 3. 实测证据与影响面
 
-主控实测：regress --full 40/40，--catalog 一致，patch_census S=51 F=21 T=6 R=289(+7) W=106(+2) K=36 G=9，impact_scan 4625 个可比文件里预测外变化 0，fuzz 种子 20280024 健全性缺陷 0/0。验收探针（docs/tests/2026-11-25_assoc_proj_category_probes/）：R07：宿主 C 实现 A（Item = String）和 B（Item = i64），enum E<T: B>，复制 E<C>；基线零诊断，本单报 E0211_IMPLICIT_MOVE_FORBIDDEN。R07d：fn dup<U: A + B>，B.Item 标了 TrivialCopy，复制 E<U>；基线零诊断，本单报 E0211；首轮提交 0eb19017 上就有。对照：R07b（只实现 B）、R07c（U: B）都是零诊断；R06（B.Item = String）正确报 E0201，--unchecked 运行是 READ_MOVED，说明误拒只是精度问题、不涉及健全性。首轮 26 个、本轮 13 个探针的健全性结论全部正确（含跨包同名宿主 R10、配对 .jni/.jn R12/R13、泛型 impl R02/R03、多级具体投影 R04）。撤回变异 10 刀：健全方向的失败关闭分支全部被锁住（E0203-N45/N46、E0345-N320、E0211-P15、E0515-P39/P40 等）。台账 D254/D255/D256 只追加核对通过。详见 docs/tests/2026-11-25_assoc_proj_category_acceptance_rework.md §4、§8。
+主控实测：regress --full 40/40，--catalog 一致，patch_census S=51 F=21 T=6 R=289(+7) W=106(+2) K=36 G=9，impact_scan 4625 个可比文件里预测外变化 0，fuzz 种子 20280024 健全性缺陷 0/0。验收探针（docs/design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/）：R07：宿主 C 实现 A（Item = String）和 B（Item = i64），enum E<T: B>，复制 E<C>；基线零诊断，本单报 E0211_IMPLICIT_MOVE_FORBIDDEN。R07d：fn dup<U: A + B>，B.Item 标了 TrivialCopy，复制 E<U>；基线零诊断，本单报 E0211；首轮提交 0eb19017 上就有。对照：R07b（只实现 B）、R07c（U: B）都是零诊断；R06（B.Item = String）正确报 E0201，--unchecked 运行是 READ_MOVED，说明误拒只是精度问题、不涉及健全性。首轮 26 个、本轮 13 个探针的健全性结论全部正确（含跨包同名宿主 R10、配对 .jni/.jn R12/R13、泛型 impl R02/R03、多级具体投影 R04）。撤回变异 10 刀：健全方向的失败关闭分支全部被锁住（E0203-N45/N46、E0345-N320、E0211-P15、E0515-P39/P40 等）。台账 D254/D255/D256 只追加核对通过。详见 docs/tests/2026-11-25_assoc_proj_category_acceptance_rework.md §4、§8。
 
 ## 4. 备选方案详细对比
 

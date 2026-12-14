@@ -67,7 +67,7 @@
 
 本批次是 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) Wave 1 的 **`S2.3-2` Arena 运行时**。检查器已经按 P-35 接受 Arena 程序（`S2.3-0`～`S2.3-1d` 已合入），但参考执行 `jrt` 里还完全没有 Arena，这些程序目前一律“不可执行”。本批让它们按规范真正跑起来。
 
-量比较大，拆成两单串行，两单都含**第 0 步先审方案再写**，共用一张结构设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md`（参照 `S2.2-3` 句柄运行时的先例）。实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**。第 1 单实施时限放宽到 120 分钟，第 2 单 90 分钟，验收都是 60 分钟。基线探针在 [`docs/tests/2026-11-25_s2_3_2_baseline/`](../../../tests/2026-11-25_s2_3_2_baseline/README.md)：4 个探针检查器全部放行，`jrt` 全部拒绝执行。
+量比较大，拆成两单串行，两单都含**第 0 步先审方案再写**，共用一张结构设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md`（参照 `S2.2-3` 句柄运行时的先例）。实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**。第 1 单实施时限放宽到 120 分钟，第 2 单 90 分钟，验收都是 60 分钟。基线探针在 [`docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2_baseline/`](../../../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2_baseline/README.md)：4 个探针检查器全部放行，`jrt` 全部拒绝执行。
 
 #### 任务 1：`T-20261125-s2-3-2a-arena-jrt-runtime` —— 让 Arena 程序按规范跑起来
 
@@ -100,7 +100,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
-- 基线探针：[docs/tests/2026-11-25_s2_3_2_baseline/](../../../tests/2026-11-25_s2_3_2_baseline/README.md)
+- 基线探针：[docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2_baseline/](../../../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2_baseline/README.md)
 - 依据：[P-35](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步、附录 B；[next/04](../../../design/archive/v0.2-working-specs/specs/next/04_arena.md) §2～§4、§9
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
@@ -178,7 +178,7 @@
 
 - **做了什么**：This round checked the whole of the first Arena runtime unit (the jrt part) together with the authorized fix for D260 (null slipping into generic type parameters). We ran 76 test programs the implementer had not seen beforehand: local, cross-package, module-qualified, shadowed names, and paired .jni/.jn files. They covered deferred release, conflict handling, invalidation faults and the limit hooks, and every one matched the spec. The fuzz run found no soundness problems. It goes back only because two rules are correct in the code but have no test locking them: "after copying a value out, the temporary borrow ends right away" and "a function call's borrow is released as soon as the call returns". We deliberately broke each rule and every existing test still passed, so a later change could break them unnoticed; unit 2b will edit exactly this code path. Separately, the P-35 status cell in the proposal summary table was overwritten, dropping its earlier "accepted" record, and must be restored. The fix is to add a few tests and restore one line; no runtime code changes.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m4s · 测试耗时 3m1s · Token 15.36M（in 158 / out 76.8k / think 22.8k / cache 15.01M） · $6.74 · 82 轮
-- **相关产出**：提交 `6babdb7b` · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md) · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（共 33 个探针文件） · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
+- **相关产出**：提交 `6babdb7b` · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（共 33 个探针文件） · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 
 #### 步骤 13：人工决策 Q3（选 A）（2026-11-25 20:55:49 +09:00）
 
@@ -219,7 +219,7 @@
 
 - **做了什么**：After merging the latest develop, this branch fixed one more pre-existing memory-safety bug: the compiler never checked ownership inside test blocks, so code like moving a value and then reading it again inside a test was accepted silently. Test blocks now get the same checks as normal functions. I wrote test blocks across local code, cross-package calls, module-qualified calls, name shadowing and paired .jni files; all are now caught, while the old code caught none. The Arena runtime work was rechecked after the merge and has not regressed, and the ledger was only appended to (the duplicate number D259 became D261). This unit is accepted.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m45s · 测试耗时 3m4s · Token 4.78M（in 30 / out 14.7k / think 2.2k / cache 4.44M） · $3.83 · 17 轮
-- **相关产出**：提交 `268638df` · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md) · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（共 11 个探针文件） · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
+- **相关产出**：提交 `268638df` · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（共 11 个探针文件） · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 
 #### 步骤 20：合入前预演合并门禁（2026-11-25 21:46:33 +09:00）
 
@@ -263,7 +263,7 @@
 
 - **做了什么**：This task adds an optional switch that lets the reference executor skip arena safety checks it can prove redundant, plus a test that runs every case with skipping on and off and compares the results. The implementation is sound: about 40 attack programs of my own, covering evaluation order, loops, branches, aliasing, cross-module and paired-file shapes, all behave the same in both modes, and no safety defects turned up. It goes back for one test gap. If someone later breaks how the checker treats loops and if-branches, no existing gate catches it, even though that break would let the program read freed arena memory. The test cases also need tidying, because almost all of them fail the type checker for missing type annotations. I logged two pre-existing, unrelated bugs, D267 and D268.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m53s · 测试耗时 3m4s · Token 9.00M（in 126 / out 61.9k / think 20.4k / cache 8.73M） · $4.62 · 66 轮
-- **相关产出**：提交 `09eda007` · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)（共 53 个探针文件） · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
+- **相关产出**：提交 `09eda007` · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)（共 53 个探针文件） · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
 
 #### 步骤 7：返工修改（第 1 轮）（2026-11-25 23:40:26 +09:00）
 
@@ -281,7 +281,7 @@
 
 - **做了什么**：Last round sent this back for two things: no test covered how the checker-skipping logic handles loops and if-branches, and the test programs mostly failed the type checker. Both are fixed. If someone now breaks the loop or branch handling, the gate catches it immediately; I confirmed this by breaking each of the three spots myself. Apart from one known checker crash (D267), every test program now passes the type checker, and a guard keeps it that way. The actual skipping logic is unchanged, no safety defects turned up, and this is accepted; the two unrelated bugs logged last round are still open.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m7s · 测试耗时 3m4s · Token 3.02M（in 26 / out 11.8k / think 1.4k / cache 2.97M） · $1.13 · 14 轮
-- **相关产出**：提交 `23a612df` · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md) · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md) · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
+- **相关产出**：提交 `23a612df` · [docs/design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md) · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md) · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
 
 #### 步骤 10：合入前预演合并门禁（2026-11-25 23:52:41 +09:00）
 

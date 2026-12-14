@@ -56,7 +56,7 @@
 
 ## 3. 留出探针（工具任务按环境与边界映射，经真实 CLI 入口）
 
-脚本：[`2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh`](./2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh)（传入 `/tmp` 临时副本根目录；第二组会临时改写副本里的 `next/07`，每格后恢复）。全部经 `node tools/spec_audit.ts` 真实子进程入口，**23 格全部符合期望**。
+脚本：[`2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh`](../design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh)（传入 `/tmp` 临时副本根目录；第二组会临时改写副本里的 `next/07`，每格后恢复）。全部经 `node tools/spec_audit.ts` 真实子进程入口，**23 格全部符合期望**。
 
 | 编号 | 维度 / 构造 | 期望 | 实测 |
 | :--- | :--- | :--- | :--- |

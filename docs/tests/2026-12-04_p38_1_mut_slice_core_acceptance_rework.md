@@ -4,7 +4,7 @@
 - **验收对象：** `c30dcfcd`（相对 merge-base `4e7a94e6` 改动 266 个文件；相对上一轮验收对象 `e7eae5f1`，编译器侧只改了 `compiler/src/backend/js/gen.ts`、`compiler/src/backend/lower/gc_typeinfo.ts`、`compiler/src/backend/lower/index.ts` 与 `compiler/tests/runtime/exec_tests.ts`）
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_Se9OR1`
 - **上一轮报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance.md`](./2026-12-04_p38_1_mut_slice_core_acceptance.md)
-- **留出探针：** [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](./2026-12-04_p38_1_mut_slice_core_acceptance_probes/)（本轮新增 `rework/H70`～`H73`，`run.sh` 默认目标已并入）
+- **留出探针：** [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)（本轮新增 `rework/H70`～`H73`，`run.sh` 默认目标已并入）
 - **结论：** **退回返工（只缺回归锁，`test_gap`）**——上一轮的健全性缺陷已根本修复，本单健全性缺陷清零；但验收线撤回变异 **MR2** 证明：D371 台账原始场景（**非 gc 程序**里 arena 守卫得到的 `mut []T` 做 `own` 后再用）没有被任何回归锁住，撤回本轮修复的核心一行后全部门禁仍绿、探针 `H70` 运行期报 `READ_MOVED`。按 `acceptance_sop.md` §4 第 3 条（撤回后测试仍全绿判漏测）退回补锁。
 
 ---

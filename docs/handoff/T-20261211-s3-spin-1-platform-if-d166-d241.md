@@ -20,7 +20,7 @@
 3. **关联缺陷台账**：
    - [`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D166` 与 `D241` 卡片
 4. **现行参考探针目录**：
-   - `docs/tests/2026-11-17_p30_spin_probes/`（重点对应 `p01`、`p02`、`p02b`、`p07`、`p07b`、`p07c`、`p07d`、`p13`、`p14a`、`p15`）
+   - `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`（重点对应 `p01`、`p02`、`p02b`、`p07`、`p07b`、`p07c`、`p07d`、`p13`、`p14a`、`p15`）
 5. **必读工程规则**：
    - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
    - [`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)

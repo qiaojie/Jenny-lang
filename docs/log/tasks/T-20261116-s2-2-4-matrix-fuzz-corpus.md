@@ -176,7 +176,7 @@ fn f(mut v: Vec<T>, i: i64) -> i64 {
 }
 ```
 
-`check` 零诊断，`run` 得 `illtyped  jrt：期望记录，得到 enum`。**起点 `bdb163ef` 逐字相同**，不是本单引入的。变体：`val e: Eg = Eg.A(v[0])`、`Hold { slot: v[0] }`、`e is Eg.A(own g)`（`e` 是 `Eg.B`）、载荷为 `i64` 的普通枚举 `E2.A(5) is E2.A(own x)` 都跑通——触发点是“载荷为 guard 的枚举构造表达式直接作 `is` 的被测值”。归因没有做（`gen.ts` 的 `is` 被测值求值，或检查器的载荷 guard 来源判定），已按交接单停止条件登记 `D148` 并停下，不在本单改检查器规则与 `jrt` 语义。最小复现：[`p10_d148_is_on_guard_enum.jn`](../../tests/2026-11-17_s2_2_4_neg_probes/p10_d148_is_on_guard_enum.jn)。**因此 `S2.2` 准出第 5 条（两个新种子缺陷为 0）未达成。**
+`check` 零诊断，`run` 得 `illtyped  jrt：期望记录，得到 enum`。**起点 `bdb163ef` 逐字相同**，不是本单引入的。变体：`val e: Eg = Eg.A(v[0])`、`Hold { slot: v[0] }`、`e is Eg.A(own g)`（`e` 是 `Eg.B`）、载荷为 `i64` 的普通枚举 `E2.A(5) is E2.A(own x)` 都跑通——触发点是“载荷为 guard 的枚举构造表达式直接作 `is` 的被测值”。归因没有做（`gen.ts` 的 `is` 被测值求值，或检查器的载荷 guard 来源判定），已按交接单停止条件登记 `D148` 并停下，不在本单改检查器规则与 `jrt` 语义。最小复现：[`p10_d148_is_on_guard_enum.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_4_neg_probes/p10_d148_is_on_guard_enum.jn)。**因此 `S2.2` 准出第 5 条（两个新种子缺陷为 0）未达成。**
 
 ## 7. 实施中发现并修掉的自己的问题
 

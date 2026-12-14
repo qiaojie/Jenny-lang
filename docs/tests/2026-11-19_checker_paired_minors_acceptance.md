@@ -30,7 +30,7 @@
 
 ## 2. 留出探针
 
-目录 [`2026-11-19_checker_paired_minors_acceptance_probes/`](./2026-11-19_checker_paired_minors_acceptance_probes/)。`p` 开头是单文件，`q` 开头是配对目录（含 `Tapestry.toml` 与 `case.a` 模块）。“起点”是 `d1236118`，“当前”是 `2596a6f4`；配对探针都检查 `case.jn`。
+目录 [`2026-11-19_checker_paired_minors_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_checker_paired_minors_acceptance_probes/)。`p` 开头是单文件，`q` 开头是配对目录（含 `Tapestry.toml` 与 `case.a` 模块）。“起点”是 `d1236118`，“当前”是 `2596a6f4`；配对探针都检查 `case.jn`。
 
 | 探针 | 起点 | 当前 | 说明 |
 | :-- | :-- | :-- | :-- |

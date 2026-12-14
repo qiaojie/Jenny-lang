@@ -146,7 +146,7 @@
 
 - **做了什么**：gc 这部分本身做得扎实：我写了 70 多个实施方没见过的刁钻用例，gc 相关的全部报对；运行期在 gc 运行时落地前也确实拦住了，没有程序会被悄悄执行。退回是因为实施方顺手改了三处跟 gc 无关的老规则，改得都对，其中一处还修好了一个会导致内存释放后再使用的老漏洞，但日志里没写，也没加测试锁住：我把这几处改回去，测试照样全绿，将来有人重构就可能悄悄回退。这次返工只需要补测试用例和日志说明，不用改代码，编排器可以直接交回实施线。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 17m52s · 测试耗时 6m35s · Token 19.16M（in 178 / out 82.1k / think 25.4k / cache 18.83M） · $7.37 · 95 轮
-- **相关产出**：提交 `e8ad0fbe` · [docs/tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md](../../../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md) · [docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/check/H01_g43_vec_elem_field.jn](../../../tests/2026-11-28_s2_4_1_gc_gate_static_probes/check/H01_g43_vec_elem_field.jn)（共 115 个探针文件） · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
+- **相关产出**：提交 `e8ad0fbe` · [docs/tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md](../../../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/check/H01_g43_vec_elem_field.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_1_gc_gate_static_probes/check/H01_g43_vec_elem_field.jn)（共 115 个探针文件） · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 
 #### 步骤 13：返工修改（第 1 轮）（2026-11-28 17:50:43 +09:00）
 

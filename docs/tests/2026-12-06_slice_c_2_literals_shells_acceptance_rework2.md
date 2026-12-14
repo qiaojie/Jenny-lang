@@ -4,7 +4,7 @@
 - **验收对象：** `d01a29f7`（相对 merge-base `23dbe008`，改动 169 个文件；相对上一轮 `f50fa1a1`，编译器源码只改了 `compiler/src/verify/decl_check/solver.ts`，另有 `solver_tests.ts` 和 10 条新语料）；验收 worktree 起点 `ae84a674` = 待验提交 + 主控登记 fuzz 种子
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_wfQCQR`；另用 `git archive` 导出首轮 `d7848fb8` 和二轮 `f50fa1a1` 两棵待验树到 `/tmp`，判断问题是哪一轮引入的（测完已删除）
 - **前序报告：** [首轮](./2026-12-06_slice_c_2_literals_shells_acceptance.md)、[一轮复核](./2026-12-06_slice_c_2_literals_shells_acceptance_rework.md)
-- **留出探针：** [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](./2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（本轮新增 `rework2/` 10 个文件；`run.sh` 默认目标已纳入）
+- **留出探针：** [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（本轮新增 `rework2/` 10 个文件；`run.sh` 默认目标已纳入）
 - **结论：** **待用户裁定**（`NEED_HUMAN`，`REWORK_LIMIT`）。**本单健全性缺陷已清零**：上一轮的浮点移位放行缺陷按结构修法根治（移位结果直接复用左操作数类型），首轮和一轮复核的全部留出探针都符合，撤回变异精准变红。剩下一处**非健全性的诊断码漂移**：移位量是“含浮点字面量的 `if`/`match` 壳”（如 `1 << (if c { 2.5 } else { 1.5 })`）时，基线报 `E0313`（浮点字面量进整数上下文），待验树报 `E0345`。程序同样被拒，只是码不同。这一处首轮起就存在，属于上一轮返工条目 3“浮点移位量恢复 `E0313`”没做全：本轮只按“右操作数直接是浮点字面量”这一种语法形状恢复了 `E0313`，没覆盖壳。已经是第 3 轮，而且和上一轮条目 3 同根，所以交用户决定：收尾并登记台账，还是再返工一轮。
 
 ---
@@ -37,7 +37,7 @@
 
 ## 3. 留出探针（待验树 / 基线两侧实测）
 
-> 运行：`bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`，共 107 个检查项（首轮 79 + 一轮复核 16 + 本轮 12）。
+> 运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根>`，共 107 个检查项（首轮 79 + 一轮复核 16 + 本轮 12）。
 > **待验树：100 OK / 7 MISMATCH**，MISMATCH 分别是：`T01`–`T04`（码漂移，§4.1）4 项，以及基线既有的 `V01`（D388）1 项、`V02`（D389，check 与 run）2 项。**基线：74 OK / 33 MISMATCH**，基线的 MISMATCH 是本单已修好的 `D327`/`D348`/`D349`/`S-3`/移位回归，以及同样不符的 `V01`/`V02`。
 
 ### 3.1 本轮新增（`rework2/`）

@@ -61,7 +61,7 @@
 
 ## 4. 五维留出探针
 
-探针目录：[`2026-11-27_jrt_strict_eq_binop_acceptance_probes/`](./2026-11-27_jrt_strict_eq_binop_acceptance_probes/)，复跑命令 `bash run.sh <compiler 目录>`。
+探针目录：[`2026-11-27_jrt_strict_eq_binop_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-27_jrt_strict_eq_binop_acceptance_probes/)，复跑命令 `bash run.sh <compiler 目录>`。
 
 | 编号 | 维度 | 内容 | 候选 | 基线 |
 | :--- | :--- | :--- | :-: | :-: |

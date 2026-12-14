@@ -13,7 +13,7 @@
 1. **`D205`：`invariant` 里类型集候选误报 `E0515`。**
    - `StructDecl` 不变式检查切换 `dc.state.ctx` 时，没有同步设置 `dc.state.activeCandidateSets`；
    - 改成与 `visitFn`、`ClosureExpr` 同一写法：进入时保存并设置，退出时（`try` / `finally`）恢复；
-   - 探针 [`2026-11-19_decl_split_probes/`](../tests/2026-11-19_decl_split_probes/)：`inv.jn` 改为零诊断，`invbad.jn` 仍报 `E0515`，两者都进语料。
+   - 探针 [`2026-11-19_decl_split_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_decl_split_probes/)：`inv.jn` 改为零诊断，`invbad.jn` 仍报 `E0515`，两者都进语料。
 2. **`D200`：值位置的 `is` 被误报 `E0211`。**
    - `val b: bool = e is E.A(v, k)`（`e` 是 UniqueMove）不应报“不能隐式复制”；
    - 修法：借用 IR 里值位置的 `is` 取 bool 值，对被测值只做只读借用，不把被测值当初始化器（`verify/borrow_cfg/build.ts` 的 `IsTestExpr`）；

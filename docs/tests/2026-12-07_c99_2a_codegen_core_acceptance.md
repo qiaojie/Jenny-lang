@@ -4,7 +4,7 @@
 - **验收线**：`claude-acceptance`，2026-12-07
 - **验收对象**：`92b7df22`（相对 merge-base `caaf8126`，改动 40 个文件，约 +12.7k 行；实现提交 `94a92e66`、`b4bf8461`）
 - **基线对照副本**：`/tmp/jenny_orch_export_ihfHt9`（merge-base，只读）
-- **留出探针**：[`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](./2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)
+- **留出探针**：[`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)
 - **结论**：**退回返工**
 
 ---

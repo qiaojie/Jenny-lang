@@ -84,7 +84,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线 / 日期：** `claude-acceptance` / 2026-12-07（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 [`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)）
+- **验收线 / 日期：** `claude-acceptance` / 2026-12-07（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 [`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)）
 - **通过项：** `D41` 四表与 `instUndet` 彻底退役（门禁检索 0 命中，`patch_census` `T -4`/`R -19`）；`D282`/`D331`/`D308`/`FC-10` 修复为根本解决，撤回变异 MA/MC/MD 精准变红，探针 B/D/E 组实跑正确；事实块 `regress` 47/47、`impact_scan` 预测外 0、fuzz `464971007` 健全性缺陷 0/0。
 - **返工项（首轮，`local_fix`，本单健全性缺陷 0）：**
   1. `D347` 未关：未定占位按名字判断（`isForeignPlaceholder`/`hasForeignPlaceholder` 等），调用方自身有同名类型形参 `T` 时比较位泛型 `null` 实参仍自绑定放行（探针 `c12`：`fn g<T>(a: T) -> bool { return wrap(null) == null }` 零诊断；改名 `K` 的 `c13` 正确报 `E0345`）。按设计卡 `FC-5` 改用 `instantiateSig` 的 `undet` 掩码（或 `InferVar`）判定，补 `c12` 形态反例语料。
@@ -111,6 +111,6 @@
 ## 复核结论
 
 - **结论：** 已验收
-- **验收线 / 日期：** `claude-acceptance` / 2026-12-07（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md)，探针新增 [`rework/`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/)）
+- **验收线 / 日期：** `claude-acceptance` / 2026-12-07（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md)，探针新增 [`rework/`](../design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/)）
 - **返工核对：** 首轮 3 项全部落实——`D347` 改为按 `instantiateSig` 的 `undet` 掩码判定（`retUsesUndet` / `isBareUndetParam`），按名字判断的 `isForeignPlaceholder` / `hasForeignPlaceholder` 全部删除，`c12`/`c14`/`c16` 只报 `E0345`；泛型函数作值两条分支补了 `E0345-N438`～`N440` / `P125` 锁；`null == id(null)` 不再叠报 `E0312`（`N441`）。撤回变异 MR1/ME1/ME2/MR3 均精准变红。事实块 `regress` 47/47、`impact_scan` 预测外 0、fuzz `464971008` 健全性缺陷 0/0、`patch_census` `T -4`/`R -19`。
 - **台账：** `D41`/`D282`/`D308`/`D331`/`D347` 追加“已验收（根本）”；新登 `D392`（非可空实参进 `T?` 形参无期望时绑不出 `T`，基线靠占位自绑定放行、被调用到 `T` 字典即运行期 `unrunnable`，本单起改为编译期 `E0345`/`E0348`，基线既有推断缺口，不计入本单）；`D391` 仍开放。

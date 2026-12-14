@@ -3,7 +3,7 @@
 - **验收线**：`claude-acceptance`（2026-11-25，编排批次 `B-20261122-s2-wave1`）
 - **验收对象**：`3b64a037`（相对 merge-base `60697b92`，改动 85 个文件）
 - **交接单**：[`T-20261125-d247-d248-trait-flow-origin`](../handoff/T-20261125-d247-d248-trait-flow-origin.md)；任务日志：[`docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md`](../log/tasks/T-20261125-d247-d248-trait-flow-origin.md)
-- **留出探针**：[`2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs`](./2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（50 格；验收对象 44/50 与期望一致，6 格不一致全在 D248 调用点代换）
+- **留出探针**：[`2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（50 格；验收对象 44/50 与期望一致，6 格不一致全在 D248 调用点代换）
 - **结论**：**退回返工**（`REWORK`）。本单健全性缺陷 0；有 1 项本单新引入的误拒（R1），另登记 1 条基线既有的类型健全缺陷 `D257`。
 
 ## 1. 主控实测事实（编排器代跑，原样采用）
@@ -20,7 +20,7 @@
 
 - `patch_census`、`impact_scan`（新增拒绝 1、其他变化 2、预期外 0）、fuzz 0/0：与主控事实一致。
 - `regress`：实施方报 `--full --with-cli` 41/41；主控 `--full` 40/40。差 1 项是 `--with-cli` 多出的 `E16x`，口径不同，不矛盾。
-- 复现探针：验收线复跑 [`D236` 留出探针](./2026-11-24_d236_acceptance_probes/run_probes.mjs) `--only=H2`，**10/10** 与期望一致（`H21` 报 `E0202,E0207`，`H26` 报 `E0202,E0203`；`H22`、`H27`～`H29` 结论不变）。与实施方报的一致。
+- 复现探针：验收线复跑 [`D236` 留出探针](../design/archive/v0.2-acceptance-probes/2026-11-24_d236_acceptance_probes/run_probes.mjs) `--only=H2`，**10/10** 与期望一致（`H21` 报 `E0202,E0207`，`H26` 报 `E0202,E0203`；`H22`、`H27`～`H29` 结论不变）。与实施方报的一致。
 - 日志里有几处文字前后不一致，返工时顺手改（不影响结论）：
   - §11.1 写“在基线 `cd680938` 上跑红”，§1 写的起点是 `5c2ac15b`；
   - §6.1 第 9 条说 `state_reset.ts` 把 `typeAliases` 换成 `declIdx`，“总数保持 14 项”；§11.2 第 4 条说保留了原表，14 → 15。代码是后一种；
@@ -41,7 +41,7 @@
 
 ## 4. 五维留出探针（独立构造，实施前没公开）
 
-脚本：`node docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs [<基线根>]`。下表是验收对象与 merge-base 基线副本 `/tmp/jenny_orch_export_NdwKjS` 的对照实测。
+脚本：`node docs/design/archive/v0.2-acceptance-probes/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs [<基线根>]`。下表是验收对象与 merge-base 基线副本 `/tmp/jenny_orch_export_NdwKjS` 的对照实测。
 
 ### 4.1 D247（20 格）：验收对象 20/20 与期望一致
 

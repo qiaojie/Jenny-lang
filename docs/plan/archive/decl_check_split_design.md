@@ -833,7 +833,7 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
    - **怎么查：** 跑 `node tests/core/typed_core_tests.ts`（含 `probeInvariantCheck.on = true` 用例）与 `node tools/ty_audit.ts --gate`（E36 写入冲突 = 0），并人工核对 `probe_guard.ts` 的 `probeGuard` 监控列表与 `DeclCheckLedger` 的 9 个字段一一对应。
    - **查不过怎么办：** 将绕过 `effect()` 的写入收回关口函数，补齐 `probeGuard` 漏监字段。
 6. **FC-6 栈式状态成对恢复：** `dc.state` 的 `ctx`、`activeCandidateSets`、`settleCover`、`pendingUnprovable`、`newStackOperand` 在每一处进入子作用域前保存旧值，退出时原样恢复（其中 `inSettleExtent` 与 `check` 必须保留 `try ... finally`）。
-   - **保持原样、不顺手对齐（附录 A `m4`）：** `StructDecl` 的 `invariant` 子句检查（`0caf49ce` `decl_check.ts:9548`–`:9558`）只切换 `ctx`、不同步设置 `activeCandidateSets`，而 `visitFn`（`:9497`）与 `ClosureExpr`（`:8562`）都同步设置。这是读代码得出的不对称，**第 2 段把两个字段并进 `dc.state` 时必须原样保留，不得顺手补齐**；现状已有探针确认（§8.1 第 1 条与 `docs/tests/2026-11-19_decl_split_probes/`：泛型结构体 `W<T: A | B>` 的 `invariant need(self.v)` 误报 `E0515`，同样的调用写在 `fn` 或 `impl` 方法里零诊断）。如有人认为该修，另开台账。
+   - **保持原样、不顺手对齐（附录 A `m4`）：** `StructDecl` 的 `invariant` 子句检查（`0caf49ce` `decl_check.ts:9548`–`:9558`）只切换 `ctx`、不同步设置 `activeCandidateSets`，而 `visitFn`（`:9497`）与 `ClosureExpr`（`:8562`）都同步设置。这是读代码得出的不对称，**第 2 段把两个字段并进 `dc.state` 时必须原样保留，不得顺手补齐**；现状已有探针确认（§8.1 第 1 条与 `docs/design/archive/v0.2-acceptance-probes/2026-11-19_decl_split_probes/`：泛型结构体 `W<T: A | B>` 的 `invariant need(self.v)` 误报 `E0515`，同样的调用写在 `fn` 或 `impl` 方法里零诊断）。如有人认为该修，另开台账。
    - **怎么查：** `git grep -n 'dc\.state\.' compiler/src/verify/decl_check/` 逐处核对每个赋值点都有成对恢复；`StructDecl` 不变式处不出现对 `dc.state.activeCandidateSets` 的赋值；探针目录里 `inv.jn` 的诊断前后相同。
    - **查不过怎么办：** 补齐 `saved` 保存与恢复（异常路径用 `try ... finally`）。
 7. **FC-7 行为与诊断次序完全不变：** 每一段相对上一段、以及第 5 段相对基准 `0caf49ce`（拆分前最后一个提交；`e97a8c34` 之后主线三单已使 `impact_scan` 在历史探针目录有预期变化，所以终点对照只能用 `0caf49ce`），全仓 `.jn`/`.jni` 检查结论与诊断完全一致，`skip()` 四类计数不变。
@@ -857,7 +857,7 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 ### 8.1 顺带发现（按交接单纪律不顺手修，仅在此记录供验收线决定是否登记台账）
 
 1. **`StructDecl` 不变式检查中 `activeCandidateSets` 与 `ctx.typeParamSets` 不对称（`decl_check.ts:9548`–`:9558`）：** `visitFn`（`:9497`）与 `ClosureExpr`（`:8562`）在切换 `ctx` 时都同步设置了 `activeCandidateSets = ctx.typeParamSets`，但 `StructDecl` 的 `invariant` 子句检查（`:9549`）只切换了 `ctx`，未同步设置 `activeCandidateSets`。若泛型结构体的 `typeParams` 带类型集约束且在 `invariant` 内触发 `satisfiesTrait` / `implBoundFailures`，会读到外层空的 `activeCandidateSets`。本次拆分按“行为完全不变”铁律原样保留两字段独立读写（FC-6 写明“保持原样、不顺手对齐”）。
-   - **探针实测（附录 A `m4`，`0caf49ce`，`docs/tests/2026-11-19_decl_split_probes/`）：** 不对称确实可观测。`trait Tr { fn t(self) -> bool }`，`A`、`B` 都实现 `Tr`，`fn need<U: Tr>(u: U) -> bool`：`struct W<T: A | B> { v: T  invariant need(self.v) }`（`inv.jn`）报 2 条 `E0515_TRAIT_BOUND_UNSATISFIED`（“`need` 的泛型实参 `T` 不满足形参 `U: Tr` 约束”）；同样的调用写在 `fn g<T: A | B>(x: T) -> bool { return need(x) }`（`fnv.jn`）和 `impl<T: A | B> W<T> { fn ok(self) -> bool { return need(self.v) } }`（`impl.jn`）里零诊断。对照 `invbad.jn`（候选里有不实现 `Tr` 的 `C`）与 `fnbad.jn` 都正确报 `E0515`。结论：`invariant` 里的类型集候选被当成“不满足”，是失败关闭的误拒（Minor），与拆分无关；**本次不修**，交验收线登记台账，作为后续依据。
+   - **探针实测（附录 A `m4`，`0caf49ce`，`docs/design/archive/v0.2-acceptance-probes/2026-11-19_decl_split_probes/`）：** 不对称确实可观测。`trait Tr { fn t(self) -> bool }`，`A`、`B` 都实现 `Tr`，`fn need<U: Tr>(u: U) -> bool`：`struct W<T: A | B> { v: T  invariant need(self.v) }`（`inv.jn`）报 2 条 `E0515_TRAIT_BOUND_UNSATISFIED`（“`need` 的泛型实参 `T` 不满足形参 `U: Tr` 约束”）；同样的调用写在 `fn g<T: A | B>(x: T) -> bool { return need(x) }`（`fnv.jn`）和 `impl<T: A | B> W<T> { fn ok(self) -> bool { return need(self.v) } }`（`impl.jn`）里零诊断。对照 `invbad.jn`（候选里有不实现 `Tr` 的 `C`）与 `fnbad.jn` 都正确报 `E0515`。结论：`invariant` 里的类型集候选被当成“不满足”，是失败关闭的误拒（Minor），与拆分无关；**本次不修**，交验收线登记台账，作为后续依据。
 2. **`compiler/tools/state_scan.ts:153,:229` 在原生 Windows Node 下的路径分隔符不匹配：** `listTs` 用 `node:path` 的 `join` 生成反斜杠路径（`F:\...`），而 TypeScript `program.getSourceFiles()` 的 `sf.fileName` 为正斜杠（`F:/...`），导致 `files.includes(sf.fileName)` 在 Windows 原生环境下恒假、扫出 0 项（Linux 远程会话机无此问题）。本次不改工具代码，仅记录备查；**编码阶段的全部门禁在 Linux 环境跑**（附录 A `m6`，见 §6 通用单段门禁的运行环境）。
 
 ### 8.2 待裁定项（一次列完）
@@ -933,7 +933,7 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 | `m1` | `index.ts` 改名 `decl_index.ts`：§3.2 表第 4 行、§3.3、§3.4、§4、§5、§6 全文同步 | 已完成；`decl_check/index` 在正文（不含附录 A 原文）为 0 处，`index.ts` 仅在说明改名处出现 |
 | `m2` | §3.2 / §3.3 / §3.4：`unprovable.ts` 拆为 `unprovable.ts`（7 项）、`probe_guard.ts`（4 项）、`member_access.ts`（2 项） | 选“拆”。在 `0caf49ce` 上用调用图验证：成员访问只向下依赖（含 `unprovable.ts` 的 `unresolvedHost`），探阶段基础设施只依赖 `synth.ts` 的 `probeType`，三者之间无环；加上新增两个文件后层序为 19 层，上行边仍只有 `call_sig → synth` |
 | `m3` | §2.3 新增第 III′ 组（9 项顶层只读容器，第 1 段更正：`FIX` 已是 `as const`，原写 10 项）；§7 `FC-3` 扩到这 9 项并要求不改键类型 | `0caf49ce` 上逐项实测改写命中均为 0 |
-| `m4` | §7 `FC-6`（保持原样、不顺手对齐）；§8.1 第 1 条（探针实测）；探针目录 `docs/tests/2026-11-19_decl_split_probes/` | 不对称可观测：`invariant need(self.v)` 在 `T: A | B` 下误报 `E0515`，`fn` / `impl` 里同样写法零诊断；本次不修，建议验收线登记台账（失败关闭的误拒，Minor） |
+| `m4` | §7 `FC-6`（保持原样、不顺手对齐）；§8.1 第 1 条（探针实测）；探针目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-19_decl_split_probes/` | 不对称可观测：`invariant need(self.v)` 在 `T: A | B` 下误报 `E0515`，`fn` / `impl` 里同样写法零诊断；本次不修，建议验收线登记台账（失败关闭的误拒，Minor） |
 | `m5` | §6 第 5 段的 `fuzz` 种子改 `20262611`（`docs` 与 `compiler` 全文无此种子） | 已完成 |
 | `m6` | §6 通用单段门禁“运行环境”；§8.1 第 2 条补一句；上面写明本步环境 | 已完成 |
 | 换基准重测 | 卷首基准；§0、§1.1、§1.2、§2.1 输出原样重贴；§2.3、§3.1～§3.3、§4.1、§5.1、§6、§7、§8.1 的行号与计数 | 见 B.2 |

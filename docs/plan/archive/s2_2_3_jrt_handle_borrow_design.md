@@ -5,7 +5,7 @@
 > **任务：** [`T-20261115-s2-2-3-jrt-design`](../../handoff/T-20261115-s2-2-3-jrt-design.md)
 > **所属：** [S2.2 计划](./s2_2_handle_runtime_borrow_plan.md) §3 `S2.2-3`；准出见同卷 §4。
 > **规范：** [`next/05`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)（候选卷）、[P-20 v3.1 附录 F](../../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)、[`core/04` §7](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`next/08` §4](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)。
-> **探针：** [`docs/tests/2026-11-15_s2_2_3_jrt_design_probes/`](../../tests/2026-11-15_s2_2_3_jrt_design_probes)（`p01`～`p08`，只用来记录起点行为，不进语料）。
+> **探针：** [`docs/design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_3_jrt_design_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_3_jrt_design_probes)（`p01`～`p08`，只用来记录起点行为，不进语料）。
 > **本卷不记录任何用户裁定。** 需要用户定的事一律在 §10 列为待裁定，每项给建议。
 
 ---
@@ -730,7 +730,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
   - 41 条 `exec: skip` 的去向逐条列出。
 
   修完下列各项后交第 2 轮评审。§10 的 `J1`～`J8` 等 v2 一起交用户裁定。
-- **评审探针**：[`2026-11-15_s2_2_3_jrt_design_review_probes/`](../../tests/2026-11-15_s2_2_3_jrt_design_review_probes)。
+- **评审探针**：[`2026-11-15_s2_2_3_jrt_design_review_probes/`](../../design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_3_jrt_design_review_probes)。
 
 ### A.1 已核实
 
@@ -747,7 +747,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 **M1. C15 规范化写回经过 `writeGate`，合法程序会误报 `RUNTIME_BORROW_VIOLATION`。**
 
 - **现象：** §2.4 规定，弱柄观测失效时要把接收者槽位写回 `null`（`get`、`get_mut`、`is_borrowed` 都会这样做）；§2.7.2 又让 `store`、`lwrite`、`assign` 等改写存储的原语一律经过 `writeGate`。设计没有说写回走哪条路。如果写回落在这些原语上，就会出问题。
-- **反例：** [`r1_stale_weak_in_fenced_root.jn`](../../tests/2026-11-15_s2_2_3_jrt_design_review_probes/r1_stale_weak_in_fenced_root.jn)。在 `rcheck(s)` 里，guard 取自 `s.f[i]`，存活期间对同一根对象的弱柄字段 `s.h` 做只读观测，例如 `s.h.is_borrowed()`。检查器接受这个程序：只读使用不受根锁影响。如果 `s.h` 已经失效，写回 `s.h = null` 的位置的 `root` 是 `s` 的单元（RF-6），而这时 `rbc > 0`，于是触发 `RUNTIME_BORROW_VIOLATION`。
+- **反例：** [`r1_stale_weak_in_fenced_root.jn`](../../design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_3_jrt_design_review_probes/r1_stale_weak_in_fenced_root.jn)。在 `rcheck(s)` 里，guard 取自 `s.f[i]`，存活期间对同一根对象的弱柄字段 `s.h` 做只读观测，例如 `s.h.is_borrowed()`。检查器接受这个程序：只读使用不受根锁影响。如果 `s.h` 已经失效，写回 `s.h = null` 的位置的 `root` 是 `s` 的单元（RF-6），而这时 `rbc > 0`，于是触发 `RUNTIME_BORROW_VIOLATION`。
 - **为什么不应报：** 按 S-7 第 7 条，写回不改变任何可观察结果，它是内部规范化，不是用户的 `mut` 改写。
 - **要求：**
   - 写明 C15 写回走一条**不经过 `writeGate`** 的内部写原语，并把它列进 §2.7.2 的“不接入”一栏，写清理由；

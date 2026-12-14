@@ -21,11 +21,11 @@
    - `node compiler/tests/predicates/run_tests.ts`：22/22 通过；
    - `node compiler/tests/lower/gc_lower_tests.ts`：29/29 通过。
 2. **五个归档复现探针实测（`HEAD` @ `a52d7109`）**：
-   - `r11b`（`docs/tests/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/send_check.jn`）：`jenny check` 退出码 `0`（0 诊断），含 `handle(own)` 的 `struct LruCache` 绕过 `Send` 检查（`D339` 前半复现）；
-   - `r17`（`docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs`）：归档脚本按 `D133` 前 1 参调用 `inferEffects(pkg)`，在 `effect_inferencer.ts:1906` 抛出 `TypeError: Cannot read properties of undefined (reading 'entry')`；实读 `effect_inferencer.ts:83-93` 确认 `e.stdTag !== null` 且 `STD_TAGS.get(e.stdTag) === undefined` 时直接 `continue` 丢弃 `e.target`（`D339` 后半复现）；
-   - `r09c`（`docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jn`）：`jenny check` 抛出未捕获 `TyCoverageError` ICE（`CallExpr@ok_main.jn:5:29`、`CallExpr@ok_main.jn:9:37` 无类型，`D340` #1 复现）；
-   - `r01c`（`docs/tests/2026-12-02_p36_p37_review_probes/p36/r01c_private_import_leak/app/main.jn`）：`jenny check` 退出码 `0`（0 诊断），私有子模块 `transform` 的 `impl SecretExt for str` 泄漏至外部包 `app`（`D340` #2 复现）；
-   - `r11c`（`docs/tests/2026-12-02_p36_p37_review_probes/p36/r11c_lru_take_run/take_opt.jni`）：`jenny run` 退出码 `1`，`r11c_opt` `pass`，但 `std.mem swap, replace, and take` 报 `unrunnable 泛型函数 swap 缺检查器实例化注解`；直跑 `node compiler/src/jenny.ts run library/std/mem/mod.jni` 同样报此错（退出码 `1`），直跑 `jenny check library/std/mem/mod.jni` 报 `W0203_REDUNDANT_OWN` 于 `:21:35`（`own 99`）（`D340` #3 复现）。
+   - `r11b`（`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/send_check.jn`）：`jenny check` 退出码 `0`（0 诊断），含 `handle(own)` 的 `struct LruCache` 绕过 `Send` 检查（`D339` 前半复现）；
+   - `r17`（`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs`）：归档脚本按 `D133` 前 1 参调用 `inferEffects(pkg)`，在 `effect_inferencer.ts:1906` 抛出 `TypeError: Cannot read properties of undefined (reading 'entry')`；实读 `effect_inferencer.ts:83-93` 确认 `e.stdTag !== null` 且 `STD_TAGS.get(e.stdTag) === undefined` 时直接 `continue` 丢弃 `e.target`（`D339` 后半复现）；
+   - `r09c`（`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jn`）：`jenny check` 抛出未捕获 `TyCoverageError` ICE（`CallExpr@ok_main.jn:5:29`、`CallExpr@ok_main.jn:9:37` 无类型，`D340` #1 复现）；
+   - `r01c`（`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r01c_private_import_leak/app/main.jn`）：`jenny check` 退出码 `0`（0 诊断），私有子模块 `transform` 的 `impl SecretExt for str` 泄漏至外部包 `app`（`D340` #2 复现）；
+   - `r11c`（`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r11c_lru_take_run/take_opt.jni`）：`jenny run` 退出码 `1`，`r11c_opt` `pass`，但 `std.mem swap, replace, and take` 报 `unrunnable 泛型函数 swap 缺检查器实例化注解`；直跑 `node compiler/src/jenny.ts run library/std/mem/mod.jni` 同样报此错（退出码 `1`），直跑 `jenny check library/std/mem/mod.jni` 报 `W0203_REDUNDANT_OWN` 于 `:21:35`（`own 99`）（`D340` #3 复现）。
 
 ---
 
@@ -159,7 +159,7 @@
 2. **不改 `compiler/src/frontend/rd_parser.ts`**（交接单注明构造字面量提示优化“否则留空不强求”，保持本单零解析文案扰动）；
 3. **不处理 `D341`**（`[]T`/`[N]T` 扩展 Trait 分派与 `mod.fn` 值发射归 `Builtin-Prep-3`）；
 4. **不处理 `D342` 与 `D344`**（`D342` 控制流壳臂尾 `READ_MOVED` 另开小单；`D344` Gate 1b 经三包门面重导出的传递依赖边取法保持独立排期，本单仅关 `D346`）；
-5. **不手改 `formal/vectors/*.json` 或归档只读探针 `docs/tests/2026-12-02_p36_p37_review_probes/`**；
+5. **不手改 `formal/vectors/*.json` 或归档只读探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/`**；
 6. **不修改全局 `docs/tests/fuzz_seeds.json`**（新种子仅从本批次号段 `[956296000, 956297000)` 取第一个未用号 `956296000`，写入 `docs/orchestrator/batches/B-20261202-std-prep-frontend/fuzz_seeds.json`；已查全局表确认 `956296000` 未占用）。
 
 ---
@@ -198,20 +198,20 @@
 
 ### 0.7 影响面预测（`impact-predict`）
 
-经全仓扫描确认：① 存量规范语料 `compiler/tests/spec_corpus/` 中零文件变化；② `impact_scan.ts` 同步覆盖归档红队评审探针 `docs/tests/2026-12-02_p36_p37_review_probes/p36/` 与 `library/std/mem/mod.jn`，其中 6 个文件的诊断变化均为本单 `D339` / `D340` 预期修复目标（`r01c` 私有导入泄漏新增 `E0339`、`r11b` `LruCache` 含 `handle(own)` 新增 `E0515`、`r09c/ok_main.{jn,jni}` 消除 `TyCoverageError` ICE 转为 0 诊断、`r09c/bad_get.jn` 由 `TyCoverageError` ICE 转为精确 `E0515`、`library/std/mem/mod.jn` 配对测试段消除 `W0203` 警告），其余 7222 个可比文件零差异：
+经全仓扫描确认：① 存量规范语料 `compiler/tests/spec_corpus/` 中零文件变化；② `impact_scan.ts` 同步覆盖归档红队评审探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/` 与 `library/std/mem/mod.jn`，其中 6 个文件的诊断变化均为本单 `D339` / `D340` 预期修复目标（`r01c` 私有导入泄漏新增 `E0339`、`r11b` `LruCache` 含 `handle(own)` 新增 `E0515`、`r09c/ok_main.{jn,jni}` 消除 `TyCoverageError` ICE 转为 0 诊断、`r09c/bad_get.jn` 由 `TyCoverageError` ICE 转为精确 `E0515`、`library/std/mem/mod.jn` 配对测试段消除 `W0203` 警告），其余 7222 个可比文件零差异：
 
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r01c_private_import_leak/app/main.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/send_check.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r01c_private_import_leak/app/main.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/send_check.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jn",
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jni"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jni"
   ],
   "expected_other_change": [
-    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/bad_get.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/bad_get.jn",
     "library/std/mem/mod.jn"
   ]
 }
@@ -358,7 +358,7 @@
 
 1. **严守不改 `compiler/runtime/*` 边界**：`compiler/runtime/gc_rt.ts`（`:117, 1293-1295, 1416, 1423, 2044-2047`）中 `RuntimeGcTypeDesc` 仍保留 `"VecDeque" | "HashMap" | "LruCache"` 超集；本单将 `gc_typeinfo.ts` 的 `GcTypeDesc` 收紧为 `"Vec" | "SlotBuf"` 后是其严格子类型，零编译错误、零运行期风险；后续 `jrt.ts` / `gc_rt.ts` 串行队列窗口可顺手清理该三处废弃分支。
 2. **同触点连带根治（2 项，含收口 `D346`）**：扫描 `effect_inferencer.ts` 时顺手根治两处同源缺口（`mod.Type.f` 与成员导入类型关联调用 `modTypeAssoc` 补齐；Gate 1b 普通跨包调用边对 `std` 目标统一复用 `dropEdgeGrant`，收口 `D346`、不触碰 `D344`），均满足 SOP §4.3 四门槛并已补单测与撤回变异覆盖。
-3. **归档探针 `r17_effect_std_probe.mjs` 签名说明**：`docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs` 形成于 `D133` 合入之前，直接以 1 参调用 `inferEffects(pkg)`；归档探针只读不改，本单在 `compiler/tests/sema/dropeff_tests.ts` 中按现行 2 参接口完整固化 `r17` 全部断言。
+3. **归档探针 `r17_effect_std_probe.mjs` 签名说明**：`docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs` 形成于 `D133` 合入之前，直接以 1 参调用 `inferEffects(pkg)`；归档探针只读不改，本单在 `compiler/tests/sema/dropeff_tests.ts` 中按现行 2 参接口完整固化 `r17` 全部断言。
 4. **`jrt.ts` `recvNode` 尚未分派裸 JS `string` 字面量上的用户 Trait 方法（仅告知，未触碰 `jrt.ts`）**：编写 `E0339-P52/P53` 正例时观察到 `jrt.ts:6682` `recvNode` 对 `{ k: "view", sb }` 返回 `"str"`，但对字面量初值 `val s: str = "hello"` 对应的裸 JS `string` 未分支返回 `"str"`，导致 `impl Trait for str` 运行期调方法报 `未定义的方法 str.<m>`；严守本单零修改 `compiler/runtime/*` 边界，正例 `E0339-P52/P53` 改用 `impl Trait for i64` 做运行级验证（反例 `E0339-N196/N197` 仍沿用 `str` 精确复现 `r01c`），该运行期细节可留待 `Builtin-Prep-3`（`D341`）改 `jrt.ts` 扩展 Trait 分派时一并补齐。
 5. **全仓 `impact_scan` 覆盖归档探针**：Step 0 预测仅扫描 `spec_corpus/` 写空数组，实施期运行全仓 `impact_scan` 实测 7228 个可比文件中恰有 6 个文件变化（全部为 `r01c`/`r11b`/`r09c` 归档探针与 `library/std/mem/mod.jn` 的预期修复），已将 6 条精确路径回填至本文 `impact-predict` 供 `preflight` 与验收核对。
 

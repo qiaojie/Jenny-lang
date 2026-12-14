@@ -19,13 +19,13 @@
 
 | 样本 | 基线实测输出 | 原因定位（`文件:行号`） |
 | :--- | :--- | :--- |
-| `docs/tests/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn` | `4:18 [E0105_JN_PARSE_ERROR] @spin expr { ... } 语法已退役（R19 §1 / D241）`（1 诊断） | 探针为 v1 旧语法 `@spin expr { ... }`；`S3-Spin-1` 已按拍板 4A 退役并提示改用 `const { ... }` |
-| `docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn` | 4 诊断：`4:7 [E0109]`（`ConstFnDecl`）、`15:25 [E0109]`（`ConstBlockExpr`）、`11:24 [E0344]`（`fib(6)` 非常量）、`14:29 [E0345]`（`[BUF_LEN]i32` 长度未折导致与 `[8]i32` 不匹配） | `syntax/core_decl/index.ts:560-565` 与 `syntax/expr_core/index.ts:330-335` 门禁 `E0109`；`verify/decl_check/ctfe.ts:434-438` 不支持函数调用 |
-| `docs/tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn` | 2 诊断：`8:18 [E0105]`（`@spin expr` 已退役）、`3:1 [E0109]`（`@spin fn` 门禁） | 探针为 v1 写法；v2 等价形态 `const fn inf(n: i64) -> i64 { return inf(n + 1) }` + `const { inf(0) }` 将由本单 `MAX_CONST_CALL_DEPTH = 128` 拦截报 `E0354` |
-| `docs/tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn` | 3 诊断：`5:1 [E0109]`、`10:1 [E0109]`（`@spin fn`）、`15:12 [E0347]`（`impure_io` 未声明） | 探针为 v1 写法；v2 等价形态 `const fn impure_io` / `const fn impure_alloc` 将由本单纯度检查在定义处报 `E0354` |
-| `docs/tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn` | 2 诊断：`7:24 [E0105]`（`@spin expr`）、`3:1 [E0109]`（`@spin fn`） | 探针为 v1 写法；v2 等价形态 `const fn calc_size` + `const BUF_LEN: usize = const { calc_size(2) }` / `const DIRECT_LEN: usize = calc_size(2)` + `[BUF_LEN]i32` 将由本单零诊断放行并双端跑通 |
-| `docs/tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn` | 9 诊断：`3:1 [E0105] [词法] 无法识别的字符 "\`"` 等 | 历史探针文件后缀为 `.jn` 但内含 Markdown 围栏；实际 `.jni` 蓝图场景（`.jni` 中写带函数体的 `const fn` 或 `const { ... }`）由 `rd_parser.ts:1475` 与 `check_file.ts:256` 统一收口 |
-| `docs/tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn` | 2 诊断：`8:18 [E0105]`（`@spin expr`）、`3:1 [E0109]`（`@spin fn`） | 探针为 v1 写法；v2 等价形态 `const { double_it(rt_arg) }` 捕获外层运行期形参将由本单报 `E0344_NON_CONST_EXPR` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn` | `4:18 [E0105_JN_PARSE_ERROR] @spin expr { ... } 语法已退役（R19 §1 / D241）`（1 诊断） | 探针为 v1 旧语法 `@spin expr { ... }`；`S3-Spin-1` 已按拍板 4A 退役并提示改用 `const { ... }` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn` | 4 诊断：`4:7 [E0109]`（`ConstFnDecl`）、`15:25 [E0109]`（`ConstBlockExpr`）、`11:24 [E0344]`（`fib(6)` 非常量）、`14:29 [E0345]`（`[BUF_LEN]i32` 长度未折导致与 `[8]i32` 不匹配） | `syntax/core_decl/index.ts:560-565` 与 `syntax/expr_core/index.ts:330-335` 门禁 `E0109`；`verify/decl_check/ctfe.ts:434-438` 不支持函数调用 |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn` | 2 诊断：`8:18 [E0105]`（`@spin expr` 已退役）、`3:1 [E0109]`（`@spin fn` 门禁） | 探针为 v1 写法；v2 等价形态 `const fn inf(n: i64) -> i64 { return inf(n + 1) }` + `const { inf(0) }` 将由本单 `MAX_CONST_CALL_DEPTH = 128` 拦截报 `E0354` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn` | 3 诊断：`5:1 [E0109]`、`10:1 [E0109]`（`@spin fn`）、`15:12 [E0347]`（`impure_io` 未声明） | 探针为 v1 写法；v2 等价形态 `const fn impure_io` / `const fn impure_alloc` 将由本单纯度检查在定义处报 `E0354` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn` | 2 诊断：`7:24 [E0105]`（`@spin expr`）、`3:1 [E0109]`（`@spin fn`） | 探针为 v1 写法；v2 等价形态 `const fn calc_size` + `const BUF_LEN: usize = const { calc_size(2) }` / `const DIRECT_LEN: usize = calc_size(2)` + `[BUF_LEN]i32` 将由本单零诊断放行并双端跑通 |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn` | 9 诊断：`3:1 [E0105] [词法] 无法识别的字符 "\`"` 等 | 历史探针文件后缀为 `.jn` 但内含 Markdown 围栏；实际 `.jni` 蓝图场景（`.jni` 中写带函数体的 `const fn` 或 `const { ... }`）由 `rd_parser.ts:1475` 与 `check_file.ts:256` 统一收口 |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn` | 2 诊断：`8:18 [E0105]`（`@spin expr`）、`3:1 [E0109]`（`@spin fn`） | 探针为 v1 写法；v2 等价形态 `const { double_it(rt_arg) }` 捕获外层运行期形参将由本单报 `E0344_NON_CONST_EXPR` |
 | 临时探针 `g65_probe.jn`（`--target=i686-pc-windows-msvc` 下 `@spin if spin.target_arch == "x86"`） | `2:27 [E0344_NON_CONST_EXPR] 当前目标架构 i686 不在 spin.target_arch 封闭集合（x86_64 \| aarch64 \| wasm32 \| riscv64）内（R19 §3.1）` | `sema/target_config.ts:11, 24-29, 170-177, 220-222` 未将 `"x86"`/`"arm"`/`"freebsd"` 纳入封闭值集 |
 
 ---
@@ -394,7 +394,7 @@
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/defect/q12_literal_vs_fill.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn",
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d2_tuple_field_proj.jn",
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d3_generic_impl_ret_T.jn",
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d4_neg_literal_min_const_eval.jn",
@@ -405,8 +405,8 @@
     "compiler/tests/spec_corpus/E0105/E0105-N46.jn",
     "docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/f07_decreases_const_fn_trait.jn",
     "docs/tests/2026-12-12_s3_spin_1_acc_probes/a07_live_const_fn_e0109_neg.jn",
-    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jn",
-    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jni"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jni"
   ]
 }
 ```
@@ -454,7 +454,7 @@
 4. **M1a 撤回变异捕获并根治 `const fn` 复合赋值（`+=`/`-=`）误拦截（根本解决）**：初版 `checkConstPurity` 将 `AssignStmt` 伪装为 `CallExpr` 传入 `checkResolvedCallee`，导致内建标量 `+=`/`-=` 被误拦为非 `const` 内建方法（同时掩盖了 `E0355-N6` 步数超限分支）；已于 `83cd4299a` 根本修复（直接传入 `as`，仅拦截用户非 `const` `@operator`，放行内建标量复合赋值），`E0355-N1`～`N15` 逐条复核全部命中精确预期文案，并在 `const_fn_tests.ts` 补 `compound_sum` 正例锁定。
 5. **本版失败关闭边界（按 `step0_notes` 明确告知）**：`ClosureExpr` 闭包字面量与 `const { ... }` 内的 `return` 语句在 `R19` 中尚无独立直文条款，本单按失败关闭边界报 `E0355_SPIN_EVAL_ERROR`；未在设计卡 FC-5 之外新增其他禁令。
 6. **`--target-arch=x86/arm` 独立开关口径与 `type_utils.ts` 触点**：单独传入 `--target-arch=x86` 或 `--target-arch=arm` 且未配 `--target-bits=32` 时，沿用现有单源指针宽默认策略（不新增报错），`--target=i686-...` / `armv7-...` 三元组自动推导 `ptrBytes = 4`；`compiler/src/verify/decl_check/type_utils.ts:83` 的 `EXPR_KINDS` 已含 `ConstBlockExpr`，无需修改。
-7. **历史探针 `p08`/`p10`/`p11`/`p12`/`p13`/`p16` 与跨模块 `@spin if` 边界**：`docs/tests/2026-11-17_p30_spin_probes/` 中仅 `p08b` 为 v2 语法，其余 6 份保留 v1 旧语法不改动，全部等价正反例已落入正式 `spec_corpus` 与 `const_fn_tests.ts`；预解析期 `@spin if` 仅放开本模块 `const fn`/`const {}`，跨模块导入常量/函数仍报 `E0109`（语义阶段 `const`/`[N]T`/`const {}` 完整支持跨模块 `pub const fn`）。
+7. **历史探针 `p08`/`p10`/`p11`/`p12`/`p13`/`p16` 与跨模块 `@spin if` 边界**：`docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/` 中仅 `p08b` 为 v2 语法，其余 6 份保留 v1 旧语法不改动，全部等价正反例已落入正式 `spec_corpus` 与 `const_fn_tests.ts`；预解析期 `@spin if` 仅放开本模块 `const fn`/`const {}`，跨模块导入常量/函数仍报 `E0109`（语义阶段 `const`/`[N]T`/`const {}` 完整支持跨模块 `pub const fn`）。
 
 ---
 

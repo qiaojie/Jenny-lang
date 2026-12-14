@@ -66,7 +66,7 @@
 #### 详细文档链接
 - 交接单：[T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 - 编译器台账（`D233`）：[docs/ledger/compiler.md](../../../ledger/compiler.md)
-- 复核探针：[2026-11-22_p07_d2_review_probes](../../../tests/2026-11-22_p07_d2_review_probes/results.txt)
+- 复核探针：[2026-11-22_p07_d2_review_probes](../../../design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/results.txt)
 - 规范 core/02 位置表：[core/02_ownership_and_borrowing.md](../../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
@@ -118,7 +118,7 @@
 
 - **做了什么**：这次修复把“这个位置能不能写”的判断收到了一处，q2、q3、q4 这些转存、结构体转手的漏洞都堵上了，回归、模糊测试和我做的 4 刀撤回实验也都通过。但我另写的探针发现还有一个漏洞：函数里有个闭包，闭包的参数恰好和外层只读参数同名时，检查器按名字去找来源，找到的是闭包那个可写参数，就放行了写入。实际运行时，调用方传进来的只读数据被改掉了。这属于安全保证被打破，按规矩不能直接通过。建议退回给实施方再修一轮：让来源记录能准确指回是哪个参数，不再只认名字。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m30s · 测试耗时 2m51s · Token 6.85M（in 102 / out 56.0k / think 18.0k / cache 6.61M） · $3.92 · 95 轮
-- **相关产出**：提交 `ede395f7` · [docs/tests/2026-11-22_d233_acceptance_probes/results.txt](../../../tests/2026-11-22_d233_acceptance_probes/results.txt)（共 29 个探针文件） · [docs/tests/2026-11-22_d233_acceptance_probes/run_probes.mjs](../../../tests/2026-11-22_d233_acceptance_probes/run_probes.mjs) · [docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md](../../../tests/2026-11-22_d233_readonly_view_write_acceptance.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
+- **相关产出**：提交 `ede395f7` · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/results.txt](../../../design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/results.txt)（共 29 个探针文件） · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/run_probes.mjs](../../../design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/run_probes.mjs) · [docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md](../../../tests/2026-11-22_d233_readonly_view_write_acceptance.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 
 #### 步骤 9：人工决策 Q4（选 A）（2026-11-22 22:54:32 +09:00）
 
@@ -142,7 +142,7 @@
 
 - **做了什么**：上一轮查出的漏洞是：闭包参数和外层只读参数同名时，只读数据能被改写。这次实施方给每个参数记了唯一编号，检查器不再只认名字，从根上解决了。我把上一轮的探针全部重跑了一遍，又专门针对新做法加了 5 个更刁钻的写法（两层闭包重名、借闭包返回值绕道、相邻分支变量重名等），全部拦得住；故意撤掉这次的修复后，测试会立刻报错，说明这次修复有测试锁住。剩下几处不影响安全的小尾巴（嵌套切片的规则要你拍板、个别报错文字不准、旧探针豁免待收口）已经登记台账，所以判定通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m19s · 测试耗时 2m45s · Token 4.49M（in 38 / out 17.6k / think 4.9k / cache 4.42M） · $1.67 · 32 轮
-- **相关产出**：提交 `638a0fb4` · [docs/tests/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn](../../../tests/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn)（共 7 个探针文件） · [docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md](../../../tests/2026-11-22_d233_readonly_view_write_acceptance.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
+- **相关产出**：提交 `638a0fb4` · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn](../../../design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn)（共 7 个探针文件） · [docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md](../../../tests/2026-11-22_d233_readonly_view_write_acceptance.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 
 #### 步骤 13：合入前预演合并门禁（2026-11-22 23:18:14 +09:00）
 

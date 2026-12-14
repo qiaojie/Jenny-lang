@@ -4,7 +4,7 @@
 - **验收对象**：`ddecaa36`（实施提交 `063d740e` + 收尾文档；相对 merge-base `d497e46b` 改动 96 个文件）
 - **交接单**：[`T-20261202-builtin-prep-3.md`](../handoff/T-20261202-builtin-prep-3.md)；**任务日志**：[`T-20261202-builtin-prep-3.md`](../log/tasks/T-20261202-builtin-prep-3.md)
 - **基线对照**：merge-base 只读副本 `/tmp/jenny_orch_export_s1fq2M`（`d497e46b`）
-- **留出探针**：[`2026-12-03_builtin_prep_3_acceptance_probes/`](./2026-12-03_builtin_prep_3_acceptance_probes/)（`bash run_probes.sh <仓库根>`）
+- **留出探针**：[`2026-12-03_builtin_prep_3_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_builtin_prep_3_acceptance_probes/)（`bash run_probes.sh <仓库根>`）
 - **结论**：**退回返工**（实现经留出探针核对正确，但 `core/03 §3.3` 新增的“`elemFrozen` 跨调用传播”规则——`FlowImpl.retEf` / `destsEf` 两条边——撤回后全部门禁仍绿，属漏测，按 SOP §4 第 3 条退回补锁死用例；另登记 2 条基线既有缺陷 `D367`、`D368`）
 
 ---

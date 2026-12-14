@@ -3,7 +3,7 @@
 - **任务：** [交接单](../handoff/T-20261117-s2-2-exit-fixes-2.md)，[实施方日志](../log/tasks/T-20261117-s2-2-exit-fixes-2.md)
 - **被验提交：** `45bb1e5f`（`D155`）、`aeed2ae5`（`D157`）、`b41ee92b`（`D156` + `D158`，含规范）、`a98f5800`（日志）；起点 `af83a405`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-17
-- **留出探针：** [`2026-11-17_s2_2_exit_fixes_2_acceptance_probes/`](./2026-11-17_s2_2_exit_fixes_2_acceptance_probes/)；上一轮的 [`d148x/`](./2026-11-17_s2_2_exit_fixes_acceptance_probes/) 全部复跑
+- **留出探针：** [`2026-11-17_s2_2_exit_fixes_2_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_exit_fixes_2_acceptance_probes/)；上一轮的 [`d148x/`](../design/archive/v0.2-acceptance-probes/2026-11-17_s2_2_exit_fixes_acceptance_probes/) 全部复跑
 
 ## 1. 结论
 

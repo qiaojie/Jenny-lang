@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code（第 0 步设计卡 + 编码实现）
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261122-d233-readonly-view-write.md) · [编译器台账 `D233`](../../ledger/compiler.md) · [复核探针 `q1`～`q5`](../../tests/2026-11-22_p07_d2_review_probes/results.txt) · [P-07 附录 D.2 / F 探针 `p11`～`p17b`](../../tests/2026-11-22_p07_d2_arena_probes/results.txt) · [用户决策 Q1](../../orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md)（`§拍板记录`，提交 `9205d4b3`）
+- **来源：** [交接单](../../handoff/T-20261122-d233-readonly-view-write.md) · [编译器台账 `D233`](../../ledger/compiler.md) · [复核探针 `q1`～`q5`](../../design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/results.txt) · [P-07 附录 D.2 / F 探针 `p11`～`p17b`](../../design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/results.txt) · [用户决策 Q1](../../orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md)（`§拍板记录`，提交 `9205d4b3`）
 - **分支和起点：** `orch/T-20261122-d233-readonly-view-write`，基准 `origin/develop` `36e1a33a`（Q1 拍板提交 `9205d4b3`；初版实现 `a7fbf270`；返工 1 实现 `bd899094`）
 
 ---
@@ -15,15 +15,15 @@
 
 | 探针文件 | 核心写法 | 基线实测 | 原因定位 |
 | :--- | :--- | :--- | :--- |
-| `docs/tests/2026-11-22_p07_d2_review_probes/q1_ro_param_write.jn` | `fn h(xs: []i64) { xs[0] = 9 }` | 报 `E0106`（`不能给只读绑定 xs 赋值`） | `checkAssign`（`ownership_checker.ts:1228`）查 `!b.mutable` 命中只读形参 `xs` |
-| `docs/tests/2026-11-22_p07_d2_review_probes/q5_ro_param_mut_arg.jn` | `fn f(xs: []i64) { return g(mut xs) }` | 报 `E0106`（`mut 实参必须是 var 或 mut 形参`） | `checkArg`（`ownership_checker.ts:2812`）调 `placeMutable(eff.expr)` 命中 `!b.mutable` |
-| `docs/tests/2026-11-22_p07_d2_review_probes/q2_ro_param_copy_write.jn` | `fn h(xs: []i64) { var l: []i64 = xs; l[0] = 9 }` | **0 诊断通过** | `checkAssign:1228` 只看当前绑定 `l.mutable`（`var` 为 `true`），不检查视图绑定 `l.origin`（`{in:xs}`）中的根 `xs` 是否可写 |
-| `docs/tests/2026-11-22_p07_d2_review_probes/q3_ro_launder_run.jn` | `k(v.as_slice())` 内 `var w = xs; w[0] = 9` | **0 诊断通过**（`run` 失败：调用方 `v[0]` 被改写为 9） | 同 `q2` |
-| `docs/tests/2026-11-22_p07_d2_review_probes/q4_struct_slice_field_mut.jn` | `struct W { s: []i64 }; fn g(mut w: W) { w.s[0] = 9 }` | **0 诊断通过** | `checkAssign:1228` 只看根绑定 `w.mutable`（`mut` 形参为 `true`），不检查左值路径经过了视图字段 `w.s`（`core/02 §3.5` 第 276 行“视图路径默认只读”） |
-| `docs/tests/2026-11-22_p07_d2_arena_probes/p15_copy_mut_arg.jn` | `m: []Node` → `var m2 = m; m2[0] = ...; g(mut m2)` | **0 诊断通过** | `checkAssign:1228` 与 `placeMutable:2721-2738` 均只查 `m2.mutable` |
-| `docs/tests/2026-11-22_p07_d2_arena_probes/p16_subslice_mut_arg.jn` | `m: []Node` → `var sub = m[1..3]; g(mut sub)`（另含 `mut m` 的 `g(mut m[1..3])`） | **0 诊断通过** | `placeMutable:2721-2738` 沿 `index` 下钻只看 `sub.mutable` / `m.mutable`，不看 `sub.origin`（`{in:m}`） |
-| `docs/tests/2026-11-22_p07_d2_arena_probes/p17_fn_return_mut_arg.jn` | `m: []Node` → `var m3 = id_slice(m); g(mut m3)` | **0 诊断通过** | `m3.origin` 已有 `{in:m}`（经 `FlowImpl(id_slice)` 传播），但 `placeMutable` 不检查 `m3.origin` |
-| `docs/tests/2026-11-22_p07_d2_arena_probes/p15b/p16b/p17b_*_writable.jn` | 同上三例，但外层形参为可写 `mut m: []Node` | **0 诊断通过** | 按 Q1 = A 拍板口径继续放行 |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q1_ro_param_write.jn` | `fn h(xs: []i64) { xs[0] = 9 }` | 报 `E0106`（`不能给只读绑定 xs 赋值`） | `checkAssign`（`ownership_checker.ts:1228`）查 `!b.mutable` 命中只读形参 `xs` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q5_ro_param_mut_arg.jn` | `fn f(xs: []i64) { return g(mut xs) }` | 报 `E0106`（`mut 实参必须是 var 或 mut 形参`） | `checkArg`（`ownership_checker.ts:2812`）调 `placeMutable(eff.expr)` 命中 `!b.mutable` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q2_ro_param_copy_write.jn` | `fn h(xs: []i64) { var l: []i64 = xs; l[0] = 9 }` | **0 诊断通过** | `checkAssign:1228` 只看当前绑定 `l.mutable`（`var` 为 `true`），不检查视图绑定 `l.origin`（`{in:xs}`）中的根 `xs` 是否可写 |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q3_ro_launder_run.jn` | `k(v.as_slice())` 内 `var w = xs; w[0] = 9` | **0 诊断通过**（`run` 失败：调用方 `v[0]` 被改写为 9） | 同 `q2` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q4_struct_slice_field_mut.jn` | `struct W { s: []i64 }; fn g(mut w: W) { w.s[0] = 9 }` | **0 诊断通过** | `checkAssign:1228` 只看根绑定 `w.mutable`（`mut` 形参为 `true`），不检查左值路径经过了视图字段 `w.s`（`core/02 §3.5` 第 276 行“视图路径默认只读”） |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p15_copy_mut_arg.jn` | `m: []Node` → `var m2 = m; m2[0] = ...; g(mut m2)` | **0 诊断通过** | `checkAssign:1228` 与 `placeMutable:2721-2738` 均只查 `m2.mutable` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p16_subslice_mut_arg.jn` | `m: []Node` → `var sub = m[1..3]; g(mut sub)`（另含 `mut m` 的 `g(mut m[1..3])`） | **0 诊断通过** | `placeMutable:2721-2738` 沿 `index` 下钻只看 `sub.mutable` / `m.mutable`，不看 `sub.origin`（`{in:m}`） |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p17_fn_return_mut_arg.jn` | `m: []Node` → `var m3 = id_slice(m); g(mut m3)` | **0 诊断通过** | `m3.origin` 已有 `{in:m}`（经 `FlowImpl(id_slice)` 传播），但 `placeMutable` 不检查 `m3.origin` |
+| `docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p15b/p16b/p17b_*_writable.jn` | 同上三例，但外层形参为可写 `mut m: []Node` | **0 诊断通过** | 按 Q1 = A 拍板口径继续放行 |
 
 ### 1.2 根因定位（`ownership_checker.ts` 与 `borrow_cfg/build.ts`）
 
@@ -170,20 +170,20 @@
 - **`library/archive/`（129 文件）**：仅 3 个文件含可解析段（`fiber/parallel.jn`、`slice/sort.jn`、`slice/sort.jni`），其切片写入全部直接作用于 `mut xs: []i64` 形参，`sort.jni` 测试段未通过解析 → **0 影响**。
 - **`compiler/tests/spec_corpus/`**：`E0106-P3.jn`、`E0106-N4.jn`（`var v: Vec<i64>; var s = v.as_slice(); val d: mut dyn Tm = s`）及重绑类 `E0202-N9/N10/N16`、`E0203-N6`、`E0711-N6`、`E0339-N120` 在 Q1 = A 下均不变 → **0 影响**。
 - **`compiler/tests/runtime/exec_tests.ts`**：第 939–942 行走 `compile()` 不经所有权检查器 → **0 影响**。
-- **`docs/tests/2026-11-22_p07_d2_review_probes/`（5 文件）**：`q2`、`q3`、`q4` 由 0 诊断变为报 `E0106`（`expected_new_reject`）；`q1`、`q5` 保持同位置报 `E0106`（`same`）。
-- **`docs/tests/2026-11-22_p07_d2_arena_probes/`（10 文件）**：`p15`、`p16`、`p17`（均含只读形参 `m: []Node` 暴露 D233）由 0 诊断变为报 `E0106`（`expected_new_reject`）；`p15b`、`p16b`、`p17b`（可写源 `mut m: []Node`）在 Q1 = A 下保持 0 诊断（`same`）；同目录其余 4 个探针 **`p11_whole_slice_mut.jn`（`E0202`）、`p12_local_get_mut_narrow.jn`（`E0106`）、`p13_diff_index_ok.jn`（`E0106`）、`p14_same_index_conflict.jn`（`E0106`）均预期为 `same`**（`p11` 的 `var xs = v.as_slice(); whole(mut xs, mut v[2])` 在 Q1 = A 下 `mut xs` 合法，仍按原冻结冲突报 `E0202`）。
+- **`docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/`（5 文件）**：`q2`、`q3`、`q4` 由 0 诊断变为报 `E0106`（`expected_new_reject`）；`q1`、`q5` 保持同位置报 `E0106`（`same`）。
+- **`docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/`（10 文件）**：`p15`、`p16`、`p17`（均含只读形参 `m: []Node` 暴露 D233）由 0 诊断变为报 `E0106`（`expected_new_reject`）；`p15b`、`p16b`、`p17b`（可写源 `mut m: []Node`）在 Q1 = A 下保持 0 诊断（`same`）；同目录其余 4 个探针 **`p11_whole_slice_mut.jn`（`E0202`）、`p12_local_get_mut_narrow.jn`（`E0106`）、`p13_diff_index_ok.jn`（`E0106`）、`p14_same_index_conflict.jn`（`E0106`）均预期为 `same`**（`p11` 的 `var xs = v.as_slice(); whole(mut xs, mut v[2])` 在 Q1 = A 下 `mut xs` 合法，仍按原冻结冲突报 `E0202`）。
 
 ### 4.2 影响面预测清单（已按 Q1 = A 定稿）
 
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-22_p07_d2_review_probes/q2_ro_param_copy_write.jn",
-    "docs/tests/2026-11-22_p07_d2_review_probes/q3_ro_launder_run.jn",
-    "docs/tests/2026-11-22_p07_d2_review_probes/q4_struct_slice_field_mut.jn",
-    "docs/tests/2026-11-22_p07_d2_arena_probes/p15_copy_mut_arg.jn",
-    "docs/tests/2026-11-22_p07_d2_arena_probes/p16_subslice_mut_arg.jn",
-    "docs/tests/2026-11-22_p07_d2_arena_probes/p17_fn_return_mut_arg.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q2_ro_param_copy_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q3_ro_launder_run.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_review_probes/q4_struct_slice_field_mut.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p15_copy_mut_arg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p16_subslice_mut_arg.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-22_p07_d2_arena_probes/p17_fn_return_mut_arg.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": []
@@ -318,7 +318,7 @@
 ### 7.2 返工 1 实测验证（提交 `bd899094` 导出副本）
 
 1. **G2 先红验证（改 `ownership_checker.ts` 前）**：`E0106-N48`（H10）0 诊断、`E0106-N49`（H14）0 诊断、`E0106-P12`（H12）误报 `E0106`；修复后 `N48` / `N49` / `N50` 全部报 `E0106`，`P12` / `P13` `jenny run` 断言全部通过。
-2. **验收留出探针全套复跑（`node docs/tests/2026-11-22_d233_acceptance_probes/run_probes.mjs .`）**：`H01`～`H21` 全部命中预期——`H10` 报 `E0106`（`l 的来源 xs 是只读形参`）、`H14` 报 `E0106`（`s 的来源 v 是只读形参`）、`H12` 0 诊断且 `run` 断言 `v[0] == 9` 通过，与改名对照 `H11` / `H13` 结论完全一致。
+2. **验收留出探针全套复跑（`node docs/design/archive/v0.2-acceptance-probes/2026-11-22_d233_acceptance_probes/run_probes.mjs .`）**：`H01`～`H21` 全部命中预期——`H10` 报 `E0106`（`l 的来源 xs 是只读形参`）、`H14` 报 `E0106`（`s 的来源 v 是只读形参`）、`H12` 0 诊断且 `run` 断言 `v[0] == 9` 通过，与改名对照 `H11` / `H13` 结论完全一致。
 3. **G4 提交态门禁（`git archive bd899094` 导出副本）**：
    - `npm run typecheck`：0 错误；
    - `node tools/regress.ts`：**40 / 40 项全部通过**（总耗时 105.6s；`E16` 1831 条 run **1776 / 1776** 通过；`E23` / `E24` 0 健全性缺陷；`E27` 1169 格 0 异常；`E28` 3229 格 0 异常；`E29` 856 格 0 异常；`E32` 3143 格全过；`E33` 1145 / 1145 含豁免 16；`E34` 1915 单元 0 capability 跳过；`E36` 6416 单元 0 冲突；`E37` 14 / 14 一致）；

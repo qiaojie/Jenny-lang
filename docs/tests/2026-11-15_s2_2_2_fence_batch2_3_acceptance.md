@@ -6,7 +6,7 @@
   - 阶段 A：`94b2790a`、`060dfc06`、`aafeaf7e`；
   - 阶段 B：`2f75baa8`、`57740f92`、`77628876`、`9bad9d16`、`366bb402`。
 - **验收人 / 日期：** `claude-acceptance`，2026-11-15
-- **留出探针：** [`2026-11-15_s2_2_2_fence_batch2_3_probes/`](./2026-11-15_s2_2_2_fence_batch2_3_probes/)（28 个，附[结果表](./2026-11-15_s2_2_2_fence_batch2_3_probes/results.tsv)）
+- **留出探针：** [`2026-11-15_s2_2_2_fence_batch2_3_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch2_3_probes/)（28 个，附[结果表](../design/archive/v0.2-acceptance-probes/2026-11-15_s2_2_2_fence_batch2_3_probes/results.tsv)）
 
 ## 1. 结论
 

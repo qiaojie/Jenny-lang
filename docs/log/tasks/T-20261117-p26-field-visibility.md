@@ -61,12 +61,12 @@
 - **检索目录与口径：** 仓库根全树排除 `docs/design/archive/`、`node_modules/`、`.git/`（与 `compiler/tools/impact_scan.ts` 的 `listSources` 完全同口径，共 **5,184** 个源码文件：`514` 个 `.jni` + `4,670` 个 `.jn`），用编译器自身 `extractSegments` + `lex` + `parseTokens` 解析 AST 统计：
   1. **`.jni` 蓝图（`isBlueprintFence`）无修饰符顶层声明（8 类）：**
      - `library/builtin/*.jni`：**18** 处（`arena.jni` 5、`domains.jni` 4、`marker.jni` 4、`scalars.jni` 5），**全部 18 处均带 `@builtin(...)` 属性**（此前交接单手算 19 处，实测精确为 18 处），按用户已定规则全部豁免；
-     - 非内建 `.jni`：**2** 处，均为 P-26 历史探针目录（只读不改）：`docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/c.jni`（`struct Priv`）与 `docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pj.jni`（`struct Priv`）；
+     - 非内建 `.jni`：**2** 处，均为 P-26 历史探针目录（只读不改）：`docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/c.jni`（`struct Priv`）与 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pj.jni`（`struct Priv`）；
      - `library/std/`、`library/archive/`、`benchmarks/`、`compiler/tests/`：**0** 处。
   2. **变体记录载荷写 `pub` / `pkg`（FV-10）：**
-     - 全仓 5,184 文件仅 **1** 个文件 2 处：`docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/a.jn:17`（`VE.V { pub x: i64, pkg y: i64 }`，历史探针不改）；其余全部为 **0**。
+     - 全仓 5,184 文件仅 **1** 个文件 2 处：`docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/a.jn:17`（`VE.V { pub x: i64, pkg y: i64 }`，历史探针不改）；其余全部为 **0**。
   3. **配对 `.jni` / `.jn` 重述 `struct`：**
-     - `compiler/tests/`、`library/std/`、`benchmarks/`、`docs/tests/` 中全部重述 `struct` 无一存在 `invariant` 或默认值差异；仅历史探针 `docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pa.jni` / `pa.jn` 的 `Box2` 存在 `.jni` 私有 `x` vs `.jn` `pub x`（本单修好漏报后正确报 `E0114`）。
+     - `compiler/tests/`、`library/std/`、`benchmarks/`、`docs/tests/` 中全部重述 `struct` 无一存在 `invariant` 或默认值差异；仅历史探针 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pa.jni` / `pa.jn` 的 `Box2` 存在 `.jni` 私有 `x` vs `.jn` `pub x`（本单修好漏报后正确报 `E0114`）。
 
 ---
 
@@ -99,7 +99,7 @@
 - 不做 `invariant` 全公开字段警告（P-26 附录 C `#10` 后续再定）；
 - 不改 `library/`（`builtin`、`std`、`archive`）与 `benchmarks/` 源码；
 - 不改 `ownership_checker.ts`、`borrow_cfg/`、`backend/js/gen.ts`、`runtime/jrt.ts`；
-- 不改历史证据目录 `docs/tests/2026-11-11_d61_field_visibility_probes/`。
+- 不改历史证据目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/`。
 
 ---
 
@@ -157,7 +157,7 @@
 
 ### 5.1 Step 0 干净探针集（已提交）
 
-按交接单“派发前基线核对”第 9 条，在不修改历史证据目录 `docs/tests/2026-11-11_d61_field_visibility_probes/` 的前提下，于 [`docs/tests/2026-11-26_p26_step0/`](../../tests/2026-11-26_p26_step0/README.md) 建立干净多包夹具与 59 条探针（50 行 `rows_step0.txt` + 5 组 `paired_cases` + 2 组 `jni_priv_cases` 覆盖 8 类顶层声明 + 2 组 `variant_vis_cases` 覆盖 `enum`/`error`）。
+按交接单“派发前基线核对”第 9 条，在不修改历史证据目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/` 的前提下，于 [`docs/design/archive/v0.2-acceptance-probes/2026-11-26_p26_step0/`](../../design/archive/v0.2-acceptance-probes/2026-11-26_p26_step0/README.md) 建立干净多包夹具与 59 条探针（50 行 `rows_step0.txt` + 5 组 `paired_cases` + 2 组 `jni_priv_cases` 覆盖 8 类顶层声明 + 2 组 `variant_vis_cases` 覆盖 `enum`/`error`）。
 
 ### 5.2 导出副本原型改动摘要（原型本身不提交）
 
@@ -187,38 +187,38 @@
   - `library/`（`builtin`、`std`、`archive`）：**0 处变化**；
   - `benchmarks/`（`seed_10`、`stage1`～`stage4`）：**0 处变化**；
   - `compiler/tests/`：仅 `E0513-P1/case.jn` 1 处命中 `E0519`（实施期改 `E0513-P1/lib/ty.jn` 给 `W.n` 加 `pub` 后，`lib/ty.jn` 进入 `contentDiffers`，`case.jn` 回到 `same`，故 `compiler/tests/` 届时新增拒绝为 **0**）；
-  - 其余 8 处 `新增拒绝` 与 10 处 `其他诊断变化` 全部位于保持只读的 P-26 历史探针目录 `docs/tests/2026-11-11_d61_field_visibility_probes/`，逐条对应 `E0519`、`E0118`、`E0114`（`Box2.x`）与 `E0105`（`VE.V`）。
+  - 其余 8 处 `新增拒绝` 与 10 处 `其他诊断变化` 全部位于保持只读的 P-26 历史探针目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/`，逐条对应 `E0519`、`E0118`、`E0114`（`Box2.x`）与 `E0105`（`VE.V`）。
 
 ---
 
 ## 6. 影响面预测清单（`impact-predict`）
 
-实施期将按交接单 §2.3 修改 `compiler/tests/spec_corpus/E0513/E0513-P1/lib/ty.jn`（`W.n` 改 `pub n: i64`），因此 `E0513-P1/case.jn` 届时两侧均为 0 错误（`same`），不列为 `expected_new_reject`。其余 18 处预期变化全部来自只读历史探针目录 `docs/tests/2026-11-11_d61_field_visibility_probes/`：
+实施期将按交接单 §2.3 修改 `compiler/tests/spec_corpus/E0513/E0513-P1/lib/ty.jn`（`W.n` 改 `pub n: i64`），因此 `E0513-P1/case.jn` 届时两侧均为 0 错误（`same`），不列为 `expected_new_reject`。其余 18 处预期变化全部来自只读历史探针目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/`：
 
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/app/app.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/a.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/a.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/b.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/c.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/c.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/mod.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/probes/same/mod.jni"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/app/app.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/a.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/b.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/c.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/c.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/mod.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/probes/same/mod.jni"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/app.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/a.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/mod.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pa.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pa.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pj.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pj.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jn",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jni",
-    "docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/sib.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/app.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/a.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/mod.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pa.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pa.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pj.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/pj.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jni",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/v2/fx/app/sib.jn"
   ]
 }
 ```
@@ -236,7 +236,7 @@
 1. **三项同源小问题按 SOP §4.3 连带修复纳入本单（§2.2）：** `AssignStmt` 中 `heap Alias` 未展开别名（`check.ts`）、`blueprint_signature.ts` 漏检 `.jni` 私有字段 vs `.jn` 写 `pub`/`pkg`、`impl` 内 `other: Self` 未展开 `selfImpl`（`member_access.ts`），均满足同触点、规范明文、小改动、边界可控四项门槛，已全部落地为根本解决。
 2. **`M1-b`（空字段结构体模式 `a.S {}`）基线行为已随 `D82` 变化：** P-26 `v2` 起草（2026-11-11）后，2026-11-16 落地的 `D82` 规定静态类型为结构体 `R` 时 `R {}` 属恒真类型测试报 `E0319`；本单落地后 `a.S {}` 维持 `E0319` 且不叠报 `E0519`（符合 FV-12）。
 3. **`library/builtin/` 无修饰符顶层声明实测为 18 处（全部带 `@builtin`）：** 交接单派发前核对写作 19 处，全仓 AST 扫描实测精确为 18 处（`arena.jni` 5、`domains.jni` 4、`marker.jni` 4、`scalars.jni` 5），全部带 `@builtin(...)` 并被 `E0118` 豁免，`library/` 零新增诊断。
-4. **只读历史探针目录的预期 `impact_scan` 变化：** `docs/tests/2026-11-11_d61_field_visibility_probes/` 保持只读不改，提交态 `67b077a4` 双遍 `impact_scan`（默认与 `--allow-vnext`）实测结果均为 8 个 `newReject`（`E0519` 1 + `E0118` 7）、0 个 `newAccept`、10 个 `otherChange`（`E0114`/`E0118`/`E0105`），与 `impact-predict` 逐文件精确一致；`library/`、`benchmarks/`、`compiler/tests/`（改完 `E0513-P1/lib/ty.jn` 后）均为 0 新增拒绝、0 新增接受。
+4. **只读历史探针目录的预期 `impact_scan` 变化：** `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/` 保持只读不改，提交态 `67b077a4` 双遍 `impact_scan`（默认与 `--allow-vnext`）实测结果均为 8 个 `newReject`（`E0519` 1 + `E0118` 7）、0 个 `newAccept`、10 个 `otherChange`（`E0114`/`E0118`/`E0105`），与 `impact-predict` 逐文件精确一致；`library/`、`benchmarks/`、`compiler/tests/`（改完 `E0513-P1/lib/ty.jn` 后）均为 0 新增拒绝、0 新增接受。
 5. **`delegate` 目标字段新增 `E0339` 存在性检查（第 0 步核对 #2）：** 依 FV-3“先判存在（`E0339`）、再判可见（`E0519`）”，在 `decl_rules.ts` 的 `StructDecl` 与 `ImplDecl` 的 `DelegateClause` 上补充了目标字段存在性检查（缺字段报 `E0339`）；提交态 `--allow-vnext` `impact_scan` 全仓 5,183 可比文件实测命中 0 处。
 6. **`ModulePaths.canSee` 保留原式等价说明（第 0 步核对 #4）：** `ModulePaths.canSee(vis, f)` 服务于外部模块导入成员导出（无修饰符恒返回 `false`，`pkg` 按 `this.currentPkg !== null && f.pkgId !== undefined && f.pkgId === this.currentPkg` 判定）；本单在同文件 `resolve/module_paths.ts` 新增导出 `canSeeInModule(vis, defModKey, useModKey, sharedPackage)` 供字段可见性消费，同时保留 `ModulePaths.canSee` 原判定式逐字不变，避免无清单模式或未盖章文件在空串/null 边界上引入任何语义漂移。
 7. **`jrt` 既有能力边界（非本单回归）：** `jrt` 暂未实现结构体 `match`/`val` 解构执行与函数类型字段直接方法式调用（`r.pub_cb(10)`），对应正例（`E0519-P4`、`E0519-P6`）已按 `spec_corpus` 规范写明 `exec: skip` / `exec: driver` 并在 E23 差分中保持 0 类型缺陷；不影响已通过检查程序的 `jrt` 行为（FV-11）。
@@ -318,7 +318,7 @@
    - 种子 `941491001`：变异体 2167（跳过 833），参考执行 327,312 步，R5b 不可达变多 0，接受 354（干净 259 / 未验证 95），**健全性缺陷 0（内存）/ 0（类型）**。
 4. **双遍 `impact_scan`（默认 & `--allow-vnext`，可比文件 5,183，当前树 5,349）**：
    - 默认与 `--allow-vnext` 结果完全一致：**相同 5165；新增拒绝 8；新增接受 0；其他诊断变化 10**；内容不同 1（`E0513-P1/lib/ty.jn`）；
-   - 全部 8 条新增拒绝与 10 条其他诊断变化 100% 命中 `impact-predict`（均在只读历史目录 `docs/tests/2026-11-11_d61_field_visibility_probes/`），**意外变化 0**，`library/` 与 `benchmarks/` 均 **0 新增诊断**，`delegate` 目标 `E0339` **0 命中**。
+   - 全部 8 条新增拒绝与 10 条其他诊断变化 100% 命中 `impact-predict`（均在只读历史目录 `docs/design/archive/v0.2-acceptance-probes/2026-11-11_d61_field_visibility_probes/`），**意外变化 0**，`library/` 与 `benchmarks/` 均 **0 新增诊断**，`delegate` 目标 `E0339` **0 命中**。
 5. **11 项撤回变异自证（导出副本逐一注入、单测后还原，11/11 全部变红）**：
    - `M1` 读站点跳过 `checkFieldVisible` → `E0519-N1/N3/N6` `0/3` ❌ RED
    - `M2` 写站点跳过 `checkFieldVisible` → `E0519-N14/N16/N19` `0/3` ❌ RED

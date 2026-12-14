@@ -97,7 +97,7 @@
 
 - **做了什么**：这一单给规范审计工具加了两样东西：一是能在规范示例代码块上标注“期望报哪个错误码”，二是“零债卷”硬门禁。next/07（栈动态分配卷）被列为第一个零债卷，以后它只要冒出待决标记、坏链接或示例报错，回归就会直接变红；同时这一卷的陈旧标记已经清掉，示例补成了能编译通过的完整代码。我在仓库副本上故意弄坏 next/07 的各种地方，门禁全部拦住；把新增的关键检查逐一撤掉，测试也都会变红。另外核对了规范改动，只是向现有条文对齐，没有新增语言规则，所以判通过。台账 G-05 只记为阶段验收，要等后面三卷也清零后才关闭。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m10s · 测试耗时 15m2s · Token 4.53M（in 74 / out 31.1k / think 9.2k / cache 4.40M） · $2.33 · 39 轮
-- **相关产出**：提交 `0f521082` · [docs/tests/2026-12-02_s2_8_1_audit_next07_acceptance.md](../../../tests/2026-12-02_s2_8_1_audit_next07_acceptance.md) · [docs/tests/2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh](../../../tests/2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh) · [docs/handoff/T-20261202-s2-8-1-audit-next07.md](../../../handoff/T-20261202-s2-8-1-audit-next07.md)
+- **相关产出**：提交 `0f521082` · [docs/tests/2026-12-02_s2_8_1_audit_next07_acceptance.md](../../../tests/2026-12-02_s2_8_1_audit_next07_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh](../../../design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_1_audit_next07_probes/run_probes.sh) · [docs/handoff/T-20261202-s2-8-1-audit-next07.md](../../../handoff/T-20261202-s2-8-1-audit-next07.md)
 
 #### 步骤 7：合入本地 develop 并关闭（2026-12-03 03:31:04 +09:00）
 
@@ -141,7 +141,7 @@
 
 - **做了什么**：这一单把用户 12 月 2 日拍板的四项决定写进了规范，都是追认编译器现在的行为，没有改编译器：rcheck 里只认下标和字段取借用；句柄的 weak/is_borrowed 以及普通对象的方法不能当可写位置的前缀，统一报 E0348；两条没人实现的承诺从规范里删掉。同时 next/05 里的示例都改成了可以自动检查的形式，并加进零欠账门禁。我写了 21 个探针，覆盖本地、导入、模块限定、同名方法、蓝图配对等五个维度，都和规范一致。又故意把相关检查逐个撤掉，测了 10 次，每次都有测试报错，说明这些测试确实起作用。放行，但有几件事要留意：Arena 的 p.get()?.f = v 报哪个码（G-53）还要用户拍板；编译器里有一段报错文案没改，下次改到那个文件时一起改；回归清单里的语料条数要等波次出口时刷新。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m21s · 测试耗时 6m10s · Token 9.11M（in 130 / out 38.2k / think 8.7k / cache 8.90M） · $3.98 · 67 轮
-- **相关产出**：提交 `9a8b7012` · [docs/tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md](../../../tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md) · [docs/tests/2026-12-02_s2_8_2_next05_closeout_probes/H01_local_weak/Tapestry.toml](../../../tests/2026-12-02_s2_8_2_next05_closeout_probes/H01_local_weak/Tapestry.toml)（共 49 个探针文件） · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
+- **相关产出**：提交 `9a8b7012` · [docs/tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md](../../../tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_2_next05_closeout_probes/H01_local_weak/Tapestry.toml](../../../design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_2_next05_closeout_probes/H01_local_weak/Tapestry.toml)（共 49 个探针文件） · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
 
 #### 步骤 7：验收前合并基准并解冲突（1 个文件）（2026-12-03 04:28:04 +09:00）
 
@@ -196,7 +196,7 @@
 
 - **做了什么**：这一单只改规范文字，不改编译器行为。改动内容：清掉 Arena 卷里过时的说法和示例，把它锁进“零欠账”门禁；再把另外四卷里与已拍板规则矛盾的地方改齐，包括冻结 Vec、已退役的逃逸警告、已退役的 E0706 和不存在的 arena fn。另外把“类型集泛型可以直接读字段”这条现行规则正式写进规范。我写了 27 个独立探针，覆盖本地、导入、模块限定、同名异源、蓝图配对五种写法，结果都与新条文一致；把门禁或新增用例拆掉后，回归都会变红。因此判通过。唯一遗留是实施方新登的 D365：字段直接赋值 v.x = n 目前仍会报错。规范已如实写明这一点，是否放开留到后续排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m41s · 测试耗时 9m31s · Token 1.20M（in 14 / out 12.9k / think 788 / cache 1.01M） · $1.87 · 9 轮
-- **相关产出**：提交 `60535943` · [docs/tests/2026-12-02_s2_8_3_next04_cross_sync_acceptance.md](../../../tests/2026-12-02_s2_8_3_next04_cross_sync_acceptance.md) · [docs/tests/2026-12-02_s2_8_3_next04_cross_sync_probes/A01_direct_index_read/case.jn](../../../tests/2026-12-02_s2_8_3_next04_cross_sync_probes/A01_direct_index_read/case.jn)（共 44 个探针文件） · [docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
+- **相关产出**：提交 `60535943` · [docs/tests/2026-12-02_s2_8_3_next04_cross_sync_acceptance.md](../../../tests/2026-12-02_s2_8_3_next04_cross_sync_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_3_next04_cross_sync_probes/A01_direct_index_read/case.jn](../../../design/archive/v0.2-acceptance-probes/2026-12-02_s2_8_3_next04_cross_sync_probes/A01_direct_index_read/case.jn)（共 44 个探针文件） · [docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
 
 #### 步骤 7：合入本地 develop 并关闭（2026-12-03 08:26:51 +09:00）
 
@@ -234,7 +234,7 @@
 
 - **做了什么**：这一单把 next/03（GC 与托管堆）卷里过时的“待裁定”字样和滞后描述全部清理干净，并把这一卷加入“零债卷”名单，由门禁锁死。至此 next/07、05、04、03 四卷的示例代码和未决标记都已清零。另外补了三条 GC 安全规则的“绕过检查器硬跑”测试，证明这三条规则拦下的确实是会出内存错误的程序。我另写了 17 个探针，又故意拆掉 4 处防线做撤回试验，每次都被测试准确抓到，所以判定通过。唯一的小瑕疵是：实施方在台账里写四卷以外还有 6 处正反例混写的代码块，我实测只有 5 处，已在台账末尾追加更正，不影响本单。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m40s · 测试耗时 5m · Token 6.83M（in 106 / out 34.5k / think 9.8k / cache 6.63M） · $3.36 · 55 轮
-- **相关产出**：提交 `a27c61e6` · [docs/tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md](../../../tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md) · [docs/tests/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md](../../../tests/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)（共 16 个探针文件） · [docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
+- **相关产出**：提交 `a27c61e6` · [docs/tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md](../../../tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)（共 16 个探针文件） · [docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
 
 #### 步骤 6：合入本地 develop 并关闭（2026-12-03 09:15:13 +09:00）
 

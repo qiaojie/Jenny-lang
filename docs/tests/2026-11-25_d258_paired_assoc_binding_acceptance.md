@@ -4,7 +4,7 @@
 - **验收线：** `claude-acceptance`，2026-11-25
 - **验收对象：** `orch/T-20261125-d258-paired-assoc-binding` @ `8044e0a8`（实现提交 `10241205`），对照 merge-base `d762e24b`
 - **结论：** **退回返工**（本单引入 2 格近邻正例误拒，根因清晰、局部可修；健全性缺陷 0）
-- **留出探针：** [`2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs`](./2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs)
+- **留出探针：** [`2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs)
 
 ---
 

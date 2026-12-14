@@ -13,20 +13,20 @@
 
 ### 0.1 基线现状与实测复现（`HEAD` @ `b76fa84e`）
 
-全部第 0 步探针已固化至 [`docs/tests/2026-12-04_controlflow_consume_fixes_step0/`](../../tests/2026-12-04_controlflow_consume_fixes_step0/README.md)。
+全部第 0 步探针已固化至 [`docs/design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/`](../../design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/README.md)。
 
-1. **`D359`～`D362` 基线复现（[`baseline_extra_major_repro.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)）**：
-   - `node compiler/src/jenny.ts check docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`：**`check：零诊断通过`（0 错误，0 警告）**；
-   - `node compiler/src/jenny.ts run docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`：**6 项全部违例（0 通过，6 violation）**：
+1. **`D359`～`D362` 基线复现（[`baseline_extra_major_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)）**：
+   - `node compiler/src/jenny.ts check docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`：**`check：零诊断通过`（0 错误，0 警告）**；
+   - `node compiler/src/jenny.ts run docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`：**6 项全部违例（0 通过，6 violation）**：
      - `D359a_peek_prop_uaf`（`peek(o?)`）：`[UAF] 堆块 ? 已释放`——`ownership_checker.ts:5147` `case "unwrap"` 仅只读调用 `checkExpr(e.inner)`，而 `gen.ts:4250` 对 `e.inner` 调 `this.gv(e.inner)`（`rt.use(o)` 浅复制）进语句临时释放；
      - `D359b_ret_prop_double_drop`（`return o?`）：`[DOUBLE_DROP] 堆块 ? 被重复释放`——`ownership_checker.ts:2495` 经 `rootPath(o?)` 将拥有绑定 `o` 置 `moved`，但 `gen.ts:4530` `retValue` 仅识别 `IdentExpr`/`SelfExpr`，退回 `gv(PropagateExpr)` 浅复制 `o`，退出时 `o` 与返回值双重释放；
      - `D359c_optchain_result_double_drop`（`r?.n`，`D96` 改写为 `FieldExpr(PropagateExpr(r), n)`）：`[DOUBLE_DROP] 堆块 ? 被重复释放`——`gen.ts:4250` 返回 `{ isPlace: false }` 的浅复制 `Res`，`FieldExpr` 调 `gplace` 将其装入 `rt.tmp` 并在语句末释放，出口再次释放 `r`；同类还有 `r?.val_of()`、`peek_box(r?.p)`、`r?.bump()`、`r?.consume()`、`*(r?)`、`peek(r?[0])` 与 `val d: dyn Show = o?`/`r?` 全部复现 `[DOUBLE_DROP]` / `[UAF]`；
      - `D360_discard_nested_if_read_moved`（嵌套无分号丢弃块尾 `IfExpr`）：`[READ_MOVED] 槽 r1 已移交`——`gen.ts:2680` `block(b, null)` 与 `:2694` `loopBodyStmts` 直接发射 `rt.discard(this.gp(b.tail).code)` 而非 `this.exprStmt(b.tail)`，使内层 `IfExpr` 走产值路径移交并丢弃 `r1`；
      - `D361_val_destruct_temp_uaf`（`val (a, b) = mk_pair()`）：`[UAF] 位置 <临时> 的存储已释放`——`ownership_checker.ts:1760-1839` `checkBind` 未检查跨语句存活的借用绑定 / 视图绑定来自 `Temp_stmt`（同源探针 `val (s, _) = (mk_str().as_str(), one())` 与 `guard mk_opt() is some(a) else` / `guard (mk_str().as_str(), one()) is (s, _) else` 同样 `check` 0 诊断、`run` 报 `[UAF]`）；且 `borrow_cfg/build.ts:490, :1004` 将非消费 `val` 解构宿主（含全通配 `val (_, _) = if ...`）发为普通 `ExprStmt`（`dest = "discard"`），令 `val (a, b) = if true { p1 } else { p2 }` 与 `val (_, _) = if true { p1 } else { p2 }` 绕过 `D342` 消费检查触发 `[UAF]`/`[READ_MOVED]`；
      - `D362_dyn_catch_temp_uaf`（`val d: dyn Show = r catch _ { r2 }`）：`[UAF] 位置 <临时> 的存储已释放`——`gen.ts:4260-4261, :4277` 先经 `rt.use(vr.code)` 将 `r` 浅复制进临时 `$v` 再 `rt.dynOf(rt.unwrap($v))`，令胖指针借用语句临时而非 `r` 的成功槽。
-2. **近邻 🟡 Minor `D363` 基线复现（[`d363_shell_heapfn_deref_r3.jn`](../../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn)）**：
+2. **近邻 🟡 Minor `D363` 基线复现（[`d363_shell_heapfn_deref_r3.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn)）**：
    - 基线 `check` 仅报 `1` 错误（顶层 `val f = *p`），`sh`（`val f = if c { *p } else { *q }`）与 `sh_assign`（`f = if c { *p } else { g }`）共 3 处全部漏报 `E0205`——`ownership_checker.ts:2337-2346` 的 `R3` 检查仅剥 `own`，不下探控制流壳臂尾。
-3. **全 `BcExpr` 审计新照出的 3 项独立基线 🔴 Major（[`step0_new_majors_repro.jn`](../../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn)）**：
+3. **全 `BcExpr` 审计新照出的 3 项独立基线 🔴 Major（[`step0_new_majors_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn)）**：
    - 基线 `check`：**`0` 诊断**；基线 `run`：**6 项全部失败（5 violation + 1 leak）**，已通过 `node tools/ledger_seq.ts alloc D 3 --task T-20261203-controlflow-consume-fixes` 领号登记至 [`docs/ledger/compiler.md`](../../ledger/compiler.md)：
      - **`D373`**：`gen.ts:3139, :3144, :3158` `whileStmt` 对 `while mk_opt() is some(a)` / `while mk_opt() is some(own a)` / `while true && (mk(), one()) is (a, _)` 在 `declareMatches` 与循环体之前执行 `rt.tend(m)` 提前销毁临时宿主（且 `IsTestExpr` 漏发 `rt.consumeMatchHost`）→ `[UAF]`；
      - **`D374`**：`gen.ts:4213-4219` + `jrt.ts:4783-4786` `OptChainExpr`（`T?` 可选链）：① `peek_opt(w?.r)` 经 `jrt.optChain` 浅复制 `UniqueMove` 字段 → `[DOUBLE_DROP]`；② `mk_wrap()?.n` 调 `gp` 而非 `gplace` 未将临时宿主挂入 `rt.tmp` → `[LEAK]`；
@@ -156,10 +156,10 @@
   - `npm run typecheck`（`tsc -p .`）：**0 错误**；
   - `baseline_extra_major_repro.jn` `check`：精确产出 **3 条错误**（`D359a` 2 条 `E0211` + `D361` 1 条 `E0207`）；
   - `d363_shell_heapfn_deref_r3.jn` `check`：精确产出 **4 条 `E0205`**（`top` + `sh` 两臂 + `sh_assign`）；
-  - [`step0_proto_pos_run.jn`](../../tests/2026-12-04_controlflow_consume_fixes_step0/step0_proto_pos_run.jn)（8 组正例含 `D359a/b/c`、`D359_err_str_read`、`D360`、`D361`、`D362`、`o?`/`r?` `dyn` 擦除）：`check` 0 诊断，**`run` 8/8 通过（0 违例、0 泄漏）**；
+  - [`step0_proto_pos_run.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_proto_pos_run.jn)（8 组正例含 `D359a/b/c`、`D359_err_str_read`、`D360`、`D361`、`D362`、`o?`/`r?` `dyn` 擦除）：`check` 0 诊断，**`run` 8/8 通过（0 违例、0 泄漏）**；
   - 靶向语料与运行套件：`spec_corpus --only E0211` **130/130**、`E0207` **115/115**、`E0205` **11/11**、`E0204` **98/98**（全部 `gap 0` / `known 0`），`ownership_tests.ts` **18/18 通过**；
   - **全仓 `impact_scan.ts` 实测（7,800 个 `.jn`/`.jni` 文件，耗时 77.2s）**：
-    - `相同 7797`；**`新增拒绝 1`**（仅 [`baseline_extra_major_repro.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)，`0→3` 错误：`D359a` + `D361`）；**`新增接受 0`**；**`其他诊断变化 2`**（[`d363_shell_heapfn_deref_r3.jn`](../../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn) `1→4` 条 `E0205`，及原型 `deref` 传 `e.span` 导致的 `E0201-N51.jn` 列号 `31:24→31:23`——实施时按 `FC-4` 传 `e.inner.span` 后 `E0201-N51.jn` 归零无变化）。
+    - `相同 7797`；**`新增拒绝 1`**（仅 [`baseline_extra_major_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)，`0→3` 错误：`D359a` + `D361`）；**`新增接受 0`**；**`其他诊断变化 2`**（[`d363_shell_heapfn_deref_r3.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn) `1→4` 条 `E0205`，及原型 `deref` 传 `e.span` 导致的 `E0201-N51.jn` 列号 `31:24→31:23`——实施时按 `FC-4` 传 `e.inner.span` 后 `E0201-N51.jn` 归零无变化）。
 
 ---
 
@@ -187,11 +187,11 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn"
   ]
 }
 ```
@@ -285,8 +285,8 @@
    - `node tools/regress.ts --catalog`：**出处 `310` 个 ID，清单 `310` 个 ID，一致**。
 2. **全仓影响面扫描（`node tools/impact_scan.ts` 对比 `origin/develop` 与 `054f8a1f` 导出副本）**：
    - 可比文件 `7800` 个：**相同 `7798`；新增拒绝 `1`；新增接受 `0`；其他诊断变化 `1`**（只在当前有 `31` 个为本单新增语料与第 0 步探针）；
-   - 新增拒绝（1）：`docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`0 → 3`：`D359a` `E0211` ×2、`D361` `E0207` ×1）——与 `impact-predict` 完全吻合；
-   - 其他诊断变化（1）：`docs/tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn`（`1 → 4`：新增 3 条 `E0205`）——与 `impact-predict` 完全吻合；
+   - 新增拒绝（1）：`docs/design/archive/v0.2-acceptance-probes/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`0 → 3`：`D359a` `E0211` ×2、`D361` `E0207` ×1）——与 `impact-predict` 完全吻合；
+   - 其他诊断变化（1）：`docs/design/archive/v0.2-acceptance-probes/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn`（`1 → 4`：新增 3 条 `E0205`）——与 `impact-predict` 完全吻合；
    - `compiler/tests/spec_corpus/E0201/E0201-N51.jn`：**相同（0 差分）**；
    - **预测外变化：`0`**。
 3. **第 0 步探针与原复现文件核验**：
@@ -337,7 +337,7 @@
 | `E0211-P28.jn` | 泛型 `own o: T?` 的 `return o?`、`if` 臂尾、`match` 臂尾、`T?` 拥有局部、`T ! E` 拥有局部 `return r?`、`catch` 恢复臂 `r2?` 与 `str?` 正例 | `E0211` `144/145`（多 `E0211`） | **`145/145` 通过** |
 | `E0211-N121.jn`～`N124.jn` | 泛型只读 `o: T?`（直接 / `if` 臂尾）、`mut o: T?`、只读 `Id<T ! MyErr>` 单分支反例 | 报 `E0211` | **均报 `E0211`（不能把借用的 o/r 当作拥有值返回）** |
 | `ownership_tests.ts` #19 | 上述 5 个泛型返回函数在 `Res`（`heap i64`）上成功与 `null`/错误路径全量实跑 + `checkSrcDiags === 0` | 失败（5 条 `E0211`） | **`22/22` passed（0 违例 0 泄漏）** |
-| `h02b_ret_prop_generic.jn` | 验收锁定探针（`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h02b_ret_prop_generic.jn`） | `check` 2 条 `E0211` | **`check` 0 诊断、`run --fn entry` `1/1` pass** |
+| `h02b_ret_prop_generic.jn` | 验收锁定探针（`docs/design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h02b_ret_prop_generic.jn`） | `check` 2 条 `E0211` | **`check` 0 诊断、`run --fn entry` `1/1` pass** |
 
 ### 3. 提交态实测与撤回变异（基于 `2436c445` 干净导出副本）
 
@@ -352,7 +352,7 @@
 
 1. **按用户裁定 `Q1 = A` 同批同步了现行规范一句话**：[`docs/design/specs/core/03_views_and_origin.md`](../../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md#L121) §3.1 第 2 条壳清单已补入 `catch` 与后缀 `?`，与 `gen.ts` 就地 `rt.unwrapLoc` 栈 `dyn` 擦除语义一致。
 2. **`jrt.ts` `propagate` 只读形参实测防线**：实施过程中发现 `jrt.place(只读形参)` 透传调用方 `Loc`（`cell.owned === true`），若 `propagate` 对位置实参调 `take` 会误移交调用方变量；现已统一对位置实参走 `this.copy` 并在 `copy` `case "enum"` 保留 `anyError: true` 标志，实测覆盖只读形参 `r?.n` 携带 `String` 错误与 `AnyError + parent` 链场景，且完全未触碰第 1 单的故障拆除链。
-3. **全 `BcExpr` 审计新登记 3 条基线既有独立 🔴 Major（[`D373`](../../ledger/compiler.md#d373)～[`D375`](../../ledger/compiler.md#d375)）**：均在 [`step0_new_majors_repro.jn`](../../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) 固化复现，属本单界外，建议在后续波次高优排期；`E0207-P38.jn` 中的 `while mk_opt() is some(c)` 因运行时命中 `D373` 故包于 `if false { ... }` 仅验证静态通过，待 `D373` 修复后可放开运行。
+3. **全 `BcExpr` 审计新登记 3 条基线既有独立 🔴 Major（[`D373`](../../ledger/compiler.md#d373)～[`D375`](../../ledger/compiler.md#d375)）**：均在 [`step0_new_majors_repro.jn`](../../design/archive/v0.2-acceptance-probes/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) 固化复现，属本单界外，建议在后续波次高优排期；`E0207-P38.jn` 中的 `while mk_opt() is some(c)` 因运行时命中 `D373` 故包于 `if false { ... }` 仅验证静态通过，待 `D373` 修复后可放开运行。
 4. **连带修复近邻 🟡 Minor `D363` 与同源 `guard is` 临时宿主逃逸**：两项均已纳入 `054f8a1f` 并完成撤回变异验证；全仓 7,800 文件 `impact_scan` `0` 预测外变化。
 5. **批次 Fuzz 种子**：已从 `[675988000, 675989000)` 分配去重种子 `675988006` 写入 [`docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json`](../../orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json)（未改全局 `docs/tests/fuzz_seeds.json`）。
 

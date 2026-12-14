@@ -41,7 +41,7 @@
 
 ## 4. 留出探针
 
-### 4.1 首轮探针复跑（[`2026-12-02_std_prep_frontend_acceptance_probes/`](./2026-12-02_std_prep_frontend_acceptance_probes/README.md)）
+### 4.1 首轮探针复跑（[`2026-12-02_std_prep_frontend_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/README.md)）
 
 | 探针 | 期望 | 本轮实测 |
 | :-- | :-- | :-- |
@@ -53,7 +53,7 @@
 | H07a、H07c、H07e、H07f（白盒收紧，含成对探针） | `E0515`（H07f 另有 `E0317`） | 一致 ✅ |
 | H08（嵌套 `HashMap<i64, gc Node>`，stress 档） | run 通过 | pass ✅ |
 
-### 4.2 复核新增探针（[`…_probes/rework/`](./2026-12-02_std_prep_frontend_acceptance_probes/rework/)）
+### 4.2 复核新增探针（[`…_probes/rework/`](../design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/rework/)）
 
 | 编号 | 构造 | 维度 | 期望（按规范） | 待验提交 | 基线 |
 | :-- | :-- | :-- | :-- | :-- | :-- |

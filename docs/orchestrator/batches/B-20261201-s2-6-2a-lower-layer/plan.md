@@ -88,7 +88,7 @@
 
 - **做了什么**：这一单新建了 GC 共用降级层（lower/），给以后的 JS 和 C 后端算影子根和守卫点位。回归、影响面、模糊测试全绿，类型描述符契约逐字一致，迁过去的 11 个函数判定一致。我把它产出的守卫点位和现行代码生成器实际插的守卫逐处对过，S2.5 语料没有漏报。问题是：trait 里带默认实现的方法体完全没被降级，没有影子帧计划，守卫报告也漏了点位；现在还没有后端用它，所以不影响运行，但下一单接入后，这些方法里的运行期守卫会悄悄消失。生成器是按每个 impl 各发一份默认方法，而设计卡只能按语法节点挂计划，没有规定这种情况怎么表示，所以请你先定修法（推荐方案 A：追加按 impl 展开的计划字段）。另外两处小问题（容器里带 drop 钩子的析构点没识别；4 类守卫的能力集合缺测试锁）修法清楚，可以同轮修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m21s · 测试耗时 10m9s · Token 13.97M（in 158 / out 70.0k / think 23.7k / cache 13.64M） · $6.23 · 82 轮
-- **相关产出**：提交 `94077717` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md) · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md)（共 9 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
+- **相关产出**：提交 `94077717` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md)（共 9 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
 
 #### 步骤 4：人工决策 Q1（选 A）（2026-12-01 11:43:57 +09:00）
 
@@ -112,7 +112,7 @@
 
 - **做了什么**：这轮返工把 trait 默认方法按每个 impl 分别降级了，其余三处小问题也修了。我用多 impl、泛型 trait、跨包导入、同名 trait、蓝图配对这些写法逐一去比，产出的守卫和代码生成器实际插的守卫完全一致，所以实现本身是对的。问题在测试锁：我故意把“闭包环境按 impl 隔离”“默认方法里的守卫根槽”“调用默认方法时的读写模式”这三处改坏，新加的单测照样全绿。等下一单接入后，前两处一旦退化就会变成漏追踪、漏根。另外，通用计划表里还偷偷放了第一个 impl 的闭包计划当占位，后续单查错表时不会报错，只会悄悄拿错计划。所以退回补测试并删掉这个占位（或者写清楚它只是占位），实现代码基本不用动。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m18s · 测试耗时 10m28s · Token 7.57M（in 46 / out 33.4k / think 8.3k / cache 7.44M） · $2.90 · 25 轮
-- **相关产出**：提交 `b7cfbce9` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md) · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/README.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/README.md)（共 8 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
+- **相关产出**：提交 `b7cfbce9` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/README.md)（共 8 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
 
 #### 步骤 8：返工修改（第 2 轮）（2026-12-01 12:48:38 +09:00）
 

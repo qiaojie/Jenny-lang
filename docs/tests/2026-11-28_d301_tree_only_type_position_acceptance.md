@@ -37,7 +37,7 @@
 
 ## 4. 五维留出探针
 
-探针放在 [`2026-11-28_d301_tree_only_type_position_acceptance_probes/`](./2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md)，逐条期望与基线对照见该目录 README。摘要：
+探针放在 [`2026-11-28_d301_tree_only_type_position_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md)，逐条期望与基线对照见该目录 README。摘要：
 
 | 维度 | 探针 | 结果 |
 | :-- | :-- | :-- |

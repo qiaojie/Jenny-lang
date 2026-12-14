@@ -4,7 +4,7 @@
 - **分支和起点：** `S2.2`，本文档所在提交。用户 2026-11-14 定：本单先于 `S2.2-2` 第 2 批单独修
 - **必读：**
   1. [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D105`，以及已关闭的 `D53`（所有权检查器一侧的同类问题）
-  2. [验收报告](../tests/2026-11-14_s2_2_2_batch1_acceptance.md) §5.4，[探针](../tests/2026-11-14_s2_2_2_batch1_round2_probes/) `d105_*.jn`
+  2. [验收报告](../tests/2026-11-14_s2_2_2_batch1_acceptance.md) §5.4，[探针](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch1_round2_probes/) `d105_*.jn`
   3. `surface/02` §3 第 3 条（跨作用域遮蔽合法、同层重名 `E0317`）；[实施 SOP](../rules/implementation_sop.md) §4、§5
 - **结构设计卡：** 见“停止条件”
 
@@ -55,7 +55,7 @@
 - 闭包体形态：块体、箭头体（标了返回类型、没标返回类型）。
 - 闭包所在位置：绑定初值、实参、返回值、结构字面量字段。
 - 外层使用点：闭包之前、同一表达式里靠后的位置、之后的语句、之后的另一个闭包里。
-- 外层同名的类型与闭包里的：不同类型（`i64` 对 `String`）、`T ! E` 对 `T?`（[`q7_arrow_closure_shadow.jn`](../tests/2026-11-14_s2_2_2_batch1_round2_probes/q7_arrow_closure_shadow.jn) 的形状，同时把它转成语料，这是 `D96` 第 2 轮验收留下的）。
+- 外层同名的类型与闭包里的：不同类型（`i64` 对 `String`）、`T ! E` 对 `T?`（[`q7_arrow_closure_shadow.jn`](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch1_round2_probes/q7_arrow_closure_shadow.jn) 的形状，同时把它转成语料，这是 `D96` 第 2 轮验收留下的）。
 
 期望：外层使用点一律按外层声明的类型判（该过的零诊断并运行断言，该拒的 `E0345`）；闭包体内一律按闭包里的绑定判。
 

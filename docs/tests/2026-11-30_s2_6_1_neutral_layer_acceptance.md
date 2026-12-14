@@ -3,7 +3,7 @@
 - **验收方：** `claude-acceptance`（独立验收，2026-12-01）
 - **验收对象：** `91f1925c`（实现提交 `45b2e790`，相对 merge-base `d42b3753` 改动 56 个文件）
 - **交接单：** [`T-20261201-s2-6-1-neutral-layer.md`](../handoff/T-20261201-s2-6-1-neutral-layer.md)；任务日志：[`T-20261201-s2-6-1-neutral-layer.md`](../log/tasks/T-20261201-s2-6-1-neutral-layer.md)
-- **留出探针：** [`2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh`](./2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh)
+- **留出探针：** [`2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh`](../design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh)
 - **结论：** **退回返工**（中立层下沉本身合格；新守卫 `E43` 的 `backend/js/**` 规则有 3 种目录穿越 / 绝对路径写法会漏报，属交接单 §2.2 第 1 条明文要求未达成的局部漏路径）
 
 ---
@@ -50,7 +50,7 @@
 
 ## 4. 留出探针（纯工具任务，五维映射为导入写法的绕过形态）
 
-脚本：[`e43_bypass_probes.sh`](./2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh)（整仓临时副本上逐格改动、立即还原）。期望每格都让 `E43` 退出码 1。
+脚本：[`e43_bypass_probes.sh`](../design/archive/v0.2-acceptance-probes/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh)（整仓临时副本上逐格改动、立即还原）。期望每格都让 `E43` 退出码 1。
 
 | 编号 | 写法 | 期望 | 实测 |
 | :-: | :--- | :-: | :--- |

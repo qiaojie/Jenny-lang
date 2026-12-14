@@ -4,7 +4,7 @@
 - **验收日期**：2026-12-06
 - **验收对象提交**：`9b49d6f8`（代码末提交 `fe753d2b`；相对 merge-base `54ba2fed` 改动 20 个文件）；验收 worktree 起点 `c938a23d`
 - **交接单**：[`docs/handoff/T-20261206-std-lightweight-runner.md`](../handoff/T-20261206-std-lightweight-runner.md)；任务日志：[`docs/log/tasks/T-20261206-std-lightweight-runner.md`](../log/tasks/T-20261206-std-lightweight-runner.md)
-- **留出探针与变异脚本**：[`2026-12-06_std_lightweight_runner_probes/`](./2026-12-06_std_lightweight_runner_probes/)
+- **留出探针与变异脚本**：[`2026-12-06_std_lightweight_runner_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_std_lightweight_runner_probes/)
 - **结论**：**退回返工**（实现核对正确、留出探针全部符合；但 3 刀撤回变异存活，其中 2 刀对应交接单明文要求的行为，属漏测，按 [验收 SOP](../rules/acceptance_sop.md) §4 第 3 条退回补锁死断言）
 
 ---
@@ -42,7 +42,7 @@
 
 ## 4. 留出探针（工具类任务五维映射为环境 / 边界探针，全部经真实 CLI 入口 `node tools/std_test.ts`）
 
-脚本：[`holdout_probes.ts`](./2026-12-06_std_lightweight_runner_probes/holdout_probes.ts)、[`h13_scale_isolation.ts`](./2026-12-06_std_lightweight_runner_probes/h13_scale_isolation.ts)。
+脚本：[`holdout_probes.ts`](../design/archive/v0.2-acceptance-probes/2026-12-06_std_lightweight_runner_probes/holdout_probes.ts)、[`h13_scale_isolation.ts`](../design/archive/v0.2-acceptance-probes/2026-12-06_std_lightweight_runner_probes/h13_scale_isolation.ts)。
 
 | 编号 | 维度 | 构造 | 期望 | 实测 |
 | :-: | :--- | :--- | :--- | :-: |
@@ -64,7 +64,7 @@
 
 ## 5. 撤回变异（导出副本，每次只改一处，跑 `std_test_test.ts`）
 
-脚本：[`withdrawal_mutations.sh`](./2026-12-06_std_lightweight_runner_probes/withdrawal_mutations.sh)。
+脚本：[`withdrawal_mutations.sh`](../design/archive/v0.2-acceptance-probes/2026-12-06_std_lightweight_runner_probes/withdrawal_mutations.sh)。
 
 | 编号 | 变异 | `std_test_test` 结果 | 判定 |
 | :-: | :--- | :--- | :-: |

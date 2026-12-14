@@ -4,7 +4,7 @@
 - **验收对象：** 工作分支 `orch/T-20261124-s2-3-1b-brandless-cleanup` 提交 `d1e47807`（相对 merge-base `b51630c7` 改动 110 个文件；实现提交 `a6c33acc`）
 - **对照基线：** merge-base `b51630c7` 只读导出副本
 - **交接单：** [`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md`](../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)；任务日志：[`docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md`](../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md)
-- **留出探针与变异脚本：** [`2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/`](./2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/)（`run_probes.mjs`、`mutate.mjs`）
+- **留出探针与变异脚本：** [`2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/)（`run_probes.mjs`、`mutate.mjs`）
 - **结论：** **退回返工**（编译器、真值源、语料、台账均合格；规范卷 next/04 的 supersede 注记没有按交接单做全，属机械性文档缺项，见 §7）
 
 ---

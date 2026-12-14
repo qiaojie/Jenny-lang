@@ -3,7 +3,7 @@
 - **任务：** [`T-20261116-d124-fill-trivial-copy`](../handoff/T-20261116-d124-fill-trivial-copy.md)，[实施方日志](../log/tasks/T-20261116-d124-fill-trivial-copy.md)
 - **被验提交：** `70e107ee`（规范与登记）、`4a14d73a`（实现）、`93d822be`（`D135` 语料）、`82592be7`（补跑 `grammar-sync`）、`9a6091e7`（字符串字面量例外）、`6e151d67`（`shared` 文案）、`91e71965`（日志）；起点 `a4d797e4`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
-- **留出探针：** [`2026-11-16_d124_acceptance_probes/`](./2026-11-16_d124_acceptance_probes/)：11 个探针、`results.txt`，变异脚本 `m_mutate.py` / `m_run.sh` 及其输出 `mutation_results.txt`
+- **留出探针：** [`2026-11-16_d124_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-16_d124_acceptance_probes/)：11 个探针、`results.txt`，变异脚本 `m_mutate.py` / `m_run.sh` 及其输出 `mutation_results.txt`
 
 ## 1. 结论
 

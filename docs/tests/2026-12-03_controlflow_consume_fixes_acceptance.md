@@ -49,7 +49,7 @@
 
 8 刀全部翻红，新增用例确实锁住了各修复分支。
 
-## 4. 五维留出探针（[`2026-12-03_controlflow_consume_fixes_acceptance_probes/`](./2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)）
+## 4. 五维留出探针（[`2026-12-03_controlflow_consume_fixes_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)）
 
 新树 = 验收 worktree；基线 = merge-base 副本（运行加 `--unchecked`）。
 

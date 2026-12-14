@@ -4,7 +4,7 @@
 - **复核日期**：2026-12-06
 - **复核对象提交**：`31fed7b9`（相对 merge-base `2fac4229` 改动 25 个文件）；返工代码提交 `ceb0f200`；验收 worktree 起点 `bcd90959`
 - **首轮报告**：[`2026-12-06_std_lightweight_runner_acceptance.md`](./2026-12-06_std_lightweight_runner_acceptance.md)（结论“退回返工”，原因：撤回变异 V4、V5 存活，属漏测）
-- **留出探针与变异脚本**：沿用首轮目录 [`2026-12-06_std_lightweight_runner_probes/`](./2026-12-06_std_lightweight_runner_probes/)，复核轮没有新增格子
+- **留出探针与变异脚本**：沿用首轮目录 [`2026-12-06_std_lightweight_runner_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-06_std_lightweight_runner_probes/)，复核轮没有新增格子
 - **结论**：**已验收**
 
 ---

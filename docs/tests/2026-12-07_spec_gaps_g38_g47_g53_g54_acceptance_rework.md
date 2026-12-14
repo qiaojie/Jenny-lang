@@ -36,8 +36,8 @@
 
 ### 2.1 留出探针
 
-- **上一轮 94 格**（[`run_probes.mjs`](./2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs)）：`197d6587` **符合 85 / 不符 0 / 观察 9**；`57d8bad1` 符合 81 / 不符 4 / 观察 9。只有 `B06` / `B60` / `B61` / `C28` 四格变化，其余格不变。9 格观察都是 `D396`（范围外）。
-- **本轮补充 20 格**（[`run_probes_rework.mjs`](./2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes_rework.mjs)），针对 F1 新回退可能带来的误报和不叠报：`197d6587` **符合 14 / 不符 0 / 观察 6**；`57d8bad1` 符合 8 / 不符 6 / 观察 6。
+- **上一轮 94 格**（[`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs)）：`197d6587` **符合 85 / 不符 0 / 观察 9**；`57d8bad1` 符合 81 / 不符 4 / 观察 9。只有 `B06` / `B60` / `B61` / `C28` 四格变化，其余格不变。9 格观察都是 `D396`（范围外）。
+- **本轮补充 20 格**（[`run_probes_rework.mjs`](../design/archive/v0.2-acceptance-probes/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes_rework.mjs)），针对 F1 新回退可能带来的误报和不叠报：`197d6587` **符合 14 / 不符 0 / 观察 6**；`57d8bad1` 符合 8 / 不符 6 / 观察 6。
 
 | 组 | 探针 | `197d6587` | `57d8bad1` |
 | :--- | :--- | :--- | :--- |

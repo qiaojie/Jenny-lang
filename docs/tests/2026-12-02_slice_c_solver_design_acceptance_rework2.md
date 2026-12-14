@@ -56,7 +56,7 @@
 - **a3（条数）：** HEAD 在壳报出 E0345 之后，对同一比较里其余的 `null` 一律不再级联报错。v3 只把这种“已报实体错误不级联”写在 E0347 上（沿用 `D34`），没有推广到壳级 E0345。按卡实现会多报 1～2 条 E0312。这是 HEAD 的级联抑制细节，可以在 v3 的 `errored` 机制上补一条“壳级已报则同组 `null` 不级联”来对齐。属于局部补充，不改模型。
 - **a8（`D349`）：** 见 §4。
 
-探针：[`rework2/`](./2026-12-02_slice_c_solver_design_acceptance_probes/rework2/)（`a3_null_shell_cmp_null.jn`、`a8_coal_ctx_variants.jn`、`d349_null_float_into_nullable_int.jn`、`run.sh`）。
+探针：[`rework2/`](../design/archive/v0.2-acceptance-probes/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/)（`a3_null_shell_cmp_null.jn`、`a8_coal_ctx_variants.jn`、`d349_null_float_into_nullable_int.jn`、`run.sh`）。
 
 ## 4. 新登记台账：`D349`（基线既有，范围外，不计入本单 `soundness_defects`）
 

@@ -113,7 +113,7 @@
 
 - **做了什么**：这一单要做两件事：一是检查导入方时，先把被导入模块的类型真正定下来，再推导它的借用摘要；二是被导入文件有语法错时，check 直接指出那个文件，不再零诊断放行。两件都确实修好了。我自己写的 17 个盲测全部通过，把关键改动撤回后，测试也都按预期报警。退回的原因是有两处附带改动（语料判定工具里的同口径分支、一个名字表参数的透传）撤回后测试仍然全绿，说明没有测试锁住它们，需要补测或删掉，工作量很小。另外验收时顺带发现一个老的内存安全漏洞：临时结构体转成 dyn 当参数传进去，再经 dyn 方法返回视图，检查器会放行，运行时出现释放后使用。这个漏洞单文件就能复现，不是这次改出来的，需要您决定是否登记、排到哪一单。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m21s · 测试耗时 2m45s · Token 7.69M（in 112 / out 74.1k / think 18.8k / cache 7.42M） · $4.55 · 77 轮
-- **相关产出**：提交 `42f425bf` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+- **相关产出**：提交 `42f425bf` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs](../../../design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs) · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
 
 #### 步骤 6：人工决策 Q1（选 A）（2026-11-22 18:37:53 +09:00）
 
@@ -137,7 +137,7 @@
 
 - **做了什么**：上一轮退回的两处“改了但没有测试盯着”的地方，这次都补上了测试。我把这两处改动分别撤掉，新测试都立刻报错，说明确实盯住了。其余 17 个盲测照旧全过，两项台账修复仍判定为根治，所以这一单通过。之前发现的那个老内存漏洞（K01）按您上次的决定，另外登记排期，不在这一单处理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m12s · 测试耗时 2m45s · Token 2.15M（in 18 / out 9.4k / think 1.1k / cache 2.11M） · $0.89 · 18 轮
-- **相关产出**：提交 `be19f676` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+- **相关产出**：提交 `be19f676` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
 
 #### 步骤 10：合入前预演合并门禁（2026-11-22 18:56:34 +09:00）
 
@@ -175,7 +175,7 @@
 
 - **做了什么**：这一单给泛型代码加了两条新规则：泛型类型要放进 Vec 这类容器，得先声明它“不是借来的视图”（NonView）；要装进 heap 这类堆盒，得声明它“可装箱”（Boxable）。写漏了，在定义处就报错。原来 Box<str> 能编译通过、运行时出现释放后使用（UAF）的漏洞，现在检查器会拦住。另外 Send/Sync 等约束此前对任何类型都满足不了，这次也修好了。我另外写了 63 个实施方没见过的刁钻用例，覆盖本地、导入、模块限定、两个包里同名 trait、蓝图配对等写法，结果都对；又把关键判断逐个拆掉，测试都能发现，所以判通过。有 4 个小问题不影响安全，建议合入时登记跟进，其中最明显的是：别名套别名时报的错误码和规范写的不一样，不过程序同样会被拒绝。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 19m20s · 测试耗时 2m46s · Token 8.29M（in 128 / out 53.5k / think 12.5k / cache 8.07M） · $4.07 · 84 轮
-- **相关产出**：提交 `14d164f8` · [docs/tests/2026-11-22_p33_nonview_boxable_acceptance.md](../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md) · [docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt](../../../tests/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt)（共 132 个探针文件） · [docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/run_probes.mjs](../../../tests/2026-11-22_p33_nonview_boxable_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
+- **相关产出**：提交 `14d164f8` · [docs/tests/2026-11-22_p33_nonview_boxable_acceptance.md](../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt](../../../design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt)（共 132 个探针文件） · [docs/design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/run_probes.mjs](../../../design/archive/v0.2-acceptance-probes/2026-11-22_p33_nonview_boxable_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
 
 #### 步骤 6：合入前预演合并门禁（2026-11-22 20:48:05 +09:00）
 

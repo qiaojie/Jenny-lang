@@ -10,7 +10,7 @@
 
 ## 背景
 
-三条都是 `D247` + `D248` 第 0 步查出、根因与那一单不同的既有缺陷，用户 2026-11-25 定另开一单处理。2026-11-25 在 `develop` @ `e433041b` 上复现，见[复现探针](../tests/2026-11-25_wave1b_repro/README.md)。
+三条都是 `D247` + `D248` 第 0 步查出、根因与那一单不同的既有缺陷，用户 2026-11-25 定另开一单处理。2026-11-25 在 `develop` @ `e433041b` 上复现，见[复现探针](../design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/README.md)。
 
 共同点：**抽象关联类型投影**（`T.Item`、`Self.Item`、多级 `T.It.Item`）在各个类别判定入口没有像类型形参那样按约束判定，而是各走各的路：
 
@@ -42,7 +42,7 @@
 
 在任务日志 `docs/log/tasks/T-20261125-assoc-proj-category.md` 交以下内容：
 
-1. **复跑复现探针**：在起点提交上跑[复现探针](../tests/2026-11-25_wave1b_repro/README.md)的 `d254`、`d255`、`d256`，记录结果；与 README 对不上的逐条说明。
+1. **复跑复现探针**：在起点提交上跑[复现探针](../design/archive/v0.2-acceptance-probes/2026-11-25_wave1b_repro/README.md)的 `d254`、`d255`、`d256`，记录结果；与 README 对不上的逐条说明。
 2. **台账扫描（坑 5）：** 用 `关联类型`、`投影`、`T.Item`、`Self.Item`、`AssocType`、`storageClass`、`classify`、`nomName`、`foldNamed` 检索 `docs/ledger/`，逐条标出“本单处理 / 不相关”。`D258`（配对蓝图关联类型绑定不一致）是本批第 2 单，不在本单范围。
 3. **根因定位**：三条分别写明根因所在的函数与行号、违反哪一条规范；台账里的线索逐条核实，不成立的写明。判断三条是否同根（推测同根：缺一个“抽象投影 → 约束集”的共用入口，各判定入口各自处理投影）。
 4. **类型类别清扫（核心）：** 列出编译器里所有按类型判定类别或约束的入口，至少包括：`classify` / `storageClass`、`predicates.ts` 的全部三态谓词（`isView`、`isTrivialCopy`、`needsDrop`、`isUniqueMove`、`isSharedValue`、`isSend`、`isSync`、`isBoxable` 等，以实际代码为准）、`satisfiesTrait`、`call_sig` 的接收者方法查找、`showType` / `typeHeadName`、`D248` 刚改过的“可能是视图”判定。逐个写它对**裸类型形参、`Self`、单级投影 `T.Item`、`Self.Item`、多级投影 `T.It.Item`** 各返回什么。修法要求“抽象投影 → 约束集”只在一处表达，各入口共用；不许按入口分别打补丁。
@@ -132,7 +132,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线 / 对象：** `claude-acceptance`，首轮验收，提交 `0eb19017`；报告 [`2026-11-25_assoc_proj_category_acceptance.md`](../tests/2026-11-25_assoc_proj_category_acceptance.md)，留出探针 [`2026-11-25_assoc_proj_category_probes/`](../tests/2026-11-25_assoc_proj_category_probes/)
+- **验收线 / 对象：** `claude-acceptance`，首轮验收，提交 `0eb19017`；报告 [`2026-11-25_assoc_proj_category_acceptance.md`](../tests/2026-11-25_assoc_proj_category_acceptance.md)，留出探针 [`2026-11-25_assoc_proj_category_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/)
 - **规范口径补记（交接单“用户已定”第 2 条）：** 用户 2026-11-25 经 Q1 选 A，已确认“抽象投影与类型形参同口径”，以及 `E0203-N43` 改写、`d254` 改报 `E0207`、`Bx<T>` / `T?` 同源修复三项；验收核对已落地。
 - **门禁（主控实测）：** `regress --full` 40/40，`--catalog` 一致，`patch_census` 7 列 `+0`，`impact_scan` 预测外变化 0，fuzz 种子 `20280023` 健全性缺陷 0/0。
 - **撤回变异：** 7 刀，6 刀击杀；共用入口里的歧义失败关闭分支（M4）存活。
@@ -168,7 +168,7 @@
 ## 复核结论
 
 - **结论：** 待用户裁定
-- **验收线 / 对象：** `claude-acceptance`，返工复核（第 2 轮），提交 `eb8423b1`；报告 [`2026-11-25_assoc_proj_category_acceptance_rework.md`](../tests/2026-11-25_assoc_proj_category_acceptance_rework.md)，探针追加在 [`2026-11-25_assoc_proj_category_probes/`](../tests/2026-11-25_assoc_proj_category_probes/)（R01～R13）
+- **验收线 / 对象：** `claude-acceptance`，返工复核（第 2 轮），提交 `eb8423b1`；报告 [`2026-11-25_assoc_proj_category_acceptance_rework.md`](../tests/2026-11-25_assoc_proj_category_acceptance_rework.md)，探针追加在 [`2026-11-25_assoc_proj_category_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-25_assoc_proj_category_probes/)（R01～R13）
 - **门禁（主控实测）：** `regress --full` 40/40，`--catalog` 一致，`patch_census` `R+7`、`W+2`、`T+0`（已核实），`impact_scan` 预测外变化 0，fuzz 种子 `20280024` 健全性缺陷 0/0。
 - **首轮 R1～R4：** 全部根本修好。首轮 26 个探针、本轮 13 个探针（泛型 impl、多级具体投影、跨包同名宿主、配对 `.jni` / `.jn` 绑定）的健全性结论全部正确；`soundness_defects = 0`。
 - **撤回变异：** 10 刀。健全方向的失败关闭分支都被锁住；`subst` 与 `storageClass` / `isView` 两层归一是冗余防线，单层撤回语料不变红、两层一起撤精准变红。

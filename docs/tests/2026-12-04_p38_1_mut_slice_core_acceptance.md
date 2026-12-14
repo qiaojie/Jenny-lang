@@ -3,7 +3,7 @@
 - **验收线：** `claude-acceptance`（编排批次 `B-20261204-p38-mut-slice` 第 1 单，`ACCEPTING` 首轮）
 - **验收对象：** `e7eae5f1`（相对 merge-base `4e7a94e6`，改动 183 个文件）；验收 worktree 起点 `0ab4617e` = 待验提交 + 主控登记 fuzz 种子
 - **基线对照：** merge-base 只读副本 `/tmp/jenny_orch_export_D5AgF5`
-- **留出探针：** [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](./2026-12-04_p38_1_mut_slice_core_acceptance_probes/)（`bash run.sh <仓库根>`，真实 CLI `jenny check` / `jenny run`）
+- **留出探针：** [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)（`bash run.sh <仓库根>`，真实 CLI `jenny check` / `jenny run`）
 - **结论：** **退回返工**——留出探针 `H61` / `H63` / `H65` 检出 **1 个本单引入的内存健全性缺陷**（`gen.ts` D371 修复的非 gc 回退分支把“含视图分量”的元组 / 可空元组误当纯视图，`own` 不移动，运行期 `DOUBLE_DROP`；基线同程序通过）。其余审阅项（双轨令牌、16 类流向、无 `FlowImpl` 保守重借、跨模块摘要、`arena` 全入口反向求交、`!ro`/`!ef` 拆除、`Q14` 计数、台账只追加）均核对通过。
 
 ---
@@ -25,7 +25,7 @@
 
 ## 2. 五维留出探针（`H01`…`H66`，待验树实测）
 
-> 运行：`bash docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/run.sh <仓库根>`。`expect` 为精确诊断码集合（`-` 为零诊断）；`run:` 行跑 `jenny run`（`test` 表示跑蓝图 `test` 块，断言可区分的计算值）。
+> 运行：`bash docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_1_mut_slice_core_acceptance_probes/run.sh <仓库根>`。`expect` 为精确诊断码集合（`-` 为零诊断）；`run:` 行跑 `jenny run`（`test` 表示跑蓝图 `test` 块，断言可区分的计算值）。
 
 ### 2.1 维度 1：本地（`local/`，39 个文件，全部符合）
 

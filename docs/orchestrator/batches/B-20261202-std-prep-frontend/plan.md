@@ -131,7 +131,7 @@
 
 - **做了什么**：这一单清理 std 前端的几个老问题，大部分修得对：容器白盒收紧、std 效果传导、配对双固有 impl、std.mem 测试段都通过了留出探针，嵌套 HashMap 在 GC stress 档运行时，旧版崩溃、新版跑通。退回原因在“私有导入的 Trait impl 不让外部包看见”这条：规范写明，跟着重导出类型放行的 impl 必须写在该类型的定义或重导出模块里，代码没核对这个条件，私有模块里的 impl 照样漏给外部包。另外有两条放行规则删掉后所有测试仍然全绿，等于没有测试锁住。修法明确，改动只在一个函数里，加三条语料即可。顺带登记了两个旧版本就有、和本单无关的运行期问题（D350、D351）。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m19s · 测试耗时 0s · Token 10.53M（in 130 / out 55.0k / think 16.7k / cache 10.24M） · $5.01 · 67 轮
-- **相关产出**：提交 `20797b10` · [docs/tests/2026-12-02_std_prep_frontend_acceptance.md](../../../tests/2026-12-02_std_prep_frontend_acceptance.md) · [docs/tests/2026-12-02_std_prep_frontend_acceptance_probes/README.md](../../../tests/2026-12-02_std_prep_frontend_acceptance_probes/README.md)（共 89 个探针文件） · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+- **相关产出**：提交 `20797b10` · [docs/tests/2026-12-02_std_prep_frontend_acceptance.md](../../../tests/2026-12-02_std_prep_frontend_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/README.md)（共 89 个探针文件） · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
 
 #### 步骤 10：返工修改（第 1 轮）（2026-12-02 23:23:17 +09:00）
 
@@ -155,7 +155,7 @@
 
 - **做了什么**：上一轮退回的问题已修好：隐藏模块里给公开类型写的 Trait 实现，现在外部包确实看不到了。实施方补了 4 条测试，我把对应规则逐条撤掉，每次都有测试准确报错，说明这些规则被锁住了。我另写了 3 个新场景（整体导入、另一条重导出路径、整模块重导出），表现都和规范一致，全量回归 45 项也全部通过。本单按已验收收尾；上一轮登记的两个旧问题（D350、D351）与本单无关，仍留在台账等后续处理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m24s · 测试耗时 19m7s · Token 5.52M（in 38 / out 17.9k / think 3.2k / cache 5.45M） · $1.88 · 21 轮
-- **相关产出**：提交 `3c0be575` · [docs/tests/2026-12-02_std_prep_frontend_acceptance_probes/rework/r1/Tapestry.toml](../../../tests/2026-12-02_std_prep_frontend_acceptance_probes/rework/r1/Tapestry.toml)（共 31 个探针文件） · [docs/tests/2026-12-02_std_prep_frontend_acceptance_rework.md](../../../tests/2026-12-02_std_prep_frontend_acceptance_rework.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+- **相关产出**：提交 `3c0be575` · [docs/design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/rework/r1/Tapestry.toml](../../../design/archive/v0.2-acceptance-probes/2026-12-02_std_prep_frontend_acceptance_probes/rework/r1/Tapestry.toml)（共 31 个探针文件） · [docs/tests/2026-12-02_std_prep_frontend_acceptance_rework.md](../../../tests/2026-12-02_std_prep_frontend_acceptance_rework.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
 
 #### 步骤 14：合入本地 develop 并关闭（2026-12-02 23:54:04 +09:00）
 
@@ -176,7 +176,7 @@
 - **需你留意的任务事项（共 15 项）**：
   - 严守不改 compiler/runtime/* 边界：compiler/runtime/gc_rt.ts 中 RuntimeGcTypeDesc 仍保留 VecDeque/HashMap/LruCache 超集，gc_typeinfo.ts 收紧为 Vec/SlotBuf 后为其严格子类型，留待后续 runtime 串行队列窗口清理。
   - 同触点连带根治 2 项（满足 SOP §4.3 四门槛）：effect_inferencer.ts 补齐 mod.Type.f 与成员导入类型关联调用 modTypeAssoc，并将 Gate 1b 普通跨包调用边统一复用 dropEdgeGrant 收口台账 D346（不触碰 D344）。
-  - 归档只读探针 docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
+  - 归档只读探针 docs/design/archive/v0.2-acceptance-probes/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
   - 编写 E0339-P52/P53 时发现 jrt.ts recvNode 对字面量 str（裸 JS string）尚未分派用户 Trait 方法；因本单严禁修改 compiler/runtime/*，P52/P53 正例改用 i64 做运行级断言（反例 N196/N197 仍沿用 str 复现 r01c），该运行期细节留待 Builtin-Prep-3（D341）一并处理。
   - 全仓 impact_scan（7228 可比文件）检出 6 个文件变化，全部为归档红队探针（r01c、r11b、r09c/ok_main.{jn,jni}、r09c/bad_get.jn）与 library/std/mem/mod.jn 的预期修复，已回填至任务日志 impact-predict 块并通过 preflight 第 6 项（预测外差异 0）。
   - 合并后回归目录里 E23/E25/E44 行的最新数字仍是本单在合并前测的（E23 接受且干净 603、E25 23 个测试、E44 29 个测试）；合并带进来的 develop 改动只有文档和 fuzz_seeds.json，这些数字要等合并后正式验收重跑来确认。

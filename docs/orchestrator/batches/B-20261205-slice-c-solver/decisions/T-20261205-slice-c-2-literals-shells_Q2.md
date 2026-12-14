@@ -17,7 +17,7 @@
 
 ## 3. 实测证据与影响面
 
-留出探针 docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01–T04：1 << (if x > 0 { 2.5 } else { 1.5 })、1 << (match x { 0 -> { 2.5 } _ -> { 1.5 } })、x << (if x > 0 { 2.5 } else { 1 })、(1 << (if … { 2.5 } else { 1.5 }), 1).p1。待验树 d01a29f7 各报 1 条 E0345（“移位运算符 << 的右操作数须为整数类型，实得 f64”），merge-base 23dbe008 报 E0313（T01/T02/T04 每个浮点叶子各 1 条，共 2 条；T03 1 条），首轮 d7848fb8 与一轮复核 f50fa1a1 也都是 E0345。直接写法（T05：1 << 2.5、1 << -2.5、1 << (2.5)、1 << (o ?? 2.5)、x << 2.5）已恢复 E0313。两侧都拒绝，只是诊断码和条数不同；全仓语料与 impact_scan 的 8143 个可比文件中没有这种写法。其余：regress 47/47，E16 3114/3114，fuzz 种子 464971005 健全性缺陷 0/0；留出探针 run.sh 共 107 项，待验树 100 OK / 7 MISMATCH（T01–T04 码漂移 4 项，另有基线既有的 D388 1 项、D389 2 项，已登记台账）；撤回变异 MZ-1（E0339-N206～N214 全红）、MZ-2（E0313-N39 红）、MZ-3（E0345-P118～P121 全红）。报告：docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md。
+留出探针 docs/design/archive/v0.2-acceptance-probes/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01–T04：1 << (if x > 0 { 2.5 } else { 1.5 })、1 << (match x { 0 -> { 2.5 } _ -> { 1.5 } })、x << (if x > 0 { 2.5 } else { 1 })、(1 << (if … { 2.5 } else { 1.5 }), 1).p1。待验树 d01a29f7 各报 1 条 E0345（“移位运算符 << 的右操作数须为整数类型，实得 f64”），merge-base 23dbe008 报 E0313（T01/T02/T04 每个浮点叶子各 1 条，共 2 条；T03 1 条），首轮 d7848fb8 与一轮复核 f50fa1a1 也都是 E0345。直接写法（T05：1 << 2.5、1 << -2.5、1 << (2.5)、1 << (o ?? 2.5)、x << 2.5）已恢复 E0313。两侧都拒绝，只是诊断码和条数不同；全仓语料与 impact_scan 的 8143 个可比文件中没有这种写法。其余：regress 47/47，E16 3114/3114，fuzz 种子 464971005 健全性缺陷 0/0；留出探针 run.sh 共 107 项，待验树 100 OK / 7 MISMATCH（T01–T04 码漂移 4 项，另有基线既有的 D388 1 项、D389 2 项，已登记台账）；撤回变异 MZ-1（E0339-N206～N214 全红）、MZ-2（E0313-N39 红）、MZ-3（E0345-P118～P121 全红）。报告：docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md。
 
 ## 4. 备选方案详细对比
 

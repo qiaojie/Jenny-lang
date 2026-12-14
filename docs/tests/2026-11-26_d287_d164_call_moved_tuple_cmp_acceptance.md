@@ -4,7 +4,7 @@
 - **验收对象**：`orch/T-20261126-d287-d164-call-moved-tuple-cmp` @ `9847c8de`（主控事实块口径；待验分支头 `0148974b` 只多一条种子登记文档提交），对照 merge-base `538c63ca`（只读基线副本 `/tmp/jenny_orch_export_2IfS7s`）
 - **实现提交**：`D287` → `4c798998`；`D164` → `29a43b87`（按用户决策 Q1 选 B）
 - **交接单**：[`T-20261126-d287-d164-call-moved-tuple-cmp.md`](../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)；**任务日志**：[`T-20261126-d287-d164-call-moved-tuple-cmp.md`](../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md)
-- **留出探针**：[`2026-11-26_d287_d164_call_moved_tuple_cmp_probes/`](./2026-11-26_d287_d164_call_moved_tuple_cmp_probes/)（`run_probes.mjs` 36 格 + 两个基线既有缺陷复现件）
+- **留出探针**：[`2026-11-26_d287_d164_call_moved_tuple_cmp_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/)（`run_probes.mjs` 36 格 + 两个基线既有缺陷复现件）
 
 ## 结论
 
@@ -98,8 +98,8 @@
 
 ## 需留意事项（告知）
 
-1. **新登记 `D291`（🟡 Minor，基线既有，与本单根因独立）**：被调表达式是函数返回的 `heap fn` 临时值时（如 `mk(k)()`、`a.mk(k)()`），`check` 零诊断，`jrt` 报 `[LEAK] box fn … 结束时仍存活`；先绑定再调用则正常。merge-base `538c63ca` 同样复现。初判是 `backend/js/gen.ts` 没有把右值被调者放进语句级临时槽。这类程序按规范合法；若被 fuzz 生成，会在 E23 / E24 里表现为“接受且违例”。复现件 [`d291_callee_temp_heap_fn_leak.jn`](./2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d291_callee_temp_heap_fn_leak.jn)。不计入本单 `soundness_defects`。
-2. **新登记 `D292`（🟡 Minor，基线既有，失败关闭）**：模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a”；成员导入后裸写 `K` 正常。复现目录 [`d292_qualified_const_jrt/`](./2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d292_qualified_const_jrt/case.jn)。
+1. **新登记 `D291`（🟡 Minor，基线既有，与本单根因独立）**：被调表达式是函数返回的 `heap fn` 临时值时（如 `mk(k)()`、`a.mk(k)()`），`check` 零诊断，`jrt` 报 `[LEAK] box fn … 结束时仍存活`；先绑定再调用则正常。merge-base `538c63ca` 同样复现。初判是 `backend/js/gen.ts` 没有把右值被调者放进语句级临时槽。这类程序按规范合法；若被 fuzz 生成，会在 E23 / E24 里表现为“接受且违例”。复现件 [`d291_callee_temp_heap_fn_leak.jn`](../design/archive/v0.2-acceptance-probes/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d291_callee_temp_heap_fn_leak.jn)。不计入本单 `soundness_defects`。
+2. **新登记 `D292`（🟡 Minor，基线既有，失败关闭）**：模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a”；成员导入后裸写 `K` 正常。复现目录 [`d292_qualified_const_jrt/`](../design/archive/v0.2-acceptance-probes/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d292_qualified_const_jrt/case.jn)。
 3. **新登记 `G-41`（规范缺口台账，待落地）**：用户 Q1 选 B 后，编译器对“两侧都是无约束字面量元组的比较”取自然型 `i64` / `f64`。但 core/01 §1.1 第 2 条“比较运算”一款仍写“两侧均为未定型字面量报 `E0312`”，next/00 §2.1 规则二也没写这个例外。规范要另走规范变更单回填，回填时建议与 `D288`（数组字面量默认 `i64`）一起定容器字面量的统一口径。
 4. **给 `P-29` 的提示**：`decl_check/check.ts` 的 `resolveCmpTupleOperand` 是新增的 `TypeTuple` 构造点（另外 4 处在 `synth.ts`、`literals.ts`、`type_utils.ts`）。P-29 把元组改为声明类型时要一起迁移；E28 `CMP/lit_tup/*` 21 格和本报告 H20～H35 可作迁移回归锁。
 5. **同根因扩面，行为有变**：`badLitOperand` 改动后，标量 `bool` / `str` / `char` 字面量和数组字面量的有序比较（`false < true`、`"a" < "b"`、`'a' < 'b'`、`[1, 2] < [1, 3]`）由误报 `E0345` 改为放行。这符合 next/01 §1.2（`bool`、`char`、字符串族满足 `Ord`），也与带类型绑定的既有结论一致，`jrt` 真值正确（探针 H20）。不过本单语料只锁了元组形态，这几种标量形态目前只有本报告探针 H20 锁住；`impact_scan` 全仓无此形态，所以预测外为 0。

@@ -6,7 +6,7 @@
   1. [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D97`、`D98`、`D99`
   2. [`P-28` 提案](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) §1.4、附录 B.1、附录 E.4（只读这几节；提案本身未拍板，**不实现 `*expr`**）
   3. `core/02` §2.1、§2.3、§2.5、§3.1 第 4 条；`next/05` §4.1
-  4. 探针：[`docs/tests/2026-11-13_explicit_deref_probes/`](../tests/2026-11-13_explicit_deref_probes/README.md) 的 `01`～`06b`
+  4. 探针：[`docs/design/archive/v0.2-acceptance-probes/2026-11-13_explicit_deref_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-13_explicit_deref_probes/README.md) 的 `01`～`06b`
 - **结构设计卡：** 不适用
 
 ## 要做什么

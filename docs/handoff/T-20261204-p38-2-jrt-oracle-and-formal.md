@@ -16,7 +16,7 @@
      - `split_at_mut` 如何将父区间 `[start, end)` 原子替换为互不相交的两个子标签 `[start, start+mid)` 与 `[start+mid, end)`（保证合法并发读写 `l[0] = 1; r[0] = 2` 不误报，越界/父标签滞留写立报 `EXCLUSIVE_VIOLATION`）；
      - 共享只读降级（`mut []T ⪯ []T`、`for x in m`、`m[0].as_slice()`、`val d: dyn Tr = m`）如何登记读冻结计数，使绕检写入立即报 `EXCLUSIVE_VIOLATION`；
      - **故障拆除安全（关键！）**：函数正常退出、提前 `return`、`?` 传播、以及可恢复故障抛栈（含 `checkFaultLeaks` 全量开启态！）时，如何确保全部已压入的独占标签与读冻结标记 100% 确定性弹栈，零标签泄漏、零误伤后续恢复路径！
-2. **四张微矩阵与双轨探针覆盖缺口审计**：逐格核对提案 §5 四张微矩阵与 `docs/tests/2026-12-03_p38_review_probes/` 16 个探针，列出 `P38-1` 尚未覆盖的组合格（尤其是 `Q01`～`Q13` 的 `mut []T` + `mut dyn` 双轨对照、跨模块 `FlowContract`、`type` 别名展开、`mut []? T` 窄化锁、`dyn` 擦除转发、闭包多跳、`split_at_mut` 递归再拆与纯库包装函数）。
+2. **四张微矩阵与双轨探针覆盖缺口审计**：逐格核对提案 §5 四张微矩阵与 `docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/` 16 个探针，列出 `P38-1` 尚未覆盖的组合格（尤其是 `Q01`～`Q13` 的 `mut []T` + `mut dyn` 双轨对照、跨模块 `FlowContract`、`type` 别名展开、`mut []? T` 窄化锁、`dyn` 擦除转发、闭包多跳、`split_at_mut` 递归再拆与纯库包装函数）。
 3. **形式化与知识包增量盘点**：核对 `formal/JennyCore/Predicates.lean`、`formal/vectors/f1_predicates.json` 与 `formal_lags.md` 的精确改动面，以及 `.agents/skills/jenny-coding/SKILL.md` 和 `benchmarks/eval/jenny_syntax_card.md` 待刷新章节。
 
 ## 1. 必读
@@ -34,7 +34,7 @@
    - 在 `jrt_tests.ts` 与 `fuzz_ops_tests.ts`（`E46`）补齐直接运行期预言机单测：构造绕过静态检查的 `Q01d` 场景（无释放、两个同源独占视图并发写）、父标签滞留写、只读降级存活期绕检写、以及可恢复故障拆除后正常复借不误报，全部精确断言 `EXCLUSIVE_VIOLATION` 与零泄漏；
    - 接入 `fuzz.ts`（将意外触发 `EXCLUSIVE_VIOLATION` 归类为最高优先健全性缺陷，确保未来任何检查器别名退化都能被 fuzz 独立抓出）。
 2. **四张微矩阵全量正反例锁与附录 A.9 双轨探针固化**：
-   - 将 `docs/tests/2026-12-03_p38_review_probes/` 中的 `Q01`/`Q01c`/`Q01d`/`Q02`/`Q04`/`Q05`/`Q11` 全部以 `mut []T` 版与 `mut dyn` 版双轨固化进 `spec_corpus/`（全报 `E0106`/`E0202`/`E0515`），`Q06` 固化为 `split_at_mut` 解构可写正例；
+   - 将 `docs/design/archive/v0.2-acceptance-probes/2026-12-03_p38_review_probes/` 中的 `Q01`/`Q01c`/`Q01d`/`Q02`/`Q04`/`Q05`/`Q11` 全部以 `mut []T` 版与 `mut dyn` 版双轨固化进 `spec_corpus/`（全报 `E0106`/`E0202`/`E0515`），`Q06` 固化为 `split_at_mut` 解构可写正例；
    - 补齐四张微矩阵（§5）剩余空白组合的正反例（跨模块同名异源 `mut []a.Item` vs `mut []b.Item`、`type` 别名展开 `MutBytes`、`mut []? T` 窄化锁、扩展 Trait `impl Ext for []T` 只读回退 vs `mut self` 不回退、闭包捕获与逃逸 `E0205`）；
    - 更新 `docs/design/specs/tests/35_k0_axiom_examples.md` 与 `docs/design/specs/tests/regression_catalog.md`。
 3. **形式化预言机（`E42`）同步清零**：
@@ -108,7 +108,7 @@
 ## 验收结论
 
 - **结论：** 退回返工
-- **验收线与日期：** `claude-acceptance`，2026-12-04；报告 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md)，探针 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)
+- **验收线与日期：** `claude-acceptance`，2026-12-04；报告 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md)，探针 [`docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)
 - **通过部分：** 门禁（`regress --full --with-cli` 46/46、`--catalog`、`impact_scan` 预测外 0、`fuzz` 种子 `180747012` 0 缺陷、`formal_check` X1–X5、`E42` 133/238）全绿；绕检反例 15/15 报 `EXCLUSIVE_VIOLATION`；形式化 16 槽零 `sorry`；登记、语料、知识包到位。
 - **退回原因（本单健全性缺陷 1 类）：** 检查器零诊断、基线 `jrt` 正常 `pass` 的合法程序，在本单 `jrt` 上误报 `EXCLUSIVE_VIOLATION`（12 个探针：`fp/F01`–`F10`、`ok/K02`、`ok/K04`），例如 `once(mut c) + c.x`、`first(v.as_mut_slice()) + v[0]`、`if first(v.as_mut_slice()) > 0 { v.push(1) }`。根因是语句级临时值上的标签活到整条语句结束，比检查器的借用区间长。
 - **返工清单：** ① 让 `dyn` / `mut dyn` 实参重借、被消费的右值视图、`if` 条件临时值上的标签寿命对齐检查器的借用区间（返回值携带重借时随结果转移），按根本修法记录；② 把 F01–F10、K02、K04 加入 `exec_tests` 或可执行语料，断言计算值与零泄漏，并补 `match` 被匹配表达式、`if … is`、方法接收者变体；③ 为 `jrt.ts:1934` 只读降级标签禁写分支补直接单测（撤回变异 V1 当前漏测）；④ 返工后跑探针 `run.sh` 要求全部 OK，再跑全量 `regress` 与 `--catalog`。
@@ -128,7 +128,7 @@
 ## 复核结论
 
 - **结论：** 已验收
-- **验收线与日期：** `claude-acceptance`，2026-12-04；报告 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md)，探针 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)（本轮新增 `rework/`）
+- **验收线与日期：** `claude-acceptance`，2026-12-04；报告 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md)，探针 [`docs/design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)（本轮新增 `rework/`）
 - **核对结果：** 首轮 12 个误报全部清零；本轮另写 15 个同类合法变体全部 `pass`，8 个携带重借的绕检反例全部报 `EXCLUSIVE_VIOLATION`；探针合计 89/89 OK。撤回变异 W1–W3 变红（含上轮漏测的只读降级标签禁写分支）；W4（`if` 条件释放）为兜底层，不判漏测。门禁 `regress --full --with-cli` 46/46、`fuzz` 种子 `180747013` 0 缺陷、`E42` 133/238。修法判定为根本。
 - **收尾：** `FM2` 追加“已验收（根本）”；`P-38` 卷首与提案总表追加“已验收”；`D378`、`G-54` 保持开放；`todo.md` §4.2 `Phase 1.1-G4a` 复选框不在验收线可写范围内，留给合入后或波次出口补勾。
 - **告知：** 写探针时命中已登记的基线缺陷 `D373`（`while f() is some(k)` 报 UAF），与本单无关，未重复登记。

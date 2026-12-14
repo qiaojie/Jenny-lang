@@ -50,7 +50,7 @@ X3 守的是交接单明文条件（“信封 `is_error === true`，且……”
 
 ## 4. 留出探针（环境与边界盲测）
 
-探针源码：[`2026-12-03_orch_rate_limit_wait_probes/`](./2026-12-03_orch_rate_limit_wait_probes/)（A 可独立运行；B 是要拼到 `orchestrator_v1_test.ts` 内部工具后面的片段，头部注释写了组装命令）。
+探针源码：[`2026-12-03_orch_rate_limit_wait_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-03_orch_rate_limit_wait_probes/)（A 可独立运行；B 是要拼到 `orchestrator_v1_test.ts` 内部工具后面的片段，头部注释写了组装命令）。
 
 | 编号 | 维度 | 内容 | 结果 |
 | :--- | :--- | :--- | :--- |

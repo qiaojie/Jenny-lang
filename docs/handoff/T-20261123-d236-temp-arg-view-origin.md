@@ -11,7 +11,7 @@
 
 台账 [`D236`](../ledger/compiler.md)（Major，健全性；`T-20261122-d72-d226-cleanup` 验收留出探针 `K01`）：`fn via_dyn(t: dyn Tr) -> str { return t.name() }`，调用方写 `val v: str = via_dyn(Holder { s: buf.as_str() })`，之后改写 `buf` 再读 `v`。`check` 零诊断，`run --unchecked` 报 UAF。
 
-验收线 2026-11-23 在 `7739792a` 上复测（[探针与结果](../tests/2026-11-23_d236_scope_probes/README.md)），**范围比台账写的宽**：
+验收线 2026-11-23 在 `7739792a` 上复测（[探针与结果](../design/archive/v0.2-acceptance-probes/2026-11-23_d236_scope_probes/README.md)），**范围比台账写的宽**：
 
 - 调用结果、枚举字面量、括号、`if` 分支产出的临时值作实参，同样漏报；
 - **不经 `dyn` 也漏**：被调方是 `fn via_gen<T: Tr>(t: T) -> str { return t.name() }`，实参没有 `ToDyn`，仍然零诊断、运行期 UAF；
@@ -23,7 +23,7 @@
 ## 必读
 
 - [core/03](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §2（`Origin` 演算与令牌）、§3.1 第 2 条（栈 `dyn` 来源公式与 7 类擦除入口）、§3.2、§3.3、§3.4（语句级临时）、§3.6（两层摘要与调用点选用）、§3.7（令牌映射与吸收）、§4 反例 1；next/01 中栈 `dyn` 来源的统一规则（P-25，第 292 行起）
-- [D236 复测探针](../tests/2026-11-23_d236_scope_probes/README.md)（15 个探针，含 6 个对照组）；K01 原始探针 [`run_probes.mjs`](../tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs)
+- [D236 复测探针](../design/archive/v0.2-acceptance-probes/2026-11-23_d236_scope_probes/README.md)（15 个探针，含 6 个对照组）；K01 原始探针 [`run_probes.mjs`](../design/archive/v0.2-acceptance-probes/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs)
 - `compiler/src/verify/ownership_checker.ts`：`originOf` / `originOfCore`、`erasedOrigin`、调用点 `mapTok` / `apply`、`FlowImpl` 推导与 `FlowContract` 回退、`E0207` 的检查点
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5
 
@@ -42,7 +42,7 @@
 
 在任务日志 `docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md` 交以下内容：
 
-1. **复跑复测探针**：在起点提交上跑 `node docs/tests/2026-11-23_d236_scope_probes/run_probes.mjs`，记录结果。和 README 的现状列对不上时（例如 1a 合入后有变化），逐条说明。
+1. **复跑复测探针**：在起点提交上跑 `node docs/design/archive/v0.2-acceptance-probes/2026-11-23_d236_scope_probes/run_probes.mjs`，记录结果。和 README 的现状列对不上时（例如 1a 合入后有变化），逐条说明。
 2. **根因定位**：用调试输出或单测，打印漏报探针与对照组在同一位置的令牌集合，对照着找出临时值的来源在哪一步丢失，至少比较以下几组：
    - `via_dyn` 与 `via_gen` 两个被调方的 `FlowImpl` 边集；
    - `k01_temp_literal` 与 `named_local`，在调用点吸收后 `v` 的 `Origin`；

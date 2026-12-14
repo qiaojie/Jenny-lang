@@ -88,7 +88,7 @@
 
 - **做了什么**：这一单只改规范：把“类型集各候选的同名方法签名必须完全一致”写进 next/01，并补了 9 条语料，编译器没动。规范措辞、示例、诊断登记和台账都核对过，跨模块、蓝图配对、同名等 16 组新探针也都和规范一致。问题出在一条语料上：规范列的七项比较里有“泛型形参声明”一项，但实测把编译器这道检查整条关掉后，所有语料仍然通过，说明这一项实际没有语料锁住。所以退回补一条只在泛型形参上不同的反例，属于小修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m20s · 测试耗时 6m27s · Token 5.18M（in 102 / out 38.8k / think 11.4k / cache 5.00M） · $2.93 · 53 轮
-- **相关产出**：提交 `038a276e` · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance.md) · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)（共 28 个探针文件） · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
+- **相关产出**：提交 `038a276e` · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)（共 28 个探针文件） · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
 
 #### 步骤 5：返工修改（第 1 轮）（2026-11-28 20:02:33 +09:00）
 

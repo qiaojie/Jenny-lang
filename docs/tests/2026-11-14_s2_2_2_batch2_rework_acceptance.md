@@ -15,7 +15,7 @@
 | 影响面（`impact_scan`，`5a752e66` 对 `264bebb0`） | 可比 1898 个：相同 1862、新增拒绝 21、新增接受 0、其他变化 15，与日志 §3 一致。有变化的文件都是上一轮验收线的探针，存量语料、`seed_10`、`library`、`benchmarks` 无变化。上一轮的 122 个探针全部包含在内 |
 | 撤回变异（抽查 2 刀，导出副本跑 `spec_corpus`） | R1“来源不认 `RcheckGuard`”红 15、R9“围栏锁不拦 `mut`”红 2，与日志 §5 一致 |
 | 上一轮 M1 表与 `e*` / `rc_*` 探针 | 全部符合期望（§4） |
-| 本轮盲测（[探针](./2026-11-14_s2_2_2_batch2_rework_probes/) 56 个，[结果表](./2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 含起点与提交态两列） | 见 §2、§3 |
+| 本轮盲测（[探针](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/) 56 个，[结果表](../design/archive/v0.2-acceptance-probes/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 含起点与提交态两列） | 见 §2、§3 |
 
 没有做：`rcheck` 的 `jrt` 属 `S2.2-3`，无法运行。§2 里“悬垂”是按 `next/05` §6 条件 4 和 A-12 推出来的，不是运行出来的。
 

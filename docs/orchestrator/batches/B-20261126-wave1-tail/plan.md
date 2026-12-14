@@ -121,7 +121,7 @@
 #### 详细文档链接
 - 交接单：[T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)、[T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
 - 提案：[P-29](../../../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)（§5 正反例表、§6 触点清单、§7 实施拆分、附录 E 拍板结论）
-- 交接单（第 3 单）：[T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)；起草实测：[探针与结果表](../../../tests/2026-11-26_g41_drafting_probes/README.md)
+- 交接单（第 3 单）：[T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)；起草实测：[探针与结果表](../../../design/archive/v0.2-acceptance-probes/2026-11-26_g41_drafting_probes/README.md)
 - 台账：[`G-41`](../../../ledger/spec_gap_ledger.md)、[`D288`](../../../ledger/compiler.md#d288)、[`D295`](../../../ledger/compiler.md#d295)、[`D287`](../../../ledger/compiler.md#d287)、[`D164`](../../../ledger/compiler.md#d164)、[`D153`](../../../ledger/compiler.md#d153)、[`D165`](../../../ledger/compiler.md#d165)、[`D167`](../../../ledger/compiler.md#d167)、[`D276`](../../../ledger/compiler.md#d276)、[`D147`](../../../ledger/compiler.md#d147)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
@@ -157,7 +157,7 @@
 
 - **做了什么**：This ticket fixes two problems. First, calling a heap closure after it was dropped or handed off was not caught by the checker, which allowed use-after-free; it is now reported. Second, comparing two literal tuples such as (1, 2) == (1, 2) either crashed the checker or was wrongly rejected; per your choice B these now pass, defaulting to i64. I tested 36 extra cases the implementer had not seen (cross-module calls, aliases, .jni/.jn pairs, same-name shadowing), and they all behaved correctly. Removing either fix brings the corresponding tests back to red. While testing I found two old runtime bugs that predate this ticket, D291 and D292, and logged them in the ledger without blocking this ticket. I also logged that core/01 §1.1 still says these tuple comparisons should be rejected, so the spec needs a follow-up change to match your ruling (G-41).
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m8s · 测试耗时 3m15s · Token 6.98M（in 104 / out 63.1k / think 19.7k / cache 6.73M） · $4.17 · 55 轮
-- **相关产出**：提交 `36f0fe27` · [docs/tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md](../../../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md) · [docs/tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/run_probes.mjs](../../../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/run_probes.mjs)（共 5 个探针文件） · [docs/handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)
+- **相关产出**：提交 `36f0fe27` · [docs/tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md](../../../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md) · [docs/design/archive/v0.2-acceptance-probes/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/run_probes.mjs](../../../design/archive/v0.2-acceptance-probes/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/run_probes.mjs)（共 5 个探针文件） · [docs/handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)
 
 #### 步骤 6：合入前预演合并门禁（2026-11-26 21:51:36 +09:00）
 
@@ -248,7 +248,7 @@
 
 - **做了什么**：P-29 第一步这部分全部过关：元组 .pN 访问、元组模式、val 解构的所有权，以及 D165、D167、D276、T12 转正，我都用自己写的反例、跨模块例子和故意撤回关键代码的方法查过，没有发现问题。卡在你授权顺手修的 D296 上：现在的修法要求类型集里各个类型的同名方法签名完全一样，比规范写的“每个类型下这次调用都合法就行”更严。所以像一个方法收 i64、另一个收 i32、调用时传字面量 1 这种程序，原来能正确运行，现在会报错。这不影响安全，但属于本单新造成的误拒，规范和编译器的说法也对不上，所以请你定：先登记台账、本单直接收尾，还是退回改成逐个类型判断。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m25s · 测试耗时 5m47s · Token 12.32M（in 140 / out 56.4k / think 14.1k / cache 12.07M） · $5.06 · 72 轮
-- **相关产出**：提交 `d885ac42` · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_probes/README.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_probes/README.md)（共 57 个探针文件） · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_rework.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_rework.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+- **相关产出**：提交 `d885ac42` · [docs/design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/README.md](../../../design/archive/v0.2-acceptance-probes/2026-11-26_p29_tuple_step1_acceptance_probes/README.md)（共 57 个探针文件） · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_rework.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_rework.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
 
 #### 步骤 15：人工决策 Q5（选 A）（2026-11-27 01:35:00 +09:00）
 
@@ -463,7 +463,7 @@
 - **累计 Token 与费用**：agy 3.26M · claude 34.15M ($17.19)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
 - **需你留意的任务事项（共 20 项）**：
-  - 全仓 impact_scan 补录 1 支历史探针 docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
+  - 全仓 impact_scan 补录 1 支历史探针 docs/design/archive/v0.2-acceptance-probes/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
   - 唯一入口 resolveExprType 实施时由初稿第 3 层 literals.ts 调整至第 4 层 synth.ts:303，以遵守 decl_split_manifest.ts 分层 DAG（零新增上行边、literals.ts 保持纯叶工具）。
   - Q1 补充 #1 已完整盘点 5 类由“抢先取 i64”改回“取已定型窄整型对侧”的合法程序触点，并配齐 exec_tests #99 成对 i32 溢出验证（补充 #2）；Q1 补充 #4 全仓双接受单元 jrt 差分（688 单元 / 7,097 次执行）结果 0 分歧。
   - val (a, b) = (1, 2) 与 val t = (1, 2) 保持 E0311（规则一零放宽）；同根因顺带清障 5 类顺序不对称及裸 null 零诊断漏报；台账 G-41、D288、D295 已追加待独立验收状态。

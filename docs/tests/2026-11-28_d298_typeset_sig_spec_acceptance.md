@@ -4,7 +4,7 @@
 - **日期**：2026-11-28
 - **验收对象**：`a79e2c8b`（主体 `996d55e5`；相对 merge-base `240061e6` 改动 19 个文件，`compiler/src/`、`compiler/runtime/`、`library/` 均未改）
 - **交接单**：[`T-20261128-d298-typeset-sig-spec.md`](../handoff/T-20261128-d298-typeset-sig-spec.md)；**任务日志**：[`T-20261128-d298-typeset-sig-spec.md`](../log/tasks/T-20261128-d298-typeset-sig-spec.md)
-- **留出探针**：[`2026-11-28_d298_typeset_sig_spec_acceptance_probes/`](./2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)
+- **留出探针**：[`2026-11-28_d298_typeset_sig_spec_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)
 - **结论**：**退回返工**（只缺一条测试锁：撤回变异 M5 撤掉“泛型形参声明一致”比较后，全部 `E0345` 语料仍绿；规范、其余语料、台账均合格）
 
 ## 1. 门禁实测（主控在导出副本上代跑，直接采用）
@@ -37,7 +37,7 @@
 
 ## 3. 五维留出探针
 
-全部探针在本单与基线副本各跑一遍，结论逐条相同（本单未改编译器）。详表见探针目录 [README](./2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)。
+全部探针在本单与基线副本各跑一遍，结论逐条相同（本单未改编译器）。详表见探针目录 [README](../design/archive/v0.2-acceptance-probes/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)。
 
 | 编号 | 维度 | 结论 |
 | :-: | :--- | :--- |

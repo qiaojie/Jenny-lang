@@ -47,7 +47,7 @@
      - `decl_check/impl_pat.ts:66`（`normHead` 硬编码 `isize→i64`/`usize→u64`）；
      - `decl_check/type_utils.ts:30-41`（`INT_BYTES`/`INT_RANGES` 硬编码 `isize`/`usize` 为 8 字节与 64 位上下界）；
      - `decl_check/ctfe.ts:28-59`（`wrapConstInt`/`fitConstInt`/`evalBuiltinConst` 读取 `INT_BYTES`/`INT_RANGES` 计算 `isize.BITS`/`MIN`/`MAX`）；
-  3. `grep -n "D398" docs/ledger/compiler.md` → 总览 L98、卡片 L1200；参考探针 `docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/samename_sizeof/`（`Tapestry.toml` + `case.jn` + `pb/pkg.jni`）；
+  3. `grep -n "D398" docs/ledger/compiler.md` → 总览 L98、卡片 L1200；参考探针 `docs/design/archive/v0.2-acceptance-probes/2026-12-07_c99_0_abi_lower_acceptance_probes/samename_sizeof/`（`Tapestry.toml` + `case.jn` + `pb/pkg.jni`）；
   4. `compiler/src/sema/builtins.gen.ts` 全量内建方法统计：通过 Node 脚本枚举全部 28 宿主共 564 条 `BUILTIN_METHODS_RAW` 与标量 `BUILTIN_CONSTS`，供 §2.3 `emit_builtin.ts` 逐宿主覆盖；
   5. **AST 浅拷贝点核查（SOP §4.2 第 3 条）**：本单不新增任何 AST 节点语义字段，不修改 `compiler/src/core/ast.ts`。
 

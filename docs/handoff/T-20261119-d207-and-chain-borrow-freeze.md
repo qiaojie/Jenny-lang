@@ -5,7 +5,7 @@
 - **必读：**
   - 台账 `D207`（[`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md)）；
   - [验收报告](../tests/2026-11-19_checker_minors_acceptance.md) §3.1；
-  - 探针 [`2026-11-19_checker_minors_acceptance_probes/`](../tests/2026-11-19_checker_minors_acceptance_probes/)；
+  - 探针 [`2026-11-19_checker_minors_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/)；
   - [实施 SOP](../rules/implementation_sop.md) §3（G0～G4）、§4、§4.1、§5；
   - [架构图纸](../rules/compiler_architecture_guide.md) 中借用 IR（`verify/borrow_cfg/`）与 `ownership_checker` 的部分。
 - **规范依据：**
@@ -62,7 +62,7 @@
 1. **修复表写完之前不改代码**（第 1 条）。
 2. **改动面超出预期就停下报告**：需要改 `andBranch` 以外的构造点、`ownership_checker` 的判定，或者需要新增 IR 节点种类、旁注表、按语法形状分派。写清原因，等用户确认再继续。
 3. **A 形态本身有错就停下报告，不在本单扩大范围**：网格里如果发现 A 形态（`if` 体嵌套）也接受、而 `jrt` 报违例，按新发现登记，报告给用户。
-4. **影响面越界就停下报告**：`impact_scan` 在 `library/`、`benchmarks/` 或既有语料上出现新增拒绝。预期的新增拒绝只有 `docs/tests/2026-11-19_checker_minors_acceptance_probes/` 里的 `D207` 探针（`h200_chain_move`、`h200_cond_move`、`h200_cond_mut`、`h200_mutborrow`、`x_cond_body`、`x_mut_write`），其余 docs 探针有变化要逐条对上台账。
+4. **影响面越界就停下报告**：`impact_scan` 在 `library/`、`benchmarks/` 或既有语料上出现新增拒绝。预期的新增拒绝只有 `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/` 里的 `D207` 探针（`h200_chain_move`、`h200_cond_move`、`h200_cond_mut`、`h200_mutborrow`、`x_cond_body`、`x_mut_write`），其余 docs 探针有变化要逐条对上台账。
 5. **觉得要改规范文字就停下报告**：不要动手改，等用户裁定。
 
 ## 不做什么

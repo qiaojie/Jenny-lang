@@ -42,7 +42,7 @@
 
 ## 4. 留出探针（全量复跑 + 新增 2 条）
 
-探针目录 [`2026-11-23_s2_3_0_arena_spec_probes/`](./2026-11-23_s2_3_0_arena_spec_probes/README.md)，README 末尾有返工复核表。
+探针目录 [`2026-11-23_s2_3_0_arena_spec_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_0_arena_spec_probes/README.md)，README 末尾有返工复核表。
 
 | 编号 | 维度 | 实测（bf6d4100） | 判定 |
 | :-: | :--- | :--- | :-: |

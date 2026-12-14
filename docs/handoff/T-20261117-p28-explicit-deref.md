@@ -8,7 +8,7 @@
   - [P-28](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) `v2`：§3（文法与语义矩阵）、§4（诊断）、§5（正反例 `P1`～`P16`、`N1`～`N17`）、§6（落地触点 1～7）、§8（回测反查）；
   - **附录 C（10 项拍板，正文与附录 C 不一致时以附录 C 为准）**、附录 E.3 / E.5；
   - 台账 `D100`（随本单关闭）；
-  - 现状探针 [`2026-11-13_explicit_deref_probes/`](../tests/2026-11-13_explicit_deref_probes/)。
+  - 现状探针 [`2026-11-13_explicit_deref_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-13_explicit_deref_probes/)。
 - **必读：** [实施 SOP](../rules/implementation_sop.md) §4.1、§5；core/02 §2.3、§2.5、§3.1 第 7 条、§3.5；next/05 §4.1。
 
 ## 1. 起草后基线的变化（开工前先对一遍，不要照抄提案里的行号）
@@ -117,7 +117,7 @@
 
 来自 [D172 验收报告](../tests/2026-11-18_d172_acceptance.md) §2、§4：
 
-1. **guard 被用户算符隐式接收：** `Pt` 有 `@operator("+")`，`g: borrow Pt` 时 `p + g` 现在零诊断，`jrt` 隐式解引用后通过（探针 [`e1_user_op_rhs_borrow.jn`](../tests/2026-11-18_d172_acceptance_probes/e1_user_op_rhs_borrow.jn)）。按 `Q3`，`borrow` 也要求显式 `*`，这一写法应当拒绝，正确写法是 `p + *g`。请列入成对探针与 `impact_scan` 新增拒绝的说明。
+1. **guard 被用户算符隐式接收：** `Pt` 有 `@operator("+")`，`g: borrow Pt` 时 `p + g` 现在零诊断，`jrt` 隐式解引用后通过（探针 [`e1_user_op_rhs_borrow.jn`](../design/archive/v0.2-acceptance-probes/2026-11-18_d172_acceptance_probes/e1_user_op_rhs_borrow.jn)）。按 `Q3`，`borrow` 也要求显式 `*`，这一写法应当拒绝，正确写法是 `p + *g`。请列入成对探针与 `impact_scan` 新增拒绝的说明。
 2. **临时措施 `T11` 的文案：** guard 或句柄做左操作数时，`T11` 报 `E0339`（“只对数值标量……开放”）。S2.2b 落地后，请在内层类型有对应算符时，在提示里给出 `*a + *b` 的写法；不要在 `T11` 里加按形状的特判。
 
 

@@ -67,9 +67,9 @@
 
 | 差异 | 对上台账 |
 | :-- | :-- |
-| 新增接受：`docs/tests/2026-11-19_decl_split_probes/inv.jn`（错 2 → 0） | `D205` 预期 |
-| 其他变化：`docs/tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn`、`docs/tests/2026-11-14_s2_2_2_batch2_probes/wf_user_op.jn`、`docs/tests/2026-11-18_user_op_call_design_review_probes/r07_borrow_recv_op.jn`（各少 1 条“返回值：`borrow X` 不能进入 `X` 位置”的 `E0345`） | `D204` 同类（`return a + b`，guard 做左操作数），与 `E0345-N206` 同类；三个都是 docs 探针，不是门禁 |
-| 其他变化：`docs/tests/2026-11-16_checker_small_probes/d82g_enum_generic.jn`（少 1 条 `E0211`“不能把借用的 x 当作拥有值返回”，`fn g<T>(x: T) -> bool { return x is R }`） | `D200` 同类：值位置 `is` 被当成返回被测值本身，泛型 `T` 上同样误拒；修后接受，是误拒消失，不是漏报（`is` 的结果是 `bool`） |
+| 新增接受：`docs/design/archive/v0.2-acceptance-probes/2026-11-19_decl_split_probes/inv.jn`（错 2 → 0） | `D205` 预期 |
+| 其他变化：`docs/design/archive/v0.2-acceptance-probes/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn`、`docs/tests/2026-11-14_s2_2_2_batch2_probes/wf_user_op.jn`、`docs/design/archive/v0.2-acceptance-probes/2026-11-18_user_op_call_design_review_probes/r07_borrow_recv_op.jn`（各少 1 条“返回值：`borrow X` 不能进入 `X` 位置”的 `E0345`） | `D204` 同类（`return a + b`，guard 做左操作数），与 `E0345-N206` 同类；三个都是 docs 探针，不是门禁 |
+| 其他变化：`docs/design/archive/v0.2-acceptance-probes/2026-11-16_checker_small_probes/d82g_enum_generic.jn`（少 1 条 `E0211`“不能把借用的 x 当作拥有值返回”，`fn g<T>(x: T) -> bool { return x is R }`） | `D200` 同类：值位置 `is` 被当成返回被测值本身，泛型 `T` 上同样误拒；修后接受，是误拒消失，不是漏报（`is` 的结果是 `bool`） |
 
 ## 6. 撤回变异（G4 第 2 条，导出副本上做，每刀撤回一处核心修改后跑对应检查）
 

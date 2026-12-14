@@ -39,7 +39,7 @@
 
 ## 4. 五维留出探针
 
-探针目录：[`2026-11-28_s2_4_2_gc_policy_acceptance_probes/`](./2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)，一键脚本 `run_probes.sh`。实测提交 `9d3db401`：25 格，22 格 PASS，3 格 FAIL。
+探针目录：[`2026-11-28_s2_4_2_gc_policy_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)，一键脚本 `run_probes.sh`。实测提交 `9d3db401`：25 格，22 格 PASS，3 格 FAIL。
 
 | 编号 | 维度 | 构造 | 期望 | 实测 |
 | :--- | :--- | :--- | :--- | :--- |

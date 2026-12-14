@@ -3,7 +3,7 @@
 - **任务：** [`T-20261115-rulings-d115-d116-d117-d118`](../handoff/T-20261115-rulings-d115-d116-d117-d118.md)，[实施方日志](../log/tasks/T-20261115-rulings-d115-d116-d117-d118.md)
 - **被验提交：** `f322ed9f`、`4dc73523`、`dd9a9714`、`be632c0f`、`b8de006c`、`1efed269`、`6e56b3d4`、`c5f506b8`、`cb2ece13`；起点 `008871c9`（Batch 1 验收提交）
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
-- **留出探针：** [`2026-11-16_rulings_d115_d118_probes/`](./2026-11-16_rulings_d115_d118_probes/)（`r*` 为 `D115`，`s*` 为 `D118`，`t*` 为 `D116`，`u*` 为 `D117`；撤回变异脚本 `r_mutate.py` / `r_runmut.sh`）
+- **留出探针：** [`2026-11-16_rulings_d115_d118_probes/`](../design/archive/v0.2-acceptance-probes/2026-11-16_rulings_d115_d118_probes/)（`r*` 为 `D115`，`s*` 为 `D118`，`t*` 为 `D116`，`u*` 为 `D117`；撤回变异脚本 `r_mutate.py` / `r_runmut.sh`）
 
 ## 1. 结论
 

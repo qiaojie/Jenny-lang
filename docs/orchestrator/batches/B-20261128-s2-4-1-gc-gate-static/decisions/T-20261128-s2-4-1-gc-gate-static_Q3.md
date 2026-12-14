@@ -17,7 +17,7 @@
 
 ## 3. 实测证据与影响面
 
-impact_scan 出现预测清单之外的变化 1 处：[otherChange] docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn
+impact_scan 出现预测清单之外的变化 1 处：[otherChange] docs/design/archive/v0.2-acceptance-probes/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn
 
 ## 4. 备选方案详细对比
 

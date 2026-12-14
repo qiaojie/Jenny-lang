@@ -92,7 +92,7 @@
 ## 验收结论
 
 - **结论：** 已验收
-- **验收线 / 日期**：`claude-acceptance`（`opus-high`），2026-12-04；验收对象 `16720e84`（实现 `2923fbd9`）；报告 [`2026-12-04_s2_8_z_promotion_closeout_acceptance.md`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md)，留出探针 [`2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/)。
+- **验收线 / 日期**：`claude-acceptance`（`opus-high`），2026-12-04；验收对象 `16720e84`（实现 `2923fbd9`）；报告 [`2026-12-04_s2_8_z_promotion_closeout_acceptance.md`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md)，留出探针 [`2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/`](../design/archive/v0.2-acceptance-probes/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/)。
 - **正式签发**：阶段 2 Wave 3 / `S2.8` 升格复验通过，`next/07`、`next/05`、`next/04` 三卷正式升格为“现行（v0.2 S2.8 升格）”；`next/08` 14 码 + 5 故障名（含 `ARENA_STALE_ACCESS`）翻转无遗漏、无误翻。
 - **实测要点**：主控 `regress --full --with-cli` 46/46（`E16x` 3115 × 6 遍差异 0）、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `1038332003` fuzz 健全性 0/0、审计 0；`formal_lags = 0`；四域交叉五维留出探针 42 项全部符合（与 merge-base 基线逐行一致）；撤回变异 M1～M4 四刀精准变红（`E0335`、`BORROW_COUNT_OVERFLOW`、误翻 `E0208`、误翻 `DOMAIN_SEALED_ACCESS`）。
 - **修法性质**：状态翻转与 `diag-sync` 为根本（单一真值源）；`E11` 双向状态锁为根本测试锁；无 `TEMP(`、无临时措施。

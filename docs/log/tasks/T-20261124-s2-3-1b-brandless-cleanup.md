@@ -239,11 +239,11 @@
 
 - **规范示例（`docs/design/specs/`）**：§2.3 全部列出，`next/04` §1.3、§4.4、§5、§6.5、§6.6 示例全部改为无品牌形态或移除品牌对照块（附录 D 历史伪代码转 `text` 围栏），确保 `spec_audit` D3 零新增失败。
 - **`docs/tests/` 下的历史探针（不动，只列出）**：
-  - `docs/tests/2026-11-11_nullable_slice_probes/m2/{m2a_arena_brand,m2e_arena_brand_nullable}.jn`（2 个）
-  - `docs/tests/2026-11-19_checker_minors_acceptance_probes/h202.jn`（1 个）
-  - `docs/tests/2026-11-23_p34_brand_param_probes/review/{r01,r02,r05,r05b,r06,r06b,r06c,r07,r08,r09,r12,r13,r14,r15,s01,s03,s04}_*.jn`（17 个）
-  - `docs/tests/2026-11-23_p35_brandless_arena_probes/review/{v09_hash_branded,v11_branded_slice_ro_binding_write}.jn`（2 个）
-  - `docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/{h08_brand_gate_still_closed,h14_narrow_to_gate,h17_brand_closure_param}.jn`（3 个）
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/{m2a_arena_brand,m2e_arena_brand_nullable}.jn`（2 个）
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h202.jn`（1 个）
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/{r01,r02,r05,r05b,r06,r06b,r06c,r07,r08,r09,r12,r13,r14,r15,s01,s03,s04}_*.jn`（17 个）
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/{v09_hash_branded,v11_branded_slice_ro_binding_write}.jn`（2 个）
+  - `docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/{h08_brand_gate_still_closed,h14_narrow_to_gate,h17_brand_closure_param}.jn`（3 个）
   - 另：`docs/design/specs/tests/` 下的历史推演报告均只读不动；仅 `regression_catalog.md` 按需同步门禁基线说明（不删历史 ID，确保 `regress --catalog` 一致）。
 
 ---
@@ -278,7 +278,7 @@
 | :--- | :--- | :--- | :--- |
 | **`n08`** | `run_probes.mjs` `n08_brand_bumparena_removed`（`var a: BumpArena<'a> = BumpArena.new(4096)`） | 默认：`E0109`；`--allow-vnext`：**零诊断**（红！） | 默认与 `--allow-vnext` 均报 **`E0105`**，且附迁移提示“Arena 品牌语法已由 P-35 移除，请删去 `'a`” |
 | **`n09`** | `run_probes.mjs` `n09_brand_ref_removed`（`fn bad(a: BumpArena<'a>, p: arena('a) Node) -> i64`） | 默认：`E0109`；`--allow-vnext`：**零诊断**（红！） | 默认与 `--allow-vnext` 均报 **`E0105`**，且附迁移提示 |
-| **`v07`** | `docs/tests/2026-11-23_p35_brandless_arena_probes/review/v07_lexer_unterminated_char.jn`（`val c: char = '1x`） | 默认与 `--allow-vnext` 均报 `E0105` `[词法] 未闭合的字符字面量` | **保持不变**（`'1x` 首字符为数字非 `Ident`，不误报 P-35 品牌提示；正常 `'a'` / `'\n'` 保持合法） |
+| **`v07`** | `docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v07_lexer_unterminated_char.jn`（`val c: char = '1x`） | 默认与 `--allow-vnext` 均报 `E0105` `[词法] 未闭合的字符字面量` | **保持不变**（`'1x` 首字符为数字非 `Ident`，不误报 P-35 品牌提示；正常 `'a'` / `'\n'` 保持合法） |
 | **`D243` ① `typeid`** | 临时用例：`typeid<BumpArena>()`、`typeid<Document>()`、`typeid<arena Node>()` | `typeid<BumpArena>()` 报 **`E0340`**（红！）；`typeid<Document>()` 报 **`E0340`**（红！）；`typeid<arena Node>()` 零诊断 | 三者全部**零诊断合法**；反例 `typeid<str>()`、`typeid<[]i64>()` 仍报 `E0340` |
 | **`D243` ② `sizeof` / `evalLayout`** | 直接调用 `evalLayout` 实测 `arena []i64`、`arena(mut) []i64`、`arena str`、`arena i64`、`arena(mut) i64` | `arena []i64` = **`{size:16, align:8}`**（红！）；`arena(mut) []i64` = **`{size:16, align:8}`**（红！）；`arena str` = `{size:24, align:8}`；`arena i64` = `{size:16, align:8}` | `arena []i64` 与 `arena(mut) []i64` 均为 **`{size:24, align:8}`**（32 位 `{size:16, align:4}`），`jrt` 执行 `sizeof<arena []i64>() == 24` 与 `sizeof<arena(mut) []i64>() == 24` 断言通过 |
 
@@ -308,31 +308,31 @@
   "expected_new_reject": [],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-11-11_nullable_slice_probes/m2/m2a_arena_brand.jn",
-    "docs/tests/2026-11-11_nullable_slice_probes/m2/m2e_arena_brand_nullable.jn",
-    "docs/tests/2026-11-19_checker_minors_acceptance_probes/h202.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r01_typeid_host.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r02_typeid_implicit_node.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r05_closure_after_drop.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r05b_direct_after_drop.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r06_mut_host_rebind.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r06b_val_open_host.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r06c_mut_host_rebind_noval.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r07_tls_static_host.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r08_dyn_implicit_node.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r09_impl_method_direct.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r12_two_arena_fields.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r13_mut_branded_param.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r14_brand_tuple_arg_order.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/r15_static_global_host.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/s01_branded_local_to_mut_unbranded.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/s03_unbranded_ptr_plus_mut_host.jn",
-    "docs/tests/2026-11-23_p34_brand_param_probes/review/s04_closure_mut_capture_rebind.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v09_hash_branded.jn",
-    "docs/tests/2026-11-23_p35_brandless_arena_probes/review/v11_branded_slice_ro_binding_write.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h08_brand_gate_still_closed.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h14_narrow_to_gate.jn",
-    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h17_brand_closure_param.jn"
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/m2a_arena_brand.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-11_nullable_slice_probes/m2/m2e_arena_brand_nullable.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-19_checker_minors_acceptance_probes/h202.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r01_typeid_host.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r02_typeid_implicit_node.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r05_closure_after_drop.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r05b_direct_after_drop.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r06_mut_host_rebind.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r06b_val_open_host.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r06c_mut_host_rebind_noval.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r07_tls_static_host.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r08_dyn_implicit_node.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r09_impl_method_direct.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r12_two_arena_fields.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r13_mut_branded_param.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r14_brand_tuple_arg_order.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/r15_static_global_host.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/s01_branded_local_to_mut_unbranded.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/s03_unbranded_ptr_plus_mut_host.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p34_brand_param_probes/review/s04_closure_mut_capture_rebind.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v09_hash_branded.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/review/v11_branded_slice_ro_binding_write.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h08_brand_gate_still_closed.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h14_narrow_to_gate.jn",
+    "docs/design/archive/v0.2-acceptance-probes/2026-11-23_s2_3_1a_arena_gate_typing_probes/h17_brand_closure_param.jn"
   ]
 }
 ```
@@ -482,7 +482,7 @@
 
 1. **交接单完成标准与实施 SOP G4 门禁口径冲突（已由第 0 步核对裁明）**：`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md` L142 写“`regress --full` 全绿”，与 `docs/rules/implementation_sop.md` L144 实施期 G4 跑 `regress` + `--catalog` 冲突；第 0 步核对明确本单未触发例外，实施方跑 `regress` + `--catalog`，`--full` 留验收线（注：返工 2 按 Q2 拍板改动交叉校验工具 `fuzz.ts` 后，依 SOP 补跑了 `regress --full` 40/40 + `E16x` 通过）。
 2. **交接单 L67 与 `next/08` 实际含品牌措辞的诊断码清单有出入**：交接单列 `E0301`/`E0304`/`E0329`/`E0331`/`E0340`/`E0216`，但实查 `next/08` 中 `E0301`/`E0322`/`E0329` 原无品牌措辞，而 `E0325`/`E0345`/`W0306` 确含品牌措辞未点名；已按实查结果一并清理。
-3. **交接单 L117 提及的 `n08`/`n09` 不是独立 `.jn` 文件**：`docs/tests/2026-11-23_p35_brandless_arena_probes/` 下以 `run_probes.mjs` 内联保存 `n08`/`n09`；已改跑 `run_probes.mjs` 实测前后翻转。
+3. **交接单 L117 提及的 `n08`/`n09` 不是独立 `.jn` 文件**：`docs/design/archive/v0.2-acceptance-probes/2026-11-23_p35_brandless_arena_probes/` 下以 `run_probes.mjs` 内联保存 `n08`/`n09`；已改跑 `run_probes.mjs` 实测前后翻转。
 4. **环境缺少 `rg` 命令**：系统未安装 `ripgrep`，全仓检索已改用 `git grep` 与 Node 脚本。
 5. **`git archive` 导出副本不含 `compiler/node_modules`，直接跑 G4 导致 `E19` 与 `E37` 失败**：`git archive HEAD` 导出后首轮在 `/tmp/jenny-g4-1b` 跑 `regress.ts` 时因缺少 `node_modules` 中的 `typescript`，`E19`（`tsc`）与 `E37`（`state_guard.ts`）失败（38/40）；将工作区 `compiler/node_modules` 只读软链入导出副本后重跑全量 `regress.ts` 40/40 通过。
 6. **编排器生成 Q1 健全性红线决策单时未附 `fuzz --show` 变异体详情**：`T-20261124-s2-3-1b-brandless-cleanup_Q1.md` 仅给出“内存 0 / 类型 2”数字而未附最小化变异体，导致项目负责人与实施方需重新执行 `fuzz --seed 20280017 --show 5` 才能查明系 `fuzz.ts` 既有框架假阳性（`D253`）。
