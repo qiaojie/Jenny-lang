@@ -57,8 +57,7 @@ import {
   structAdtIds,
   topoSortAdtDefs,
   tupleAdtIds,
-  typeExprContainsUserEq,
-  virTypeContainsUserEq,
+  typeHasConservativeUserEq,
 } from "./adt.ts";
 import {
   type ModuleCallGraphPlan,
@@ -804,21 +803,24 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
               r = coerceExprToType(r, wider, e.span);
             }
           } else {
-            // 规范 R03 §1.2 第 2 条：外层自动合成 Eq 递归使用分量 Eq，任一分量含用户 Eq 即失败关闭
+            // 规范 R03 §1.2 第 2 条 + 设计卡 §14.5 FC-Q1-1：外层自动合成 Eq 递归使用分量 Eq，
+            // 复用中立单源 sema/user_eq.ts 保守视图检查，操作数缺 .ty 或任一分量含用户 Eq 即失败关闭
             if (lTy.kind !== "bool" && lTy.kind !== "char") {
-              const effSelf = effectiveSelfType(ctx);
-              const leftHasUserEq =
-                e.left.ty !== undefined
-                  ? typeExprContainsUserEq(e.left.ty, ctx.typeIndex, ctx.constIndex, ctx.targetBits, effSelf)
-                  : virTypeContainsUserEq(lTy, ctx.constIndex);
-              const rightHasUserEq =
-                e.right.ty !== undefined
-                  ? typeExprContainsUserEq(e.right.ty, ctx.typeIndex, ctx.constIndex, ctx.targetBits, effSelf)
-                  : virTypeContainsUserEq(rTy, ctx.constIndex);
-              if (leftHasUserEq || rightHasUserEq) {
+              if (e.left.ty === undefined || e.right.ty === undefined) {
                 throw new FvLowerError(
                   "FV_UNSUPPORTED_CONSTRUCT",
-                  `FVM-3a 暂不支持对包含用户自定义 Eq（impl Eq / @operator("==")）分量的聚合体执行 \`${e.op}\``,
+                  `聚合体相等运算 \`${e.op}\` 缺少操作数前端类型标注，无法排除用户自定义 Eq`,
+                  e.span,
+                );
+              }
+              const effSelf = effectiveSelfType(ctx);
+              if (
+                typeHasConservativeUserEq(e.left.ty, ctx.typeIndex, effSelf) ||
+                typeHasConservativeUserEq(e.right.ty, ctx.typeIndex, effSelf)
+              ) {
+                throw new FvLowerError(
+                  "FV_UNSUPPORTED_CONSTRUCT",
+                  `FVM-3a 暂不支持对包含用户自定义 Eq（impl Eq / @operator("==") / trait 默认体织入）分量的聚合体执行 \`${e.op}\``,
                   e.span,
                 );
               }

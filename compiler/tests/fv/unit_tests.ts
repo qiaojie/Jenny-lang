@@ -12,11 +12,12 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { buildProgramTypeIndex } from "../../src/fv/adt.ts";
 import { decodeCounterexample, parseSExprs, parseZ3ModelMap } from "../../src/fv/counterexample.ts";
 import { formatVerificationReportText, parseVerifyArgs, verifyProgram } from "../../src/fv/index.ts";
 import { cutLoopsToCfg } from "../../src/fv/loop_cut.ts";
@@ -24,6 +25,7 @@ import { emitSmtScript, renderStandaloneGoalSmt } from "../../src/fv/smt_emit.ts
 import { isZ3VersionSupported, parseZ3Version, probeZ3, solveEmittedScript } from "../../src/fv/solver_proc.ts";
 import { generatePassiveVc } from "../../src/fv/vcgen.ts";
 import { lowerProgramToVir, parseJennyIntLiteral } from "../../src/fv/vir_lower.ts";
+import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 
 function lowerSingleSnippet(src: string, targetBits: 32 | 64 = 64, opts: { readonly level?: "panic_free" | "contracts" | "full" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jenny_fvm2_unit_"));
@@ -115,6 +117,10 @@ export async function runUnitTests(): Promise<{ readonly passed: number; readonl
       ["nested_custom_eq_enum", `struct CE { x: i64 }\nimpl Eq for CE { fn eq(self, other: CE) -> bool { return true } }\nenum E { A(CE)\n B(i64) }\n@verify fn f(a: E, b: E) -> bool { return a == b }`],
       ["nested_custom_eq_generic", `struct CE { x: i64 }\nimpl Eq for CE { fn eq(self, other: CE) -> bool { return true } }\nstruct Box<T> { v: T }\n@verify fn f(a: Box<CE>, b: Box<CE>) -> bool { return a == b }`],
       ["nested_op_eq_struct", `struct OpCE { x: i64 }\nimpl OpCE { @operator("==") fn eq_op(self, other: OpCE) -> bool { return true } }\nstruct Out { i: OpCE }\n@verify fn f(a: Out, b: Out) -> bool { return a == b }`],
+      ["nested_default_woven_eq_struct", `trait AE { @operator("==") fn eq(self, other: Self) -> bool { return true } }\nstruct B { x: i64 }\nimpl AE for B {}\nstruct HB { b: B }\n@verify fn f(a: HB, b: HB) -> bool { return a == b }`],
+      ["nested_default_woven_eq_tuple", `trait AE { @operator("==") fn eq(self, other: Self) -> bool { return true } }\nstruct B { x: i64 }\nimpl AE for B {}\n@verify fn f(a: (B, i64), b: (B, i64)) -> bool { return a == b }`],
+      ["nested_default_woven_eq_opt", `trait AE { @operator("==") fn eq(self, other: Self) -> bool { return true } }\nstruct B { x: i64 }\nimpl AE for B {}\n@verify fn f(a: B?, b: B?) -> bool { return a == b }`],
+      ["nested_default_woven_eq_shadowed_r1", `trait AE { @operator("==") fn eq(self, other: Self) -> bool { return true } }\nstruct C { v: i64 }\nimpl AE for C {}\nimpl C { fn eq(self, other: C) -> bool { return false } }\n@verify fn f(a: (C, i64), b: (C, i64)) -> bool { return a == b }`],
       ["null_coalesce_return", `@verify fn f(o: i64?) -> i64 { val x: i64 = o ?? return 0; return x }`],
       ["pub_field_inv_struct", `struct Bad { pub x: i64\n invariant self.x >= 0 }\n@verify fn f(b: Bad) -> i64 { return b.x }`],
       ["pkg_field_inv_struct", `struct BadPkg { pkg x: i64\n invariant self.x >= 0 }\n@verify fn f(b: BadPkg) -> i64 { return b.x }`],
@@ -675,6 +681,128 @@ fn probe(p: Pt, m: Msg, o: i64?, t: (i64, char), ch: char) -> i64 {
     assert.equal(ce.inputs.o, "some(7)");
     assert.equal(ce.inputs.t, "(3, 'A')");
     assert.equal(ce.inputs.ch, "'\\u{1F600}'");
+  });
+
+  // 13. FVM-3a Q1：sema/user_eq 双视图对拍（检查器 inherentCover vs fv 保守视图）与被导入模块 .jni U1 继承锁（补充 B）
+  await test("FVM-3a Q1 sema/user_eq：检查器与 fv 双视图分流（D477）及被导入模块 .jni 写 @operator(\"==\")/.jn 省略（U1）", () => {
+    // 1. 双视图分流：trait 默认体 @operator("==") + 固有同名无 @operator eq 遮蔽
+    const dir1 = mkdtempSync(join(tmpdir(), "jenny_fvm3a_usereq_dual_"));
+    try {
+      const f = join(dir1, "dual.jn");
+      writeFileSync(
+        f,
+        `
+trait AlwaysEq {
+    @operator("==")
+    fn eq(self, other: Self) -> bool {
+        return true
+    }
+}
+struct B { x: i64 }
+impl AlwaysEq for B {}
+struct C { v: i64 }
+impl AlwaysEq for C {}
+impl C {
+    fn eq(self, other: C) -> bool {
+        return false
+    }
+}
+struct G<T> { v: T }
+impl<T> AlwaysEq for G<T> {}
+struct W<T> { v: T }
+impl Eq for W<i64> {
+    fn eq(self, other: W<i64>) -> bool { return true }
+}
+`,
+        "utf8",
+      );
+      const checked = prepareCheckedCoreProgram(f);
+      assert.equal(checked.totalErrors, 0);
+      const checkerIdx = buildIndex(checked.coreFiles);
+      const fvTypeIdx = buildProgramTypeIndex(checked.coreFiles, checked.blueprintFiles);
+      // 检查器视图（带 inherentCover）：B、G、W 入 explicitEq，C 被固有 eq 遮蔽（逐位保现状）
+      assert.equal(checkerIdx.explicitEq.has("B"), true, "检查器视图须含 trait 默认体织入 B");
+      assert.equal(checkerIdx.explicitEq.has("G"), true, "检查器视图须含泛型 trait 默认体织入 G");
+      assert.equal(checkerIdx.explicitEq.has("W"), true, "检查器视图须含按实例 impl Eq W");
+      assert.equal(checkerIdx.explicitEq.has("C"), false, "检查器视图保留 inherentCover 过滤 C（逐位不变）");
+      // fv 保守视图（省略 inherentCover）：B、G、W 与 C 全部进入 explicitEqHeads（封堵 D477）
+      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("B"), true, "fv 保守视图须含 B");
+      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("G"), true, "fv 保守视图须含 G");
+      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("W"), true, "fv 保守视图须含 W");
+      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("C"), true, "fv 保守视图须含固有遮蔽 C（封堵 D477）");
+    } finally {
+      rmSync(dir1, { recursive: true, force: true });
+    }
+
+    // 2. 补充 B 锁：被导入模块 .jni 固有 impl 写 @operator("==")、.jn 省略（U1）
+    const dir2 = mkdtempSync(join(tmpdir(), "jenny_fvm3a_u1_imp_"));
+    try {
+      const writeRel = (rel: string, content: string): void => {
+        const p = join(dir2, rel);
+        mkdirSync(dirname(p), { recursive: true });
+        writeFileSync(p, content, "utf8");
+      };
+      writeRel("Tapestry.toml", '[package]\nname = "u1pkg"\nversion = "0.1.0"\n');
+      writeRel(
+        "src/dep.jni",
+        [
+          "```jenny_decl",
+          "module dep",
+          "",
+          "pub struct U1Type {",
+          "    pub x: i64",
+          "}",
+          "impl U1Type {",
+          '    @operator("==")',
+          "    pub fn eq(self, other: U1Type) -> bool",
+          "}",
+          "```",
+        ].join("\n"),
+      );
+      writeRel(
+        "src/dep.jn",
+        [
+          "module dep",
+          "",
+          "pub struct U1Type {",
+          "    pub x: i64",
+          "}",
+          "impl U1Type {",
+          "    pub fn eq(self, other: U1Type) -> bool {",
+          "        return true",
+          "    }",
+          "}",
+        ].join("\n"),
+      );
+      writeRel(
+        "src/main.jn",
+        [
+          "import u1pkg.dep.{U1Type}",
+          "",
+          '@verify("contracts")',
+          "fn check_u1(a: (U1Type, i64), b: (U1Type, i64)) -> bool {",
+          "    return a == b",
+          "}",
+        ].join("\n"),
+      );
+      const checked = prepareCheckedCoreProgram(join(dir2, "src/main.jn"));
+      assert.equal(checked.totalErrors, 0, `U1 跨模块夹具应先过 check: ${JSON.stringify(checked.checks.flatMap((c) => c.current.segs.flatMap((s) => s.diagnostics)))}`);
+      const fvTypeIdx = buildProgramTypeIndex(checked.coreFiles, checked.blueprintFiles);
+      const hasU1 = [...fvTypeIdx.userEqHeads.explicitEqHeads].some((h) => h.endsWith("U1Type"));
+      assert.equal(hasU1, true, `被导入模块 .jni 写 @operator("==")/.jn 省略（U1）的 U1Type 必须进入 fv 保守集合，实测: ${[...fvTypeIdx.userEqHeads.explicitEqHeads].join(", ")}`);
+      const lowered = lowerProgramToVir({
+        coreFiles: checked.coreFiles,
+        blueprintFiles: checked.blueprintFiles,
+        entryBlueprintFiles: checked.entryBlueprintFiles,
+        targetBits: 64,
+        verifyAll: false,
+      });
+      assert.equal(lowered.items.length, 1);
+      assert.equal(lowered.items[0]!.outcome.kind, "error");
+      assert.equal(lowered.items[0]!.outcome.diag.code, "FV_UNSUPPORTED_CONSTRUCT");
+    } finally {
+      rmSync(dir2, { recursive: true, force: true });
+    }
   });
 
   console.log(`\n[FVM-2/3a 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);

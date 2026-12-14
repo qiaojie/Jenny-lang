@@ -1,7 +1,7 @@
 // ============================================================================
 // fv/adt —— 纯值聚合体 ADT 降级、char 标量域、.jni/.jn 结构体合并与 x16 守卫（FVM-3a）
 //
-// 仅依赖 core/ast.ts、frontend/span.ts、sema/{type_names,type_subst}.ts、fv/{types,vir}.ts，
+// 仅依赖 core/ast.ts、frontend/span.ts、sema/{type_names,type_subst,user_eq}.ts、fv/{types,vir}.ts，
 // 零模块级可变状态（E37 / E43 第 9 条合规）。
 // ============================================================================
 
@@ -10,8 +10,6 @@ import {
   type EnumDecl,
   type Expr,
   type FieldDecl,
-  type FnDecl,
-  type ImplDecl,
   type InvariantBlock,
   type InvariantClause,
   type ModuleFile,
@@ -26,16 +24,18 @@ import {
   lastTypeArgs,
   moduleKeyOf,
 } from "../core/ast.ts";
-import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { ConstIntIndex } from "../sema/const_eval.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../sema/type_names.ts";
 import {
   expandAliasWithMap,
   mergeTraitDeclContracts,
-  pickMatchingImplDecl,
   substTypeParamsStatic,
 } from "../sema/type_subst.ts";
+import {
+  type ConservativeUserEqHeads,
+  buildConservativeUserEqHeads,
+  typeTreeContainsUserEqHead,
+} from "../sema/user_eq.ts";
 import type { FvErrorCode, VerifyLevel } from "./types.ts";
 import {
   type IntWidth,
@@ -209,8 +209,8 @@ export interface ProgramTypeIndex {
   readonly enumsByUname: ReadonlyMap<string, MergedEnumInfo>;
   readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
   readonly traitsByKey: ReadonlyMap<string, TraitDecl>;
-  /** 显式 `impl Eq` 或 `@operator("==")`/`@operator("!=")` 的 ImplDecl 列表（供 sema/type_subst#pickMatchingImplDecl 匹配，不另建按名查表） */
-  readonly eqImplDecls: readonly { readonly impl: ImplDecl }[];
+  /** 复用中立单源 sema/user_eq.ts 的保守类型头级用户 Eq 集合（含 trait 默认体织入、跨模块 .jn 与 D477 保守防线） */
+  readonly userEqHeads: ConservativeUserEqHeads;
 }
 
 function extractStructInvariants(decl: StructDecl): readonly MergedInvariantItem[] {
@@ -300,11 +300,14 @@ export function buildProgramTypeIndex(
   const typeAliases = new Map<string, TypeAliasDecl>();
   const traitsByKey = new Map<string, TraitDecl>();
 
-  // 先扫描蓝图文件再扫描实现文件，确保 .jni 权威声明先入表
-  const orderedFiles = [
-    ...coreFiles.filter((f) => bpSet.has(f)),
-    ...coreFiles.filter((f) => !bpSet.has(f)),
-  ];
+  // 先扫描蓝图文件再扫描实现文件，去重并集覆盖 blueprintFiles + coreFiles（含全部被导入模块的 .jni 与 .jn，设计卡 §14.3 / R5）
+  const orderedFiles: ModuleFile[] = [];
+  const seenFiles = new Set<ModuleFile>();
+  for (const f of [...blueprintFiles, ...coreFiles.filter((x) => bpSet.has(x)), ...coreFiles.filter((x) => !bpSet.has(x))]) {
+    if (seenFiles.has(f)) continue;
+    seenFiles.add(f);
+    orderedFiles.push(f);
+  }
 
   for (const f of orderedFiles) {
     const mk = modKeyIn(f, headKey);
@@ -366,30 +369,12 @@ export function buildProgramTypeIndex(
     enumsByUname.set(unameOfKey(dk), info);
   }
 
-  const eqImplDecls: { readonly impl: ImplDecl }[] = [];
-  for (const f of orderedFiles) {
-    for (const it of f.items) {
-      if (it.kind !== "ImplDecl") continue;
-      if (it.forType !== null && nomName(it.target) === "Eq") {
-        eqImplDecls.push({ impl: it });
-        continue;
-      }
-      const traitDecl =
-        it.forType !== null
-          ? (traitsByKey.get(unameOfKey(it.target.declKey ?? nomName(it.target))) ??
-              traitsByKey.get(nomName(it.target)) ??
-              null)
-          : null;
-      const hasOpEq = it.members.some((m): m is FnDecl => {
-        if (m.kind !== "FnDecl" || m.params.length !== 2) return false;
-        const op = operatorOf(m, traitMemberOf(traitDecl, m));
-        return op === "==" || op === "!=";
-      });
-      if (hasOpEq) {
-        eqImplDecls.push({ impl: it });
-      }
-    }
-  }
+  const userEqHeads = buildConservativeUserEqHeads({
+    files: orderedFiles,
+    typeAliases,
+    traits: traitsByKey,
+    headKey,
+  });
 
   return {
     structsByKey,
@@ -398,7 +383,7 @@ export function buildProgramTypeIndex(
     enumsByUname,
     typeAliases,
     traitsByKey,
-    eqImplDecls,
+    userEqHeads,
   };
 }
 
@@ -1156,166 +1141,19 @@ export function buildStructFieldUpdate(
   };
 }
 
-function typeExprVisitKey(t: TypeExpr): string {
-  switch (t.kind) {
-    case "TypeName": {
-      const args = lastTypeArgs(t);
-      const head = t.declKey ?? t.path.join(".");
-      return args.length === 0 ? head : `${head}<${args.map(typeExprVisitKey).join(",")}>`;
-    }
-    case "TypeNullable":
-      return `${typeExprVisitKey(t.inner)}?`;
-    case "TypeTuple":
-      return `(${t.items.map(typeExprVisitKey).join(",")})`;
-    default:
-      return t.kind;
-  }
-}
-
-/**
- * 递归检查类型及其全部分量（struct 字段、enum 各变体载荷、tuple 分量、T? 内层，含泛型实例化）
- * 是否存在用户自定义 Eq（显式 impl Eq 或 @operator("==")/@operator("!=")）。
- * 复用 sema/type_subst.ts#pickMatchingImplDecl 与 sema/const_eval.ts#ConstIntIndex.explicitEqTypes，
- * 遵循规范 R03 §1.2 第 2 条（外层自动合成 Eq 递归使用分量 Eq），任一分量含用户 Eq 即失败关闭。
- */
-export function typeExprContainsUserEq(
+/** 复用中立单源 sema/user_eq.ts 递归检查聚合体全部分量是否命中用户 Eq（设计卡 §14.3） */
+export function typeHasConservativeUserEq(
   rawTy: TypeExpr,
   typeIndex: ProgramTypeIndex,
-  constIndex: ConstIntIndex,
-  targetBits: 32 | 64,
   selfType: TypeExpr | null,
-  visiting: Set<string> = new Set(),
 ): boolean {
-  const expanded = expandAliasWithMap(replaceSelfType(rawTy, selfType), typeIndex.typeAliases);
-  const matchOpts = {
-    typeAliases: typeIndex.typeAliases,
-    targetPtrBytes: (targetBits === 32 ? 4 : 8) as 4 | 8,
-    strictMatch: true,
-  };
-  if (pickMatchingImplDecl(typeIndex.eqImplDecls, expanded, matchOpts) !== undefined) {
-    return true;
-  }
-
-  switch (expanded.kind) {
-    case "TypeNullable":
-      return typeExprContainsUserEq(expanded.inner, typeIndex, constIndex, targetBits, null, visiting);
-    case "TypeTuple":
-      return expanded.items.some((item) =>
-        typeExprContainsUserEq(item, typeIndex, constIndex, targetBits, null, visiting),
-      );
-    case "TypeName": {
-      const typeArgs = lastTypeArgs(expanded);
-      if (typeArgs.length === 0) {
-        const nom = nomName(expanded);
-        if (
-          constIndex.explicitEqTypes.has(nom) ||
-          (expanded.declKey !== undefined &&
-            (constIndex.explicitEqTypes.has(expanded.declKey) ||
-              constIndex.explicitEqTypes.has(unameOfKey(expanded.declKey))))
-        ) {
-          return true;
-        }
-      }
-      const vKey = typeExprVisitKey(expanded);
-      if (visiting.has(vKey)) return false;
-      visiting.add(vKey);
-      try {
-        const sInfo = resolveStructInfo(expanded, typeIndex);
-        if (sInfo !== undefined) {
-          for (const f of sInfo.fields) {
-            const instF =
-              sInfo.typeParams.length > 0 && sInfo.typeParams.length === typeArgs.length
-                ? substTypeParamsStatic(f.type, sInfo.typeParams, typeArgs)
-                : f.type;
-            if (typeExprContainsUserEq(instF, typeIndex, constIndex, targetBits, null, visiting)) {
-              return true;
-            }
-          }
-          return false;
-        }
-        const eInfo = resolveEnumInfo(expanded, typeIndex);
-        if (eInfo !== undefined) {
-          for (const v of eInfo.decl.variants) {
-            if (v.tuplePayload !== null) {
-              for (const p of v.tuplePayload) {
-                const instP =
-                  eInfo.typeParams.length > 0 && eInfo.typeParams.length === typeArgs.length
-                    ? substTypeParamsStatic(p, eInfo.typeParams, typeArgs)
-                    : p;
-                if (typeExprContainsUserEq(instP, typeIndex, constIndex, targetBits, null, visiting)) {
-                  return true;
-                }
-              }
-            } else if (v.recordPayload !== null) {
-              for (const rf of v.recordPayload) {
-                const instP =
-                  eInfo.typeParams.length > 0 && eInfo.typeParams.length === typeArgs.length
-                    ? substTypeParamsStatic(rf.type, eInfo.typeParams, typeArgs)
-                    : rf.type;
-                if (typeExprContainsUserEq(instP, typeIndex, constIndex, targetBits, null, visiting)) {
-                  return true;
-                }
-              }
-            }
-          }
-          return false;
-        }
-        return false;
-      } finally {
-        visiting.delete(vKey);
-      }
-    }
-    default:
-      return false;
-  }
-}
-
-/** 基于已降级 VirType 的纵深兜底检查（当表达式 AST 缺少 .ty 时复用 sema explicitEqTypes） */
-export function virTypeContainsUserEq(
-  ty: VirType,
-  constIndex: ConstIntIndex,
-  visiting: Set<string> = new Set(),
-): boolean {
-  switch (ty.kind) {
-    case "option":
-      return virTypeContainsUserEq(ty.inner, constIndex, visiting);
-    case "tuple":
-      return ty.items.some((it) => virTypeContainsUserEq(it, constIndex, visiting));
-    case "struct": {
-      if (
-        (ty.declKey !== undefined &&
-          (constIndex.explicitEqTypes.has(ty.declKey) ||
-            constIndex.explicitEqTypes.has(unameOfKey(ty.declKey)))) ||
-        (ty.displayName !== undefined && constIndex.explicitEqTypes.has(ty.displayName))
-      ) {
-        return true;
-      }
-      if (visiting.has(ty.id)) return false;
-      visiting.add(ty.id);
-      try {
-        return ty.fields.some((f) => virTypeContainsUserEq(f.ty, constIndex, visiting));
-      } finally {
-        visiting.delete(ty.id);
-      }
-    }
-    case "enum": {
-      if (
-        (ty.declKey !== undefined &&
-          (constIndex.explicitEqTypes.has(ty.declKey) ||
-            constIndex.explicitEqTypes.has(unameOfKey(ty.declKey)))) ||
-        (ty.displayName !== undefined && constIndex.explicitEqTypes.has(ty.displayName))
-      ) {
-        return true;
-      }
-      if (visiting.has(ty.id)) return false;
-      visiting.add(ty.id);
-      try {
-        return ty.variants.some((v) => v.payload.some((p) => virTypeContainsUserEq(p, constIndex, visiting)));
-      } finally {
-        visiting.delete(ty.id);
-      }
-    }
-    default:
-      return false;
-  }
+  return typeTreeContainsUserEqHead(
+    typeIndex.userEqHeads,
+    rawTy,
+    {
+      resolveStruct: (t) => resolveStructInfo(t, typeIndex),
+      resolveEnum: (t) => resolveEnumInfo(t, typeIndex),
+    },
+    selfType,
+  );
 }

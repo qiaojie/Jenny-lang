@@ -14,7 +14,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +50,9 @@ function runVerify(files: Readonly<Record<string, string>>, entryName: string, e
   const dir = mkdtempSync(join(tmpdir(), "jenny_fvm2_z3_"));
   try {
     for (const [name, content] of Object.entries(files)) {
-      writeFileSync(join(dir, name), content, "utf8");
+      const targetPath = join(dir, name);
+      mkdirSync(dirname(targetPath), { recursive: true });
+      writeFileSync(targetPath, content, "utf8");
     }
     const entryPath = join(dir, entryName);
     const args = [jennyEntry, "verify", entryPath, "--json", ...extraArgs];
@@ -2050,6 +2052,242 @@ fn priv_bad_ctor() -> i64 {
       | undefined;
     assert.ok(g !== undefined, "必须存在 kind=struct_invariant 的证伪目标");
     assert.equal(g.span?.startLine, 8, `证伪目标位置必须指向构造表达式第 8 行，实测 ${JSON.stringify(g.span)}`);
+  });
+
+  test("FVM-3a Q1 健全性锁 R02/R03：trait 默认体织入 @operator(\"==\") 的分量包进 struct/tuple/T?/enum/泛型必失败关闭", () => {
+    const prelude = `
+trait AlwaysEq {
+    @operator("==")
+    fn eq(self, other: Self) -> bool {
+        return true
+    }
+}
+struct B {
+    x: i64
+}
+impl AlwaysEq for B {}
+`;
+    const rO2 = runVerify({
+      "r02_o2.jn": `${prelude}
+struct HB {
+    b: B
+}
+@verify("contracts")
+fn o2(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    return HB { b: B { x: p } } == HB { b: B { x: q } }
+}
+`,
+    }, "r02_o2.jn");
+    assert.equal(rO2.status, 1, `R02 o2 (HB{b:B}) 必失败关闭: ${JSON.stringify(rO2.report)}`);
+    assert.equal(rO2.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rO2.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rTup = runVerify({
+      "r03_tup.jn": `${prelude}
+@verify("contracts")
+fn tup(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val t1: (B, i64) = (B { x: p }, 0)
+    val t2: (B, i64) = (B { x: q }, 0)
+    return t1 == t2
+}
+`,
+    }, "r03_tup.jn");
+    assert.equal(rTup.status, 1, `R03 tup ((B,i64)) 必失败关闭: ${JSON.stringify(rTup.report)}`);
+    assert.equal(rTup.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rTup.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rOpt = runVerify({
+      "r03_opt.jn": `${prelude}
+@verify("contracts")
+fn opt(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val o1: B? = B { x: p }
+    val o2: B? = B { x: q }
+    return o1 == o2
+}
+`,
+    }, "r03_opt.jn");
+    assert.equal(rOpt.status, 1, `R03 opt (B?) 必失败关闭: ${JSON.stringify(rOpt.report)}`);
+    assert.equal(rOpt.report?.status, "unsupported");
+    assert.ok(JSON.stringify(rOpt.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
+
+    const rEnumGen = runVerify({
+      "r03_enum_gen.jn": `${prelude}
+enum EB {
+    A(B)
+    Z(i64)
+}
+struct BoxB<T> {
+    v: T
+}
+@verify("contracts")
+fn eq_eb(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    return EB.A(B { x: p }) == EB.A(B { x: q })
+}
+@verify("contracts")
+fn eq_box(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val a: BoxB<B> = BoxB { v: B { x: p } }
+    val b: BoxB<B> = BoxB { v: B { x: q } }
+    return a == b
+}
+`,
+    }, "r03_enum_gen.jn");
+    assert.equal(rEnumGen.status, 1);
+    assert.equal(rEnumGen.report?.status, "unsupported");
+    assert.equal(getFns(rEnumGen.report).every((f) => f.status === "unsupported"), true);
+  });
+
+  test("FVM-3a Q1 健全性锁 R1（D477 保守防线）：trait 默认体 @operator(\"==\") + 固有同名 eq 遮蔽的顶层/元组/T?/结构体四形态全失败关闭", () => {
+    const prelude = `
+trait AlwaysEq {
+    @operator("==")
+    fn eq(self, other: Self) -> bool {
+        return true
+    }
+}
+struct C {
+    v: i64
+}
+impl AlwaysEq for C {}
+impl C {
+    fn eq(self, other: C) -> bool {
+        return false
+    }
+}
+struct HC {
+    c: C
+}
+`;
+    const forms: readonly [string, string][] = [
+      [
+        "r1_top.jn",
+        `${prelude}
+@verify("contracts")
+fn q() -> bool
+    ensures result == false
+{
+    return C { v: 1 } == C { v: 2 }
+}
+`,
+      ],
+      [
+        "r1_tup.jn",
+        `${prelude}
+@verify("contracts")
+fn q() -> bool
+    ensures result == false
+{
+    val a: (C, i64) = (C { v: 1 }, 0)
+    val b: (C, i64) = (C { v: 2 }, 0)
+    return a == b
+}
+`,
+      ],
+      [
+        "r1_opt.jn",
+        `${prelude}
+@verify("contracts")
+fn q() -> bool
+    ensures result == false
+{
+    val a: C? = C { v: 1 }
+    val b: C? = C { v: 2 }
+    return a == b
+}
+`,
+      ],
+      [
+        "r1_struct.jn",
+        `${prelude}
+@verify("contracts")
+fn q() -> bool
+    ensures result == false
+{
+    return HC { c: C { v: 1 } } == HC { c: C { v: 2 } }
+}
+`,
+      ],
+    ];
+    for (const [fname, src] of forms) {
+      const r = runVerify({ [fname]: src }, fname);
+      assert.equal(r.status, 1, `${fname} 必退出码 1: ${JSON.stringify(r.report)}`);
+      assert.equal(r.report?.status, "unsupported", `${fname} 必报 unsupported`);
+      assert.ok(JSON.stringify(r.report).includes("FV_UNSUPPORTED_CONSTRUCT"), `${fname} 必报 FV_UNSUPPORTED_CONSTRUCT`);
+    }
+  });
+
+  test("FVM-3a Q1 健全性锁 R5：被导入模块仅在 .jn 写 impl Eq / @operator(\"==\") 的类型作为聚合体分量必失败关闭", () => {
+    const rCross = runVerify(
+      {
+        "Tapestry.toml": '[package]\nname = "r5pkg"\nversion = "0.1.0"\n',
+        "src/dep_eq.jni": [
+          "```jenny_decl",
+          "module dep_eq",
+          "",
+          "pub struct Imp {",
+          "    pub x: i64",
+          "}",
+          "```",
+        ].join("\n"),
+        "src/dep_eq.jn": [
+          "module dep_eq",
+          "",
+          "pub struct Imp {",
+          "    pub x: i64",
+          "}",
+          "impl Eq for Imp {",
+          "    fn eq(self, other: Imp) -> bool {",
+          "        return true",
+          "    }",
+          "}",
+        ].join("\n"),
+        "src/main.jn": [
+          "import r5pkg.dep_eq.{Imp}",
+          "",
+          "struct Wrap {",
+          "    imp: Imp",
+          "}",
+          "",
+          '@verify("contracts")',
+          "fn check_wrap() -> bool",
+          "    ensures result == false",
+          "{",
+          "    val a: Wrap = Wrap { imp: Imp { x: 1 } }",
+          "    val b: Wrap = Wrap { imp: Imp { x: 2 } }",
+          "    return a == b",
+          "}",
+          "",
+          '@verify("contracts")',
+          "fn check_tup() -> bool",
+          "    ensures result == false",
+          "{",
+          "    val a: (Imp, i64) = (Imp { x: 1 }, 0)",
+          "    val b: (Imp, i64) = (Imp { x: 2 }, 0)",
+          "    return a == b",
+          "}",
+        ].join("\n"),
+      },
+      "src/main.jn",
+    );
+    assert.equal(rCross.status, 1, `R5 跨模块 .jn 写 impl Eq 必失败关闭: ${JSON.stringify(rCross.report)}`);
+    assert.equal(rCross.report?.status, "unsupported");
+    assert.equal(getFns(rCross.report).length, 2);
+    assert.equal(getFns(rCross.report).every((f) => f.status === "unsupported"), true);
+    assert.ok(JSON.stringify(rCross.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
   });
 
   console.log(
