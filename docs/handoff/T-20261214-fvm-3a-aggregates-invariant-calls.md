@@ -189,3 +189,12 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-14 11:13:50 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261214-fvm-3a/decisions/T-20261214-fvm-3a-aggregates-invariant-calls_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-14）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【补充 A：constPrivateExplicitEq 必须逐位不变】§14.1 和 §14.4 第 2 条要把 decl_index.ts:459-469 的 constPrivateExplicitEq 改为复用 buildConservativeUserEqHeads。但保守视图不做 inherentCover 过滤，还会把 trait 默认体织入和 trait 成员上的 @operator 也算进来；现有代码只看固有 impl 的 operatorOf(m, null) === "==" 和 impl Eq 头。这样改会扩大 ctfe.ts:325 的判定范围，等于改了检查器的 CTFE 行为，与 §14.6 的空 impact-predict、FC-Q1-5“逐位不变”的说法矛盾，而且 impact_scan 大概率覆盖不到跨模块 const 场景。本单要么保留现有 constPrivateExplicitEq 逻辑不动（并入 D478 一起后续收敛），要么单列为连带修复项，补上探针（跨模块、仅 .jn 写 trait 默认体 == 的类型参与 CTFE 的 ==）并更新 impact-predict；若选对齐，只能用检查器视图（带 inherentCover），不得用 fv 保守视图。推荐前者。
+- 【补充 B：fv 侧 getPairKey 的口径】decl_index 的 pairKeyOf 依赖 frontend/surface_ast.ts#implEntityKey，但这个文件不在 E43 规则 9a 的 fv 白名单里（只允许 frontend/span.ts），user_eq.ts 也不导入它。设计卡没有写 buildConservativeUserEqHeads 给 fv 用什么 pairKey。实施时在日志里写明这个口径，并论证它只会偏向保守：pairKey 不得粗到把不同 impl 的 .jni 桩和 .jn 实现误配对；配不上时，.jni 桩会以自身 @operator 作为提供者入集，这是可以接受的。补一个单元锁：被导入模块的 .jni 固有 impl 写 @operator("==")、.jn 省略（U1），该类型头必须进入 fv 保守集合。
+- 【补充 C：检查器等价替换的实测对拍】impact_scan 只看诊断，不直接覆盖 opCands、memberCands 这些分派表。实施期请在导出副本上做一次性对拍：对 regress 语料和规范语料，比较新旧 decl_index 产出的 idx.explicitEq，以及 opCands / memberCands / memberAll 的键与提供者序列（含 viaDefault 标记和顺序），把文件数和差异数如实记进日录。同时保留两处既有顺序语义：① :389 对所有通过 implFilter 的 impl Eq 头都登记 explicitEq，包括 malformed 实体；② :646 先写 explicitEq，再对 malformed 实体跳过成员 / 算符表登记，且 trait 默认体只对非 malformed 实体织入。
+- 【补充 D：撤回变异与既有锁】§14.7 的撤回变异再加一刀：去掉 fv 传入的被导入模块 .jn 文件（只传入口文件），R5 跨模块锁必须变红。前轮的 H01/H01b、V4 构造点专属锁、V7 及全部 FVM-2/3a 锁一律保留。日志里的变异击杀数字只写实测值。
