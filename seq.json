@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 478,
+    "D": 479,
     "T": 24,
     "G": 65,
     "AF": 6,
@@ -1400,6 +1400,15 @@
       ],
       "task": "T-20261214-fvm-3a-aggregates-invariant-calls",
       "at": "2026-12-14T02:24:03.937Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D479"
+      ],
+      "task": "T-20261214-fv-hardening-and-audit-review",
+      "at": "2026-12-14T14:40:31.508Z",
+      "note": "FB1: fv 跨编码档重译契约可证出 ensures false (TCB=0) 及 inSpecExpr 吞没故障"
     }
   ]
 }
