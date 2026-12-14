@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：acdf8624
-- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h53m（Agent 2h55m + 测试 57m48s）；消耗：agy 3.56M · claude 34.46M ($13.73)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：1602f016
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h53m（Agent 2h55m + 测试 57m54s）；消耗：agy 3.56M · claude 34.46M ($13.73)
 
 ## 状态迁移
 
@@ -29,14 +29,15 @@
 | 2026-12-14 06:19:42 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261214-p23b-p39-2/decisions/T-20261214-p23b-p39-2-iter-fn-into-iterate_Q1.md |
 | 2026-12-14 11:14:15 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-14 11:34:47 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b3c83a77 |
+| 2026-12-14 11:34:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m9s · regress 7m17s · regress --catalog 0s；合计 9m26s
 - verify：通过 @636ac3b6（第 1 次，566.6s；regress 50/50）
-- 预检分步耗时：preflight 5s · regress --catalog 0s；合计 6s
-- preflight：退出码 0；regress 50/50（复用 bbd232c4）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 7s · regress --catalog 0s；合计 7s
+- preflight：退出码 0；regress 50/50（复用 636ac3b6）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 2m10s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 25s · fuzz --gc-fault 11s；合计 2m47s
 - patch_census：| 合计 | 108（+6） | 45（+2） | 7（+2） | 214 | 171（+5） | 37（+4） | 13 |
 - impact_scan：可比 9992 个，预测外 0 处

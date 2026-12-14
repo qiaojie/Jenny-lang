@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
+| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,7 +27,7 @@
 | P04 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 验收线退回：F1: In compiler/src/backend/js/gen.ts, the m=1 single-yield direct-inline  | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 | P05 | T-20261214-p23b-p39-2-iter-fn-into-iterate |         \| `backend/lower/cleanup.ts` \| 6 \| 2 \| 0 \| 0 \| 4 \| 3 \| 0 \| /    | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 | P06 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：F4 is a single local defect in C99 hoist emissi | 高 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
-| P07 | T-20261214-p23b-p39-2-iter-fn-into-iterate | Rework round 2 re-review: F4 is root-fixed and its withdrawa：Task T-20261214-p23 | 低 | 待处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
+| P07 | T-20261214-p23b-p39-2-iter-fn-into-iterate | Rework round 2 re-review: F4 is root-fixed and its withdrawa：Task T-20261214-p23 | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -150,6 +150,12 @@
 - **做了什么**：按用户拍板的边界收拢方案完成了第 3 轮返工：将解释执行后端里原先散落的两个展开上下文栈全部并入统一的函数边界快照，一次性覆盖了闭包、顶层函数、断言、常量和结构体不变式等全部七类函数边界，同时顺带清除了嵌套迭代器内层循环跳出被外层外提体误劫持的隐患。补齐了覆盖闭包、嵌套迭代器、外提体和直联体四类边界与返回、抛错传播、跳出、继续四类控制流的双后端正交矩阵，三刀撤回变异全部击杀。全部 61 条留出探针、705 项全量双端黄金差分、主控 50 项回归与预检均已通过，现可转入复核验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m2s · 测试耗时 9m27s · Token 404.9k（in 366.0k / out 38.9k / think 16.4k / cache 8.81M） · 6 轮
 - **相关产出**：提交 `b3c83a77` · [docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
+
+#### 步骤 16：主控预检（复用上一轮回归结果）（2026-12-14 11:34:57 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 636ac3b6 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7s
+- **相关产出**：提交 `1602f016`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -157,8 +163,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p23b-p39-2-iter-fn-into-iterate · Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h53m（Agent 2h55m + 测试 57m48s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h53m（Agent 2h55m + 测试 57m54s）
 - **累计 Token 与费用**：agy 3.56M · claude 34.46M ($13.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [详细流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **需你留意的任务事项（共 8 项）**：
