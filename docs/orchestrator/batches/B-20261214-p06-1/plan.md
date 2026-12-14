@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
+| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -56,7 +56,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-14 15:32:47 +09:00）
+
+- **做了什么**：已完成反引号免转义单/多行字符串与 E0119 缩进报错的第 0 步全盘摸底并提交设计卡，没有动任何实现代码。本次查出了全仓 6 处会吞掉词法诊断码的入口、10 处各自为政的字符串解码逻辑，以及跨行扫描时可能误触发自动分号或算错结束列的两个隐蔽陷阱，设计卡都给出了统一收口和防线。同时全仓同口径扫出 1 份早期评审探针文件会在落地后从报错变为通过，已提前填入影响面预测；全部设计依据在已拍板提案里都很清楚，没有需要项目负责人额外拍板的事项，可直接交验收线核对后开工。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m42s · 测试耗时 0s · Token 465.7k（in 409.1k / out 56.6k / think 30.4k / cache 9.05M） · 1 轮
+- **相关产出**：提交 `d62d6a7b` · [docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -64,9 +68,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p06-1-backtick-raw-multiline-string · P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 9m42s（Agent 9m42s + 测试 0s）
+- **累计 Token 与费用**：agy 465.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [详细流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
