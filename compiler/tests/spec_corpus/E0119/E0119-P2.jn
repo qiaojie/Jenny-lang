@@ -1,0 +1,32 @@
+// case: E0119-P2
+// spec: R14 §1.6、R16（P-06 v2.2 P06-1）：属性实参位使用反引号字符串字面量（@safe / @trusted / @verify / @operator）零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+@verify(`contracts`)
+pub struct Num {
+  pub v: i64,
+}
+
+impl Num {
+  @operator(`+`)
+  pub fn add(self, rhs: Num) -> Num {
+    return Num { v: self.v + rhs.v }
+  }
+}
+
+@trusted(`审计边界：纯整数加法`)
+pub fn add_nums(a: i64, b: i64) -> i64 {
+  val x = Num { v: a }
+  val y = Num { v: b }
+  val z: Num = x + y
+  return z.v
+}
+
+@safe(`arena 与指针同在当前函数作用域内存活`)
+pub fn read_arena_val() -> i64 {
+  val a: BumpArena = BumpArena.new(4096)
+  val p: arena Num = new arena(a) Num { v: 42 }
+  return p.v
+}

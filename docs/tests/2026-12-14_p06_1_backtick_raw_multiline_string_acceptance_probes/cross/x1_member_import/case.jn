@@ -1,0 +1,11 @@
+// X1（维度 2 成员导入）：.jni 蓝图里反引号常量经成员导入使用，值与 match 结果可区分
+module case
+import case.a.{MSG, TAG, tag_of}
+
+pub fn t() {
+  assert(MSG == "hello\\n\n  \"w\"")
+  assert(TAG == "a`b")
+  assert(tag_of(TAG) == 7)
+  assert(tag_of(MSG) == 9)
+  assert(tag_of("x") == 0)
+}

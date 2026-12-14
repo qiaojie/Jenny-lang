@@ -227,6 +227,7 @@ export const feature: SyntaxFeature = {
       const kw = p.next();
       const desc = p.peek();
       if (desc.kind !== "string") p.error(`\`test\` 后期望描述字符串，得到 \`${desc.value}\``, desc.span);
+      else if (desc.rawString === true) p.noteParseError("`test` 块描述须使用普通双引号字符串字面量 `\"...\"`（R14 附录 A `BlueprintTest`）", "将反引号字符串改写为双引号字符串字面量。", desc.span);
       p.next();
       const body = p.parseBlock();
       return { kind: "BlueprintTestBlock", desc: desc.value, body, span: mergeSpans(kw.span, body.span) };

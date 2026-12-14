@@ -15,6 +15,7 @@
 
 import { resolve as resolvePath } from "node:path";
 import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
+import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
@@ -479,47 +480,9 @@ function isHeapDyn(t: TypeExpr | null): boolean {
   return t !== null && t.kind === "TypeRef" && t.ctor === "heap" && t.inner.kind === "TypeDyn";
 }
 
-/** 字符串字面量原文 → 文本（转义与 JSON 一致；不一致时退回去引号原文） */
+/** 字符串字面量原文 → 文本（统一委托 core/string_lit.ts） */
 function unquote(raw: string): string {
-  const inner = raw.slice(1, -1);
-  let out = "";
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i];
-    if (ch !== "\\" || i + 1 >= inner.length) {
-      out += ch;
-      continue;
-    }
-    i++;
-    const esc = inner[i];
-    switch (esc) {
-      case "\\": out += "\\"; break;
-      case '"': out += '"'; break;
-      case "'": out += "'"; break;
-      case "n": out += "\n"; break;
-      case "t": out += "\t"; break;
-      case "r": out += "\r"; break;
-      case "0": out += "\0"; break;
-      case "u": {
-        if (inner[i + 1] === "{") {
-          const close = inner.indexOf("}", i + 2);
-          if (close !== -1) {
-            const cp = Number.parseInt(inner.slice(i + 2, close), 16);
-            if (!Number.isNaN(cp) && cp >= 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
-              out += String.fromCodePoint(cp);
-              i = close;
-              break;
-            }
-          }
-        }
-        out += "\\u";
-        break;
-      }
-      default:
-        out += "\\" + esc;
-        break;
-    }
-  }
-  return out;
+  return decodeJennyStringLit(raw);
 }
 
 /** 判定本次闭世界输入（含入口、配对蓝图与可达导入模块）是否出现任何 `gc` 语法节点（`TypeRef(ctor="gc")` 或 `NewExpr(head.ctor="gc")`） */
@@ -6194,7 +6157,7 @@ export class JsGen {
       case "string":
         return `rt.literal(${JSON.stringify(unquote(raw))})`;
       case "char":
-        return `rt.char(${JSON.stringify(unquote(`"${raw.slice(1, -1)}"`))})`;
+        return `rt.char(${JSON.stringify(decodeJennyCharLit(raw))})`;
       case "bool":
         return raw === "true" ? "true" : "false";
       default:

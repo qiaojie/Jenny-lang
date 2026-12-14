@@ -14,6 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BUILTIN_PRECOND_HOST, lookupBuiltinPrecondHost } from "../core/builtin_precond_hosts.ts";
+import { decodeJennyStringLit } from "../core/string_lit.ts";
 import { expandTargetAliasMethodSig } from "./builtin_target_alias.ts";
 import { PANIC_LEVELS } from "../diagnostics/registry.gen.ts";
 import { printExpr, printType } from "../frontend/ast_printer.ts";
@@ -1157,11 +1158,7 @@ function getAttrKv(attr: Attribute | undefined, key: string): string | null {
   const found = attr.args.find((a) => a.key === key);
   if (!found) return null;
   if (found.kind === "string") {
-    try {
-      return JSON.parse(found.text) as string;
-    } catch {
-      return found.text.slice(1, -1);
-    }
+    return decodeJennyStringLit(found.text);
   }
   return found.text;
 }
@@ -1408,7 +1405,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     for (const seg of extracted.segments) {
       const lexed = lex(seg.code, relPath);
       for (const ld of lexed.diagnostics) {
-        violations.push(`${relPath}:${ld.span.startLine + seg.lineOffset - 1} 词法错误：${ld.message}`);
+        const tag = ld.code ? `[${ld.code}] ` : "";
+        violations.push(`${relPath}:${ld.span.startLine + seg.lineOffset - 1} 词法错误：${tag}${ld.message}`);
       }
       const parsed = parseTokens(lexed.tokens, relPath, { allowBuiltinAttr: true });
       for (const pd of parsed.diagnostics) {
@@ -1801,7 +1799,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
         violations.push(`${fileName}: 内建 @operator 函数在 ${mappedHost} 上不得声明函数名 "${fn.name}"（P-31 #19）`);
       }
       const rawOp = opAttr.args[0]?.text ?? "";
-      const op = rawOp.startsWith('"') && rawOp.endsWith('"') ? rawOp.slice(1, -1) : rawOp;
+      const op = decodeJennyStringLit(rawOp);
       const arity = fn.params.length <= 1 ? 1 : 2;
       const opKey = `${mappedHost}\0${op}\0${arity}`;
       if (seenOperators.has(opKey)) {

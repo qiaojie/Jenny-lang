@@ -1,0 +1,33 @@
+// H05（维度 4 成对同构）：同值的双引号串与反引号串在 ==、match、const、@spin if、str/String 兼容上结论一致
+const Q1: literal = "a\\b\"c\n d"
+const Q2: literal = `
+  a\b"c
+   d
+  `
+
+fn pick(s: str) -> i64 {
+  return match s {
+    "a\\b\"c\n d" -> 1
+    _ -> 0
+  }
+}
+
+fn pick_raw(s: str) -> i64 {
+  return match s {
+    `
+    a\b"c
+     d
+    ` -> 1
+    _ -> 0
+  }
+}
+
+pub fn t() {
+  assert(Q1 == Q2)
+  assert(pick(Q2) == 1)
+  assert(pick_raw(Q1) == 1)
+  val s: String = Q2
+  assert(s == Q1)
+  val v: i64 = @spin if Q2 == "a\\b\"c\n d" { 3 } else { 4 }
+  assert(v == 3)
+}

@@ -43,7 +43,7 @@ export const COVERAGE_TABLE_REL = "compiler/tests/parser/coverage_table.ts";
 
 /** A.8 词法元素：Parser 列不适用（词法器持有，无特性登记要求） */
 const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "MetaIdent",
+  "IntLit", "FloatLit", "StringLit", "RawStringLit", "CharLit", "EscapeSeq", "Ident", "MetaIdent",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -124,6 +124,7 @@ const UNDEFINED_REF_WHITELIST: ReadonlyMap<string, string> = new Map([
   ["BinDigits", "A.8 词法示意"],
   ["OctDigits", "A.8 词法示意"],
   ["CharNoQuote", "A.8 词法示意"],
+  ["CharNoBacktick", "A.8 词法示意"],
 ]);
 
 const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
@@ -137,7 +138,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "@", // 属性前缀 Attribute（2026-10-25 1C G4）
   "$", // MetaIdent 编译期元变量前缀（R14 A.8，留待 S3-Spin-4）
   "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
-  "\"", "'", // StringLit / CharLit 的引号字面量（词法示意）
+  "\"", "'", "`", "``", // StringLit / RawStringLit / CharLit 的引号字面量与双反引号转义（词法示意）
   "\\", "0", // EscapeSeq 转义引导符与 \0（词法示意，§1.6）
   "try_as", // PostfixOp 显式可败转换 .try_as<T>()（MVP core/01 §2 强制，上下文关键字形态）
 ]);

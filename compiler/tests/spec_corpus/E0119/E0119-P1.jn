@@ -1,0 +1,35 @@
+// case: E0119-P1
+// spec: R14 §1.6（P-06 v2.2 P06-1）：单行免转义与多行闭合缩进剥离（含双反引号转义、纯空白行归一、首行非空、K=0）零诊断通过并逐字节断言
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn check_raw_strings() -> i64 {
+  val empty: literal = ``
+  val one_tick: literal = ````
+  val win_path: literal = `C:\dir\"a"\``ok```
+  val sql: literal = `
+    SELECT id, "name"
+
+      
+    FROM users
+  `
+  val head_keep: literal = `first
+      second
+    `
+  val zero_indent: literal = `
+  a
+b
+`
+  val s_view: str = win_path
+  val s_owned: String = sql
+  assert(empty == "")
+  assert(one_tick == "`")
+  assert(win_path == "C:\\dir\\\"a\"\\`ok`")
+  assert(s_view == "C:\\dir\\\"a\"\\`ok`")
+  assert(sql == "  SELECT id, \"name\"\n\n\n  FROM users")
+  assert(s_owned == "  SELECT id, \"name\"\n\n\n  FROM users")
+  assert(head_keep == "first\n  second")
+  assert(zero_indent == "  a\nb")
+  return s_view.len().as<i64>()
+}

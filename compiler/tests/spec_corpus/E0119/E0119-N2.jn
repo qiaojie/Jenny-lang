@@ -1,0 +1,12 @@
+// case: E0119-N2
+// spec: R14 §1.6、R15（P-06 v2.2 P06-1）：多行反引号字符串某非空正文行缩进少于闭合反引号基准列报 E0119
+// expect: E0119
+// mode: run
+// milestone: M5
+
+pub fn bad() -> literal {
+  return `
+    line1
+  line2
+    `
+}

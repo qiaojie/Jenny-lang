@@ -1,0 +1,25 @@
+// H04（维度 1 本地）：多行串后的 ASI 与链式调用、作实参跨行、return 紧跟多行串
+fn ml() -> literal {
+  return `
+    r1
+    r2
+    `
+}
+
+fn id(s: literal, k: i64) -> i64 {
+  return s.len().as<i64>() + k
+}
+
+pub fn t() {
+  val n: isize = `
+    abc
+    `.len()
+  val m: i64 = 1
+  val k: i64 = id(`
+    xy
+    `, 10)
+  assert(n == 3)
+  assert(m == 1)
+  assert(k == 12)
+  assert(ml() == "r1\nr2")
+}

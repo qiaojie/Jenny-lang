@@ -1,0 +1,6 @@
+// X4（维度 5 配对）：期望 E0105_JNI（ErrorVariant 文案只接受双引号串）
+module case
+
+pub fn f() -> i64 {
+  return 1
+}

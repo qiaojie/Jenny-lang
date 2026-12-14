@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub const BAD: literal = `
+    a
+  b
+    `
+pub fn f() -> i64
+```

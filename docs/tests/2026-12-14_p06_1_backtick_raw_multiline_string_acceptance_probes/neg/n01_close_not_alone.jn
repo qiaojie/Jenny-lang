@@ -1,0 +1,6 @@
+// 期望：E0119（闭合反引号紧贴正文）
+pub fn f() -> literal {
+  return `
+    a
+    b`
+}

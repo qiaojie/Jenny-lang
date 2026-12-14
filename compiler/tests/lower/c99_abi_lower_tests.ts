@@ -870,21 +870,74 @@ fn main() -> i64 { return 0 }
       assert.equal(fromCore.structuralUserDrop, true, `D397 CoreType structuralUserDrop(${c.label}) 必须为 true`);
     }
 
-    // D397 回归锁（2）：端到端检查器验证验收留出探针 d397_tuple_same_generic.jn 与 d397_struct_same_generic.jn 均报 E0202
-    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-    const probeDir = join(repoRoot, "docs", "tests", "2026-12-07_c99_0_abi_lower_acceptance_probes");
-    for (const probeName of ["d397_tuple_same_generic.jn", "d397_struct_same_generic.jn"]) {
-      const probePath = join(probeDir, probeName);
-      assert.ok(existsSync(probePath), `D397 探针文件必须存在：${probePath}`);
-      const rep = checkFile(probePath, true);
-      const codes = [
-        ...rep.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code ?? "PARSE")),
-        ...rep.paired.map((m) => m.diag.code ?? "PARSE"),
-      ];
-      assert.ok(
-        codes.some((code) => code.startsWith("E0202")),
-        `D397 端到端探针 ${probeName} 必须报 E0202，实得：[${codes.join(", ")}]`,
-      );
+    // D397 回归锁（2）：端到端检查器验证 d397_tuple_same_generic.jn 与 d397_struct_same_generic.jn 均报 E0202
+    // （2026-12-14 Q1=B：原探针随 v0.2 归档迁入只读归档目录，测试改为内置夹具源码，严守归档不作活跃夹具引用）
+    const d397Probes: readonly [string, string][] = [
+      [
+        "d397_tuple_same_generic.jn",
+        [
+          "struct S { s: []i64 }",
+          "trait Rd { fn r(self) -> i64 }",
+          "impl Rd for S { fn r(self) -> i64 { return self.s[0] } }",
+          "struct W<T> { v: T }",
+          "impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }",
+          "struct Fo<T> { v: T }",
+          "fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }",
+          "fn mk2(s: []i64) -> (Fo<i64>, Fo<W<S>>) { return (Fo<i64> { v: 1 }, Fo<W<S>> { v: W<S> { v: S { s: s } } }) }",
+          "fn mk1(s: []i64) -> Fo<W<S>> { return Fo<W<S>> { v: W<S> { v: S { s: s } } } }",
+          "fn u2(t: (Fo<i64>, Fo<W<S>>)) -> i64 { return 1 }",
+          "fn kv(own v: Vec<i64>) -> i64 { return 1 }",
+          "fn tk1(t: Fo<W<S>>, own v: Vec<i64>) -> i64 { return 1 }",
+          "fn f() -> i64 {",
+          "  var a: Vec<i64> = mkv7()",
+          "  val k: i64 = u2(mk2(a.as_slice())) + kv(own a)",
+          "  return k",
+          "}",
+          "fn main() -> void { val r: i64 = f() }",
+        ].join("\n"),
+      ],
+      [
+        "d397_struct_same_generic.jn",
+        [
+          "struct S { s: []i64 }",
+          "trait Rd { fn r(self) -> i64 }",
+          "impl Rd for S { fn r(self) -> i64 { return self.s[0] } }",
+          "struct W<T> { v: T }",
+          "impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }",
+          "struct Fo<T> { v: T }",
+          "fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }",
+          "struct Pr { a: Fo<i64>, b: Fo<W<S>> }",
+          "fn mk2(s: []i64) -> Pr { return Pr { a: Fo<i64> { v: 1 }, b: Fo<W<S>> { v: W<S> { v: S { s: s } } } } }",
+          "fn mk1(s: []i64) -> Fo<W<S>> { return Fo<W<S>> { v: W<S> { v: S { s: s } } } }",
+          "fn u2(t: Pr) -> i64 { return 1 }",
+          "fn kv(own v: Vec<i64>) -> i64 { return 1 }",
+          "fn tk1(t: Fo<W<S>>, own v: Vec<i64>) -> i64 { return 1 }",
+          "fn f() -> i64 {",
+          "  var a: Vec<i64> = mkv7()",
+          "  val k: i64 = u2(mk2(a.as_slice())) + kv(own a)",
+          "  return k",
+          "}",
+          "fn main() -> void { val r: i64 = f() }",
+        ].join("\n"),
+      ],
+    ];
+    const probeDir = mkdtempSync(join(tmpdir(), "jenny-d397-probes-"));
+    try {
+      for (const [probeName, probeSrc] of d397Probes) {
+        const probePath = join(probeDir, probeName);
+        writeFileSync(probePath, probeSrc, "utf8");
+        const rep = checkFile(probePath, true);
+        const codes = [
+          ...rep.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code ?? "PARSE")),
+          ...rep.paired.map((m) => m.diag.code ?? "PARSE"),
+        ];
+        assert.ok(
+          codes.some((code) => code.startsWith("E0202")),
+          `D397 端到端探针 ${probeName} 必须报 E0202，实得：[${codes.join(", ")}]`,
+        );
+      }
+    } finally {
+      rmSync(probeDir, { recursive: true, force: true });
     }
   });
 

@@ -1,0 +1,28 @@
+// H07（D251 关闭核对 + const 求值）：const 求值与运行期对 \u{…}、\0、\' 转义及反引号串取值一致
+const fn code_of() -> i64 {
+  val c: char = '\u{41}'
+  return c.as<u32>().as<i64>()
+}
+
+const fn tag_of() -> i64 {
+  val s: literal = "\u{4e2d}\0\'"
+  val r: literal = `\u{41}`
+  val x: i64 = match s {
+    "中\0'" -> 5
+    _ -> 0
+  }
+  val y: i64 = match r {
+    "\\u{41}" -> 7
+    _ -> 0
+  }
+  return x * 10 + y
+}
+
+pub fn t() {
+  val a: i64 = const { code_of() }
+  val b: i64 = const { tag_of() }
+  assert(a == 65)
+  assert(a == code_of())
+  assert(b == 57)
+  assert(b == tag_of())
+}

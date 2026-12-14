@@ -1,0 +1,6 @@
+// 期望：E0119（空格基准 vs 制表符正文，等长）
+pub fn f() -> literal {
+  return `
+		x
+  `
+}

@@ -1,0 +1,5 @@
+// 期望：E0112（空反引号 @safe 理由）
+@safe(``)
+pub fn f() -> i64 {
+  return 0
+}

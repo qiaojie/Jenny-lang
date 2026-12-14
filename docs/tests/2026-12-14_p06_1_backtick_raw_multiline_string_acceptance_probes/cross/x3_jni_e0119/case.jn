@@ -1,0 +1,6 @@
+// X3（维度 5 配对）：期望 E0119（来自 .jni 蓝图，不得降级为 E0105_JNI）
+module case
+
+pub fn f() -> i64 {
+  return 1
+}

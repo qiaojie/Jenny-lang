@@ -1,0 +1,20 @@
+// H01（维度 1 本地）：单行态原样保留首尾空白、制表符、反斜杠序列、注释记号、中文与 emoji
+pub fn t() {
+  val a: literal = `  lead and trail  `
+  val b: literal = `a	b`
+  val c: literal = `\n\t\0\u{41}`
+  val d: literal = `http://x/*y*/ // z`
+  val e: literal = `中文😀`
+  val f: literal = ```a```
+  val g: literal = ``````
+  assert(a == "  lead and trail  ")
+  assert(a.len() == 18)
+  assert(b == "a\tb")
+  assert(c == "\\n\\t\\0\\u{41}")
+  assert(c.len() == 12)
+  assert(d == "http://x/*y*/ // z")
+  assert(e == "中文😀")
+  assert(e.len() == 10)
+  assert(f == "`a`")
+  assert(g == "``")
+}

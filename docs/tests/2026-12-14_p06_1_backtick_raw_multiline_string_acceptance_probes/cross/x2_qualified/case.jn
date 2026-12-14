@@ -1,0 +1,13 @@
+// X2（维度 3 模块限定）：a.MSG / a.TAG / a.tag_of(`...`) 限定路径
+module case
+import case.a
+
+pub fn t() {
+  assert(a.MSG == "hello\\n\n  \"w\"")
+  assert(a.TAG == `a``b`)
+  assert(a.tag_of(`a``b`) == 7)
+  assert(a.tag_of(`
+      hello\n
+        "w"
+      `) == 9)
+}

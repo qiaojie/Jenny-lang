@@ -5,6 +5,7 @@ import { nomName } from "../../sema/type_names.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
 import { isExclusiveViewType, uniqueMoveType } from "../../sema/predicates.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
+import { decodeJennyStringLit } from "../../core/string_lit.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
 import { E0345, E0515, E0112, E0317 } from "./codes.ts";
 import {
@@ -611,7 +612,7 @@ export const validateOperatorMethod = (dc: DeclCheckCtx,
         diag(dc, E0112, `\`@operator\` 须且仅须接收单个字符串字面量参数（如 \`@operator("+")\`）`, attr.span);
       return;
     }
-    op = attr.args[0].text.slice(1, -1);
+    op = decodeJennyStringLit(attr.args[0].text);
     attrSpan = attr.span;
     // 台账 D192（用户裁定 A）：impl 写了与 trait 声明不同的算符属于签名形态违例
     if (traitOp !== null && traitOp !== op) {

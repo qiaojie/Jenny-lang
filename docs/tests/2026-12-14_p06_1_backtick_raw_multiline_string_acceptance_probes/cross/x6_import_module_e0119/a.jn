@@ -1,0 +1,10 @@
+module case.a
+
+const M: literal = `
+    ok
+	  bad
+    `
+
+pub fn g() -> i64 {
+  return 1
+}

@@ -5,7 +5,7 @@
 > **引用纪律**：本章只登记属性名、状态、类别、附着位置、参数形态与一句话作用；完整语义正文见各“定义处”所指正式章或候选卷。文法外形由 [`R14 附录 A`](./14_grammar_reference.md) `AttributeList` / `Attribute` / `AttrArg` / `AnnotatedStmt` 给出；诊断码见 [`R15`](./15_diagnostics_registry.md)，内建签名见 [`R17`](./17_builtins_registry.md)。
 > **机器校验**：`cd compiler && node src/jenny.ts attr-sync / attr-check`（由 §2 表格生成 `compiler/src/attributes/registry.gen.ts`，并校验规范正文代码块中的每个 `@名字` 均已登记；严禁破坏 §2 标题号与七列格式）
 
-> **附着位置与诊断**：属性附着位置只取文法允许的九类位置（`FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`、`Stmt`），§2 表格的“附着位置”列只能取其子集。未登记的属性名、附着位置不在登记范围内、实现属性误写于 `.jni` 蓝图或参数形态不符，一律报 `E0112_UNKNOWN_ATTRIBUTE`；登记状态为 `vnext` 的属性受特性门禁保护，报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`；`退役` 属性报 `E0112` 并给出替代写法。
+> **附着位置与诊断**：属性附着位置只取文法允许的九类位置（`FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`、`Stmt`），§2 表格的“附着位置”列只能取其子集。参数列中的“字符串字面量”涵盖普通双引号串 `StringLit` 与反引号免转义串 `RawStringLit`（按 `R14 附录 A` `AttrArg -> Literal`，判空与白名单匹配均按解码后字符串值进行，空反引号串同样触发 `E0112`）。未登记的属性名、附着位置不在登记范围内、实现属性误写于 `.jni` 蓝图或参数形态不符，一律报 `E0112_UNKNOWN_ATTRIBUTE`；登记状态为 `vnext` 的属性受特性门禁保护，报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`；`退役` 属性报 `E0112` 并给出替代写法。
 
 ---
 

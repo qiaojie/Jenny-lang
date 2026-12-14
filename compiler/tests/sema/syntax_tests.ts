@@ -56,7 +56,7 @@ function codesOf(src: string, file = "t.jn"): string[] {
     const lx = lex(seg.code, file);
     const pr = parseTokens(lx.tokens, file);
     const prelim: string[] = [];
-    for (const _d of lx.diagnostics) prelim.push(parseErrorCode(file));
+    for (const d of lx.diagnostics) prelim.push(d.code ?? parseErrorCode(file));
     for (const d of pr.diagnostics) {
       const code = d.code ?? parseErrorCode(file);
       prelim.push(code);

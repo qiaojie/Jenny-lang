@@ -134,7 +134,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["PrimaryExpr", M(`impl S {\n  fn f(self, x: i64) -> i64 requires x > 0 ensures result > old(x) {\n    val a = null\n    val b = (1, 2)\n    return self.x\n  }\n}`)],
   ["ConstBlockExpr", EX(`const {\n  1 + 2\n}`)],
   ["TypeQueryExpr", EX(`sizeof<i64>() + alignof<i64>() + typeid<i64>().as<usize>()\nval sizeof: i64 = 1`)],
-  ["Literal", EX(`true\nval b = false\nval cc = 1_000\nval d = 0xFF\nval e = 1.5e-3\nval f = "s"\nval g = 'x'`)],
+  ["Literal", EX(`true\nval b = false\nval cc = 1_000\nval d = 0xFF\nval e = 1.5e-3\nval f = "s"\nval r = \`raw\\path\`\`ok\`\`\`\nval m = \`\n  a\n  b\n\`\nval g = 'x'`)],
   ["ArrayLit", EX(`[1, 2, 3]`)],
   ["ConstructExpr", EX(`Point { x: 1, y }\nval b = NetEvent.Message { s: 1 }\nval c = Box<i64> { value: 1 }`)],
   ["ConstructHead", EX(`m.Point { x: 1 }\nval b = i64 { 42 }\nval c = [3]i64 { 1, 2, 3 }`)],
@@ -167,5 +167,5 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
 
 /** A.8 词法元素（由 tests/lexer 的语料覆盖，parser 层不重复；P-35 已移除 Brand） */
 export const LEXICAL_PRODUCTIONS: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "MetaIdent",
+  "IntLit", "FloatLit", "StringLit", "RawStringLit", "CharLit", "EscapeSeq", "Ident", "MetaIdent",
 ]);

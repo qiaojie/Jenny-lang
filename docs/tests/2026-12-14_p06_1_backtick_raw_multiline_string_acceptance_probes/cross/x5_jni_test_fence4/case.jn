@@ -1,0 +1,6 @@
+// X5（维度 5 配对）：5 反引号 jenny_test 围栏内嵌 4 反引号独占行（值为单个反引号），围栏正确提取、蓝图测试通过
+module case
+
+pub fn ticks() -> literal {
+  return "`"
+}
