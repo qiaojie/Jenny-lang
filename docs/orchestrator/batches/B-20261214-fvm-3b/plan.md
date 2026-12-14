@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
+| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261214-fvm-3b-views-generics-std-slice-ops | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单口径冲突：§1 红线严禁触碰 docs/design/specs/**（且 batch.json 将其 | 低 | 已处理 | [issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md](issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md) | — |
+| P02 | T-20261214-fvm-3b-views-generics-std-slice-ops | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求撤回变异“至少 6 刀”（并逐一列出 ①～⑥），§4 #3 的文 | 低 | 待处理 | [issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md](issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -61,6 +62,12 @@
 - **做了什么**：本轮已完成形式化验证器第四刀（视图别名、透明泛型与标准库切片实证）的开工前设计卡并提交，未改动任何实现代码。我们实测确认了现有验证套件和 Z3 求解器基线正常，把视图拆成运行时偏移长度和静态根追踪两层，既支持写穿和元组可空穿透，也顺带修好了循环条件副作用的停机漏洞并守住分支不泄漏底线。另外对照真值源查出交接单里提到的饱和取负并不存在，内建建模表已按真值源收口为 373 项并在单测中反向校对。整体方案没有需要拍板的规范悬案，仅列出 4 条工程口径请验收线顺手核对后即可动工。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m57s · 测试耗时 0s · Token 859.5k（in 783.0k / out 76.5k / think 42.2k / cache 10.05M） · 1 轮
 - **相关产出**：提交 `05e56f78` · [docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-14 15:15:07 +09:00）
+
+- **做了什么**：这一步只审实施方的施工方案：要让验证器认识切片视图、泛型元素和一整张内建算术函数表，并拿标准库 slice 操作的副本做真实求解器实证。方案方向和模块拆分都对，能从源头堵住设计文档点名的漏洞（子视图写入父切片后不可见、循环条件带副作用时死循环被误判为证毕）。我实测确认了交接单里写的 saturating_neg 在内建真值源中并不存在，方案按真值源去掉它是对的。方案还漏写了两处兜底拦截：切片里装着带不变式的结构体时如何处理，定长数组出现在结构体字段或返回值等非根位置时如何处理。这两处我作为补充要求加进交接单后放行，不需要退回重写。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m25s · 测试耗时 0s · Token 2.64M（in 54 / out 23.8k / think 15.1k / cache 2.48M） · $2.05 · 29 轮
+- **相关产出**：提交 `fa64c0b8` · [docs/handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -68,11 +75,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3b-views-generics-std-slice-ops · FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 11m57s（Agent 11m57s + 测试 0s）
-- **累计 Token 与费用**：agy 859.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 16m22s（Agent 16m22s + 测试 0s）
+- **累计 Token 与费用**：agy 859.5k · claude 2.64M ($2.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [详细流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
 - **需你留意的任务事项**：无。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单口径冲突：§1 红线严禁触碰 docs/design/specs/**（且 batch.json 将其列入 regress_affecting_paths），而 §4 #3 要求同步 docs/design/specs/proposal 卷首与总表状态行；已在设计卡“请验收线确认项 #4”建议沿用 FVM-2/FVM-3a 惯例由验收收口回填。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求撤回变异“至少 6 刀”（并逐一列出 ①～⑥），§4 #3 的文档闭环条款却写“如实记录……5 刀撤回变异结果”，同一交接单内刀数口径不一致；按更具体的 §4 #2 列举条文裁定以 6 刀为准，写入 step0_notes。
 <!-- ORCH:END:human_summary -->
