@@ -54,3 +54,13 @@ cd "$EXP/compiler" && node tests/fv/run_tests.ts
 - `p02r`：`jrt` 与 C99 `--release` 都在 `ensures` 行报 `DIVIDE_BY_ZERO`。
 - `p05r`：`jrt` 与 C99 `--release` 都在引理 `ensures` 行报 `INTEGER_OVERFLOW`。
 - `p06`：循环 `invariant` 含除零，`jrt` 通过（循环 `invariant` 运行期擦除）。
+
+## 定点复核重跑（2026-12-15，`origin/develop @ 2cbd564ff`，含 `FVM-3b`）
+
+| 探针 | 结果 |
+| :--- | :--- |
+| `p01` / `p10` / `p11` | `decreases_strict` 证伪（F1 已修） |
+| `p08` / `p09` | `verified` |
+| `p12` | 收尾 `decreases_nonneg` 仍误报（`Fm2` 排 `FVM-4`） |
+| `p02` / `p04` / `p05` / `p07` | 仍证毕（`D479` 排 `FVM-4`） |
+| `p03` / `p13` / `p14` | 与 `5986b05e1` 相同 |

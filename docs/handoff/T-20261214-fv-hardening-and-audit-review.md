@@ -120,3 +120,16 @@
   1. [`docs/design/tools/fv_hardening_and_contract_audit_design.md`](../design/tools/fv_hardening_and_contract_audit_design.md) 升版至 **`v2`（已整案拍板）**，逐项闭环附录 A 全部 **2 Blocker / 7 Major / 8 Minor**（共 17 项），文末追加 **附录 B：`v1 → v2` 独立评审修订对账表与整案拍板记录**；
   2. **附录 A 原文 18,386 字节保持逐字节零改动**（SHA-256 `cb973819d45b9aca20baac999eb395c77ae18f3f602e692b0c62cdc081201373` 前后一致）；
   3. 同步刷新 [`docs/plan/todo.md`](../plan/todo.md) 对应条目与 `FVM-4`/`FVM-5` 边界。
+
+---
+
+## `v2` 定点复核（`claude-acceptance`，2026-12-15）
+
+- **结论**：17 项评审发现全部有实质处置，**文本可以合入**。详见设计文末[附录 C](../design/tools/fv_hardening_and_contract_audit_design.md#附录-cv2-定点复核claude-acceptance2026-12-15)。
+- **须用户确认（RC1）**：`FVH-Q7 = b` 在附录 A 中没有推荐项，不属于“按推荐拍板”。选 b 时，须同批给 `P41-Q6`、`MVP-Q5` 加校准注记，并修改 `R15 §1` 第 22 行（`E08xx` 码族描述）后跑 `diag-check`。目前这三处与 `v2` 矛盾。
+- **留给实施单的 4 条 Minor**：
+  - RC2：130 位数学通道只支持 `+`/`-`/`*`，`/`/`%`/移位会内部错误，一元 `-` 无 `mathOnly`，三元乘积超 130 位；须写进 `FVM-4` 交接单。
+  - RC3：未证被调方的 `requires` 在调用点改查 `wf(R) ∧ R`。
+  - RC4：Lean 自动生成的保留名白名单。
+  - RC5：空洞检测的发散判据。
+- **实测**：在 `origin/develop @ 2cbd564ff` 上，F1 三个负例全部证伪、两个正例证毕（`FVM-3b` 已修）；`D479` 的 `p02`/`p04`/`p05`/`p07` 仍复现，`p12` 仍误报，与 `v2` 排给 `FVM-4` 的计划一致。附录 A 原文逐字节未变。
