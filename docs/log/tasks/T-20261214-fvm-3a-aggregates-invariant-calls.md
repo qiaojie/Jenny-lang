@@ -277,7 +277,7 @@
 
 ## 7. 影响面预测（`impact-predict`）
 
-本单严格限定仅修改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`，不触碰现行前端/语义/所有权/后端检查通道，预期全仓 `.jn`/`.jni` 在 `jenny check` 下诊断零变化：
+本单主体位于 `compiler/src/fv/**` 与 `compiler/tests/fv/**`；按用户 Q1 决策 A 下沉用户 `Eq` 单一真值源至新建中立模块 `compiler/src/sema/user_eq.ts` 并由 `compiler/src/verify/decl_check/decl_index.ts` 等价复用（保持 `malformed` / `inherentCover` / `U1` / `P-38 Q6` 全量口径 100% 一致），预期全仓 `.jn`/`.jni` 在 `jenny check` 下诊断零变化：
 
 ```json impact-predict
 {
@@ -446,3 +446,100 @@
    - `regress`：**50/50** 通过；
    - `regress --catalog`：**一致**。
 6. **当前状态**：**🔎 自检通过，待独立验收**。
+
+---
+
+## 14. Q1 拍板 A 结构设计卡（第 0 步：单一真值源 `sema/user_eq.ts` 下沉，2026-12-14）
+
+依据用户 Q1 决策 A（决策单 [`T-20261214-fvm-3a-aggregates-invariant-calls_Q1.md`](../../orchestrator/batches/B-20261214-fvm-3a/decisions/T-20261214-fvm-3a-aggregates-invariant-calls_Q1.md)）：放宽文件边界，将“类型的 `==` 是否由用户提供”（含 trait 默认体织入、固有覆盖过滤、配对 `.jni`/`.jn` 继承与按实例 `impl`）的权威判定下沉到中立层 `compiler/src/sema/user_eq.ts`，由 `verify/decl_check/decl_index.ts` 与 `fv/**` 共用这一份单一真值源，彻底删除 `fv/` 内自建的 `eqImplDecls` 平行扫描。
+
+### 14.1 触点全量扫描与零平行状态表核对
+
+- **实际检索目录与正则**：
+  - `compiler/src/` 检索 `explicitEq|opOfProv|viaDefault|pickProvider|traitImplMatch`：定位编译器全部用户 `Eq` 判定入口与消费点；
+  - `compiler/src/fv/` 检索 `"=="|"!="`：清点 `fv/` 全目录所有相等比较消费点。
+- **编译器侧权威判定触点清单**：
+  1. `compiler/src/verify/decl_check/decl_index.ts`：
+     - `:389` `if (key === "Eq") idx.explicitEq.add(owner)`（头级 `impl Eq` 登记）；
+     - `:459-469` `constPrivateExplicitEq`（跨模块依赖 `.jn` 私有显式 `Eq` / `@operator("==")` 收集）；
+     - `:571-646` `inherentCover` + `bpStubFns`/`opOfProv`（`U1`）+ trait 默认体织入（`viaDefault: true`）+ `idx.explicitEq.add(owner)`（头级 `==` 算符提供者登记）；
+     - `:909-911` `explicitEqFor(idx, ty)`（实例级 `traitImplMatch(idx, "Eq", ty, null) || pickProvider(idx, { kind: "op", op: "==", arity: 2 }, ty)`）。
+  2. 下游只读消费点（均通过 `idx.explicitEq` / `explicitEqFor` 消费，**无需改动**）：`decl_rules.ts:634`、`bounds.ts:668,679,699,711`、`ctfe.ts:319-328`。
+- **`fv/` 侧清理清单（100% 删除平行扫描）**：
+  - `compiler/src/fv/adt.ts`：删除 `ProgramTypeIndex.eqImplDecls`（`:213`）、`buildProgramTypeIndex` 里的 `eqImplDecls` 扫描循环（`:366-391`）、`typeExprContainsUserEq`（`:1180-1267`）、`virTypeContainsUserEq`（`:1270-1315`），并移除无用导入 `core/operator_attr.ts` 与 `pickMatchingImplDecl`；
+  - `compiler/src/fv/vir_lower.ts`：`BinaryExpr` `==`/`!=` 分支（`:795-826`）改调 `sema/user_eq.ts#typeTreeContainsUserEq`（非字面量 `NullExpr` 的聚合体操作数缺 `.ty` 时直接失败关闭）。
+- **与并行批 `B-20261214-p23b-p39-2` 文件重叠评估**：
+  - `compiler/src/sema/user_eq.ts`：全新文件（0 冲突）；
+  - `compiler/src/verify/decl_check/decl_index.ts`：仅局部替换 `explicitEq` / `constPrivateExplicitEq` / `explicitEqFor` 三处（约 25 行），与并行批 `iter fn`/`yield` 触点完全正交；
+  - `compiler/src/fv/**` 与 `compiler/tests/fv/**`：0 冲突（并行批禁改）。
+- **架构门禁合规确认**：
+  - `E37`：`compiler/src/sema/user_eq.ts` 零模块级可变状态；
+  - `E43`：`user_eq.ts` 仅导入 `core/{ast,operator_attr}.ts` 与 `sema/{type_names,type_subst}.ts`（纯单向无环 DAG，不导入 `verify/`、`backend/`、`runtime/`、`fv/`、`sema/check.ts`）；`verify/decl_check/decl_index.ts` 与 `fv/{adt,vir_lower}.ts` 均合规导入 `sema/user_eq.ts`。
+
+### 14.2 用户 `Eq` 判定全量真值表（`R03 §1.2` + `R03 §1.5 IT-4/IT-8` + `D192/U1`）
+
+| 序号 | 写法形态 | 规范依据 | `hasExplicitUserEq(ty)` | `explicitEqHeads` | `typeTreeContainsUserEq` | `fv` 行为 |
+| :-: | :--- | :--- | :-: | :-: | :-: | :--- |
+| 1 | 显式 `impl Eq for S` / 泛型 `impl<T> Eq for Box<T>` | `R03 §1.2` #1 | `true` | 含 `S`/`Box` | `true` | `FV_UNSUPPORTED_CONSTRUCT` |
+| 2 | 按实例 `impl Eq for W<i64>`（查询 `W<i64>` vs `W<u8>`） | `R03 §1.2` #1 / `IT-8` | `W<i64>: true`；`W<u8>: false` | 含 `W`（`W<u8>` 不自动派生） | `W<i64>: true` | `W<i64>` / `HW{w:W<i64>}` / `(W<i64>,i64)` 失败关闭 |
+| 3 | 固有 `impl A { @operator("==") fn eq(self, other: A) -> bool }`（含 `.jni` 写 `@operator("==")` / `.jn` 省略 U1） | `R03 §1.2` #2 / `D192` / `U1` | `true` | 含 `A` | `true` | `A` / `HA{a:A}` 失败关闭 |
+| 4 | Trait `impl Tr for A { fn eq(self, other: A) -> bool }`（`@operator("==")` 在 `impl` 或 `Tr` 成员上） | `R03 §1.2` #2 / `D192` | `true` | 含 `A` | `true` | `A` 及外层聚合体失败关闭 |
+| 5 | **Trait 默认体织入**：`trait AlwaysEq { @operator("==") fn eq(self, other: Self) -> bool { true } }` + `impl AlwaysEq for B {}`（未被 `impl` 覆写且未被 `B` 固有方法同名遮蔽） | `R03 §1.2` #2 / `IT-4` | **`true`** | 含 `B` | **`true`** | `B` / `HB{b:B}` / `(B,i64)` / `B?` / `E.A(B)` / `Box<B>` **全部失败关闭（修复 R02 `o2`、R03 `tup`/`opt`）** |
+| 6 | **泛型 Trait 默认体织入**：`impl<T> AlwaysEq for G<T> {}` | `R03 §1.2` #2 / `IT-4` | `G<i64>: true` | 含 `G` | `true` | `G<i64>` 及外层聚合体失败关闭 |
+| 7 | **固有方法遮蔽 Trait 默认体**：`impl AlwaysEq for C {}` + `impl C { fn eq(self, other: C) -> bool { ... } }`（无 `@operator("==")`） | `R03 §1.5 IT-4` | `false`（`inherentCover` 命中，默认体不织入） | 不含 `C` | `false` | 与编译器/jrt 一致（不误杀） |
+| 8 | 可空标签判空：`o == null` / `null == o`（`o: B?`，AST 含字面量 `NullExpr`） | `R02 §6` | 不经过 `Eq` | — | 不调用 | 纯 `adt_is noneCtor` 放行 |
+| 9 | 纯自动合成 `Eq` 聚合体（`struct`/`enum`/`tuple`/`T?` 全部分量均无用户 `Eq`） | `R03 §1.2` #2 | `false` | 不含 | `false` | 正常 SMT 结构相等 `=` 并证毕 |
+
+### 14.3 公共接口设计与共源契约（`compiler/src/sema/user_eq.ts`）
+
+- **`buildUserEqIndex(input: BuildUserEqIndexInput): UserEqIndex`**：
+  - 接收 `files`、`typeAliases`、可选预合并 `traits`（不传时按同口径从 `files` 合并 `TraitDecl`，保留 `.jni`/`.jn` 两侧默认体 `body` 与 `@operator` 属性）、可选 `implFilter`、可选 `isMalformedImpl`、可选 `extraImplTypeParams`、`targetPtrBytes`、`evalConstInt`、`headKey`；
+  - 严格对齐 `decl_index.ts` 提供者登记语义：
+    1. 经 `resolveImplTargetType` 展开目标别名，计算 `ownerHead` 与配对键（复用 `sema/type_subst.ts#blueprintImplTargetKey`），收敛 `.jni` 蓝图桩与 `.jn` 实现体（保留 `U1` `@operator` 继承）；
+    2. 对非 `malformed` 的 trait `impl` 检查 `tr.members` 中 `body !== null` 且未被 `ownFns` 覆写且未被固有 `impl` 同名方法遮蔽（`inherentCover` 复用 `matchImplTargetPattern`）的默认体，经 `core/operator_attr.ts#operatorOf` / `traitMemberOf` / `ownOperatorOf` 判定 `op === "==" && params.length === 2`；
+    3. 产出实例级 `entries: readonly UserEqEntry[]`（`impl_eq` 与 `op_eq`）与头级 `explicitEqHeads: ReadonlySet<string>`。
+- **`hasExplicitUserEq(index: UserEqIndex, ty: TypeExpr): boolean`**：
+  - 展开别名后，经 `sema/type_subst.ts#matchImplTargetPattern` 匹配 `index.entries`（含 `P-38 Q6` `mut []T` 只读 `[]T` 回退），作为 `decl_index.ts#explicitEqFor` 的唯一实现。
+- **`typeTreeContainsUserEq(index: UserEqIndex, ty: TypeExpr, lookup: UserEqAggregateLookup, selfType?: TypeExpr | null): boolean`**：
+  - 展开 `Self` 与别名 → 调 `hasExplicitUserEq(index, expanded)` → 递归遍历 `TypeNullable`、`TypeTuple`、结构体全部字段（含泛型实参 `substTypeParamsStatic`）、枚举全部变体 `tuplePayload` 与 `recordPayload`（含泛型实参）；以完整序列化键防环（绝不误跳过嵌套泛型 `Box<Box<B>>`）。
+
+### 14.4 改什么 / 不改什么
+
+- **改什么**：
+  1. 新增 `compiler/src/sema/user_eq.ts`；
+  2. 修改 `compiler/src/verify/decl_check/decl_index.ts`（`DeclIndex.userEqIndex`、`idx.explicitEq`、`constPrivateExplicitEq`、`explicitEqFor` 全部委托给 `sema/user_eq.ts`，删除旧重复扫描）；
+  3. 修改 `compiler/src/fv/adt.ts` 与 `compiler/src/fv/vir_lower.ts`（彻底删除 `eqImplDecls` / `typeExprContainsUserEq` / `virTypeContainsUserEq`，改为调用 `sema/user_eq.ts`）；
+  4. 扩充 `compiler/tests/fv/unit_tests.ts` 与 `compiler/tests/fv/z3_soundness_tests.ts`（补齐 `sema/user_eq` 单测、`R02 o2`、`R03 tup`/`opt`、枚举载荷 `E.A(B)`、泛型 `Box<B>`、配对 `.jni` trait 默认体织入及固有覆盖对照）。
+- **不改什么**：
+  - 不修改 `compiler/src/verify/decl_check/{bounds,decl_rules,operators,ctfe}.ts`、`compiler/src/sema/{const_eval,type_subst}.ts`、`compiler/src/{syntax,backend}/**`、`compiler/tools/**`、`docs/design/specs/**`、`library/**`、`runtime/**`、`formal/**`。
+
+### 14.5 失败关闭防线（`FC-Q1-1`～`FC-Q1-6`）
+
+| 编号 | 消费点 / 边界 | 精确防线 |
+| :-: | :--- | :--- |
+| `FC-Q1-1` | `vir_lower.ts` `BinaryExpr` `==`/`!=`（函数体与 `requires`/`ensures`/`invariant`） | 非字面量 `NullExpr` 且非标量整型/`bool`/`char` 的相等比较，必须经 `typeTreeContainsUserEq` 检查左右两侧操作数 `.ty`；任一侧缺 `.ty` 或返回 `true` 一律报 `FV_UNSUPPORTED_CONSTRUCT` |
+| `FC-Q1-2` | `TypeExpr` 聚合体分量递归 | 递归覆盖 `TypeNullable`、`TypeTuple`、`StructDecl` 全字段、`EnumDecl` 全变体 `tuplePayload` + `recordPayload`，含 `Self`、别名与泛型实参代换；完整序列化键防环，不漏嵌套泛型 |
+| `FC-Q1-3` | Trait 默认体织入与配对 `.jni`/`.jn` | 唯一复用 `core/operator_attr.ts` + `sema/type_subst.ts#blueprintImplTargetKey` / `matchImplTargetPattern`，完整识别默认体 `@operator("==")`、`U1` 省略继承与 `IT-4` 固有覆盖 |
+| `FC-Q1-4` | 可空判空与可空比较分流 | `o == null` / `null == o`（`NullExpr`）继续走 `R02 §6` 纯标签检查；`val a: B? = null; a == b`（非 `NullExpr`）走 `typeTreeContainsUserEq` 失败关闭 |
+| `FC-Q1-5` | `decl_index.ts` 等价替换无回归 | 保留 `malformed` impl 过滤、`extraImplTypeParams` 与 `P-38 Q6` `mut []T` 只读回退，保证全仓 9,996 语料 `impact_scan` 0 预期外变化 |
+| `FC-Q1-6` | 架构守卫 | `sema/user_eq.ts` 零模块级可变状态（`E37`），单向依赖仅含 `core/` 与 `sema/{type_names,type_subst}.ts`（`E43`） |
+
+### 14.6 探针维度与撤回变异计划
+
+1. **纯 Node 单元锁（`unit_tests.ts`）**：
+   - 直接测 `sema/user_eq.ts`：`impl Eq`、固有 `@operator("==")`、trait 显式 impl、trait 默认体织入、泛型 trait 默认体织入、固有方法遮蔽默认体（`IT-4`）、按实例 `W<i64>` vs `W<u8>`、配对 `.jni`/`.jn` 继承（`U1`）、`typeTreeContainsUserEq` 递归；
+   - `fv` 失败关闭矩阵追加 trait 默认体织入分量的 `struct` / `tuple` / `T?` / `enum` / 泛型用例。
+2. **真实 Z3 健全性锁（`z3_soundness_tests.ts`）**：
+   - 补入验收探针 **R02 `o2`**（`HB{b: B}`）、**R03 `tup`**（`(B, i64)`）、**R03 `opt`**（`B?`），外加枚举载荷 `E.A(B)`、泛型 `Box<B>` 与配对 `.jni` trait 默认体织入，均断言退出码 `1`、`status === "unsupported"` 且含 `FV_UNSUPPORTED_CONSTRUCT`；
+   - 保留全自动合成 `Eq` 正例与固有覆盖对照用例证毕。
+3. **`/tmp` 导出副本撤回变异**：
+   - 撤回 `sema/user_eq.ts` 中 trait 默认体织入分支 → 实测单元与 Z3 的 R02/R03 锁均立刻变红击杀。
+
+### 14.7 待用户裁定项
+
+无（Q1 已由用户于 2026-12-14 拍板选 A）。
+
+### 14.8 请验收线确认项
+
+1. **是否将 `src/sema/user_eq.ts` 同步登记进 `compiler/tools/lower_import_guard.ts` 的 `NEUTRAL_SEMA_GUARDED_FILES`**：依据 Q1 决策 A（仅授权动 `sema/**`、`verify/decl_check` 与 `fv/**`），本设计卡默认不修改 `compiler/tools/lower_import_guard.ts` 以保持最小触点；若验收线建议顺手将 `src/sema/user_eq.ts` 纳入 `NEUTRAL_SEMA_GUARDED_FILES` 锁死反向隔离，请在核对补充中明确，实施时一并补入。
+2. **固有方法遮蔽 trait 默认体（`IT-4`）口径确认**：依据 `R03 §1.5 IT-4` 与 `decl_index.ts:640`，当 `impl AlwaysEq for C {}` 同时存在不带 `@operator("==")` 的固有 `impl C { fn eq(...) }` 时，编译器不织入 trait 默认体，`sema/user_eq.ts` 保留 `inherentCover` 过滤以与编译器 100% 一致，请核对线确认。
