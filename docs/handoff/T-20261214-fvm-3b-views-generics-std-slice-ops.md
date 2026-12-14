@@ -182,3 +182,12 @@
   - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元 **19 / 19 通过**，真实 Z3 健全性套件 **59 / 59 通过**；
   - `node tools/orchestrator.ts verify`（`b2c2ac286`，耗时 128.7s，已入账）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 通过（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）、`regress` **5 / 5**（`--only E8,E19,E37,E38,E43`）、`regress --catalog` **一致**；`docs_audit.ts` 退出码 `0`。
 - **台账说明**：无需更新台账；仍严守边界红线未触碰 `docs/design/specs/**`。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方**：`claude-acceptance`（2026-12-14，复核对象 `c507d6f0`）
+- **报告**：[`docs/tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance_rework.md`](../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance_rework.md)
+- **实测摘要**：返工只补测试，`compiler/src/fv/**` 相对首轮零改动；`run_tests.ts` 19/19 + 59/59（Z3 `5.4.1`）；首轮漏测的 V1/V4/V7/V8/V9 五刀撤回变异全部被新锁击杀，V2/V5/V6 复测仍被击杀；留出探针 40/40；主控事实块 `regress --only` 5/5、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `1049648001` 缺陷 0。
+- **修法性质**：7 项交付均为根本解决，无临时措施。
+- **收尾**：本单不开、不关台账；`P-41` 提案状态行与提案总表追加“本单部分已验收”；`todo.md` 无本单待办行。
