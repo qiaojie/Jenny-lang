@@ -413,6 +413,55 @@
 
 ---
 
+## 9. 返工轮记录（2026-12-14，纯测试补强）
+
+### 9.1 做了什么（根本解决，0 临时补丁）
+
+按独立验收返工清单（仅补强测试锁，不改动 `compiler/src/fv/**` 实现逻辑），在 [`compiler/tests/fv/z3_soundness_tests.ts`](../../../compiler/tests/fv/z3_soundness_tests.ts) 末尾新增 2 组双位宽（64 位 + `--target-bits=32`）健全性锁（共 18 个函数，均为**根本解决**）：
+1. **非零父偏移成对锁（`V1`/`V7`/`V8`/`V9` 杀手，64/32 双位宽）**：
+   - 嵌套子切片偏移累加写穿（`s.slice_mut(2, 3).slice_mut(1, 2)` 写 `[1]` 落根 `s[4]` 证毕、宣称 `s[3]` 证伪，参考 `H02`）；
+   - 非零偏移子视图直接下标读（`s.slice(2, 3)[1] == s[3]` 证毕、`== s[1]` 证伪）及模块化调用 `clear_at(t, 1)` 对子视图实参 `ensures` 偏移平移（`s[2] == 0` 证毕、`s[1] == 0` 证伪）与返回视图未知偏移保护（参考 `H20`）；
+   - 非零偏移子视图 `swap(0, 1)`（`s[1]`/`s[2]` 互换且 `s[0]` 不变证毕、宣称 `s[0] == old(s[1])` 证伪）及私有助手有界内联绑定非零偏移子视图（参考 `H21`）；
+   - 非零偏移子视图上 `split_at_mut(1)` 的尾视图写穿（落根 `s[2]` 证毕、宣称 `s[1]` 证伪，参考 `H32`）。
+2. **`BitVec` 档 `slice`/`slice_mut` `start + count` 数学求和溢出锁（`V4` 杀手，64/32 双位宽）**：
+   - 含位运算强制走 `BitVec` 档，分别在 64 位（`cnt > 9223372036854775807 - st`）与 `--target-bits=32`（`cnt > 2147483647 - st`）下对根切片与非零偏移子视图触发 `start + count` 数学溢出，断言 `encoding === "bitvec"` 且精确报 `slice_index_bounds` 证伪（参考 `H24`/`H25`）。
+- **台账说明**：无需更新台账。
+
+### 9.2 返工提交记录
+
+1. `b2c2ac286`：`[agy-code] test(compiler): 补齐非零父偏移成对锁与 BitVec 切片数学溢出锁`（仅修改 `compiler/tests/fv/z3_soundness_tests.ts`）
+2. 本次文档收尾提交：仅更新本任务日志与交接单文末 `## 完成情况汇总（返工）`。
+
+### 9.3 提交态实测结果（`b2c2ac286`，Z3 `5.4.1`）
+
+- `cd compiler && npm run typecheck`：**0 错误**；
+- `cd compiler && node tests/fv/run_tests.ts`：
+  - 纯 Node 单元与 SMT-LIB2 快照套件：**19 / 19 通过**；
+  - 真实 Z3 健全性套件：**59 / 59 通过**（非线性乘除 5 目标：证毕 4、证伪 1、unknown 0，耗时 1577ms）；
+  - `std.slice.ops` 副本实测：64 位 `chunks_mut=16ms(6g)`、`reverse=10ms(12g)`、`rotate_left=9ms(6g)`、`rotate_right=10ms(7g)`、`split_at=7ms(6g)`、`split_first_mut=7ms(3g)`；32 位 `chunks_mut=17ms(6g)`、`reverse=10ms(12g)`、`rotate_left=10ms(6g)`、`rotate_right=9ms(7g)`、`split_at=8ms(6g)`、`split_first_mut=7ms(3g)`；
+- `node tools/orchestrator.ts verify`（提交 `b2c2ac286`，耗时 128.7s，已由主控入账）：
+  - `preflight`：通过（已跳过第 2 项三件套闭环留待 PREFLIGHT 核对）；
+  - `impact_scan` 预测比对：**PASS**（0 项预期外变化）；
+  - `patch_census` 自动实跑：**PASS**（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）；
+  - `formal/` 门禁：SKIP；
+  - `regress`：**5 / 5**（`--only E8,E19,E37,E38,E43`）；
+  - `regress --catalog`：**一致**；
+- `node compiler/tools/docs_audit.ts`：退出码 `0`。
+
+### 9.4 验收脚本 `mutate.py` 隔离导出副本撤回变异实测（5 / 5 全部击杀）
+
+在 `/tmp` 隔离导出副本（`git archive HEAD` @ `b2c2ac286`）上使用 [`mutate.py`](../../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_probes/mutate.py) 逐刀变异并运行完整 `node tests/fv/run_tests.ts`：
+
+| 变异编号 | 撤回目标（`mutate.py`） | 实测结果 | 击杀测试块 |
+| :-: | :--- | :---: | :--- |
+| **`V1`** | `views.ts#lowerViewSliceOp` 撤回父偏移累加（`newOff = startVal`） | **KILLED** (`rc=1`) | `FVM-3b 非零父偏移成对锁` |
+| **`V4`** | `views.ts#lowerViewSliceOp` `start + count` 去掉 `mathOnly: true` | **KILLED** (`rc=1`) | `FVM-3b BitVec 档 slice/slice_mut start+count 数学求和溢出锁` |
+| **`V7`** | `views.ts#lowerIndexExpr` 读下标撤回父偏移（`absIdx = idxVal`） | **KILLED** (`rc=1`) | `FVM-3b 非零父偏移成对锁` |
+| **`V8`** | `views.ts#lowerViewSplitAtMut` 尾视图撤回父偏移（`tailOff = midVal`） | **KILLED** (`rc=1`) | `FVM-3b 非零父偏移成对锁` |
+| **`V9`** | `views.ts#lowerViewSwap` 交换下标撤回父偏移（`absI = iVal; absJ = jVal`） | **KILLED** (`rc=1`) | `FVM-3b 非零父偏移成对锁` |
+
+---
+
 ## 需留意事项（告知）
 
 - **真值源核对**：交接单 §2.3 提及的 `saturating_neg` 经查不在现行 `R02 §1.3` / `library/builtin/scalars.jni` / `builtins.gen.ts` 中，已按真值源收口为 373 键封闭表并通过 `unit_tests.ts` #18 反向校对与禁 `saturating_neg` 断言。

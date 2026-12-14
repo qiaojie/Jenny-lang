@@ -164,3 +164,21 @@
   1. 在 `compiler/tests/fv/z3_soundness_tests.ts` 补非零父偏移成对锁（正确落点证毕、错误落点宣称证伪）：子视图的子视图 `slice_mut` 写（参考 `H02`）、子视图读下标与模块化调用对子视图实参的 `ensures` 平移（参考 `H20`）、子视图 `swap`（参考 `H21`）、非零偏移子视图上 `split_at_mut` 尾视图写（参考 `H32`）；
   2. 补 BitVec 档 `start + count` 数学求和锁：函数含位运算，64 位与 `--target-bits=32` 下以 `cnt > ISIZE_MAX - st` 强制数学溢出，必须报 `slice_index_bounds`（参考 `H24`/`H25`）；
   3. 在导出副本上实测 V1/V4/V7/V8/V9 五刀（`mutate.py`）全部被 `node tests/fv/run_tests.ts` 击杀，记入任务日志；完成后在本文末追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与分支**：`agy-code`（实施线，返工） / `orch/T-20261214-fvm-3b-views-generics-std-slice-ops`
+- **返工提交**：`b2c2ac286`（补齐非零父偏移成对锁与 `BitVec` 切片数学溢出锁，仅改动 `compiler/tests/fv/z3_soundness_tests.ts`，未改动 `compiler/src/fv/**`）及本次文档收尾提交
+- **任务日志**：[`docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md`](../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md)（§9 返工轮记录）
+- **返工清单逐项闭环（全部根本解决，0 临时补丁）**：
+  1. 在 `compiler/tests/fv/z3_soundness_tests.ts` 补齐 64/32 双位宽非零父偏移成对锁：嵌套子切片 `slice_mut` 写穿（参考 `H02`）、非零偏移子视图直接下标读与模块化调用对子视图实参 `ensures` 平移及返回视图未知偏移保护（参考 `H20`）、非零偏移子视图 `swap` 与内联助手子视图写（参考 `H21`）、非零偏移子视图 `split_at_mut` 尾视图写穿（参考 `H32`）；
+  2. 补齐 `BitVec` 档 `slice`/`slice_mut` `start + count` 数学求和溢出锁（64 位与 `--target-bits=32` 双位宽，强制 `cnt > ISIZE_MAX - st` 且断言 `encoding === "bitvec"` 与 `slice_index_bounds` 证伪，参考 `H24`/`H25`）；
+  3. 在 `/tmp` 隔离导出副本上使用验收脚本 `mutate.py` 实测 `V1`/`V4`/`V7`/`V8`/`V9` 五刀撤回变异，**5 / 5 全部被 `node tests/fv/run_tests.ts` 击杀**。
+- **提交态实测数字（`b2c2ac286`，Z3 `5.4.1`）**：
+  - `cd compiler && npm run typecheck`：**0 错误**；
+  - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元 **19 / 19 通过**，真实 Z3 健全性套件 **59 / 59 通过**；
+  - `node tools/orchestrator.ts verify`（`b2c2ac286`，耗时 128.7s，已入账）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 通过（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）、`regress` **5 / 5**（`--only E8,E19,E37,E38,E43`）、`regress --catalog` **一致**；`docs_audit.ts` 退出码 `0`。
+- **台账说明**：无需更新台账；仍严守边界红线未触碰 `docs/design/specs/**`。
