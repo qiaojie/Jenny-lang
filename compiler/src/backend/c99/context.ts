@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { ArenaGetParent, ArenaGetRole } from "../../core/arena_access.ts";
+import { decodeJennyCharCodePoint, decodeJennyStringLit } from "../../core/string_lit.ts";
 import {
   lastTypeArgs,
   type Block,
@@ -133,70 +134,14 @@ export function strHash32NonZeroBytes(bytes: Uint8Array): number {
   return h === 0 ? 1 : h;
 }
 
-/** 解析 Jenny 字符串字面量原文（含首尾引号）为真实 UTF-8 字符串 */
+/** 解析 Jenny 字符串字面量原文（含首尾引号）为真实 UTF-8 字符串（统一委托 core/string_lit.ts） */
 export function unquoteJennyString(raw: string): string {
-  if (raw.length >= 6 && raw.startsWith('"""') && raw.endsWith('"""')) {
-    let inner = raw.slice(3, -3);
-    if (inner.startsWith("\r\n")) inner = inner.slice(2);
-    else if (inner.startsWith("\n")) inner = inner.slice(1);
-    return inner;
-  }
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    const inner = raw.slice(1, -1);
-    let out = "";
-    for (let i = 0; i < inner.length; i += 1) {
-      const ch = inner[i]!;
-      if (ch !== "\\") {
-        out += ch;
-        continue;
-      }
-      i += 1;
-      const esc = inner[i];
-      if (esc === undefined) break;
-      switch (esc) {
-        case "n": out += "\n"; break;
-        case "r": out += "\r"; break;
-        case "t": out += "\t"; break;
-        case "0": out += "\0"; break;
-        case "\\": out += "\\"; break;
-        case '"': out += '"'; break;
-        case "'": out += "'"; break;
-        case "x": {
-          const hex = inner.slice(i + 1, i + 3);
-          out += String.fromCharCode(parseInt(hex, 16));
-          i += 2;
-          break;
-        }
-        case "u": {
-          if (inner[i + 1] === "{") {
-            const close = inner.indexOf("}", i + 2);
-            if (close > i + 2) {
-              const cp = parseInt(inner.slice(i + 2, close), 16);
-              out += String.fromCodePoint(cp);
-              i = close;
-              break;
-            }
-          }
-          out += esc;
-          break;
-        }
-        default:
-          out += esc;
-          break;
-      }
-    }
-    return out;
-  }
-  return raw;
+  return decodeJennyStringLit(raw);
 }
 
-/** 解析 Jenny 字符字面量原文（含首尾单引号）为 Unicode 标量值码点 */
+/** 解析 Jenny 字符字面量原文（含首尾单引号）为 Unicode 标量值码点（统一委托 core/string_lit.ts） */
 export function unquoteJennyChar(raw: string): number {
-  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-    const s = unquoteJennyString(`"${raw.slice(1, -1).replace(/"/g, '\\"')}"`);
-    return s.codePointAt(0) ?? 0;
-  }
-  return raw.codePointAt(0) ?? 0;
+  return decodeJennyCharCodePoint(raw);
 }
 
 /** 只读指针唯一拼写入口定义在中立层 lower/layout.ts（abi.ts 的形参类型也要用），此处再导出供 backend/c99 各发射模块使用（D436） */

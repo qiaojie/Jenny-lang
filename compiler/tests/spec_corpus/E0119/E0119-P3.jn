@@ -1,0 +1,28 @@
+// case: E0119-P3
+// spec: R14 §1.6、R19 §3（P-06 v2.2 P06-1）：const 声明、const fn 与 const { ... } 中使用单/多行反引号串零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+const PATH_RAW: literal = `C:\data\test`
+
+const BLOCK_RAW: literal = `
+  line1
+  line2
+`
+
+const fn raw_tag() -> i64 {
+  val s: literal = `a``b\c`
+  return match s {
+    `a``b\c` -> 5
+    _ -> 0
+  }
+}
+
+pub fn check_const_raw() -> i64 {
+  val n: i64 = const { raw_tag() }
+  assert(PATH_RAW == "C:\\data\\test")
+  assert(BLOCK_RAW == "line1\nline2")
+  assert(n == 5)
+  return n
+}

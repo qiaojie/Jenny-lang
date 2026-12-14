@@ -13,6 +13,7 @@
 //      零模块级可变状态（过 E37 与 E43 双向守卫）。
 // ============================================================================
 
+import { decodeJennyCharLit, decodeJennyStringLit } from "../core/string_lit.ts";
 import {
   type Block,
   type CallExpr,
@@ -1279,32 +1280,11 @@ function typeExprOfRtVal(v: RtVal, span: SourceSpan): TypeExpr | null {
 }
 
 function decodeCharLit(raw: string): string {
-  const inner = raw.slice(1, -1);
-  if (!inner.startsWith("\\")) return inner;
-  switch (inner) {
-    case "\\n": return "\n";
-    case "\\t": return "\t";
-    case "\\r": return "\r";
-    case "\\0": return "\0";
-    case "\\'": return "'";
-    case '\\"': return '"';
-    case "\\\\": return "\\";
-    default: {
-      try {
-        return JSON.parse(`"${inner}"`) as string;
-      } catch {
-        return inner;
-      }
-    }
-  }
+  return decodeJennyCharLit(raw);
 }
 
 function decodeStrLit(raw: string): string {
-  try {
-    return JSON.parse(raw) as string;
-  } catch {
-    return raw.slice(1, -1);
-  }
+  return decodeJennyStringLit(raw);
 }
 
 function lookupLocal(frame: EvalFrame, name: string): Cell | null {

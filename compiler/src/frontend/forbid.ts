@@ -20,6 +20,7 @@ export const E0115 = "E0115_PUB_ITEM_NOT_IN_BLUEPRINT";
 export const E0116 = "E0116_NUMERIC_MEMBER_ACCESS";
 export const E0117 = "E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED";
 export const E0118 = "E0118_PRIVATE_ITEM_IN_BLUEPRINT";
+export const E0119 = "E0119_MULTILINE_STRING_INDENT";
 export const E0223 = "E0223_OWN_REPEATED";
 export const W0304 = "W0304_AMBIGUOUS_NULLABLE_ELEMENT";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
@@ -43,6 +44,7 @@ export const FIX_E0108 = "这个 pub fn (mut self) 改了字段。在签名上�
 export const FIX_E0116 = "元组分量请改写为 `t.p0` / `t.p1`（按位置命名为 `p0, p1, ...`）；数组 / 切片下标请改写为 `a[0]`。";
 export const FIX_E0117 = "类型参数包 `<...T>` 与包字段 `...p: T` 第一步仅限 `@builtin` 内建蓝图，用户代码请改用固定类型形参或元组类型 `(A, B)`。";
 export const FIX_E0118 = "给 .jni 蓝图中的顶层声明加上 pub 或 pkg 可见性修饰符，或将模块内私有声明移至配对的 .jn 实现文件。";
+export const FIX_E0119 = "将多行反引号字符串的闭合反引号置于独立新行，并使所有非空正文行以闭合反引号前的空白（空格/制表符逐字节一致）作为精确前缀，或将闭合反引号左移至合适缩进列。";
 
 /** 词法/语法诊断的码。`.jni` 与 `.jn` 分开；其余路径按实现文件计。 */
 export function parseErrorCode(file: string): typeof E0105_JNI | typeof E0105_JN {

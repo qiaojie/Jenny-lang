@@ -1,0 +1,29 @@
+// case: E0119-P5
+// spec: R14 §1.6、R01 §4（P-06 v2.2 P06-1）：match 与 is 字符串字面量模式使用单/多行反引号串零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn classify(s: str) -> i64 {
+  return match s {
+    `C:\bin` -> 1
+    `a``b` -> 2
+    `
+      k1
+      k2
+    ` -> 3
+    _ -> 0
+  }
+}
+
+pub fn check_match_raw() -> i64 {
+  val a: i64 = classify("C:\\bin")
+  val b: i64 = classify("a`b")
+  val c: i64 = classify("k1\nk2")
+  val d: i64 = classify("other")
+  assert(a == 1)
+  assert(b == 2)
+  assert(c == 3)
+  assert(d == 0)
+  return a + b * 10 + c * 100
+}

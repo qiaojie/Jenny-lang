@@ -43,9 +43,9 @@ import { resolveTargetConfig, type TargetConfigOverrides } from "./target_config
 export type { GcPolicyOptions, SemaDiagnostic, TargetConfigOverrides };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
 
-/** 词法/语法诊断（含尚未打码的 null）不跑语义。E0109 与 E0101–E0103 不挡。 */
+/** 词法/语法诊断（含尚未打码的 null 与 E0119 缩进违例）不跑语义。E0109 与 E0101–E0103 不挡。 */
 export function blocksSema(code: string | null): boolean {
-  return code === null || code.startsWith("E0105") || code.startsWith("E0116");
+  return code === null || code.startsWith("E0105") || code.startsWith("E0116") || code.startsWith("E0119");
 }
 
 /**

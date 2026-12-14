@@ -160,8 +160,8 @@ export function loadFile(file: string, allowVnext: boolean, runFeatureGate = tru
       ...lexed.diagnostics.map((d) => ({
         message: `[词法] ${d.message}`,
         span: d.span,
-        code: parseErrorCode(file),
-        fixRecipe: FIX_E0105,
+        code: d.code ?? parseErrorCode(file),
+        fixRecipe: d.fixRecipe ?? FIX_E0105,
       })),
       ...parsed.diagnostics.map((d) => fromParse(file, d)),
     ];

@@ -1,0 +1,9 @@
+// case: E0105-N58
+// spec: R14 §1.6（P-06 v2.2 P06-1）：奇数个连续反引号（```）在双反引号转义后到达 EOF 未闭合报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn bad() -> literal {
+  return ```
+}

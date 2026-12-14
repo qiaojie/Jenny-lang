@@ -595,9 +595,9 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
     const pr = parseTokens(lx.tokens, path);
     for (const d of lx.diagnostics) {
       parseDiags.push({
-        code: parseErrorCode(path),
+        code: d.code ?? parseErrorCode(path),
         message: `[词法] ${d.message}`,
-        fixRecipe: FIX_E0105,
+        fixRecipe: d.fixRecipe ?? FIX_E0105,
         span: d.span,
       });
     }

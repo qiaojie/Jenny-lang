@@ -51,10 +51,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（153 条产生式无一遗漏；2026-12-14 P-23b v1.2 增 IterFnDecl / IterReturnSpec；此前 151） ---------
-test("覆盖表条目 = 153 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（154 条产生式无一遗漏；2026-12-14 P-06 v2.2 P06-1 增 RawStringLit；此前 153：P-23b v1.2） ---------
+test("覆盖表条目 = 154 条产生式全集（A.8 八条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 153);
+  assert.equal(all.size, 154);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -561,6 +561,59 @@ test("FVM-2 CLI：jenny verify 懒加载入口对缺失目标返回退出码 1�
   assert.equal(report.status, "static_error");
   assert.equal(report.target, "demo.jn");
   assert.equal(report.errors[0]?.code, "FV_TARGET_NOT_FOUND");
+});
+
+test("P06-1 非 Literal 位置（import c / ErrorVariant / BlueprintTest）拒收反引号串报 E0105", () => {
+  const cases: readonly (readonly [string, string])[] = [
+    ["import c", M("import c `libfoo.so` as foo")],
+    ["ErrorVariant", M("error E {\n  Bad = `msg`\n}")],
+    ["BlueprintTest", M("test `case` {\n  val x = 1\n}")],
+  ];
+  for (const [label, src] of cases) {
+    const r = parse(src, `<p06-1-${label}>.jn`);
+    assert.ok(
+      r.diagnostics.some((d) => (d.code ?? "").startsWith("E0105") || d.message.includes("双引号")),
+      `${label} 收到反引号串应报 E0105，实得：${fmtDiags(r.diagnostics)}`,
+    );
+  }
+});
+
+test("P06-1 打印器往返恒等（E8）：单/多行反引号串含换行、反斜杠、双引号、反引号、控制符与 emoji 往返 AST 全等", () => {
+  const ctrl = "\x01\x1b\x7f";
+  const src = M(
+    `@verify(\`contracts\`)\n` +
+      `@trusted(\`TCB: 含"引号"与\\反斜杠与\`\`反引号\`\`与中文\`)\n` +
+      `fn f(s: str) -> literal {\n` +
+      `  val a: literal = \`C:\\dir\\"a"\\\`\`ok\`\`\`\n` +
+      `  val b: literal = \`${ctrl}中文🚀\`\n` +
+      `  val m: literal = \`\n` +
+      `    SELECT "id"\n` +
+      `\n` +
+      `    FROM t\n` +
+      `  \`\n` +
+      `  val k: i64 = match s {\n` +
+      `    \`x\\y\` -> 1\n` +
+      `    _ -> 0\n` +
+      `  }\n` +
+      `  return m\n` +
+      `}`,
+  );
+  const first = parse(src, "<p06-rt-1>.jn");
+  assert.deepEqual(first.diagnostics, [], fmtDiags(first.diagnostics));
+  const printed = printModule(first.ast);
+  const second = parse(printed, "<p06-rt-2>.jn");
+  assert.deepEqual(second.diagnostics, [], `打印结果回读报错：\n${printed}\n${fmtDiags(second.diagnostics)}`);
+  assert.ok(astEquivalent(first.ast, second.ast), `往返后 AST 不等价：\n${printed}`);
+});
+
+test("P06-1 同行多语句交互：多行反引号串后同行无 `;` 报 E0105，换行接下条语句零诊断", () => {
+  const bad = M("fn f() -> i64 {\n  val a: literal = `\n    hi\n  ` val b: i64 = 1\n  return b\n}");
+  const rb = parse(bad, "<p06-semi-bad>.jn");
+  assert.ok(rb.diagnostics.some((d) => (d.code ?? "").startsWith("E0105")), fmtDiags(rb.diagnostics));
+
+  const ok = M("fn f() -> i64 {\n  val a: literal = `\n    hi\n  `\n  val b: i64 = 1\n  return b\n}");
+  const ro = parse(ok, "<p06-semi-ok>.jn");
+  assert.deepEqual(ro.diagnostics, [], fmtDiags(ro.diagnostics));
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

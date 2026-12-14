@@ -204,6 +204,7 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   IntLit: LEXICAL,
   FloatLit: LEXICAL,
   StringLit: LEXICAL,
+  RawStringLit: LEXICAL,
   CharLit: LEXICAL,
   EscapeSeq: LEXICAL,
   Ident: LEXICAL,

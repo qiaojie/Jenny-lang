@@ -15,6 +15,7 @@ import {
   type Stmt,
 } from "./ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
+import { decodeJennyStringLit } from "./string_lit.ts";
 
 /** P-07 §3.4.3：语句级 `@safe` 合法附着的 6 类简单语句 */
 export const STMT_SAFE_ALLOWED: ReadonlySet<Stmt["kind"]> = new Set([
@@ -36,26 +37,21 @@ export interface SafeScopeInfo {
   readonly reason: string;
 }
 
-/** 合法 `@safe("非空申明")`：恰有 1 个字符串实参且去掉首尾引号后非空 */
+/** 合法 `@safe("非空申明")`：恰有 1 个字符串实参且解码后非空 */
 export function isValidSafeAttr(a: Attribute): boolean {
   return (
     a.name === "safe" &&
     a.args.length === 1 &&
     a.args[0]?.kind === "string" &&
-    a.args[0].text.length > 2
+    decodeJennyStringLit(a.args[0].text) !== ""
   );
 }
 
-/** 从合法 `@safe("...")` 属性中提取申明理由文本（去掉首尾引号） */
+/** 从合法 `@safe("...")` 属性中提取申明理由文本（统一经 core/string_lit.ts 解码） */
 export function extractSafeReason(a: Attribute): string {
   const arg = a.args[0];
   if (arg === undefined || arg.kind !== "string" || arg.text.length < 2) return "";
-  const raw = arg.text;
-  try {
-    return JSON.parse(raw) as string;
-  } catch {
-    return raw.slice(1, -1);
-  }
+  return decodeJennyStringLit(arg.text);
 }
 
 function posLe(l1: number, c1: number, l2: number, c2: number): boolean {

@@ -21,7 +21,7 @@ function checkDiags(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false):
   const { file, diagnostics: parseD } = parseTokens(tokens, "const_fn_case.jn");
   if (lexD.length > 0 || parseD.length > 0) {
     return [
-      ...lexD.map((d) => ({ code: "E0105_JN_PARSE_ERROR", message: d.message })),
+      ...lexD.map((d) => ({ code: d.code ?? "E0105_JN_PARSE_ERROR", message: d.message })),
       ...parseD.map((d) => ({ code: d.code ?? "PARSE_ERR", message: d.message })),
     ];
   }

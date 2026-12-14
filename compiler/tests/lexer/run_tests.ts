@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { lex, type Token } from "../../src/frontend/lexer.ts";
+import { decodeJennyCharCodePoint, decodeJennyCharLit, decodeJennyStringLit, encodeJennyStringLit } from "../../src/core/string_lit.ts";
+import { E0119 } from "../../src/frontend/forbid.ts";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { renderSpan } from "../../src/frontend/span.ts";
 import { KEYWORDS } from "../../src/grammar/jenny_grammar.spec.ts";
@@ -351,6 +353,171 @@ test("fence：S2.8-1 解析 expect= / expect=- / skip=m6 与非法属性落 unkn
   assert.deepEqual(r.segments[1].expect, []);
   assert.equal(r.segments[2].skip, "m6");
   assert.deepEqual(r.segments[3].unknownAttrs, ["foo=bar", "skip=m99", "expect="]);
+});
+
+// ---------------------------------------------------------------------------
+// P-06 v2.2 P06-1：反引号单/多行免转义字面量、统一编解码双射、ASI 与 E0119
+// ---------------------------------------------------------------------------
+
+test("P06-1 编解码双射：7 种规范转义优先、C0/DEL 用 \\u{...}、UTF-8/emoji 无损、字符转义全集", () => {
+  const samples = [
+    "",
+    "plain ascii",
+    'quote" and \'single\' and `backtick` and \\slash\\',
+    "line1\nline2\r\t\0end",
+    "\x01\x1b\x7f",
+    "中文 UTF-8 与 🚀 emoji 混合\n\\\"\0\x01\x1b\x7f",
+  ];
+  for (const s of samples) {
+    const enc = encodeJennyStringLit(s);
+    assert.equal(enc[0], '"');
+    assert.equal(enc[enc.length - 1], '"');
+    assert.equal(decodeJennyStringLit(enc), s, `双射失败：${JSON.stringify(s)} -> ${enc}`);
+    // 重新过词法器零诊断且产出一致解码
+    const lr = lex(enc, "rt.jn");
+    assert.deepEqual(lr.diagnostics, [], `编码串应可被词法器零诊断重读：${enc}`);
+    assert.equal(decodeJennyStringLit(lr.tokens[0]!.value), s);
+  }
+  // 优先使用 7 种规范转义（单引号不转义，仅 C0/DEL 用 \u{...}）
+  assert.equal(encodeJennyStringLit("\\\"\n\t\r\0'"), '"\\\\\\"\\n\\t\\r\\0\'"');
+  assert.equal(encodeJennyStringLit("\x01\x1b\x7f"), '"\\u{1}\\u{1b}\\u{7f}"');
+  // 字符字面量解码全集（含 D251）
+  assert.equal(decodeJennyCharCodePoint("'\\u{10FFFF}'"), 0x10ffff);
+  assert.equal(decodeJennyCharCodePoint("'\\u{5A}'"), 0x5a);
+  assert.equal(decodeJennyCharCodePoint("'\\0'"), 0);
+  assert.equal(decodeJennyCharLit("'\"'"), '"');
+  assert.equal(decodeJennyCharLit("'\\\"'"), '"');
+  assert.equal(decodeJennyCharLit("'\\''"), "'");
+});
+
+test("P06-1 单行反引号免转义：空串 / 单反引号 / 双反引号转义 / 反斜杠与双引号原样保留", () => {
+  const cases: readonly (readonly [string, string])[] = [
+    ["``", ""],
+    ["````", "`"],
+    ["`a``b`", "a`b"],
+    ["```a```", "`a`"],
+    ['`C:\\dir\\"a"\\``ok```', 'C:\\dir\\"a"\\`ok`'],
+    ["`  keep spaces  `", "  keep spaces  "],
+    ["`中文\\n不转义\\t\\0`", "中文\\n不转义\\t\\0"],
+  ];
+  for (const [src, want] of cases) {
+    const ts = tokensOf(src);
+    assert.equal(ts.length, 1, src);
+    assert.equal(ts[0]!.kind, "string");
+    assert.equal(ts[0]!.rawString, true);
+    assert.equal(decodeJennyStringLit(ts[0]!.value), want, src);
+  }
+});
+
+test("P06-1 多行反引号缩进剥离：8 项边界情形（双反引号独占行 / 首行非空 / K=0 / 纯空白行 / CRLF / 独立 CR / 空多行 / 尾随换行）", () => {
+  // ③ 含连续双反引号且独占行
+  const r3 = tokensOf("`\n  ````\n  ``\n  `");
+  assert.equal(decodeJennyStringLit(r3[0]!.value), "``\n`");
+  // ④ 首行非空且后续行剥缩进
+  const r4 = tokensOf("`first\n    second\n  `");
+  assert.equal(decodeJennyStringLit(r4[0]!.value), "first\n  second");
+  // ⑤ 闭合 ` 在第 0 列（K=0）
+  const r5 = tokensOf("`\n  a\nb\n`");
+  assert.equal(decodeJennyStringLit(r5[0]!.value), "  a\nb");
+  // ⑥ 含空行与纯空白正文行（短于 K 与长于 K 均归一为空串）
+  const r6 = tokensOf("`\n    a\n\n  \n      \n    b\n    `");
+  assert.equal(decodeJennyStringLit(r6[0]!.value), "a\n\n\n\nb");
+  // ⑧ CRLF 与独立 CR 归一化
+  const r8a = tokensOf("`\r\n  a\r\n  b\r\n  `");
+  const r8b = tokensOf("`\r  a\r  b\r  `");
+  assert.equal(decodeJennyStringLit(r8a[0]!.value), "a\nb");
+  assert.equal(decodeJennyStringLit(r8b[0]!.value), "a\nb");
+  // 空多行串与尾随换行
+  assert.equal(decodeJennyStringLit(tokensOf("`\n`")[0]!.value), "");
+  assert.equal(decodeJennyStringLit(tokensOf("`  \n  `")[0]!.value), "");
+  assert.equal(decodeJennyStringLit(tokensOf("`\n  hello\n\n  `")[0]!.value), "hello\n");
+});
+
+test("P06-1 ASI 交互与跨行 span：return 后多行反引号串不误插 ASI 分号，endLine/endCol 精确落闭合反引号", () => {
+  const src = "fn f() -> literal {\n  return `\n    hi\n  `\n  val x = 1\n}\n";
+  const ts = tokensOf(src);
+  const retIdx = ts.findIndex((t) => t.value === "return");
+  assert.ok(retIdx >= 0);
+  const strTok = ts[retIdx + 1]!;
+  assert.equal(strTok.kind, "string", "return 与多行反引号串之间不得被串内换行污染注入 ASI 分号");
+  assert.equal(strTok.newlineBefore, false);
+  assert.deepEqual(
+    [strTok.span.startLine, strTok.span.startCol, strTok.span.endLine, strTok.span.endCol],
+    [2, 10, 4, 3],
+  );
+  // 闭合 ` 之后换行接 val x = 1 应正常注入 ASI semi
+  assert.equal(ts[retIdx + 2]!.kind, "semi");
+  assert.equal(ts[retIdx + 2]!.asi, true);
+});
+
+test("P06-1 E0119 精准诊断与锚点：闭合未独占行（含双反引号）、缩进不足、Space/Tab 混用与多违规行逐行定位", () => {
+  // 末行闭合未独占行（仅报 1 条 E0119，指向闭合 ` 行列）
+  const rClose = lex("val s = `\n  ok\n  bad`", "c.jn");
+  assert.equal(rClose.diagnostics.length, 1);
+  assert.equal(rClose.diagnostics[0]!.code, E0119);
+  assert.equal(rClose.diagnostics[0]!.span.startLine, 3);
+  assert.equal(rClose.diagnostics[0]!.span.startCol, 6);
+
+  // 末行闭合前仅有双写反引号 ``（反引号是非空白字符，同样报 1 条 E0119）
+  const rCloseTick = lex("val s = `\n  ok\n  ```", "ct.jn");
+  assert.equal(rCloseTick.diagnostics.length, 1);
+  assert.equal(rCloseTick.diagnostics[0]!.code, E0119);
+  assert.equal(rCloseTick.diagnostics[0]!.span.startLine, 3);
+
+  // 含独立 CR 且闭合未独占行 → 归一多行后报 E0119
+  const rCr = lex("val s = `a\rb`", "cr.jn");
+  assert.equal(rCr.diagnostics.length, 1);
+  assert.equal(rCr.diagnostics[0]!.code, E0119);
+
+  // 闭合合法后，两条违规正文行逐行报 E0119，分别指向第 3 行与第 5 行
+  const rMulti = lex("val s = `\n    ok\n  short\n    ok2\n\t\ttab\n    `", "m.jn");
+  assert.equal(rMulti.diagnostics.length, 2);
+  assert.equal(rMulti.diagnostics[0]!.code, E0119);
+  assert.equal(rMulti.diagnostics[0]!.span.startLine, 3);
+  assert.equal(rMulti.diagnostics[1]!.code, E0119);
+  assert.equal(rMulti.diagnostics[1]!.span.startLine, 5);
+
+  // 未闭合反引号串报普通词法错（code === undefined，下游映 E0105，不映 E0119）
+  const rEof = lex("val s = ```", "eof.jn");
+  assert.equal(rEof.diagnostics.length, 1);
+  assert.equal(rEof.diagnostics[0]!.code, undefined);
+});
+
+test("P06-1 fence：四/五反引号 .jni jenny_test 围栏内嵌含三/四连续反引号独占行的多行反引号串无损提取", () => {
+  // 场景 1：4 反引号外围栏内含 3 个连续反引号独占行（按 CommonMark ticks=3 < 4 不提前闭合）
+  const jni4 = [
+    "````jenny_test",
+    "test \"raw with 3 backticks line\" {",
+    "  val s: literal = `",
+    "    ```",
+    "  `",
+    "}",
+    "````",
+  ].join("\n");
+  const r4 = extractSegments(jni4, "raw4.jni");
+  assert.deepEqual(r4.diagnostics, []);
+  assert.equal(r4.segments.length, 1);
+  assert.equal(r4.segments[0]!.fenceKind, "jenny_test");
+  assert.ok(r4.segments[0]!.code.includes("    ```"));
+
+  // 场景 2：5 反引号外围栏内嵌合法多行反引号串（内含 4 个连续反引号独占行 = 2 个字面反引号），提取 + lex 零诊断
+  const jni5 = [
+    "`````jenny_test",
+    "test \"raw with 4 backticks line\" {",
+    "  val s: literal = `",
+    "    hello",
+    "    ````",
+    "  `",
+    "}",
+    "`````",
+  ].join("\n");
+  const r5 = extractSegments(jni5, "raw5.jni");
+  assert.deepEqual(r5.diagnostics, []);
+  assert.equal(r5.segments.length, 1);
+  const lr = lex(r5.segments[0]!.code, "raw5.jni");
+  assert.deepEqual(lr.diagnostics, [], lr.diagnostics.map((d) => d.message).join("\n"));
+  const rawTok = lr.tokens.find((t) => t.kind === "string" && t.rawString === true)!;
+  assert.equal(decodeJennyStringLit(rawTok.value), "  hello\n  ``");
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);
