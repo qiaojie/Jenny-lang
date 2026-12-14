@@ -1,0 +1,56 @@
+// H31 维度1：循环外创建的子视图别名在循环体内写（while / for 区间），循环后经原根读必须看到 havoc
+// EXPECT h31_while_alias falsified goal=div_by_zero
+// EXPECT h31_for_alias falsified goal=div_by_zero
+// EXPECT h31_for_alias_inv verified
+@verify("full")
+pub fn h31_while_alias(s: mut []i32, n: isize) -> i32
+    requires s.len() >= 3 && n >= 0
+{
+    s[1] = 1
+    if true {
+        val t: mut []i32 = s.slice_mut(1, 2)
+        var i: isize = 0
+        while i < n
+            invariant 0 <= i && i <= n
+            decreases n - i
+        {
+            t[0] = 0
+            i += 1
+        }
+    }
+    return 10 / s[1]
+}
+
+@verify("full")
+pub fn h31_for_alias(s: mut []i32, n: isize) -> i32
+    requires s.len() >= 3 && n >= 0
+{
+    s[1] = 1
+    if true {
+        val t: mut []i32 = s.slice_mut(1, 2)
+        for i in 0..n {
+            t[1] = 0
+            t[0] = t[1]
+        }
+    }
+    return 10 / s[1]
+}
+
+@verify("full")
+pub fn h31_for_alias_inv(s: mut []i32, n: isize) -> i32
+    requires s.len() >= 3 && n >= 0
+{
+    s[0] = 1
+    if true {
+        val t: mut []i32 = s.slice_mut(1, 2)
+        var i: isize = 0
+        while i < n
+            invariant 0 <= i && i <= n && s[0] == 1
+            decreases n - i
+        {
+            t[0] = 0
+            i += 1
+        }
+    }
+    return 10 / s[0]
+}

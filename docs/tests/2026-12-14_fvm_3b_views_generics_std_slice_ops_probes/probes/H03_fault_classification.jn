@@ -1,0 +1,47 @@
+// H03 维度1：故障分类 x19 的符号化变体（非字面量），split_at_mut 越界与区间下标
+// EXPECT h03_neg_count falsified goal=slice_bad_length
+// EXPECT h03_neg_count_ok verified
+// EXPECT h03_over falsified goal=slice_index_bounds
+// EXPECT h03_split_over falsified goal=slice_index_bounds
+// EXPECT h03_split_ok verified
+@verify("full")
+pub fn h03_neg_count(s: []i32, k: isize) -> isize
+    requires s.len() >= 4 && k >= 0 && k <= 4
+{
+    val r: []i32 = s.slice(0, k - 1)
+    return r.len()
+}
+
+@verify("full")
+pub fn h03_neg_count_ok(s: []i32, k: isize) -> isize
+    requires s.len() >= 4 && k >= 1 && k <= 4
+    ensures result == k - 1
+{
+    val r: []i32 = s.slice(0, k - 1)
+    return r.len()
+}
+
+@verify("full")
+pub fn h03_over(s: []i32, st: isize) -> isize
+    requires s.len() == 4 && st >= 0 && st <= 3
+{
+    val r: []i32 = s.slice(st, 2)
+    return r.len()
+}
+
+@verify("full")
+pub fn h03_split_over(s: mut []i32) -> isize
+    requires s.len() >= 1
+{
+    val (a, b) = s.split_at_mut(s.len() - 1 + 2)
+    return a.len()
+}
+
+@verify("full")
+pub fn h03_split_ok(s: mut []i32) -> isize
+    requires s.len() >= 1
+    ensures result == 0
+{
+    val (a, b) = s.split_at_mut(s.len())
+    return b.len()
+}

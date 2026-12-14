@@ -1,0 +1,76 @@
+// H08 维度1/4：Elem_T 泛型——内联助手以 i8 实例化后值域与溢出、模块化泛型调用、零公理 UF、双类型形参
+// BITS: 64,32
+// EXPECT h08_inline_i8_overflow falsified goal=arith_overflow
+// EXPECT h08_inline_i8_range verified
+// EXPECT get0 verified
+// EXPECT h08_modular_i8_overflow falsified goal=arith_overflow
+// EXPECT h08_refl_eq falsified goal=fn_ensures
+// EXPECT h08_ne_desugar verified
+// EXPECT h08_two_params verified
+// EXPECT h08_generic_oob falsified goal=index_bounds
+fn get0_priv<T>(s: []T) -> T {
+    return s[0]
+}
+
+@verify("full")
+pub fn get0<T>(s: []T) -> T
+    requires s.len() >= 1
+{
+    return s[0]
+}
+
+@verify("full")
+pub fn h08_inline_i8_overflow(s: []i8) -> i8
+    requires s.len() >= 1
+{
+    return get0_priv(s) + 1
+}
+
+@verify("full")
+pub fn h08_inline_i8_range(s: []i8) -> i16
+    requires s.len() >= 1
+    ensures result >= -128 && result <= 127
+{
+    val x: i8 = get0_priv(s)
+    return x.as<i16>()
+}
+
+@verify("full")
+pub fn h08_modular_i8_overflow(s: []i8) -> i8
+    requires s.len() >= 1
+{
+    val x: i8 = get0(s)
+    return x + 1
+}
+
+@verify("full")
+pub fn h08_refl_eq<T: Eq>(a: T) -> bool
+    ensures result
+{
+    return a == a
+}
+
+@verify("full")
+pub fn h08_ne_desugar<T: Eq>(a: T, b: T) -> bool
+    ensures result == !(a == b)
+{
+    return a != b
+}
+
+@verify("full")
+pub fn h08_two_params<T, U>(s: mut []T, t: mut []U) -> isize
+    requires s.len() >= 1 && t.len() >= 2
+    ensures result == t.len()
+{
+    s.swap(0, 0)
+    t.swap(0, 1)
+    return t.len() - s.len() + s.len()
+}
+
+@verify("full")
+pub fn h08_generic_oob<T>(s: mut []T)
+    requires s.len() >= 3
+{
+    val r: mut []T = s.slice_mut(1, 2)
+    r.swap(0, 2)
+}

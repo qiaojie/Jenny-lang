@@ -1,0 +1,50 @@
+// H07 维度4（同名异源）：私有内联助手把两个根交换返回 (b, a)，调用方解构后写 x 必须落到 b 根
+// EXPECT h07_swapped falsified goal=div_by_zero
+// EXPECT h07_other_kept verified
+// EXPECT h07_modular_two_roots unsupported
+fn pick(a: mut []i32, b: mut []i32) -> (mut []i32, mut []i32) {
+    return (b, a)
+}
+
+@verify("full")
+pub fn h07_swapped(a: mut []i32, b: mut []i32) -> i32
+    requires a.len() >= 1 && b.len() >= 1
+{
+    a[0] = 1
+    b[0] = 1
+    if true {
+        val (x, y) = pick(a, b)
+        x[0] = 0
+    }
+    return 10 / b[0]
+}
+
+@verify("full")
+pub fn h07_other_kept(a: mut []i32, b: mut []i32) -> i32
+    requires a.len() >= 1 && b.len() >= 1
+{
+    a[0] = 1
+    b[0] = 1
+    if true {
+        val (x, y) = pick(a, b)
+        x[0] = 0
+    }
+    return 10 / a[0]
+}
+
+@verify("full")
+pub fn pick_pub(a: mut []i32, b: mut []i32) -> (mut []i32, mut []i32) {
+    return (b, a)
+}
+
+@verify("full")
+pub fn h07_modular_two_roots(a: mut []i32, b: mut []i32) -> i32
+    requires a.len() >= 1 && b.len() >= 1
+{
+    a[0] = 1
+    if true {
+        val (x, y) = pick_pub(a, b)
+        x[0] = 0
+    }
+    return 10 / a[0]
+}

@@ -1,0 +1,36 @@
+// H16 维度2 成员导入：跨模块调用（mut []T 与返回视图）——基线 FVM-3a 起即失败关闭（找不到被调函数模块索引），本单保持失败关闭不得假通过
+// EXPECT h16_call unsupported
+// EXPECT h16_req unsupported
+// EXPECT h16_ret_view_bounds unsupported
+// EXPECT h16_ret_view_ok unsupported
+import h16pkg.vhelp.{zero_first, first_two}
+
+@verify("full")
+pub fn h16_call(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    zero_first(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h16_req(s: mut []i32) {
+    zero_first(s)
+}
+
+@verify("full")
+pub fn h16_ret_view_bounds(s: mut []i32) -> i32
+    requires s.len() >= 5
+{
+    val v: mut []i32 = first_two(s)
+    return v[2]
+}
+
+@verify("full")
+pub fn h16_ret_view_ok(s: mut []i32) -> i32
+    requires s.len() >= 5
+{
+    val v: mut []i32 = first_two(s)
+    return v[1]
+}

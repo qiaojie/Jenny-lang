@@ -1,0 +1,67 @@
+// H12 维度1：S6 元素值域——u8/i8/char 读出值保值域（含循环 havoc 后），且不漏溢出
+// BITS: 64,32
+// EXPECT h12_u8_overflow falsified goal=arith_overflow
+// EXPECT h12_u8_range verified
+// EXPECT h12_i8_after_loop verified
+// EXPECT h12_i8_after_loop_overflow falsified goal=arith_overflow
+// EXPECT h12_len_nonneg verified
+// EXPECT h12_len_plus_one falsified goal=arith_overflow
+@verify("full")
+pub fn h12_u8_overflow(s: []u8) -> u8
+    requires s.len() >= 1
+{
+    return s[0] + 1
+}
+
+@verify("full")
+pub fn h12_u8_range(s: []u8) -> i32
+    requires s.len() >= 1
+    ensures result >= 0 && result <= 255
+{
+    val x: u8 = s[0]
+    return x.as<i32>()
+}
+
+@verify("full")
+pub fn h12_i8_after_loop(s: mut []i8) -> i16
+    requires s.len() >= 2
+    ensures result >= -128 && result <= 127
+{
+    var i: isize = 0
+    while i < s.len()
+        invariant 0 <= i && i <= s.len()
+        decreases s.len() - i
+    {
+        s[i] = s[i] / 2
+        i += 1
+    }
+    val x: i8 = s[0]
+    return x.as<i16>()
+}
+
+@verify("full")
+pub fn h12_i8_after_loop_overflow(s: mut []i8) -> i8
+    requires s.len() >= 2
+{
+    var i: isize = 0
+    while i < s.len()
+        invariant 0 <= i && i <= s.len()
+        decreases s.len() - i
+    {
+        s[i] = s[i] / 2
+        i += 1
+    }
+    return s[0] - s[1] - 100
+}
+
+@verify("full")
+pub fn h12_len_nonneg(s: []i32) -> isize
+    ensures result >= 0
+{
+    return s.len()
+}
+
+@verify("full")
+pub fn h12_len_plus_one(s: []i32) -> isize {
+    return s.len() + 1
+}

@@ -1,0 +1,74 @@
+// H04 维度1：x15 默认模式 mut []T 模块化调用 vs 只读 []T 调用 vs 私有内联
+// EXPECT zero_first verified
+// EXPECT h04_modular falsified goal=div_by_zero
+// EXPECT h04_readonly_kept verified
+// EXPECT h04_inline falsified goal=div_by_zero
+// EXPECT h04_inline_other verified
+// EXPECT h04_len_kept verified
+// EXPECT peek verified
+@verify("full")
+pub fn zero_first(s: mut []i32)
+    requires s.len() >= 1
+{
+    s[0] = 0
+}
+
+@verify("full")
+pub fn peek(s: []i32) -> i32
+    requires s.len() >= 1
+{
+    return s[0]
+}
+
+fn zero_priv(s: mut []i32) {
+    s[0] = 0
+}
+
+fn zero_second_priv(s: mut []i32) {
+    s[1] = 0
+}
+
+@verify("full")
+pub fn h04_modular(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    zero_first(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h04_readonly_kept(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    val x: i32 = peek(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h04_inline(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    zero_priv(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h04_inline_other(s: mut []i32) -> i32
+    requires s.len() >= 2
+{
+    s[0] = 1
+    zero_second_priv(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h04_len_kept(s: mut []i32) -> isize
+    requires s.len() >= 3
+    ensures result == old(s.len())
+{
+    zero_first(s)
+    return s.len()
+}

@@ -1,0 +1,24 @@
+```jenny_decl
+module vpair
+
+@verify("full")
+pub fn clear_at(s: mut []i32, i: isize)
+    requires 0 <= i && i < s.len()
+    ensures s[i] == 0 && s.len() == old(s.len())
+
+@verify("full")
+pub fn rev2<T>(s: mut []T)
+    requires s.len() == 2
+
+@verify("full")
+pub fn h19_use_ensures(s: mut []i32) -> i32
+    requires s.len() >= 3
+    ensures result == 0
+
+@verify("full")
+pub fn h19_other_elem(s: mut []i32) -> i32
+    requires s.len() >= 3
+
+@verify("full")
+pub fn h19_req(s: mut []i32)
+```

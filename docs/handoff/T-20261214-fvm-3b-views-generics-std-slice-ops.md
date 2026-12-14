@@ -152,3 +152,15 @@
   - 隔离导出副本撤回变异：**10 / 10 全部击杀**（覆盖交接单全部 6 刀必做 + 核对线建议 2 刀 + 2 刀额外自证）；
   - `node tools/orchestrator.ts verify`（`de66b380a`，耗时 46.0s，已入账）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 通过（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）、`regress` **5 / 5**（`--only E8,E19,E37,E38,E43`）、`regress --catalog` **一致**；`docs_audit.ts` 退出码 `0`。
 - **台账与未做交接**：无需更新台账；按第 0 步核对补充确认项 4 裁定，实施期未触碰 `docs/design/specs/**`，提案状态行由独立验收收口回填；`E51`/`E52` 接入 `regress.ts` 留待 `FVM-4`。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方**：`claude-acceptance`（2026-12-14，验收对象 `d5dc1c65`）
+- **报告**：[`docs/tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance.md`](../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance.md)；探针与脚本：[`2026-12-14_fvm_3b_views_generics_std_slice_ops_probes/`](../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_probes/README.md)
+- **实测摘要**：`run_tests.ts` 19/19 + 57/57（Z3 `5.4.1`）；留出探针 40/40 符合预期；`P-42` 差分 64/32 位共 10064/10064 一致；`docs_audit` 退出码 0；主控事实块 `regress --only` 5/5、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `1049648000` 缺陷 0。
+- **退回原因（漏测，不计健全性缺陷）**：实现经核对正确，但 `compiler/tests/fv/` 套件所有写穿 / 读 / `swap` / `split_at_mut` 用例的父视图偏移都是 0，BitVec 档切片也没有强制 `start + count` 溢出。撤回以下 5 处后套件仍 19/19 + 57/57 全绿，其中 4 处会造成假证毕：V1 `lowerViewSliceOp` 父偏移累加、V4 `start + count` 的 `mathOnly`、V7 `lowerIndexExpr` 读偏移、V8 `lowerViewSplitAtMut` 尾偏移、V9 `lowerViewSwap` 偏移。
+- **返工清单**（只补测试，不改 `compiler/src/fv/**` 逻辑）：
+  1. 在 `compiler/tests/fv/z3_soundness_tests.ts` 补非零父偏移成对锁（正确落点证毕、错误落点宣称证伪）：子视图的子视图 `slice_mut` 写（参考 `H02`）、子视图读下标与模块化调用对子视图实参的 `ensures` 平移（参考 `H20`）、子视图 `swap`（参考 `H21`）、非零偏移子视图上 `split_at_mut` 尾视图写（参考 `H32`）；
+  2. 补 BitVec 档 `start + count` 数学求和锁：函数含位运算，64 位与 `--target-bits=32` 下以 `cnt > ISIZE_MAX - st` 强制数学溢出，必须报 `slice_index_bounds`（参考 `H24`/`H25`）；
+  3. 在导出副本上实测 V1/V4/V7/V8/V9 五刀（`mutate.py`）全部被 `node tests/fv/run_tests.ts` 击杀，记入任务日志；完成后在本文末追加 `## 完成情况汇总（返工）`。

@@ -1,0 +1,57 @@
+// H01 维度1 本地：split_at_mut 头视图写穿回根 s，块外读 s 必须看见写入
+// BITS: 64,32
+// EXPECT h01_div_zero falsified goal=div_by_zero
+// EXPECT h01_exact verified
+// EXPECT h01_stale falsified goal=fn_ensures
+// EXPECT h01_tail_isolated verified
+@verify("full")
+pub fn h01_div_zero(s: mut []i32) -> i32
+    requires s.len() >= 2
+{
+    s[0] = 5
+    if true {
+        val (a, b) = s.split_at_mut(1)
+        a[0] = 7
+    }
+    return 10 / (s[0] - 7)
+}
+
+@verify("full")
+pub fn h01_exact(s: mut []i32) -> i32
+    requires s.len() >= 2
+    ensures result == 7
+{
+    s[0] = 5
+    if true {
+        val (a, b) = s.split_at_mut(1)
+        a[0] = 7
+    }
+    return s[0]
+}
+
+@verify("full")
+pub fn h01_stale(s: mut []i32) -> i32
+    requires s.len() >= 2
+    ensures result == 5
+{
+    s[0] = 5
+    if true {
+        val (a, b) = s.split_at_mut(1)
+        a[0] = 7
+    }
+    return s[0]
+}
+
+@verify("full")
+pub fn h01_tail_isolated(s: mut []i32) -> i32
+    requires s.len() >= 3
+    ensures result == 5
+{
+    s[0] = 5
+    if true {
+        val (a, b) = s.split_at_mut(1)
+        b[0] = 9
+        b[1] = 0
+    }
+    return s[0]
+}

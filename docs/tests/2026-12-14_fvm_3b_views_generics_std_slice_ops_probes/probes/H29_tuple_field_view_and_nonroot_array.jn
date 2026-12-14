@@ -1,0 +1,54 @@
+// H29 维度1/5：经元组字段路径 pr.p1 写视图、match 解构 T? 视图写、返回 [N]T 的函数与非根 [N]T——绝不证毕（写穿或失败关闭）
+// EXPECT h29_tuple_field_write !verified
+// EXPECT h29_match_opt_write falsified goal=div_by_zero
+// EXPECT h29_ret_array !verified
+// EXPECT h29_struct_arr_write unsupported
+struct Box3 {
+    arr: [3]i32
+}
+
+fn mk() -> [3]i32 {
+    return [1, 2, 3]
+}
+
+@verify("full")
+pub fn h29_tuple_field_write(s: mut []i32) -> i32
+    requires s.len() >= 2
+{
+    s[1] = 1
+    if true {
+        val pr: (mut []i32, mut []i32) = s.split_at_mut(1)
+        pr.p1[0] = 0
+    }
+    return 10 / s[1]
+}
+
+@verify("full")
+pub fn h29_match_opt_write(s: mut []i32) -> i32
+    requires s.len() >= 2
+{
+    s[1] = 1
+    if true {
+        val o: (mut []i32, mut []i32)? = if s.len() > 0 { s.split_at_mut(1) } else { null }
+        match o {
+            some((h, t)) -> { t[0] = 0 }
+            null -> {}
+        }
+    }
+    return 10 / s[1]
+}
+
+@verify("full")
+pub fn h29_ret_array() -> i32 {
+    val a: [3]i32 = mk()
+    return 10 / (a[0] - 1)
+}
+
+@verify("full")
+pub fn h29_struct_arr_write(i: isize) -> i32
+    requires i >= 0 && i < 3
+{
+    var b: Box3 = Box3 { arr: [1, 1, 1] }
+    b.arr[i] = 0
+    return b.arr[0]
+}

@@ -1,0 +1,16 @@
+module vhelp
+
+@verify("full")
+pub fn zero_first(s: mut []i32)
+    requires s.len() >= 1
+{
+    s[0] = 0
+}
+
+@verify("full")
+pub fn first_two(s: mut []i32) -> mut []i32
+    requires s.len() >= 2
+    ensures result.len() == 2
+{
+    return s.slice_mut(0, 2)
+}

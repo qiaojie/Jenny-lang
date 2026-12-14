@@ -1,0 +1,39 @@
+// H02 维度1：子视图的子视图偏移累加（2+1+1 = 4），写穿落在 s[4] 而非 s[3]
+// BITS: 64,32
+// EXPECT h02_hit verified
+// EXPECT h02_miss falsified goal=fn_ensures
+// EXPECT h02_oob falsified goal=index_bounds
+@verify("full")
+pub fn h02_hit(s: mut []i32) -> i32
+    requires s.len() >= 6
+    ensures result == 9
+{
+    if true {
+        val r: mut []i32 = s.slice_mut(2, 3)
+        val q: mut []i32 = r.slice_mut(1, 2)
+        q[1] = 9
+    }
+    return s[4]
+}
+
+@verify("full")
+pub fn h02_miss(s: mut []i32) -> i32
+    requires s.len() >= 6
+    ensures result == 9
+{
+    s[3] = 0
+    if true {
+        val r: mut []i32 = s.slice_mut(2, 3)
+        val q: mut []i32 = r.slice_mut(1, 2)
+        q[1] = 9
+    }
+    return s[3]
+}
+
+@verify("full")
+pub fn h02_oob(s: []i32) -> i32
+    requires s.len() >= 10
+{
+    val r: []i32 = s.slice(1, 2)
+    return r[2]
+}

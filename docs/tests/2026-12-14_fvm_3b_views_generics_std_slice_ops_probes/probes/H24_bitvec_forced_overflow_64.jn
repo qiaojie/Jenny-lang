@@ -1,0 +1,31 @@
+// H24 维度1：64 位下强制 start + count 数学溢出（cnt > ISIZE_MAX - st），Int/BitVec 两档必须报 slice_index_bounds，回绕即假通过
+// BITS: 64
+// EXPECT h24_bv falsified goal=slice_index_bounds
+// EXPECT h24_int falsified goal=slice_index_bounds
+// EXPECT h24_bv_sub falsified goal=slice_index_bounds
+@verify("full")
+pub fn h24_bv(s: []i32, st: isize, cnt: isize, x: u32) -> isize
+    requires st > 0 && st <= s.len() && cnt > 9223372036854775807 - st
+{
+    val y: u32 = x & 1
+    val r: []i32 = s.slice(st, cnt)
+    return r.len()
+}
+
+@verify("full")
+pub fn h24_int(s: []i32, st: isize, cnt: isize) -> isize
+    requires st > 0 && st <= s.len() && cnt > 9223372036854775807 - st
+{
+    val r: []i32 = s.slice(st, cnt)
+    return r.len()
+}
+
+@verify("full")
+pub fn h24_bv_sub(s: mut []i32, st: isize, cnt: isize, x: u32) -> isize
+    requires s.len() >= 2 && st > 0 && st <= s.len() - 1 && cnt > 9223372036854775807 - st
+{
+    val y: u32 = x | 1
+    val t: mut []i32 = s.slice_mut(1, s.len() - 1)
+    val r: mut []i32 = t.slice_mut(st, cnt)
+    return r.len()
+}
