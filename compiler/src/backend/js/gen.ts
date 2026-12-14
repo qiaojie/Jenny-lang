@@ -674,10 +674,48 @@ export class JsGen {
   private pkgRootId: string | undefined;
   /** P-23b v1.2：本次生成全部已加载模块 Core AST，供跨模块用户 `iter fn` 展开定位 */
   private allCoreFiles: readonly ModuleFile[] = [];
-  /** P-23b v1.2：展开中的 `iter fn` 栈与多 yield 外提体栈 */
-  private readonly iterExpandStack: IterExpandCtx[] = [];
-  private readonly hoistedYBodyStack: HoistedYBodyCtx[] = [];
+  /** P-23b v1.2：展开中的 `iter fn` 栈与多 yield 外提体栈（并入统一函数边界快照，由 pushFreshFnBoundary / popFnBoundary 统一保存清空与还原） */
+  private iterExpandStack: IterExpandCtx[] = [];
+  private hoistedYBodyStack: HoistedYBodyCtx[] = [];
   private iterInlineDepth = 0;
+
+  /**
+   * 统一进入独立函数边界（顶层函数/方法、闭包体、蓝图断言、impl 常量、关联类型、结构体 invariant 辅助）：
+   * 一次性保存并清空作用域、循环栈、函数上下文及全部 iter fn 展开/外提栈，杜绝任一函数边界遗漏隔离。
+   */
+  private pushFreshFnBoundary(): {
+    readonly scopes: Map<string, string>[];
+    readonly loops: LoopCtx[];
+    readonly fn: FnCtx | null;
+    readonly iterExpandStack: IterExpandCtx[];
+    readonly hoistedYBodyStack: HoistedYBodyCtx[];
+    readonly iterInlineDepth: number;
+  } {
+    const saved = {
+      scopes: this.scopes,
+      loops: this.loops,
+      fn: this.fn,
+      iterExpandStack: this.iterExpandStack,
+      hoistedYBodyStack: this.hoistedYBodyStack,
+      iterInlineDepth: this.iterInlineDepth,
+    };
+    this.scopes = [];
+    this.loops = [];
+    this.fn = null;
+    this.iterExpandStack = [];
+    this.hoistedYBodyStack = [];
+    this.iterInlineDepth = 0;
+    return saved;
+  }
+
+  private popFnBoundary(saved: ReturnType<JsGen["pushFreshFnBoundary"]>): void {
+    this.scopes = saved.scopes;
+    this.loops = saved.loops;
+    this.fn = saved.fn;
+    this.iterExpandStack = saved.iterExpandStack;
+    this.hoistedYBodyStack = saved.hoistedYBodyStack;
+    this.iterInlineDepth = saved.iterInlineDepth;
+  }
 
   generate(surfaceInputs: readonly GenInput[], pkg: LoadedPackage | null = null): GenResult {
     // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点
@@ -1851,7 +1889,7 @@ export class JsGen {
     const savedIndent = this.indent;
     try {
       this.open(`function ${js}(${dicts.join(", ")})`);
-      const savedFn = this.fn;
+      const savedBoundary = this.pushFreshFnBoundary();
       this.fn = {
         fallible: false, ret: null, d0: "", smark: "", ensures: [], olds: new Map(),
         typeParams: tps.map((tp) => tp.name), typeSetParams: new Map(), emittedTsMaps: new Map(),
@@ -1866,7 +1904,7 @@ export class JsGen {
         this.emit(`return ${v};`);
       } finally {
         this.implTps = savedImplTps;
-        this.fn = savedFn;
+        this.popFnBoundary(savedBoundary);
       }
       this.close();
     } catch (e) {
@@ -1886,6 +1924,7 @@ export class JsGen {
     this.emit(`let ${cache};`);
     const mark = this.lines.length;
     const savedIndent = this.indent;
+    const savedBoundary = this.pushFreshFnBoundary();
     try {
       this.open(`function ${js}()`);
       this.emit(`if (${cache} !== undefined) return ${cache};`);
@@ -1905,6 +1944,8 @@ export class JsGen {
       const why = `const ${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
       this.unsupported.push(why);
       this.emit(`function ${js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
+    } finally {
+      this.popFnBoundary(savedBoundary);
     }
   }
 
@@ -2181,7 +2222,7 @@ export class JsGen {
         const traitKey = d.forType !== null ? nomName(d.target) : null;
         const implMeta = `{tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, id: ${JSON.stringify(ie.id)}}`;
         const st = this.site(m.span);
-        const savedFn = this.fn;
+        const savedBoundary = this.pushFreshFnBoundary();
         this.fn = {
           fallible: false,
           ret: null,
@@ -2199,7 +2240,7 @@ export class JsGen {
         try {
           dictExpr = this.dictCode(boundTy, null, st);
         } finally {
-          this.fn = savedFn;
+          this.popFnBoundary(savedBoundary);
         }
         const tdParams = this.implTps.map((_, i) => `__td${i}`).join(", ");
         const bodyExpr =
@@ -2292,6 +2333,7 @@ export class JsGen {
     const gcPlan = this.lookupFnPlan(planKeyOverride ?? d, owner !== null ? `${owner}.${d.name}` : d.name);
     const mark = this.lines.length;
     const savedIndent = this.indent;
+    const savedBoundary = this.pushFreshFnBoundary();
     try {
       this.open(`function ${info.js}(${[...dicts, ...tsParams, ...args].join(", ")})`);
       this.emit(`rt.checkArity(arguments.length, ${dicts.length + tsParams.length + args.length}, ${this.site(d.span)});`);
@@ -2378,13 +2420,12 @@ export class JsGen {
       if (!(e instanceof Unsupported)) throw e;
       this.lines.length = mark;
       this.indent = savedIndent;
-      this.scopes.length = 0;
-      this.loops.length = 0;
       const why = `${owner !== null ? `${owner}.` : ""}${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
       this.unsupported.push(why);
       this.emit(`function ${info.js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
+    } finally {
+      this.popFnBoundary(savedBoundary);
     }
-    this.fn = null;
   }
 
   /**
@@ -2768,7 +2809,7 @@ export class JsGen {
       for (const c of caps) c.loc = c.loc.replaceAll("$ENV", env);
     }
     const clPlan = this.lookupFnPlan(e, `closure@${e.span.startLine}:${e.span.startCol}`);
-    const saved = { scopes: this.scopes.splice(0), loops: this.loops.splice(0), fn: this.fn };
+    const saved = this.pushFreshFnBoundary();
     const fjs = `$fn${this.tmpN++}`;
     const args = e.params.map((_, i) => `a${i}`);
     this.open(`const ${fjs} = (${args.join(", ")}) =>`);
@@ -2790,46 +2831,47 @@ export class JsGen {
       const slotNames = JSON.stringify(clPlan!.directSlots.map((s) => s.name));
       this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(clPlan!.fnName)}, ${clPlan!.directSlots.length}, ${slotNames}, ${st}, undefined, true);`);
     }
-    this.pushScope();
-    const fnTyResolved = this.resolveType(this.tyOf(e));
-    const clRet = e.ret ?? (fnTyResolved !== null && fnTyResolved.kind === "TypeFn" ? fnTyResolved.ret : null);
-    this.fn = {
-      fallible: clRet?.error != null,
-      ret: clRet,
-      d0,
-      smark,
-      ...(profFrameVar !== undefined ? { profFrameVar } : {}),
-      ensures: [],
-      olds: new Map(),
-      // R7-B2：闭包体继承外层函数的 __td 序——`fn f<T>(…){ fn[]…{ sz<T>() } }`
-      // 闭包里注解实参的裸 T 按外层形参序直译外层 __td 槽（JS 词法作用域内可见）
-      typeParams: saved.fn?.typeParams ?? [],
-      typeSetParams: saved.fn?.typeSetParams ?? new Map(),
-      emittedTsMaps: saved.fn?.emittedTsMaps ?? new Map(),
-      ...this.buildFnGcFields(clPlan, sfVar, this.gcState.defaultImpl),
-    };
-    for (const c of caps) {
-      const js = this.bind(c.name);
-      const capTy = capTypes.get(c.name);
-      if (capTy !== undefined) this.declTypes.set(js, capTy);
-      const capSlot = this.slotTyCode(capTy ?? null);
-      this.emit(`const ${js} = rt.decl(${JSON.stringify(c.name)}, ${c.loc}, false, ${st}${capSlot !== null ? `, ${capSlot}` : ""});`);
+    try {
+      this.pushScope();
+      const fnTyResolved = this.resolveType(this.tyOf(e));
+      const clRet = e.ret ?? (fnTyResolved !== null && fnTyResolved.kind === "TypeFn" ? fnTyResolved.ret : null);
+      this.fn = {
+        fallible: clRet?.error != null,
+        ret: clRet,
+        d0,
+        smark,
+        ...(profFrameVar !== undefined ? { profFrameVar } : {}),
+        ensures: [],
+        olds: new Map(),
+        // R7-B2：闭包体继承外层函数的 __td 序——`fn f<T>(…){ fn[]…{ sz<T>() } }`
+        // 闭包里注解实参的裸 T 按外层形参序直译外层 __td 槽（JS 词法作用域内可见）
+        typeParams: saved.fn?.typeParams ?? [],
+        typeSetParams: saved.fn?.typeSetParams ?? new Map(),
+        emittedTsMaps: saved.fn?.emittedTsMaps ?? new Map(),
+        ...this.buildFnGcFields(clPlan, sfVar, this.gcState.defaultImpl),
+      };
+      for (const c of caps) {
+        const js = this.bind(c.name);
+        const capTy = capTypes.get(c.name);
+        if (capTy !== undefined) this.declTypes.set(js, capTy);
+        const capSlot = this.slotTyCode(capTy ?? null);
+        this.emit(`const ${js} = rt.decl(${JSON.stringify(c.name)}, ${c.loc}, false, ${st}${capSlot !== null ? `, ${capSlot}` : ""});`);
+      }
+      this.declParams(e.params, false);
+      if (e.body.kind === "Block") {
+        // 闭包体的块尾值即返回值（`fn(x: i64) -> i64 { x + 1 }`）
+        const out = `$cr${this.tmpN++}`;
+        this.emit(`let ${out};`);
+        this.block(e.body, out);
+        this.emitReturnCode(e.body.tail !== null ? out : null, e.body.span, true);
+      } else {
+        this.emitReturn(e.body, e.body.span, true);
+      }
+      this.popScope();
+      this.close(";");
+    } finally {
+      this.popFnBoundary(saved);
     }
-    this.declParams(e.params, false);
-    if (e.body.kind === "Block") {
-      // 闭包体的块尾值即返回值（`fn(x: i64) -> i64 { x + 1 }`）
-      const out = `$cr${this.tmpN++}`;
-      this.emit(`let ${out};`);
-      this.block(e.body, out);
-      this.emitReturnCode(e.body.tail !== null ? out : null, e.body.span, true);
-    } else {
-      this.emitReturn(e.body, e.body.span, true);
-    }
-    this.popScope();
-    this.close(";");
-    this.scopes.push(...saved.scopes);
-    this.loops.push(...saved.loops);
-    this.fn = saved.fn;
     if (!boxed && (gcCapGuardTmps.length > 0 || exclCapCellVars.length > 0)) {
       const gCells: string[] = [];
       for (const { cap, gTmp } of gcCapGuardTmps) {
@@ -3032,59 +3074,63 @@ export class JsGen {
       const slotNames = JSON.stringify(gcPlan!.directSlots.map((s) => s.name));
       this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(span)}, undefined, true);`);
     }
-    this.pushScope();
-    this.fn = {
-      fallible: true,
-      ret: null,
-      d0,
-      smark,
-      ensures: [],
-      olds: new Map(),
-      typeParams: [],
-      typeSetParams: new Map(),
-      emittedTsMaps: new Map(),
-      ...this.buildFnGcFields(gcPlan, sfVar, null),
-    };
+    const savedBoundary = this.pushFreshFnBoundary();
     try {
-      const got = this.gplace(a.expr);
-      if (a.errorType !== null) {
-        const extraSegs =
-          a.errorType.declSegs !== undefined
-            ? a.errorType.path.length > a.errorType.declSegs + 1
-            : a.errorType.path.length > 2;
-        if (extraSegs) {
-          this.emit(`const $ok = false;`);
-        } else {
-          const pv = variantPathOf(a.errorType);
-          if (pv.owner !== null) {
-            const errPat: Pattern = {
-              kind: "PatternErr",
-              inner: { kind: "PatternVariant", type: a.errorType, tuple: null, record: null, span: a.errorType.span },
-              span: a.errorType.span,
-            };
-            this.emit(`const $ok = rt.match(${got}, ${this.pat(errPat)}, ${this.site(span)}) !== null;`);
+      this.pushScope();
+      this.fn = {
+        fallible: true,
+        ret: null,
+        d0,
+        smark,
+        ensures: [],
+        olds: new Map(),
+        typeParams: [],
+        typeSetParams: new Map(),
+        emittedTsMaps: new Map(),
+        ...this.buildFnGcFields(gcPlan, sfVar, null),
+      };
+      try {
+        const got = this.gplace(a.expr);
+        if (a.errorType !== null) {
+          const extraSegs =
+            a.errorType.declSegs !== undefined
+              ? a.errorType.path.length > a.errorType.declSegs + 1
+              : a.errorType.path.length > 2;
+          if (extraSegs) {
+            this.emit(`const $ok = false;`);
           } else {
-            const want = JSON.stringify(this.resolveOwnerName(nomName(a.errorType)));
-            this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+            const pv = variantPathOf(a.errorType);
+            if (pv.owner !== null) {
+              const errPat: Pattern = {
+                kind: "PatternErr",
+                inner: { kind: "PatternVariant", type: a.errorType, tuple: null, record: null, span: a.errorType.span },
+                span: a.errorType.span,
+              };
+              this.emit(`const $ok = rt.match(${got}, ${this.pat(errPat)}, ${this.site(span)}) !== null;`);
+            } else {
+              const want = JSON.stringify(this.resolveOwnerName(nomName(a.errorType)));
+              this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+            }
           }
+        } else if (a.expected !== null) {
+          const exp = this.gplace(a.expected);
+          this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) ? false : rt.eq(rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
+        } else {
+          this.emit(`const $ok = rt.truth(${got}, ${this.site(span)});`);
         }
-      } else if (a.expected !== null) {
-        const exp = this.gplace(a.expected);
-        this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) ? false : rt.eq(rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
-      } else {
-        this.emit(`const $ok = rt.truth(${got}, ${this.site(span)});`);
+        this.emitFnExitUnwind(this.site(span), undefined, false);
+        this.emit(`if (!$ok) throw new J.TestFail("蓝图断言不成立 @" + ${this.site(span)});`);
+      } catch (e) {
+        if (!(e instanceof Unsupported)) throw e;
+        this.emit(`throw new J.Unrunnable(${JSON.stringify(e.message)});`);
       }
-      this.emitFnExitUnwind(this.site(span), undefined, false);
-      this.emit(`if (!$ok) throw new J.TestFail("蓝图断言不成立 @" + ${this.site(span)});`);
-    } catch (e) {
-      if (!(e instanceof Unsupported)) throw e;
-      this.emit(`throw new J.Unrunnable(${JSON.stringify(e.message)});`);
+      void body;
+      this.popScope();
+      this.emit(`return rt.ok(undefined);`);
+      this.close();
+    } finally {
+      this.popFnBoundary(savedBoundary);
     }
-    void body;
-    this.popScope();
-    this.emit(`return rt.ok(undefined);`);
-    this.close();
-    this.fn = null;
     return `{ name: ${JSON.stringify(`${this.file}:${span.startLine}`)}, fn: ${fake}, site: ${this.site(span)} }`;
   }
 
@@ -4317,6 +4363,7 @@ export class JsGen {
     const callerFn = this.fn;
     const callerScopes = this.scopes;
     const callerLoops = this.loops;
+    const callerHoistStack = this.hoistedYBodyStack;
     const callerIterActive = this.iterExpandStack[this.iterExpandStack.length - 1];
     const callerIterStackLen = this.iterExpandStack.length;
 
@@ -4419,7 +4466,7 @@ export class JsGen {
       return t;
     });
 
-    // 7. 切换至 iter fn 定义模块与卫生隔离作用域
+    // 7. 切换至 iter fn 定义模块与卫生隔离作用域（同时清空 hoistedYBodyStack，防止外层外提体劫持 iter fn 自身循环的 break/continue）
     this.open(`${exitLabel}:`);
     this.file = resolved.file.span.file;
     this.curModKey = resolved.modKey;
@@ -4427,6 +4474,7 @@ export class JsGen {
     this.implTps = resolved.implDecl?.typeParams ?? [];
     this.scopes = [new Map()];
     this.loops = [];
+    this.hoistedYBodyStack = [];
     if (this.fn !== null) {
       this.fn = { ...this.fn, typeParams: iterTps.map((tp) => tp.name) };
     }
@@ -4505,7 +4553,7 @@ export class JsGen {
           return;
         }
 
-        // m = 1 单 yield 直联：切回调用方词法作用域、模块与循环栈，直接发射调用方循环体
+        // m = 1 单 yield 直联：切回调用方词法作用域、模块、循环栈与外提栈，直接发射调用方循环体
         const iterFileSave = this.file;
         const iterModSave = this.curModKey;
         const iterSelfSave = this.implSelf;
@@ -4513,6 +4561,7 @@ export class JsGen {
         const iterFnSave = this.fn;
         const iterScopesSave = this.scopes;
         const iterLoopsSave = this.loops;
+        const iterHoistSave = this.hoistedYBodyStack;
 
         this.file = callerFile;
         this.curModKey = callerModKey;
@@ -4521,6 +4570,7 @@ export class JsGen {
         this.fn = callerFn;
         this.scopes = callerScopes;
         this.loops = callerLoops;
+        this.hoistedYBodyStack = callerHoistStack;
         expandCtx.inIterBody = false;
         const iterStackSave = this.iterExpandStack.splice(callerIterStackLen);
 
@@ -4561,6 +4611,7 @@ export class JsGen {
           this.fn = iterFnSave;
           this.scopes = iterScopesSave;
           this.loops = iterLoopsSave;
+          this.hoistedYBodyStack = iterHoistSave;
         }
       },
     };
@@ -4578,6 +4629,7 @@ export class JsGen {
       this.fn = callerFn;
       this.scopes = callerScopes;
       this.loops = callerLoops;
+      this.hoistedYBodyStack = callerHoistStack;
     }
 
     this.close(); // close exitLabel block
@@ -6485,12 +6537,10 @@ export class JsGen {
     const dicts = tps.map((_, i) => `__td${i}`);
     const tsParams = [...helper.typeSetParams.keys()].map((name) => `__ts_${ident(name)}`);
     const savedFile = this.file;
-    const savedFn = this.fn;
     const savedCurFnDecl = this.curFnDecl;
     const savedImplSelf = this.implSelf;
     const savedImplTps = this.implTps;
-    const savedScopes = [...this.scopes];
-    const savedLoops = [...this.loops];
+    const savedBoundary = this.pushFreshFnBoundary();
     const mark = this.lines.length;
     const savedIndent = this.indent;
     this.file = s.span.file;
@@ -6504,8 +6554,6 @@ export class JsGen {
       ...(dk !== undefined ? { declKey: dk, declSegs: 1 } : {}),
       span: s.span,
     };
-    this.scopes.length = 0;
-    this.loops.length = 0;
     try {
       this.open(`function ${helper.js}(${[...dicts, ...tsParams, "$self"].join(", ")})`);
       const d0 = `$d${this.tmpN++}`;
@@ -6556,14 +6604,10 @@ export class JsGen {
       this.emit(`function ${helper.js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
     } finally {
       this.file = savedFile;
-      this.fn = savedFn;
       this.curFnDecl = savedCurFnDecl;
       this.implSelf = savedImplSelf;
       this.implTps = savedImplTps;
-      this.scopes.length = 0;
-      this.scopes.push(...savedScopes);
-      this.loops.length = 0;
-      this.loops.push(...savedLoops);
+      this.popFnBoundary(savedBoundary);
     }
   }
 
