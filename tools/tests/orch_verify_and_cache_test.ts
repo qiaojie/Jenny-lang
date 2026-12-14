@@ -1144,6 +1144,53 @@ try {
   expect("Bug B：重型门禁锁排队等待不计入 PREFLIGHT testMs（剔除等待 >= 1s、pf2TestMs < wallMs / 2 且打印等锁提示）",
     wallMs - pf2TestMs >= 1000 && pf2TestMs < wallMs / 2 && bfLogs.some((l) => l.includes("等锁") && l.includes("不计入测试耗时")),
     JSON.stringify({ wallMs, pf2TestMs, waitLogs: bfLogs.filter((l) => l.includes("门禁锁")) }));
+
+  // -------------------------------------------------------------------------
+  // [12] PREFLIGHT exit=2 时把 impact_scan 预测外变化置顶，不被 patch_census 长表冲掉
+  // -------------------------------------------------------------------------
+  console.log("\n[12] PREFLIGHT exit=2 置顶 impact.unexpected 防截断");
+  const imp2Env: GateEnv = {
+    repoRoot: rBug,
+    runner: {
+      ...bfRunner,
+      async runCommand(cwd, cmd) {
+        if (cmd.includes("tools/preflight.ts")) {
+          const m = /--json\s+'([^']+)'/.exec(cmd);
+          const head = G(cwd, ["rev-parse", "HEAD"]).trim();
+          const mb = G(cwd, ["merge-base", "origin/develop", "HEAD"]).trim();
+          if (m !== null) {
+            writeFileSync(m[1]!, JSON.stringify({
+              task: "T-20261214-bf", base: "origin/develop", mergeBase: mb, head, exitCode: 2,
+              checks: [{ id: 6, name: "impact_scan 预测比对", status: "warn", lines: [], durationMs: 5 }],
+              impact: {
+                compared: 100,
+                unexpected: [
+                  "docs/tests/demo_a.jn: pass -> fail(E0301)",
+                  "docs/tests/demo_b.jn: fail(E0301) -> pass",
+                ],
+                predictedButUnchanged: [],
+              },
+              formal: { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 },
+            }));
+          }
+          const longCensus = Array.from({ length: 85 }, (_, i) => `| compiler/src/f${i}.ts | 1 | 0 | 0 | 0 | 0 | 0 | 0 |`).join("\n");
+          return { code: 2, stdout: "[WARN] 6 impact_scan\n" + longCensus + "\n| **合计** | 85 | 0 | 0 | 0 | 0 | 0 | 0 |\n", stderr: "" };
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const gImp2 = await runPreflightGate(imp2Env, {
+    worktree: join(rBugWts, "orch-T-20261214-bf"),
+    taskId: "T-20261214-bf",
+    baseRef: "origin/develop",
+  });
+  expect("PREFLIGHT exit=2：即使 patch_census 输出超 85 行，tail 头部仍保留完整 impact.unexpected 列表",
+    gImp2.outcome === "impact2" &&
+    gImp2.tail.includes("[第 6 项 impact_scan 预测外变化共 2 处（已置顶防截断）]") &&
+    gImp2.tail.includes("docs/tests/demo_a.jn: pass -> fail(E0301)") &&
+    gImp2.tail.includes("docs/tests/demo_b.jn: fail(E0301) -> pass"),
+    gImp2.tail.slice(0, 600));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

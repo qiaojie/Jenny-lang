@@ -34,7 +34,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { detectAutoConcurrency } from "./runtime_concurrency.ts";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -310,7 +310,15 @@ function parseCli(argv: readonly string[]): CliOptions {
   let fuzzSamples = 0;
   let fuzzSeed: number | null = null;
   let jsonOut: string | null = null;
-  let cacheDir = join(COMPILER_DIR, ".jenny-cache", "c99_diff");
+  // 若运行在 /tmp 等只读导出副本内，默认缓存落到系统 tmpdir 外置目录，避免污染只读基线副本
+  const resolvedCompilerDir = resolve(COMPILER_DIR);
+  const resolvedTmp = resolve(tmpdir());
+  const inTmpTree =
+    resolvedCompilerDir.startsWith(resolvedTmp + sep) ||
+    resolvedCompilerDir.startsWith("/tmp/");
+  let cacheDir = inTmpTree
+    ? join(tmpdir(), "jenny_c99_diff_cache")
+    : join(COMPILER_DIR, ".jenny-cache", "c99_diff");
 
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]!;

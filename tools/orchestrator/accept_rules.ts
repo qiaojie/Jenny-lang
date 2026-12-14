@@ -134,7 +134,7 @@ export function todoCheckOnlyViolation(oldText: string, newText: string): string
  * 按行多重集比较（不看顺序）；返回第一条越界行，没有越界返回 null。
  */
 export function proposalStatusOnlyViolation(oldText: string, newText: string, isReadme: boolean): string | null {
-  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^(?:> |- )\*\*状态/.test(l));
+  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+[a-z]?\*\*\s*\|/.test(l) : /^(?:> |- )\*\*状态/.test(l));
   const count = new Map<string, number>();
   for (const l of oldText.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
   for (const l of newText.split("\n")) {

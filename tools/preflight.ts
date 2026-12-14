@@ -814,7 +814,7 @@ export function hasStructuredLedgerExemption(logText: string): boolean {
   const lines = logText.split(/\r?\n/);
   let inFence = false;
   let inIgnoredSection = false;
-  const declRe = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:(?:台账闭环|台账状态|台账处理)\s*[：:]\s*)?(?:本单)?无需更新\s*(?:R15\s*)?台账(?:\*\*)?(?:\s*[：:]\s*\S+|[。.]?\s*$)/;
+  const declRe = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:(?:台账(?:闭环|状态|处理|更新|与提案更新)?(?:说明)?)\s*(?:\*\*)?\s*[：:]\s*)?(?:\*\*)?(?:本单)?无需更新\s*(?:R15\s*)?台账(?:\*\*)?(?:\s*[：:（(]\s*\S+|[。.]?\s*$)/;
   const quoteOrMetaRe = /[「“"`][^「“"`]*无需更新\s*(?:R15\s*)?台账|(?:写明|注明|补写|没写|未写|如果.*就|建议.*写|例如|示例)/;
 
   for (const rawLine of lines) {

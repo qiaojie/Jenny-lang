@@ -462,7 +462,23 @@ export async function runPreflightGate(env0: GateEnv, o: {
     if (pf.code === 2) {
       const drift = checkWorktreeDrift(o.worktree, headBefore);
       if (drift !== null) return { outcome: "fail", preflightCode: 2, tail: drift, ...voidNote };
-      return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
+      // 第 6 项 impact_scan 预测外变化列表置顶输出，避免被后续第 8 项 patch_census 长表冲出末尾 60 行
+      const impObj = pfReport !== null && typeof pfReport === "object" && !Array.isArray(pfReport)
+        ? (pfReport as Record<string, unknown>)["impact"]
+        : null;
+      const unexpectedList = impObj !== null && typeof impObj === "object" && !Array.isArray(impObj) &&
+        Array.isArray((impObj as Record<string, unknown>)["unexpected"])
+        ? ((impObj as Record<string, unknown>)["unexpected"] as unknown[]).filter((x): x is string => typeof x === "string")
+        : [];
+      const impactHead = unexpectedList.length > 0
+        ? [
+            `[第 6 项 impact_scan 预测外变化共 ${unexpectedList.length} 处（已置顶防截断）]`,
+            ...unexpectedList.slice(0, 60).map((l) => "  " + l),
+            ...(unexpectedList.length > 60 ? [`  ……其余 ${unexpectedList.length - 60} 处`] : []),
+            "--- preflight 尾部 ---",
+          ].join("\n") + "\n"
+        : "";
+      return { outcome: "impact2", preflightCode: 2, tail: impactHead + tail(pfOut, unexpectedList.length > 0 ? 25 : 60), ...fm, ...pfs, ...voidNote };
     }
     if (pf.code !== 0) {
       const drift = checkWorktreeDrift(o.worktree, headBefore);

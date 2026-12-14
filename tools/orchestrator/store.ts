@@ -522,13 +522,13 @@ export function validateBatchDir(root: string, batchId: string): string[] {
   return out;
 }
 
-const FULL_GATE_RE = /regress\s+--full|--with-cli/;
+const FULL_GATE_RE = /regress(?:\.ts)?\s+--full|--with-cli/;
 const FULL_GATE_EXEMPT_RE = /state_reset|spec_corpus\.ts|state_guard|state_scan|模块级|例外|验收线|不要求|不跑|不带\s*`?--full/;
 
-/** 截取交接单中的“完成标准”一节（含 ## / ### 级别）；找不到返回空串 */
+/** 截取交接单中的“完成标准 / 验收标准 / 门禁要求”一节（含 ## / ### 及可选编号前缀）；找不到返回空串 */
 function extractDoneCriteriaSection(handoffText: string): string {
   const lines = handoffText.split("\n");
-  const start = lines.findIndex((l) => /^#{2,3}\s+完成标准/.test(l.trim()));
+  const start = lines.findIndex((l) => /^#{2,3}\s+(?:\d+\.\s*)?(?:完成标准|验收标准|门禁要求)/.test(l.trim()));
   if (start < 0) return "";
   const level = /^###\s/.test(lines[start]!.trim()) ? /^#{2,3}\s/ : /^##\s/;
   const end = lines.findIndex((l, i) => i > start && level.test(l.trim()));
@@ -564,6 +564,21 @@ export function validateBatchWarnings(root: string, batchId: string): string[] {
     }
   };
   checkAffectingPathsWarn("defaults", spec.defaults.regress_affecting_paths);
+  const seedFile = join(root, batchSeedsRel(batchId));
+  if (existsSync(seedFile)) {
+    try {
+      const sj = JSON.parse(readFileSync(seedFile, "utf8")) as Record<string, unknown>;
+      const badParts: string[] = [];
+      if (sj["schema_version"] !== 1) badParts.push("缺 schema_version: 1");
+      if (!Array.isArray(sj["allocations"])) badParts.push("缺 allocations 数组");
+      if ("used" in sj || "entries" in sj) badParts.push("含过时字段 used/entries（应统一用 allocations）");
+      if (badParts.length > 0) {
+        warnings.push(batchSeedsRel(batchId) + "：格式与 store.ts 不一致（" + badParts.join("、") + "），请改为 { schema_version: 1, batch_id, seed_range, allocations: [] }");
+      }
+    } catch {
+      warnings.push(batchSeedsRel(batchId) + "：JSON 解析失败");
+    }
+  }
   for (const t of spec.tasks) {
     if (t.override?.regress_affecting_paths !== undefined) {
       checkAffectingPathsWarn(t.id + ".override", t.override.regress_affecting_paths);

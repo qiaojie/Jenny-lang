@@ -14,8 +14,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkHandoffText, parseDiagRegistry, repoPathExists, type HandoffCheckOptions } from "../lib/handoff_check.ts";
+import { hasStructuredLedgerExemption } from "../preflight.ts";
 import { ACCEPT_WRITE_RULES, checkAcceptanceChange } from "../orchestrator/accept_rules.ts";
-import { promptAccepting } from "../orchestrator/prompts.ts";
+import { promptAccepting, promptImplementing } from "../orchestrator/prompts.ts";
 import { batchSeedRange, validateBatchWarnings } from "../orchestrator/store.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -130,6 +131,25 @@ try {
     expect("新增非状态列表项：拒绝", checkAcceptanceChange(p, oldList, badList, ctx) !== null);
     const rule = ACCEPT_WRITE_RULES.find((r) => r.id === "proposal");
     expect("可写范围说明（提示词与钩子共用）写明两种状态行", rule !== undefined && rule.how.includes("> **状态") && rule.how.includes("- **状态"), rule?.how ?? "");
+    // #1: docs/design/specs/proposal/README.md 带字母后缀编号（P-23b / P-29b）状态行更新放行
+    const pr = "docs/design/specs/proposal/README.md";
+    const oldReadme = [
+      "# 活跃提案总索引",
+      "",
+      "| 编号 | 提案 | 状态 |",
+      "| :--- | :--- | :--- |",
+      "| **P-23b** | 用户 `iter fn` | 已拍板 |",
+      "| **P-29b** | 用户变参 | 已拍板 |",
+      "",
+      "普通说明行。",
+    ].join("\n");
+    const newReadmeOk = oldReadme
+      .replace("| **P-23b** | 用户 `iter fn` | 已拍板 |", "| **P-23b** | 用户 `iter fn` | ✅ 已验收（2026-12-14） |")
+      .replace("| **P-29b** | 用户变参 | 已拍板 |", "| **P-29b** | 用户变参 | 实施自检通过，待验收 |");
+    expect("提案总表 README.md 带字母后缀提案号（P-23b / P-29b）状态行更新：放行",
+      checkAcceptanceChange(pr, oldReadme, newReadmeOk, ctx) === null, String(checkAcceptanceChange(pr, oldReadme, newReadmeOk, ctx)));
+    const newReadmeBad = oldReadme.replace("普通说明行。", "普通说明行（改）。");
+    expect("提案总表 README.md 非提案行改动：照旧拒绝", checkAcceptanceChange(pr, oldReadme, newReadmeBad, ctx) !== null);
   }
 
   // ---------------------------------------------------------------------------
@@ -144,7 +164,7 @@ try {
     };
     put(tmp, bdir + "/batch.json", JSON.stringify(spec, null, 2));
     put(tmp, bdir + "/plan.md", "## 2. 任务\n| T-20261209-fr | 待开工 |\n");
-    put(tmp, "docs/handoff/T-20261209-fr.md", "# T-20261209-fr\n\n- 核查 `tools/corpus.ts`。\n\n## 完成标准\n- 跑 `node tools/preflight.ts --task T-20261209-fr --base origin/develop`\n");
+    put(tmp, "docs/handoff/T-20261209-fr.md", "# T-20261209-fr\n\n- 核查 `tools/corpus.ts`。\n\n## 4. 验收标准与门禁要求\n- 跑 `node tools/preflight.ts --task T-20261209-fr --base origin/develop`\n- 必须跑 `node compiler/tools/regress.ts --full`\n");
     const [lo, hi] = batchSeedRange(bid);
     put(tmp, bdir + "/fuzz_seeds.json", JSON.stringify({ schema_version: 1, batch_id: bid, seed_range: [lo + 7000, hi + 7000], allocations: [] }));
     const w = validateBatchWarnings(tmp, bid);
@@ -152,17 +172,23 @@ try {
       w.some((x) => x.includes("T-20261209-fr") && x.includes("tools/corpus.ts")) && w.some((x) => x.includes("--base origin/develop")), JSON.stringify(w));
     expect("批次 fuzz_seeds.json 的 seed_range 与 seed_range.ts 不一致：预警", w.some((x) => x.includes("seed_range")), JSON.stringify(w));
     expect("compiler 工作流实施线与验收线同模型族：预警（不阻塞）", w.some((x) => x.includes("同一模型族（gemini）")), JSON.stringify(w));
-    // 对照：号段一致、异构、交接单干净 → 不报这三类
+    expect("交接单“## 4. 验收标准与门禁要求”未附 SOP §5 例外要求 regress --full：预警", w.some((x) => x.includes("regress --full")), JSON.stringify(w));
+    // #6: 旧格式 fuzz_seeds.json（缺 schema_version / allocations 或含 used/entries）预警
+    put(tmp, bdir + "/fuzz_seeds.json", JSON.stringify({ batch_id: bid, seed_range: [lo, hi], used: [] }));
+    const wSchema = validateBatchWarnings(tmp, bid);
+    expect("fuzz_seeds.json 缺 schema_version/allocations 或用旧键 used：预警",
+      wSchema.some((x) => x.includes("schema_version") && x.includes("allocations") && x.includes("used")), JSON.stringify(wSchema));
+    // 对照：号段一致、schema 合规、异构、交接单干净 → 不报这几类
     put(tmp, bdir + "/fuzz_seeds.json", JSON.stringify({ schema_version: 1, batch_id: bid, seed_range: [lo, hi], allocations: [] }));
     put(tmp, bdir + "/batch.json", JSON.stringify({ ...spec, defaults: { ...spec.defaults, accept_cli: "claude", accept_agent_id: "claude-acceptance", accept_model: "opus-high" } }, null, 2));
     put(tmp, "docs/handoff/T-20261209-fr.md", "# T-20261209-fr\n\n## 完成标准\n- 跑 `node tools/preflight.ts --task T-20261209-fr --base develop`\n");
     const w2 = validateBatchWarnings(tmp, bid);
-    expect("对照组：号段一致、异构模型、交接单干净时三类预警都不出现",
-      !w2.some((x) => x.includes("seed_range") || x.includes("同一模型族") || x.includes("交接单自查")), JSON.stringify(w2));
+    expect("对照组：号段一致、schema 合规、异构模型、交接单干净时上述预警都不出现",
+      !w2.some((x) => x.includes("seed_range") || x.includes("同一模型族") || x.includes("交接单自查") || x.includes("regress --full") || x.includes("schema_version")), JSON.stringify(w2));
   }
 
   // ---------------------------------------------------------------------------
-  console.log("\n[4] 验收提示词收尾口径");
+  console.log("\n[4] 验收与返工提示词口径 + hasStructuredLedgerExemption");
   {
     const H = "docs/handoff/T-20261209-fr.md";
     const pc = {
@@ -174,6 +200,18 @@ try {
     expect("台账只对交接单写明由本单关闭的条目追加已验收；只推进的条目写“本单范围已验收”、不改总览状态",
       pa.includes("由本单关闭") && pa.includes("本单范围已验收") && pa.includes("条目仍开放"));
     expect("提案部分落地口径：追加“本单部分已验收”", pa.includes("本单部分已验收"));
+    const prw = promptImplementing(pc, { rework: true });
+    expect("返工提示词明确要求“## 完成情况汇总（返工）”追加在既有“## 验收结论”之后",
+      prw.includes("## 完成情况汇总（返工）") && prw.includes("验收结论”之后"), prw.slice(0, 600));
+    // #3a: hasStructuredLedgerExemption 兼容加粗前缀与中文圆括号说明，仍拦引号/元说明/围栏/REPORT_ISSUE
+    expect("hasStructuredLedgerExemption：接受加粗前缀 + 中文圆括号说明（- **台账与提案更新说明**：无需更新台账（...））",
+      hasStructuredLedgerExemption("## 没做 / 交接\n- **台账与提案更新说明**：无需更新台账（本单属新模块落地，无对应缺陷台账）\n"));
+    expect("hasStructuredLedgerExemption：接受标准冒号写法（- **台账**：无需更新台账：纯新增特性）",
+      hasStructuredLedgerExemption("- **台账**：无需更新台账：纯新增特性\n"));
+    expect("hasStructuredLedgerExemption：仍拒绝引号/代码围栏/元说明/REPORT_ISSUE",
+      !hasStructuredLedgerExemption("- 日志里如果没改台账要写“无需更新台账”（按规则）\n") &&
+      !hasStructuredLedgerExemption("```\n- 无需更新台账：在围栏里\n```\n") &&
+      !hasStructuredLedgerExemption("- REPORT_ISSUE：无需更新台账（异常）\n"));
   }
 
   // ---------------------------------------------------------------------------
