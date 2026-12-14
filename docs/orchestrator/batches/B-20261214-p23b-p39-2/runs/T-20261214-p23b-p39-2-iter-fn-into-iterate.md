@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：1602f016
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h53m（Agent 2h55m + 测试 57m54s）；消耗：agy 3.56M · claude 34.46M ($13.73)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：aa237551
+- 当前阶段：MERGED（已并入 develop）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h4m（Agent 3h3m + 测试 1h1m）；消耗：agy 3.56M · claude 37.88M ($18.98)
 
 ## 状态迁移
 
@@ -30,6 +30,7 @@
 | 2026-12-14 11:14:15 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-14 11:34:47 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b3c83a77 |
 | 2026-12-14 11:34:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
+| 2026-12-14 11:46:28 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（982a581a，未推送） |
 
 ## 主控实测
 
@@ -37,13 +38,13 @@
 - verify：通过 @636ac3b6（第 1 次，566.6s；regress 50/50）
 - 预检分步耗时：preflight 7s · regress --catalog 0s；合计 7s
 - preflight：退出码 0；regress 50/50（复用 636ac3b6）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 2m10s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 25s · fuzz --gc-fault 11s；合计 2m47s
-- patch_census：| 合计 | 108（+6） | 45（+2） | 7（+2） | 214 | 171（+5） | 37（+4） | 13 |
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 2m44s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 25s · fuzz --gc-fault 10s；合计 3m21s
+- patch_census：| 合计 | 108（+6） | 45（+2） | 7（+2） | 214 | 171（+5） | 39（+6） | 13 |
 - impact_scan：可比 9992 个，预测外 0 处
-- fuzz：种子 372486006，健全性缺陷 0/0
-- fuzz_gc_fault：种子 372486007，健全性缺陷 0/0
-- regress --full：50/50（全量复用 PREFLIGHT 在 bbd232c4 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 372486008，健全性缺陷 0/0
+- fuzz_gc_fault：种子 372486009，健全性缺陷 0/0
+- regress --full：50/50（全量复用 PREFLIGHT 在 636ac3b6 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -55,9 +56,13 @@
 - 因 F2 修复 jrt --all 触及 jenny_cli.ts 敏感入口，按实施 SOP §5 额外实跑了 spec_corpus.ts --cross-check（3505 条 × 5 遍 + CLI 16 条差异 0）并全部通过。
 - F2 同步在 compiler/tools/c99_diff.ts 参数化包装器与 0 参入口枚举处补齐 !it.isIter 过滤，实测 c99_diff.ts --full 达到 705 runtimeDiffPassed / 101 compileOnly / 8 exempt / 0 failed。
 - 边界收拢排查顺带根治了一处潜在同类隐患：外层多 yield 外提体中调用内层含 while break/continue 的 iter fn 时，进入内层 iter fn 体同步清空 hoistedYBodyStack（M5c 撤回变异实证可触发 2002 vs 2177 静默算错，现已由 T20_12 锁定）。
+- 提案总表 docs/design/specs/proposal/README.md 的 P-23b 行未回写“已验收”。tools/orchestrator/accept_rules.ts 的 proposalStatusOnlyViolation 用 /^\|\s*\*\*P-\d+\*\*\s*\|/ 判断提案行，不认带字母后缀的 P-23b，pre-commit 钩子拒绝。需要合入时补写：→ **已验收（报告 2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md）**
+- 撤回变异 ML（删除 m=1 直联发射调用方体时切回调用方外提栈）最初没被 66 个留出探针击杀，只有 T20_12 能击杀，本轮补 h29 后才覆盖；“直联体嵌在外提体内再跳到外层标签”这种组合以前是探针盲区
+- patch_census K 由 37 增至 39：iterExpandStack 与 hoistedYBodyStack 从 readonly 改为可变字段，是计数口径变化，不是新增旁路状态
 
 ## 流程摩擦
 
 - 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version: 1 和 allocations 字段，但本批次预建的 fuzz_seeds.json 实际使用了 used 字段且缺 schema_version；第 0 步未改动该表，已规划在实施期按规范格式补齐并请验收线确认。
 - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 §4 #1 笼统写了 regress --full；经核实本单不触及敏感入口，已规划实施期按 SOP §5 走 orchestrator.ts verify 并将 --full 留归验收线。
 - 【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance SOP requires the baseline copy to stay read-only, but c99_diff.ts writes its runtime cache into compiler/.jenny-cache/ under the tree being tested by default. Running it in the baseline copy wrote 362 cache files. I confirmed they all came from this run and deleted them to restore the copy. Future baseline comparisons should pass --cache-dir /tmp/..., or the SOP should say so.
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收线写入守卫 accept_rules.ts 的 README 提案行正则 P-\d+ 不支持 P-23b / P-29b 这类带字母后缀的编号，导致验收线无法按规则回写这些提案的总表状态；建议放宽为 P-\d+[a-z]?

@@ -37,3 +37,8 @@
 - 发现于：ACCEPTING，2026-12-14 06:19:42 +09:00
 - 现象：Rework round 2 re-review: F4 is root-fixed and its withdrawa：Task T-20261214-p23b-p39-2-iter-fn-into-iterate (P-23b v1.2 user iter fn / yield plus P39-2 into_iterate) has been throu
 
+## P8：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-14 11:46:24 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】验收线写入守卫 accept_rules.ts 的 README 提案行正则 P-\d+ 不支持 P-23b / P-29b 这类带字母后缀的编号，导致验收线无法按规则回写这些提案的总表状态；建议放宽为 P-\d+[a-z]?
+

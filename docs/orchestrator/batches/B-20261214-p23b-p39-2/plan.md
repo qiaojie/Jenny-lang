@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
+| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,7 @@
 | P05 | T-20261214-p23b-p39-2-iter-fn-into-iterate |         \| `backend/lower/cleanup.ts` \| 6 \| 2 \| 0 \| 0 \| 4 \| 3 \| 0 \| /    | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 | P06 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：F4 is a single local defect in C99 hoist emissi | 高 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 | P07 | T-20261214-p23b-p39-2-iter-fn-into-iterate | Rework round 2 re-review: F4 is root-fixed and its withdrawa：Task T-20261214-p23 | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
+| P08 | T-20261214-p23b-p39-2-iter-fn-into-iterate | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收线写入守卫 accept_rules.ts 的 README 提案行正则 P-\d+ 不 | 低 | 已处理 | [issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](issues/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -156,6 +157,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 636ac3b6 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7s
 - **相关产出**：提交 `1602f016`
+
+#### 步骤 17：独立返工复核（PASS_WITH_NOTES）（2026-12-14 11:46:25 +09:00）
+
+- **做了什么**：这一单（P-23b iter fn 原位展开 + P39-2 消费迭代）第 3 轮返工已通过验收。参考执行器“闭包里算错或崩溃”的问题已从根上解决：所有函数边界统一保存和清空展开状态，不再逐处修补。我又补了 6 个探针，撤回修复做了 3 次反向实验，每次都能被测试抓到。有一处需要您或主控合入时手动补：提案总表里 P-23b 那一行的“已验收”没能写上，原因是验收写入守卫的规则不认带字母后缀的编号（P-23b），被提交钩子拦下了。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m1s · 测试耗时 3m21s · Token 3.43M（in 78 / out 32.6k / think 8.6k / cache 2.93M） · $5.25 · 42 轮
+- **相关产出**：提交 `aa237551` · [docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/README.md](../../../tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/README.md)（共 9 个探针文件） · [docs/tests/2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md](../../../tests/2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md) · [docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
+
+#### 步骤 18：合入本地 develop 并关闭（2026-12-14 11:46:28 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（982a581a，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `982a581a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -163,11 +176,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p23b-p39-2-iter-fn-into-iterate · Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h53m（Agent 2h55m + 测试 57m54s）
-- **累计 Token 与费用**：agy 3.56M · claude 34.46M ($13.73)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 4h4m（Agent 3h3m + 测试 1h1m）
+- **累计 Token 与费用**：agy 3.56M · claude 37.88M ($18.98)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [详细流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - 新登记并根治基线 C99 for own 提前返回/可恢复故障时未析构剩余元素的缺陷台账 D476（统一纳入 __fr 游标感知清理槽，ASan/LSan 与 E46 零泄漏）。
   - 顺手同源根治 consumeValOwnership 在消费源局部时漏解绑临时复合根导致的 GC_AUDIT_DANGLING_ROOT 缺陷（已由 T20_5 --gc-audit=stress 锁定）。
   - Linux arm64 宿主缺少 32 位 C 工具链，32 位目标仅覆盖 targetPtrBytes=4 的代码生成与物理布局单测，64 位覆盖原生运行、ASan/UBSan/LSan 与 E46 故障注入。
@@ -176,8 +189,12 @@
   - 因 F2 修复 jrt --all 触及 jenny_cli.ts 敏感入口，按实施 SOP §5 额外实跑了 spec_corpus.ts --cross-check（3505 条 × 5 遍 + CLI 16 条差异 0）并全部通过。
   - F2 同步在 compiler/tools/c99_diff.ts 参数化包装器与 0 参入口枚举处补齐 !it.isIter 过滤，实测 c99_diff.ts --full 达到 705 runtimeDiffPassed / 101 compileOnly / 8 exempt / 0 failed。
   - 边界收拢排查顺带根治了一处潜在同类隐患：外层多 yield 外提体中调用内层含 while break/continue 的 iter fn 时，进入内层 iter fn 体同步清空 hoistedYBodyStack（M5c 撤回变异实证可触发 2002 vs 2177 静默算错，现已由 T20_12 锁定）。
-- **流程摩擦（供后续优化流程，共 3 项）**：
+  - 提案总表 docs/design/specs/proposal/README.md 的 P-23b 行未回写“已验收”。tools/orchestrator/accept_rules.ts 的 proposalStatusOnlyViolation 用 /^\|\s*\*\*P-\d+\*\*\s*\|/ 判断提案行，不认带字母后缀的 P-23b，pre-commit 钩子拒绝。需要合入时补写：→ **已验收（报告 2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md）**
+  - 撤回变异 ML（删除 m=1 直联发射调用方体时切回调用方外提栈）最初没被 66 个留出探针击杀，只有 T20_12 能击杀，本轮补 h29 后才覆盖；“直联体嵌在外提体内再跳到外层标签”这种组合以前是探针盲区
+  - patch_census K 由 37 增至 39：iterExpandStack 与 hoistedYBodyStack 从 readonly 改为可变字段，是计数口径变化，不是新增旁路状态
+- **流程摩擦（供后续优化流程，共 4 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version: 1 和 allocations 字段，但本批次预建的 fuzz_seeds.json 实际使用了 used 字段且缺 schema_version；第 0 步未改动该表，已规划在实施期按规范格式补齐并请验收线确认。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 §4 #1 笼统写了 regress --full；经核实本单不触及敏感入口，已规划实施期按 SOP §5 走 orchestrator.ts verify 并将 --full 留归验收线。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance SOP requires the baseline copy to stay read-only, but c99_diff.ts writes its runtime cache into compiler/.jenny-cache/ under the tree being tested by default. Running it in the baseline copy wrote 362 cache files. I confirmed they all came from this run and deleted them to restore the copy. Future baseline comparisons should pass --cache-dir /tmp/..., or the SOP should say so.
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收线写入守卫 accept_rules.ts 的 README 提案行正则 P-\d+ 不支持 P-23b / P-29b 这类带字母后缀的编号，导致验收线无法按规则回写这些提案的总表状态；建议放宽为 P-\d+[a-z]?
 <!-- ORCH:END:human_summary -->
