@@ -43,7 +43,7 @@
 | [**D241**](#d241) | 语句位 `@spin if` / `@spin expr` 让 `jenny check` 抛内部异常 | S2.3-0 验收 | 门禁 / decl_check | 🟡 Minor | 已验收 | T-20261211-s3-spin-1-platform-if-d166-d241 |
 | [**D249**](#d249) | 泛型 trait 形参与调用方形参同名时返回值定型误报 `E0345` | D236 验收 | decl_check 方法代入 | 🟡 Minor | 开放 | 待排期 |
 | [**D250**](#d250) | 含 `typeid<T>()` 泛型函数显式传视图类型实参漏报 `E0340` | S2.3-1b 验收 | decl_check/check.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 待验收 | `T-20261214-p06-1-backtick-raw-multiline-string` 统一收归 `core/string_lit.ts` 编解码真值源并补 `jrt`+C99 回归，自检通过，待独立验收 |
+| [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 已验收 | `T-20261214-p06-1-backtick-raw-multiline-string` 统一收归 `core/string_lit.ts` 编解码真值源并补 `jrt`+C99 回归，自检通过，待独立验收 |
 | [**D252**](#d252) | `.jni` 测试段与 `.jn` 实现段对用户 `struct` 求 `typeid` 不一致 | S2.3-1b 验收 | sema/type_id.ts / jrt | 🟡 Minor | 开放 | 待排期 |
 | [**D259**](#d259) | 借用层泛型字段关联投影未记 trait，双 trait 误报 `E0211` | assoc-proj 返工 | verify/borrow_cfg/ | 🟡 Minor | 开放 | 待排期 |
 | [**D269**](#d269) | `.jn` 中未声明用户 `assert` 时仍暂放行裸 `assert(c)` 作历史驱动测试内建 | D268 Q1 决策 A | 测试迁移 + core/builtin_assert | 🟡 Minor | 开放 | 待排期 |
@@ -565,6 +565,7 @@
 - **状态轨迹**：
   - 开放（Minor，参考执行取值错误；与本单无关，待排期）
   - → **已修，待独立验收**（2026-12-14 `agy-code` 于 `T-20261214-p06-1-backtick-raw-multiline-string` 核实 `backend/js/gen.ts` 早期已改手动循环但 `sema/const_eval.ts` 仍残留 `JSON.parse` 漂移且 `backend/c99/context.ts` `unquoteJennyChar` 存在 `'\"'` 缺陷；全仓 10 处已统一收归 `compiler/src/core/string_lit.ts` 编解码唯一真值源，并在 `tests/lexer/run_tests.ts` #30 与 `E50` `G5:p06_1_backtick_raw_multiline_string` 补 `jrt` + C99 回归锁覆写 `'\u{10FFFF}'`/`'\u{5A}'`/`'\0'`/`'"'`/`'\''` 与含 `\u{…}`/`\0`/`\'` 的字符串，自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-14_p06_1_backtick_raw_multiline_string_acceptance.md）**
 
 ### D252
 

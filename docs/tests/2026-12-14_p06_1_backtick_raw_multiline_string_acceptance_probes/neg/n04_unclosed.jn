@@ -1,0 +1,4 @@
+// 期望：E0105（EOF 未闭合）
+pub fn f() -> literal {
+  return `abc
+}

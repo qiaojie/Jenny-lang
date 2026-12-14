@@ -136,3 +136,16 @@
   - 同步 [`docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) 卷首与 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) `P-06` 行状态（标 `P06-1` 自检通过、待独立验收）；
   - 顺手根治并双端回归锁定 [`D251`](../ledger/compiler.md#d251)（状态更新为 `待验收` 并在状态轨迹追加，待验收线关闭）；
   - 详尽过程、FC-1～FC-11 落位、告知项与零流程摩擦记录见 [`docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md`](../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线与日期**：`claude-acceptance`，2026-12-14；验收对象 `3903b365`
+- **报告**：[`docs/tests/2026-12-14_p06_1_backtick_raw_multiline_string_acceptance.md`](../tests/2026-12-14_p06_1_backtick_raw_multiline_string_acceptance.md)；留出探针 [`2026-12-14_p06_1_backtick_raw_multiline_string_acceptance_probes/`](../tests/2026-12-14_p06_1_backtick_raw_multiline_string_acceptance_probes/)
+- **门禁（主控实测）**：`regress --full` 50/50、`--catalog` 一致、`patch_census` 零增长、`impact_scan` 预测外 0、新种子 fuzz `139125002` / `139125003` 健全性缺陷 0
+- **对抗**：撤回变异 5/5 变红（纯空白行归一、非空首行保留、独立 CR 归一、`blocksSema` 纳 `E0119`、属性串解码）；五维留出探针 22 个全部符合期望（含 CRLF / CR 文件、Tab 基准、全角空格、`.jni` 蓝图 `E0119` 不降级、被导入模块 `E0119` 透传、5 反引号 `jenny_test` 围栏）
+- **修法性质**：全部根本解决，无临时措施
+- **台账 / 提案**：`D251` → 已验收（根本）；`P-06` 卷首与总表追加“本单部分已验收”
+- **告知**：C99 32 位本机环境无法编译（缺 32 位 C 头文件），`jrt` ↔ C99 只在 64 位实测对齐，32 位待有工具链的环境确认

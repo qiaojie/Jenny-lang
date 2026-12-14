@@ -1,0 +1,9 @@
+// 期望：仅 E0119（阻断语义，不再报下方类型错误）
+pub fn f() -> i64 {
+  val s: literal = `
+    a
+  b
+    `
+  val x: i64 = "not int"
+  return x
+}

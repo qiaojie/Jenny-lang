@@ -1,0 +1,14 @@
+// H03（维度 1 本地）：CRLF 与独立 CR 归一化（多行剥离 + 首行非空保留）
+pub fn t() {
+  val a: literal = `
+    x
+      y
+    `
+  assert(a == "x\n  y")
+  val b: literal = `    p    q    `
+  assert(b == "p\nq")
+  val c: literal = `one
+two
+`
+  assert(c == "one\ntwo")
+}

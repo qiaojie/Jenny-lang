@@ -1,0 +1,15 @@
+// H02（维度 1 本地）：多行态——制表符基准、空白行短于/长于基准归一空串、正文行尾随空白保留、行首双反引号
+pub fn t() {
+	val a: literal = `
+		x  
+
+	
+			
+		``y
+	`
+	assert(a == "\tx  \n\n\n\n\t`y")
+	val b: literal = `   
+  p
+  `
+	assert(b == "p")
+}
