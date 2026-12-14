@@ -1,10 +1,11 @@
-# 任务日志：T-20261214-fvm-3b-views-generics-std-slice-ops（第 0 步触点扫描与设计卡）
+# 任务日志：T-20261214-fvm-3b-views-generics-std-slice-ops（FVM-3b）
 
 - **任务 ID**：`T-20261214-fvm-3b-views-generics-std-slice-ops`（`FVM-3b`）
+- **当前状态**：🔎 自检通过，待独立验收
 - **所属批次**：`B-20261214-fvm-3b`（形式化验证 MVP 线第 4 刀；与 `B-20261214-p06-1` 物理 0 文件重叠并行）
 - **工作分支**：`orch/T-20261214-fvm-3b-views-generics-std-slice-ops`
 - **基准 `HEAD`**：`55bc24fa0`（对照基准：`develop` @ `5b52b5d2d`，已确认 `develop` 为 `HEAD` 祖先）
-- **执行方**：`agy-code`（实施线，第 0 步）
+- **执行方**：`agy-code`（实施线，第 0 步 + 编码实施）
 - **交接单**：[`docs/handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md`](../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
 - **权威上位依据**：
   - [`formal_verifier_mvp_design.md v2.1`](../../design/tools/formal_verifier_mvp_design.md)（§3.2、§3.3、§3.4、§3.5、§4.1–§4.2、§5.1、§6.3 `FVM-3b`、§7 `S3`/`S6`/`S9`、§8 `MVP-Q2`/`MVP-Q4`/`MVP-Q6`/`MVP-Q8` 与附录 D `MC1`/`MC3`/`MC4` 整案拍板）
@@ -336,14 +337,91 @@
 
 ---
 
+## 8. 实施完成记录（2026-12-14）
+
+### 8.1 做了什么（逐项标明根本解决 / 临时补丁）
+
+全部 7 项交付均为**根本解决**（0 项临时补丁，无需退役计划），并严格遵守物理边界红线（仅改动 `compiler/src/fv/**`、`compiler/tests/fv/**` 及本单日志/交接单，零触碰 `library/**`、`compiler/src/{frontend,syntax,verify,sema,backend,jenny_cli.ts}`、`compiler/tools/regress.ts`、`docs/design/specs/**`、`runtime/**`、`formal/**`）：
+
+| 交付项 | 涉及文件 | 性质 | 关键实现摘要 |
+| :--- | :--- | :---: | :--- |
+| 1. 视图别名描述符 `(root, off, len)` 与立即写穿（`S9`/`x10`/`MC1`/`x19`） | `compiler/src/fv/{vir,adt,vir_ctx,views,vir_pat,vir_lower}.ts` | **根本解决** | 新增无环模块 `views.ts`（L5b），落地 `ViewRootTree` 静态根溯源树（跨根合并失败关闭）、`VirRootStorage`、`ViewSlice(off, len)` ADT、下标读写立即落根 `elemsVar[root]`、`slice_bad_length` vs `slice_index_bounds` 故障双目标分账、元组/`T?`/`match`/`if`/`??` 视图描述符穿透、以及 `S6` 路径局部元素值域 `assume`；同步按第 0 步核对补充封堵元素含不变式结构体的切片/数组、非根 `[N]T` 消费与 `s[i].f = v` 混合左值写 |
+| 2. 默认模式 `mut []T` 纯函数化写回与 `call_graph` 覆盖（`x15`/`S3`） | `compiler/src/fv/{call_graph,vir_call,vir_lower}.ts` | **根本解决** | 模块化调用对默认模式 `mut []T` 实参根存储的 `elemsVar` 自动执行入前快照（供 `old(...)`）与保长度 `havoc`（绝不 havoc `rootLen`，并自动并入 `loop_cut` `Modifies(body)`）；同步补齐 `call_graph.ts#pubOutputsS` 覆盖默认模式 `mut []S` |
+| 3. F3 路径局部视图门控 & 循环 Havoc 重注入 | `compiler/src/fv/{vir,views,vir_call,loop_cut,vcgen,smt_emit}.ts` | **根本解决** | 除入口切片根 `0 <= lenVar <= ISIZE_MAX`（Int/BitVec 双档）外，所有返回视图边界、循环 Havoc 视图边界与 `select` S6 元素值域全部发射为经 `vcgen` `curReach` 门控的路径局部 `assume` |
+| 4. F1 `loop_cut` 停机度量采样修复（`cs03`） | `compiler/src/fv/loop_cut.ts` | **根本解决** | 在 `cutLoop` 中将 `d0_i := dec.expr` 采样前移至 Step 2（Havoc + 不变式假设）之后、Step 3a（`condStmts`）之前，并将 `decreases_nonneg` 严格保留在 `bodyBlock` 内 |
+| 5. `Elem_T` 透明泛型与零公理协议 Trait UF（`MVP-Q4`） | `compiler/src/fv/{adt,vir_call,vir_lower,smt_emit,counterexample}.ts` | **根本解决** | 放行非 const/非 pack 函数级类型形参 `T`，在 SMT-LIB2 发射 `(declare-sort Elem_T 0)` 与哑元，支持泛型调用/内联实例化（`dictArgs` + 嵌套代换）；`T` 上 `Eq`/`Clone`/`Ord`/`Hash` 严格降为零公理 UF（`full` 档记 `assumes_termination` TCB），绝不注入反射/传递公理；同步支持 `Ordering` 内建枚举与反例解码 |
+| 6. 373 键封闭内建与 `P-42` 原语建模表（`MM6`） | `compiler/src/fv/{builtins_model,smt_emit}.ts` | **根本解决** | 新增无环模块 `builtins_model.ts`（L6a），以 `sema/builtins.gen.ts#BUILTIN_METHODS_RAW` 为单一真值源收敛 373 键（17 序列/视图 + 6 `char` + 350 `P-42`，剔除不存在的 `saturating_neg`）；算术类保 `Int` 档，位级/移位/循环移位/位计数自动置 `usesBitwise = true` 切 `BitVec` 档；未入表内建一律 `FV_UNSUPPORTED_CONSTRUCT` |
+| 7. 语句级 `@trusted` 顶层回调调用与 `opaqueFnParams`（确认 2 + 保缺陷 B） | `compiler/src/fv/vir_lower.ts` | **根本解决** | `TypeFn` 仅记入 `ctx.opaqueFnParams`，非 `@trusted` 使用一律失败关闭；保留缺陷 B（禁止 `@trusted` 赋值/声明右值含调用），仅放行顶层 `ExprStmt(CallExpr)` 且对其 `mut` / `mut []T` 实参根 `elemsVar` 执行保长度 `havoc` 并记 1 条 `trusted_stmt` |
+
+- **台账与提案状态**：无需更新台账（本单未新开或关闭 D/T/G 台账；`D474` 返回点遮蔽防线继续完整保留）。按第 0 步核对补充确认项 4 裁定，实施期不触碰 `docs/design/specs/proposal/**`，提案状态行留待独立验收收口统一回填。
+
+### 8.2 `std.slice.ops` 副本实证相对 `library/std/slice/ops.jn` 差异清单
+
+全部副本写在 `compiler/tests/fv/z3_soundness_tests.ts`（只读对照 `library/std/slice/ops.jn`，绝不修改冻结标准库），差异逐条列明如下：
+1. 为 6 个公开函数添加 `@verify("full")` 与最小 `requires`/`ensures`（`split_at`、`reverse`、`rotate_left`、`rotate_right`、`split_first_mut`、`chunks_mut`）；
+2. `reverse<T>` 循环添加 `invariant 0 <= i && 0 <= j && j < n && i + j == n - 1` 与 `decreases n - i`（用 `n - i` 替代 `j - i` 避免相邻交换后掉入 `-1` 触发收尾非负检查假失败）；
+3. `rotate_left<T>` 通过私有无契约泛型助手 `reverse_halves<T>` 有界内联（depth 1）展开；
+4. `chunks_mut<T>` 使用 `invariant 0 <= rest.len()`（省略引用 `s` 的 `rest.len() <= s.len()` 以遵守前端 `E0106` 借用检查，其余合法区间由 F3 循环 Havoc 重注入保证）、`decreases rest.len()`，并在回调 `visit(head)` 标注语句级 `@trusted("visit callback writes chunk elements only and terminates")`（精确记 1 条 `trusted_stmt` TCB）。
+
+### 8.3 提交记录
+
+1. `05e56f78a`：`[agy-code] docs(tasks): FVM-3b 第 0 步触点扫描与设计卡`
+2. `3b7da2296`：`[agy-code] feat(compiler): FVM-3b 视图别名描述符、Elem_T 透明泛型与封闭内建建模表`（15 文件：`compiler/src/fv/**` 13 文件 + `compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts`）
+3. `de66b380a`：`[agy-code] test(compiler): 补齐循环视图重绑 Havoc 区间重注入专属锁`（`compiler/tests/fv/z3_soundness_tests.ts`）
+4. 本次文档收尾提交：仅更新本任务日志与交接单“完成情况汇总”。
+
+### 8.4 实测验证结果（全部为提交态实测数字）
+
+- **Z3 版本**：`Z3 version 5.4.1 - 64 bit - build hashcode 145c0c51570a357cc558ce898ce77573ba9d4fbf`（`/home/ubuntu/.local/bin/z3`）
+- **TypeScript 编译检查**：`cd compiler && npm run typecheck` → **0 错误**
+- **`compiler/tests/fv/run_tests.ts` 双层套件**（提交 `de66b380a` 实测）：
+  - 纯 Node 单元与 SMT-LIB2 快照套件：**19 / 19 通过**（含 373 键 `BUILTIN_METHODS_RAW` 反向校对 + 禁 `saturating_neg`、`ViewSlice`/`Ordering`/`Elem_T` 反例解码、`loop_cut` F1 锁、`call_graph` 默认模式 `mut []S` 锁、完整 FC 失败关闭矩阵）；
+  - 真实 Z3 健全性套件：**57 / 57 通过**（含全部 45 项 `FVM-2`/`FVM-3a` 回归锁 + 12 项 `FVM-3b` 新里程碑与健全性锁；非线性乘除 5 目标：证毕 4、证伪 1、unknown 0，耗时 2297ms）；
+  - **`std.slice.ops` 副本 6 公开函数逐函数求解耗时实测（`@verify("full")`，共 40 目标/字长）**：
+    - **64 位**：`chunks_mut=65ms(6g)`、`reverse=70ms(12g)`、`rotate_left=52ms(6g)`、`rotate_right=43ms(7g)`、`split_at=22ms(6g)`、`split_first_mut=26ms(3g)`（全 6 项 `verified`，`trusted_stmt=1`，`inlinedHelpers` 含 `reverse_halves`）；
+    - **32 位（`--target-bits=32`）**：`chunks_mut=74ms(6g)`、`reverse=79ms(12g)`、`rotate_left=27ms(6g)`、`rotate_right=43ms(7g)`、`split_at=16ms(6g)`、`split_first_mut=24ms(3g)`（全 6 项 `verified`）。
+- **编排器门禁自检 `node tools/orchestrator.ts verify`**（提交 `de66b380a`，耗时 46.0s，已由主控入账）：
+  - `preflight`：通过（跳过第 2 项三件套闭环留待 PREFLIGHT 核对）；
+  - `impact_scan` 预测比对：**PASS**（0 项预期外变化）；
+  - `patch_census` 自动实跑：**PASS**（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）；
+  - `formal/` 门禁：SKIP（未触及 `formal/` 路径）；
+  - `regress`：**5 / 5**（`--only E8,E19,E37,E38,E43`）；
+  - `regress --catalog`：**一致**。
+- **文档审计**：`node compiler/tools/docs_audit.ts` → 见提交前实测（退出码 `0`）。
+
+### 8.5 隔离导出副本撤回变异实测（10 / 10 全部击杀）
+
+全部变异均在 `/tmp` 下 `git archive HEAD` 隔离导出副本上执行（零污染工作区）：
+
+| 编号 | 对应要求 | 变异内容（撤回目标防线） | 实测结果 | 击杀用例 |
+| :-: | :--- | :--- | :---: | :--- |
+| M1 | 交接单必做 ① | `views.ts#lowerIndexAssign` 撤回 `array_store` 立即写穿落根 | **KILLED** (`rc=1`) | `[N]T` + `S9/x10/N1/N2` |
+| M2 | 交接单必做 ② | `vir_call.ts#lowerModularOrSelfCall` 撤回默认模式 `mut []T` `elemsVar` havoc | **KILLED** (`rc=1`) | `x15/S3` |
+| M3 | 交接单必做 ③ | `views.ts#lowerViewSliceOp` 将 `slice_bad_length` 混归 `slice_index_bounds` | **KILLED** (`rc=1`) | `MC1/x19` |
+| M4 (H4) | 交接单必做 ④ | `loop_cut.ts#cutLoop` 撤回循环 Havoc 后视图区间不变式重注入 | **KILLED** (`rc=1`) | `view_rebind_bounds_preserved` |
+| M5 (H5) | 交接单必做 ⑤ | `views.ts#unifyViewRootTrees` 撤回跨根视图合并失败关闭 | **KILLED** (`rc=1`) | `unit_tests.ts` #16 FC 矩阵 |
+| M6 | 交接单必做 ⑥ | `loop_cut.ts#cutLoop` 将 F1 `d0` 采样回退到 `condStmts` 之后 | **KILLED** (`rc=1`) | `unit_tests.ts` #15 F1 锁 |
+| M7 | 核对线建议 ⑦ | `vcgen.ts#generatePassiveVc` 将路径局部 `assume` 提升为顶层公理 | **KILLED** (`rc=1`) | `F3` `f3_no_branch_leak` |
+| M8 | 核对线建议 ⑧ | `views.ts#emitSelectWithS6Range` 去掉规约与函数体 `select` S6 元素值域 assume | **KILLED** (`rc=1`) | `S6` `i8`/`char` 正例锁 |
+| M9 | 额外自证 | `smt_emit.ts` 对 `uf_eq_Elem_T` 注入自反公理 `(forall ((_x Elem_T)) (uf_eq_Elem_T _x _x))` | **KILLED** (`rc=1`) | `Elem_T` 零公理 UF 锁 |
+| M10 | 额外自证 | `builtins_model.ts` 混入不存在的 `i64.saturating_neg` | **KILLED** (`rc=1`) | `unit_tests.ts` #18 373 键校对 |
+
+### 8.6 没做 / 交接给独立验收与后续批次
+
+- 未修改 `docs/design/specs/proposal/user_formal_verification_proposal.md` 与 `docs/design/specs/proposal/README.md`（按第 0 步核对补充确认项 4 裁定由验收线收口统一回填）。
+- `E51`/`E52` 接入 `compiler/tools/regress.ts` 留待 `FVM-4`；F2/F4 待 `FVH-Q1`/`FVH-Q2` 裁定；`Vec`/`String`/`str`/浮点/闭包/量词留待 Phase 2。
+
+---
+
 ## 需留意事项（告知）
 
-- **真值源核对**：交接单 §2.3 提及的 `saturating_neg` 经查不在现行 `R02 §1.3` / `library/builtin/scalars.jni` / `builtins.gen.ts` 中，本设计卡已按真值源收口为 373 键封闭表并在单测反向校对。
-- **`reverse<T>` 停机度量选型**：经手工推演，`ops.jn` 中 `reverse` 循环在相邻元素交换后 `j' - i' == -1` 会触犯 `loop_cut` 收尾非负检查，副本中采用等价线性度量 `decreases s.len() - i`（始终 $\ge 1$ 且严格递减）。
-- **门禁覆盖面提醒**：`E51`/`E52` 留待 `FVM-4` 接入 `regress.ts`，本单 `regress_only`（`E8,E19,E37,E38,E43`）不覆盖 `fv/` 验证语义，须以 `compiler/tests/fv/run_tests.ts` 双层套件与 6 刀撤回变异作为健全性准绳。
+- **真值源核对**：交接单 §2.3 提及的 `saturating_neg` 经查不在现行 `R02 §1.3` / `library/builtin/scalars.jni` / `builtins.gen.ts` 中，已按真值源收口为 373 键封闭表并通过 `unit_tests.ts` #18 反向校对与禁 `saturating_neg` 断言。
+- **提案状态行留待验收收口**：按第 0 步核对补充确认项 4 裁定，本单实施期不触碰 `docs/design/specs/**`，提案卷首状态行与 `proposal/README.md` 留待独立验收收口回填。
+- **门禁覆盖面提醒**：`E51`/`E52` 留待 `FVM-4` 接入 `regress.ts`，本单 `regress_only`（`E8,E19,E37,E38,E43`）不执行 `fv/` Z3 验证，独立验收须实跑 `cd compiler && node tests/fv/run_tests.ts`。
+- **台账说明**：无需更新台账（`D474` 返回点遮蔽防线继续完整保留）。
 
 ---
 
 ## 流程摩擦
 
-- 交接单内部口径冲突：交接单 §1 L29 明确严禁触碰 `docs/design/specs/**`（且 `batch.json` 将 `docs/design/specs/` 列入 `regress_affecting_paths` 触发全量回归），但 §4 #3 L122 又要求实施期同步 `docs/design/specs/proposal/user_formal_verification_proposal.md` 与 `proposal/README.md`；第 0 步已写入“请验收线确认项 #4”建议沿用 `FVM-2`/`FVM-3a` 惯例由验收收口回填，待核对线确认。
+无（第 0 步已上报的交接单 §1 红线与 §4 #3 提案状态行口径冲突已由核对线确认项 4 裁定解决，本阶段不重复上报）。

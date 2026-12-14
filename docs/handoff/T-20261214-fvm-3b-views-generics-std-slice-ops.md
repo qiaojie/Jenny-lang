@@ -134,3 +134,21 @@
 - 【补充 FC：定长数组值与根的边界】设计卡只为形参和局部绑定的 [N]T 分配 RootId。[N]T 出现在 struct 字段、元组分量、T? 载荷、返回类型、嵌套数组元素（[M][N]T）中时，要明确二选一：要么作为 SMT 数组值、绑定时拷入新根；要么失败关闭。在非根位置上做 as_slice/as_mut_slice、下标写或 swap（如 st.arr[i] = v、t.p0.as_mut_slice()）一律报 FV_UNSUPPORTED_CONSTRUCT，在 FC-1/FC-2/FC-8 中落明文并补单测锁。
 - 【探针工程提醒】chunks_mut 副本的循环不变式 rest.len() <= s.len()，在 var rest = s 之后引用 s；如果前端借用检查拒绝，就删掉这一条，decreases rest.len() 的非负性靠 F3 的 Havoc 重注入区间即可，不得为此放宽前端。chunks_mut 和 reverse 副本相对 ops.jn 原文的改动（新增 requires、@trusted、decreases 改为 s.len() - i）要在副本注释和任务日志中逐条注明。
 - 【撤回变异建议加刀（不改准出口径）】在交接单 6 刀之外，建议各加 1 刀做自证：⑦ 把“返回视图/切分区间约束”从路径局部 assume 改挂到顶层 enforceRange 或顶层公理，应被 f3_no_branch_leak 击杀；⑧ 撤回 select 后的元素值域 assume，应被 S6 的 i8/char 正例击杀。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与分支**：`agy-code`（实施线） / `orch/T-20261214-fvm-3b-views-generics-std-slice-ops`
+- **关键提交**：`05e56f78a`（第 0 步设计卡）、`3b7da2296`（`FVM-3b` 核心实现与双层测试）、`de66b380a`（循环视图重绑 Havoc 区间重注入锁）及本次文档收尾提交
+- **任务日志**：[`docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md`](../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
+- **核心交付（全部 7 项均为根本解决，0 临时补丁）**：
+  1. 新增无环模块 `compiler/src/fv/views.ts` 与 `compiler/src/fv/builtins_model.ts`，定向扩展 `vir`/`adt`/`call_graph`/`vir_ctx`/`vir_pat`/`vir_call`/`vir_lower`/`loop_cut`/`vcgen`/`smt_emit`/`counterexample`，完整落地视图别名描述符 `(root, off, len)`、立即写穿（`S9`/`x10`）、默认模式 `mut []T` 纯函数化写回与循环 Havoc（`x15`/`S3`）、`slice_bad_length` vs `slice_index_bounds` 双目标故障分账（`MC1`/`x19`）、F3 路径局部视图门控与循环 Havoc 区间重注入、F1 `loop_cut` `d0` 采样修复（`cs03`）、`Elem_T` 透明泛型与零公理协议 Trait UF（`Eq`/`Clone`/`Ord`/`Hash`，`full` 档记 `assumes_termination` TCB）、373 键封闭 `R17`/`P-42` 内建建模表（剔除真值源不存在的 `saturating_neg`）以及语句级 `@trusted` 顶层回调调用（保留缺陷 B 与 `D474` 遮蔽防线）；
+  2. 全面落实第 0 步核对补充的 4 项确认与 2 项补充 FC（元素含不变式结构体的切片/数组与 `call_graph` 默认模式 `mut []S` 覆盖、非根 `[N]T` 与 `s[i].f = v` 混合左值失败关闭）。
+- **提交态实测结果（`de66b380a`，Z3 `5.4.1`）**：
+  - `cd compiler && npm run typecheck`：**0 错误**；
+  - `cd compiler && node tests/fv/run_tests.ts`：纯 Node 单元 **19 / 19 通过**，真实 Z3 健全性套件 **57 / 57 通过**（含 `binary_search` 与 `std.slice.ops` 副本全 6 公开函数 + 内联 `reverse_halves` 在 64 位与 `--target-bits=32` 均 100% 证毕；64 位 9–70ms/函数，32 位 16–79ms/函数，无超时与 unknown）；
+  - 隔离导出副本撤回变异：**10 / 10 全部击杀**（覆盖交接单全部 6 刀必做 + 核对线建议 2 刀 + 2 刀额外自证）；
+  - `node tools/orchestrator.ts verify`（`de66b380a`，耗时 46.0s，已入账）：`preflight` 通过、`impact_scan` 0 预期外变化、`patch_census` 通过（`S=108 F=45 T=7 R=214 W=171 K=39 G=13`）、`regress` **5 / 5**（`--only E8,E19,E37,E38,E43`）、`regress --catalog` **一致**；`docs_audit.ts` 退出码 `0`。
+- **台账与未做交接**：无需更新台账；按第 0 步核对补充确认项 4 裁定，实施期未触碰 `docs/design/specs/**`，提案状态行由独立验收收口回填；`E51`/`E52` 接入 `regress.ts` 留待 `FVM-4`。
