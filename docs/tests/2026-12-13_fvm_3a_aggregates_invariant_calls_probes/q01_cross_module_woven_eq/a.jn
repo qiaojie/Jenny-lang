@@ -1,0 +1,14 @@
+module case.a
+pub trait AlwaysEq {
+    @operator("==")
+    fn eq(self, other: Self) -> bool {
+        return true
+    }
+}
+pub struct B {
+    pub x: i64
+}
+impl AlwaysEq for B {}
+pub struct Plain {
+    pub x: i64
+}

@@ -35,3 +35,13 @@ node src/jenny.ts run <探针> --fn <驱动函数> # jrt 参考执行对拍
 | R01 | `r01_user_eq_generic_alias_deep.jn` | 分量 `Inner` 有 `impl Eq`：泛型 `Box<Inner>`、`Deep?` 内嵌枚举记录载荷里的 `(i64, AI?)`（`AI` 为别名）、别名元组 `!=`、`ensures` 规约里 `!=`、`Box<Inner>? == Box<Inner>` 混写 | 5 处全部 `FV_UNSUPPORTED_CONSTRUCT` ✅；jrt `q1..q5` 全部 ensures 违例（证明这些都是会被误证的情形） | 失败关闭 |
 | R02 | `r02_operator_eq_variants.jn` | 固有 `@operator("==")`（`HA{a: A}`）、trait 默认体织入的 `@operator("==")`（`HB{b: B}`）、按实例 `impl Eq for W<i64>`（`HW{w: W<i64>}`、`(W<i64>, i64)`） | `o1`/`o3`/`o4` 失败关闭 ✅；**`o2` 证毕 ❌**，jrt `q2` ensures 违例 | 失败关闭 |
 | R03 | `r03_trait_default_woven_eq.jn` | `B` 经 `impl AlwaysEq for B {}` 从 trait 默认体获得 `@operator("==")`：顶层 `B == B`、`(B, i64)`、`B?` | 顶层失败关闭 ✅；**元组 `tup` 与可空 `opt` 证毕 ❌**；jrt `q0..q2` 全部 ensures 违例；基线 `8cf01e03` 三处全部失败关闭 | 失败关闭 |
+
+## 第 2 轮返工复核新增（2026-12-14，验收对象 `dd3931b4`）
+
+报告：[`../2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md`](../2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md)。本轮 H01 / H01b / R01 / R02 / R03 全部失败关闭。
+
+| 编号 | 文件 | 维度 | 构造 | `dd3931b4` 实测 | 判定 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| Q01 | `q01_cross_module_woven_eq/case.jn` | ②③④ | 兄弟模块 `case.a` 定义带默认体 `@operator("==")` 的 trait 与 `impl AlwaysEq for B {}`；入口用模块限定 `(a.B, i64)`、别名 `AB?`、把导入 trait 给本地 `C`、泛型 `impl<T> a.AlwaysEq for G<T>`、D477 形态 `D`（默认体 + 固有同名 `eq`），另放一个无用户 Eq 的 `a.Plain` 正例 | `m1..m5` 全部 `FV_UNSUPPORTED_CONSTRUCT`，jrt `q1..q5` 全部 ensures 违例；`m6`（`a.Plain`）证毕且 jrt `q6` pass | ✅ |
+| Q02 | `q02_paired_jni_eq/pe.jn`（+`pe.jni`） | ⑤ | `.jni` 写固有 `@operator("==")` 桩、`.jn` 实现省略属性（U1）；`.jni` 声明 `impl Eq for E` 桩、`.jn` 实现 | 元组 `(B, i64)`、可空 `E?` 均失败关闭；jrt 均 ensures 违例 | ✅ |
+| Q03 | `q03_same_name_diff_source/c2.jn` | ④ 同名异源 | 导入模块 `case.a` 的 `B` 有 `impl Eq`，本模块另有同名无 Eq 的 `B` | 本地 `(B, i64)` 证毕且 jrt pass；`(a.B, i64)` 失败关闭且 jrt 违例（不误杀、不漏判） | ✅ |

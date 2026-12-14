@@ -1,0 +1,9 @@
+module case.a
+pub struct B {
+    pub x: i64
+}
+impl Eq for B {
+    fn eq(self, other: B) -> bool {
+        return true
+    }
+}

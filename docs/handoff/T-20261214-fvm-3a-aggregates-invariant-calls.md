@@ -219,3 +219,12 @@
   - `/tmp` 导出副本撤回变异自证（补充 D，M8 撤回默认体织入 / M9 撤回省略 `inherentCover` / M10 撤回传入导入模块 `.jn`）：**3/3 立即击杀**；
   - 主控自检 `node tools/orchestrator.ts verify`（提交 `6c0ff93f`，耗时 468.3s，已入账）：`preflight` 通过、`impact_scan` 0 预期外、`patch_census` 合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`、`regress` **50/50**、`regress --catalog` **一致**。
 - **台账更新**：已在 `docs/ledger/compiler.md` 领号登记 `D477`（`IT-4` 固有遮蔽三方分歧，待裁定）与 `D478`（`const_eval.ts` + `constPrivateExplicitEq` 第三份判定收敛，开放）；`D474` 按交接单继续保留失败关闭防线、不改写。
+
+## 复核结论
+
+- **结论：** 已验收（claude-acceptance，2026-12-14，第 2 轮返工复核；待验 `dd3931b4`，已合入基准 `1abf6583`）。
+- **报告**：[`docs/tests/2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md`](../tests/2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md)（含 `## 合并解冲突清单`）。
+- **Q1 决策 A 落实**：`sema/user_eq.ts#enumerateImplProviders` 成为检查器与 fv 共用的唯一提供者枚举；fv 自建 `eqImplDecls` 已删；R02/R03/R1/R5/U1 锁就位。修法判定为**根本解决**。
+- **验收线实测**：fv 单元 13/13、真实 Z3 45/45；前两轮缺陷探针 H01、H01b、R01、R02、R03 全部失败关闭，正例 H03/H06/H07 仍证毕；新增留出探针 Q01（跨模块织入 / 别名 / 泛型 impl / `D477` 形态）、Q02（配对 `.jni`/`.jn`）、Q03（同名异源，双向）全部符合预期、无误杀；撤回变异 V10～V12 全部击杀。
+- **门禁（主控）**：`regress` 50/50、`catalog` 一致、`impact_scan` 预测外 0；fuzz 种子 `382505002` 的 1 条类型缺陷经真实 CLI 复核为 `D364` 同根测试工具假阳性（基线既有），已追加到 `D364` 状态轨迹。
+- **告知**：`D477` 待用户裁定、`D478` 结构债开放；fv 对“类型头任一实例有用户 `==`”按整头保守拒绝；跨模块调用在 fv 里一律失败关闭等首轮告知项仍有效。

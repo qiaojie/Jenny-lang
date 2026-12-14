@@ -912,6 +912,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 验收 `T-20261202-builtin-prep-1` 登记；基线既有，测试工具假阳性，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
   - 仍开放，新增同根实例（2026-12-13 `claude-acceptance`，`T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2，[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)）：批次种子 `741214003` 把 `E0106-P32` 变异「增加实参」为 `util.take(mut x, mut x)`，fuzz 包装后检查器看不到包内兄弟模块 `case.util` 而放行，记成类型缺陷；用真实 CLI 在带 `Tapestry.toml` 的临时包里，merge-base `feb56355` 基线与待验 `3438d478` 都报 `E0346_ARG_COUNT_MISMATCH`。说明同根问题不限于 `std.*` 导入，凡依赖包上下文的种子都会触发；关闭条件相应扩为“fuzz 保留种子所在包上下文”
+  - 仍开放，新增同根实例（2026-12-14 `claude-acceptance`，`T-20261214-fvm-3a-aggregates-invariant-calls` 第 2 轮返工复核，[报告](../tests/2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md)）：批次种子 `382505002` 把 `E0106-P32` 变异「删除实参」为 `util.take()`，fuzz 包装看不到兄弟模块 `case.util` 而放行，记成类型缺陷；主控基线重放判为基线既有；验收线复制种子目录（含 `Tapestry.toml` 与 `util/`）用真实 CLI 复核，待验 `dd3931b4` 与 merge-base `1abf6583` 都报 `E0346_ARG_COUNT_MISMATCH`（调用实参 0 个，签名要求 1 个），确认为测试工具假阳性
 
 ### D365
 
