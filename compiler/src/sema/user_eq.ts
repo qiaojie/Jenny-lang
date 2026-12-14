@@ -16,8 +16,8 @@
 //   3. `typeTreeContainsUserEqHead`：按 R03 §1.2 第 2 条递归检查聚合体全部分量
 //      （struct 字段、enum 全变体载荷、tuple 分量、T? 内层，含别名与泛型实参代换）。
 //
-// 仅依赖 core/{ast,operator_attr}.ts 与 sema/{type_names,type_subst}.ts，
-// 零模块级可变状态（E37 / E43 规则 8、9a 合规）。
+// 仅依赖 core/{ast,operator_attr}.ts 与 sema/{bound_alias,type_names,type_subst}.ts，
+// 零模块级可变状态（E37 / E40 / E43 规则 8、9a 合规）。
 // ============================================================================
 
 import {
@@ -34,6 +34,7 @@ import {
   moduleKeyOf,
 } from "../core/ast.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../core/operator_attr.ts";
+import { canonImplBoundsSuffix } from "./bound_alias.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
 import {
   blueprintImplTargetKey,
@@ -348,10 +349,8 @@ export function buildConservativeUserEqHeads(input: BuildConservativeUserEqInput
     const targetKey =
       blueprintImplTargetKey(ent.forType, ent.decl.typeParams) ??
       serializeTypeExprKey(ent.forType);
-    const tpKey = ent.decl.typeParams
-      .map((tp) => `${tp.name}:${(tp.bounds ?? []).map(serializeTypeExprKey).join("+")}`)
-      .join(",");
-    return `${ent.modKey}|${ent.trait ?? ""}|${targetKey}|${tpKey}`;
+    const tpNames = ent.decl.typeParams.map((tp) => tp.name).join(",");
+    return `${ent.modKey}|${ent.trait ?? ""}|${targetKey}|${tpNames}${canonImplBoundsSuffix(ent.decl)}`;
   };
 
   const rows = enumerateImplProviders({
