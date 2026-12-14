@@ -206,3 +206,12 @@
 - **新发现 F5（首轮即存在）**：jrt 的 `closure()` 进入闭包体时，没有隔离 `iterExpandStack` / `hoistedYBodyStack`。iter fn 体内带 `return` 的闭包会生成非法 JS，进程崩溃（探针 `h22`、`m09`）。多 yield 外提的调用方循环体里带 `return` 的 f64 闭包会被**静默算错**：jrt 得 4，C99 得正确值 25（探针 `h23`）。F5 与首轮 F1 同根因（jrt 展开上下文栈没有按函数边界划界），属于铁律 5 所说的同类复发，并且本单已经用掉 2 轮返工，所以交用户裁定。
 - **建议**：选 A，做第 3 轮返工（总上限内的最后一轮），改为“边界收拢”：把展开上下文并入函数级的保存与清空，再补一张 {闭包、嵌套 iter、外提体、直联体} × {return、raise / ?、break、continue} × 双后端的边界矩阵测试。备选 B 是先出结构方案；C 是登记台账后直接收尾，不推荐。
 - **台账 / 提案**：本轮不追加“已验收”。
+
+---
+
+## 人工决策记录（Q1：Rework round 2 re-review: F4 is root-fixed and its withdrawa）
+
+- **选择：** A（Send back to the implementation line for a 3rd rework (the last one within the cap), with a 'boundary consolidation' fix instead of a point fix）；动作：resume（→ IMPLEMENTING）
+- **说明：** 再修一轮
+- **拍板人与时间：** human，2026-12-14 11:14:15 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261214-p23b-p39-2/decisions/T-20261214-p23b-p39-2-iter-fn-into-iterate_Q1.md`
