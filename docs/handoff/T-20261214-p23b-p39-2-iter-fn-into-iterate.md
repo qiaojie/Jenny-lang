@@ -215,3 +215,17 @@
 - **说明：** 再修一轮
 - **拍板人与时间：** human，2026-12-14 11:14:15 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261214-p23b-p39-2/decisions/T-20261214-p23b-p39-2-iter-fn-into-iterate_Q1.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 **自检通过，待独立验收**（实施线：`agy-code`，**返工轮 3**，2026-12-14，承接用户决策 Q1 = A）
+- **返工轮 3 代码提交**：`636ac3b67`（`F5` 边界收拢根本解决，0 临时补丁）
+  - **边界收拢（`compiler/src/backend/js/gen.ts`）**：将 `iterExpandStack`、`hoistedYBodyStack`、`iterInlineDepth` 与 `scopes`、`loops`、`fn` 合并为统一函数边界快照 `pushFreshFnBoundary()` / `popFnBoundary()`，统一覆盖全部 7 处独立函数边界（`emitFn`、`closure`、`emitAssert`、`emitImplConst`、`emitConst`、`AssocTypeBinding`、`emitStructInvHelper`）；同步收拢 `emitUserIterForStmt` 3 处展开边界（`$ybody`、进入 `iter fn` 体时隔离 `hoistedYBodyStack = []` 防外层外提体劫持内层 `while`/`for` 的 `break`/`continue`、`m = 1` 直联切换回调用方时还原 `hoistedYBodyStack` 并截断 `iterExpandStack`）。
+  - **边界矩阵与撤回变异（`T20_12_boundary_consolidation_matrix`）**：补齐 `{closure, nested iter, hoisted body, direct-inline body} × {return, raise/?, break, continue} × {jrt, C99}` 双端正交矩阵（含 ASan/UBSan/LSan 零活块，双端 = `2177`），导出副本 3 刀撤回变异（`M5a` 撤回 `iterExpandStack=[]`、`M5b` 撤回 `hoistedYBodyStack=[]`、`M5c` 撤回进入 `iter fn` 体清空 `hoistedYBodyStack`）全部由 `T20_12` 击杀。
+- **返工轮 3 提交态实测数字（`@ 636ac3b67`）**：
+  - 61 条验收留出探针（`run_probes.ts`）：**61 / 61 通过（失败 0）**（含 `h22`=6、`h23`=25、`h24`=10、`m09`=576、`m10`=1070，ASan/UBSan/LSan 零活块）；
+  - `c99_diff.ts --full`：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `196.99s`）；
+  - `node tools/orchestrator.ts verify`（`636ac3b6`，耗时 `566.6s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=39(+6) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
+  - `p23b_p39_2_iter_fn_tests.ts`：**12 / 12 通过**；3 刀 F5 边界撤回变异：**3 / 3 全部击杀**。

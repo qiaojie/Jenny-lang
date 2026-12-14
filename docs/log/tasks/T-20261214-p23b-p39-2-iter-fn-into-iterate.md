@@ -3,7 +3,7 @@
 - **任务 ID**：`T-20261214-p23b-p39-2-iter-fn-into-iterate`
 - **所属批次**：`B-20261214-p23b-p39-2`（Wave 2B 首拍，与 `B-20261214-fvm-3a` 零文件重叠并行）
 - **当前阶段**：实施完成（🔎 自检通过，待独立验收）
-- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，首轮 `9c25a7971`，返工轮 1 `5d66cdb5c`，返工轮 2 验证提交 `bbd232c49`，对照基准 `develop`）
+- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，首轮 `9c25a7971`，返工轮 1 `5d66cdb5c`，返工轮 2 `bbd232c49`，返工轮 3 验证提交 `636ac3b67`，对照基准 `develop`）
 - **交接单**：[`docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md`](../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **上位权威依据**：
   - [`P-23b v1.2`](../../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（`P23b-Q1`～`Q8` 全部整案拍板，附录 E.3 两处措辞带入第 0 步）
@@ -533,6 +533,23 @@
 - **主控自检 `node tools/orchestrator.ts verify`（提交 `bbd232c4`，耗时 `469.8s`，已入账）**：
   - `preflight`：通过；`impact_scan`（vs `develop`）：`[PASS]`（0 预测外变化）；
   - `patch_census`：`[PASS]`（`S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`）；
+  - `regress.ts`：**`50 / 50` 全绿**；`regress.ts --catalog`：**一致**。
+
+### 8.7 返工轮 3 执行记录（用户决策 Q1 = A：`F5` 函数/展开边界收拢，提交 `636ac3b67`）
+
+按用户决策单 [`T-20261214-p23b-p39-2-iter-fn-into-iterate_Q1.md`](../../orchestrator/batches/B-20261214-p23b-p39-2-iter-fn-into-iterate/decisions/T-20261214-p23b-p39-2-iter-fn-into-iterate_Q1.md)（选择 `A`）实施**边界收拢**（非单点打补丁），零临时补丁：
+
+| 项 | 性质 | 根因与边界收拢方案 | 回归矩阵与撤回变异锁定 |
+| :--- | :--- | :--- | :--- |
+| **F5 边界收拢**（`js/gen.ts` 全部函数与展开边界统一隔离） | **根本解决** | 原 `iterExpandStack` / `hoistedYBodyStack` / `iterInlineDepth` 作为独立类字段散落于函数状态之外，导致 `closure()` 进入闭包体时未清空它们（闭包内 `return`/`raise`/`?` 被外层 `iter fn` 或 `$ybody` 劫持，见 `h22`/`h23`/`m09`）；同时排查发现 `emitUserIterForStmt` 进入 `iter fn` 体时也未清空 `hoistedYBodyStack`（若外层在 `$ybody` 中调用内层带 `while break/continue` 的 `iter fn`，内层循环 `lpIdx <= activeHoist.baseLoopIdx` 会被误判为退出外层 `$ybody`）。现将全部 6 项执行边界状态（`scopes`/`loops`/`fn`/`iterExpandStack`/`hoistedYBodyStack`/`iterInlineDepth`）并入统一快照 `pushFreshFnBoundary()` / `popFnBoundary()`，统一覆盖全部 7 处独立函数边界（`emitFn`/`closure`/`emitAssert`/`emitImplConst`/`emitConst`/`AssocTypeBinding`/`emitStructInvHelper`），并在 `emitUserIterForStmt` 3 处展开边界（`$ybody`、进入 `iter fn` 体隔离 `hoistedYBodyStack = []`、`m = 1` 直联切换回调用方恢复 `hoistedYBodyStack` 并截断 `iterExpandStack`）执行完整保存与还原 | `T20_12_boundary_consolidation_matrix` 覆盖 `{closure, nested iter, hoisted body, direct-inline body} × {return, raise/?, break, continue} × {jrt, C99}` 全矩阵（双端 = `2177`，ASan/UBSan/LSan 零活块）；导出副本 3 刀撤回变异（`M5a` 撤回 `iterExpandStack=[]` 报 `SyntaxError`、`M5b` 撤回 `hoistedYBodyStack=[]` 报 UAF、`M5c` 撤回进入 `iter fn` 体隔离 `hoistedYBodyStack=[]` 报 `2002 !== 2177`）均被 `T20_12` 击杀 |
+
+#### 返工轮 3 提交态实测数字（提交 `636ac3b67`）
+- **61 条验收留出探针**：`node docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/run_probes.ts . docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes` → **合计 通过 61 失败 0**（含 `h22`=6、`h23`=25、`h24`=10、`m09`=576、`m10`=1070，ASan/UBSan/LSan 零活块）；
+- **局部单测与 3 刀撤回变异**：`p23b_p39_2_iter_fn_tests.ts` **12 / 12 通过**；`npx tsc --noEmit` 0 错；导出副本 `/tmp/jenny_mut_f5` `M5a`/`M5b`/`M5c` 均被 `T20_12` 击杀（`rc=1`，已清理）；
+- **`c99_diff.ts --full`**：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `196.99s`）；
+- **主控自检 `node tools/orchestrator.ts verify`（提交 `636ac3b6`，耗时 `566.6s`，已入账）**：
+  - `preflight`：通过；`impact_scan`（vs `develop`）：`[PASS]`（0 预测外变化）；
+  - `patch_census`：`[PASS]`（`S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=39(+6) G=13`）；
   - `regress.ts`：**`50 / 50` 全绿**；`regress.ts --catalog`：**一致**。
 
 ---
