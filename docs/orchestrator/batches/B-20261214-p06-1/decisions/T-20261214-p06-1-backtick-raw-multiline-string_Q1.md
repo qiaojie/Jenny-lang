@@ -1,7 +1,7 @@
 # T-20261214-p06-1-backtick-raw-multiline-string · 决策单 Q1：运行异常 · P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz
 
 - **卡点类型：** RUNTIME_ERROR（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261214-p06-1
 - 任务：T-20261214-p06-1-backtick-raw-multiline-string · P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261214-p06-1-backtick-raw-multiline-string @ 234b29f5
+- 分支与最新提交：orch/T-20261214-p06-1-backtick-raw-multiline-string @ 68bdb2b0
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@ P06-1（反引号单/多行免转义字面量、闭合缩进剥离与 E0119 全�
 
 ## 拍板记录
 
-（待拍板）
+- 选择：B（resume）
+- 说明：顺手修复
+- 拍板人：human，2026-12-14 16:21:05 +09:00

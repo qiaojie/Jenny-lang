@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 3/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
+| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261214-p06-1-backtick-raw-multiline-string | 运行异常：P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz | 待拍板 | — | [decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md](decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md) |
+| Q01 | T-20261214-p06-1-backtick-raw-multiline-string | 运行异常：P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz | 已拍板 | 选 B：顺手修复 | [decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md](decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -73,6 +73,12 @@
 - **做了什么**：P06-1 反引号单/多行免转义字面量、缩进剥离与 E0119 的全部规范、编译器、语料、双后端 C99 差分、fuzz 与撤回变异均已完成并通过，我们自己的 49 项回归门禁全部通过。但在跑最终自检 `verify` 时，第 49 项门禁（E49 的 T04）在基线 `develop` 本身就是坏的——上周的探针归档提交 `df2feb770` 搬走了 `2026-12-07_c99_0_abi_lower_acceptance_probes` 目录，漏改了 `c99_abi_lower_tests.ts` 里用 `join(...)` 拼出的路径引用。由于该文件超出本单范围且会影响并行批次，我先停下来请你拍板：是在 `develop` 统一修好后再继续本单，还是授权我直接在本单里顺手解绑后重跑 `verify` 收口。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 31m47s · 测试耗时 10m10s · Token 550.1k（in 460.2k / out 89.9k / think 24.1k / cache 24.70M） · 2 轮
 - **相关产出**：[docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [docs/handoff/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md)
+
+#### 步骤 4：人工决策 Q1（选 B）（2026-12-14 16:21:05 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：顺手修复。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261214-p06-1/decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md](decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,7 +86,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p06-1-backtick-raw-multiline-string · P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地
 
-- **结论**：当前等待你拍板（运行异常：P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 55m48s（Agent 45m38s + 测试 10m10s）
 - **累计 Token 与费用**：agy 1.02M · claude 3.15M ($1.98)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [详细流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md)

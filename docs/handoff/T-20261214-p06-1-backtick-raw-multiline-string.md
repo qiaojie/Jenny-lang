@@ -106,3 +106,12 @@
 - 【语料落位】E0112 交互反例（@safe(``)）放进现有 compiler/tests/spec_corpus/E0112/，E0105 交互反例（未闭合 `abc、```）放进现有 E0105/，各自顺延编号，不放进 E0119/；E0119-P2 正例里的属性位、const、@spin if、match 应按“一个分支一个文件”拆成多个 P 文件。
 - 【规范文档围栏】在 R14 §1.6、R15、R16 和提案里写含反引号的示例时，外层改用 4 个以上反引号的围栏，避免 spec_audit（E15）和 docs_audit 提前截断；R16 只改说明措辞时，attr-check 必须零漂移，确认 attr-sync 解析出的参数形态枚举不变。
 - 【撤回变异补刀】在原有 3 刀之外补 2 刀：④ 撤回 sawNewline 的保存与恢复（return 后接多行反引号串的 ASI 单测必须变红）；⑤ 撤回 6 处 d.code ?? parseErrorCode 透传中的任意一处（至少 check_file.ts 和 spec_audit_lib.ts 两处，对应 E0119 语料或 E15 必须变红）。
+
+---
+
+## 人工决策记录（Q1：P06-1 全链路实现、单测、13 条语料、E50 双后端等价、cross-check、5 项撤回变异与新种子 fuzz）
+
+- **选择：** B（授权本单顺手在 c99_abi_lower_tests.ts T04 内置那 2 个 D397 夹具源码（不碰 docs/design/archive/）并重跑 verify）；动作：resume（→ IMPLEMENTING）
+- **说明：** 顺手修复
+- **拍板人与时间：** human，2026-12-14 16:21:05 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261214-p06-1/decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md`
