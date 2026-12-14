@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
+| T-20261214-p06-1-backtick-raw-multiline-string | P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-p06-1-backtick-raw-multiline-string | [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -79,6 +79,12 @@
 - **做了什么**：用户拍板选择 B（resume）：顺手修复。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261214-p06-1/decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md](decisions/T-20261214-p06-1-backtick-raw-multiline-string_Q1.md)
+
+#### 步骤 5：编码与自检（2026-12-14 16:35:19 +09:00）
+
+- **做了什么**：已按 Q1=B 授权顺手将 E49 的两份 D397 回归探针改为内置夹具源码（未触碰只读归档目录），随后在干净工作区跑通了主控全量自检 verify：50 项回归门禁全部通过、回测清单一致、影响面与预测完全吻合、7 项补丁普查指标全为零增长。反引号单/多行免转义字面量、闭合缩进剥离与 E0119 全链路透传、10 处字符串解码统一收归、5 项撤回变异、跨序复核与新种子差分模糊均已提交态实测通过。任务日志、交接完成汇总、P-06 提案状态与 D251 待验收轨迹已收口提交，现呈交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m30s · 测试耗时 8m41s · Token 101.0k（in 84.5k / out 16.6k / think 3.3k / cache 2.29M） · 3 轮
+- **相关产出**：提交 `071b91f4` · [docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [docs/handoff/T-20261214-p06-1-backtick-raw-multiline-string.md](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,9 +92,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p06-1-backtick-raw-multiline-string · P06-1：反引号单/多行免转义字面量 `...`、闭合缩进剥离与 E0119 全链路落地
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 55m48s（Agent 45m38s + 测试 10m10s）
-- **累计 Token 与费用**：agy 1.02M · claude 3.15M ($1.98)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h10m（Agent 51m8s + 测试 18m51s）
+- **累计 Token 与费用**：agy 1.12M · claude 3.15M ($1.98)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md) · [交接单](../../../handoff/T-20261214-p06-1-backtick-raw-multiline-string.md) · [详细流水](runs/T-20261214-p06-1-backtick-raw-multiline-string.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按用户决策 Q1=B 顺手将 compiler/tests/lower/c99_abi_lower_tests.ts T04 的 2 个 D397 探针内置为夹具源码（不碰 docs/design/archive/），解除 develop 基线 df2feb770 归档导致的 E49 断链阻塞（合回 develop 后亦解除并行批 B-20261214-fvm-3b 的同一阻塞）。
+  - 顺手根治并双端回归锁定台账 D251（全仓 10 处字符串/字符解码统一收归 compiler/src/core/string_lit.ts，消除 const_eval 与 c99/context.ts 漂移及 '\"' 缺陷），已更新 docs/ledger/compiler.md D251 状态为待验收，待验收线关闭。
+  - 红线目录 compiler/src/fv/adt.ts:79 保持未改；方案 A+ 规范化双引号输出使常规反引号串零改动兼容 fv 路径，若后续 fv 需精确支持内嵌 \0 或 \u{...} 可单开切换至 core/string_lit.ts。
+  - 批次新种子 fuzz 首号 139125000 命中基线既有台账 D384（健全性缺陷 0/0），顺延 139125001 退出码 0（2048 变异体、292844 步、健全性缺陷 0/0、审计缺陷 0），两号均已登记至本批次 fuzz_seeds.json。
+  - 影响面预判唯一存量变化文件 docs/tests/2026-12-11_p06_p23b_review_probes/b1.jn 由 E0105 转为 0 诊断接受，impact_scan 预测比对 0 预期外。
 <!-- ORCH:END:human_summary -->
