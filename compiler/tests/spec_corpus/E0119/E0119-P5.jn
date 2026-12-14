@@ -11,7 +11,7 @@ pub fn classify(s: str) -> i64 {
     `
       k1
       k2
-    ` -> 3
+      ` -> 3
     _ -> 0
   }
 }

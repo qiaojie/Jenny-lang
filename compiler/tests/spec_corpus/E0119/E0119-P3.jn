@@ -9,7 +9,7 @@ const PATH_RAW: literal = `C:\data\test`
 const BLOCK_RAW: literal = `
   line1
   line2
-`
+  `
 
 const fn raw_tag() -> i64 {
   val s: literal = `a``b\c`

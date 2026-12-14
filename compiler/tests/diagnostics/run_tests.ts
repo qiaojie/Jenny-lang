@@ -559,7 +559,7 @@ test("P06-1 E0119 全链路透传：checkFile(.jn/.jni)、run(parseSource) 阻�
     const badJn = join(dir, "bad.jn");
     const badSrc = "module p\npub fn f() -> literal {\n  return `\n    ok\n  short\n    `\n}\n";
     writeFileSync(badJn, badSrc, "utf8");
-    const rJn = frontendRun(badJn);
+    const rJn = frontendRun(badJn, true, false);
     const jnDiags = rJn.current.segs.flatMap((s) => s.diagnostics);
     assert.equal(jnDiags.length, 1, `应恰报 1 条 E0119，实得：${jnDiags.map((d) => `${d.code}:${d.message}`).join("; ")}`);
     assert.equal(jnDiags[0]!.code, "E0119_MULTILINE_STRING_INDENT");
@@ -569,7 +569,7 @@ test("P06-1 E0119 全链路透传：checkFile(.jn/.jni)、run(parseSource) 阻�
     // 2. checkFile .jni 精准报 E0119_MULTILINE_STRING_INDENT（不降级为 E0105_JNI_PARSE_ERROR）
     const badJni = join(dir, "bad.jni");
     writeFileSync(badJni, "```jenny_test\ntest \"t\" {\n  val s: literal = `\n    hi`\n}\n```\n", "utf8");
-    const rJni = frontendRun(badJni);
+    const rJni = frontendRun(badJni, true, false);
     const jniDiags = rJni.current.segs.flatMap((s) => s.diagnostics);
     assert.equal(jniDiags.length, 1, `直检 .jni 应恰报 1 条 E0119，实得：${jniDiags.map((d) => d.code).join(",")}`);
     assert.equal(jniDiags[0]!.code, "E0119_MULTILINE_STRING_INDENT");
@@ -591,7 +591,7 @@ test("P06-1 E0119 全链路透传：checkFile(.jn/.jni)、run(parseSource) 阻�
       "module pair\n@verify(`contracts`)\npub struct N {\n  pub v: i64,\n}\nimpl N {\n  @operator(`+`)\n  pub fn add(self, rhs: N) -> N {\n    return N { v: self.v + rhs.v }\n  }\n}\n",
       "utf8",
     );
-    const rPair = checkFiles([pairJni, pairJn]);
+    const rPair = checkFiles([pairJni, pairJn], false);
     const pairErrs = rPair.flatMap((r) => [
       ...r.current.segs.flatMap((s) => s.diagnostics),
       ...r.paired.map((p) => p.diag),
