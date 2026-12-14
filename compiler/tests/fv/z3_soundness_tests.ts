@@ -2900,7 +2900,28 @@ pub fn f3_no_branch_leak(s: []i64, flag: bool) -> isize
     assert.equal(fns.find((f) => f.name === "f3_no_branch_leak")?.status, "falsified");
   });
 
-  test("FVM-3b 健全性锁 cs01/cs02：视图重绑缺不变式必证伪 + @trusted 回调调用 havoc elemsVar 必阻断未改断言", () => {
+  test("FVM-3b 健全性锁 cs01/cs02 + 循环视图重绑 Havoc 区间重注入（撤回变异 ④ 杀手）", () => {
+    // 正例：循环内重绑视图 rest = rest.slice(1, rest.len() - 1)，不写手工 invariant 0 <= rest.len()，
+    // 依靠 loop_cut.ts 在 Havoc 后路径局部重注入 0 <= rest.len() <= s.len() 推出退出时 rest.len() == 0
+    const rRebindPos = runVerify({
+      "rebind_bounds_pos.jn": `
+@verify("full")
+pub fn view_rebind_bounds_preserved(s: []i64) -> isize
+    ensures result == 0
+{
+    var rest: []i64 = s
+    while rest.len() > 0
+        decreases rest.len()
+    {
+        rest = rest.slice(1, rest.len() - 1)
+    }
+    return rest.len()
+}
+`,
+    }, "rebind_bounds_pos.jn");
+    assert.equal(rRebindPos.status, 0, `循环视图重绑 Havoc 区间重注入正例应证毕: ${rRebindPos.stdout}\n${rRebindPos.stderr}`);
+    assert.equal(rRebindPos.report?.status, "verified");
+
     const r = runVerify({
       "cs01_cs02.jn": `
 @verify("contracts")
