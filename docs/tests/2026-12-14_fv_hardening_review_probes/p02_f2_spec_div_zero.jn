@@ -1,0 +1,6 @@
+@verify("contracts")
+fn f(x: i64) -> i64
+    ensures x / 0 == x / 0
+{
+    return x
+}

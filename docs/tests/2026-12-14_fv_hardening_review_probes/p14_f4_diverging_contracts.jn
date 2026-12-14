@@ -1,0 +1,12 @@
+@verify("contracts")
+fn serve(n: i64) -> i64
+    ensures false
+{
+    var k: i64 = n
+    while true
+        invariant true
+    {
+        k = 0
+    }
+    return k
+}

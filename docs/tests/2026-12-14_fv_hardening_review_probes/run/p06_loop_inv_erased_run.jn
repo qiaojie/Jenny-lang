@@ -1,0 +1,13 @@
+import std.io
+
+fn main() {
+    var i: i64 = 0
+    val z: i64 = 0
+    while i < 3
+        invariant i / z == i / z
+        decreases 3 - i
+    {
+        i = i + 1
+    }
+    io.println("loop invariant with division by zero was not evaluated, i = {i}")
+}

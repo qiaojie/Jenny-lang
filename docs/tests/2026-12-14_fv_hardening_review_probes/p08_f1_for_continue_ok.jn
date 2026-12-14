@@ -1,0 +1,16 @@
+@verify("full")
+fn skip_even(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+{
+    var c: i64 = 0
+    for i in 0..n
+        invariant 0 <= c && c <= i
+        decreases n - i
+    {
+        if i % 2 == 0 {
+            continue
+        }
+        c = c + 1
+    }
+    return c
+}

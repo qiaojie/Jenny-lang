@@ -1,0 +1,55 @@
+diff --git a/compiler/src/fv/loop_cut.ts b/compiler/src/fv/loop_cut.ts
+index 5ef952b..41b4f4a 100644
+--- a/compiler/src/fv/loop_cut.ts
++++ b/compiler/src/fv/loop_cut.ts
+@@ -280,6 +280,19 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
+     emitOp(ctx, { kind: "assume", expr: inv.expr, span: inv.span });
+   }
+ 
++  // [EXP-1A] 在 Loop Head（Havoc + assume(I) 之后、condStmts 之前）采样停机度量快照
++  const checkDecreases = ctx.fn.level === "full" && spec.decreases !== null && spec.decreases.length > 0;
++  const decOldVars: { readonly name: string; readonly ty: VirType }[] = [];
++  if (checkDecreases && spec.decreases !== null) {
++    for (let i = 0; i < spec.decreases.length; i += 1) {
++      const dec = spec.decreases[i]!;
++      const dTy = virExprTy(dec.expr);
++      const dVar = freshTmp(ctx, `d0_${i}`);
++      ctx.varTypes.set(dVar, dTy);
++      emitOp(ctx, { kind: "assign", target: dVar, ty: dTy, value: dec.expr, span: dec.span });
++      decOldVars.push({ name: dVar, ty: dTy });
++    }
++  }
+   // 4. Step 3a (Cond)：在 Havoc + assume(I) 后、分叉前仅检查一次 cond 的隐式目标（MM3）
+   cutStmts(spec.condStmts, ctx);
+   if (isTerminated(ctx.curBlock)) return;
+@@ -298,20 +311,15 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
+   // 5. Step 3b (Inductive Step)：进入循环体分支
+   ctx.curBlock = bodyBlock;
+ 
+-  const checkDecreases = ctx.fn.level === "full" && spec.decreases !== null && spec.decreases.length > 0;
+-  const decOldVars: { readonly name: string; readonly ty: VirType }[] = [];
+   if (checkDecreases && spec.decreases !== null) {
+     for (let i = 0; i < spec.decreases.length; i += 1) {
+       const dec = spec.decreases[i]!;
+-      const dTy = virExprTy(dec.expr);
+-      const dVar = freshTmp(ctx, `d0_${i}`);
+-      ctx.varTypes.set(dVar, dTy);
+-      emitOp(ctx, { kind: "assign", target: dVar, ty: dTy, value: dec.expr, span: dec.span });
++      const v = decOldVars[i]!;
+       const nonneg: VirExpr = {
+         kind: "binary",
+         op: "<=",
+         left: { kind: "math_int", value: 0n },
+-        right: { kind: "var", name: dVar, ty: dTy },
++        right: { kind: "var", name: v.name, ty: v.ty },
+         ty: { kind: "bool" },
+         mathOnly: true,
+       };
+@@ -319,7 +327,6 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
+         kind: "assert",
+         goal: makeLoopGoal(ctx, "decreases_nonneg", dec.span, `循环入口停机度量非负: ${dec.label}`, nonneg, true),
+       });
+-      decOldVars.push({ name: dVar, ty: dTy });
+     }
+   }
+ 

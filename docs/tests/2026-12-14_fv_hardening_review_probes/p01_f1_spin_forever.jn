@@ -1,0 +1,19 @@
+@verify("full")
+fn bump(mut x: i64) -> bool
+    requires x < 100
+    ensures x == old(x) + 1 && result == true
+{
+    x = x + 1
+    return true
+}
+
+@verify("full")
+pub fn spin_forever() {
+    var x: i64 = 5
+    while bump(mut x)
+        invariant 0 <= x && x <= 10
+        decreases x
+    {
+        x = x - 1
+    }
+}

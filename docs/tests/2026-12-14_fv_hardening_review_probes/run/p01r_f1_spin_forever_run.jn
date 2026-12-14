@@ -1,0 +1,23 @@
+import std.io
+
+fn bump(mut x: i64) -> bool
+{
+    x = x + 1
+    return true
+}
+
+fn main() {
+    var x: i64 = 5
+    var n: i64 = 0
+    while bump(mut x)
+        invariant 0 <= x && x <= 10
+        decreases x
+    {
+        x = x - 1
+        n = n + 1
+        if n == 1000 {
+            io.println("still looping after 1000 iterations, x = {x}")
+            return
+        }
+    }
+}

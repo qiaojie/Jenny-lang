@@ -88,3 +88,24 @@
 3. 写任务日志 `docs/log/tasks/T-20261214-fv-hardening-and-audit-review.md`（注明实测与推导边界）；
 4. 运行 `node compiler/tools/docs_audit.ts` 确认 0 失效链接；
 5. 在本文末追加 `## 完成情况汇总`，并在独立评审分支 `T-20261214-fv-hardening-and-audit-review` 本地提交（不推送，等用户审阅与拍板）。
+
+---
+
+## 完成情况汇总
+
+- **执行方**：`claude-acceptance`，2026-12-14。分支 `T-20261214-fv-hardening-and-audit-review`（基于 `develop @ 5986b05e1`），本地提交，未推送。
+- **结论**：**需修订后再拍板**，Blocker 2 / Major 7 / Minor 8；`FVH-Q1`～`Q6` 逐项意见及补列的 `FVH-Q7`（FV 诊断码归属漂移）、`FVH-Q8`（`unproven` 直调 TCB 判据）见评审对象文末[附录 A](../design/tools/fv_hardening_and_contract_audit_design.md#附录-a独立红队评审claude-acceptance2026-12-14)。正文未改。
+- **最重要的两条：**
+  1. **FB1（实测）**：被调方契约按调用方编码档重新降级。现行 `develop` 上，BitVec 档被调方证毕的回绕契约，到 Int 档调用方那里使 `ensures false` 证毕，TCB 为 0（探针 `p04`；反方向 `p05`、`requires` 方向 `p07`）。F2 不能作为可选 `FVM-5`，跨档一致的最小修复须进入 Phase 1（`FVM-3b` 或 `FVM-4`），并先登记台账。
+  2. **FB2（推导）**：组件 3A 没有比对骨架已有常量的值，改写 `.stmt` 定义为 `True` 即可通过三道防线。
+- **F1 / F3（给 `FVM-3b` 的反馈）**：
+  - 组件 1A 修法正确。导出副本实测中，§1.1 原例、短路条件、字典序三种死循环全部被拒，正常循环不退化，`fv` 套件 13/13 + 45/45；
+  - 建议同时删除收尾块冗余非负检查（`p12` 误报消失，套件同样全过）；
+  - `cs03` 组补 `p10`/`p11` 负例与 `p08`/`p09` 正例，现行套件对撤回 1A 无感；
+  - F3 审计：现行 `fv/` 顶层公理只有纯类型值域与守卫等式，无其他泄漏。但 `cutLoop` 的隐式不变式只 `assume` 不检查，`FVM-3b` 视图区间重注入沿用此通道，建议加 Base/收尾断言作纵深防御（附录 A Fm6）。
+- **交付物**：
+  - 附录 A（评审对象文末）；
+  - 探针 [`docs/tests/2026-12-14_fv_hardening_review_probes/`](../tests/2026-12-14_fv_hardening_review_probes/README.md)（14 个 `verify` 探针、4 个运行期探针、2 个 1A 实验补丁）；
+  - 任务日志 [`docs/log/tasks/T-20261214-fv-hardening-and-audit-review.md`](../log/tasks/T-20261214-fv-hardening-and-audit-review.md)（注明实测与推导边界）。
+- **校验**：`node compiler/tools/docs_audit.ts` 失效链接 0 个（298 个文件）。
+- **未做**：没有改规范卷、真值源、编译器或语料；FB1 的台账条目没有写（编号与排期留给设计方或用户）；没有跑全量 `regress`（本单只增文档与探针）。

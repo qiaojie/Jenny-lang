@@ -1,0 +1,23 @@
+@verify("full")
+fn tick(mut c: i64) -> bool
+    requires c < 1000
+    ensures c == old(c) + 1 && result == true
+{
+    c = c + 1
+    return true
+}
+
+@verify("full")
+fn sc_loop(n: i64) -> i64
+    requires n >= 0 && n <= 100
+{
+    var i: i64 = 0
+    var c: i64 = 0
+    while i < n && tick(mut c)
+        invariant 0 <= i && i <= n && c == i
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return c
+}
