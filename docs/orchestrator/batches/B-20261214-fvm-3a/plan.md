@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -149,6 +149,12 @@
 - **做了什么**：这一轮审的是退回后重写的设计方案。上次指出的五处都改到位了：判断“类型的 == 是不是用户写的”现在只有一份实现，检查器和验证器共用；验证器对“trait 默认 == 被同名普通方法遮住”这种情况改成保守拒绝，不会再把运行时会出错的程序证成正确；运行时与规范不一致的那处问题已单独登记，等您另行裁定。还剩几处小的工程细节（例如有一处顺带改动可能悄悄改变编译期求值行为，要求保持原样），已作为补充要求附上，直接进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m33s · 测试耗时 0s · Token 1.43M（in 12 / out 9.8k / think 4.1k / cache 1.38M） · $0.76 · 7 轮
 - **相关产出**：提交 `8f3ce30c` · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 16：返工修改（第 2 轮）（2026-12-14 12:01:46 +09:00）
+
+- **做了什么**：已按 Q1 决策 A 完成本轮返工：把“哪些类型有用户自定义相等比较”的提供者枚举下沉到中立语义层，由静态检查器和形式化验证器共用这一份逻辑，彻底删掉了形式化验证器里原本单独维护的扫描表，并针对 trait 默认体织入、固有同名方法遮蔽以及跨模块仅在实现文件里定义相等比较等边界全部收紧为安全拒绝并补齐了真实 Z3 锁定测试。重构后对 4563 个现有文件做新旧对照检查结果零差异，13 项纯单元测试、45 项真实 Z3 健全性测试、3 项定向撤回变异以及 50/50 全量回归和预检全部通过。排查过程中发现的“trait 默认体被固有方法遮蔽时检查器与运行期不一致”以及“编译期求值第三份副本待收敛”两项既有问题已分别登记台账交后续排期，本单待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m26s · 测试耗时 16m22s · Token 708.2k（in 660.9k / out 47.3k / think 13.0k / cache 18.51M） · 7 轮
+- **相关产出**：提交 `3abae32e` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -156,11 +162,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h8m（Agent 1h31m + 测试 37m1s）
-- **累计 Token 与费用**：agy 1.78M · claude 23.73M ($12.42)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h39m（Agent 1h46m + 测试 53m23s）
+- **累计 Token 与费用**：agy 2.48M · claude 23.73M ($12.42)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议由验收线/排期评估是否入台账跟踪。
   - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，不提前放宽。
   - 无需更新台账（交接单未点名既有台账编号；P-41 提案覆盖 FVM-1..FVM-4 全线且本单严格不改规范目录）。
@@ -168,6 +174,8 @@
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议评估是否入台账跟踪。
   - 排查附带发现 sema/const_eval.ts:758 对 @operator("==") 使用带引号原串比较（x.text === "=="），因本单严禁触碰 compiler/src/sema/** 未越界改动，本单在 fv/adt.ts 中改经 core/operator_attr.ts#operatorOf 完整兜底，建议后续单排查 const_eval。
   - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，且无需更新台账。
+  - 新登记既有台账 D477（待用户裁定）：trait 默认体 @operator("==") 被无 @operator 的固有同名 fn eq 遮蔽时，静态检查器 IT-4 过滤与 jrt/C99 运行期调用默认体存在三方分歧，不在本单修复；fv 侧已通过省略 inherentCover 过滤保守失败关闭。
+  - 新登记结构债台账 D478（开放）：sema/const_eval.ts#explicitEqTypes 与 decl_index.ts#constPrivateExplicitEq（按补充 A 保持逐位不动）待后续将 src/sema/user_eq.ts 纳入 lower_import_guard.ts 的 LOWER_ALLOWED_SEMA_FILES / NEUTRAL_SEMA_GUARDED_FILES 后统一收敛。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接单对 D474 仅声明“保留失败关闭防线、不提前放宽”被 extractNamedLedgerIds 误判为需更新台账，且 hasStructuredLedgerExemption 拒绝带自定义加粗前缀 `- **台账与提案更新说明**：无需更新台账（...）` 的行格式 / 改为独立结构化行 `- 台账闭环：无需更新台账：...` 后重跑 preflight 全部通过。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §1 文件边界禁止改 compiler/src/sema/**，铁律 2 要求单一真值源，E43 第 9 条又只允许 fv 导入 sema/core、不能导入 verify/**；“分量是否有用户 Eq”的权威判定在 verify/decl_check 里，在本单边界内既不能复用也不能下沉，实施方只能自建判定表导致漏判复发；复核轮按铁律 5 交用户裁定。

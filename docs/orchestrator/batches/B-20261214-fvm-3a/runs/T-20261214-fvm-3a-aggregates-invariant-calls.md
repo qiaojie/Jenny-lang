@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3a
-- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：8f3ce30c
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h8m（Agent 1h31m + 测试 37m1s）；消耗：agy 1.78M · claude 23.73M ($12.42)
+- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：3dc6b4a5
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h39m（Agent 1h46m + 测试 53m23s）；消耗：agy 2.48M · claude 23.73M ($12.42)
 
 ## 状态迁移
 
@@ -29,11 +29,12 @@
 | 2026-12-14 11:22:39 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-12-14 11:28:18 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 bc3a85b7 并推送 |
 | 2026-12-14 11:29:55 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-14 12:01:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3abae32e |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 3m45s · regress 7m44s · regress --catalog 0s；合计 11m29s
-- verify：通过 @8d815df7（第 1 次，689.4s；regress 50/50）
+- 自检分步耗时：preflight 2m6s · regress 5m42s · regress --catalog 0s；合计 7m48s
+- verify：通过 @6c0ff93f（第 2 次，468.3s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
 - preflight：退出码 0；regress 50/50（复用 8d815df7）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -52,6 +53,8 @@
 - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议评估是否入台账跟踪。
 - 排查附带发现 sema/const_eval.ts:758 对 @operator("==") 使用带引号原串比较（x.text === "=="），因本单严禁触碰 compiler/src/sema/** 未越界改动，本单在 fv/adt.ts 中改经 core/operator_attr.ts#operatorOf 完整兜底，建议后续单排查 const_eval。
 - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，且无需更新台账。
+- 新登记既有台账 D477（待用户裁定）：trait 默认体 @operator("==") 被无 @operator 的固有同名 fn eq 遮蔽时，静态检查器 IT-4 过滤与 jrt/C99 运行期调用默认体存在三方分歧，不在本单修复；fv 侧已通过省略 inherentCover 过滤保守失败关闭。
+- 新登记结构债台账 D478（开放）：sema/const_eval.ts#explicitEqTypes 与 decl_index.ts#constPrivateExplicitEq（按补充 A 保持逐位不动）待后续将 src/sema/user_eq.ts 纳入 lower_import_guard.ts 的 LOWER_ALLOWED_SEMA_FILES / NEUTRAL_SEMA_GUARDED_FILES 后统一收敛。
 
 ## 流程摩擦
 
