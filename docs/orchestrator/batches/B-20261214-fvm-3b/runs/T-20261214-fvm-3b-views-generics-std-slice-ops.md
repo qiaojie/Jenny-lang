@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3b
-- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：46974728
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h16m（Agent 1h11m + 测试 4m45s）；消耗：agy 1.84M · claude 2.64M ($2.05)
+- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：87bc9fee
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h56m（Agent 1h50m + 测试 6m1s）；消耗：agy 1.84M · claude 14.55M ($8.18)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-14 15:15:07 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-14 16:14:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ea4f1fee |
 | 2026-12-14 16:15:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 与定向回归（--only E8,E19,E37,E38,E43）全绿，已推送 orch/T-20261214-fvm-3b-views-generics-std-slice-ops |
+| 2026-12-14 16:55:44 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -26,7 +27,12 @@
 - 预检分步耗时：preflight 8s · regress --only E8,E19,E37,E38,E43 32s · regress --catalog 0s；合计 40s
 - regress_only：生效：定向回归 --only E8,E19,E37,E38,E43
 - preflight：退出码 0；regress 5/5（--only E8,E19,E37,E38,E43）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · regress --only E8,E19,E37,E38,E43 48s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 26s；合计 1m16s
+- regress --only：5/5（批次定向门禁 --only E8,E19,E37,E38,E43；改动 20 个文件均未触及回归影响路径，跳过其余前端套组与 E16x）
+- patch_census：| 合计 | 108 | 45 | 7 | 214 | 171 | 39 | 13 |
+- impact_scan：可比 6063 个，预测外 0 处
+- fuzz：种子 1049648000，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
