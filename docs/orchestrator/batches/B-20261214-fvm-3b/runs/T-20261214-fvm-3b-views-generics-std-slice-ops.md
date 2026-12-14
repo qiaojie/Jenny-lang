@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3b
-- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：fa64c0b8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 16m22s（Agent 16m22s + 测试 0s）；消耗：agy 859.5k · claude 2.64M ($2.05)
+- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：3b94fcdb
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h15m（Agent 1h11m + 测试 4m5s）；消耗：agy 1.84M · claude 2.64M ($2.05)
 
 ## 状态迁移
 
@@ -16,10 +16,18 @@
 | 2026-12-14 14:58:37 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261214-fvm-3b-views-generics-std-slice-ops 与独立 worktree，先做第 0 步 |
 | 2026-12-14 15:10:39 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 05e56f78 并推送 |
 | 2026-12-14 15:15:07 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-14 16:14:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ea4f1fee |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 7s · regress --only E8,E19,E37,E38,E43 38s · regress --catalog 0s；合计 46s
+- verify：通过 @de66b380（第 2 次，46.0s；regress 5/5（--only E8,E19,E37,E38,E43））
+
+## 任务告知与需留意事项
+
+- 交接单提及的 saturating_neg 不在现行内建真值源中，封闭建模表已按真值源收口为 373 键并在单测中反向校对与禁止误拼。
+- 按第 0 步核对补充确认项 4 裁定，实施期严守边界红线未触碰 docs/design/specs/**，提案卷首状态行与 proposal/README.md 留待独立验收收口统一回填。
+- 门禁覆盖面提醒：E51/E52 留待 FVM-4 接入 regress.ts，本单定向回归不含 fv Z3 验证，独立验收须实跑 compiler/tests/fv/run_tests.ts。
 
 ## 流程摩擦
 
