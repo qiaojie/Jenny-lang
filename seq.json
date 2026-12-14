@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 476,
+    "D": 478,
     "T": 24,
     "G": 65,
     "AF": 6,
@@ -1391,6 +1391,15 @@
       ],
       "task": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
       "at": "2026-12-13T18:58:10.322Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D477",
+        "D478"
+      ],
+      "task": "T-20261214-fvm-3a-aggregates-invariant-calls",
+      "at": "2026-12-14T02:24:03.937Z"
     }
   ]
 }
