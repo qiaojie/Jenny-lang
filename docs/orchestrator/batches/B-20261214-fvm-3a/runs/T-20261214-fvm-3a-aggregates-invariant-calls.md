@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3a
-- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：a68dcfd3
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h6m（Agent 1h29m + 测试 37m1s）；消耗：agy 1.78M · claude 22.30M ($11.66)
+- 工作分支：orch/T-20261214-fvm-3a-aggregates-invariant-calls；最新提交：8f3ce30c
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h8m（Agent 1h31m + 测试 37m1s）；消耗：agy 1.78M · claude 23.73M ($12.42)
 
 ## 状态迁移
 
@@ -28,6 +28,7 @@
 | 2026-12-14 11:19:02 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 630ab8e9 并推送 |
 | 2026-12-14 11:22:39 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-12-14 11:28:18 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 bc3a85b7 并推送 |
+| 2026-12-14 11:29:55 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
