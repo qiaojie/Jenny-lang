@@ -139,6 +139,8 @@
 | [**D473**](#d473) | `E0506` 未覆盖**内建 trait** 的实现：包 `allow_effects = ["IO"]` 时 `impl Eq for V { fn eq(…) { io.println(…) … } }` 零诊断。`R03 §1.4` 推导集子集律要求实现方法效果集 ⊆ trait 定义包的 `allow_effects`，内建 trait 定义包允许集为空，应报 `E0506`；连带泛型 `T: Eq` 的 `a == b` 写进 `invariant` 时 `E0801` 漏报（`spec_purity` 把内建 trait 上界视为空，本身合规） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2 留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)，`s05_builtin_trait_eq_impl_io_pkg/`），merge-base `feb56355` 基线复现（去掉循环子句的对照版） | `compiler/src/verify/decl_check`（实现方法效果集子集律检查未取内建 trait 的定义包允许集） | 🟡 Minor | 开放 | 待排期（基线既有，与本单 `D466` / `E0801` 被调单源化根因独立） |
 | [**D474**](#d474) | `jrt` 在返回点按当前词法作用域求值 `ensures`：函数体内层块遮蔽同名形参时，`ensures` 中的形参名被内层局部劫持（`mut` 形参实写 7、`ensures x == 2` 仍判通过） | `T-20261213-fvm-2-scalar-loop-smt-z3` 验收探针 `jrt/s08rt.jn` | backend/js/gen.ts（+ C99 + fv） | 🟡 Minor | 开放 | 已拍板（2026-12-14 选推荐：`requires`/`ensures` 非 `result` 名字一律锚定签名层形参），待排期修 `jrt`/C99 并放宽 `fv` 遮蔽失败关闭 |
 | [**D475**](#d475) | 顶层 / 成员 `const` 初值中一元负号直接作用于整数字面量的类型最小值（`const M: i8 = -128`、`const M3: i64 = -9_223_372_036_854_775_808`）被直接常量求值误报 `E0344` 溢出；`R02 §1.1` 第 3 条规定先在任意精度域组合负值再查范围（运行期 `val e: i8 = -128` 合法） | `T-20261213-s3-spin-3-const-fn-eval-g65` 独立验收探针 `defect/l01_d475_neg_lit_direct_const.jn`（merge-base `a569bf44` 基线 1:1 复现） | sema/const_eval.ts（`evalConstIntExpr` 的 `UnaryExpr` 分支先按目标类型拟合字面量再取负） | 🟡 Minor | 已验收 | `T-20261213-s3-spin-3-const-fn-eval-g65` 返工轮经共用 `evalNegIntLiteral` 根治并补 `E0355-P3.jn` |
+| [**D477**](#d477) | `trait` 默认体 `@operator("==")` 被无 `@operator("==")` 的固有同名 `fn eq` 遮蔽时，静态检查器（`decl_index.ts:640` `IT-4` `inherentCover` 过滤默认体）与 `jrt`/C99 运行期（调用默认体返回 `true`）存在三方分歧 | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（`claude-acceptance` 实测） | 规范（`R03 §1.5 IT-4`）+ `decl_index.ts` / `jrt` / C99 | 🟡 Minor | 待裁定 | 另案（既有三方分歧，交用户裁定；`FVM-3a` 在 `fv` 侧走保守失败关闭） |
+| [**D478**](#d478) | `sema/const_eval.ts#buildConstIntIndex` 独立维护第三份 `explicitEqTypes`（不识别 trait 默认体织入与带引号 `@operator("==")`），尚未收敛至 `sema/user_eq.ts` | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（R4） | `compiler/src/sema/const_eval.ts` + `compiler/tools/lower_import_guard.ts` | ⚪ 结构债 | 开放 | 待将 `src/sema/user_eq.ts` 纳入 `LOWER_ALLOWED_SEMA_FILES` / `NEUTRAL_SEMA_GUARDED_FILES` 后统一收敛 |
 
 ## 条目详情
 
@@ -1874,6 +1876,36 @@
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 验收 `T-20261213-s3-spin-3-const-fn-eval-g65` 登记；基线既有，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
   - 已修，待独立验收（2026-12-13 `agy-code` 于 `T-20261213-s3-spin-3-const-fn-eval-g65` 返工轮在 `sema/const_eval.ts` 新增共用助手 `evalNegIntLiteral` 同时修复 `evalConstIntExpr` 直接常量路径与 `evalExprRt` `const fn`/`const {}` 路径：未加括号的 `-<IntLit>` 按 `R02 §1.1` 第 3 条先取负再查目标范围，加括号 `-(128)` 仍按 `R01 §2.7` 走常规取负；补齐 `E0355-P3.jn` 覆盖 `i8`/`i16`/`i32`/`i64`/`isize` 最小值并在 `E50` 双端验证通过）
   - → **已验收（根本，报告 2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md）**（2026-12-14 `claude-acceptance`，`T-20261213-s3-spin-3-const-fn-eval-g65` 返工复核 2，验收对象 `834f75cc`；共用助手 `evalNegIntLiteral` 同时覆盖直接常量与 `const fn` / `const {}` 路径，探针 `defect/l01`、`defect/d4`、`rework/pos/r01` 与 `rework/neg/r02`–`r06` 均符合 `R02 §1.1` 第 3 条）
+
+### D477
+
+> **`trait` 默认体 `@operator("==")` 被固有同名 `fn eq` 遮蔽时，静态检查器 `IT-4` 过滤与 `jrt`/C99 运行期调用分歧**
+
+- **来源**：`T-20261214-fvm-3a-aggregates-invariant-calls` Q1 决策 A 第 0 步核对（`claude-acceptance` 实测，2026-12-14）；经 `node tools/ledger_seq.ts alloc D 2 --task T-20261214-fvm-3a-aggregates-invariant-calls` 领号
+- **归属**：规范（`R03 §1.5 IT-4`）+ `compiler/src/verify/decl_check/decl_index.ts`（`:640` `inherentCover`）+ `compiler/src/backend/{js,c99}/`（`==` 算符分派与默认体织入）
+- **运行违例**：否（不产生内存不安全；语义分歧导致检查器 `explicitEq` / 算符表与运行期实际调用目标不一致）
+- **现象**：
+  - 构造 `trait AlwaysEq { @operator("==") fn eq(self, other: Self) -> bool { return true } }`、`struct C { v: i64 }`、`impl AlwaysEq for C {}`、`impl C { fn eq(self, other: C) -> bool { return false } }`。
+  - `R03 §1.5 IT-4` 规定提供者次序为“① impl 写出 → ② 涵盖 `τ` 的固有方法 → ③ trait 默认体”；静态检查器 `decl_index.ts:640` 据此在 `inherentCover(e, "eq") !== null` 时过滤掉 trait 默认体，不将其记入 `opCands` / `explicitEq`。
+  - 但 `jrt`（对 `(C{v:1}, 0) == (C{v:2}, 0)`）与 C99（顶层 `C == C`）运行期均实际调用了 trait 默认体 `@operator("==")` 返回 `true`（既不是固有 `eq` 的 `false`，也不是结构相等的 `false`）。
+- **复现**：运行上述含 `ensures result == false` 的程序，`jenny run` 与 C99 均触发 `CONTRACT_VIOLATION: ensures`（结果为 `true`）。
+- **修法 / 关闭条件**：请用户裁定在 `IT-4` 与算符分派语义下“不带 `@operator` 的固有同名方法是否应遮蔽 trait 默认体 `@operator`”：① 若按 `IT-4` 遮蔽，则修正 `jrt`/C99 算符分派使其不调用被遮蔽的默认体；② 若 `@operator` 槽位与普通方法槽位独立（固有无 `@operator` 不遮蔽 trait 默认 `@operator`），则同步修订 `R03 §1.5 IT-4` 与 `decl_index.ts`；闭环后补双端语料。注：`FVM-3a` 在 `fv` 侧已通过保守视图（不做 `inherentCover` 过滤）对此情形一律失败关闭，确保验证健全性。
+- **状态轨迹**：
+  - 待裁定（🟡 Minor，2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步据验收线实测登记；基线既有三方分歧，不在本单修复）
+
+### D478
+
+> **`sema/const_eval.ts#buildConstIntIndex` 仍独立维护第三份 `explicitEqTypes`，尚未收敛至 `sema/user_eq.ts`**
+
+- **来源**：`T-20261214-fvm-3a-aggregates-invariant-calls` Q1 决策 A 第 0 步核对（R4，2026-12-14）；经 `node tools/ledger_seq.ts alloc D 2 --task T-20261214-fvm-3a-aggregates-invariant-calls` 领号
+- **归属**：`compiler/src/sema/const_eval.ts`（`:593, 747-763` `explicitEqTypes`）与 `compiler/tools/lower_import_guard.ts`（`LOWER_ALLOWED_SEMA_FILES` / `NEUTRAL_SEMA_GUARDED_FILES`）
+- **运行违例**：否（`decl_check/ctfe.ts` 路径已改走 `decl_index.ts` → `sema/user_eq.ts` 单一真值源；仅独立调用 `buildConstIntIndex` 且未注入 `hasExplicitEq` 时受影响）
+- **现象**：
+  - `sema/const_eval.ts:593, 747-763` 在 `buildConstIntIndex` 中自行扫描 `ImplDecl` 构建 `explicitEqTypes`：未覆盖 trait 默认体织入的 `@operator("==")`，且 `:758` 用 `x.text === "=="` 比较带引号的原字符串字面量（实际应经 `core/operator_attr.ts#ownOperatorOf` 去引号）。
+  - `const_eval.ts` 列在 `compiler/tools/lower_import_guard.ts` 的 `NEUTRAL_SEMA_GUARDED_FILES` 中，规则 8 仅允许其导入 `LOWER_ALLOWED_SEMA_FILES`；因 Q1 决策 A 授权范围不含 `compiler/tools/**`，`FVM-3a` 本单不能将 `src/sema/user_eq.ts` 加入 `LOWER_ALLOWED_SEMA_FILES`，故无法在本单让 `const_eval.ts` 直接导入 `user_eq.ts`。
+- **修法 / 关闭条件**：将 `src/sema/user_eq.ts` 登记入 `compiler/tools/lower_import_guard.ts` 的 `LOWER_ALLOWED_SEMA_FILES` 与 `NEUTRAL_SEMA_GUARDED_FILES`（锁死反向隔离），并将 `sema/const_eval.ts#buildConstIntIndex` 的 `explicitEqTypes` 替换为复用 `sema/user_eq.ts`（删除 `:593, 747-763` 自建扫描），补独立 CTFE 含 trait 默认体织入与固有 `@operator("==")` 的单测后关闭。
+- **状态轨迹**：
+  - 开放（⚪ 结构债，2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步登记；受本单不改 `compiler/tools/lower_import_guard.ts` 边界限制，待后续统一收敛）
 
 ## 临时措施
 
