@@ -92,3 +92,17 @@
    - 任务日志 `docs/log/tasks/T-20261214-p06-1-backtick-raw-multiline-string.md` 逐项标明“根本解决 / 临时补丁”，如实填写提交态实测数字；
    - 同步 `docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md` 卷首状态行与 `docs/design/specs/proposal/README.md` 对应行（标注 `P06-1` 实施自检通过、待独立验收）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-14）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】ImportDecl（import c）、ErrorVariant（= "..."）、BlueprintTest（test "..."）三处保持只接受 StringLit，遇 rawString 报 E0105。P-06 §3.1.1 第 1 条只把反引号串放在表达式、模式、属性字面量位，交接单 §2.1 #1 也允许保留；基线里反引号在这些位置本来就报 E0105，不属于扩大报错范围。三处各补 1 条 E0105 单测；R14 附录 A 这三条产生式保持 StringLit 不动。
+- 【确认项 2 答复：放行】blocksSema 纳入 E0119，与 E0105、E0116 同等阻断语义。另需复核：module/package.ts 依靠 parseDiags 非空置 clean=false、backend/js/run.ts:220 把全部词法诊断计为解析错误，这两条路径对 E0119 同样阻断，补 1 条 run 模式含 E0119 文件不执行的用例。
+- 【确认项 3 答复：放行】Token 承载用方案 A+（词法层输出规范化双引号串，core/string_lit.ts 作唯一编解码真值源）。同时把 lexer.ts:43 Token.value 的注释“源码原文切片”改成准确描述（反引号串是规范化编码，不是源码切片）。E8 是按 AST 等价比较（tests/parser/run_tests.ts），不会受源码形态变化影响。
+- 【确认项 4 答复：放行】报告口径：闭合行不合法时只在闭合反引号处报 1 条 E0119；闭合行合法后，违例正文行逐行报。spec_corpus 的 expect 头按实际诊断条数书写，N1～N5 每个文件只放 1 处违例，保证单码精准。
+- 【解码统一的行为不变性】10 处解码收归 decodeJennyStringLit 后，对词法器已接受的全部双引号串和字符字面量，输出必须与改前逐字节一致。字符路径（gen.ts:6197 用引号包裹 char 后解码、c99/context.ts:194-196 unquoteJennyChar 先转义双引号再包裹）也要保持；补 jrt 与 C99 回归：'\u{10FFFF}'、'\0'、'"'、'\''，以及含 \u{…}、\0、\' 的字符串。同时核实 D251 现状：已修则按 implementation_sop §4.3 关闭，未修则在日志如实记录。
+- 【规范化编码口径】encodeJennyStringLit 优先使用 R14 §1.6 列出的 7 种转义（\\ \" \n \t \r \0）；其余 C0 控制符和 DEL 才用 \u{…}。编码与解码的双射单测要覆盖 0x01、0x1B、0x7F、多字节 UTF-8、emoji。
+- 【语料落位】E0112 交互反例（@safe(``)）放进现有 compiler/tests/spec_corpus/E0112/，E0105 交互反例（未闭合 `abc、```）放进现有 E0105/，各自顺延编号，不放进 E0119/；E0119-P2 正例里的属性位、const、@spin if、match 应按“一个分支一个文件”拆成多个 P 文件。
+- 【规范文档围栏】在 R14 §1.6、R15、R16 和提案里写含反引号的示例时，外层改用 4 个以上反引号的围栏，避免 spec_audit（E15）和 docs_audit 提前截断；R16 只改说明措辞时，attr-check 必须零漂移，确认 attr-sync 解析出的参数形态枚举不变。
+- 【撤回变异补刀】在原有 3 刀之外补 2 刀：④ 撤回 sawNewline 的保存与恢复（return 后接多行反引号串的 ASI 单测必须变红）；⑤ 撤回 6 处 d.code ?? parseErrorCode 透传中的任意一处（至少 check_file.ts 和 spec_audit_lib.ts 两处，对应 E0119 语料或 E15 必须变红）。
