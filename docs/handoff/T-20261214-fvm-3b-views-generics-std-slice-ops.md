@@ -121,3 +121,16 @@
    - 任务日志 `docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md` 逐项标明“根本解决 / 临时补丁”，如实记录 Z3 版本、双层套件数、各 `std.slice.ops` 函数求解耗时及 5 刀撤回变异结果；
    - 同步 `docs/design/specs/proposal/user_formal_verification_proposal.md` 卷首状态行与 `docs/design/specs/proposal/README.md` 对应行（标注 `FVM-3b` 实施自检通过、待独立验收）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-14）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】封闭内建表以 sema/builtins.gen.ts#BUILTIN_METHODS_RAW 为唯一真值源，收口为 373 键，不收 saturating_neg。验收线已实测键数与各宿主方法清单一致。单测反向校对时按“宿主.方法”去重（RAW 中 [N]T.swap 重复登记了一次），并加一条反向断言：交接单 §2.3 列名中真值源没有的键（如 saturating_neg）不得出现在表中。wrapping_shl/shr、overflowing_shl/shr 的移位量按 rhs & (BITS-1) 掩码，与 jrt.ts:10721 及 const_eval_builtins.ts:591 实现一致，rotate_* 按 n % BITS。
+- 【确认项 2 答复：放行】TypeFn 只能作函数的不透明形参（MM10）。在任何非 @trusted 位置使用 fn 值（调用、赋值、返回、比较、作实参传给其他函数）一律报 FV_UNSUPPORTED_CONSTRUCT。保留缺陷 B，只放行顶层 ExprStmt(CallExpr)。havoc 只作用于 mut / mut []T 实参所指根的 elemsVar：不改 rootLen，不改任何视图变量（如 rest）的 off/len。每条语句精确记 1 条 trusted_stmt。单测补两把锁：“非 @trusted 位置调用 f(head) 失败关闭”和“@trusted 右侧为赋值时失败关闭”。
+- 【确认项 3 答复：放行】T 上的 Eq/Clone/Ord/Hash 按零公理未解释函数处理，full 档记 assumes_termination，符合设计 §3.3 #3 与 §3.5 #1。a != b 严格脱糖为 !(a == b)（R03 §1.2）。<、<=、>、>= 归约到 uf_cmp 与 Ordering 变体，调用方按具体 T 实例化时须走同一套 R03 脱糖。泛型 binary_search<T: Ord> 如果 ensures 与函数体所用的 UF 运算不同而证不出来，属预期结果：可把它改为“必须不证毕”的锁，或让 ensures 与函数体用同一运算，严禁补 Eq/Ord 公理。
+- 【确认项 4 / 交接单内部矛盾裁定】交接单 §1 明令禁止触碰 docs/design/specs/**，且 batch.json 把该路径列入 regress_affecting_paths；acceptance_sop §1 又规定提案卷首状态行与提案总表由验收线在“已验收”时追加，FVM-2/FVM-3a 先例相同。因此裁定：实施方不改 user_formal_verification_proposal.md 与 proposal/README.md，“🔎 自检通过，待独立验收”只写进任务日志和交接单的完成情况汇总，状态行由验收线收口。另外，§4 #3 写“5 刀撤回变异”与 §4 #2 列举的 6 刀矛盾，以 §4 #2 为准：6 刀全做并逐刀记录。
+- 【补充 FC：元素带不变式的切片/数组】设计 §3.5 #3 要求 pub fn 的全部 S 型输出都发 struct_invariant 目标，Phase 1 无量词，表达不了“每个元素都满足不变式”。因此：pub fn 的形参或返回类型中出现 []S、mut []S、[N]S（S 递归含 @verify struct 不变式），以及经下标路径写入这类元素字段（如 s[i].f = v），都必须按架构铁律 1 报 FV_UNSUPPORTED_CONSTRUCT，不得静默当作“无 S 输出”。call_graph.ts#pubOutputsS 现在只看 p.mode === "mut"，漏掉了默认模式的 mut []S。补单测锁。
+- 【补充 FC：定长数组值与根的边界】设计卡只为形参和局部绑定的 [N]T 分配 RootId。[N]T 出现在 struct 字段、元组分量、T? 载荷、返回类型、嵌套数组元素（[M][N]T）中时，要明确二选一：要么作为 SMT 数组值、绑定时拷入新根；要么失败关闭。在非根位置上做 as_slice/as_mut_slice、下标写或 swap（如 st.arr[i] = v、t.p0.as_mut_slice()）一律报 FV_UNSUPPORTED_CONSTRUCT，在 FC-1/FC-2/FC-8 中落明文并补单测锁。
+- 【探针工程提醒】chunks_mut 副本的循环不变式 rest.len() <= s.len()，在 var rest = s 之后引用 s；如果前端借用检查拒绝，就删掉这一条，decreases rest.len() 的非负性靠 F3 的 Havoc 重注入区间即可，不得为此放宽前端。chunks_mut 和 reverse 副本相对 ops.jn 原文的改动（新增 requires、@trusted、decreases 改为 s.len() - i）要在副本注释和任务日志中逐条注明。
+- 【撤回变异建议加刀（不改准出口径）】在交接单 6 刀之外，建议各加 1 刀做自证：⑦ 把“返回视图/切分区间约束”从路径局部 assume 改挂到顶层 enforceRange 或顶层公理，应被 f3_no_branch_leak 击杀；⑧ 撤回 select 后的元素值域 assume，应被 S6 的 i8/char 正例击杀。
