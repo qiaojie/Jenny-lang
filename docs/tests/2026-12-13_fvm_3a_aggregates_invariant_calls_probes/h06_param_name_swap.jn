@@ -1,0 +1,58 @@
+fn add(mut x: i64, y: i64)
+    requires x >= 0 && x < 1000 && y >= 0 && y < 1000
+    ensures x == old(x) + y
+{
+    x += y
+}
+
+fn add2(mut x: i64, y: i64) {
+    x += y
+}
+
+struct Pt {
+    x: i64
+    y: i64
+}
+
+fn swapish(mut p: Pt, x: i64) -> i64
+    requires x >= 0 && x < 10 && p.x >= 0 && p.x < 10
+    ensures p.x == old(p.x) + x && p.y == old(p.y) && result == old(p.x)
+{
+    val r: i64 = p.x
+    p.x = p.x + x
+    return r
+}
+
+@verify("contracts")
+fn t1() -> i64
+    ensures result == 11
+{
+    var y: i64 = 1
+    val x: i64 = 10
+    add(mut y, x)
+    return y
+}
+
+@verify("contracts")
+fn t2() -> i64
+    ensures result == 11
+{
+    var y: i64 = 1
+    val x: i64 = 10
+    add2(mut y, x)
+    return y
+}
+
+@verify("contracts")
+fn t3() -> i64
+    ensures result == 1 + 7 + 3 + 100
+{
+    var p: Pt = Pt { x: 3, y: 100 }
+    val x: i64 = 7
+    val r: i64 = swapish(mut p, x)
+    return r + p.x + p.y - 3 + 1
+}
+
+fn q1() -> i64 { return t1() }
+fn q2() -> i64 { return t2() }
+fn q3() -> i64 { return t3() }

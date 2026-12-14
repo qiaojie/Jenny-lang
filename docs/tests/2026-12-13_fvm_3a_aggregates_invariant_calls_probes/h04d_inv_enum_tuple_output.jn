@@ -1,0 +1,25 @@
+struct R {
+    lo: i64
+    hi: i64
+    invariant self.lo <= self.hi
+}
+enum W {
+    One(R)
+    Zero
+}
+@verify("contracts")
+pub fn mkw(a: i64) -> W {
+    return W.One(R { lo: 0, hi: 1 })
+}
+@verify("contracts")
+pub fn brk(r: R) -> W {
+    var q: R = r
+    q.lo = q.hi + 1
+    return W.One(q)
+}
+@verify("contracts")
+pub fn brk2(r: R) -> (R, i64)? {
+    var q: R = r
+    q.lo = q.hi + 1
+    return (q, 1)
+}

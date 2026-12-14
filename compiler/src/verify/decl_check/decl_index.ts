@@ -45,7 +45,8 @@ import {
   type ProjTraitLookup,
 } from "../../sema/type_subst.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
-import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
+import { operatorOf } from "../../core/operator_attr.ts";
+import { collectUserEqHeadsFromProviders, enumerateImplProviders } from "../../sema/user_eq.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
 import { type ImplEntity, type ImplProvider, implIdOf, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
@@ -381,12 +382,11 @@ export function buildIndex(
           if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
         }
       }
-      // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现）
+      // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现；explicitEq 由下方 sema/user_eq 单源汇总）
       if (d.forType !== null) {
         const key = nomName(d.target);
         if (!idx.impls.has(key)) idx.impls.set(key, new Set());
         idx.impls.get(key)!.add(owner);
-        if (key === "Eq") idx.explicitEq.add(owner);
       }
     }
   }
@@ -577,73 +577,23 @@ export function buildIndex(
       }
       return null;
     };
-    // 台账 D290 + D320（设计卡 FC-1/FC-3）：同模块配对 .jni 蓝图桩与 .jn 实现体共处于 files 时，
-    // 复用 surface_ast.implEntityKey（与 package.mergePairedAst、syntax_checker 单一真值同源）按 (modKey, implEntityKey) 收敛方法提供者：
-    // 已有 .jn 实现体的成员不重复登记 .jni 无体桩，避免关联函数多候选歧义吞掉定型与实例化注解；
-    // .jn 省略声明属性 @operator 时仍沿用配对 .jni 蓝图桩上的 @operator（U1）；AssocTypeBinding 保持由 resolveAssocBindingResult 按绑定值去重（保留 D258 冲突检出）。
+    // 台账 D290 + D320（设计卡 §14.3）：提供者枚举、配对 .jni/.jn 收敛（U1）、trait 默认体织入与
+    // explicitEq 汇总统一复用中立单源 sema/user_eq.ts#enumerateImplProviders（回调注入 matchPat inherentCover 保逐位不变）
     const isJniEnt = (ent: ImplEntity): boolean => ent.decl.span.file.endsWith(".jni");
     const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${implEntityKey(ent.decl as unknown as SurfaceImplDecl)}${ent.boundsSuffix}`;
-    const jnImplFns = new Set<string>();
-    const bpStubFns = new Map<string, FnDecl>();
-    for (const ent of idx.implEntities) {
-      if (ent.malformed !== null) continue;
-      const pk = pairKeyOf(ent);
-      if (!isJniEnt(ent)) {
-        for (const m of ent.decl.members) {
-          if (m.kind === "FnDecl" && m.body !== null) jnImplFns.add(`${pk}|${m.name}`);
-        }
-      } else {
-        for (const m of ent.decl.members) {
-          if (m.kind === "FnDecl" && m.body === null) {
-            const mk = `${pk}|${m.name}`;
-            if (!bpStubFns.has(mk)) bpStubFns.set(mk, m);
-          }
-        }
-      }
+    const providerRows = enumerateImplProviders({
+      entities: idx.implEntities,
+      traits: idx.traits,
+      getPairKey: pairKeyOf,
+      isJniEntity: isJniEnt,
+      inherentCover,
+    });
+    // IT-8：先按全实体（含 malformed）登记 explicitEq，再跳过 malformed 实体的成员/算符表注册（保留既有顺序语义）
+    for (const h of collectUserEqHeadsFromProviders(providerRows).explicitEqHeads) {
+      idx.explicitEq.add(h);
     }
-    /** 提供者的算符串：读法只有 `core/operator_attr.ts` 一处（台账 D192：impl 方法的算符属性随它实现的 trait 成员；织入的默认体就是 trait 成员自己；配对 .jn 省略时沿用 .jni 蓝图桩，U1） */
-    const opOfProv = (p: ImplProvider): string | null => {
-      const op = operatorOf(p.fn, p.viaDefault || p.entity.trait === null ? null : traitMemberOf(idx.traits.get(p.entity.trait), p.fn));
-      if (op !== null) return op;
-      if (!p.viaDefault && !hasOperatorAttr(p.fn) && !isJniEnt(p.entity)) {
-        const bpFn = bpStubFns.get(`${pairKeyOf(p.entity)}|${p.fn.name}`);
-        if (bpFn !== undefined) return ownOperatorOf(bpFn);
-      }
-      return null;
-    };
-    // 用户算符调用统一判定设计卡 §3.1：提供者统一登记——每个 impl 实体先求提供者列表（① impl 写出的成员；③ trait 默认体，
-    // 被固有方法覆盖的除外，next/01 §1.5 IT-4 提供者次序），再由同一段写成员表与算符表；默认体的 `@operator` 同样是算符提供者（用户裁定）
-    for (const e of idx.implEntities) {
-      const isBp = isJniEnt(e);
-      const pk = pairKeyOf(e);
-      const owner =
-        e.forType.kind === "TypeName"
-          ? nomName(e.forType)
-          : e.forType.kind === "TypeSlice"
-            ? (e.forType.mutable ? "mut []T" : "[]T")
-            : e.forType.kind === "TypeArray"
-              ? "[N]T"
-              : nomName(e.decl.target);
-      const provs: ImplProvider[] = [];
-      const ownFns = new Set<string>();
-      for (const m of e.decl.members) {
-        if (m.kind !== "FnDecl") continue;
-        ownFns.add(m.name);
-        if (isBp && m.body === null && jnImplFns.has(`${pk}|${m.name}`)) continue;
-        provs.push({ entity: e, fn: m, viaDefault: false });
-      }
-      if (e.malformed === null && e.trait !== null) {
-        const tr = idx.traits.get(e.trait);
-        if (tr !== undefined) {
-          for (const tm of tr.members) {
-            if (tm.kind !== "FnDecl" || tm.body === null || ownFns.has(tm.name)) continue;
-            if (inherentCover(e, tm.name) !== null) continue;
-            provs.push({ entity: e, fn: tm, viaDefault: true });
-          }
-        }
-      }
-      // IT-8：类型头上任一实例显式提供 `==`（含织入的默认体），全族不再自动合成 Eq / Hash（next/01 §1.2 规则 1）
-      for (const p of provs) if (opOfProv(p) === "==" && p.fn.params.length === 2) idx.explicitEq.add(owner);
+    for (const row of providerRows) {
+      const e = row.entity;
       if (e.malformed !== null) continue; // P-24：非法目标 impl 不注册提供者（声明处 E0516 收口）
       for (const m of e.decl.members) {
         if (m.kind === "ConstDecl") {
@@ -657,11 +607,11 @@ export function buildIndex(
           idx.assocCands.set(k, l);
         }
       }
-      for (const p of provs) {
-        pushP(idx.memberCands, `${e.head}.${p.fn.name}`, p);
-        pushP(idx.memberAll, p.fn.name, p);
-        const op = opOfProv(p);
-        if (op !== null) pushP(idx.opCands, `${e.head}.${op}.${p.fn.params.length}`, p);
+      for (const p of row.providers) {
+        const prov: ImplProvider = { entity: p.entity, fn: p.fn, viaDefault: p.viaDefault };
+        pushP(idx.memberCands, `${e.head}.${p.fn.name}`, prov);
+        pushP(idx.memberAll, p.fn.name, prov);
+        if (p.op !== null) pushP(idx.opCands, `${e.head}.${p.op}.${p.fn.params.length}`, prov);
       }
     }
   }

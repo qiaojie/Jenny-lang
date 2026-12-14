@@ -1,0 +1,35 @@
+module pe
+
+pub struct B {
+    x: i64
+}
+pub struct E {
+    x: i64
+}
+
+impl B {
+    fn eq(self, other: B) -> bool {
+        return true
+    }
+}
+
+impl Eq for E {
+    fn eq(self, other: E) -> bool {
+        return true
+    }
+}
+
+fn pb(p: i64, q: i64) -> bool {
+    val t1: (B, i64) = (B { x: p }, 0)
+    val t2: (B, i64) = (B { x: q }, 0)
+    return t1 == t2
+}
+
+fn pe2(p: i64, q: i64) -> bool {
+    val o1: E? = E { x: p }
+    val o2: E? = E { x: q }
+    return o1 == o2
+}
+
+fn q1() -> i64 { if pb(1, 2) { return 1 } return 0 }
+fn q2() -> i64 { if pe2(1, 2) { return 1 } return 0 }

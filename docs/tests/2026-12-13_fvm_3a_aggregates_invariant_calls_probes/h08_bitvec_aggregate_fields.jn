@@ -1,0 +1,48 @@
+struct U {
+    a: u64
+    b: i8
+    c: char
+}
+
+@verify("contracts")
+fn bv1(s: U) -> bool
+    ensures result == true
+{
+    val m: u64 = s.a & 1
+    return s.a < 9223372036854775808
+}
+
+@verify("contracts")
+fn bv2(s: U) -> i64
+    ensures result >= -128 && result <= 127
+{
+    val m: u64 = s.a & 1
+    return s.b.as<i64>()
+}
+
+@verify("contracts")
+fn bv3(s: U?) -> u32
+    ensures !(result >= 0xD800 && result <= 0xDFFF)
+{
+    val m: u32 = 3 & 1
+    if s is some(v) {
+        return v.c.as<u32>()
+    }
+    return 0
+}
+
+@verify("contracts")
+fn bv4(t: (u8, i8)) -> i64
+    ensures result >= -128 && result <= 255 + 127
+{
+    val m: u8 = t.p0 ^ 1
+    return t.p0.as<i64>() + t.p1.as<i64>()
+}
+
+@verify("contracts")
+fn bv5(s: U) -> u64
+    ensures result == s.a + 1
+{
+    val m: u64 = s.a | 0
+    return s.a + 1
+}

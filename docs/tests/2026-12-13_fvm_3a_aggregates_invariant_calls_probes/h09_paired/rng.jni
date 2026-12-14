@@ -1,0 +1,20 @@
+```jenny_decl
+module rng
+
+@verify("contracts")
+pub struct Rg {
+    lo: i64
+    hi: i64
+    invariant self.lo <= self.hi
+}
+
+impl Rg {
+    pub fn make() -> Rg
+        ensures result.lo == 0 && result.hi == 10
+    pub fn span(self) -> i64
+        ensures result >= 0
+    pub fn shift(mut self) -> i64
+        requires self.hi < 1000 && self.lo > -1000
+        ensures self.lo == old(self.lo) && self.hi == old(self.hi)
+}
+```

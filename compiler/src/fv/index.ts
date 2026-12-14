@@ -1,5 +1,5 @@
 // ============================================================================
-// fv/index —— `jenny verify` 独立形式化验证子命令入口（FVM-2；P-41 / §6.2）
+// fv/index —— `jenny verify` 独立形式化验证子命令入口（FVM-2/3a；P-41 / §6.2）
 //
 // 仅由 `src/jenny_cli.ts` 在命中 `verify` 子命令时以静态字面量动态 `import("./fv/index.ts")`
 // 懒加载；常规 `check` / `run` / `build` / `test` 路径零加载开销（E38 / E43 第 9 条）。
@@ -18,24 +18,34 @@ import {
   probeZ3,
   solveEmittedScript,
 } from "./solver_proc.ts";
+import { buildTcbSummary, formatTcbReportLines } from "./tcb.ts";
 import type {
   FunctionVerifyReport,
+  FunctionVerifyStatus,
   FvDiagnostic,
   GoalReport,
+  InlineRecord,
+  StructVerifyReport,
+  StructVerifyStatus,
   TcbEntry,
+  TcbSummary,
   VerificationReport,
   VerificationStatus,
   VerifyLevel,
   VerifyOptions,
 } from "./types.ts";
 import { generatePassiveVc } from "./vcgen.ts";
-import { lowerProgramToVir } from "./vir_lower.ts";
+import type { CalleeVerifyOutcome } from "./vir_ctx.ts";
+import { analyzeProgramForVerify, lowerPlannedTarget } from "./vir_lower.ts";
 
 export type {
   FunctionVerifyReport,
   FvDiagnostic,
   GoalReport,
+  InlineRecord,
+  StructVerifyReport,
   TcbEntry,
+  TcbSummary,
   VerificationReport,
   VerifyLevel,
   VerifyOptions,
@@ -245,7 +255,9 @@ function makeReport(params: {
   readonly exitCode: 0 | 1 | 2;
   readonly elapsedMs: number;
   readonly functions: readonly FunctionVerifyReport[];
-  readonly tcb: readonly TcbEntry[];
+  readonly tcbEntries: readonly TcbEntry[];
+  readonly inlineRecords: readonly InlineRecord[];
+  readonly structs?: readonly StructVerifyReport[];
   readonly errors: readonly FvDiagnostic[];
 }): VerificationReport {
   let verifiedCount = 0;
@@ -260,6 +272,7 @@ function makeReport(params: {
     else if (fn.status === "unsupported") unsupportedCount += 1;
     else if (fn.status === "trusted") trustedCount += 1;
   }
+  const tcb = buildTcbSummary(params.tcbEntries, params.inlineRecords);
   return {
     schemaVersion: 1,
     target: params.target,
@@ -275,12 +288,14 @@ function makeReport(params: {
     trustedCount,
     elapsedMs: params.elapsedMs,
     functions: params.functions,
-    tcb_assumptions: params.tcb,
+    tcb_assumptions: params.tcbEntries,
+    tcb,
+    ...(params.structs !== undefined && params.structs.length > 0 ? { structs: params.structs } : {}),
     errors: params.errors,
   };
 }
 
-/** 独立形式化验证编程入口（零模块级状态） */
+/** 独立形式化验证编程入口（按调用图被调优先拓扑序逐函数降级+Z3求解，零模块级状态） */
 export async function verifyProgram(opts: VerifyOptions): Promise<VerificationReport> {
   const t0 = Date.now();
   const targetBits: 32 | 64 = opts.targetBits ?? 64;
@@ -298,7 +313,8 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       exitCode: 1,
       elapsedMs: Date.now() - t0,
       functions: [],
-      tcb: [],
+      tcbEntries: [],
+      inlineRecords: [],
       errors: [{ code: "FV_INVALID_ARGS", message: opts.parseError }],
     });
   }
@@ -313,8 +329,15 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       exitCode: 1,
       elapsedMs: Date.now() - t0,
       functions: [],
-      tcb: [],
-      errors: [{ code: "FV_INVALID_ARGS", message: "用法：jenny verify <file-or-dir> [--level=panic_free|contracts|full] [--all] [--fn <name>] [--target-bits=32|64] [--timeout-ms=<n>] [--rlimit=<n>] [--z3-bin=<path>] [--tcb-report] [--json]" }],
+      tcbEntries: [],
+      inlineRecords: [],
+      errors: [
+        {
+          code: "FV_INVALID_ARGS",
+          message:
+            "用法：jenny verify <file-or-dir> [--level=panic_free|contracts|full] [--all] [--fn <name>] [--target-bits=32|64] [--timeout-ms=<n>] [--rlimit=<n>] [--z3-bin=<path>] [--tcb-report] [--json]",
+        },
+      ],
     });
   }
 
@@ -329,7 +352,8 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       exitCode: 1,
       elapsedMs: Date.now() - t0,
       functions: [],
-      tcb: [],
+      tcbEntries: [],
+      inlineRecords: [],
       errors: [{ code: "FV_TARGET_NOT_FOUND", message: `目标文件或目录不存在：${opts.target}` }],
     });
   }
@@ -345,7 +369,8 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       exitCode: 1,
       elapsedMs: Date.now() - t0,
       functions: [],
-      tcb: [],
+      tcbEntries: [],
+      inlineRecords: [],
       errors: [{ code: "FV_TARGET_NOT_FOUND", message: `目录中未找到 .jn/.jni 源文件：${opts.target}` }],
     });
   }
@@ -353,28 +378,19 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
   const allStaticErrors: FvDiagnostic[] = [];
   const allTopErrors: FvDiagnostic[] = [];
   const allTcb: TcbEntry[] = [];
+  const allInlines: InlineRecord[] = [];
   const fnReports: FunctionVerifyReport[] = [];
+  const structReports: StructVerifyReport[] = [];
 
-  type PendingSolve = {
-    readonly fnKey: string;
-    readonly moduleKey: string;
-    readonly name: string;
-    readonly span: FunctionVerifyReport["span"];
-    readonly level: VerifyLevel;
-    readonly vc: ReturnType<typeof generatePassiveVc>;
-    readonly smt: ReturnType<typeof emitSmtScript>;
-  };
-  const pendingSolves: PendingSolve[] = [];
-
-  // 1. 前置类型/所有权检查 + VIR 降级（若前置检查有错误则立即中止该入口，绝不在病态 AST 上运行验证）
+  // 1. 前置类型/所有权检查 + 调用图分析（若任一入口静态检查失败，立即中止并返回退出码 1）
+  const analyzedEntries: ReturnType<typeof analyzeProgramForVerify>[] = [];
   for (const entry of entryFiles) {
     const checked = prepareCheckedCoreProgram(entry, { targetPtrBytes });
     if (checked.totalErrors > 0) {
       allStaticErrors.push(...collectStaticDiagnostics(checked.checks));
       continue;
     }
-
-    const lowered = lowerProgramToVir({
+    const analysis = analyzeProgramForVerify({
       coreFiles: checked.coreFiles,
       blueprintFiles: checked.blueprintFiles,
       entryBlueprintFiles: checked.entryBlueprintFiles,
@@ -383,12 +399,73 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       verifyAll: opts.all ?? false,
       ...(opts.fn !== undefined ? { filterFn: opts.fn } : {}),
     });
+    allTopErrors.push(...analysis.callPlan.topErrors);
+    analyzedEntries.push(analysis);
+  }
 
-    allTopErrors.push(...lowered.topErrors);
+  if (allStaticErrors.length > 0) {
+    return makeReport({
+      target: opts.target,
+      targetBits,
+      z3Version: null,
+      z3Path: null,
+      status: "static_error",
+      exitCode: 1,
+      elapsedMs: Date.now() - t0,
+      functions: fnReports,
+      tcbEntries: allTcb,
+      inlineRecords: allInlines,
+      errors: [...allStaticErrors, ...allTopErrors],
+    });
+  }
 
-    for (const item of lowered.items) {
+  // 2. Z3 按需延迟探测（显式传 --z3-bin 时先行探测校验）
+  let z3Version: string | null = null;
+  let z3Path: string | null = null;
+  let z3Probed = false;
+
+  const ensureZ3 = (): { readonly ok: true; readonly bin: string } | { readonly ok: false; readonly err: FvDiagnostic } => {
+    if (z3Probed && z3Path !== null) return { ok: true, bin: z3Path };
+    z3Probed = true;
+    const z3 = probeZ3(opts.z3Bin !== undefined ? { z3Bin: opts.z3Bin } : {});
+    z3Version = z3.versionString;
+    z3Path = z3.binPath;
+    if (!z3.ok) {
+      return { ok: false, err: { code: z3.code, message: z3.message } };
+    }
+    return { ok: true, bin: z3.binPath! };
+  };
+
+  if (opts.z3Bin !== undefined) {
+    const z3Check = ensureZ3();
+    if (!z3Check.ok) {
+      return makeReport({
+        target: opts.target,
+        targetBits,
+        z3Version,
+        z3Path,
+        status: "solver_error",
+        exitCode: 2,
+        elapsedMs: Date.now() - t0,
+        functions: fnReports,
+        tcbEntries: allTcb,
+        inlineRecords: allInlines,
+        errors: [...allTopErrors, z3Check.err],
+      });
+    }
+  }
+
+  // 3. 按被调优先拓扑序逐函数降级 + Z3 增量求解，实时维护 calleeOutcomes 供调用方精确记 TCB
+  for (const analysis of analyzedEntries) {
+    const calleeOutcomes = new Map<string, CalleeVerifyOutcome>();
+
+    for (const target of analysis.callPlan.orderedTargets) {
+      const fnT0 = Date.now();
+      const item = lowerPlannedTarget(target, analysis, calleeOutcomes);
+
       if (item.outcome.kind === "trusted") {
         allTcb.push(item.outcome.tcb);
+        calleeOutcomes.set(item.fnKey, { status: "trusted", level: item.level });
         fnReports.push({
           fnKey: item.fnKey,
           moduleKey: item.moduleKey,
@@ -401,7 +478,11 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
           goals: [],
           errors: [],
         });
-      } else if (item.outcome.kind === "error") {
+        continue;
+      }
+
+      if (item.outcome.kind === "error") {
+        calleeOutcomes.set(item.fnKey, { status: "unsupported", level: item.level });
         fnReports.push({
           fnKey: item.fnKey,
           moduleKey: item.moduleKey,
@@ -414,152 +495,156 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
           goals: [],
           errors: [item.outcome.diag],
         });
-      } else {
-        const vir = item.outcome.vir;
-        allTcb.push(...vir.tcbEntries);
-        const cfg = cutLoopsToCfg(vir);
-        const vc = generatePassiveVc(cfg);
-        const smt = emitSmtScript(vc);
-        pendingSolves.push({
+        continue;
+      }
+
+      const vir = item.outcome.vir;
+      allTcb.push(...vir.tcbEntries);
+      allInlines.push(...vir.inlineRecords);
+
+      const cfg = cutLoopsToCfg(vir);
+      const vc = generatePassiveVc(cfg);
+      const smt = emitSmtScript(vc);
+
+      if (smt.goals.length === 0) {
+        calleeOutcomes.set(item.fnKey, { status: "verified", level: item.level });
+        fnReports.push({
           fnKey: item.fnKey,
           moduleKey: item.moduleKey,
           name: item.name,
           span: item.span,
           level: item.level,
-          vc,
-          smt,
-        });
-      }
-    }
-  }
-
-  // 若前置静态检查有错，立即返回退出码 1（不拉起 Z3）
-  if (allStaticErrors.length > 0) {
-    return makeReport({
-      target: opts.target,
-      targetBits,
-      z3Version: null,
-      z3Path: null,
-      status: "static_error",
-      exitCode: 1,
-      elapsedMs: Date.now() - t0,
-      functions: fnReports,
-      tcb: allTcb,
-      errors: [...allStaticErrors, ...allTopErrors],
-    });
-  }
-
-  // 2. 探测并校验 Z3 >= 4.12.0（需执行求解或显式传了 --z3-bin 时必检）
-  let z3Version: string | null = null;
-  let z3Path: string | null = null;
-  const needSolver = pendingSolves.some((p) => p.smt.goals.length > 0) || opts.z3Bin !== undefined;
-
-  if (needSolver) {
-    const z3 = probeZ3(opts.z3Bin !== undefined ? { z3Bin: opts.z3Bin } : {});
-    if (!z3.ok) {
-      return makeReport({
-        target: opts.target,
-        targetBits,
-        z3Version: z3.versionString,
-        z3Path: z3.binPath,
-        status: "solver_error",
-        exitCode: 2,
-        elapsedMs: Date.now() - t0,
-        functions: fnReports,
-        tcb: allTcb,
-        errors: [...allTopErrors, { code: z3.code, message: z3.message }],
-      });
-    }
-    z3Version = z3.versionString;
-    z3Path = z3.binPath;
-  }
-
-  // 3. 逐函数执行 Z3 增量求解与反例解码
-  for (const p of pendingSolves) {
-    const fnT0 = Date.now();
-    if (p.smt.goals.length === 0) {
-      fnReports.push({
-        fnKey: p.fnKey,
-        moduleKey: p.moduleKey,
-        name: p.name,
-        span: p.span,
-        level: p.level,
-        encoding: p.smt.encoding,
-        status: "verified",
-        elapsedMs: Date.now() - fnT0,
-        goals: [],
-        errors: [],
-      });
-      continue;
-    }
-
-    const rawResults = await solveEmittedScript(p.smt, {
-      z3Bin: z3Path!,
-      timeoutMs,
-      rlimit,
-    });
-
-    const goalReports: GoalReport[] = [];
-    let hasFalsified = false;
-    let hasInconclusive = false;
-
-    for (let i = 0; i < p.smt.goals.length; i += 1) {
-      const emittedGoal = p.smt.goals[i]!;
-      const raw = rawResults[i]!;
-      if (raw.status === "falsified") {
-        hasFalsified = true;
-        const ce =
-          raw.rawModel !== undefined
-            ? decodeCounterexample(raw.rawModel, p.vc, emittedGoal.goal)
-            : { inputs: {}, stateAtGoal: {}, rawBindings: {} };
-        goalReports.push({
-          id: emittedGoal.goal.id,
-          kind: emittedGoal.goal.kind,
-          span: emittedGoal.goal.span,
-          label: emittedGoal.goal.label,
-          status: "falsified",
-          elapsedMs: raw.elapsedMs,
-          ...(raw.rlimitUsed !== undefined ? { rlimitUsed: raw.rlimitUsed } : {}),
-          counterexample: ce,
-        });
-      } else if (raw.status === "verified") {
-        goalReports.push({
-          id: emittedGoal.goal.id,
-          kind: emittedGoal.goal.kind,
-          span: emittedGoal.goal.span,
-          label: emittedGoal.goal.label,
+          encoding: smt.encoding,
           status: "verified",
-          elapsedMs: raw.elapsedMs,
-          ...(raw.rlimitUsed !== undefined ? { rlimitUsed: raw.rlimitUsed } : {}),
+          elapsedMs: Date.now() - fnT0,
+          goals: [],
+          errors: [],
+          ...(vir.inlineRecords.length > 0 ? { inlinedHelpers: vir.inlineRecords } : {}),
         });
-      } else {
-        hasInconclusive = true;
-        goalReports.push({
-          id: emittedGoal.goal.id,
-          kind: emittedGoal.goal.kind,
-          span: emittedGoal.goal.span,
-          label: emittedGoal.goal.label,
-          status: raw.status,
-          elapsedMs: raw.elapsedMs,
-          ...(raw.rlimitUsed !== undefined ? { rlimitUsed: raw.rlimitUsed } : {}),
-          ...(raw.reasonUnknown !== undefined ? { reasonUnknown: raw.reasonUnknown } : {}),
+        continue;
+      }
+
+      const z3Check = ensureZ3();
+      if (!z3Check.ok) {
+        return makeReport({
+          target: opts.target,
+          targetBits,
+          z3Version,
+          z3Path,
+          status: "solver_error",
+          exitCode: 2,
+          elapsedMs: Date.now() - t0,
+          functions: fnReports,
+          tcbEntries: allTcb,
+          inlineRecords: allInlines,
+          structs: structReports,
+          errors: [...allTopErrors, z3Check.err],
         });
       }
+
+      const rawResults = await solveEmittedScript(smt, {
+        z3Bin: z3Check.bin,
+        timeoutMs,
+        rlimit,
+      });
+
+      const goalReports: GoalReport[] = [];
+      let hasFalsified = false;
+      let hasInconclusive = false;
+
+      for (let i = 0; i < smt.goals.length; i += 1) {
+        const emittedGoal = smt.goals[i]!;
+        const raw = rawResults[i]!;
+        if (raw.status === "falsified") {
+          hasFalsified = true;
+          const ce =
+            raw.rawModel !== undefined
+              ? decodeCounterexample(raw.rawModel, vc, emittedGoal.goal)
+              : { inputs: {}, stateAtGoal: {}, rawBindings: {} };
+          goalReports.push({
+            id: emittedGoal.goal.id,
+            kind: emittedGoal.goal.kind,
+            span: emittedGoal.goal.span,
+            label: emittedGoal.goal.label,
+            status: "falsified",
+            elapsedMs: raw.elapsedMs,
+            ...(raw.rlimitUsed !== undefined ? { rlimitUsed: raw.rlimitUsed } : {}),
+            counterexample: ce,
+          });
+        } else if (raw.status === "verified") {
+          goalReports.push({
+            id: emittedGoal.goal.id,
+            kind: emittedGoal.goal.kind,
+            span: emittedGoal.goal.span,
+            label: emittedGoal.goal.label,
+            status: "verified",
+            elapsedMs: raw.elapsedMs,
+            ...(raw.rlimitUsed !== undefined ? { rlimitUsed: raw.rlimitUsed } : {}),
+          });
+        } else {
+          hasInconclusive = true;
+          goalReports.push({
+            id: emittedGoal.goal.id,
+            kind: emittedGoal.goal.kind,
+            span: emittedGoal.goal.span,
+            label: emittedGoal.goal.label,
+            status: raw.status,
+            elapsedMs: raw.elapsedMs,
+            ...(raw.rlimitUsed !== undefined ? { rlimitUsed: raw.rlimitUsed } : {}),
+            ...(raw.reasonUnknown !== undefined ? { reasonUnknown: raw.reasonUnknown } : {}),
+          });
+        }
+      }
+
+      const fnStatus: FunctionVerifyStatus = hasFalsified
+        ? "falsified"
+        : hasInconclusive
+          ? "inconclusive"
+          : "verified";
+      calleeOutcomes.set(item.fnKey, { status: fnStatus, level: item.level });
+      fnReports.push({
+        fnKey: item.fnKey,
+        moduleKey: item.moduleKey,
+        name: item.name,
+        span: item.span,
+        level: item.level,
+        encoding: smt.encoding,
+        status: fnStatus,
+        elapsedMs: Date.now() - fnT0,
+        goals: goalReports,
+        errors: [],
+        ...(vir.inlineRecords.length > 0 ? { inlinedHelpers: vir.inlineRecords } : {}),
+      });
     }
 
-    const fnStatus = hasFalsified ? "falsified" : hasInconclusive ? "inconclusive" : "verified";
-    fnReports.push({
-      fnKey: p.fnKey,
-      moduleKey: p.moduleKey,
-      name: p.name,
-      span: p.span,
-      level: p.level,
-      encoding: p.smt.encoding,
-      status: fnStatus,
-      elapsedMs: Date.now() - fnT0,
-      goals: goalReports,
-      errors: [],
-    });
+    // 汇总 @verify struct 整体覆盖状态（第 0 步确认项 2：有遗漏或任一必验函数未证毕时绝不判 verified）
+    for (const sp of analysis.callPlan.verifiedStructs) {
+      const checked: string[] = [];
+      let stStatus: StructVerifyStatus = sp.omittedFnKeys.length > 0 ? "partial" : "verified";
+      for (const rk of sp.requiredFnKeys) {
+        if (sp.omittedFnKeys.includes(rk)) continue;
+        checked.push(rk);
+        const out = calleeOutcomes.get(rk);
+        if (out === undefined) {
+          stStatus = "partial";
+        } else if (out.status === "falsified") {
+          stStatus = "falsified";
+        } else if (out.status === "unsupported" && stStatus !== "falsified") {
+          stStatus = "unsupported";
+        } else if (out.status === "inconclusive" && stStatus !== "falsified" && stStatus !== "unsupported") {
+          stStatus = "inconclusive";
+        }
+      }
+      structReports.push({
+        structKey: sp.info.declKey,
+        name: sp.info.name,
+        span: sp.info.span,
+        level: sp.level,
+        status: stStatus,
+        checkedFunctions: checked,
+        omittedFunctions: sp.omittedFnKeys,
+      });
+    }
   }
 
   // 4. 汇总顶层状态与退出码（0 全证毕；1 证伪/静态错/不支持；2 Z3 缺失/超时/unknown）
@@ -592,7 +677,9 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
     exitCode,
     elapsedMs: Date.now() - t0,
     functions: fnReports,
-    tcb: allTcb,
+    tcbEntries: allTcb,
+    inlineRecords: allInlines,
+    structs: structReports,
     errors: allTopErrors,
   });
 }
@@ -610,6 +697,16 @@ export function formatVerificationReportText(report: VerificationReport, showTcb
   for (const err of report.errors) {
     const loc = err.span !== undefined ? `${err.span.file}:${err.span.startLine}:${err.span.startCol} ` : "";
     lines.push(`[${err.code}] ${loc}${err.message}`);
+  }
+
+  if (report.structs !== undefined) {
+    for (const s of report.structs) {
+      const extra =
+        s.omittedFunctions.length > 0
+          ? `（未覆盖函数：${s.omittedFunctions.join(", ")}）`
+          : `（已核函数 ${s.checkedFunctions.length} 个）`;
+      lines.push(`  [struct ${s.name}] 状态=${s.status} [${s.level}] ${extra}`);
+    }
   }
 
   for (const fn of report.functions) {
@@ -651,17 +748,7 @@ export function formatVerificationReportText(report: VerificationReport, showTcb
     }
   }
 
-  if (report.tcb_assumptions.length > 0) {
-    if (showTcbReport) {
-      lines.push(`\nTCB 可信基审计清单（共 ${report.tcb_assumptions.length} 项）：`);
-      for (const t of report.tcb_assumptions) {
-        lines.push(`  - [${t.kind}] ${t.fnKey} (${t.span.file}:${t.span.startLine}:${t.span.startCol}) — "${t.reason}"`);
-      }
-    } else {
-      lines.push(`  提示：本次验证包含 ${report.tcb_assumptions.length} 项 TCB 假设，使用 --tcb-report 查看完整审计表。`);
-    }
-  }
-
+  lines.push(...formatTcbReportLines(report.tcb, showTcbReport));
   return lines.join("\n");
 }
 

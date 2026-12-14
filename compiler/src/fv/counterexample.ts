@@ -1,16 +1,17 @@
 // ============================================================================
-// fv/counterexample —— 轻量零依赖 S-expr 解析与 Jenny 反例还原器（FVM-2；§5.3）
+// fv/counterexample —— 轻量零依赖 S-expr 解析与 Jenny 反例还原器（FVM-2/3a；§5.3）
 //
 // 支持：
 //   - 解析 Z3 `(get-model)` 返回的 `(model (define-fun ...))` 与 `((define-fun ...))` 两种格式；
-//   - 还原 Int 正负数（含 `(- 100)`）、Bool、BitVec（`#x...` / `#b...` / `(_ bvN W)`）精确补码值；
+//   - 还原 Int 正负数（含 `(- 100)`）、Bool、BitVec（`#x...` / `#b...` / `(_ bvN W)`）精确补码值、
+//     char Unicode 标量值、可空 T?、元组、struct 与 enum 变体；
 //   - 经 PassiveVcProgram 的入参表与目标处可见变量快照，输出人类与 Coding Agent 可读的反例。
 //
 // 仅依赖 fv/{types,vir,vcgen}.ts，零模块级可变状态（E37 / E43 第 9 条合规）。
 // ============================================================================
 
 import type { CounterexampleModel } from "./types.ts";
-import type { VirType } from "./vir.ts";
+import type { VirAdtDef, VirType } from "./vir.ts";
 import type { PassiveVcProgram, VcGoalQuery } from "./vcgen.ts";
 
 export type SExpr =
@@ -67,7 +68,7 @@ export function parseSExprs(input: string): readonly SExpr[] {
       tokens.push(s);
       continue;
     }
-    let start = i;
+    const start = i;
     while (i < n) {
       const c = input[i]!;
       if (c === " " || c === "\t" || c === "\r" || c === "\n" || c === "(" || c === ")" || c === ";") break;
@@ -140,8 +141,38 @@ function decodeBvAtom(expr: SExpr): { readonly unsigned: bigint; readonly bits: 
   return null;
 }
 
-function decodeSmtValue(expr: SExpr, ty: VirType | undefined): string {
+function formatCharCodePoint(cp: number): string {
+  if (cp >= 0x20 && cp <= 0x7e && cp !== 0x27 && cp !== 0x5c) {
+    return `'${String.fromCodePoint(cp)}'`;
+  }
+  return `'\\u{${cp.toString(16).toUpperCase()}}'`;
+}
+
+function decodeSmtValue(
+  expr: SExpr,
+  ty: VirType | undefined,
+  adtByCtor: ReadonlyMap<string, { readonly def: VirAdtDef; readonly ctorIdx: number }>,
+): string {
+  // char 渲染
+  if (ty !== undefined && ty.kind === "char") {
+    const bv = decodeBvAtom(expr);
+    if (bv !== null) return formatCharCodePoint(Number(bv.unsigned));
+    if (expr.kind === "atom" && /^\d+$/.test(expr.text)) {
+      return formatCharCodePoint(Number(expr.text));
+    }
+  }
+
+  // ADT 零元构造器（如 none_Opt_... 或枚举单元变体）
   if (expr.kind === "atom") {
+    const sym = unquoteSymbol(expr.text);
+    const ctorHit = adtByCtor.get(sym);
+    if (ctorHit !== undefined) {
+      const { def, ctorIdx } = ctorHit;
+      const ctor = def.ctors[ctorIdx]!;
+      if (def.kind === "option" && ctor.variantName === "null") return "null";
+      if (def.kind === "struct") return `${def.displayName} {}`;
+      if (def.kind === "enum") return `${def.displayName}.${ctor.variantName}`;
+    }
     if (expr.text === "true" || expr.text === "false") return expr.text;
     const bv = decodeBvAtom(expr);
     if (bv !== null) {
@@ -178,6 +209,33 @@ function decodeSmtValue(expr: SExpr, ty: VirType | undefined): string {
       return signedVal.toString(10);
     }
     return bv.unsigned.toString(10);
+  }
+
+  // ADT 带参构造器 `(ctor arg0 arg1 ...)`
+  if (expr.items.length >= 1 && expr.items[0]!.kind === "atom") {
+    const sym = unquoteSymbol(expr.items[0]!.text);
+    const ctorHit = adtByCtor.get(sym);
+    if (ctorHit !== undefined) {
+      const { def, ctorIdx } = ctorHit;
+      const ctor = def.ctors[ctorIdx]!;
+      const renderedArgs = ctor.fields.map((f, idx) => {
+        const argNode = expr.items[idx + 1];
+        return argNode !== undefined ? decodeSmtValue(argNode, f.ty, adtByCtor) : "?";
+      });
+      if (def.kind === "option" && ctor.variantName === "some") {
+        return `some(${renderedArgs[0] ?? "?"})`;
+      }
+      if (def.kind === "tuple") {
+        return `(${renderedArgs.join(", ")})`;
+      }
+      if (def.kind === "struct") {
+        const pairs = ctor.fields.map((f, idx) => `${f.fieldName}: ${renderedArgs[idx]}`);
+        return `${def.displayName} { ${pairs.join(", ")} }`;
+      }
+      if (def.kind === "enum") {
+        return `${def.displayName}.${ctor.variantName}(${renderedArgs.join(", ")})`;
+      }
+    }
   }
 
   return formatSExpr(expr);
@@ -219,10 +277,17 @@ export function decodeCounterexample(
   goal: VcGoalQuery,
 ): CounterexampleModel {
   const modelMap = parseZ3ModelMap(rawModel);
+  const adtByCtor = new Map<string, { readonly def: VirAdtDef; readonly ctorIdx: number }>();
+  for (const def of vc.fn.adtDefs) {
+    for (let i = 0; i < def.ctors.length; i += 1) {
+      adtByCtor.set(def.ctors[i]!.ctorName, { def, ctorIdx: i });
+    }
+  }
+
   const rawBindings: Record<string, string> = {};
   for (const [k, v] of modelMap.entries()) {
     const decl = vc.varMap.get(k);
-    rawBindings[k] = decodeSmtValue(v, decl?.ty);
+    rawBindings[k] = decodeSmtValue(v, decl?.ty, adtByCtor);
   }
 
   const inputs: Record<string, string> = {};
@@ -230,7 +295,7 @@ export function decodeCounterexample(
     const valNode = modelMap.get(ssaName);
     const decl = vc.varMap.get(ssaName);
     if (valNode !== undefined) {
-      inputs[paramName] = decodeSmtValue(valNode, decl?.ty);
+      inputs[paramName] = decodeSmtValue(valNode, decl?.ty, adtByCtor);
     }
   }
 
@@ -239,7 +304,7 @@ export function decodeCounterexample(
     const valNode = modelMap.get(ssaName);
     const decl = vc.varMap.get(ssaName);
     if (valNode !== undefined) {
-      stateAtGoal[srcName] = decodeSmtValue(valNode, decl?.ty);
+      stateAtGoal[srcName] = decodeSmtValue(valNode, decl?.ty, adtByCtor);
     }
   }
 

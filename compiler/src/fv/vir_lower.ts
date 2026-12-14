@@ -1,28 +1,23 @@
 // ============================================================================
-// fv/vir_lower —— Core AST → VIR 标量与控制流降级 + 严格失败关闭（FVM-2）
+// fv/vir_lower —— Core AST → VIR 聚合体/不变式/调用摘要降级编排器（FVM-3a）
 //
-// 职责：
-//   1. 从 CheckedCoreProgram 提取目标模块函数，合并配对 .jni 声明属性/契约与 .jn 实现体；
-//   2. 覆盖 FVM-2 标量与控制流子集：全部定宽/平台整数（按 targetBits 精确映射）、bool/void、
-//      局部 val/var、赋值/复合赋值、算术/比较/逻辑/位运算/移位、.as<U>()、if/guard/while/
-//      for lo..hi / for lo..=hi、无标签 break/continue/return、短路 &&/||、mut 标量形参与
-//      old(...)、自递归 requires/decreases、三档 @verify、函数级与语句级 @trusted("理由")；
-//   3. 对全部未纳入 FVM-2 子集的 AST 消费点（设计卡 FC-1～FC-15）一律失败关闭，
-//      返回 FV_UNSUPPORTED_CONSTRUCT，绝不静默跳过或假定为真。
+// 职责（瘦身编排层，与 adt / call_graph / vir_ctx / vir_pat / vir_call 组成无环 DAG）：
+//   1. 表达式与语句主分派（全 30 种 Expr、全 17 种 Stmt 穷尽失败关闭，设计卡 FC-1～FC-13）；
+//   2. 聚合体构造（含结构体默认值补齐与构造点 struct_invariant）、字段读与嵌套字段纯函数式写回；
+//   3. struct invariant 精确四边界（仅 pub fn 入口 assume、私有方法绝不假设 x13、构造点、
+//      pub fn 全 S 型输出出口、模块内 pub 调用点）；
+//   4. 保留 D474 返回点遮蔽形参失败关闭防线与语句级 @trusted 写集副作用拦截；
+//   5. 暴露 analyzeProgramForVerify + lowerPlannedTarget 供 index.ts 按被调优先拓扑序逐函数求解，
+//      同时保持 lowerProgramToVir 向后兼容。
 //
-// 仅依赖 core/ast.ts、frontend/span.ts、sema/{const_eval,type_subst}.ts、fv/{types,vir}.ts，
+// 仅依赖 core/ast.ts、frontend/span.ts、sema/{const_eval,type_names}.ts 与 fv/*，
 // 零模块级可变状态（E37 / E43 第 9 条合规）。
 // ============================================================================
 
 import {
-  type Attribute,
   type Block,
-  type CallExpr,
-  type Coercion,
   type ConstDecl,
-  type ContractClause,
   type Expr,
-  type FnDecl,
   type ForStmt,
   type IfExpr,
   type ModuleFile,
@@ -32,6 +27,7 @@ import {
   type WhileStmt,
   declKeyOf,
   moduleKeyOf,
+  parseTupleFieldIndex,
 } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import {
@@ -42,48 +38,84 @@ import {
   evalConstIntExpr,
   intScalarOfType,
 } from "../sema/const_eval.ts";
-import { unameOfKey } from "../sema/type_names.ts";
+import { unameOfKey, variantPathOf } from "../sema/type_names.ts";
+import {
+  FvLowerError,
+  type ProgramTypeIndex,
+  buildProgramTypeIndex,
+  createAdtLoweringState,
+  defaultDummyExpr,
+  enumVariantAdtIds,
+  isVirIntType,
+  lowerTypeToVir,
+  optionAdtIds,
+  parseJennyCharLiteral,
+  parseJennyIntLiteral,
+  parseTrustedReason,
+  registerTupleAdt,
+  sameIntType,
+  structAdtIds,
+  topoSortAdtDefs,
+  tupleAdtIds,
+  typeHasConservativeUserEq,
+} from "./adt.ts";
+import {
+  type ModuleCallGraphPlan,
+  type PlannedVerifyTarget,
+  buildModuleCallGraphPlan,
+} from "./call_graph.ts";
 import type {
   FvDiagnostic,
-  FvErrorCode,
-  GoalKind,
   TcbEntry,
   VerifyLevel,
 } from "./types.ts";
 import {
+  type CalleeVerifyOutcome,
+  type FnLowerCtx,
+  type LocalVarEntry,
+  type LowerOps,
+  applyCoercions,
+  buildSignatureParamSubst,
+  coerceExprToType,
+  collectShadowedParamsAtReturn,
+  declareLocal,
+  effectiveSelfType,
+  exprResultType,
+  freshTmp,
+  lookupLocal,
+  makeGoal,
+  makeRangeGoalExpr,
+} from "./vir_ctx.ts";
+import {
+  buildNestedStructUpdate,
+  lowerCallExpr,
+} from "./vir_call.ts";
+import {
+  hasIsTestInAndChain,
+  lowerGuardStmtPat,
+  lowerIfWithIsBindings,
+  lowerMatchExpr,
+  lowerNullCoalesce,
+  lowerStandaloneIsTest,
+  lowerValStmtPat,
+} from "./vir_pat.ts";
+import {
   type IntWidth,
-  type VirBinaryOp,
   type VirContractItem,
+  type VirEnumType,
   type VirExpr,
   type VirFn,
-  type VirGoal,
   type VirIntType,
   type VirParam,
   type VirStmt,
+  type VirStructType,
   type VirType,
   intTypeBounds,
   intTypeLabel,
   virExprTy,
 } from "./vir.ts";
 
-// ============================================================================
-// 失败关闭异常类型（内部控制流，不对外泄漏未捕获异常）
-// ============================================================================
-
-class FvLowerError extends Error {
-  readonly code: FvErrorCode;
-  readonly span: SourceSpan;
-
-  constructor(code: FvErrorCode, message: string, span: SourceSpan) {
-    super(message);
-    this.code = code;
-    this.span = span;
-  }
-}
-
-// ============================================================================
-// 目标函数收集与配对（.jni + .jn）
-// ============================================================================
+export { parseJennyIntLiteral };
 
 export interface LoweredFnItem {
   readonly fnKey: string;
@@ -112,49 +144,15 @@ export interface LowerProgramInput {
   readonly filterFn?: string;
 }
 
-const VALID_LEVELS: ReadonlySet<string> = new Set(["panic_free", "contracts", "full"]);
-
-function unquoteStringLiteral(raw: string): string {
-  if (raw.length >= 2 && raw.startsWith("\"") && raw.endsWith("\"")) {
-    try {
-      return JSON.parse(raw) as string;
-    } catch {
-      return raw.slice(1, -1);
-    }
-  }
-  return raw;
-}
-
-function findAttr(attrs: readonly Attribute[] | undefined, name: string): Attribute | undefined {
-  return attrs?.find((a) => a.name === name);
-}
-
-function parseVerifyLevelAttr(attr: Attribute): VerifyLevel | null {
-  if (attr.args.length === 0) return "contracts";
-  const arg0 = attr.args[0]!;
-  if (arg0.kind !== "string") return null;
-  const v = unquoteStringLiteral(arg0.text);
-  return VALID_LEVELS.has(v) ? (v as VerifyLevel) : null;
-}
-
-function parseTrustedReason(attr: Attribute): string | null {
-  if (attr.args.length !== 1) return null;
-  const arg0 = attr.args[0]!;
-  if (arg0.kind !== "string") return null;
-  const reason = unquoteStringLiteral(arg0.text).trim();
-  return reason.length > 0 ? reason : null;
-}
-
-/** 整型字面量解析（支持下划线与标量后缀如 100i8 / 15u32 / 0xff_u64） */
-export function parseJennyIntLiteral(raw: string): bigint | null {
-  const noSuffix = raw.replace(/(?:i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize)$/, "");
-  const clean = noSuffix.replace(/_/g, "");
-  if (clean.length === 0) return null;
-  try {
-    return BigInt(clean);
-  } catch {
-    return null;
-  }
+export interface AnalyzedProgramForVerify {
+  readonly targetBits: 32 | 64;
+  readonly ptrBytes: 4 | 8;
+  readonly constIndex: ConstIntIndex;
+  readonly evalConstBigInt: (e: Expr) => bigint | null;
+  readonly staticKeys: ReadonlySet<string>;
+  readonly constKeys: ReadonlySet<string>;
+  readonly typeIndex: ProgramTypeIndex;
+  readonly callPlan: ModuleCallGraphPlan;
 }
 
 const FIXED_INT_SPECS: Readonly<Record<string, { readonly signed: boolean; readonly bits: IntWidth }>> = {
@@ -168,293 +166,187 @@ const FIXED_INT_SPECS: Readonly<Record<string, { readonly signed: boolean; reado
   u64: { signed: false, bits: 64 },
 };
 
-/** 设计卡 FC-1：10 种 TypeExpr 全覆盖分派，仅放行定宽/平台整型、bool、void */
-export function lowerVirType(t: TypeExpr, targetBits: 32 | 64, span: SourceSpan): VirType {
-  switch (t.kind) {
-    case "TypeName": {
-      if (t.declKey !== undefined || t.path.length !== 1 || t.segArgs.some((a) => a.length > 0)) {
-        throw new FvLowerError(
-          "FV_UNSUPPORTED_CONSTRUCT",
-          `FVM-2 暂不支持具名/泛型/用户类型 \`${t.path.join(".")}\`（仅支持定宽与平台标量整数、bool、void）`,
-          span,
-        );
-      }
-      const name = t.path[0]!;
-      if (name === "bool") return { kind: "bool" };
-      if (name === "void") return { kind: "unit" };
-      if (name === "isize") return { kind: "int", signed: true, bits: targetBits, isPlatform: true };
-      if (name === "usize") return { kind: "int", signed: false, bits: targetBits, isPlatform: true };
-      const fixed = FIXED_INT_SPECS[name];
-      if (fixed !== undefined) {
-        return { kind: "int", signed: fixed.signed, bits: fixed.bits };
-      }
-      throw new FvLowerError(
-        "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 暂不支持标量/内建类型 \`${name}\`（浮点/char/i128/u128/str/String 等留待后续切片或 Phase 2）`,
-        span,
-      );
-    }
-    case "TypeNullable":
-    case "TypeRef":
-    case "TypeConstArg":
-    case "TypeArray":
-    case "TypeSlice":
-    case "TypeDyn":
-    case "TypeTuple":
-    case "TypeFn":
-    case "TypeResult":
-      throw new FvLowerError(
-        "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 暂不支持类型构造 \`${t.kind}\`（仅支持标量整数、bool、void）`,
-        span,
-      );
+function scalarNameToVirInt(name: string, targetBits: 32 | 64, span: SourceSpan): VirIntType {
+  if (name === "isize") return { kind: "int", signed: true, bits: targetBits, isPlatform: true };
+  if (name === "usize") return { kind: "int", signed: false, bits: targetBits, isPlatform: true };
+  const fixed = FIXED_INT_SPECS[name];
+  if (fixed !== undefined) return { kind: "int", signed: fixed.signed, bits: fixed.bits };
+  throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `不支持的二元运算宽类型 \`${name}\``, span);
+}
+
+function resolveIntBinopType(e: Extract<Expr, { kind: "BinaryExpr" }>, ctx: FnLowerCtx): VirIntType {
+  if (e.inst?.binop !== undefined) {
+    return scalarNameToVirInt(e.inst.binop, ctx.targetBits, e.span);
   }
-}
-
-function isVirIntType(t: VirType): t is VirIntType {
-  return t.kind === "int";
-}
-
-function sameIntType(a: VirIntType, b: VirIntType): boolean {
-  return a.signed === b.signed && a.bits === b.bits;
+  const ty = exprResultType(e, ctx);
+  if (!isVirIntType(ty)) {
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `运算符 \`${e.op}\` 仅支持整数类型`, e.span);
+  }
+  return ty;
 }
 
 // ============================================================================
-// 函数级降级上下文（无模块级状态）
+// 递归 struct invariant 谓词收集与发射（单一真值源，覆盖 S / 元组 / T? / enum / 嵌套）
 // ============================================================================
 
-interface LocalVarEntry {
-  readonly virName: string;
-  readonly sourceName: string;
-  readonly ty: VirType;
-  readonly mutable: boolean;
+interface CollectedStructInv {
+  readonly structName: string;
+  readonly expr: VirExpr;
+  readonly span: SourceSpan;
 }
 
-interface FnLowerCtx {
-  readonly fnKey: string;
-  readonly moduleKey: string;
-  readonly fnName: string;
-  readonly currentFnDecl: FnDecl;
-  readonly pairedBpDecl: FnDecl | null;
-  readonly level: VerifyLevel;
-  readonly targetBits: 32 | 64;
-  readonly ptrBytes: 4 | 8;
-  readonly constIndex: ConstIntIndex;
-  readonly evalConstBigInt: (e: Expr) => bigint | null;
-  readonly staticKeys: ReadonlySet<string>;
-  readonly constKeys: ReadonlySet<string>;
-  readonly scopes: Map<string, LocalVarEntry>[];
-  readonly nameCounter: Map<string, number>;
-  readonly sourceNames: Map<string, string>;
-  readonly oldParamNames: Map<string, string>;
-  readonly paramEntries: readonly VirParam[];
-  readonly retTy: VirType;
-  readonly rawRequires: readonly { readonly expr: Expr; readonly span: SourceSpan }[];
-  readonly rawEnsures: readonly { readonly expr: Expr; readonly span: SourceSpan }[];
-  readonly rawDecreases: readonly Expr[] | null;
-  readonly fnDecEntryVars: readonly string[];
-  readonly tcbEntries: TcbEntry[];
-  goalSeq: number;
-  tmpSeq: number;
-  usesBitwise: boolean;
-  inSpecExpr: boolean;
-  inEnsures: boolean;
-  allowResult: boolean;
-  resultVarName: string | null;
-  /** 正在降级自递归实参代入时的绑定覆盖表 */
-  substMap: ReadonlyMap<string, VirExpr> | null;
-  oldSubstMap: ReadonlyMap<string, VirExpr> | null;
-  /** 返回点处被内层块遮蔽的函数形参名集合（D474 口径裁定前对 ensures 引用此类形参失败关闭） */
-  shadowedParamsAtReturn: ReadonlySet<string> | null;
-}
-
-function nextGoalId(ctx: FnLowerCtx): string {
-  ctx.goalSeq += 1;
-  return `${ctx.fnKey}#G${ctx.goalSeq}`;
-}
-
-function freshTmp(ctx: FnLowerCtx, prefix: string): string {
-  ctx.tmpSeq += 1;
-  return `$${prefix}_${ctx.tmpSeq}`;
-}
-
-function allocVarName(ctx: FnLowerCtx, sourceName: string): string {
-  const prev = ctx.nameCounter.get(sourceName) ?? 0;
-  ctx.nameCounter.set(sourceName, prev + 1);
-  const virName = prev === 0 ? sourceName : `${sourceName}$${prev + 1}`;
-  ctx.sourceNames.set(virName, sourceName);
-  return virName;
-}
-
-function lookupLocal(ctx: FnLowerCtx, name: string): LocalVarEntry | null {
-  for (let i = ctx.scopes.length - 1; i >= 0; i -= 1) {
-    const found = ctx.scopes[i]!.get(name);
-    if (found !== undefined) return found;
-  }
-  return null;
-}
-
-function declareLocal(ctx: FnLowerCtx, sourceName: string, ty: VirType, mutable: boolean): LocalVarEntry {
-  const virName = allocVarName(ctx, sourceName);
-  const entry: LocalVarEntry = { virName, sourceName, ty, mutable };
-  ctx.scopes[ctx.scopes.length - 1]!.set(sourceName, entry);
-  return entry;
-}
-
-function makeGoal(
-  ctx: FnLowerCtx,
-  kind: GoalKind,
-  span: SourceSpan,
-  label: string,
-  expr: VirExpr,
-  assumeAfter = true,
-): VirGoal {
-  return {
-    id: nextGoalId(ctx),
-    kind,
-    span,
-    label,
-    expr,
-    assumeAfter,
-  };
-}
-
-function makeRangeGoalExpr(op: "+" | "-" | "*", left: VirExpr, right: VirExpr, ty: VirIntType): VirExpr {
-  const [minV, maxV] = intTypeBounds(ty);
-  const mathExpr: VirExpr = {
-    kind: "binary",
-    op,
-    left,
-    right,
-    ty,
-    mathOnly: true,
-  };
-  const loCheck: VirExpr = {
-    kind: "binary",
-    op: "<=",
-    left: { kind: "math_int", value: minV },
-    right: mathExpr,
-    ty: { kind: "bool" },
-    mathOnly: true,
-  };
-  const hiCheck: VirExpr = {
-    kind: "binary",
-    op: "<=",
-    left: mathExpr,
-    right: { kind: "math_int", value: maxV },
-    ty: { kind: "bool" },
-    mathOnly: true,
-  };
+function makeImpliesExpr(cond: VirExpr, body: VirExpr): VirExpr {
   return {
     kind: "binary",
-    op: "&&",
-    left: loCheck,
-    right: hiCheck,
+    op: "||",
+    left: { kind: "unary", op: "!", operand: cond, ty: { kind: "bool" } },
+    right: body,
     ty: { kind: "bool" },
   };
 }
 
-function coerceExprToType(expr: VirExpr, toTy: VirType, span: SourceSpan): VirExpr {
-  const fromTy = virExprTy(expr);
-  if (fromTy.kind === "bool" && toTy.kind === "bool") return expr;
-  if (fromTy.kind === "unit" && toTy.kind === "unit") return expr;
-  if (isVirIntType(fromTy) && isVirIntType(toTy)) {
-    if (sameIntType(fromTy, toTy)) return expr;
-    if (expr.kind === "int_lit") {
-      return { kind: "int_lit", value: expr.value, ty: toTy };
-    }
-    return { kind: "cast", operand: expr, fromTy, toTy, ty: toTy };
-  }
-  throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法将类型 ${fromTy.kind} 隐式转换至 ${toTy.kind}`, span);
-}
-
-/** 设计卡 FC-6：仅放行 NumWiden / LitWiden，其余 6 类 Coercion 失败关闭 */
-function applyCoercions(
-  expr: VirExpr,
-  coercions: readonly Coercion[] | undefined,
+function collectStructInvariantPreds(
+  val: VirExpr,
+  ty: VirType,
   ctx: FnLowerCtx,
-  span: SourceSpan,
-): VirExpr {
-  if (coercions === undefined || coercions.length === 0) return expr;
-  let cur = expr;
-  for (const c of coercions) {
-    switch (c.kind) {
-      case "NumWiden":
-      case "LitWiden": {
-        const toTy = lowerVirType(c.to, ctx.targetBits, span);
-        cur = coerceExprToType(cur, toTy, span);
-        break;
+): readonly CollectedStructInv[] {
+  switch (ty.kind) {
+    case "struct": {
+      const out: CollectedStructInv[] = [];
+      const inst = ctx.adtState.structInstances.get(ty.id);
+      if (inst !== undefined && inst.info.invariants.length > 0) {
+        const selfSubst = new Map<string, VirExpr>([["self", val]]);
+        for (const inv of inst.info.invariants) {
+          const expr = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, null, null);
+          out.push({ structName: inst.info.name, expr, span: inv.span });
+        }
       }
-      case "NullLift":
-      case "ResultLift":
-      case "ToDyn":
-      case "ToHeapDyn":
-      case "HeapUnbox":
-      case "RcheckGuard":
-        throw new FvLowerError(
-          "FV_UNSUPPORTED_CONSTRUCT",
-          `FVM-2 暂不支持隐式转换 \`${c.kind}\``,
-          span,
-        );
+      const ids = structAdtIds(ty.id);
+      for (const f of ty.fields) {
+        const fVal: VirExpr = {
+          kind: "adt_field",
+          adtId: ty.id,
+          selectorName: ids.fieldSel(f.name),
+          target: val,
+          ty: f.ty,
+        };
+        out.push(...collectStructInvariantPreds(fVal, f.ty, ctx));
+      }
+      return out;
     }
+    case "tuple": {
+      const out: CollectedStructInv[] = [];
+      const ids = tupleAdtIds(ty.items);
+      for (let i = 0; i < ty.items.length; i += 1) {
+        const elemTy = ty.items[i]!;
+        const elemVal: VirExpr = {
+          kind: "adt_field",
+          adtId: ids.adtId,
+          selectorName: ids.selName(i),
+          target: val,
+          ty: elemTy,
+        };
+        out.push(...collectStructInvariantPreds(elemVal, elemTy, ctx));
+      }
+      return out;
+    }
+    case "option": {
+      const ids = optionAdtIds(ty.inner);
+      const isSome: VirExpr = { kind: "adt_is", adtId: ids.adtId, ctorName: ids.someCtor, target: val };
+      const innerVal: VirExpr = {
+        kind: "adt_field",
+        adtId: ids.adtId,
+        selectorName: ids.valSel,
+        target: val,
+        ty: ty.inner,
+      };
+      return collectStructInvariantPreds(innerVal, ty.inner, ctx).map((p) => ({
+        structName: p.structName,
+        expr: makeImpliesExpr(isSome, p.expr),
+        span: p.span,
+      }));
+    }
+    case "enum": {
+      const out: CollectedStructInv[] = [];
+      for (const v of ty.variants) {
+        if (v.payload.length === 0) continue;
+        const vids = enumVariantAdtIds(ty.id, v.name);
+        const isV: VirExpr = { kind: "adt_is", adtId: ty.id, ctorName: vids.ctorName, target: val };
+        for (let i = 0; i < v.payload.length; i += 1) {
+          const pTy = v.payload[i]!;
+          const fieldKey = v.fieldNames?.[i] ?? i;
+          const pVal: VirExpr = {
+            kind: "adt_field",
+            adtId: ty.id,
+            selectorName: vids.payloadSel(fieldKey),
+            target: val,
+            ty: pTy,
+          };
+          for (const inv of collectStructInvariantPreds(pVal, pTy, ctx)) {
+            out.push({
+              structName: inv.structName,
+              expr: makeImpliesExpr(isV, inv.expr),
+              span: inv.span,
+            });
+          }
+        }
+      }
+      return out;
+    }
+    default:
+      return [];
   }
-  return cur;
 }
 
-function exprResultType(e: Expr, ctx: FnLowerCtx): VirType {
-  if (e.ty === undefined) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `表达式节点 \`${e.kind}\` 缺少前端类型标注`, e.span);
-  }
-  return lowerVirType(e.ty, ctx.targetBits, e.span);
-}
-
-/** 构造字典序严格递减谓词：dCall <_lex dEntry */
-function makeLexLtExpr(dCall: readonly VirExpr[], dEntry: readonly VirExpr[]): VirExpr {
-  if (dCall.length === 0) return { kind: "bool_lit", value: false };
-  let acc: VirExpr = { kind: "bool_lit", value: false };
-  for (let i = dCall.length - 1; i >= 0; i -= 1) {
-    const lt: VirExpr = {
-      kind: "binary",
-      op: "<",
-      left: dCall[i]!,
-      right: dEntry[i]!,
-      ty: { kind: "bool" },
-      mathOnly: true,
-    };
-    if (i === dCall.length - 1) {
-      acc = lt;
+function emitStructInvariantsForValue(
+  val: VirExpr,
+  ty: VirType,
+  span: SourceSpan,
+  labelPrefix: string,
+  mode: "assert" | "assume",
+  assumeAfter: boolean,
+  out: VirStmt[],
+  ctx: FnLowerCtx,
+): void {
+  const preds = collectStructInvariantPreds(val, ty, ctx);
+  for (let i = 0; i < preds.length; i += 1) {
+    const p = preds[i]!;
+    if (mode === "assume") {
+      out.push({ kind: "assume", expr: p.expr, span });
     } else {
-      const eq: VirExpr = {
-        kind: "binary",
-        op: "==",
-        left: dCall[i]!,
-        right: dEntry[i]!,
-        ty: { kind: "bool" },
-        mathOnly: true,
-      };
-      acc = {
-        kind: "binary",
-        op: "||",
-        left: lt,
-        right: {
-          kind: "binary",
-          op: "&&",
-          left: eq,
-          right: acc,
-          ty: { kind: "bool" },
-        },
-        ty: { kind: "bool" },
-      };
+      out.push({
+        kind: "assert",
+        goal: makeGoal(
+          ctx,
+          "struct_invariant",
+          span,
+          `${labelPrefix} [${p.structName} invariant #${i + 1}]`,
+          p.expr,
+          assumeAfter,
+        ),
+      });
     }
   }
-  return acc;
 }
 
 // ============================================================================
-// 表达式降级（设计卡 FC-2～FC-8：全 30 种 Expr 穷尽分派）
+// 表达式降级（设计卡 FC-3～FC-7：全 30 种 Expr 穷尽分派）
 // ============================================================================
 
 function lowerExpr(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
+  if (e.kind === "NullExpr") {
+    if (e.coerce !== undefined && e.coerce.length > 0) {
+      return applyCoercions({ kind: "bool_lit", value: false }, e.coerce, ctx, e.span, true);
+    }
+    if (e.ty !== undefined && e.ty.kind === "TypeNullable") {
+      const optTy = lowerTypeToVir(e.ty, ctx.adtState, e.span, effectiveSelfType(ctx));
+      if (optTy.kind === "option") {
+        const ids = optionAdtIds(optTy.inner);
+        return { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.noneCtor, args: [], ty: optTy };
+      }
+    }
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "无法确定 null 字面量的目标可空类型", e.span);
+  }
   const raw = lowerExprRaw(e, out, ctx);
   return applyCoercions(raw, e.coerce, ctx, e.span);
 }
@@ -468,7 +360,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       if (e.litKind === "int") {
         const ty = exprResultType(e, ctx);
         if (!isVirIntType(ty)) {
-          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `整型字面量定型为非支持类型`, e.span);
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "整型字面量定型为非支持类型", e.span);
         }
         const v = parseJennyIntLiteral(e.value);
         if (v === null) {
@@ -476,17 +368,35 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         }
         return { kind: "int_lit", value: v, ty };
       }
+      if (e.litKind === "char") {
+        const cp = parseJennyCharLiteral(e.value);
+        if (cp === null) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法解析字符字面量 \`${e.value}\``, e.span);
+        }
+        return { kind: "char_lit", value: cp };
+      }
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 暂不支持 \`${e.litKind}\` 字面量（仅支持整数与 bool）`,
+        `FVM-3a 暂不支持 \`${e.litKind}\` 字面量（仅支持整数、bool、char）`,
         e.span,
       );
     }
 
+    case "SelfExpr": {
+      if (ctx.substMap !== null) {
+        const sub = ctx.substMap.get("self");
+        if (sub !== undefined) return sub;
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "契约代入上下文中缺少 `self` 绑定", e.span);
+      }
+      const loc = lookupLocal(ctx, "self");
+      if (loc === null) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "当前作用域不存在 `self` 绑定", e.span);
+      }
+      return { kind: "var", name: loc.virName, ty: loc.ty };
+    }
+
     case "IdentExpr": {
-      // 函数签名级契约（ensures / old / 自递归实参代入）模式：
-      // 裸标识符（e.declKey === undefined）必须严格从签名形参/实参代入表解析，绝不穿透到当前块 lookupLocal
-      // 防止返回点内层同名局部变量劫持形参名（缺陷 A 根本修复；模块级 const 带 declKey 不受影响）
+      // 签名层契约代入模式（保留 D474 返回点形参遮蔽失败关闭防线！）
       if (ctx.substMap !== null && e.declKey === undefined) {
         if (ctx.shadowedParamsAtReturn !== null && ctx.shadowedParamsAtReturn.has(e.name)) {
           throw new FvLowerError(
@@ -503,26 +413,23 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
           e.span,
         );
       }
-      // 1. 局部绑定 / 形参
       if (e.declKey === undefined) {
         const loc = lookupLocal(ctx, e.name);
         if (loc !== null) {
           return { kind: "var", name: loc.virName, ty: loc.ty };
         }
       }
-      // 2. 全局 static（设计卡 FC-3 / S8 必须拒绝）
       if (e.declKey !== undefined && ctx.staticKeys.has(e.declKey)) {
         throw new FvLowerError(
           "FV_UNSUPPORTED_CONSTRUCT",
-          `FVM-2 禁止在 @verify 函数中访问全局 static 变量 \`${e.name}\``,
+          `Phase 1 禁止在 @verify 函数中访问全局 static 变量 \`${e.name}\``,
           e.span,
         );
       }
-      // 3. 模块级 const（复用 sema/const_eval.ts 单源求值）
       if (e.declKey !== undefined && ctx.constKeys.has(e.declKey)) {
         const ty = exprResultType(e, ctx);
         if (!isVirIntType(ty)) {
-          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持非整型 const \`${e.name}\``, e.span);
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持非整型 const \`${e.name}\``, e.span);
         }
         const cv = ctx.evalConstBigInt(e);
         if (cv === null) {
@@ -530,26 +437,24 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         }
         return { kind: "int_lit", value: cv, ty };
       }
-      // 兜底：若存在未挂 declKey 的局部常量或未识别标识符，严格失败关闭
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 无法解析标识符 \`${e.name}\`（可能是全局 static、外部模块项或未支持绑定）`,
+        `FVM-3a 无法解析标识符 \`${e.name}\`（可能是全局 static、外部模块项或未支持绑定）`,
         e.span,
       );
     }
 
     case "ResultExpr": {
       if (!ctx.allowResult || ctx.resultVarName === null) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `\`result\` 仅允许在函数 ensures 契约中使用`, e.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "`result` 仅允许在函数 ensures 契约中使用", e.span);
       }
-      return { kind: "var", name: ctx.resultVarName, ty: ctx.retTy };
+      return { kind: "var", name: ctx.resultVarName, ty: ctx.resultVarTy ?? ctx.retTy };
     }
 
     case "OldExpr": {
       if (!ctx.inEnsures) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `\`old(...)\` 仅允许在函数 ensures 契约中使用`, e.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "`old(...)` 仅允许在函数 ensures 契约中使用", e.span);
       }
-      // 在 old(...) 内部将可变参数映射到其入口快照名（或自递归调用前实参）
       const savedSubst = ctx.substMap;
       if (ctx.oldSubstMap !== null) {
         ctx.substMap = ctx.oldSubstMap;
@@ -568,8 +473,19 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       }
     }
 
+    case "OwnExpr": {
+      return lowerExpr(e.inner, out, ctx);
+    }
+
     case "FieldExpr": {
-      // 设计卡 FC-3：仅放行标量内建常量 <IntType>.MIN / .MAX / .BITS
+      // 1. 内建 char 关联常量
+      if (e.target.kind === "IdentExpr" && e.target.declKey === undefined && e.target.name === "char") {
+        if (e.name === "MIN") return { kind: "char_lit", value: 0x0000 };
+        if (e.name === "MAX") return { kind: "char_lit", value: 0x10ffff };
+        if (e.name === "REPLACEMENT_CHAR") return { kind: "char_lit", value: 0xfffd };
+        if (e.name === "BITS") return { kind: "int_lit", value: 32n, ty: { kind: "int", signed: false, bits: 32 } };
+      }
+      // 2. 内建整型关联常量 <IntType>.MIN / .MAX / .BITS
       if (e.target.kind === "IdentExpr" && e.target.declKey === undefined) {
         const bi = evalBuiltinIntConst(e.target.name, e.name, ctx.ptrBytes);
         if (bi !== null) {
@@ -580,18 +496,191 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
           return { kind: "int_lit", value: bi.v, ty };
         }
       }
-      throw new FvLowerError(
-        "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 暂不支持成员/字段访问 \`.${e.name}\`（聚合体与切片留待 FVM-3a/3b）`,
-        e.span,
-      );
+      // 3. 枚举单元变体（如 Shape.Unit，e.target 为枚举类型名，e.ty 为该枚举类型）
+      if (
+        e.target.kind === "IdentExpr" &&
+        e.target.declKey !== undefined &&
+        ctx.typeIndex.enumsByKey.has(e.target.declKey)
+      ) {
+        const resTy = exprResultType(e, ctx);
+        if (resTy.kind === "enum") {
+          const v = resTy.variants.find((x) => x.name === e.name);
+          if (v !== undefined && v.payload.length === 0) {
+            const vids = enumVariantAdtIds(resTy.id, v.name);
+            return { kind: "adt_ctor", adtId: resTy.id, ctorName: vids.ctorName, args: [], ty: resTy };
+          }
+        }
+      }
+      // 4. 纯值结构体字段读 / 元组下标 .pN
+      const targetVal = lowerExpr(e.target, out, ctx);
+      const targetTy = virExprTy(targetVal);
+      if (targetTy.kind === "struct") {
+        const fld = targetTy.fields.find((f) => f.name === e.name);
+        if (fld === undefined) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `结构体 \`${targetTy.displayName ?? targetTy.id}\` 不存在字段 \`${e.name}\``, e.span);
+        }
+        const ids = structAdtIds(targetTy.id);
+        return {
+          kind: "adt_field",
+          adtId: targetTy.id,
+          selectorName: ids.fieldSel(fld.name),
+          target: targetVal,
+          ty: fld.ty,
+        };
+      }
+      if (targetTy.kind === "tuple") {
+        const idx = parseTupleFieldIndex(e.name);
+        if (idx === null || idx >= targetTy.items.length) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `非法元组下标 \`.${e.name}\``, e.span);
+        }
+        const ids = tupleAdtIds(targetTy.items);
+        return {
+          kind: "adt_field",
+          adtId: ids.adtId,
+          selectorName: ids.selName(idx),
+          target: targetVal,
+          ty: targetTy.items[idx]!,
+        };
+      }
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持在类型 ${targetTy.kind} 上访问 \`.${e.name}\``, e.span);
+    }
+
+    case "TupleExpr": {
+      if (e.items.length === 0) return { kind: "bool_lit", value: true };
+      const vals = e.items.map((it) => lowerExpr(it, out, ctx));
+      const itemTys = vals.map(virExprTy);
+      const tupTy = registerTupleAdt(itemTys, ctx.adtState);
+      const ids = tupleAdtIds(itemTys);
+      return {
+        kind: "adt_ctor",
+        adtId: ids.adtId,
+        ctorName: ids.ctorName,
+        args: vals,
+        ty: tupTy,
+      };
+    }
+
+    case "ConstructExpr": {
+      if (e.head.kind !== "RecordHead") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持 \`${e.head.kind}\` 构造表达式`, e.span);
+      }
+      if (e.init.kind !== "FieldInits") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 记录构造仅支持 FieldInits`, e.span);
+      }
+      const resTy = exprResultType(e, ctx);
+
+      // 1. 纯值结构体构造（支持省略默认字段 + 构造点 struct_invariant 校验）
+      if (resTy.kind === "struct") {
+        const sTy: VirStructType = resTy;
+        const inst = ctx.adtState.structInstances.get(sTy.id);
+        const provided = new Map<string, VirExpr>();
+        // 按源码字段书写顺序求值（R01 §2.4）
+        for (const fi of e.init.items) {
+          const fSpec = sTy.fields.find((f) => f.name === fi.name);
+          if (fSpec === undefined) {
+            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `结构体 \`${sTy.displayName ?? sTy.id}\` 不存在字段 \`${fi.name}\``, fi.span);
+          }
+          const v = lowerExpr(fi.value, out, ctx);
+          provided.set(fi.name, coerceExprToType(v, fSpec.ty, fi.span));
+        }
+
+        const args: VirExpr[] = [];
+        for (const fSpec of sTy.fields) {
+          const pv = provided.get(fSpec.name);
+          if (pv !== undefined) {
+            args.push(pv);
+          } else {
+            const mergedField = inst?.info.fields.find((mf) => mf.name === fSpec.name);
+            if (mergedField === undefined || mergedField.defaultExpr === null) {
+              throw new FvLowerError(
+                "FV_UNSUPPORTED_CONSTRUCT",
+                `结构体 \`${sTy.displayName ?? sTy.id}\` 缺少字段 \`${fSpec.name}\` 初始化式且无默认值`,
+                e.span,
+              );
+            }
+            const dv = lowerExpr(mergedField.defaultExpr, out, ctx);
+            args.push(coerceExprToType(dv, fSpec.ty, mergedField.span));
+          }
+        }
+
+        const ids = structAdtIds(sTy.id);
+        const ctorExpr: VirExpr = {
+          kind: "adt_ctor",
+          adtId: sTy.id,
+          ctorName: ids.ctorName,
+          args,
+          ty: sTy,
+        };
+
+        // 构造位点发射 struct_invariant 目标（仅针对该结构体自身 invariant；字段已在其各自构造点检毕）
+        if (
+          !ctx.inSpecExpr &&
+          ctx.level !== "panic_free" &&
+          inst !== undefined &&
+          inst.info.invariants.length > 0
+        ) {
+          const tmp = freshTmp(ctx, `ctor_${inst.info.name}`);
+          out.push({ kind: "decl", name: tmp, ty: sTy, init: ctorExpr, span: e.span });
+          const tmpRef: VirExpr = { kind: "var", name: tmp, ty: sTy };
+          const selfSubst = new Map<string, VirExpr>([["self", tmpRef]]);
+          for (let i = 0; i < inst.info.invariants.length; i += 1) {
+            const inv = inst.info.invariants[i]!;
+            const invExpr = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, null, null);
+            out.push({
+              kind: "assert",
+              goal: makeGoal(
+                ctx,
+                "struct_invariant",
+                e.span,
+                `结构体构造不变式 (${inst.info.name} #${i + 1})`,
+                invExpr,
+                true,
+              ),
+            });
+          }
+          return tmpRef;
+        }
+        return ctorExpr;
+      }
+
+      // 2. 纯值枚举记录变体构造（如 Shape.Rect { w: 3, h: 4 }）
+      if (resTy.kind === "enum") {
+        const eTy: VirEnumType = resTy;
+        const vp = variantPathOf(e.head.type);
+        const vName = vp.member;
+        const variant = eTy.variants.find((v) => v.name === vName);
+        if (variant === undefined || variant.fieldNames === undefined) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `枚举 \`${eTy.displayName ?? eTy.id}\` 不存在记录变体 \`${vName}\``, e.span);
+        }
+        const provided = new Map<string, VirExpr>();
+        for (const fi of e.init.items) {
+          const fIdx = variant.fieldNames.indexOf(fi.name);
+          if (fIdx < 0) {
+            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `枚举记录变体 \`${vName}\` 不存在字段 \`${fi.name}\``, fi.span);
+          }
+          const v = lowerExpr(fi.value, out, ctx);
+          provided.set(fi.name, coerceExprToType(v, variant.payload[fIdx]!, fi.span));
+        }
+        const args: VirExpr[] = [];
+        for (let i = 0; i < variant.fieldNames.length; i += 1) {
+          const fn = variant.fieldNames[i]!;
+          const pv = provided.get(fn);
+          if (pv === undefined) {
+            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `枚举记录变体 \`${vName}\` 缺少字段 \`${fn}\``, e.span);
+          }
+          args.push(pv);
+        }
+        const vids = enumVariantAdtIds(eTy.id, vName);
+        return { kind: "adt_ctor", adtId: eTy.id, ctorName: vids.ctorName, args, ty: eTy };
+      }
+
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `ConstructExpr 结果类型不受支持 (${resTy.kind})`, e.span);
     }
 
     case "UnaryExpr": {
       if (e.op === "*") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持解引用运算符 `*`", e.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持解引用运算符 `*`", e.span);
       }
-      // 负字面量优化：未加括号的 `-128i8` / `-9223372036854775808` 应直接折为合法有符号字面量，避免伪溢出
       if (e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int" && !e.operand.grouped) {
         const ty = exprResultType(e, ctx);
         if (isVirIntType(ty) && ty.signed) {
@@ -617,7 +706,6 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         }
         return { kind: "unary", op: "~", operand: coerceExprToType(operand, ty, e.span), ty };
       }
-      // e.op === "-"
       if (!isVirIntType(ty) || !ty.signed) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "一元负 `-` 仅支持有符号整数", e.span);
       }
@@ -640,13 +728,19 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
     }
 
     case "BinaryExpr": {
-      if (e.inst?.opCall !== undefined) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持用户运算符重载 \`${e.op}\``, e.span);
+      // 设计卡 FC-4：同时拦截 inst.opCall 与非 builtin 的 inst.callee（封堵自定义 impl Eq 误当结构相等！）
+      if (
+        e.inst?.opCall !== undefined ||
+        (e.inst?.callee !== undefined && e.inst.callee.kind !== "builtin")
+      ) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持用户运算符重载 \`${e.op}\``, e.span);
       }
-      if (e.op === "??" || e.op === ".." || e.op === "..=") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持独立二元运算符 \`${e.op}\``, e.span);
+      if (e.op === "??") {
+        return lowerNullCoalesce(e, out, ctx);
       }
-      // 短路逻辑运算符：非规约上下文显式降为结构化 if（由 loop_cut 降 CFG，确保右侧隐式目标携带左侧路径条件）
+      if (e.op === ".." || e.op === "..=") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持独立区间运算符 \`${e.op}\``, e.span);
+      }
       if (e.op === "&&" || e.op === "||") {
         if (ctx.inSpecExpr) {
           const l = lowerExpr(e.left, out, ctx);
@@ -672,20 +766,78 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         return { kind: "var", name: tmp, ty: { kind: "bool" } };
       }
 
+      // 特殊处理 `opt == null` / `null == opt`（NullExpr 可能未挂 NullLift 转换）
+      if ((e.op === "==" || e.op === "!=") && (e.left.kind === "NullExpr" || e.right.kind === "NullExpr")) {
+        const nonNullSide = e.left.kind === "NullExpr" ? e.right : e.left;
+        const val = lowerExpr(nonNullSide, out, ctx);
+        const vTy = virExprTy(val);
+        if (vTy.kind !== "option") {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "与 null 比较的操作数必须为可空类型 T?", e.span);
+        }
+        const ids = optionAdtIds(vTy.inner);
+        const isNone: VirExpr = { kind: "adt_is", adtId: ids.adtId, ctorName: ids.noneCtor, target: val };
+        return e.op === "==" ? isNone : { kind: "unary", op: "!", operand: isNone, ty: { kind: "bool" } };
+      }
+
       const lRaw = lowerExpr(e.left, out, ctx);
       const rRaw = lowerExpr(e.right, out, ctx);
 
-      // 比较运算
+      // 比较运算（标量整型、bool、char、自动派生 struct/enum/T?/元组结构相等 ==/!=）
       if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
         const lTy = virExprTy(lRaw);
         const rTy = virExprTy(rRaw);
         let l = lRaw;
         let r = rRaw;
+        if (lTy.kind === "char" && rTy.kind === "char") {
+          return { kind: "binary", op: e.op, left: l, right: r, ty: { kind: "bool" } };
+        }
+        if (e.op === "==" || e.op === "!=") {
+          if (isVirIntType(lTy) && isVirIntType(rTy)) {
+            if (e.inst?.binop !== undefined && e.inst.binop !== "bool") {
+              const opTy = scalarNameToVirInt(e.inst.binop, ctx.targetBits, e.span);
+              l = coerceExprToType(l, opTy, e.span);
+              r = coerceExprToType(r, opTy, e.span);
+            } else if (!sameIntType(lTy, rTy)) {
+              const wider = lTy.bits >= rTy.bits ? lTy : rTy;
+              l = coerceExprToType(l, wider, e.span);
+              r = coerceExprToType(r, wider, e.span);
+            }
+          } else {
+            // 规范 R03 §1.2 第 2 条 + 设计卡 §14.5 FC-Q1-1：外层自动合成 Eq 递归使用分量 Eq，
+            // 复用中立单源 sema/user_eq.ts 保守视图检查，操作数缺 .ty 或任一分量含用户 Eq 即失败关闭
+            if (lTy.kind !== "bool" && lTy.kind !== "char") {
+              if (e.left.ty === undefined || e.right.ty === undefined) {
+                throw new FvLowerError(
+                  "FV_UNSUPPORTED_CONSTRUCT",
+                  `聚合体相等运算 \`${e.op}\` 缺少操作数前端类型标注，无法排除用户自定义 Eq`,
+                  e.span,
+                );
+              }
+              const effSelf = effectiveSelfType(ctx);
+              if (
+                typeHasConservativeUserEq(e.left.ty, ctx.typeIndex, effSelf) ||
+                typeHasConservativeUserEq(e.right.ty, ctx.typeIndex, effSelf)
+              ) {
+                throw new FvLowerError(
+                  "FV_UNSUPPORTED_CONSTRUCT",
+                  `FVM-3a 暂不支持对包含用户自定义 Eq（impl Eq / @operator("==") / trait 默认体织入）分量的聚合体执行 \`${e.op}\``,
+                  e.span,
+                );
+              }
+            }
+            r = coerceExprToType(r, lTy, e.span);
+          }
+          return { kind: "binary", op: e.op, left: l, right: r, ty: { kind: "bool" } };
+        }
+        // < <= > >= 仅支持整数或 char（char 已在上方返回）
+        if (!isVirIntType(lTy) || !isVirIntType(rTy)) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `顺序比较 \`${e.op}\` 仅支持整数与 char`, e.span);
+        }
         if (e.inst?.binop !== undefined && e.inst.binop !== "bool") {
           const opTy = scalarNameToVirInt(e.inst.binop, ctx.targetBits, e.span);
           l = coerceExprToType(l, opTy, e.span);
           r = coerceExprToType(r, opTy, e.span);
-        } else if (isVirIntType(lTy) && isVirIntType(rTy) && !sameIntType(lTy, rTy)) {
+        } else if (!sameIntType(lTy, rTy)) {
           const wider = lTy.bits >= rTy.bits ? lTy : rTy;
           l = coerceExprToType(l, wider, e.span);
           r = coerceExprToType(r, wider, e.span);
@@ -693,7 +845,6 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         return { kind: "binary", op: e.op, left: l, right: r, ty: { kind: "bool" } };
       }
 
-      // 移位运算（规范参考卷 02 §1.4 允许移位量类型与被移位值不同；<< 不设值溢出目标，对齐 x7）
       if (e.op === "<<" || e.op === ">>") {
         ctx.usesBitwise = true;
         const resTy = exprResultType(e, ctx);
@@ -703,7 +854,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         const l = coerceExprToType(lRaw, resTy, e.span);
         const rTy = virExprTy(rRaw);
         if (!isVirIntType(rTy)) {
-          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `移位量必须为整数类型`, e.span);
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "移位量必须为整数类型", e.span);
         }
         if (!ctx.inSpecExpr) {
           const geZero: VirExpr = {
@@ -731,7 +882,6 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         return { kind: "binary", op: e.op, left: l, right: rRaw, ty: resTy };
       }
 
-      // 按位逻辑运算
       if (e.op === "&" || e.op === "|" || e.op === "^") {
         ctx.usesBitwise = true;
         const resTy = resolveIntBinopType(e, ctx);
@@ -740,7 +890,6 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         return { kind: "binary", op: e.op, left: l, right: r, ty: resTy };
       }
 
-      // 算术运算 + - * / %
       if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%") {
         const resTy = resolveIntBinopType(e, ctx);
         const l = coerceExprToType(lRaw, resTy, e.span);
@@ -753,7 +902,6 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
               goal: makeGoal(ctx, "arith_overflow", e.span, `${labelOp} (${intTypeLabel(resTy)})`, makeRangeGoalExpr(e.op, l, r, resTy)),
             });
           } else {
-            // / 或 %
             const nonZero: VirExpr = {
               kind: "binary",
               op: "!=",
@@ -795,46 +943,69 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         return { kind: "binary", op: e.op, left: l, right: r, ty: resTy };
       }
 
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持二元运算符 \`${e.op}\``, e.span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持二元运算符 \`${e.op}\``, e.span);
     }
 
     case "CastExpr": {
       if (e.checked) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持可空转型 `.try_as<T>()`（留待 FVM-3a）", e.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持可空转型 `.try_as<T>()`", e.span);
       }
       const operand = lowerExpr(e.target, out, ctx);
       const fromTy = virExprTy(operand);
-      const toTy = lowerVirType(e.toType, ctx.targetBits, e.span);
-      if (!isVirIntType(fromTy) || !isVirIntType(toTy)) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 的 `.as<U>()` 仅支持整数间显式转型", e.span);
+      const toTy = lowerTypeToVir(e.toType, ctx.adtState, e.span, effectiveSelfType(ctx));
+      if ((!isVirIntType(fromTy) && fromTy.kind !== "char") || !isVirIntType(toTy)) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 的 `.as<U>()` 仅支持整数/char 至整数的显式转型", e.span);
       }
-      // 规范参考卷 02 §1.3 第 7 条 & x9：零溢出目标，低位模截断
       return { kind: "cast", operand, fromTy, toTy, ty: toTy };
     }
 
+    case "IsTestExpr":
+      return lowerStandaloneIsTest(e, out, ctx);
+
+    case "MatchExpr":
+      return lowerMatchExpr(e, out, ctx);
+
     case "IfExpr": {
       const ty = exprResultType(e, ctx);
+      if (ctx.inSpecExpr) {
+        if (e.elseBranch === null || e.then.stmts.length > 0 || e.then.tail === null) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 if 必须含完整纯表达式分支", e.span);
+        }
+        const cond = lowerExpr(e.cond, out, ctx);
+        const thenVal = coerceExprToType(lowerExpr(e.then.tail, out, ctx), ty, e.then.span);
+        let elseVal: VirExpr;
+        if (e.elseBranch.kind === "Block") {
+          if (e.elseBranch.stmts.length > 0 || e.elseBranch.tail === null) {
+            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 if else 块必须为纯表达式", e.elseBranch.span);
+          }
+          elseVal = coerceExprToType(lowerExpr(e.elseBranch.tail, out, ctx), ty, e.elseBranch.span);
+        } else {
+          elseVal = coerceExprToType(lowerExpr(e.elseBranch, out, ctx), ty, e.elseBranch.span);
+        }
+        return { kind: "ite", cond, thenExpr: thenVal, elseExpr: elseVal, ty };
+      }
+
       if (ty.kind === "unit") {
         lowerIfStmt(e, out, ctx);
         return { kind: "bool_lit", value: true };
       }
       const resName = freshTmp(ctx, "ifv");
-      // 声明未定初值占位（随后两个分支各自赋值，保证全路径赋值）
-      const zeroInit = defaultDummyExpr(ty);
-      out.push({ kind: "decl", name: resName, ty, init: zeroInit, span: e.span });
-      lowerIfValueInto(e, resName, ty, out, ctx);
+      out.push({ kind: "decl", name: resName, ty, init: defaultDummyExpr(ty, ctx.adtState.defs), span: e.span });
+      if (hasIsTestInAndChain(e.cond)) {
+        lowerIfWithIsBindings(e, resName, ty, out, ctx);
+      } else {
+        lowerIfValueInto(e, resName, ty, out, ctx);
+      }
       return { kind: "var", name: resName, ty };
     }
 
-    case "CallExpr": {
-      return lowerSelfRecursiveCall(e, out, ctx);
-    }
+    case "CallExpr":
+      return lowerCallExpr(e, out, ctx);
 
-    // 设计卡 FC-2：以下全部 20 种 Expr 在 FVM-2 严格失败关闭
-    case "SelfExpr":
     case "NullExpr":
-    case "OwnExpr":
-    case "IsTestExpr":
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "独立 null 字面量缺少目标可空类型", e.span);
+
+    // 设计卡 FC-6：其余 12 种 Expr 在 FVM-3a 严格失败关闭
     case "DivergeExpr":
     case "IndexExpr":
     case "OptChainExpr":
@@ -842,186 +1013,18 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
     case "AwaitExpr":
     case "TypeQueryExpr":
     case "CatchExpr":
-    case "MatchExpr":
     case "ClosureExpr":
-    case "ConstructExpr":
     case "NewExpr":
     case "ArrayLitExpr":
-    case "TupleExpr":
     case "SpinExpr":
     case "ConstBlockExpr":
     case "ErrorExpr":
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 暂不支持表达式 \`${e.kind}\`（仅支持标量算术/逻辑/位运算、转型、控制流与自递归）`,
+        `FVM-3a 暂不支持表达式 \`${e.kind}\``,
         e.span,
       );
   }
-}
-
-function scalarNameToVirInt(name: string, targetBits: 32 | 64, span: SourceSpan): VirIntType {
-  if (name === "isize") return { kind: "int", signed: true, bits: targetBits, isPlatform: true };
-  if (name === "usize") return { kind: "int", signed: false, bits: targetBits, isPlatform: true };
-  const fixed = FIXED_INT_SPECS[name];
-  if (fixed !== undefined) return { kind: "int", signed: fixed.signed, bits: fixed.bits };
-  throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `不支持的二元运算宽类型 \`${name}\``, span);
-}
-
-function resolveIntBinopType(e: Extract<Expr, { kind: "BinaryExpr" }>, ctx: FnLowerCtx): VirIntType {
-  if (e.inst?.binop !== undefined) {
-    return scalarNameToVirInt(e.inst.binop, ctx.targetBits, e.span);
-  }
-  const ty = exprResultType(e, ctx);
-  if (!isVirIntType(ty)) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `运算符 \`${e.op}\` 仅支持整数类型`, e.span);
-  }
-  return ty;
-}
-
-function defaultDummyExpr(ty: VirType): VirExpr {
-  if (ty.kind === "bool") return { kind: "bool_lit", value: false };
-  if (ty.kind === "int") return { kind: "int_lit", value: 0n, ty };
-  return { kind: "bool_lit", value: false };
-}
-
-/** 设计卡 FC-7：仅放行直接自递归调用（requires + full 档 decreases + 归纳假设） */
-function lowerSelfRecursiveCall(e: CallExpr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
-  if (ctx.inSpecExpr) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持在规约表达式中调用函数", e.span);
-  }
-  if (e.typeArgs !== undefined && e.typeArgs.length > 0) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持泛型函数调用", e.span);
-  }
-  const callee = e.inst?.callee;
-  const isSelfCall =
-    callee !== undefined &&
-    callee.kind === "fn" &&
-    (callee.fn === ctx.currentFnDecl ||
-      (ctx.pairedBpDecl !== null && callee.fn === ctx.pairedBpDecl) ||
-      (callee.fn.name === ctx.fnName &&
-        e.callee.kind === "IdentExpr" &&
-        (e.callee.declKey === ctx.fnKey || e.callee.declKey === declKeyOf(ctx.moduleKey, ctx.fnName))));
-  if (!isSelfCall) {
-    throw new FvLowerError(
-      "FV_UNSUPPORTED_CONSTRUCT",
-      `FVM-2 暂不支持跨函数/方法/内建/间接调用（仅支持直接自递归调用；跨函数摘要留待 FVM-3a）`,
-      e.span,
-    );
-  }
-  if (e.args.length !== ctx.paramEntries.length) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "自递归调用实参数量与形参不匹配（不支持默认实参）", e.span);
-  }
-
-  // 1. 按左到右求值所有实参，并记录 mut 实参的源变量名
-  const argExprs: VirExpr[] = [];
-  const mutArgTargets: { readonly param: VirParam; readonly targetVar: string; readonly preVal: VirExpr }[] = [];
-  for (let i = 0; i < e.args.length; i += 1) {
-    const arg = e.args[i]!;
-    const param = ctx.paramEntries[i]!;
-    if (arg.name !== null) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 自递归暂不支持具名实参重排", arg.span);
-    }
-    if (arg.mode === "own") {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持 own 实参", arg.span);
-    }
-    const val = lowerExpr(arg.value, out, ctx);
-    const typedVal = coerceExprToType(val, param.ty, arg.span);
-    argExprs.push(typedVal);
-    if (param.mutable) {
-      if (arg.value.kind !== "IdentExpr") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 自递归 mut 实参仅支持局部标量变量", arg.span);
-      }
-      const loc = lookupLocal(ctx, arg.value.name);
-      if (loc === null) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `找不到 mut 实参 \`${arg.value.name}\``, arg.span);
-      }
-      const preTmp = freshTmp(ctx, `pre_${param.name}`);
-      out.push({ kind: "decl", name: preTmp, ty: param.ty, init: typedVal, span: arg.span });
-      mutArgTargets.push({ param, targetVar: loc.virName, preVal: { kind: "var", name: preTmp, ty: param.ty } });
-    }
-  }
-
-  const preSubst = new Map<string, VirExpr>();
-  for (let i = 0; i < ctx.paramEntries.length; i += 1) {
-    preSubst.set(ctx.paramEntries[i]!.name, argExprs[i]!);
-  }
-
-  // 2. 校验被调方前置 requires
-  for (const req of ctx.rawRequires) {
-    const reqExpr = lowerSpecExprWithSubst(req.expr, preSubst, null, false, null, ctx);
-    out.push({
-      kind: "assert",
-      goal: makeGoal(ctx, "callee_requires", e.span, `自递归前置 requires (${ctx.fnName})`, reqExpr),
-    });
-  }
-
-  // 3. full 档校验自递归停机度量 decreases_nonneg + decreases_strict
-  if (ctx.level === "full") {
-    if (ctx.rawDecreases === null || ctx.rawDecreases.length === 0) {
-      throw new FvLowerError(
-        "FV_MISSING_DECREASES",
-        `full 档自递归函数 \`${ctx.fnName}\` 必须声明 decreases 停机度量`,
-        e.span,
-      );
-    }
-    const callDecs: VirExpr[] = [];
-    for (let i = 0; i < ctx.rawDecreases.length; i += 1) {
-      const decExpr = lowerSpecExprWithSubst(ctx.rawDecreases[i]!, preSubst, null, false, null, ctx);
-      callDecs.push(decExpr);
-      const nonneg: VirExpr = {
-        kind: "binary",
-        op: "<=",
-        left: { kind: "math_int", value: 0n },
-        right: decExpr,
-        ty: { kind: "bool" },
-        mathOnly: true,
-      };
-      out.push({
-        kind: "assert",
-        goal: makeGoal(ctx, "decreases_nonneg", e.span, `自递归停机度量非负 #${i + 1}`, nonneg),
-      });
-    }
-    const entryDecs: VirExpr[] = ctx.fnDecEntryVars.map((v, i) => ({
-      kind: "var",
-      name: v,
-      ty: virExprTy(callDecs[i]!),
-    }));
-    out.push({
-      kind: "assert",
-      goal: makeGoal(ctx, "decreases_strict", e.span, `自递归停机度量严格递减 (${ctx.fnName})`, makeLexLtExpr(callDecs, entryDecs)),
-    });
-  }
-
-  // 4. Havoc 返回值与 mut 实参
-  const havocTargets: { readonly name: string; readonly ty: VirType }[] = [];
-  let retTmp: string | null = null;
-  if (ctx.retTy.kind !== "unit") {
-    retTmp = freshTmp(ctx, "callret");
-    out.push({ kind: "decl", name: retTmp, ty: ctx.retTy, init: defaultDummyExpr(ctx.retTy), span: e.span });
-    havocTargets.push({ name: retTmp, ty: ctx.retTy });
-  }
-  for (const m of mutArgTargets) {
-    havocTargets.push({ name: m.targetVar, ty: m.param.ty });
-  }
-  if (havocTargets.length > 0) {
-    out.push({ kind: "havoc", targets: havocTargets, span: e.span });
-  }
-
-  // 5. 仅在 contracts / full 档（同次验证正在证自身 ensures）注入归纳假设 assume(ensures)
-  if ((ctx.level === "contracts" || ctx.level === "full") && ctx.rawEnsures.length > 0) {
-    const postSubst = new Map<string, VirExpr>(preSubst);
-    const oldSubst = new Map<string, VirExpr>(preSubst);
-    for (const m of mutArgTargets) {
-      postSubst.set(m.param.name, { kind: "var", name: m.targetVar, ty: m.param.ty });
-      oldSubst.set(m.param.name, m.preVal);
-    }
-    for (const ens of ctx.rawEnsures) {
-      const ensExpr = lowerSpecExprWithSubst(ens.expr, postSubst, oldSubst, true, retTmp, ctx);
-      out.push({ kind: "assume", expr: ensExpr, span: e.span });
-    }
-  }
-
-  return retTmp !== null ? { kind: "var", name: retTmp, ty: ctx.retTy } : { kind: "bool_lit", value: true };
 }
 
 function lowerSpecExprWithSubst(
@@ -1032,22 +1035,29 @@ function lowerSpecExprWithSubst(
   resultVarName: string | null,
   ctx: FnLowerCtx,
   shadowedParamsAtReturn: ReadonlySet<string> | null = null,
+  specSelfType: TypeExpr | null = null,
+  resultVarTy: VirType | null = null,
 ): VirExpr {
   const prevSpec = ctx.inSpecExpr;
   const prevEns = ctx.inEnsures;
   const prevAllowRes = ctx.allowResult;
   const prevResVar = ctx.resultVarName;
+  const prevResTy = ctx.resultVarTy;
   const prevSubst = ctx.substMap;
   const prevOldSubst = ctx.oldSubstMap;
   const prevShadowed = ctx.shadowedParamsAtReturn;
+  const prevSpecSelf = ctx.specSelfTypeOverride;
 
   ctx.inSpecExpr = true;
   ctx.inEnsures = inEnsures;
   ctx.allowResult = inEnsures && resultVarName !== null;
   ctx.resultVarName = resultVarName;
+  ctx.resultVarTy = resultVarTy;
   ctx.substMap = subst;
   ctx.oldSubstMap = oldSubst;
   ctx.shadowedParamsAtReturn = shadowedParamsAtReturn;
+  if (specSelfType !== null) ctx.specSelfTypeOverride = specSelfType;
+
   try {
     const dummyOut: VirStmt[] = [];
     const res = lowerExpr(expr, dummyOut, ctx);
@@ -1060,14 +1070,16 @@ function lowerSpecExprWithSubst(
     ctx.inEnsures = prevEns;
     ctx.allowResult = prevAllowRes;
     ctx.resultVarName = prevResVar;
+    ctx.resultVarTy = prevResTy;
     ctx.substMap = prevSubst;
     ctx.oldSubstMap = prevOldSubst;
     ctx.shadowedParamsAtReturn = prevShadowed;
+    ctx.specSelfTypeOverride = prevSpecSelf;
   }
 }
 
 // ============================================================================
-// 语句与块降级（设计卡 FC-8～FC-14：全 17 种 Stmt 穷尽分派）
+// 语句与块降级（设计卡 FC-9 / FC-10：全 17 种 Stmt 穷尽分派）
 // ============================================================================
 
 function lowerBlock(block: Block, out: VirStmt[], ctx: FnLowerCtx): VirExpr | null {
@@ -1086,6 +1098,10 @@ function lowerBlock(block: Block, out: VirStmt[], ctx: FnLowerCtx): VirExpr | nu
 }
 
 function lowerIfStmt(e: IfExpr, out: VirStmt[], ctx: FnLowerCtx): void {
+  if (hasIsTestInAndChain(e.cond)) {
+    lowerIfWithIsBindings(e, null, null, out, ctx);
+    return;
+  }
   const cond = lowerExpr(e.cond, out, ctx);
   const thenStmts: VirStmt[] = [];
   lowerBlock(e.then, thenStmts, ctx);
@@ -1101,6 +1117,10 @@ function lowerIfStmt(e: IfExpr, out: VirStmt[], ctx: FnLowerCtx): void {
 }
 
 function lowerIfValueInto(e: IfExpr, targetVar: string, targetTy: VirType, out: VirStmt[], ctx: FnLowerCtx): void {
+  if (hasIsTestInAndChain(e.cond)) {
+    lowerIfWithIsBindings(e, targetVar, targetTy, out, ctx);
+    return;
+  }
   const cond = lowerExpr(e.cond, out, ctx);
   const thenStmts: VirStmt[] = [];
   const thenVal = lowerBlock(e.then, thenStmts, ctx);
@@ -1121,7 +1141,7 @@ function lowerIfValueInto(e: IfExpr, targetVar: string, targetTy: VirType, out: 
   out.push({ kind: "if", cond, thenStmts, elseStmts, span: e.span });
 }
 
-/** 递归收集语句级 `@trusted` 的外层写入集并封闭全部子表达式副作用（设计卡 FC-13 / S8 / 缺陷 B 根本修复） */
+/** 递归收集语句级 `@trusted` 的外层写入集并封闭全部子表达式副作用（设计卡 FC-10 / 缺陷 B 根治） */
 function collectTrustedWrites(
   stmt: Stmt,
   localDeclared: Set<string>,
@@ -1144,8 +1164,10 @@ function collectTrustedWrites(
       return;
     }
     case "AssignStmt": {
-      if (stmt.target.path.length > 0) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持字段/索引/解引用左值写入", stmt.span);
+      for (const seg of stmt.target.path) {
+        if (seg.kind !== "field") {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持 \`${seg.kind}\` 左值写入`, stmt.span);
+        }
       }
       if (stmt.inst?.opCall !== undefined) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持用户复合赋值重载 \`${stmt.op}\``, stmt.span);
@@ -1156,7 +1178,7 @@ function collectTrustedWrites(
         if (loc === null) {
           throw new FvLowerError(
             "FV_UNSUPPORTED_CONSTRUCT",
-            `@trusted 语句写入了非局部标量目标 \`${stmt.target.base}\`（可能是全局 static）`,
+            `@trusted 语句写入了非局部目标 \`${stmt.target.base}\`（可能是全局 static）`,
             stmt.span,
           );
         }
@@ -1164,15 +1186,13 @@ function collectTrustedWrites(
       }
       return;
     }
-    case "ExprStmt": {
+    case "ExprStmt":
       checkTrustedExpr(stmt.expr, localDeclared, written, ctx, false);
       return;
-    }
-    case "WhileStmt": {
+    case "WhileStmt":
       checkTrustedExpr(stmt.cond, localDeclared, written, ctx, false);
       collectTrustedBlockWrites(stmt.body, new Set(localDeclared), written, ctx);
       return;
-    }
     case "ForStmt": {
       checkTrustedExpr(stmt.iter, localDeclared, written, ctx, true);
       const inner = new Set(localDeclared);
@@ -1180,10 +1200,9 @@ function collectTrustedWrites(
       collectTrustedBlockWrites(stmt.body, inner, written, ctx);
       return;
     }
-    case "AnnotatedStmt": {
+    case "AnnotatedStmt":
       collectTrustedWrites(stmt.stmt, localDeclared, written, ctx);
       return;
-    }
     case "ReturnStmt":
     case "BreakStmt":
     case "ContinueStmt":
@@ -1196,7 +1215,7 @@ function collectTrustedWrites(
     case "DropStmt":
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-2 暂不支持在语句级 @trusted 中包含控制流或域语句 \`${stmt.kind}\``,
+        `FVM-3a 暂不支持在语句级 @trusted 中包含控制流或域语句 \`${stmt.kind}\``,
         stmt.span,
       );
   }
@@ -1216,7 +1235,6 @@ function collectTrustedBlockWrites(
   }
 }
 
-/** 穷尽检查语句级 `@trusted` 内任意子表达式，拦截全部调用/重载/未知副作用（缺陷 B 根本修复） */
 function checkTrustedExpr(
   e: Expr,
   localDeclared: Set<string>,
@@ -1225,51 +1243,58 @@ function checkTrustedExpr(
   allowRangeOp: boolean,
 ): void {
   switch (e.kind) {
-    case "LiteralExpr": {
-      if (e.litKind === "int" || e.litKind === "bool") return;
+    case "LiteralExpr":
+      if (e.litKind === "int" || e.litKind === "bool" || e.litKind === "char") return;
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持 \`${e.litKind}\` 字面量`, e.span);
-    }
-    case "IdentExpr": {
+    case "SelfExpr":
+    case "NullExpr":
+      return;
+    case "IdentExpr":
       if (e.declKey !== undefined && ctx.staticKeys.has(e.declKey)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内禁止访问全局 static \`${e.name}\``, e.span);
       }
       return;
-    }
-    case "FieldExpr": {
-      if (e.target.kind === "IdentExpr" && e.target.declKey === undefined && evalBuiltinIntConst(e.target.name, e.name, ctx.ptrBytes) !== null) {
-        return;
+    case "OwnExpr":
+      checkTrustedExpr(e.inner, localDeclared, written, ctx, false);
+      return;
+    case "FieldExpr":
+      if (e.target.kind === "IdentExpr" && e.target.declKey === undefined) {
+        if (e.target.name === "char" || evalBuiltinIntConst(e.target.name, e.name, ctx.ptrBytes) !== null) return;
       }
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持字段/成员访问 \`.${e.name}\``, e.span);
-    }
-    case "UnaryExpr": {
+      checkTrustedExpr(e.target, localDeclared, written, ctx, false);
+      return;
+    case "UnaryExpr":
       if (e.op === "*") {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持解引用 `*`", e.span);
       }
       checkTrustedExpr(e.operand, localDeclared, written, ctx, false);
       return;
-    }
-    case "BinaryExpr": {
-      if (e.inst?.opCall !== undefined) {
+    case "BinaryExpr":
+      if (e.inst?.opCall !== undefined || (e.inst?.callee !== undefined && e.inst.callee.kind !== "builtin")) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持用户运算符重载 \`${e.op}\``, e.span);
       }
       if ((e.op === ".." || e.op === "..=") && !allowRangeOp) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持独立区间运算符 \`${e.op}\``, e.span);
       }
-      if (e.op === "??") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持空合并运算符 `??`", e.span);
-      }
       checkTrustedExpr(e.left, localDeclared, written, ctx, false);
       checkTrustedExpr(e.right, localDeclared, written, ctx, false);
       return;
-    }
-    case "CastExpr": {
+    case "CastExpr":
       if (e.checked) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "@trusted 语句内暂不支持 `.try_as<T>()`", e.span);
       }
       checkTrustedExpr(e.target, localDeclared, written, ctx, false);
       return;
-    }
-    case "IfExpr": {
+    case "TupleExpr":
+      for (const it of e.items) checkTrustedExpr(it, localDeclared, written, ctx, false);
+      return;
+    case "ConstructExpr":
+      if (e.head.kind !== "RecordHead" || e.init.kind !== "FieldInits") {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `@trusted 语句内暂不支持构造形态 \`${e.head.kind}\``, e.span);
+      }
+      for (const fi of e.init.items) checkTrustedExpr(fi.value, localDeclared, written, ctx, false);
+      return;
+    case "IfExpr":
       checkTrustedExpr(e.cond, localDeclared, written, ctx, false);
       collectTrustedBlockWrites(e.then, new Set(localDeclared), written, ctx);
       if (e.elseBranch !== null) {
@@ -1280,16 +1305,12 @@ function checkTrustedExpr(
         }
       }
       return;
-    }
     case "CallExpr":
     case "NewExpr":
     case "ClosureExpr":
     case "AwaitExpr":
-    case "SelfExpr":
     case "ResultExpr":
-    case "NullExpr":
     case "OldExpr":
-    case "OwnExpr":
     case "IsTestExpr":
     case "DivergeExpr":
     case "IndexExpr":
@@ -1298,9 +1319,7 @@ function checkTrustedExpr(
     case "TypeQueryExpr":
     case "CatchExpr":
     case "MatchExpr":
-    case "ConstructExpr":
     case "ArrayLitExpr":
-    case "TupleExpr":
     case "SpinExpr":
     case "ConstBlockExpr":
     case "ErrorExpr":
@@ -1312,30 +1331,47 @@ function checkTrustedExpr(
   }
 }
 
+function readNestedStructField(
+  rootExpr: VirExpr,
+  rootTy: VirType,
+  fieldPath: readonly string[],
+  span: SourceSpan,
+): { readonly expr: VirExpr; readonly ty: VirType } {
+  let curExpr = rootExpr;
+  let curTy = rootTy;
+  for (const fn of fieldPath) {
+    if (curTy.kind !== "struct") {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `嵌套字段赋值仅支持纯值 struct（遇到 ${curTy.kind}）`, span);
+    }
+    const fld = curTy.fields.find((f) => f.name === fn);
+    if (fld === undefined) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `结构体 \`${curTy.displayName ?? curTy.id}\` 不存在字段 \`${fn}\``, span);
+    }
+    const ids = structAdtIds(curTy.id);
+    curExpr = {
+      kind: "adt_field",
+      adtId: curTy.id,
+      selectorName: ids.fieldSel(fn),
+      target: curExpr,
+      ty: fld.ty,
+    };
+    curTy = fld.ty;
+  }
+  return { expr: curExpr, ty: curTy };
+}
+
 function lowerStmt(st: Stmt, out: VirStmt[], ctx: FnLowerCtx): void {
   switch (st.kind) {
-    case "ValStmt": {
-      const val = lowerExpr(st.value, out, ctx);
-      const valTy = st.typeAnn !== null ? lowerVirType(st.typeAnn, ctx.targetBits, st.span) : virExprTy(val);
-      const typedVal = coerceExprToType(val, valTy, st.span);
-      if (st.pattern.kind === "PatternWildcard") {
-        // 丢弃值但已保留所有副作用与隐式目标
-        return;
-      }
-      if (st.pattern.kind === "PatternBinding") {
-        if (st.pattern.mode === "own") {
-          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持 own 模式绑定", st.span);
-        }
-        const loc = declareLocal(ctx, st.pattern.name, valTy, false);
-        out.push({ kind: "decl", name: loc.virName, ty: valTy, init: typedVal, span: st.span, sourceName: loc.sourceName });
-        return;
-      }
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持解构模式 \`${st.pattern.kind}\``, st.span);
-    }
+    case "ValStmt":
+      lowerValStmtPat(st, out, ctx);
+      return;
 
     case "VarStmt": {
       const val = lowerExpr(st.value, out, ctx);
-      const varTy = st.typeAnn !== null ? lowerVirType(st.typeAnn, ctx.targetBits, st.span) : virExprTy(val);
+      const varTy =
+        st.typeAnn !== null
+          ? lowerTypeToVir(st.typeAnn, ctx.adtState, st.span, effectiveSelfType(ctx))
+          : virExprTy(val);
       const typedVal = coerceExprToType(val, varTy, st.span);
       const loc = declareLocal(ctx, st.name, varTy, true);
       out.push({ kind: "decl", name: loc.virName, ty: varTy, init: typedVal, span: st.span, sourceName: loc.sourceName });
@@ -1343,92 +1379,108 @@ function lowerStmt(st: Stmt, out: VirStmt[], ctx: FnLowerCtx): void {
     }
 
     case "AssignStmt": {
-      // 设计卡 FC-10：仅支持局部标量左值与内建标量复合赋值
-      if (st.target.path.length > 0) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持字段/索引/解引用左值赋值", st.span);
-      }
       if (st.inst?.opCall !== undefined) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持用户复合赋值重载 \`${st.op}\``, st.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持用户复合赋值重载 \`${st.op}\``, st.span);
+      }
+      const fieldPath: string[] = [];
+      for (const seg of st.target.path) {
+        if (seg.kind !== "field") {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持 \`${seg.kind}\` 左值赋值`, st.span);
+        }
+        fieldPath.push(seg.name);
       }
       const loc = lookupLocal(ctx, st.target.base);
       if (loc === null) {
         throw new FvLowerError(
           "FV_UNSUPPORTED_CONSTRUCT",
-          `FVM-2 禁止赋值非局部标量目标 \`${st.target.base}\`（可能是全局 static）`,
+          `Phase 1 禁止赋值非局部目标 \`${st.target.base}\`（可能是全局 static）`,
           st.span,
         );
       }
       const rhsRaw = lowerExpr(st.value, out, ctx);
-      if (st.op === "=") {
-        out.push({ kind: "assign", target: loc.virName, value: coerceExprToType(rhsRaw, loc.ty, st.span), span: st.span });
+
+      if (fieldPath.length === 0) {
+        if (st.op === "=") {
+          out.push({ kind: "assign", target: loc.virName, value: coerceExprToType(rhsRaw, loc.ty, st.span), span: st.span });
+          return;
+        }
+        const binOp = st.op.slice(0, -1);
+        if (!isVirIntType(loc.ty)) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `复合赋值 \`${st.op}\` 仅支持整数变量`, st.span);
+        }
+        const computed = lowerCompoundArith(binOp, { kind: "var", name: loc.virName, ty: loc.ty }, rhsRaw, loc.ty, st.span, out, ctx);
+        out.push({ kind: "assign", target: loc.virName, value: computed, span: st.span });
         return;
       }
-      // 复合赋值 op= 展开为等价二元运算并保留全部隐式故障目标
-      const binOp = st.op.slice(0, -1);
-      if (!isVirIntType(loc.ty)) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `复合赋值 \`${st.op}\` 仅支持整数变量`, st.span);
+
+      // 嵌套结构体字段写 s.a.b = v 或 s.a.b += v（纯函数式构造器重建 + 赋值根变量）
+      const rootRef: VirExpr = { kind: "var", name: loc.virName, ty: loc.ty };
+      const leaf = readNestedStructField(rootRef, loc.ty, fieldPath, st.span);
+      let newLeafVal: VirExpr;
+      if (st.op === "=") {
+        newLeafVal = coerceExprToType(rhsRaw, leaf.ty, st.span);
+      } else {
+        const binOp = st.op.slice(0, -1);
+        if (!isVirIntType(leaf.ty)) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `字段复合赋值 \`${st.op}\` 仅支持整数字段`, st.span);
+        }
+        newLeafVal = lowerCompoundArith(binOp, leaf.expr, rhsRaw, leaf.ty, st.span, out, ctx);
       }
-      const lhsExpr: VirExpr = { kind: "var", name: loc.virName, ty: loc.ty };
-      const computed = lowerCompoundArith(binOp, lhsExpr, rhsRaw, loc.ty, st.span, out, ctx);
-      out.push({ kind: "assign", target: loc.virName, value: computed, span: st.span });
+      const updatedRoot = buildNestedStructUpdate(rootRef, loc.ty, fieldPath, newLeafVal, st.span);
+      out.push({ kind: "assign", target: loc.virName, value: updatedRoot, span: st.span });
       return;
     }
 
-    case "GuardStmt": {
-      const cond = lowerExpr(st.cond, out, ctx);
-      const elseStmts: VirStmt[] = [];
-      lowerBlock(st.elseBlock, elseStmts, ctx);
-      out.push({
-        kind: "if",
-        cond: { kind: "unary", op: "!", operand: cond, ty: { kind: "bool" } },
-        thenStmts: elseStmts,
-        elseStmts: [],
-        span: st.span,
-      });
+    case "GuardStmt":
+      lowerGuardStmtPat(st, out, ctx);
       return;
-    }
 
-    case "WhileStmt": {
+    case "WhileStmt":
       lowerWhileStmt(st, out, ctx);
       return;
-    }
 
-    case "ForStmt": {
+    case "ForStmt":
       lowerForStmt(st, out, ctx);
       return;
-    }
 
-    case "BreakStmt": {
+    case "BreakStmt":
       if (st.label !== null) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持带标签 \`break ${st.label}\`（MVP-Q7）`, st.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持带标签 \`break ${st.label}\`（MVP-Q7）`, st.span);
       }
       out.push({ kind: "break", span: st.span });
       return;
-    }
 
-    case "ContinueStmt": {
+    case "ContinueStmt":
       if (st.label !== null) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持带标签 \`continue ${st.label}\`（MVP-Q7）`, st.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持带标签 \`continue ${st.label}\`（MVP-Q7）`, st.span);
       }
       out.push({ kind: "continue", span: st.span });
       return;
-    }
 
     case "ReturnStmt": {
+      // 若处于有界内联私有助手体内：不触发外层函数出口 ensures/invariant，直接路由至 inline_scope 出口
+      if (ctx.inlineRetTyStack.length > 0) {
+        const inlRetTy = ctx.inlineRetTyStack[ctx.inlineRetTyStack.length - 1]!;
+        let retVal: VirExpr | null = null;
+        if (st.value !== null) {
+          retVal = coerceExprToType(lowerExpr(st.value, out, ctx), inlRetTy, st.span);
+        }
+        out.push({ kind: "return", value: retVal, span: st.span });
+        return;
+      }
       let retVal: VirExpr | null = null;
       if (st.value !== null) {
         const raw = lowerExpr(st.value, out, ctx);
         retVal = coerceExprToType(raw, ctx.retTy, st.span);
       }
-      emitReturnEnsures(retVal, st.span, out, ctx);
+      emitFnExitChecks(retVal, st.span, out, ctx);
       out.push({ kind: "return", value: retVal, span: st.span });
       return;
     }
 
     case "AnnotatedStmt": {
-      // 设计卡 FC-13 / S8：仅放行 @trusted("非空理由")，跳过内部目标检查但保留写集 havoc + TCB
       if (st.attr.name !== "trusted") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持语句属性 \`@${st.attr.name}\``, st.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持语句属性 \`@${st.attr.name}\``, st.span);
       }
       const reason = parseTrustedReason(st.attr);
       if (reason === null) {
@@ -1449,23 +1501,21 @@ function lowerStmt(st: Stmt, out: VirStmt[], ctx: FnLowerCtx): void {
       return;
     }
 
-    case "ExprStmt": {
+    case "ExprStmt":
       if (st.expr.kind === "IfExpr") {
         lowerIfStmt(st.expr, out, ctx);
       } else {
         lowerExpr(st.expr, out, ctx);
       }
       return;
-    }
 
-    // 设计卡 FC-14：以下 6 类语句在 FVM-2 严格失败关闭
     case "RaiseStmt":
     case "YieldStmt":
     case "MaskStmt":
     case "UncheckStmt":
     case "RcheckStmt":
     case "DropStmt":
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持语句 \`${st.kind}\``, st.span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持语句 \`${st.kind}\``, st.span);
   }
 }
 
@@ -1550,7 +1600,7 @@ function lowerCompoundArith(
     }
     return { kind: "binary", op: binOp, left: lhs, right: rhs, ty };
   }
-  throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持复合赋值运算符 \`${binOp}=\``, span);
+  throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持复合赋值运算符 \`${binOp}=\``, span);
 }
 
 function lowerWhileStmt(st: WhileStmt, out: VirStmt[], ctx: FnLowerCtx): void {
@@ -1590,7 +1640,6 @@ function lowerWhileStmt(st: WhileStmt, out: VirStmt[], ctx: FnLowerCtx): void {
 }
 
 function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
-  // 设计卡 FC-12：仅放行单绑定整型区间 for i in lo..hi / lo..=hi
   if (
     st.item === null ||
     st.itemPattern !== null ||
@@ -1599,10 +1648,10 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
     st.iterMode !== null ||
     st.iterFn !== undefined
   ) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 的 for 循环仅支持单绑定整型区间 `for i in lo..hi` / `lo..=hi`", st.span);
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 的 for 循环仅支持单绑定整型区间 `for i in lo..hi` / `lo..=hi`", st.span);
   }
   if (st.iter.kind !== "BinaryExpr" || (st.iter.op !== ".." && st.iter.op !== "..=")) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 的 for 循环仅支持整型区间迭代源 `lo..hi` / `lo..=hi`", st.span);
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 的 for 循环仅支持整型区间迭代源 `lo..hi` / `lo..=hi`", st.span);
   }
   const inclusive = st.iter.op === "..=";
 
@@ -1613,9 +1662,9 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
 
   const itemTyRaw =
     st.itemType !== null
-      ? lowerVirType(st.itemType, ctx.targetBits, st.span)
+      ? lowerTypeToVir(st.itemType, ctx.adtState, st.span, effectiveSelfType(ctx))
       : st.itemTy !== undefined
-        ? lowerVirType(st.itemTy, ctx.targetBits, st.span)
+        ? lowerTypeToVir(st.itemTy, ctx.adtState, st.span, effectiveSelfType(ctx))
         : virExprTy(loRaw);
   if (!isVirIntType(itemTyRaw)) {
     throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "for 区间循环变量必须为支持整数类型", st.span);
@@ -1623,7 +1672,6 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
   const lo = coerceExprToType(loRaw, itemTyRaw, st.iter.left.span);
   const hi = coerceExprToType(hiRaw, itemTyRaw, st.iter.right.span);
 
-  // 为循环变量建新作用域（invariants / decreases / body 均可访问循环变量）
   ctx.scopes.push(new Map());
   let itemLoc: LocalVarEntry;
   let invariants: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[];
@@ -1665,125 +1713,156 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
   });
 }
 
-/** 构造仅包含函数签名层形参的代入表，确保 ensures 绝不被返回点内层同名局部变量遮蔽劫持（缺陷 A 根本修复） */
-function buildSignatureParamSubst(ctx: FnLowerCtx): ReadonlyMap<string, VirExpr> {
-  const m = new Map<string, VirExpr>();
-  for (const p of ctx.paramEntries) {
-    m.set(p.name, { kind: "var", name: p.name, ty: p.ty });
-  }
-  return m;
-}
-
-function emitReturnEnsures(retVal: VirExpr | null, span: SourceSpan, out: VirStmt[], ctx: FnLowerCtx): void {
+/** 出口检验：pub fn 全部含 S 输出的 struct_invariant + 函数 ensures（保留 D474 遮蔽防线） */
+function emitFnExitChecks(retVal: VirExpr | null, span: SourceSpan, out: VirStmt[], ctx: FnLowerCtx): void {
   if (ctx.level !== "contracts" && ctx.level !== "full") return;
-  if (ctx.rawEnsures.length === 0) return;
 
   let resVar: string | null = null;
   if (retVal !== null && ctx.retTy.kind !== "unit") {
     resVar = freshTmp(ctx, "result");
     out.push({ kind: "decl", name: resVar, ty: ctx.retTy, init: retVal, span });
   }
-  const paramSubst = buildSignatureParamSubst(ctx);
-  // 检测在返回点当前词法作用域中被内层块遮蔽的函数形参（D474 口径裁定前对 ensures 引用此类形参失败关闭）
-  const shadowed = new Set<string>();
-  for (const p of ctx.paramEntries) {
-    const active = lookupLocal(ctx, p.name);
-    if (active !== null && active.virName !== p.name) {
-      shadowed.add(p.name);
+
+  // 1. pub fn 全 S 型输出（mut self、非接收者 mut s: S、返回值 -> S / (S, ...) / S?）struct_invariant
+  if (ctx.fnEntry.isPubInvariantBoundary) {
+    for (const p of ctx.paramEntries) {
+      if (!p.mutable) continue;
+      emitStructInvariantsForValue(
+        { kind: "var", name: p.name, ty: p.ty },
+        p.ty,
+        span,
+        `pub fn 出口可变参数不变式 (${ctx.fnEntry.displayName}.${p.name})`,
+        "assert",
+        false,
+        out,
+        ctx,
+      );
+    }
+    if (resVar !== null) {
+      emitStructInvariantsForValue(
+        { kind: "var", name: resVar, ty: ctx.retTy },
+        ctx.retTy,
+        span,
+        `pub fn 出口返回值不变式 (${ctx.fnEntry.displayName})`,
+        "assert",
+        false,
+        out,
+        ctx,
+      );
     }
   }
-  const shadowedSet = shadowed.size > 0 ? shadowed : null;
+
+  // 2. 函数 ensures（保留 D474 遮蔽失败关闭防线）
+  if (ctx.rawEnsures.length === 0) return;
+  const paramSubst = buildSignatureParamSubst(ctx);
+  const shadowedSet = collectShadowedParamsAtReturn(ctx);
   for (let i = 0; i < ctx.rawEnsures.length; i += 1) {
     const ens = ctx.rawEnsures[i]!;
     const ensExpr = lowerSpecExprWithSubst(ens.expr, paramSubst, null, true, resVar, ctx, shadowedSet);
     out.push({
       kind: "assert",
-      goal: makeGoal(ctx, "fn_ensures", ens.span, `函数后置条件 ensures #${i + 1} (${ctx.fnName})`, ensExpr, false),
+      goal: makeGoal(ctx, "fn_ensures", ens.span, `函数后置条件 ensures #${i + 1} (${ctx.fnEntry.displayName})`, ensExpr, false),
     });
   }
 }
 
 // ============================================================================
-// 单函数降级入口
+// 单函数降级入口（支持按拓扑序逐函数调用）
 // ============================================================================
 
-function lowerSingleFn(
-  implFn: FnDecl,
-  bpFn: FnDecl | null,
-  moduleKey: string,
-  level: VerifyLevel,
-  targetBits: 32 | 64,
-  constIndex: ConstIntIndex,
-  evalConstBigInt: (e: Expr) => bigint | null,
-  staticKeys: ReadonlySet<string>,
-  constKeys: ReadonlySet<string>,
+export function lowerPlannedTarget(
+  target: PlannedVerifyTarget,
+  analysis: AnalyzedProgramForVerify,
+  calleeOutcomes: ReadonlyMap<string, CalleeVerifyOutcome>,
 ): LoweredFnItem {
-  const fnKey = declKeyOf(moduleKey, implFn.name);
-  const span = implFn.span;
+  const entry = target.entry;
+  const level = target.level;
+  const fnKey = entry.fnKey;
+  const span = entry.span;
 
-  // 1. 函数级 @trusted("理由")：跳过函数体并记入 TCB
-  const trustedAttr = findAttr(implFn.attrs, "trusted");
-  if (trustedAttr !== undefined) {
-    const reason = parseTrustedReason(trustedAttr);
+  // 1. 互递归 SCC 直接失败关闭
+  if (entry.isInMutualRecursionScc) {
+    return {
+      fnKey,
+      moduleKey: entry.moduleKey,
+      name: entry.displayName,
+      span,
+      level,
+      outcome: {
+        kind: "error",
+        diag: {
+          code: "FV_UNSUPPORTED_CONSTRUCT",
+          message: `Phase 1 不支持互递归 SCC [${entry.sccMembers.join(", ")}]`,
+          span,
+          fnKey,
+        },
+      },
+    };
+  }
+
+  // 2. 函数级 @trusted("理由")：跳过函数体并记入 TCB
+  if (entry.trustedAttr !== undefined) {
+    const reason = parseTrustedReason(entry.trustedAttr);
     if (reason === null) {
       return {
         fnKey,
-        moduleKey,
-        name: implFn.name,
+        moduleKey: entry.moduleKey,
+        name: entry.displayName,
         span,
         level,
         outcome: {
           kind: "error",
-          diag: { code: "FV_UNSUPPORTED_CONSTRUCT", message: "@trusted 必须提供非空字符串理由", span: trustedAttr.span, fnKey },
+          diag: { code: "FV_UNSUPPORTED_CONSTRUCT", message: "@trusted 必须提供非空字符串理由", span: entry.trustedAttr.span, fnKey },
         },
       };
     }
     return {
       fnKey,
-      moduleKey,
-      name: implFn.name,
+      moduleKey: entry.moduleKey,
+      name: entry.displayName,
       span,
       level,
       outcome: {
         kind: "trusted",
-        tcb: { kind: "trusted_fn", fnKey, span: trustedAttr.span, reason },
+        tcb: { kind: "trusted_fn", fnKey, span: entry.trustedAttr.span, reason },
       },
     };
   }
 
+  const implFn = entry.implFn;
   try {
-    // 设计卡 FC-15：签名边界严格失败关闭
-    if (implFn.body === null) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `函数 \`${implFn.name}\` 缺少实现体，无法验证`, span);
+    if (implFn === null || implFn.body === null) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `函数 \`${entry.displayName}\` 缺少实现体，无法验证`, span);
     }
-    if (implFn.typeParams.length > 0) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持泛型函数 \`${implFn.name}\`（留待 FVM-3b）`, span);
+    if (implFn.typeParams.length > 0 || (entry.implDecl !== null && entry.implDecl.typeParams.length > 0)) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持泛型函数或泛型 impl 方法 \`${entry.displayName}\`（留待 FVM-3b）`, span);
     }
     if (implFn.variadic !== null) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持变参函数 \`${implFn.name}\``, span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持变参函数 \`${entry.displayName}\``, span);
     }
     if (implFn.isAsync || implFn.isIter) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持 async/iter 函数 \`${implFn.name}\``, span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持 async/iter 函数 \`${entry.displayName}\``, span);
     }
     if (implFn.mask !== null && implFn.mask.length > 0) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持带 mask 能力围栏的函数 \`${implFn.name}\``, span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持带 mask 能力围栏的函数 \`${entry.displayName}\``, span);
     }
     if (implFn.ret !== null && implFn.ret.error !== null) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持错误返回类型 \`T ! E\``, implFn.ret.span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持错误返回类型 \`T ! E\``, implFn.ret.span);
     }
 
+    const adtState = createAdtLoweringState(analysis.targetBits, analysis.typeIndex);
     const retTy: VirType =
-      implFn.ret !== null ? lowerVirType(implFn.ret.type, targetBits, implFn.ret.span) : { kind: "unit" };
+      implFn.ret !== null
+        ? lowerTypeToVir(implFn.ret.type, adtState, implFn.ret.span, entry.selfType)
+        : { kind: "unit" };
 
-    // 合并契约（有配对 .jni 则取 .jni 契约，否则取 .jn 契约）
-    const contracts: readonly ContractClause[] =
-      bpFn !== null && bpFn.contracts.length > 0 ? bpFn.contracts : implFn.contracts;
+    // 有效契约来自单一真值源 resolveEffectiveFnContracts（含 .jni/.jn 与 Trait 继承契约）
     const rawRequires: { readonly expr: Expr; readonly span: SourceSpan }[] = [];
     const rawEnsures: { readonly expr: Expr; readonly span: SourceSpan }[] = [];
-    for (const c of contracts) {
+    for (const c of entry.effectiveContracts) {
       if (c.kind === "RequiresClause") {
         if (c.elseExpr !== null) {
-          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持带 else 错误映射的 requires", c.span);
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持带 else 错误映射的 requires", c.span);
         }
         rawRequires.push({ expr: c.expr, span: c.span });
       } else {
@@ -1798,13 +1877,11 @@ function lowerSingleFn(
     const sourceNames = new Map<string, string>();
 
     for (const p of implFn.params) {
-      if (p.isSelf || p.type === null) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-2 暂不支持 self 方法（聚合体留待 FVM-3a）", p.span);
+      const rawPTy: TypeExpr | null = p.isSelf ? entry.selfType : p.type;
+      if (rawPTy === null) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法确定形参 \`${p.name}\` 的类型`, p.span);
       }
-      if (p.mode === "own") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-2 暂不支持 own 形参 \`${p.name}\``, p.span);
-      }
-      const pTy = lowerVirType(p.type, targetBits, p.span);
+      const pTy = lowerTypeToVir(rawPTy, adtState, p.span, entry.selfType);
       const mutable = p.mode === "mut";
       const oldName = mutable ? `old$${p.name}` : null;
       if (oldName !== null) oldParamNames.set(p.name, oldName);
@@ -1817,19 +1894,34 @@ function lowerSingleFn(
     const rawDecreases = implFn.decreases !== undefined && implFn.decreases.length > 0 ? implFn.decreases : null;
     const fnDecEntryVars: string[] = [];
 
+    const ops: LowerOps = {
+      lowerExpr,
+      lowerBlock,
+      lowerStmt,
+      lowerSpecExprWithSubst,
+      emitStructInvariantsForValue,
+    };
+
     const ctx: FnLowerCtx = {
       fnKey,
-      moduleKey,
-      fnName: implFn.name,
+      moduleKey: entry.moduleKey,
+      fnName: entry.name,
+      fnEntry: entry,
       currentFnDecl: implFn,
-      pairedBpDecl: bpFn,
+      pairedBpDecl: entry.bpFn,
+      selfType: entry.selfType,
       level,
-      targetBits,
-      ptrBytes: targetBits === 32 ? 4 : 8,
-      constIndex,
-      evalConstBigInt,
-      staticKeys,
-      constKeys,
+      targetBits: analysis.targetBits,
+      ptrBytes: analysis.ptrBytes,
+      constIndex: analysis.constIndex,
+      evalConstBigInt: analysis.evalConstBigInt,
+      staticKeys: analysis.staticKeys,
+      constKeys: analysis.constKeys,
+      typeIndex: analysis.typeIndex,
+      adtState,
+      callPlan: analysis.callPlan,
+      calleeOutcomes,
+      ops,
       scopes: [rootScope],
       nameCounter,
       sourceNames,
@@ -1841,6 +1933,8 @@ function lowerSingleFn(
       rawDecreases,
       fnDecEntryVars,
       tcbEntries: [],
+      inlineRecords: [],
+      inlineStack: [fnKey],
       goalSeq: 0,
       tmpSeq: 0,
       usesBitwise: false,
@@ -1848,14 +1942,18 @@ function lowerSingleFn(
       inEnsures: false,
       allowResult: false,
       resultVarName: null,
+      resultVarTy: null,
       substMap: null,
       oldSubstMap: null,
       shadowedParamsAtReturn: null,
+      activeSelfType: entry.selfType,
+      specSelfTypeOverride: null,
+      inlineRetTyStack: [],
     };
 
     const bodyOut: VirStmt[] = [];
 
-    // 1. 入口快照 mut 参数 old$p
+    // 1. 入口快照 mut 参数 old$p（含 mut self）
     for (const p of paramEntries) {
       if (p.oldName !== null) {
         bodyOut.push({
@@ -1868,7 +1966,23 @@ function lowerSingleFn(
       }
     }
 
-    // 2. 降级并注入入口 requires 假设
+    // 2. 入口 struct_invariant 假设（仅 pub fn 在 contracts/full 档自动注入；私有方法绝不假设，封堵 x13！）
+    if (entry.isPubInvariantBoundary && level !== "panic_free") {
+      for (const p of paramEntries) {
+        emitStructInvariantsForValue(
+          { kind: "var", name: p.name, ty: p.ty },
+          p.ty,
+          p.span,
+          `pub fn 入口参数不变式假设 (${entry.displayName}.${p.name})`,
+          "assume",
+          true,
+          bodyOut,
+          ctx,
+        );
+      }
+    }
+
+    // 3. 降级并注入入口 requires 假设
     const loweredRequires: VirContractItem[] = [];
     for (let i = 0; i < rawRequires.length; i += 1) {
       const req = rawRequires[i]!;
@@ -1877,7 +1991,7 @@ function lowerSingleFn(
       bodyOut.push({ kind: "assume", expr, span: req.span });
     }
 
-    // 3. 若声明了函数 decreases，入口快照 d0 并在 full 档检查非负
+    // 4. 函数 decreases 入口快照与 full 档非负检查
     let loweredDecreases: VirContractItem[] | null = null;
     if (rawDecreases !== null) {
       const decItems: VirContractItem[] = [];
@@ -1910,33 +2024,40 @@ function lowerSingleFn(
       loweredDecreases = decItems;
     }
 
-    // 4. 预先降级 ensures 检查是否存在不支持语法（统一按函数签名层形参表解析）
+    // 5. 预先降级 ensures 校验规约合法性（按函数签名层形参表解析）
     const loweredEnsures: VirContractItem[] = [];
     const sigParamSubst = buildSignatureParamSubst(ctx);
     for (let i = 0; i < rawEnsures.length; i += 1) {
       const ens = rawEnsures[i]!;
-      const expr = lowerSpecExprWithSubst(ens.expr, sigParamSubst, null, true, retTy.kind === "unit" ? null : "$result_proto", ctx);
+      const expr = lowerSpecExprWithSubst(
+        ens.expr,
+        sigParamSubst,
+        null,
+        true,
+        retTy.kind === "unit" ? null : "$result_proto",
+        ctx,
+      );
       loweredEnsures.push({ expr, span: ens.span, label: `ensures #${i + 1}` });
     }
 
-    // 5. 降级函数体
+    // 6. 降级函数体与自然落尾出口检验
     const tailVal = lowerBlock(implFn.body, bodyOut, ctx);
     if (tailVal !== null && retTy.kind !== "unit") {
       const typedTail = coerceExprToType(tailVal, retTy, implFn.body.span);
-      emitReturnEnsures(typedTail, implFn.body.span, bodyOut, ctx);
+      emitFnExitChecks(typedTail, implFn.body.span, bodyOut, ctx);
       bodyOut.push({ kind: "return", value: typedTail, span: implFn.body.span });
     } else if (retTy.kind === "unit") {
-      emitReturnEnsures(null, implFn.body.span, bodyOut, ctx);
+      emitFnExitChecks(null, implFn.body.span, bodyOut, ctx);
       bodyOut.push({ kind: "return", value: null, span: implFn.body.span });
     }
 
     const vir: VirFn = {
       fnKey,
-      moduleKey,
-      name: implFn.name,
+      moduleKey: entry.moduleKey,
+      name: entry.displayName,
       span,
       level,
-      targetBits,
+      targetBits: analysis.targetBits,
       params: paramEntries,
       retTy,
       requires: loweredRequires,
@@ -1944,14 +2065,16 @@ function lowerSingleFn(
       decreases: loweredDecreases,
       body: bodyOut,
       tcbEntries: ctx.tcbEntries,
+      inlineRecords: ctx.inlineRecords,
+      adtDefs: topoSortAdtDefs(adtState.defs),
       usesBitwise: ctx.usesBitwise,
       sourceNames,
     };
 
     return {
       fnKey,
-      moduleKey,
-      name: implFn.name,
+      moduleKey: entry.moduleKey,
+      name: entry.displayName,
       span,
       level,
       outcome: { kind: "vir", vir },
@@ -1960,8 +2083,8 @@ function lowerSingleFn(
     if (err instanceof FvLowerError) {
       return {
         fnKey,
-        moduleKey,
-        name: implFn.name,
+        moduleKey: entry.moduleKey,
+        name: entry.displayName,
         span,
         level,
         outcome: {
@@ -1975,14 +2098,11 @@ function lowerSingleFn(
 }
 
 // ============================================================================
-// 程序级入口：提取目标模块函数并批量降级为 VIR
+// 程序级分析与向后兼容批量降级入口
 // ============================================================================
 
-export function lowerProgramToVir(input: LowerProgramInput): LowerProgramResult {
+export function analyzeProgramForVerify(input: LowerProgramInput): AnalyzedProgramForVerify {
   const ptrBytes: 4 | 8 = input.targetBits === 32 ? 4 : 8;
-  const bpSet = new Set<ModuleFile>(input.blueprintFiles);
-
-  // 收集全程序 const / static 声明键
   const constIndex = buildConstIntIndex(input.coreFiles);
   const constEvalEnv: ConstIntEvalEnv = {
     targetPtrBytes: ptrBytes,
@@ -2001,6 +2121,7 @@ export function lowerProgramToVir(input: LowerProgramInput): LowerProgramResult 
     const res = evalConstIntExpr(e, constEvalEnv, null);
     return res.kind === "int" ? res.v : null;
   };
+
   const staticKeys = new Set<string>();
   const constKeys = new Set<string>();
   for (const f of input.coreFiles) {
@@ -2011,96 +2132,41 @@ export function lowerProgramToVir(input: LowerProgramInput): LowerProgramResult 
     }
   }
 
-  // 入口模块：coreFiles[0]（若为 .jn）及其配对 entryBlueprintFiles
-  const entryImplFiles: ModuleFile[] = [];
-  if (input.coreFiles.length > 0 && !bpSet.has(input.coreFiles[0]!)) {
-    entryImplFiles.push(input.coreFiles[0]!);
-  }
-  const entryModKey =
-    entryImplFiles.length > 0
-      ? moduleKeyOf(entryImplFiles[0]!)
-      : input.entryBlueprintFiles.length > 0
-        ? moduleKeyOf(input.entryBlueprintFiles[0]!)
-        : "<main>";
+  const typeIndex = buildProgramTypeIndex(input.coreFiles, input.blueprintFiles);
+  const callPlan = buildModuleCallGraphPlan({
+    coreFiles: input.coreFiles,
+    blueprintFiles: input.blueprintFiles,
+    entryBlueprintFiles: input.entryBlueprintFiles,
+    typeIndex,
+    ...(input.levelOverride !== undefined ? { levelOverride: input.levelOverride } : {}),
+    verifyAll: input.verifyAll,
+    ...(input.filterFn !== undefined ? { filterFn: input.filterFn } : {}),
+  });
 
-  const bpFns = new Map<string, FnDecl>();
-  const topErrors: FvDiagnostic[] = [];
+  return {
+    targetBits: input.targetBits,
+    ptrBytes,
+    constIndex,
+    evalConstBigInt,
+    staticKeys,
+    constKeys,
+    typeIndex,
+    callPlan,
+  };
+}
 
-  for (const bp of input.entryBlueprintFiles) {
-    for (const it of bp.items) {
-      if (it.kind === "FnDecl") {
-        bpFns.set(it.name, it);
-      } else if (it.kind === "StructDecl" && findAttr(it.attrs, "verify") !== undefined && input.filterFn === undefined) {
-        topErrors.push({
-          code: "FV_UNSUPPORTED_CONSTRUCT",
-          message: `FVM-2 暂不支持 @verify struct \`${it.name}\`（聚合体与结构体不变式留待 FVM-3a）`,
-          span: it.span,
-        });
-      }
-    }
-  }
-
+/** 向后兼容单测入口：一次性分析并按拓扑序降级全部目标函数 */
+export function lowerProgramToVir(input: LowerProgramInput): LowerProgramResult {
+  const analysis = analyzeProgramForVerify(input);
+  const outcomes = new Map<string, CalleeVerifyOutcome>();
   const items: LoweredFnItem[] = [];
-  for (const implFile of entryImplFiles) {
-    const mk = moduleKeyOf(implFile);
-    for (const it of implFile.items) {
-      if (it.kind === "StructDecl" && findAttr(it.attrs, "verify") !== undefined && input.filterFn === undefined) {
-        topErrors.push({
-          code: "FV_UNSUPPORTED_CONSTRUCT",
-          message: `FVM-2 暂不支持 @verify struct \`${it.name}\`（聚合体与结构体不变式留待 FVM-3a）`,
-          span: it.span,
-        });
-        continue;
-      }
-      if (it.kind === "ImplDecl") {
-        for (const m of it.members) {
-          if (m.kind === "FnDecl" && findAttr(m.attrs, "verify") !== undefined && input.filterFn === undefined) {
-            topErrors.push({
-              code: "FV_UNSUPPORTED_CONSTRUCT",
-              message: `FVM-2 暂不支持 impl 方法 \`${m.name}\`（聚合体与方法留待 FVM-3a）`,
-              span: m.span,
-            });
-          }
-        }
-        continue;
-      }
-      if (it.kind !== "FnDecl") continue;
-
-      const bpDecl = bpFns.get(it.name) ?? null;
-      const verifyAttr = findAttr(bpDecl?.attrs, "verify") ?? findAttr(it.attrs, "verify");
-      const trustedAttr = findAttr(it.attrs, "trusted");
-
-      if (input.filterFn !== undefined) {
-        if (it.name !== input.filterFn) continue;
-      } else if (!input.verifyAll) {
-        if (verifyAttr === undefined && trustedAttr === undefined) continue;
-      }
-
-      const attrLevel = verifyAttr !== undefined ? parseVerifyLevelAttr(verifyAttr) : "contracts";
-      const level: VerifyLevel = input.levelOverride ?? attrLevel ?? "contracts";
-
-      items.push(
-        lowerSingleFn(
-          it,
-          bpDecl,
-          mk,
-          level,
-          input.targetBits,
-          constIndex,
-          evalConstBigInt,
-          staticKeys,
-          constKeys,
-        ),
-      );
-    }
-  }
-
-  if (input.filterFn !== undefined && items.length === 0) {
-    topErrors.push({
-      code: "FV_TARGET_NOT_FOUND",
-      message: `在模块 \`${entryModKey}\` 中找不到指定函数 \`${input.filterFn}\``,
+  for (const t of analysis.callPlan.orderedTargets) {
+    const item = lowerPlannedTarget(t, analysis, outcomes);
+    items.push(item);
+    outcomes.set(item.fnKey, {
+      status: item.outcome.kind === "trusted" ? "trusted" : item.outcome.kind === "error" ? "unsupported" : "verified",
+      level: item.level,
     });
   }
-
-  return { items, topErrors };
+  return { items, topErrors: analysis.callPlan.topErrors };
 }

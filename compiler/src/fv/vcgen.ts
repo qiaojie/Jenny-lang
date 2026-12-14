@@ -68,6 +68,7 @@ function substExpr(expr: VirExpr, env: ReadonlyMap<string, string>): VirExpr {
     case "int_lit":
     case "math_int":
     case "bool_lit":
+    case "char_lit":
       return expr;
     case "var": {
       const mapped = env.get(expr.name);
@@ -104,6 +105,29 @@ function substExpr(expr: VirExpr, env: ReadonlyMap<string, string>): VirExpr {
         thenExpr: substExpr(expr.thenExpr, env),
         elseExpr: substExpr(expr.elseExpr, env),
         ty: expr.ty,
+      };
+    case "adt_ctor":
+      return {
+        kind: "adt_ctor",
+        adtId: expr.adtId,
+        ctorName: expr.ctorName,
+        args: expr.args.map((a) => substExpr(a, env)),
+        ty: expr.ty,
+      };
+    case "adt_field":
+      return {
+        kind: "adt_field",
+        adtId: expr.adtId,
+        selectorName: expr.selectorName,
+        target: substExpr(expr.target, env),
+        ty: expr.ty,
+      };
+    case "adt_is":
+      return {
+        kind: "adt_is",
+        adtId: expr.adtId,
+        ctorName: expr.ctorName,
+        target: substExpr(expr.target, env),
       };
   }
 }

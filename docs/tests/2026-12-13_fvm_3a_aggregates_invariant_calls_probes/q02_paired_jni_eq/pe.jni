@@ -1,0 +1,29 @@
+```jenny_decl
+module pe
+
+pub struct B {
+    x: i64
+}
+pub struct E {
+    x: i64
+}
+
+impl B {
+    @operator("==")
+    pub fn eq(self, other: B) -> bool
+}
+
+impl Eq for E {
+    pub fn eq(self, other: E) -> bool
+}
+
+@verify("contracts")
+pub fn pb(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+
+@verify("contracts")
+pub fn pe2(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+```

@@ -1,0 +1,6 @@
+module case.b
+pub struct Q {
+    pub lo: i64
+    hi: i64
+    invariant self.lo <= self.hi
+}

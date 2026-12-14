@@ -1,0 +1,39 @@
+fn inc(mut v: i64) -> bool
+    requires v >= 0 && v < 100
+    ensures v == old(v) + 1 && result == (v < 5)
+{
+    v += 1
+    return v < 5
+}
+
+fn inc2(mut v: i64) -> bool {
+    v += 1
+    return v < 5
+}
+
+@verify("contracts")
+fn g() -> i64
+    ensures result == 1
+{
+    var x: i64 = 0
+    while inc(mut x)
+        invariant x >= 0 && x < 5
+    {
+    }
+    return x
+}
+
+@verify("contracts")
+fn g2() -> i64
+    ensures result == 1
+{
+    var x: i64 = 0
+    while inc2(mut x)
+        invariant x >= 0 && x < 5
+    {
+    }
+    return x
+}
+
+fn pg() -> i64 { return g() }
+fn pg2() -> i64 { return g2() }

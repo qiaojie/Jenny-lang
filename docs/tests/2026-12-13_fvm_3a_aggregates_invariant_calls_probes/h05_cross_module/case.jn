@@ -1,0 +1,18 @@
+module case
+import case.a
+import case.b
+import case.a.{R}
+
+@verify("contracts")
+pub fn g1(r: R) -> bool
+    ensures result == true
+{
+    return true
+}
+
+@verify("contracts")
+pub fn g2(q: b.Q) -> i64
+    ensures result == 0
+{
+    return 0
+}

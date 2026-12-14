@@ -1,0 +1,25 @@
+struct R {
+    lo: i64
+    hi: i64
+    invariant self.lo <= self.hi
+}
+impl R {
+    pub fn mk() -> R {
+        return R { lo: 0, hi: 1 }
+    }
+    @verify("contracts")
+    pub fn early(mut self, n: i64)
+        ensures true
+    {
+        var i: i64 = 0
+        while i < 10
+            invariant i >= 0 && i <= 10
+        {
+            if i == n {
+                self.lo = self.hi + 1
+                return
+            }
+            i += 1
+        }
+    }
+}

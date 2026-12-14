@@ -1,0 +1,91 @@
+module case
+import case.a
+import case.a.{B, AlwaysEq}
+type AB = a.B
+
+struct C {
+    x: i64
+}
+impl AlwaysEq for C {}
+
+struct G<T> {
+    v: T
+}
+impl<T> a.AlwaysEq for G<T> {}
+
+struct D {
+    x: i64
+}
+impl AlwaysEq for D {}
+impl D {
+    fn eq(self, other: D) -> bool {
+        return false
+    }
+}
+
+@verify("contracts")
+fn m1(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val t1: (a.B, i64) = (a.B { x: p }, 0)
+    val t2: (a.B, i64) = (a.B { x: q }, 0)
+    return t1 == t2
+}
+
+@verify("contracts")
+fn m2(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val o1: AB? = B { x: p }
+    val o2: AB? = B { x: q }
+    return o1 == o2
+}
+
+@verify("contracts")
+fn m3(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val t1: (C, i64) = (C { x: p }, 0)
+    val t2: (C, i64) = (C { x: q }, 0)
+    return t1 == t2
+}
+
+@verify("contracts")
+fn m4(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val t1: (G<i64>, i64) = (G { v: p }, 0)
+    val t2: (G<i64>, i64) = (G { v: q }, 0)
+    return t1 == t2
+}
+
+@verify("contracts")
+fn m5(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val t1: (D, i64) = (D { x: p }, 0)
+    val t2: (D, i64) = (D { x: q }, 0)
+    return t1 == t2
+}
+
+@verify("contracts")
+fn m6(p: i64, q: i64) -> bool
+    requires p != q
+    ensures result == false
+{
+    val t1: (a.Plain, i64) = (a.Plain { x: p }, 0)
+    val t2: (a.Plain, i64) = (a.Plain { x: q }, 0)
+    return t1 == t2
+}
+
+fn q1() -> i64 { if m1(1, 2) { return 1 } return 0 }
+fn q2() -> i64 { if m2(1, 2) { return 1 } return 0 }
+fn q3() -> i64 { if m3(1, 2) { return 1 } return 0 }
+fn q4() -> i64 { if m4(1, 2) { return 1 } return 0 }
+fn q5() -> i64 { if m5(1, 2) { return 1 } return 0 }
+fn q6() -> i64 { if m6(1, 2) { return 1 } return 0 }
