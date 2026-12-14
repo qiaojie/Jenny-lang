@@ -1012,7 +1012,7 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
     // 6 impact_scan 预测比对
     {
       const r = mk(6, "impact_scan 预测比对");
-      const touches = files.some((f) => inDirs(f, IMPACT_DIRS));
+      const touches = files.some((f) => inDirs(f, IMPACT_DIRS) && !f.startsWith("compiler/src/fv/"));
       let predict: Predict | null = null;
       let source = "";
       try {

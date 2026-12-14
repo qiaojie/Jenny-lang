@@ -87,8 +87,9 @@
 
 ## 4. 验收标准与门禁要求
 
-1. **全量回归与守卫**：
-   - `node compiler/tools/regress.ts --full` 全绿（含 `E19`、`E37`、`E38`、`E43` 第 9 条）；
+1. **定向回归与守卫（本单仅改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`，按批次 `regress_only` 定向验证；若误改其外文件自动失败关闭回退全量）**：
+   - `node compiler/tools/regress.ts --only E8,E19,E37,E38,E43` 全绿（覆盖 `E8` CLI 懒加载冒烟、`E19` TypeScript `strict` + `erasableSyntaxOnly`、`E37` 零模块状态、`E38` `jenny check` 耗时零退化、`E43` 第 9 条导入守卫）；
+   - `node compiler/tools/regress.ts --catalog` 一致；
    - `node compiler/tools/docs_audit.ts` 退出码 `0`。
 2. **`compiler/tests/fv/` 双层测试套件全绿（严格对齐 `MC4` `FVM-3a` 标尺）**：
    - **纯 Node 单元与 SMT-LIB2 快照测试**（无 Z3 亦可恒跑）：覆盖 `struct`/`enum`/`T?`/元组 `declare-datatypes` 黄金快照（含 `Int` 与 `BitVec` 双档）、`char` 范围公式、SCC 互递归检测、有界内联深度超限失败关闭、`--tcb-report` 文本与 JSON 输出；

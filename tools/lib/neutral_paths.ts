@@ -68,14 +68,15 @@ export function isImpactScanExcludedPath(p: string): boolean {
 
 /**
  * 某追踪文件 p 是否可能影响 `impact_scan.ts` 对全仓 `.jn`/`.jni` 的静态诊断结果：
- * - `compiler/src/`、`compiler/{package,tsconfig}.json`、`compiler/tools/impact_scan.ts`（检查器与扫描器自身）；
+ * - `compiler/src/`（排除 `compiler/src/fv/`：`E43` 第 9 条锁死 `fv/` 与 `check_file.ts` 等非 `fv` 模块物理隔离，仅由 `jenny_cli.ts` 在 `verify` 子命令懒加载，不影响 `jenny check` 静态诊断）、
+ *   `compiler/{package,tsconfig}.json`、`compiler/tools/impact_scan.ts`（检查器与扫描器自身）；
  * - `library/`（内建与标准库包）；
  * - 除 `docs/design/archive/` 与 `perf_probes/` 外的全仓任意 `.jn` / `.jni` / `.toml`（被扫语料与包清单）。
- * 其余文件（如 `runtime/c99/`、`compiler/tests/` 下 TS 脚本、`compiler/tools/regress.ts`、`docs/` 下 Markdown、`formal/` 等）
+ * 其余文件（如 `compiler/src/fv/`、`runtime/c99/`、`compiler/tests/` 下 TS 脚本、`compiler/tools/regress.ts`、`docs/` 下 Markdown、`formal/` 等）
  * 不会改变 `check_file.ts` 的任何静态诊断输出，不纳入 `impactTreeKey`，避免无关改动打穿缓存。
  */
 export function isImpactTreeInputPath(p: string): boolean {
-  if (p.startsWith("compiler/src/")) return true;
+  if (p.startsWith("compiler/src/") && !p.startsWith("compiler/src/fv/")) return true;
   if (p === "compiler/package.json" || p === "compiler/tsconfig.json" || p === "compiler/tools/impact_scan.ts") return true;
   if (p.startsWith("library/")) return true;
   if (p.endsWith(".jn") || p.endsWith(".jni") || p.endsWith(".toml")) {

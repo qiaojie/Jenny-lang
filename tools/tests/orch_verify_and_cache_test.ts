@@ -19,11 +19,11 @@ import { fileURLToPath } from "node:url";
 import { isImpactNeutralPath, isImpactNeutralPathWith, isImpactScanExcludedPath, isImpactTreeInputPath, isRegressNeutralPath, isRegressNeutralPathWith, impactTreeKey } from "../lib/neutral_paths.ts";
 import { impactCacheArgs, runPreflight } from "../preflight.ts";
 import { extractRegressTimingBody, formalCacheUsable, impactCacheUsable, regressReusable, regressSkipDecision, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
-import { validateBatchWarnings } from "../orchestrator/store.ts";
+import { heavyGateLockPath, validateBatchWarnings } from "../orchestrator/store.ts";
 import { validateBatchSpec } from "../orchestrator/types.ts";
 import { startVerifyServer, runVerifyClient, VERIFY_TOKEN_ENV, VERIFY_URL_ENV } from "../orchestrator/verify_rpc.ts";
 import { promptImplementing } from "../orchestrator/prompts.ts";
-import { createContext, normalizeOptionNextStage, resolveSafeSessionId, runBatch } from "../orchestrator/state_machine.ts";
+import { createContext, normalizeOptionNextStage, resolveSafeSessionId, runBatch, stepTask } from "../orchestrator/state_machine.ts";
 import { main as orchMain } from "../orchestrator.ts";
 import type {
   AgentReceipt, LarkMessage, Notifier, PrepareResult, RunAgentOpts, RunAgentResult,
@@ -816,7 +816,7 @@ try {
     timingLogText.includes("♻ 复用") &&
     timingLogText.includes("T-20261206-v | ACCEPTING |") &&
     timingLogText.includes("E16x") &&
-    logs.some((l) => l.includes("回归耗时明细：.orchestrator/logs/B-20261206-v/regress_timings.log")) &&
+    logs.some((l) => l.replaceAll("\\", "/").includes("回归耗时明细：.orchestrator/logs/B-20261206-v/regress_timings.log")) &&
     (tv.measurements["自检分步耗时"] ?? "").includes("regress"),
     timingLogText + "\n---\n" + JSON.stringify(tv.measurements));
 
@@ -921,6 +921,8 @@ try {
     isImpactTreeInputPath("docs/tests/c4_probes/m01.jn") &&
     isImpactTreeInputPath("docs/log/stray.jn") &&
     !isImpactTreeInputPath("docs/tests/c4_probes/perf_probes/d02_900.jn") &&
+    !isImpactTreeInputPath("compiler/src/fv/vir.ts") &&
+    !isImpactTreeInputPath("compiler/src/fv/index.ts") &&
     !isImpactTreeInputPath("runtime/c99/jenny_rt.c") &&
     !isImpactTreeInputPath("compiler/tests/c99_rt/run_tests.ts") &&
     !isImpactTreeInputPath("compiler/tools/regress.ts") &&
@@ -935,6 +937,7 @@ try {
   const nC0 = G(rNarrow, ["rev-parse", "HEAD"]).trim();
   const nK0 = impactTreeKey(rNarrow, nC0);
   put(rNarrow, "runtime/c99/jenny_gc.c", "int x = 1;\n");
+  put(rNarrow, "compiler/src/fv/vir.ts", "export const fv = 1;\n");
   put(rNarrow, "compiler/tests/c99_rt/run_tests.ts", "export {};\n");
   put(rNarrow, "compiler/tools/regress.ts", "export {};\n");
   put(rNarrow, "docs/design/specs/tests/regression_catalog.md", "# cat\n");
@@ -958,9 +961,10 @@ try {
   // 通过软链复用真实编译器源码与标准库，只放自定义探针目录测试过滤与同键去重
   G(REPO, ["rev-parse", "HEAD"]);
   const { symlinkSync } = await import("node:fs");
-  symlinkSync(join(REPO, "compiler", "src"), join(rSameTree, "compiler", "src"));
-  symlinkSync(join(REPO, "compiler", "node_modules"), join(rSameTree, "compiler", "node_modules"));
-  symlinkSync(join(REPO, "library"), join(rSameTree, "library"));
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  symlinkSync(join(REPO, "compiler", "src"), join(rSameTree, "compiler", "src"), linkType);
+  symlinkSync(join(REPO, "compiler", "node_modules"), join(rSameTree, "compiler", "node_modules"), linkType);
+  symlinkSync(join(REPO, "library"), join(rSameTree, "library"), linkType);
   put(rSameTree, "docs/tests/demo_probes/normal.jn", "fn main() -> i64 { return 42 }\n");
   put(rSameTree, "docs/tests/demo_probes/perf_probes/skipped_900.jn", "this is invalid syntax that would fail if scanned\n");
   const sameCache = join(tmp, "same_key_cache");
@@ -1005,6 +1009,141 @@ try {
     resolveSafeSessionId(mockTaskState, "reviewSessionId", "claude") === "claude-sid-001" &&
     resolveSafeSessionId(mockTaskState, "implSessionId", "agy") === "agy-sid-002" &&
     resolveSafeSessionId(mockTaskState, "implSessionId", "claude") === undefined);
+
+  // -------------------------------------------------------------------------
+  // [11] PREFLIGHT 文档早退保活 lastPreflightRegress + 重型门禁锁等待不计入测试耗时
+  // -------------------------------------------------------------------------
+  console.log("\n[11] PREFLIGHT 早退保活回归缓存 + 重型门禁锁等待不计入 testMs");
+  const rBug = join(tmp, "bugfix_repo");
+  const rBugBare = join(tmp, "bugfix_bare.git");
+  const rBugWts = join(tmp, "bugfix_wts");
+  initGitRepo(rBug);
+  put(rBug, "compiler/src/b.ts", "export const b = 1;\n");
+  put(rBug, "docs/handoff/T-20261214-bf.md", "# T-20261214-bf\n");
+  put(rBug, "docs/orchestrator/batches/B-20261214-bf/batch.json", JSON.stringify({
+    schema_version: 1,
+    batch_id: "B-20261214-bf",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: false,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "agy", impl_agent_id: "agy-code",
+      accept_cli: "claude", accept_agent_id: "claude-acceptance",
+      max_preflight_retries: 2, max_auto_rework: 1,
+      impl_timeout_sec: 120, accept_timeout_sec: 120,
+    },
+    tasks: [{ id: "T-20261214-bf", title: "保活回归缓存与锁耗时剔除", handoff_path: "docs/handoff/T-20261214-bf.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(rBug, "docs/orchestrator/batches/B-20261214-bf/plan.md", "# B-20261214-bf\n");
+  G(rBug, ["add", "-A"]);
+  G(rBug, ["commit", "-q", "-m", "init"]);
+  G(tmp, ["clone", "-q", "--bare", rBug, rBugBare]);
+  G(rBug, ["remote", "add", "origin", rBugBare]);
+  G(rBug, ["fetch", "-q", "origin"]);
+
+  let bfRegressCalls = 0;
+  let bfPfCalls = 0;
+  let bfImplTurn = 0;
+  const bfLogs: string[] = [];
+  const bfRunner: WorkerRunner = {
+    ...mockRunner,
+    name: "mock-bf",
+    async prepareWorkspace(taskId, baseRef): Promise<PrepareResult> {
+      const wt = join(rBugWts, "orch-" + taskId);
+      const branch = "orch/" + taskId;
+      mkdirSync(rBugWts, { recursive: true });
+      G(rBug, ["worktree", "add", "--no-track", "-b", branch, wt, baseRef]);
+      return { worktreePath: wt, branch, reused: false };
+    },
+    async pushWorkBranch(wt: string, branch: string): Promise<void> {
+      G(wt, ["push", "-q", "origin", "refs/heads/" + branch + ":refs/heads/" + branch]);
+    },
+    async runCommand(cwd, cmd) {
+      if (cmd.includes("tools/preflight.ts")) {
+        const m = /--json\s+'([^']+)'/.exec(cmd);
+        const head = G(cwd, ["rev-parse", "HEAD"]).trim();
+        const mb = G(cwd, ["merge-base", "origin/develop", "HEAD"]).trim();
+        const isClosureSkipped = cmd.includes("--skip-closure");
+        if (!isClosureSkipped) bfPfCalls++;
+        // 首次 PREFLIGHT 模拟第 2 项三件套文档缺失提前失败（exit 1），第二次通过
+        const exitCode = !isClosureSkipped && bfPfCalls === 1 ? 1 : 0;
+        if (m !== null) {
+          writeFileSync(m[1]!, JSON.stringify({
+            task: "T-20261214-bf", base: "origin/develop", mergeBase: mb, head, exitCode,
+            checks: [{ id: 2, name: "三件套闭环核对", status: exitCode === 0 ? "pass" : "fail", lines: [], durationMs: 5 }],
+            formal: { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 },
+          }));
+        }
+        return { code: exitCode, stdout: exitCode === 0 ? "ok" : "三件套缺完成情况汇总", stderr: "" };
+      }
+      if (cmd.includes("node tools/regress.ts --catalog")) return { code: 0, stdout: "ok", stderr: "" };
+      if (cmd.includes("node tools/regress.ts")) {
+        bfRegressCalls++;
+        return { code: 0, stdout: "| E1 | 词法 | ✅ | 0.1s | ok |\n50 / 50 项通过\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      bfImplTurn++;
+      if (bfImplTurn === 1) {
+        put(opts.cwd, "compiler/src/b.ts", "export const b = 2;\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[agy-code] feat: code\n\nAgent: agy-code\nTask: T-20261214-bf\n"]);
+        const vr = await runVerifyClient({ env: opts.env ?? {} });
+        if (vr.exitCode !== 0) throw new Error("verify failed: " + vr.output);
+      } else {
+        put(opts.cwd, "docs/handoff/T-20261214-bf.md", "# T-20261214-bf\n\n## 完成情况汇总\n已补。\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[agy-code] docs: add closure\n\nAgent: agy-code\nTask: T-20261214-bf\n"]);
+      }
+      const sha = G(opts.cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+      const receipt: AgentReceipt = {
+        verdict: "PASS",
+        summary: "turn " + bfImplTurn,
+        commit: sha,
+        unexpected_notes: [],
+      };
+      return { code: 0, receipt, sessionId: "bf-s" + bfImplTurn, rawLogPath: "" };
+    },
+    async cleanupWorkspace(): Promise<void> {},
+  };
+  const bfCtx = createContext({ root: rBug, batchId: "B-20261214-bf", runner: bfRunner, notifier: noopNotifier, opts: { log: (s) => bfLogs.push(s) } });
+  const bfTask = bfCtx.state.tasks["T-20261214-bf"]!;
+  // PENDING -> PREPARE -> IMPLEMENTING (verify caches regress) -> PREFLIGHT #1 (doc fail, exit 1)
+  for (let step = 0; step < 6 && bfTask.state !== "PREFLIGHT" && bfTask.state !== "BLOCKED_HUMAN"; step++) {
+    await stepTask(bfCtx, bfTask);
+  }
+  const cachedAfterVerify = bfTask.lastPreflightRegress?.headCommit;
+  await stepTask(bfCtx, bfTask); // PREFLIGHT #1 fails with preflightCode=1 -> back to IMPLEMENTING
+  const cachedAfterDocFail = bfTask.lastPreflightRegress?.headCommit;
+  await stepTask(bfCtx, bfTask); // IMPLEMENTING turn 2: doc-only fix -> PREFLIGHT #2
+  // 预占重型门禁锁 350ms，检验 PREFLIGHT #2 等锁耗时不计入 testMsTotal，且复用缓存 0 重跑 regress
+  const lp = heavyGateLockPath(rBug);
+  mkdirSync(dirname(lp), { recursive: true });
+  writeFileSync(lp, JSON.stringify({ pid: process.pid, batch: "other", task: "other", phase: "VERIFY", at: new Date().toISOString() }), "utf8");
+  const testMsBeforePf2 = bfTask.testMsTotal ?? 0;
+  const wallStart = Date.now();
+  const unlockTimer = setTimeout(() => { try { rmSync(lp, { force: true }); } catch { /* ignore */ } }, 350);
+  try {
+    await stepTask(bfCtx, bfTask); // PREFLIGHT #2
+  } finally {
+    clearTimeout(unlockTimer);
+    try { rmSync(lp, { force: true }); } catch { /* ignore */ }
+  }
+  const wallMs = Date.now() - wallStart;
+  const pf2TestMs = (bfTask.testMsTotal ?? 0) - testMsBeforePf2;
+  expect("Bug A：PREFLIGHT 第 2 项文档失败提前退出不清空 lastPreflightRegress，补文档后复用缓存总 regressCalls === 1",
+    cachedAfterVerify !== undefined &&
+    cachedAfterDocFail === cachedAfterVerify &&
+    bfTask.state === "ACCEPTING" &&
+    bfRegressCalls === 1 &&
+    (bfTask.measurements["preflight"] ?? "").includes("复用"),
+    JSON.stringify({ cachedAfterVerify, cachedAfterDocFail, state: bfTask.state, bfRegressCalls, pf: bfTask.measurements["preflight"] }));
+  expect("Bug B：重型门禁锁排队等待不计入 PREFLIGHT testMs（剔除等待 >= 1s、pf2TestMs < wallMs / 2 且打印等锁提示）",
+    wallMs - pf2TestMs >= 1000 && pf2TestMs < wallMs / 2 && bfLogs.some((l) => l.includes("等锁") && l.includes("不计入测试耗时")),
+    JSON.stringify({ wallMs, pf2TestMs, waitLogs: bfLogs.filter((l) => l.includes("门禁锁")) }));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

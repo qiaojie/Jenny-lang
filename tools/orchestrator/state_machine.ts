@@ -1481,24 +1481,31 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
     const shortSha = shortOf(headSha);
     const timings: GateTiming[] = [];
     const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[实施自检] " + s), timings, regressLogPath: regressTimingsLogPath(ctx), stageLabel: "VERIFY" };
-    const t0 = nowOf(ctx).getTime();
+    const tLockReq = nowOf(ctx).getTime();
+    let t0 = 0;
+    let lockWaitMs = 0;
     const g = await withHeavyGateLock(
       ctx.root,
       { batch: ctx.spec.batch_id, task: t.id, phase: "VERIFY" },
-      () => runPreflightGate(env, {
-        worktree: wt,
-        taskId: t.id,
-        baseRef: effectiveBaseRef(ctx),
-        skipRegress: d.skip_regress === true,
-        ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }),
-        skipClosure: !req.fullPreflight,
-        ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
-        ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
-        ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
-      }),
+      async () => {
+        t0 = nowOf(ctx).getTime();
+        lockWaitMs = Math.max(0, t0 - tLockReq);
+        if (lockWaitMs >= 1000) log(ctx, t.id + "：[实施自检] 已拿到重型门禁锁（等锁 " + formatDurationMs(lockWaitMs) + "，不计入测试耗时）");
+        return runPreflightGate(env, {
+          worktree: wt,
+          taskId: t.id,
+          baseRef: effectiveBaseRef(ctx),
+          skipRegress: d.skip_regress === true,
+          ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }),
+          skipClosure: !req.fullPreflight,
+          ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
+          ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
+          ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
+        });
+      },
       { onWait: (h, ms) => { log(ctx, t.id + "：[实施自检] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
     );
-    const elapsedMs = Math.max(0, nowOf(ctx).getTime() - t0);
+    const elapsedMs = t0 > 0 ? Math.max(0, nowOf(ctx).getTime() - t0) : 0;
     const elapsedText = (elapsedMs / 1000).toFixed(1) + "s";
 
     // 会话关闭防线：会话已关闭时绝对不改写任务状态或落盘，丢弃迟到结果
@@ -1667,20 +1674,26 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const timings: GateTiming[] = [];
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[预检] " + s), timings, regressLogPath: regressTimingsLogPath(ctx), stageLabel: "PREFLIGHT" };
   alignBaseBeforePreflight(ctx, t);
-  const t0 = nowOf(ctx).getTime();
+  const tLockReq = nowOf(ctx).getTime();
+  let t0 = 0;
   const g = await withHeavyGateLock(
     ctx.root,
     { batch: ctx.spec.batch_id, task: t.id, phase: "PREFLIGHT" },
-    () => runPreflightGate(env, {
-      worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true,
-      ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }),
-      ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
-      ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
-      ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
-    }),
+    async () => {
+      t0 = nowOf(ctx).getTime();
+      const lockWaitMs = Math.max(0, t0 - tLockReq);
+      if (lockWaitMs >= 1000) log(ctx, t.id + "：[预检] 已拿到重型门禁锁（等锁 " + formatDurationMs(lockWaitMs) + "，不计入测试耗时）");
+      return runPreflightGate(env, {
+        worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true,
+        ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }),
+        ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
+        ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
+        ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
+      });
+    },
     { onWait: (h, ms) => { log(ctx, t.id + "：[预检] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
   );
-  const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
+  const testMs = t0 > 0 ? Math.max(0, nowOf(ctx).getTime() - t0) : 0;
   t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
   if (timings.length > 0) t.measurements["预检分步耗时"] = renderTimings(timings);
   if (g.regressSwitchVoid !== undefined) t.measurements["skip_regress"] = "开关失效：" + g.regressSwitchVoid;
@@ -1696,9 +1709,11 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     delete t.lastPreflightFormal;
     delete t.measurements["formal"];
   }
-  // 全量 regress 全绿时的分项结果连同实测 HEAD 持久化，ACCEPTING 同一棵树时复用（只补跑 E16x）；本轮没有就清掉旧缓存（失败关闭）
+  // 全量 regress 全绿时的分项结果连同实测 HEAD 持久化，ACCEPTING 同一棵树时复用（只补跑 E16x）；
+  // 仅当 preflight 本身通过（preflightCode === 0）却未产出新缓存（如实际重跑 regress 失败或切至跳过/定向）时才清旧缓存；
+  // 若 preflight 提前失败（如第 2 项三件套文档缺失，尚未进入 regress），保留先前有效提交的缓存（下次仍由 regressReusable 严格核对中性路径）
   if (g.regressCache !== undefined) t.lastPreflightRegress = g.regressCache;
-  else delete t.lastPreflightRegress;
+  else if (g.preflightCode === 0) delete t.lastPreflightRegress;
   // preflight 第 6 项 impact_scan 通过且 0 预测外变化时持久化，ACCEPTING 同提交且 mergeBase 未变时复用；否则清旧缓存（失败关闭）
   if (g.impact !== undefined) t.lastPreflightImpact = g.impact;
   else delete t.lastPreflightImpact;
@@ -2135,14 +2150,20 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       save(ctx, t);
       factsText = delta !== null && delta.valid ? delta.summaryLine + "\n" + baseFactsText : baseFactsText;
     } else {
-      const tFacts0 = nowOf(ctx).getTime();
+      const tFactsLockReq = nowOf(ctx).getTime();
+      let tFacts0 = 0;
       const facts = await withHeavyGateLock(
         ctx.root,
         { batch: ctx.spec.batch_id, task: t.id, phase: "ACCEPTING" },
-        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }), ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }), ...(d.fuzz_gc_fault === undefined ? {} : { fuzzGcFault: d.fuzz_gc_fault }), ...(d.fuzz_gc_fault_n === undefined ? {} : { fuzzGcFaultN: d.fuzz_gc_fault_n }) }),
+        async () => {
+          tFacts0 = nowOf(ctx).getTime();
+          const lockWaitMs = Math.max(0, tFacts0 - tFactsLockReq);
+          if (lockWaitMs >= 1000) log(ctx, t.id + "：[验收事实] 已拿到重型门禁锁（等锁 " + formatDurationMs(lockWaitMs) + "，不计入测试耗时）");
+          return computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }), ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }), ...(d.fuzz_gc_fault === undefined ? {} : { fuzzGcFault: d.fuzz_gc_fault }), ...(d.fuzz_gc_fault_n === undefined ? {} : { fuzzGcFaultN: d.fuzz_gc_fault_n }) });
+        },
         { onWait: (h, ms) => { log(ctx, t.id + "：[验收事实] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
       );
-      factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
+      factsTestMs = tFacts0 > 0 ? Math.max(0, nowOf(ctx).getTime() - tFacts0) : 0;
       t.testMsTotal = (t.testMsTotal ?? 0) + factsTestMs;
       exportDir = facts.exportDir;
       baseDir = facts.baseDir ?? "";

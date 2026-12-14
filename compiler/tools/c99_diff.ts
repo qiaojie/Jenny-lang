@@ -303,7 +303,7 @@ function parseCli(argv: readonly string[]): CliOptions {
   let jobs =
     Number.isInteger(envJobs) && envJobs >= 1 && envJobs <= 64
       ? envJobs
-      : detectAutoConcurrency({ perWorkerMB: 640, maxCap: 16 }).jobs;
+      : detectAutoConcurrency({ perWorkerMB: 480, maxCap: 16 }).jobs;
   let filter: string | null = null;
   let sanitize = false;
   let bits32 = false;

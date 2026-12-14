@@ -397,7 +397,7 @@ async function main(): Promise<void> {
     if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsRaw}`);
     jobs = n;
   } else {
-    const auto = detectAutoConcurrency({ perWorkerMB: 768 });
+    const auto = detectAutoConcurrency({ perWorkerMB: 512 });
     jobs = auto.jobs;
     autoJobsNote = `，${formatAutoConcurrencyNote(auto)}`;
   }

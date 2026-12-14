@@ -196,7 +196,7 @@ function caseCliFlagsAndTriggers(): void {
 
   // 2l（F1）经软链接绝对路径调用 regress.ts --only E3：必须正常执行并输出 E3 行，不得静默空输出退出 0
   const symDir = join(tmp, "lnk_compiler");
-  symlinkSync(compilerDir, symDir);
+  symlinkSync(compilerDir, symDir, process.platform === "win32" ? "junction" : "dir");
   const rgSym = spawnSync(process.execPath, [join(symDir, "tools", "regress.ts"), "--only", "E3"], { cwd: tmp, encoding: "utf8" });
   expect("2l F1 软链接绝对路径调用 regress.ts --only E3 正常输出 E3 并退出 0",
     rgSym.status === 0 && rgSym.stdout.includes("| E3 |") && rgSym.stdout.includes("1 / 1 项通过"),
@@ -399,6 +399,25 @@ function caseRuntimeAutoConcurrency(): void {
 
   const note = formatAutoConcurrencyNote(r2c4gTight);
   expect("5j formatAutoConcurrencyNote 含核数、空闲 GiB 与限制原因", note.includes("2 核") && note.includes("1.5/4.0 GiB") && note.includes("内存受限"), note);
+
+  // 5k 微调后预算：2 核 4G 空闲 1.8 GiB 时 regress（512 MiB）与单跑 c99_diff（480 MiB）均可稳定开 2 并发；降到 1.4 GiB 仍自动降档至 1 防 OOM
+  const r2c4gTunedOk = computeAutoConcurrency(
+    { platform: "linux", cpuCount: 2, totalMemBytes: 4 * GiB, availableMemBytes: Math.floor(1.8 * GiB), memSource: "proc_meminfo", parentJobs: 1 },
+    { perWorkerMB: 512 },
+  );
+  const r2c4gTunedTight = computeAutoConcurrency(
+    { platform: "linux", cpuCount: 2, totalMemBytes: 4 * GiB, availableMemBytes: Math.floor(1.4 * GiB), memSource: "proc_meminfo", parentJobs: 1 },
+    { perWorkerMB: 512 },
+  );
+  const rC99Tuned2c = computeAutoConcurrency(
+    { platform: "linux", cpuCount: 2, totalMemBytes: 4 * GiB, availableMemBytes: Math.floor(1.7 * GiB), memSource: "proc_meminfo", parentJobs: 1 },
+    { perWorkerMB: 480, maxCap: 16 },
+  );
+  expect(
+    "5k 2 核 4G 预算微调（regress=512M / c99_diff=480M）：1.7-1.8G 开 2 并发，1.4G 仍回落 1 防 OOM",
+    r2c4gTunedOk.jobs === 2 && r2c4gTunedTight.jobs === 1 && r2c4gTunedTight.limitedBy === "memory" && rC99Tuned2c.jobs === 2,
+    JSON.stringify({ r2c4gTunedOk, r2c4gTunedTight, rC99Tuned2c }),
+  );
 }
 
 try {
