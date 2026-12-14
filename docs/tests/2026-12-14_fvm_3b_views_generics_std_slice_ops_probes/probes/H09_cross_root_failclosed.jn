@@ -1,0 +1,66 @@
+// H09 维度4：不同根视图经 if 表达式 / if 语句重绑 / 循环重绑 / 私有内联多 return / T? 合并必须失败关闭；同根合并放行
+// EXPECT h09_if_expr unsupported
+// EXPECT h09_rebind unsupported
+// EXPECT h09_loop_rebind unsupported
+// EXPECT h09_inline_two_returns unsupported
+// EXPECT h09_opt_merge unsupported
+// EXPECT h09_same_root_ok verified
+fn choose(c: bool, a: []i32, b: []i32) -> []i32 {
+    if c {
+        return a
+    }
+    return b
+}
+
+@verify("full")
+pub fn h09_if_expr(c: bool, a: []i32, b: []i32) -> isize {
+    val r: []i32 = if c { a } else { b }
+    return r.len()
+}
+
+@verify("full")
+pub fn h09_rebind(c: bool, a: []i32, b: []i32) -> isize {
+    var r: []i32 = a
+    if c {
+        r = b
+    }
+    return r.len()
+}
+
+@verify("full")
+pub fn h09_loop_rebind(a: []i32, b: []i32, n: isize) -> isize
+    requires n >= 0
+{
+    var r: []i32 = a
+    var i: isize = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        r = b
+        i += 1
+    }
+    return r.len()
+}
+
+@verify("full")
+pub fn h09_inline_two_returns(c: bool, a: []i32, b: []i32) -> isize {
+    val r: []i32 = choose(c, a, b)
+    return r.len()
+}
+
+@verify("full")
+pub fn h09_opt_merge(c: bool, a: []i32, b: []i32) -> isize {
+    val o: ([]i32)? = if c { a } else { null }
+    val r: []i32 = o ?? b
+    return r.len()
+}
+
+@verify("full")
+pub fn h09_same_root_ok(c: bool, a: []i32) -> isize
+    requires a.len() >= 4
+    ensures result == 2 || result == 3
+{
+    val r: []i32 = if c { a.slice(0, 2) } else { a.slice(1, 3) }
+    return r.len()
+}

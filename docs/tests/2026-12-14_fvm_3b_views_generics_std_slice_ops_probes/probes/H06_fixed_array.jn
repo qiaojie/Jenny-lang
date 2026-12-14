@@ -1,0 +1,51 @@
+// H06 维度1：[N]T 值拷贝隔离 + as_mut_slice 写穿 + len 常量
+// EXPECT h06_copy_isolated verified
+// EXPECT h06_copy_wrong falsified goal=fn_ensures
+// EXPECT h06_view_through falsified goal=div_by_zero
+// EXPECT h06_len verified
+// EXPECT h06_oob falsified goal=index_bounds
+@verify("full")
+pub fn h06_copy_isolated() -> i32
+    ensures result == 1
+{
+    var a: [3]i32 = [1, 2, 3]
+    var b: [3]i32 = a
+    b[0] = 9
+    return a[0]
+}
+
+@verify("full")
+pub fn h06_copy_wrong() -> i32
+    ensures result == 9
+{
+    var a: [3]i32 = [1, 2, 3]
+    var b: [3]i32 = a
+    b[0] = 9
+    return a[0]
+}
+
+@verify("full")
+pub fn h06_view_through() -> i32 {
+    var a: [3]i32 = [1, 2, 3]
+    if true {
+        val v: mut []i32 = a.as_mut_slice()
+        v[1] = 0
+    }
+    return 10 / a[1]
+}
+
+@verify("full")
+pub fn h06_len() -> isize
+    ensures result == 4
+{
+    val a: [4]i32 = [0, 0, 0, 0]
+    return a.len()
+}
+
+@verify("full")
+pub fn h06_oob(i: isize) -> i32
+    requires i >= 0 && i <= 3
+{
+    val a: [3]i32 = [1, 2, 3]
+    return a[i]
+}

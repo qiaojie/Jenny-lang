@@ -16,6 +16,7 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type { GoalKind } from "./types.ts";
 import {
+  type RootId,
   type VirCfg,
   type VirCfgBlock,
   type VirCfgOp,
@@ -24,8 +25,10 @@ import {
   type VirFn,
   type VirGoal,
   type VirIntType,
+  type VirRootStorage,
   type VirStmt,
   type VirType,
+  buildViewBoundsExpr,
   virExprTy,
 } from "./vir.ts";
 
@@ -52,6 +55,7 @@ interface InlineRetTarget {
 
 interface CutCtx {
   readonly fn: VirFn;
+  readonly rootMap: ReadonlyMap<RootId, VirRootStorage>;
   readonly blocks: MutableBlock[];
   readonly blockMap: Map<string, MutableBlock>;
   readonly varTypes: Map<string, VirType>;
@@ -272,12 +276,38 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
     const ty = modifies.get(name)!;
     emitOp(ctx, { kind: "havoc", target: name, ty, span: spec.span });
   }
+  // F3 路径局部视图区间不变式重注入：对循环体内被重绑的含视图变量在 Havoc 后立即重注入区间不变式
+  for (const name of sortedModKeys) {
+    const vTree = ctx.fn.viewVarRoots.get(name);
+    if (vTree !== undefined && vTree.kind !== "none") {
+      const ty = modifies.get(name)!;
+      const bounds = buildViewBoundsExpr({ kind: "var", name, ty }, ty, vTree, ctx.rootMap, ctx.fn.targetBits);
+      if (bounds !== null) {
+        emitOp(ctx, { kind: "assume", expr: bounds, span: spec.span });
+      }
+    }
+  }
   // 重注入全部隐含不变式与用户不变式假设
   for (const imp of spec.implicitInvariants) {
     emitOp(ctx, { kind: "assume", expr: imp, span: spec.span });
   }
   for (const inv of spec.userInvariants) {
     emitOp(ctx, { kind: "assume", expr: inv.expr, span: inv.span });
+  }
+
+  // F1 修复（cs03）：在 Step 2 假设注入后、Step 3a condStmts 求值前采样 d0_i := dec.expr，
+  // 防止循环条件内带 mut 副作用调用偷改度量变量；非负断言仍严格留在 bodyBlock 内
+  const checkDecreases = ctx.fn.level === "full" && spec.decreases !== null && spec.decreases.length > 0;
+  const decOldVars: { readonly name: string; readonly ty: VirType; readonly span: SourceSpan; readonly label: string }[] = [];
+  if (checkDecreases && spec.decreases !== null) {
+    for (let i = 0; i < spec.decreases.length; i += 1) {
+      const dec = spec.decreases[i]!;
+      const dTy = virExprTy(dec.expr);
+      const dVar = freshTmp(ctx, `d0_${i}`);
+      ctx.varTypes.set(dVar, dTy);
+      emitOp(ctx, { kind: "assign", target: dVar, ty: dTy, value: dec.expr, span: dec.span });
+      decOldVars.push({ name: dVar, ty: dTy, span: dec.span, label: dec.label });
+    }
   }
 
   // 4. Step 3a (Cond)：在 Havoc + assume(I) 后、分叉前仅检查一次 cond 的隐式目标（MM3）
@@ -298,28 +328,20 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
   // 5. Step 3b (Inductive Step)：进入循环体分支
   ctx.curBlock = bodyBlock;
 
-  const checkDecreases = ctx.fn.level === "full" && spec.decreases !== null && spec.decreases.length > 0;
-  const decOldVars: { readonly name: string; readonly ty: VirType }[] = [];
-  if (checkDecreases && spec.decreases !== null) {
-    for (let i = 0; i < spec.decreases.length; i += 1) {
-      const dec = spec.decreases[i]!;
-      const dTy = virExprTy(dec.expr);
-      const dVar = freshTmp(ctx, `d0_${i}`);
-      ctx.varTypes.set(dVar, dTy);
-      emitOp(ctx, { kind: "assign", target: dVar, ty: dTy, value: dec.expr, span: dec.span });
+  if (checkDecreases) {
+    for (const d of decOldVars) {
       const nonneg: VirExpr = {
         kind: "binary",
         op: "<=",
         left: { kind: "math_int", value: 0n },
-        right: { kind: "var", name: dVar, ty: dTy },
+        right: { kind: "var", name: d.name, ty: d.ty },
         ty: { kind: "bool" },
         mathOnly: true,
       };
       emitOp(ctx, {
         kind: "assert",
-        goal: makeLoopGoal(ctx, "decreases_nonneg", dec.span, `循环入口停机度量非负: ${dec.label}`, nonneg, true),
+        goal: makeLoopGoal(ctx, "decreases_nonneg", d.span, `循环入口停机度量非负: ${d.label}`, nonneg, true),
       });
-      decOldVars.push({ name: dVar, ty: dTy });
     }
   }
 
@@ -750,10 +772,20 @@ export function cutLoopsToCfg(fn: VirFn): VirCfg {
     varTypes.set(p.name, p.ty);
     if (p.oldName !== null) varTypes.set(p.oldName, p.ty);
   }
+  const rootMap = new Map<RootId, VirRootStorage>();
+  const lenTy: VirIntType = { kind: "int", signed: true, bits: fn.targetBits, isPlatform: true };
+  for (const r of fn.roots) {
+    rootMap.set(r.root, r);
+    varTypes.set(r.lenVar, lenTy);
+    if (!varTypes.has(r.elemsVar)) {
+      varTypes.set(r.elemsVar, { kind: "array_storage", elem: r.elem });
+    }
+  }
 
   const entry: MutableBlock = { id: "entry_0", ops: [], term: null };
   const ctx: CutCtx = {
     fn,
+    rootMap,
     blocks: [entry],
     blockMap: new Map([[entry.id, entry]]),
     varTypes,

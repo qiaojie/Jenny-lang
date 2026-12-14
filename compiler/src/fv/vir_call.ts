@@ -25,37 +25,54 @@ import {
 import type { SourceSpan } from "../frontend/span.ts";
 import {
   FvLowerError,
+  applyTypeParamSubstMap,
   buildStructFieldUpdate,
   defaultDummyExpr,
   enumVariantAdtIds,
   lowerTypeToVir,
-  optionAdtIds,
-  registerOptionAdt,
+  registerOrderingAdt,
+  sanitizeSmtIdent,
   structAdtIds,
   typeContainsInvariantStruct,
+  virTypeContainsView,
 } from "./adt.ts";
+import { lowerClosedBuiltinCall } from "./builtins_model.ts";
 import { MAX_INLINE_DEPTH, type ModuleFnEntry } from "./call_graph.ts";
 import {
   type FnLowerCtx,
   type LocalVarEntry,
+  ROOT_TREE_NONE,
   coerceExprToType,
   declareLocal,
-  effectiveSelfType,
   exprResultType,
   freshTmp,
+  getExprRoot,
   lookupLocal,
   makeGoal,
   makeLexLtExpr,
+  registerUfDecl,
+  setExprRoot,
 } from "./vir_ctx.ts";
 import {
+  type RootId,
+  type ViewRootTree,
   type VirEnumType,
   type VirExpr,
   type VirIntType,
   type VirStmt,
   type VirStructType,
   type VirType,
+  buildViewBoundsExpr,
   virExprTy,
 } from "./vir.ts";
+import {
+  allocRootStorage,
+  buildElemRangeConstraintExpr,
+  buildRootTreeForSingleRoot,
+  collectAllSliceRoots,
+  extractMutSliceRoots,
+  unifyViewRootTrees,
+} from "./views.ts";
 
 // ============================================================================
 // 可变实参路径抽取与纯函数式写回（裸局部与嵌套结构体字段路径均自动入 S3 Modifies）
@@ -140,12 +157,13 @@ function writeBackMutPlace(
   newValue: VirExpr,
   span: SourceSpan,
   out: VirStmt[],
+  ctx?: FnLowerCtx,
 ): void {
   if (place.fieldPath.length === 0) {
     out.push({
       kind: "assign",
       target: place.root.virName,
-      value: coerceExprToType(newValue, place.root.ty, span),
+      value: coerceExprToType(newValue, place.root.ty, span, ctx),
       span,
     });
     return;
@@ -200,138 +218,112 @@ function lowerEnumTupleCtor(e: CallExpr, out: VirStmt[], ctx: FnLowerCtx): VirEx
 }
 
 // ============================================================================
-// 2. 封闭 char 纯标量内建方法表（R02 §1.3 第 9 条，未入表内建一律失败关闭）
+// 2. 协议 Trait 零公理未解释函数分派（Elem_T 上 Eq / Clone / Ord / Hash）
 // ============================================================================
 
-function charToU32Expr(ch: VirExpr): VirExpr {
-  const u32Ty: VirIntType = { kind: "int", signed: false, bits: 32 };
-  return { kind: "cast", operand: ch, fromTy: { kind: "char" }, toTy: u32Ty, ty: u32Ty };
-}
-
-function u32Const(n: number): VirExpr {
-  return { kind: "int_lit", value: BigInt(n), ty: { kind: "int", signed: false, bits: 32 } };
-}
-
-function u32Bin(op: "==" | "<=" | "<" | ">=" | ">", l: VirExpr, r: VirExpr): VirExpr {
-  return { kind: "binary", op, left: l, right: r, ty: { kind: "bool" } };
-}
-
-function lowerBuiltinCall(e: CallExpr, label: string, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
-  const u32Ty: VirIntType = { kind: "int", signed: false, bits: 32 };
-
-  if (label === "char.from_u32") {
-    if (e.args.length !== 1) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "char.from_u32 期望 1 个 u32 实参", e.span);
-    }
-    const rawArg = ctx.ops.lowerExpr(e.args[0]!.value, out, ctx);
-    const v = coerceExprToType(rawArg, u32Ty, e.args[0]!.span);
-    const optTy = registerOptionAdt({ kind: "char" }, ctx.adtState);
-    const ids = optionAdtIds({ kind: "char" });
-    const loRange = u32Bin("<=", v, u32Const(0xd7ff));
-    const hiRange: VirExpr = {
-      kind: "binary",
-      op: "&&",
-      left: u32Bin("<=", u32Const(0xe000), v),
-      right: u32Bin("<=", v, u32Const(0x10ffff)),
-      ty: { kind: "bool" },
-    };
-    const valid: VirExpr = { kind: "binary", op: "||", left: loRange, right: hiRange, ty: { kind: "bool" } };
-    const asChar: VirExpr = { kind: "cast", operand: v, fromTy: u32Ty, toTy: { kind: "char" }, ty: { kind: "char" } };
-    const someExpr: VirExpr = { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.someCtor, args: [asChar], ty: optTy };
-    const noneExpr: VirExpr = { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.noneCtor, args: [], ty: optTy };
-    return { kind: "ite", cond: valid, thenExpr: someExpr, elseExpr: noneExpr, ty: optTy };
+function lowerOpaqueTraitMethodCall(
+  e: CallExpr,
+  resolved: Extract<NonNullable<NonNullable<CallExpr["inst"]>["callee"]>, { kind: "trait_method" }>,
+  out: VirStmt[],
+  ctx: FnLowerCtx,
+): VirExpr {
+  if (resolved.isDyn) {
+    throw new FvLowerError(
+      "FV_UNSUPPORTED_CONSTRUCT",
+      `Phase 1 不支持 dyn 动态分发方法调用 \`${resolved.fn.name}\``,
+      e.span,
+    );
+  }
+  if (e.callee.kind !== "FieldExpr") {
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Trait 方法 \`${resolved.fn.name}\` 缺少接收者`, e.span);
+  }
+  if (resolved.fn.ret !== null && resolved.fn.ret.error !== null) {
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 不支持带错误通道的 Trait 方法 \`${resolved.fn.name}\``, e.span);
+  }
+  if (e.args.some((a) => a.mode === "mut" || a.name !== null)) {
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 协议 Trait 方法 \`${resolved.fn.name}\` 不支持 mut 或具名实参`, e.span);
   }
 
-  if (e.callee.kind === "FieldExpr" && label.startsWith("char.")) {
-    const methodName = label.slice("char.".length);
-    const recvVal = ctx.ops.lowerExpr(e.callee.target, out, ctx);
-    if (virExprTy(recvVal).kind !== "char") {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `内建方法 \`${label}\` 接收者非 char`, e.span);
-    }
-    const u = charToU32Expr(recvVal);
+  const recv = ctx.ops.lowerExpr(e.callee.target, out, ctx);
+  const recvTy = virExprTy(recv);
+  if (recvTy.kind !== "opaque_param") {
+    throw new FvLowerError(
+      "FV_UNSUPPORTED_CONSTRUCT",
+      `Phase 1 的 Trait 方法 \`${resolved.traitKey}.${resolved.fn.name}\` 仅支持不透明泛型元素 Elem_T（收到 ${recvTy.kind}）`,
+      e.span,
+    );
+  }
 
-    if (methodName === "len_utf8" && e.args.length === 0) {
-      const isizeTy: VirIntType = { kind: "int", signed: true, bits: ctx.targetBits, isPlatform: true };
-      const lit = (n: bigint): VirExpr => ({ kind: "int_lit", value: n, ty: isizeTy });
-      return {
-        kind: "ite",
-        cond: u32Bin("<=", u, u32Const(0x7f)),
-        thenExpr: lit(1n),
-        elseExpr: {
-          kind: "ite",
-          cond: u32Bin("<=", u, u32Const(0x7ff)),
-          thenExpr: lit(2n),
-          elseExpr: {
-            kind: "ite",
-            cond: u32Bin("<=", u, u32Const(0xffff)),
-            thenExpr: lit(3n),
-            elseExpr: lit(4n),
-            ty: isizeTy,
-          },
-          ty: isizeTy,
-        },
-        ty: isizeTy,
-      };
-    }
+  const traitName = resolved.traitKey.split(/::|\./).pop() ?? resolved.traitKey;
+  const method = resolved.fn.name;
+  const tClean = sanitizeSmtIdent(recvTy.name);
 
-    if (methodName === "is_ascii" && e.args.length === 0) {
-      return u32Bin("<=", u, u32Const(0x7f));
+  const recordFullTerminationTcb = (): void => {
+    if (ctx.level === "full") {
+      ctx.tcbEntries.push({
+        kind: "assumes_termination",
+        fnKey: ctx.fnKey,
+        calleeFnKey: `${resolved.traitKey}.${method}<${recvTy.name}>`,
+        span: e.span,
+        reason: `full 档假设泛型约束协议方法 ${traitName}.${method}<${recvTy.name}> 必然停机（零公理未解释函数建模）`,
+      });
     }
+  };
 
-    if (methodName === "is_ascii_digit" && e.args.length === 0) {
-      return {
-        kind: "binary",
-        op: "&&",
-        left: u32Bin("<=", u32Const(0x30), u),
-        right: u32Bin("<=", u, u32Const(0x39)),
-        ty: { kind: "bool" },
-      };
-    }
+  if (traitName === "Eq" && method === "eq" && e.args.length === 1) {
+    const rhs = coerceExprToType(ctx.ops.lowerExpr(e.args[0]!.value, out, ctx), recvTy, e.args[0]!.span, ctx);
+    const ufName = `uf_eq_Elem_${tClean}`;
+    const argTys = [recvTy, recvTy] as const;
+    registerUfDecl(ctx, { name: ufName, argTys, retTy: { kind: "bool" } });
+    recordFullTerminationTcb();
+    return { kind: "uf_call", fnName: ufName, argTys, args: [recv, rhs], ty: { kind: "bool" } };
+  }
 
-    if (methodName === "is_ascii_alphabetic" && e.args.length === 0) {
-      const upper: VirExpr = {
-        kind: "binary",
-        op: "&&",
-        left: u32Bin("<=", u32Const(0x41), u),
-        right: u32Bin("<=", u, u32Const(0x5a)),
-        ty: { kind: "bool" },
-      };
-      const lower: VirExpr = {
-        kind: "binary",
-        op: "&&",
-        left: u32Bin("<=", u32Const(0x61), u),
-        right: u32Bin("<=", u, u32Const(0x7a)),
-        ty: { kind: "bool" },
-      };
-      return { kind: "binary", op: "||", left: upper, right: lower, ty: { kind: "bool" } };
-    }
+  if (traitName === "Clone" && method === "clone" && e.args.length === 0) {
+    const ufName = `uf_clone_Elem_${tClean}`;
+    const argTys = [recvTy] as const;
+    registerUfDecl(ctx, { name: ufName, argTys, retTy: recvTy });
+    recordFullTerminationTcb();
+    return { kind: "uf_call", fnName: ufName, argTys, args: [recv], ty: recvTy };
+  }
 
-    if (methodName === "is_ascii_whitespace" && e.args.length === 0) {
-      // 严格按 R02 §1.3 第 9 条：{0x09, 0x0A, 0x0C, 0x0D, 0x20}，不含 0x0B
-      const codes = [0x09, 0x0a, 0x0c, 0x0d, 0x20];
-      let acc: VirExpr = u32Bin("==", u, u32Const(codes[0]!));
-      for (let i = 1; i < codes.length; i += 1) {
-        acc = {
-          kind: "binary",
-          op: "||",
-          left: acc,
-          right: u32Bin("==", u, u32Const(codes[i]!)),
-          ty: { kind: "bool" },
-        };
+  if (traitName === "Ord" && method === "cmp" && e.args.length === 1) {
+    const rhs = coerceExprToType(ctx.ops.lowerExpr(e.args[0]!.value, out, ctx), recvTy, e.args[0]!.span, ctx);
+    const ordTy = registerOrderingAdt(ctx.adtState);
+    const ufName = `uf_cmp_Elem_${tClean}`;
+    const argTys = [recvTy, recvTy] as const;
+    registerUfDecl(ctx, { name: ufName, argTys, retTy: ordTy });
+    recordFullTerminationTcb();
+    return { kind: "uf_call", fnName: ufName, argTys, args: [recv, rhs], ty: ordTy };
+  }
+
+  if (traitName === "Hash" && method === "hash" && e.args.length === 0) {
+    const u32Ty: VirIntType = { kind: "int", signed: false, bits: 32 };
+    const ufName = `uf_hash_Elem_${tClean}`;
+    const argTys = [recvTy] as const;
+    registerUfDecl(ctx, { name: ufName, argTys, retTy: u32Ty });
+    recordFullTerminationTcb();
+    const res: VirExpr = { kind: "uf_call", fnName: ufName, argTys, args: [recv], ty: u32Ty };
+    const rangePred = buildElemRangeConstraintExpr(res, u32Ty, ctx.adtState.defs);
+    if (rangePred !== null) {
+      if (ctx.inSpecExpr) {
+        if (ctx.specElemAssumes !== null) ctx.specElemAssumes.push(rangePred);
+      } else {
+        out.push({ kind: "assume", expr: rangePred, span: e.span });
       }
-      return acc;
     }
+    return res;
   }
 
   throw new FvLowerError(
     "FV_UNSUPPORTED_CONSTRUCT",
-    `FVM-3a 暂不支持内建方法 \`${label}\`（切片/数组与 P-42 原语留待 FVM-3b）`,
+    `Phase 1 暂不支持泛型 Trait 方法 \`${resolved.traitKey}.${method}\`（仅开放 Eq.eq / Clone.clone / Ord.cmp / Hash.hash）`,
     e.span,
   );
 }
 
 // ============================================================================
-// 3. 实参对齐（接收者 + 位置/具名实参 + 缺省默认实参，保持源码从左到右求值顺序）
+// 3. 实参对齐（泛型实例化 + 接收者 + 位置/具名实参 + 缺省默认实参 + 视图根追踪）
 // ============================================================================
 
 interface BoundCallArg {
@@ -339,7 +331,19 @@ interface BoundCallArg {
   readonly paramTy: VirType;
   readonly value: VirExpr;
   readonly preSnap: VirExpr;
+  readonly rootTree: ViewRootTree;
+  readonly mutSliceRoots: ReadonlySet<RootId>;
   readonly mutPlace: MutPlaceTarget | null;
+}
+
+function collectMutSliceRootsChecked(ty: VirType, tree: ViewRootTree, span: SourceSpan): Set<RootId> {
+  const roots = new Set<RootId>();
+  try {
+    extractMutSliceRoots(ty, tree, roots);
+  } catch {
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "无法静态确定可变切片实参的唯一底层视图根", span);
+  }
+  return roots;
 }
 
 function bindCallArguments(
@@ -347,51 +351,99 @@ function bindCallArguments(
   callee: ModuleFnEntry,
   out: VirStmt[],
   ctx: FnLowerCtx,
-): { readonly bound: readonly BoundCallArg[]; readonly calleeRetTy: VirType } {
+): {
+  readonly bound: readonly BoundCallArg[];
+  readonly calleeRetTy: VirType;
+  readonly calleeTypeSubst: ReadonlyMap<string, TypeExpr> | null;
+} {
   const fn = callee.declFn;
-  if (fn.typeParams.length > 0) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持调用泛型函数 \`${callee.displayName}\``, e.span);
-  }
   if (fn.variadic !== null) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持变参函数 \`${callee.displayName}\``, e.span);
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持变参函数 \`${callee.displayName}\``, e.span);
   }
   if (fn.isAsync || fn.isIter) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持 async/iter 函数 \`${callee.displayName}\``, e.span);
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持 async/iter 函数 \`${callee.displayName}\``, e.span);
   }
   if (fn.ret !== null && fn.ret.error !== null) {
-    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持错误返回类型调用 \`${callee.displayName}\``, e.span);
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持错误返回类型调用 \`${callee.displayName}\``, e.span);
   }
 
-  const calleeRetTy: VirType =
-    fn.ret !== null ? lowerTypeToVir(fn.ret.type, ctx.adtState, fn.ret.span, callee.selfType) : { kind: "unit" };
-
-  const paramTypes: VirType[] = fn.params.map((p) => {
-    const rawT: TypeExpr | null = p.isSelf ? callee.selfType : p.type;
-    if (rawT === null) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法确定被调方 \`${callee.displayName}\` 形参 \`${p.name}\` 类型`, p.span);
+  // 泛型函数调用实例化：构建被调方类型形参 -> 调用方类型实参映射（兼容嵌套内联代换）
+  let calleeTypeSubst: Map<string, TypeExpr> | null = null;
+  if (fn.typeParams.length > 0) {
+    for (const tp of fn.typeParams) {
+      if (tp.isConst || tp.isPack) {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          `Phase 1 暂不支持 const/pack 泛型函数调用 \`${callee.displayName}\``,
+          e.span,
+        );
+      }
     }
-    return lowerTypeToVir(rawT, ctx.adtState, p.span, callee.selfType);
-  });
+    const rawTypeArgs: readonly TypeExpr[] = e.inst?.call?.dictArgs ?? e.typeArgs ?? [];
+    if (rawTypeArgs.length !== fn.typeParams.length) {
+      throw new FvLowerError(
+        "FV_UNSUPPORTED_CONSTRUCT",
+        `泛型函数 \`${callee.displayName}\` 类型实参数量不匹配（期望 ${fn.typeParams.length}，收到 ${rawTypeArgs.length}）`,
+        e.span,
+      );
+    }
+    calleeTypeSubst = new Map<string, TypeExpr>();
+    for (let i = 0; i < fn.typeParams.length; i += 1) {
+      const mapped = applyTypeParamSubstMap(rawTypeArgs[i]!, ctx.adtState.typeParamSubst);
+      calleeTypeSubst.set(fn.typeParams[i]!.name, mapped);
+    }
+  }
+
+  const prevTypeSubst = ctx.adtState.typeParamSubst;
+  ctx.adtState.typeParamSubst = calleeTypeSubst;
+  let calleeRetTy: VirType;
+  let paramTypes: VirType[];
+  try {
+    calleeRetTy =
+      fn.ret !== null ? lowerTypeToVir(fn.ret.type, ctx.adtState, fn.ret.span, callee.selfType) : { kind: "unit" };
+    if (calleeRetTy.kind === "array") {
+      throw new FvLowerError(
+        "FV_UNSUPPORTED_CONSTRUCT",
+        `Phase 1 暂不支持返回定长数组 [N]T 的函数调用 \`${callee.displayName}\`（设计卡补充 FC）`,
+        e.span,
+      );
+    }
+    paramTypes = fn.params.map((p) => {
+      const rawT: TypeExpr | null = p.isSelf ? callee.selfType : p.type;
+      if (rawT === null) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法确定被调方 \`${callee.displayName}\` 形参 \`${p.name}\` 类型`, p.span);
+      }
+      return lowerTypeToVir(rawT, ctx.adtState, p.span, callee.selfType);
+    });
+  } finally {
+    ctx.adtState.typeParamSubst = prevTypeSubst;
+  }
 
   const hasReceiver = fn.params.length > 0 && fn.params[0]!.isSelf;
   const slots: (BoundCallArg | undefined)[] = new Array(fn.params.length).fill(undefined);
 
-  // 1. 若为实例方法，最先求值接收者（R01 §2.4）
+  // 1. 若为实例方法，最先求值接收者（规范 R01 §2.4）
   if (hasReceiver) {
     if (e.callee.kind !== "FieldExpr") {
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `方法 \`${callee.displayName}\` 缺少接收者表达式`, e.span);
     }
     const selfParam = fn.params[0]!;
     const selfTy = paramTypes[0]!;
-    const recvVal = coerceExprToType(ctx.ops.lowerExpr(e.callee.target, out, ctx), selfTy, e.callee.target.span);
+    const recvVal = coerceExprToType(ctx.ops.lowerExpr(e.callee.target, out, ctx), selfTy, e.callee.target.span, ctx);
+    const rootTree = getExprRoot(ctx, recvVal);
+    const mutSliceRoots = collectMutSliceRootsChecked(selfTy, rootTree, e.callee.target.span);
     const preTmp = freshTmp(ctx, "pre_self");
     out.push({ kind: "decl", name: preTmp, ty: selfTy, init: recvVal, span: e.callee.target.span });
+    if (rootTree.kind !== "none") ctx.viewVarRoots.set(preTmp, rootTree);
+    const preSnap: VirExpr = setExprRoot(ctx, { kind: "var", name: preTmp, ty: selfTy }, rootTree);
     const mutPlace = selfParam.mode === "mut" ? extractMutPlace(e.callee.target, ctx, e.callee.target.span) : null;
     slots[0] = {
       param: selfParam,
       paramTy: selfTy,
       value: recvVal,
-      preSnap: { kind: "var", name: preTmp, ty: selfTy },
+      preSnap,
+      rootTree,
+      mutSliceRoots,
       mutPlace,
     };
   }
@@ -414,15 +466,21 @@ function bindCallArguments(
     }
     const param = fn.params[targetIdx]!;
     const pTy = paramTypes[targetIdx]!;
-    const val = coerceExprToType(ctx.ops.lowerExpr(arg.value, out, ctx), pTy, arg.span);
+    const val = coerceExprToType(ctx.ops.lowerExpr(arg.value, out, ctx), pTy, arg.span, ctx);
+    const rootTree = getExprRoot(ctx, val);
+    const mutSliceRoots = collectMutSliceRootsChecked(pTy, rootTree, arg.span);
     const preTmp = freshTmp(ctx, `pre_${param.name}`);
     out.push({ kind: "decl", name: preTmp, ty: pTy, init: val, span: arg.span });
+    if (rootTree.kind !== "none") ctx.viewVarRoots.set(preTmp, rootTree);
+    const preSnap: VirExpr = setExprRoot(ctx, { kind: "var", name: preTmp, ty: pTy }, rootTree);
     const mutPlace = param.mode === "mut" ? extractMutPlace(arg.value, ctx, arg.span) : null;
     slots[targetIdx] = {
       param,
       paramTy: pTy,
       value: val,
-      preSnap: { kind: "var", name: preTmp, ty: pTy },
+      preSnap,
+      rootTree,
+      mutSliceRoots,
       mutPlace,
     };
   }
@@ -436,25 +494,34 @@ function bindCallArguments(
     }
     const pTy = paramTypes[i]!;
     const savedSelf = ctx.specSelfTypeOverride;
+    const savedSubst = ctx.adtState.typeParamSubst;
     ctx.specSelfTypeOverride = callee.selfType;
+    ctx.adtState.typeParamSubst = calleeTypeSubst;
     let defVal: VirExpr;
     try {
-      defVal = coerceExprToType(ctx.ops.lowerExpr(param.default, out, ctx), pTy, param.default.span);
+      defVal = coerceExprToType(ctx.ops.lowerExpr(param.default, out, ctx), pTy, param.default.span, ctx);
     } finally {
       ctx.specSelfTypeOverride = savedSelf;
+      ctx.adtState.typeParamSubst = savedSubst;
     }
+    const rootTree = getExprRoot(ctx, defVal);
+    const mutSliceRoots = collectMutSliceRootsChecked(pTy, rootTree, e.span);
     const preTmp = freshTmp(ctx, `pre_${param.name}`);
     out.push({ kind: "decl", name: preTmp, ty: pTy, init: defVal, span: e.span });
+    if (rootTree.kind !== "none") ctx.viewVarRoots.set(preTmp, rootTree);
+    const preSnap: VirExpr = setExprRoot(ctx, { kind: "var", name: preTmp, ty: pTy }, rootTree);
     slots[i] = {
       param,
       paramTy: pTy,
       value: defVal,
-      preSnap: { kind: "var", name: preTmp, ty: pTy },
+      preSnap,
+      rootTree,
+      mutSliceRoots,
       mutPlace: null,
     };
   }
 
-  return { bound: slots as BoundCallArg[], calleeRetTy };
+  return { bound: slots as BoundCallArg[], calleeRetTy, calleeTypeSubst };
 }
 
 // ============================================================================
@@ -466,6 +533,7 @@ function lowerBoundedInlineCall(
   callee: ModuleFnEntry,
   bound: readonly BoundCallArg[],
   calleeRetTy: VirType,
+  calleeTypeSubst: ReadonlyMap<string, TypeExpr> | null,
   out: VirStmt[],
   ctx: FnLowerCtx,
 ): VirExpr {
@@ -498,21 +566,36 @@ function lowerBoundedInlineCall(
     });
   }
 
-  // 在独立作用域中绑定被调方形参（不泄露调用方局部名，同时保留模块级常量与类型索引）
+  // 在独立作用域中绑定被调方形参（透传 ViewRootTree 与泛型代换，同时保留模块级常量与类型索引）
   const savedScopes = ctx.scopes.splice(0, ctx.scopes.length);
   const savedActiveSelf = ctx.activeSelfType;
+  const savedTypeSubst = ctx.adtState.typeParamSubst;
   const calleeScope = new Map<string, LocalVarEntry>();
   ctx.scopes.push(calleeScope);
   ctx.activeSelfType = callee.selfType;
+  ctx.adtState.typeParamSubst = calleeTypeSubst;
   ctx.inlineStack.push(callee.fnKey);
   ctx.inlineRetTyStack.push(calleeRetTy);
+  const retRoots: ViewRootTree[] = [];
+  ctx.inlineRetRootsStack.push(retRoots);
 
   const inlinedBody: VirStmt[] = [];
   const mutParamLocals: { readonly place: MutPlaceTarget; readonly local: LocalVarEntry }[] = [];
 
   try {
     for (const arg of bound) {
-      const loc = declareLocal(ctx, arg.param.name, arg.paramTy, arg.param.mode === "mut");
+      let loc: LocalVarEntry;
+      if (arg.paramTy.kind === "array") {
+        const baseLoc = declareLocal(ctx, arg.param.name, arg.paramTy, arg.param.mode === "mut", ROOT_TREE_NONE);
+        const storage = allocRootStorage(ctx, arg.param.name, arg.paramTy.elem, {
+          fixedLen: arg.paramTy.len,
+          elemsVarOverride: baseLoc.virName,
+        });
+        loc = { ...baseLoc, arrayRoot: storage.root };
+        ctx.scopes[ctx.scopes.length - 1]!.set(arg.param.name, loc);
+      } else {
+        loc = declareLocal(ctx, arg.param.name, arg.paramTy, arg.param.mode === "mut", arg.rootTree);
+      }
       inlinedBody.push({
         kind: "decl",
         name: loc.virName,
@@ -528,15 +611,21 @@ function lowerBoundedInlineCall(
     const body = callee.implFn!.body!;
     const tail = ctx.ops.lowerBlock(body, inlinedBody, ctx);
     if (tail !== null && retVar !== null) {
+      const coercedTail = coerceExprToType(tail, calleeRetTy, body.span, ctx);
+      if (virTypeContainsView(calleeRetTy)) {
+        retRoots.push(getExprRoot(ctx, coercedTail));
+      }
       inlinedBody.push({
         kind: "return",
-        value: coerceExprToType(tail, calleeRetTy, body.span),
+        value: coercedTail,
         span: body.span,
       });
     }
   } finally {
+    ctx.inlineRetRootsStack.pop();
     ctx.inlineRetTyStack.pop();
     ctx.inlineStack.pop();
+    ctx.adtState.typeParamSubst = savedTypeSubst;
     ctx.activeSelfType = savedActiveSelf;
     ctx.scopes.splice(0, ctx.scopes.length, ...savedScopes);
   }
@@ -551,14 +640,34 @@ function lowerBoundedInlineCall(
 
   // 将 mut 形参终值写回调用方位置（根变量 assign，自动纳入 loop_cut S3 Modifies）
   for (const m of mutParamLocals) {
-    writeBackMutPlace(m.place, { kind: "var", name: m.local.virName, ty: m.local.ty }, e.span, out);
+    if (m.place.fieldPath.length === 0 && virTypeContainsView(m.place.root.ty)) {
+      unifyViewRootTrees(m.place.root.rootTree, m.local.rootTree, e.span);
+    }
+    writeBackMutPlace(m.place, { kind: "var", name: m.local.virName, ty: m.local.ty }, e.span, out, ctx);
   }
 
-  return retVar !== null ? { kind: "var", name: retVar, ty: calleeRetTy } : { kind: "bool_lit", value: true };
+  if (retVar === null) {
+    return { kind: "bool_lit", value: true };
+  }
+  const retExpr: VirExpr = { kind: "var", name: retVar, ty: calleeRetTy };
+  if (virTypeContainsView(calleeRetTy)) {
+    if (retRoots.length === 0) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `内联助手 \`${callee.displayName}\` 返回视图缺少静态根溯源`, e.span);
+    }
+    let unified = retRoots[0]!;
+    for (let i = 1; i < retRoots.length; i += 1) {
+      unified = unifyViewRootTrees(unified, retRoots[i]!, e.span);
+    }
+    if (unified.kind !== "none") {
+      ctx.viewVarRoots.set(retVar, unified);
+      setExprRoot(ctx, retExpr, unified);
+    }
+  }
+  return retExpr;
 }
 
 // ============================================================================
-// 5. 自递归与模块化调用摘要（含跨档 AST 契约重译、S3 写回与跨档组合 TCB）
+// 5. 自递归与模块化调用摘要（含默认模式 mut []T 写回 x15/S3、视图返回 F3 与跨档 TCB）
 // ============================================================================
 
 function lowerModularOrSelfCall(
@@ -566,87 +675,81 @@ function lowerModularOrSelfCall(
   callee: ModuleFnEntry,
   bound: readonly BoundCallArg[],
   calleeRetTy: VirType,
+  calleeTypeSubst: ReadonlyMap<string, TypeExpr> | null,
   out: VirStmt[],
   ctx: FnLowerCtx,
 ): VirExpr {
   const isSelfCall = callee.fnKey === ctx.fnKey;
+  const savedTypeSubst = ctx.adtState.typeParamSubst;
+  ctx.adtState.typeParamSubst = calleeTypeSubst;
 
-  // 1. 模块内 pub 调用点 struct_invariant 校验（Site 4，封堵中途写坏不变式调同模块 pub fn）
-  if (
-    callee.moduleKey === ctx.moduleKey &&
-    callee.isPubInvariantBoundary &&
-    ctx.level !== "panic_free"
-  ) {
-    for (const arg of bound) {
-      ctx.ops.emitStructInvariantsForValue(
-        arg.preSnap,
-        arg.paramTy,
-        e.span,
-        `模块内 pub 调用点不变式 (${callee.displayName}.${arg.param.name})`,
-        "assert",
-        true,
-        out,
-        ctx,
-      );
-    }
-  }
-
-  const preSubst = new Map<string, VirExpr>();
-  for (const arg of bound) {
-    preSubst.set(arg.param.name, arg.preSnap);
-  }
-
-  // 2. 拆分被调方有效契约（requires / ensures，按调用方当前编码实时从 Core AST 降级，闭环 MVP-Q2）
-  const rawReqs: { readonly expr: Expr; readonly span: SourceSpan }[] = [];
-  const rawEnss: { readonly expr: Expr; readonly span: SourceSpan }[] = [];
-  for (const c of callee.effectiveContracts) {
-    if (c.kind === "RequiresClause") {
-      if (c.elseExpr !== null) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持被调方 \`${callee.displayName}\` 带 else 的 requires`, c.span);
+  try {
+    // 1. 模块内 pub 调用点 struct_invariant 校验（Site 4，封堵中途写坏不变式调同模块 pub fn）
+    if (
+      callee.moduleKey === ctx.moduleKey &&
+      callee.isPubInvariantBoundary &&
+      ctx.level !== "panic_free"
+    ) {
+      for (const arg of bound) {
+        ctx.ops.emitStructInvariantsForValue(
+          arg.preSnap,
+          arg.paramTy,
+          e.span,
+          `模块内 pub 调用点不变式 (${callee.displayName}.${arg.param.name})`,
+          "assert",
+          true,
+          out,
+          ctx,
+        );
       }
-      rawReqs.push({ expr: c.expr, span: c.span });
-    } else {
-      rawEnss.push({ expr: c.expr, span: c.span });
     }
-  }
 
-  for (let i = 0; i < rawReqs.length; i += 1) {
-    const req = rawReqs[i]!;
-    const reqExpr = ctx.ops.lowerSpecExprWithSubst(
-      req.expr,
-      preSubst,
-      null,
-      false,
-      null,
-      ctx,
-      null,
-      callee.selfType,
-    );
-    out.push({
-      kind: "assert",
-      goal: makeGoal(
-        ctx,
-        "callee_requires",
-        e.span,
-        `${isSelfCall ? "自递归" : "调用"}前置 requires #${i + 1} (${callee.displayName})`,
-        reqExpr,
-      ),
-    });
-  }
-
-  // 3. 自递归 full 档停机度量检验
-  if (isSelfCall && ctx.level === "full") {
-    if (ctx.rawDecreases === null || ctx.rawDecreases.length === 0) {
-      throw new FvLowerError(
-        "FV_MISSING_DECREASES",
-        `full 档自递归函数 \`${ctx.fnName}\` 必须声明 decreases 停机度量`,
-        e.span,
-      );
+    const preSubst = new Map<string, VirExpr>();
+    const allMutSliceRoots = new Set<RootId>();
+    const allArgRoots = new Set<RootId>();
+    for (const arg of bound) {
+      preSubst.set(arg.param.name, arg.preSnap);
+      for (const r of arg.mutSliceRoots) allMutSliceRoots.add(r);
+      collectAllSliceRoots(arg.rootTree, allArgRoots);
     }
-    const callDecs: VirExpr[] = [];
-    for (let i = 0; i < ctx.rawDecreases.length; i += 1) {
-      const decExpr = ctx.ops.lowerSpecExprWithSubst(
-        ctx.rawDecreases[i]!,
+
+    // 默认模式 mut []T 实参入前快照（供被调方 ensures 内的 old(s[i]) 读取，闭环 x15）
+    const preRootElems = new Map<RootId, string>();
+    for (const root of allMutSliceRoots) {
+      const storage = ctx.roots.get(root);
+      if (storage === undefined) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `找不到可变切片实参对应的根存储 ${root}`, e.span);
+      }
+      const preElemsName = freshTmp(ctx, "pre_elems");
+      const arrTy: VirType = { kind: "array_storage", elem: storage.elem };
+      out.push({
+        kind: "decl",
+        name: preElemsName,
+        ty: arrTy,
+        init: { kind: "var", name: storage.elemsVar, ty: arrTy },
+        span: e.span,
+      });
+      preRootElems.set(root, preElemsName);
+    }
+
+    // 2. 拆分被调方有效契约（requires / ensures，按调用方当前编码实时从 Core AST 降级，闭环 MVP-Q2）
+    const rawReqs: { readonly expr: Expr; readonly span: SourceSpan }[] = [];
+    const rawEnss: { readonly expr: Expr; readonly span: SourceSpan }[] = [];
+    for (const c of callee.effectiveContracts) {
+      if (c.kind === "RequiresClause") {
+        if (c.elseExpr !== null) {
+          throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持被调方 \`${callee.displayName}\` 带 else 的 requires`, c.span);
+        }
+        rawReqs.push({ expr: c.expr, span: c.span });
+      } else {
+        rawEnss.push({ expr: c.expr, span: c.span });
+      }
+    }
+
+    for (let i = 0; i < rawReqs.length; i += 1) {
+      const req = rawReqs[i]!;
+      const reqExpr = ctx.ops.lowerSpecExprWithSubst(
+        req.expr,
         preSubst,
         null,
         false,
@@ -654,87 +757,225 @@ function lowerModularOrSelfCall(
         ctx,
         null,
         callee.selfType,
+        null,
+        out,
       );
-      callDecs.push(decExpr);
-      const nonneg: VirExpr = {
-        kind: "binary",
-        op: "<=",
-        left: { kind: "math_int", value: 0n },
-        right: decExpr,
-        ty: { kind: "bool" },
-        mathOnly: true,
-      };
       out.push({
         kind: "assert",
-        goal: makeGoal(ctx, "decreases_nonneg", e.span, `自递归停机度量非负 #${i + 1}`, nonneg),
+        goal: makeGoal(
+          ctx,
+          "callee_requires",
+          e.span,
+          `${isSelfCall ? "自递归" : "调用"}前置 requires #${i + 1} (${callee.displayName})`,
+          reqExpr,
+        ),
       });
     }
-    const entryDecs: VirExpr[] = ctx.fnDecEntryVars.map((v, i) => ({
-      kind: "var",
-      name: v,
-      ty: virExprTy(callDecs[i]!),
-    }));
-    out.push({
-      kind: "assert",
-      goal: makeGoal(ctx, "decreases_strict", e.span, `自递归停机度量严格递减 (${ctx.fnName})`, makeLexLtExpr(callDecs, entryDecs)),
-    });
-  }
 
-  // 4. Havoc 返回值与全部 mut 实参（含 mut self 与嵌套字段路径），自动入 loop_cut Modifies（闭环 S3）
-  let retTmp: string | null = null;
-  const havocTargets: { readonly name: string; readonly ty: VirType }[] = [];
-  if (calleeRetTy.kind !== "unit") {
-    retTmp = freshTmp(ctx, "callret");
-    out.push({
-      kind: "decl",
-      name: retTmp,
-      ty: calleeRetTy,
-      init: defaultDummyExpr(calleeRetTy, ctx.adtState.defs),
-      span: e.span,
-    });
-    havocTargets.push({ name: retTmp, ty: calleeRetTy });
-  }
+    // 3. 自递归 full 档停机度量检验
+    if (isSelfCall && ctx.level === "full") {
+      if (ctx.rawDecreases === null || ctx.rawDecreases.length === 0) {
+        throw new FvLowerError(
+          "FV_MISSING_DECREASES",
+          `full 档自递归函数 \`${ctx.fnName}\` 必须声明 decreases 停机度量`,
+          e.span,
+        );
+      }
+      const callDecs: VirExpr[] = [];
+      for (let i = 0; i < ctx.rawDecreases.length; i += 1) {
+        const decExpr = ctx.ops.lowerSpecExprWithSubst(
+          ctx.rawDecreases[i]!,
+          preSubst,
+          null,
+          false,
+          null,
+          ctx,
+          null,
+          callee.selfType,
+          null,
+          out,
+        );
+        callDecs.push(decExpr);
+        const nonneg: VirExpr = {
+          kind: "binary",
+          op: "<=",
+          left: { kind: "math_int", value: 0n },
+          right: decExpr,
+          ty: { kind: "bool" },
+          mathOnly: true,
+        };
+        out.push({
+          kind: "assert",
+          goal: makeGoal(ctx, "decreases_nonneg", e.span, `自递归停机度量非负 #${i + 1}`, nonneg),
+        });
+      }
+      const entryDecs: VirExpr[] = ctx.fnDecEntryVars.map((v, i) => ({
+        kind: "var",
+        name: v,
+        ty: virExprTy(callDecs[i]!),
+      }));
+      out.push({
+        kind: "assert",
+        goal: makeGoal(ctx, "decreases_strict", e.span, `自递归停机度量严格递减 (${ctx.fnName})`, makeLexLtExpr(callDecs, entryDecs)),
+      });
+    }
 
-  const postMutExprs = new Map<string, VirExpr>();
-  const nestedWriteBacks: { readonly place: MutPlaceTarget; readonly postVar: string; readonly ty: VirType }[] = [];
-
-  for (const arg of bound) {
-    if (arg.mutPlace === null) continue;
-    if (arg.mutPlace.fieldPath.length === 0) {
-      havocTargets.push({ name: arg.mutPlace.root.virName, ty: arg.mutPlace.root.ty });
-      postMutExprs.set(arg.param.name, { kind: "var", name: arg.mutPlace.root.virName, ty: arg.paramTy });
-    } else {
-      const postTmp = freshTmp(ctx, `mutpost_${arg.param.name}`);
+    // 4. Havoc 返回值、全部 mut 实参及默认模式 mut []T 底层 elemsVar（保留 rootLen 不变，闭环 x15/S3）
+    let retTmp: string | null = null;
+    const havocTargets: { readonly name: string; readonly ty: VirType }[] = [];
+    if (calleeRetTy.kind !== "unit") {
+      retTmp = freshTmp(ctx, "callret");
       out.push({
         kind: "decl",
-        name: postTmp,
-        ty: arg.paramTy,
-        init: defaultDummyExpr(arg.paramTy, ctx.adtState.defs),
+        name: retTmp,
+        ty: calleeRetTy,
+        init: defaultDummyExpr(calleeRetTy, ctx.adtState.defs),
         span: e.span,
       });
-      havocTargets.push({ name: postTmp, ty: arg.paramTy });
-      postMutExprs.set(arg.param.name, { kind: "var", name: postTmp, ty: arg.paramTy });
-      nestedWriteBacks.push({ place: arg.mutPlace, postVar: postTmp, ty: arg.paramTy });
+      havocTargets.push({ name: retTmp, ty: calleeRetTy });
     }
-  }
 
-  if (havocTargets.length > 0) {
-    out.push({ kind: "havoc", targets: havocTargets, span: e.span });
-  }
-  for (const wb of nestedWriteBacks) {
-    writeBackMutPlace(wb.place, { kind: "var", name: wb.postVar, ty: wb.ty }, e.span, out);
-  }
+    const postMutExprs = new Map<string, VirExpr>();
+    const nestedWriteBacks: { readonly place: MutPlaceTarget; readonly postVar: string; readonly ty: VirType }[] = [];
+    const havocSeen = new Set<string>();
+    if (retTmp !== null) havocSeen.add(retTmp);
 
-  // 5. 注入后置假设 assume(callee.ensures) 与 pub 输出不变式 + 跨档组合 TCB 记账（MM4 / 补充 3）
-  const postSubst = new Map<string, VirExpr>(preSubst);
-  const oldSubst = new Map<string, VirExpr>(preSubst);
-  for (const [pName, postExpr] of postMutExprs.entries()) {
-    postSubst.set(pName, postExpr);
-  }
+    for (const arg of bound) {
+      if (arg.mutPlace === null) continue;
+      if (arg.mutPlace.fieldPath.length === 0) {
+        if (!havocSeen.has(arg.mutPlace.root.virName)) {
+          havocTargets.push({ name: arg.mutPlace.root.virName, ty: arg.mutPlace.root.ty });
+          havocSeen.add(arg.mutPlace.root.virName);
+        }
+        const postRef: VirExpr = setExprRoot(
+          ctx,
+          { kind: "var", name: arg.mutPlace.root.virName, ty: arg.paramTy },
+          arg.rootTree,
+        );
+        postMutExprs.set(arg.param.name, postRef);
+      } else {
+        const postTmp = freshTmp(ctx, `mutpost_${arg.param.name}`);
+        out.push({
+          kind: "decl",
+          name: postTmp,
+          ty: arg.paramTy,
+          init: defaultDummyExpr(arg.paramTy, ctx.adtState.defs),
+          span: e.span,
+        });
+        havocTargets.push({ name: postTmp, ty: arg.paramTy });
+        havocSeen.add(postTmp);
+        postMutExprs.set(arg.param.name, setExprRoot(ctx, { kind: "var", name: postTmp, ty: arg.paramTy }, arg.rootTree));
+        nestedWriteBacks.push({ place: arg.mutPlace, postVar: postTmp, ty: arg.paramTy });
+      }
+    }
 
-  if (isSelfCall) {
-    // 自递归仅在同次正在验证自身 ensures 时注入归纳假设
-    if ((ctx.level === "contracts" || ctx.level === "full") && rawEnss.length > 0) {
+    // x15 核心闭环：对默认模式 mut []T 实参指向的所有底层 elemsVar 执行 havoc（绝不 havoc rootLen）
+    for (const root of allMutSliceRoots) {
+      const storage = ctx.roots.get(root)!;
+      if (!havocSeen.has(storage.elemsVar)) {
+        havocTargets.push({ name: storage.elemsVar, ty: { kind: "array_storage", elem: storage.elem } });
+        havocSeen.add(storage.elemsVar);
+      }
+    }
+
+    if (havocTargets.length > 0) {
+      out.push({ kind: "havoc", targets: havocTargets, span: e.span });
+    }
+    for (const wb of nestedWriteBacks) {
+      writeBackMutPlace(wb.place, { kind: "var", name: wb.postVar, ty: wb.ty }, e.span, out, ctx);
+    }
+
+    // F3 路径局部视图区间不变式：对被 havoc 的 mut 视图参数与含视图返回值在当前路径发射 assume
+    for (const arg of bound) {
+      if (arg.mutPlace !== null && virTypeContainsView(arg.paramTy)) {
+        const postE = postMutExprs.get(arg.param.name)!;
+        const bnd = buildViewBoundsExpr(postE, arg.paramTy, arg.rootTree, ctx.roots, ctx.targetBits);
+        if (bnd !== null) out.push({ kind: "assume", expr: bnd, span: e.span });
+      }
+    }
+
+    let retRootTree: ViewRootTree = ROOT_TREE_NONE;
+    if (retTmp !== null && virTypeContainsView(calleeRetTy)) {
+      if (allArgRoots.size !== 1) {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          `返回视图的被调方 \`${callee.displayName}\` 必须有且仅有唯一输入视图根（当前识别到 ${allArgRoots.size} 个根，设计卡 FC-2 失败关闭）`,
+          e.span,
+        );
+      }
+      const onlyRoot = [...allArgRoots][0]!;
+      retRootTree = buildRootTreeForSingleRoot(calleeRetTy, onlyRoot);
+      ctx.viewVarRoots.set(retTmp, retRootTree);
+      const retBounds = buildViewBoundsExpr(
+        { kind: "var", name: retTmp, ty: calleeRetTy },
+        calleeRetTy,
+        retRootTree,
+        ctx.roots,
+        ctx.targetBits,
+      );
+      if (retBounds !== null) {
+        out.push({ kind: "assume", expr: retBounds, span: e.span });
+      }
+    }
+
+    // 5. 注入后置假设 assume(callee.ensures) 与 pub 输出不变式 + 跨档组合 TCB 记账（MM4 / 补充 3）
+    const postSubst = new Map<string, VirExpr>(preSubst);
+    const oldSubst = new Map<string, VirExpr>(preSubst);
+    for (const [pName, postExpr] of postMutExprs.entries()) {
+      postSubst.set(pName, postExpr);
+    }
+
+    const prevSpecRootSubst = ctx.specRootSubst;
+    ctx.specRootSubst = preRootElems.size > 0 ? preRootElems : null;
+    try {
+      if (isSelfCall) {
+        // 自递归仅在同次正在验证自身 ensures 时注入归纳假设
+        if ((ctx.level === "contracts" || ctx.level === "full") && rawEnss.length > 0) {
+          for (const ens of rawEnss) {
+            const ensExpr = ctx.ops.lowerSpecExprWithSubst(
+              ens.expr,
+              postSubst,
+              oldSubst,
+              true,
+              retTmp,
+              ctx,
+              null,
+              callee.selfType,
+              calleeRetTy,
+              out,
+            );
+            out.push({ kind: "assume", expr: ensExpr, span: e.span });
+          }
+        }
+        return retTmp !== null
+          ? setExprRoot(ctx, { kind: "var", name: retTmp, ty: calleeRetTy }, retRootTree)
+          : { kind: "bool_lit", value: true };
+      }
+
+      // 非自递归被调方：查询本次运行的真实证毕状态 calleeOutcomes
+      const outcome = ctx.calleeOutcomes.get(callee.fnKey);
+      const isCalleeTrusted = callee.trustedAttr !== undefined;
+      const calleeContractsVerified =
+        !isCalleeTrusted &&
+        outcome !== undefined &&
+        outcome.status === "verified" &&
+        (outcome.level === "contracts" || outcome.level === "full");
+      const calleeTermVerified =
+        !isCalleeTrusted &&
+        outcome !== undefined &&
+        outcome.status === "verified" &&
+        outcome.level === "full";
+
+      // 第 0 步补充 3：panic_free 调用方未检调用点 struct_invariant，若同模块 pub 被调方入口依赖 S.invariant，
+      // 即使被调方已以 contracts 证毕，其 ensures/输出不变式仍须记 unverified_ensures TCB！
+      const calleeReliesOnEntryInvariant =
+        callee.moduleKey === ctx.moduleKey &&
+        callee.isPubInvariantBoundary &&
+        bound.some((arg) => typeContainsInvariantStruct(arg.paramTy, ctx.typeIndex));
+      const panicFreeUncheckedEntryInv = ctx.level === "panic_free" && calleeReliesOnEntryInvariant;
+
+      let assumedAnyPost = false;
+
       for (const ens of rawEnss) {
         const ensExpr = ctx.ops.lowerSpecExprWithSubst(
           ens.expr,
@@ -745,123 +986,91 @@ function lowerModularOrSelfCall(
           ctx,
           null,
           callee.selfType,
+          calleeRetTy,
+          out,
         );
         out.push({ kind: "assume", expr: ensExpr, span: e.span });
-      }
-    }
-    return retTmp !== null ? { kind: "var", name: retTmp, ty: calleeRetTy } : { kind: "bool_lit", value: true };
-  }
-
-  // 非自递归被调方：查询本次运行的真实证毕状态 calleeOutcomes
-  const outcome = ctx.calleeOutcomes.get(callee.fnKey);
-  const isCalleeTrusted = callee.trustedAttr !== undefined;
-  const calleeContractsVerified =
-    !isCalleeTrusted &&
-    outcome !== undefined &&
-    outcome.status === "verified" &&
-    (outcome.level === "contracts" || outcome.level === "full");
-  const calleeTermVerified =
-    !isCalleeTrusted &&
-    outcome !== undefined &&
-    outcome.status === "verified" &&
-    outcome.level === "full";
-
-  // 第 0 步补充 3：panic_free 调用方未检调用点 struct_invariant，若同模块 pub 被调方入口依赖 S.invariant，
-  // 即使被调方已以 contracts 证毕，其 ensures/输出不变式仍须记 unverified_ensures TCB！
-  const calleeReliesOnEntryInvariant =
-    callee.moduleKey === ctx.moduleKey &&
-    callee.isPubInvariantBoundary &&
-    bound.some((arg) => typeContainsInvariantStruct(arg.paramTy, ctx.typeIndex));
-  const panicFreeUncheckedEntryInv = ctx.level === "panic_free" && calleeReliesOnEntryInvariant;
-
-  let assumedAnyPost = false;
-
-  for (const ens of rawEnss) {
-    const ensExpr = ctx.ops.lowerSpecExprWithSubst(
-      ens.expr,
-      postSubst,
-      oldSubst,
-      true,
-      retTmp,
-      ctx,
-      null,
-      callee.selfType,
-      calleeRetTy,
-    );
-    out.push({ kind: "assume", expr: ensExpr, span: e.span });
-    assumedAnyPost = true;
-  }
-
-  // pub 被调方的含不变式输出（返回值与 mut 实参）可 assume(S.invariant)，若未证毕则记入 TCB
-  if (callee.isPubInvariantBoundary) {
-    if (retTmp !== null && typeContainsInvariantStruct(calleeRetTy, ctx.typeIndex)) {
-      ctx.ops.emitStructInvariantsForValue(
-        { kind: "var", name: retTmp, ty: calleeRetTy },
-        calleeRetTy,
-        e.span,
-        `被调方返回不变式 (${callee.displayName})`,
-        "assume",
-        true,
-        out,
-        ctx,
-      );
-      assumedAnyPost = true;
-    }
-    for (const arg of bound) {
-      if (arg.mutPlace === null) continue;
-      if (typeContainsInvariantStruct(arg.paramTy, ctx.typeIndex)) {
-        const postE = postMutExprs.get(arg.param.name)!;
-        ctx.ops.emitStructInvariantsForValue(
-          postE,
-          arg.paramTy,
-          e.span,
-          `被调方 mut 输出不变式 (${callee.displayName}.${arg.param.name})`,
-          "assume",
-          true,
-          out,
-          ctx,
-        );
         assumedAnyPost = true;
       }
+
+      // pub 被调方的含不变式输出（返回值与 mut 实参）可 assume(S.invariant)，若未证毕则记入 TCB
+      if (callee.isPubInvariantBoundary) {
+        if (retTmp !== null && typeContainsInvariantStruct(calleeRetTy, ctx.typeIndex)) {
+          ctx.ops.emitStructInvariantsForValue(
+            { kind: "var", name: retTmp, ty: calleeRetTy },
+            calleeRetTy,
+            e.span,
+            `被调方返回不变式 (${callee.displayName})`,
+            "assume",
+            true,
+            out,
+            ctx,
+          );
+          assumedAnyPost = true;
+        }
+        for (const arg of bound) {
+          if (arg.mutPlace === null) continue;
+          if (typeContainsInvariantStruct(arg.paramTy, ctx.typeIndex)) {
+            const postE = postMutExprs.get(arg.param.name)!;
+            ctx.ops.emitStructInvariantsForValue(
+              postE,
+              arg.paramTy,
+              e.span,
+              `被调方 mut 输出不变式 (${callee.displayName}.${arg.param.name})`,
+              "assume",
+              true,
+              out,
+              ctx,
+            );
+            assumedAnyPost = true;
+          }
+        }
+      }
+
+      if (assumedAnyPost && (!calleeContractsVerified || panicFreeUncheckedEntryInv)) {
+        let reason: string;
+        if (panicFreeUncheckedEntryInv) {
+          reason = `panic_free 调用方未检验调用点 struct_invariant，被调方 ${callee.displayName} 的 ensures/输出不变式依赖入口不变式假设`;
+        } else if (isCalleeTrusted) {
+          reason = `被调方 ${callee.displayName} 标注了 @trusted，其 ensures 未经 SMT 证明`;
+        } else if (outcome === undefined) {
+          reason = `被调方 ${callee.displayName} 未纳入本次验证（或属外部声明），其 ensures 未经证明`;
+        } else {
+          reason = `被调方 ${callee.displayName} 本次仅以 ${outcome.level} 档结束（状态=${outcome.status}），未以 >= contracts 档证毕`;
+        }
+        ctx.tcbEntries.push({
+          kind: "unverified_ensures",
+          fnKey: ctx.fnKey,
+          calleeFnKey: callee.fnKey,
+          span: e.span,
+          reason,
+        });
+      }
+
+      if (ctx.level === "full" && !calleeTermVerified) {
+        const reason = isCalleeTrusted
+          ? `full 档假设 @trusted 被调方 ${callee.displayName} 必然停机`
+          : outcome === undefined
+            ? `full 档假设未验证被调方 ${callee.displayName} 必然停机`
+            : `full 档假设被调方 ${callee.displayName}（本次 ${outcome.level}/${outcome.status}）必然停机`;
+        ctx.tcbEntries.push({
+          kind: "assumes_termination",
+          fnKey: ctx.fnKey,
+          calleeFnKey: callee.fnKey,
+          span: e.span,
+          reason,
+        });
+      }
+
+      return retTmp !== null
+        ? setExprRoot(ctx, { kind: "var", name: retTmp, ty: calleeRetTy }, retRootTree)
+        : { kind: "bool_lit", value: true };
+    } finally {
+      ctx.specRootSubst = prevSpecRootSubst;
     }
+  } finally {
+    ctx.adtState.typeParamSubst = savedTypeSubst;
   }
-
-  if (assumedAnyPost && (!calleeContractsVerified || panicFreeUncheckedEntryInv)) {
-    let reason: string;
-    if (panicFreeUncheckedEntryInv) {
-      reason = `panic_free 调用方未检验调用点 struct_invariant，被调方 ${callee.displayName} 的 ensures/输出不变式依赖入口不变式假设`;
-    } else if (isCalleeTrusted) {
-      reason = `被调方 ${callee.displayName} 标注了 @trusted，其 ensures 未经 SMT 证明`;
-    } else if (outcome === undefined) {
-      reason = `被调方 ${callee.displayName} 未纳入本次验证（或属外部声明），其 ensures 未经证明`;
-    } else {
-      reason = `被调方 ${callee.displayName} 本次仅以 ${outcome.level} 档结束（状态=${outcome.status}），未以 >= contracts 档证毕`;
-    }
-    ctx.tcbEntries.push({
-      kind: "unverified_ensures",
-      fnKey: ctx.fnKey,
-      calleeFnKey: callee.fnKey,
-      span: e.span,
-      reason,
-    });
-  }
-
-  if (ctx.level === "full" && !calleeTermVerified) {
-    const reason = isCalleeTrusted
-      ? `full 档假设 @trusted 被调方 ${callee.displayName} 必然停机`
-      : outcome === undefined
-        ? `full 档假设未验证被调方 ${callee.displayName} 必然停机`
-        : `full 档假设被调方 ${callee.displayName}（本次 ${outcome.level}/${outcome.status}）必然停机`;
-    ctx.tcbEntries.push({
-      kind: "assumes_termination",
-      fnKey: ctx.fnKey,
-      calleeFnKey: callee.fnKey,
-      span: e.span,
-      reason,
-    });
-  }
-
-  return retTmp !== null ? { kind: "var", name: retTmp, ty: calleeRetTy } : { kind: "bool_lit", value: true };
 }
 
 // ============================================================================
@@ -879,14 +1088,11 @@ export function lowerCallExpr(e: CallExpr, out: VirStmt[], ctx: FnLowerCtx): Vir
       return lowerEnumTupleCtor(e, out, ctx);
 
     case "builtin":
-      return lowerBuiltinCall(e, resolved.label, out, ctx);
+      return lowerClosedBuiltinCall(e, resolved.label, out, ctx);
 
     case "fn": {
       if (ctx.inSpecExpr) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持在规约表达式中调用用户函数", e.span);
-      }
-      if (e.typeArgs !== undefined && e.typeArgs.length > 0) {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持显式泛型函数调用", e.span);
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持在规约表达式中调用用户函数", e.span);
       }
       const callee = ctx.callPlan.fnByDecl.get(resolved.fn);
       if (callee === undefined) {
@@ -904,24 +1110,20 @@ export function lowerCallExpr(e: CallExpr, out: VirStmt[], ctx: FnLowerCtx): Vir
         );
       }
 
-      const { bound, calleeRetTy } = bindCallArguments(e, callee, out, ctx);
+      const { bound, calleeRetTy, calleeTypeSubst } = bindCallArguments(e, callee, out, ctx);
       if (callee.inlineEligible) {
-        return lowerBoundedInlineCall(e, callee, bound, calleeRetTy, out, ctx);
+        return lowerBoundedInlineCall(e, callee, bound, calleeRetTy, calleeTypeSubst, out, ctx);
       }
-      return lowerModularOrSelfCall(e, callee, bound, calleeRetTy, out, ctx);
+      return lowerModularOrSelfCall(e, callee, bound, calleeRetTy, calleeTypeSubst, out, ctx);
     }
 
     case "trait_method":
-      throw new FvLowerError(
-        "FV_UNSUPPORTED_CONSTRUCT",
-        `FVM-3a 暂不支持泛型 Trait 约束或 dyn 动态分发方法调用 \`${resolved.fn.name}\`（留待 FVM-3b / Phase 2）`,
-        e.span,
-      );
+      return lowerOpaqueTraitMethodCall(e, resolved, out, ctx);
 
     case "fns":
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持类型集联合多目标分派调用", e.span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持类型集联合多目标分派调用", e.span);
 
     case "indirect":
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 暂不支持闭包或函数值间接调用", e.span);
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持闭包或函数值间接调用", e.span);
   }
 }

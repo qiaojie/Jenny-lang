@@ -34,13 +34,17 @@ import type {
   VerifyLevel,
 } from "./types.ts";
 import {
+  type RootId,
+  type ViewRootTree,
   type VirExpr,
   type VirGoal,
   type VirIntType,
   type VirOptionType,
   type VirParam,
+  type VirRootStorage,
   type VirStmt,
   type VirType,
+  type VirUfDecl,
   intTypeBounds,
   virExprTy,
 } from "./vir.ts";
@@ -55,7 +59,13 @@ export interface LocalVarEntry {
   readonly sourceName: string;
   readonly ty: VirType;
   readonly mutable: boolean;
+  /** 静态视图根溯源树（非视图类型为 { kind: "none" }） */
+  readonly rootTree: ViewRootTree;
+  /** 定长数组 [N]T 的底层根标识（仅顶层形参/局部数组绑定非空） */
+  readonly arrayRoot?: RootId;
 }
+
+export const ROOT_TREE_NONE: ViewRootTree = { kind: "none" };
 
 /** 注入给 vir_pat / vir_call 的单向回调接口（零循环导入） */
 export interface LowerOps {
@@ -72,6 +82,7 @@ export interface LowerOps {
     shadowedParamsAtReturn?: ReadonlySet<string> | null,
     specSelfType?: TypeExpr | null,
     resultVarTy?: VirType | null,
+    assumeOut?: VirStmt[],
   ) => VirExpr;
   readonly emitStructInvariantsForValue: (
     val: VirExpr,
@@ -119,6 +130,28 @@ export interface FnLowerCtx {
   readonly tcbEntries: TcbEntry[];
   readonly inlineRecords: InlineRecord[];
   readonly inlineStack: string[];
+
+  /** 底层序列根存储表（切片形参 / 局部或形参定长数组 [N]T） */
+  readonly roots: Map<RootId, VirRootStorage>;
+  /** 含视图变量的静态根溯源映射（供 loop_cut 在 Havoc 后重注入路径局部区间不变式） */
+  readonly viewVarRoots: Map<string, ViewRootTree>;
+  /** 表达式实例 -> 静态视图根溯源树（实例级局部状态，零模块全局变量） */
+  readonly exprRoots: Map<VirExpr, ViewRootTree>;
+  /** Elem_T 协议 Trait 零公理未解释函数声明表 */
+  readonly ufDecls: Map<string, VirUfDecl>;
+  /** 函数不透明回调形参名集合（TypeFn，仅允许作顶层 @trusted ExprStmt(CallExpr) 被调方） */
+  readonly opaqueFnParams: Set<string>;
+  /** 入口 mut []T / mut 形参根存储的入前 elemsVar 快照映射（供 ensures old(s[i]) 读取） */
+  readonly oldRootElems: Map<RootId, string>;
+  /** 契约求值时将 RootId 映射到指定 elemsVar 的代换表（调用摘要 pre/post 区分） */
+  specRootSubst: ReadonlyMap<RootId, string> | null;
+  /** 规约表达式内 array_select 产生的 S6 元素值域约束收集槽（由调用点路径局部 assume 发射） */
+  specElemAssumes: VirExpr[] | null;
+  /** 是否正处于 old(...) 内部求值 */
+  inOldExpr: boolean;
+  /** 内联助手期间收集全部 return 路径的视图根树（校验跨路径同根） */
+  readonly inlineRetRootsStack: ViewRootTree[][];
+  rootSeq: number;
 
   goalSeq: number;
   tmpSeq: number;
@@ -172,11 +205,44 @@ export function declareLocal(
   sourceName: string,
   ty: VirType,
   mutable: boolean,
+  rootTree: ViewRootTree = ROOT_TREE_NONE,
+  arrayRoot?: RootId,
 ): LocalVarEntry {
   const virName = allocVarName(ctx, sourceName);
-  const entry: LocalVarEntry = { virName, sourceName, ty, mutable };
+  const entry: LocalVarEntry = {
+    virName,
+    sourceName,
+    ty,
+    mutable,
+    rootTree,
+    ...(arrayRoot !== undefined ? { arrayRoot } : {}),
+  };
   ctx.scopes[ctx.scopes.length - 1]!.set(sourceName, entry);
+  if (rootTree.kind !== "none") {
+    ctx.viewVarRoots.set(virName, rootTree);
+  }
   return entry;
+}
+
+export function isizeType(ctx: FnLowerCtx): VirIntType {
+  return { kind: "int", signed: true, bits: ctx.targetBits, isPlatform: true };
+}
+
+export function getExprRoot(ctx: FnLowerCtx, expr: VirExpr): ViewRootTree {
+  return ctx.exprRoots.get(expr) ?? ROOT_TREE_NONE;
+}
+
+export function setExprRoot<T extends VirExpr>(ctx: FnLowerCtx, expr: T, tree: ViewRootTree): T {
+  if (tree.kind !== "none") {
+    ctx.exprRoots.set(expr, tree);
+  }
+  return expr;
+}
+
+export function registerUfDecl(ctx: FnLowerCtx, decl: VirUfDecl): void {
+  if (!ctx.ufDecls.has(decl.name)) {
+    ctx.ufDecls.set(decl.name, decl);
+  }
 }
 
 export function makeGoal(
@@ -279,9 +345,19 @@ export function makeLexLtExpr(dCall: readonly VirExpr[], dEntry: readonly VirExp
   return acc;
 }
 
-export function coerceExprToType(expr: VirExpr, toTy: VirType, span: SourceSpan): VirExpr {
+export function coerceExprToType(
+  expr: VirExpr,
+  toTy: VirType,
+  span: SourceSpan,
+  ctx?: FnLowerCtx,
+): VirExpr {
   const fromTy = virExprTy(expr);
   if (virTypeEquals(fromTy, toTy)) return expr;
+  const origRoot = ctx !== undefined ? getExprRoot(ctx, expr) : ROOT_TREE_NONE;
+  const withRoot = <T extends VirExpr>(res: T, rt: ViewRootTree = origRoot): T => {
+    if (ctx !== undefined && rt.kind !== "none") setExprRoot(ctx, res, rt);
+    return res;
+  };
   if (isVirIntType(fromTy) && isVirIntType(toTy)) {
     if (sameIntType(fromTy, toTy)) return expr;
     if (expr.kind === "int_lit") {
@@ -289,15 +365,55 @@ export function coerceExprToType(expr: VirExpr, toTy: VirType, span: SourceSpan)
     }
     return { kind: "cast", operand: expr, fromTy, toTy, ty: toTy };
   }
-  // 支持 T -> T? 隐式提升（容错兜底）
-  if (toTy.kind === "option" && virTypeEquals(fromTy, toTy.inner)) {
+  // 规范 R02 §1.4：切片单向只读降级 mut []T ⪯ []T（保持底层 ViewSlice(off, len) 与 ViewRootTree 不变）
+  if (
+    fromTy.kind === "slice" &&
+    toTy.kind === "slice" &&
+    fromTy.mutable &&
+    !toTy.mutable &&
+    virTypeEquals(fromTy.elem, toTy.elem)
+  ) {
+    return withRoot(expr, origRoot);
+  }
+  // 规范 R02 §1.4：可空协变（如 mut []? T ⪯ []? T）
+  if (fromTy.kind === "option" && toTy.kind === "option") {
+    const fIds = optionAdtIds(fromTy.inner);
+    const tIds = optionAdtIds(toTy.inner);
+    const innerExtract: VirExpr = {
+      kind: "adt_field",
+      adtId: fIds.adtId,
+      selectorName: fIds.valSel,
+      target: expr,
+      ty: fromTy.inner,
+    };
+    const coercedInner = coerceExprToType(innerExtract, toTy.inner, span, ctx);
+    const res: VirExpr = {
+      kind: "ite",
+      cond: { kind: "adt_is", adtId: fIds.adtId, ctorName: fIds.someCtor, target: expr },
+      thenExpr: { kind: "adt_ctor", adtId: tIds.adtId, ctorName: tIds.someCtor, args: [coercedInner], ty: toTy },
+      elseExpr: { kind: "adt_ctor", adtId: tIds.adtId, ctorName: tIds.noneCtor, args: [], ty: toTy },
+      ty: toTy,
+    };
+    return withRoot(res, origRoot);
+  }
+  // 支持 T -> T? 隐式提升（含视图与含视图元组，无损包裹 ViewRootTree）
+  if (toTy.kind === "option") {
+    const coercedInner = coerceExprToType(expr, toTy.inner, span, ctx);
     const ids = optionAdtIds(toTy.inner);
-    return { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.someCtor, args: [expr], ty: toTy };
+    const res: VirExpr = {
+      kind: "adt_ctor",
+      adtId: ids.adtId,
+      ctorName: ids.someCtor,
+      args: [coercedInner],
+      ty: toTy,
+    };
+    const wrappedRoot: ViewRootTree = origRoot.kind !== "none" ? { kind: "option", inner: origRoot } : ROOT_TREE_NONE;
+    return withRoot(res, wrappedRoot);
   }
   throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `无法将类型 ${fromTy.kind} 隐式转换至 ${toTy.kind}`, span);
 }
 
-/** 设计卡 FC-11：放行 NumWiden / LitWiden / NullLift，其余 5 类 Coercion 失败关闭 */
+/** 设计卡 FC-13：放行 NumWiden / LitWiden / NullLift（透传 ViewRootTree），其余 5 类 Coercion 失败关闭 */
 export function applyCoercions(
   expr: VirExpr,
   coercions: readonly Coercion[] | undefined,
@@ -315,7 +431,7 @@ export function applyCoercions(
       case "NumWiden":
       case "LitWiden": {
         const toTy = lowerTypeToVir(c.to, ctx.adtState, span, effSelf);
-        cur = coerceExprToType(cur, toTy, span);
+        cur = coerceExprToType(cur, toTy, span, ctx);
         curIsNull = false;
         break;
       }
@@ -327,11 +443,14 @@ export function applyCoercions(
         const optTy: VirOptionType = toTy;
         const ids = optionAdtIds(optTy.inner);
         if (curIsNull) {
-          cur = { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.noneCtor, args: [], ty: optTy };
+          const noneRes: VirExpr = { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.noneCtor, args: [], ty: optTy };
+          cur = setExprRoot(ctx, noneRes, { kind: "option_none" });
           curIsNull = false;
         } else {
-          const innerVal = coerceExprToType(cur, optTy.inner, span);
-          cur = { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.someCtor, args: [innerVal], ty: optTy };
+          const curRoot = getExprRoot(ctx, cur);
+          const innerVal = coerceExprToType(cur, optTy.inner, span, ctx);
+          const someRes: VirExpr = { kind: "adt_ctor", adtId: ids.adtId, ctorName: ids.someCtor, args: [innerVal], ty: optTy };
+          cur = curRoot.kind !== "none" ? setExprRoot(ctx, someRes, { kind: "option", inner: curRoot }) : someRes;
         }
         break;
       }
@@ -342,7 +461,7 @@ export function applyCoercions(
       case "RcheckGuard":
         throw new FvLowerError(
           "FV_UNSUPPORTED_CONSTRUCT",
-          `FVM-3a 暂不支持隐式转换 \`${c.kind}\``,
+          `Phase 1 暂不支持隐式转换 \`${c.kind}\``,
           span,
         );
     }
@@ -350,11 +469,16 @@ export function applyCoercions(
   return cur;
 }
 
-/** 构造仅包含函数签名层形参的代入表（保留 D474 遮蔽防线） */
+/** 构造仅包含函数签名层形参的代入表（保留 D474 遮蔽防线，并透传视图形参的根溯源） */
 export function buildSignatureParamSubst(ctx: FnLowerCtx): ReadonlyMap<string, VirExpr> {
   const m = new Map<string, VirExpr>();
   for (const p of ctx.paramEntries) {
-    m.set(p.name, { kind: "var", name: p.name, ty: p.ty });
+    const v: VirExpr = { kind: "var", name: p.name, ty: p.ty };
+    const rootTree = ctx.viewVarRoots.get(p.name);
+    if (rootTree !== undefined && rootTree.kind !== "none") {
+      setExprRoot(ctx, v, rootTree);
+    }
+    m.set(p.name, v);
   }
   return m;
 }

@@ -1,0 +1,45 @@
+// H21 维度1：私有内联助手形参绑定到调用方子视图（off=2），助手内 s[0] 写必须落根 2
+// BITS: 64,32
+// EXPECT h21_hit verified
+// EXPECT h21_wrong falsified goal=fn_ensures
+// EXPECT h21_swap_sub verified
+// EXPECT h21_swap_sub_wrong falsified goal=fn_ensures
+fn set0(s: mut []i32) {
+    s[0] = 7
+}
+
+@verify("full")
+pub fn h21_hit(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[2] == 7 && s[0] == old(s[0])
+{
+    val t: mut []i32 = s.slice_mut(2, 2)
+    set0(t)
+}
+
+@verify("full")
+pub fn h21_wrong(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[0] == 7
+{
+    val t: mut []i32 = s.slice_mut(2, 2)
+    set0(t)
+}
+
+@verify("full")
+pub fn h21_swap_sub(s: mut []i32)
+    requires s.len() >= 3
+    ensures s[1] == old(s[2]) && s[2] == old(s[1]) && s[0] == old(s[0])
+{
+    val t: mut []i32 = s.slice_mut(1, 2)
+    t.swap(0, 1)
+}
+
+@verify("full")
+pub fn h21_swap_sub_wrong(s: mut []i32)
+    requires s.len() >= 3
+    ensures s[0] == old(s[1])
+{
+    val t: mut []i32 = s.slice_mut(1, 2)
+    t.swap(0, 1)
+}

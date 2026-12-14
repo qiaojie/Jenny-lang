@@ -31,6 +31,8 @@ export interface SsaVarDecl {
   readonly line: number | null;
   /** 是否需要顶层值域约束（入参、havoc 变量；assign/phi 由定义保证） */
   readonly enforceRange: boolean;
+  /** 是否为非负平台整型（切片根长度 rootLen，Int/BitVec 双档均约束 0 <= v <= ISIZE_MAX） */
+  readonly nonNegInt?: boolean;
 }
 
 export interface VcGoalQuery {
@@ -69,6 +71,7 @@ function substExpr(expr: VirExpr, env: ReadonlyMap<string, string>): VirExpr {
     case "math_int":
     case "bool_lit":
     case "char_lit":
+    case "opaque_dummy":
       return expr;
     case "var": {
       const mapped = env.get(expr.name);
@@ -128,6 +131,49 @@ function substExpr(expr: VirExpr, env: ReadonlyMap<string, string>): VirExpr {
         adtId: expr.adtId,
         ctorName: expr.ctorName,
         target: substExpr(expr.target, env),
+      };
+    case "array_select":
+      return {
+        kind: "array_select",
+        array: substExpr(expr.array, env),
+        index: substExpr(expr.index, env),
+        ty: expr.ty,
+      };
+    case "array_store":
+      return {
+        kind: "array_store",
+        array: substExpr(expr.array, env),
+        index: substExpr(expr.index, env),
+        value: substExpr(expr.value, env),
+        ty: expr.ty,
+      };
+    case "array_const":
+      return {
+        kind: "array_const",
+        value: substExpr(expr.value, env),
+        elemTy: expr.elemTy,
+        ty: expr.ty,
+      };
+    case "int_wrap":
+      return {
+        kind: "int_wrap",
+        operand: substExpr(expr.operand, env),
+        ty: expr.ty,
+      };
+    case "uf_call":
+      return {
+        kind: "uf_call",
+        fnName: expr.fnName,
+        argTys: expr.argTys,
+        args: expr.args.map((a) => substExpr(a, env)),
+        ty: expr.ty,
+      };
+    case "bit_op":
+      return {
+        kind: "bit_op",
+        op: expr.op,
+        args: expr.args.map((a) => substExpr(a, env)),
+        ty: expr.ty,
       };
   }
 }
@@ -194,22 +240,50 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
     isInput: boolean,
     line: number | null,
     enforceRange: boolean,
+    nonNegInt = false,
   ): string => {
     const clean = sanitizeSsaBase(baseName);
     const n = versionMap.get(clean) ?? 0;
     versionMap.set(clean, n + 1);
     const ssaName = `v_${clean}_${n}`;
-    const decl: SsaVarDecl = { ssaName, ty, sourceName, isInput, line, enforceRange };
+    const decl: SsaVarDecl = {
+      ssaName,
+      ty,
+      sourceName,
+      isInput,
+      line,
+      enforceRange,
+      ...(nonNegInt ? { nonNegInt: true } : {}),
+    };
     vars.push(decl);
     varMap.set(ssaName, decl);
     return ssaName;
   };
 
-  // 1. 声明函数入参（enforceRange = true）
+  // 1a. 声明切片形参根存储的 lenVar（0 <= len <= ISIZE_MAX）与 elemsVar
   const entryEnv = new Map<string, string>();
+  const lenTy: VirType = { kind: "int", signed: true, bits: fn.targetBits, isPlatform: true };
+  for (const r of fn.roots) {
+    if (r.isParam !== true) continue;
+    if (r.fixedLen !== undefined) continue;
+    varTypes.set(r.lenVar, lenTy);
+    const lenLabel = r.paramSourceName !== undefined ? `${r.paramSourceName}.len()` : null;
+    const lenSsa = allocSsa(r.lenVar, lenTy, lenLabel, true, fn.span.startLine, true, true);
+    entryEnv.set(r.lenVar, lenSsa);
+    if (lenLabel !== null) {
+      inputVars.set(lenLabel, lenSsa);
+    }
+    const arrTy: VirType = { kind: "array_storage", elem: r.elem };
+    varTypes.set(r.elemsVar, arrTy);
+    const elemsSsa = allocSsa(r.elemsVar, arrTy, null, true, fn.span.startLine, false);
+    entryEnv.set(r.elemsVar, elemsSsa);
+  }
+
+  // 1b. 声明函数入参（切片形参在函数体首部由 mk_ViewSlice(0, lenVar) 初始化，跳过裸输入声明）
   for (const p of fn.params) {
     varTypes.set(p.name, p.ty);
-    const ssa = allocSsa(p.name, p.ty, p.name, true, p.span.startLine, true);
+    if (p.ty.kind === "slice") continue;
+    const ssa = allocSsa(p.name, p.ty, p.name, true, p.span.startLine, p.ty.kind !== "array");
     entryEnv.set(p.name, ssa);
     inputVars.set(p.name, ssa);
   }

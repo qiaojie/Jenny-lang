@@ -1,0 +1,63 @@
+// H13 维度1：split_first_mut 经 T? 返回双描述符，if is some 解构后写穿；模块化与内联两路
+// EXPECT split_first verified
+// EXPECT h13_modular falsified goal=div_by_zero
+// EXPECT h13_inline_hit verified
+// EXPECT h13_inline_tail_isolated verified
+fn split_first_priv(s: mut []i32) -> (mut []i32, mut []i32)? {
+    if s.len() == 0 {
+        return null
+    }
+    return s.split_at_mut(1)
+}
+
+@verify("full")
+pub fn split_first(s: mut []i32) -> (mut []i32, mut []i32)? {
+    if s.len() == 0 {
+        return null
+    }
+    return s.split_at_mut(1)
+}
+
+@verify("full")
+pub fn h13_modular(s: mut []i32) -> i32
+    requires s.len() >= 2
+{
+    s[1] = 1
+    if true {
+        val o: (mut []i32, mut []i32)? = split_first(s)
+        if o is some((h, t)) {
+            h[0] = 0
+        }
+    }
+    return 10 / s[1]
+}
+
+@verify("full")
+pub fn h13_inline_hit(s: mut []i32) -> i32
+    requires s.len() >= 2
+    ensures result == 0
+{
+    s[0] = 1
+    if true {
+        val o: (mut []i32, mut []i32)? = split_first_priv(s)
+        if o is some((h, t)) {
+            h[0] = 0
+        }
+    }
+    return s[0]
+}
+
+@verify("full")
+pub fn h13_inline_tail_isolated(s: mut []i32) -> i32
+    requires s.len() >= 2
+    ensures result == 1
+{
+    s[0] = 1
+    if true {
+        val o: (mut []i32, mut []i32)? = split_first_priv(s)
+        if o is some((h, t)) {
+            t[0] = 0
+        }
+    }
+    return s[0]
+}

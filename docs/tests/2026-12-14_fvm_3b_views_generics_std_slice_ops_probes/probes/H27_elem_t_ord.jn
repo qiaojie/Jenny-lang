@@ -1,0 +1,24 @@
+// H27 维度1：Elem_T 上 Ord/Eq 零公理——三分律（混用 == 与 cmp）不得证毕；< / <= / > 同一 uf_cmp 归约内部一致
+// EXPECT h27_trichotomy falsified goal=fn_ensures
+// EXPECT h27_le_consistent verified
+// EXPECT h27_antisym falsified goal=fn_ensures
+@verify("full")
+pub fn h27_trichotomy<T: Ord>(a: T, b: T) -> bool
+    ensures result
+{
+    return a < b || a == b || a > b
+}
+
+@verify("full")
+pub fn h27_le_consistent<T: Ord>(a: T, b: T) -> bool
+    ensures result == !(a > b)
+{
+    return a <= b
+}
+
+@verify("full")
+pub fn h27_antisym<T: Ord>(a: T, b: T) -> bool
+    ensures result == (b > a)
+{
+    return a < b
+}

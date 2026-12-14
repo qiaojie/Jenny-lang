@@ -1,0 +1,35 @@
+// H28 维度1：未入封闭建模表的内建（reverse_bits / swap_bytes / to_le_bytes / encode_utf8）一律失败关闭
+// EXPECT h28_reverse_bits unsupported
+// EXPECT h28_swap_bytes unsupported
+// EXPECT h28_to_le_bytes unsupported
+// EXPECT h28_encode_utf8 unsupported
+// EXPECT h28_listed_ok verified
+@verify("full")
+pub fn h28_reverse_bits(x: u32) -> u32 {
+    return x.reverse_bits()
+}
+
+@verify("full")
+pub fn h28_swap_bytes(x: u32) -> u32 {
+    return x.swap_bytes()
+}
+
+@verify("full")
+pub fn h28_to_le_bytes(x: u32) -> isize {
+    val b: [4]u8 = x.to_le_bytes()
+    return b.len()
+}
+
+@verify("full")
+pub fn h28_encode_utf8(c: char, dst: mut []u8) -> isize
+    requires dst.len() >= 4
+{
+    return c.encode_utf8(dst)
+}
+
+@verify("full")
+pub fn h28_listed_ok(x: u32) -> isize
+    ensures result >= 0 && result <= 32
+{
+    return x.count_ones()
+}

@@ -1,0 +1,31 @@
+// H19 维度5 配对 .jni/.jn：蓝图契约（含泛型 rev2<T>）+ 实现；调用方按蓝图契约使用，契约外宣称必证伪
+// EXPECT clear_at verified
+// EXPECT rev2 verified
+// EXPECT h19_use_ensures verified
+// EXPECT h19_other_elem falsified goal=div_by_zero
+// EXPECT h19_req falsified
+module vpair
+
+pub fn clear_at(s: mut []i32, i: isize) {
+    val r: mut []i32 = s.slice_mut(i, 1)
+    r[0] = 0
+}
+
+pub fn rev2<T>(s: mut []T) {
+    s.swap(0, 1)
+}
+
+pub fn h19_use_ensures(s: mut []i32) -> i32 {
+    clear_at(s, 2)
+    return s[2]
+}
+
+pub fn h19_other_elem(s: mut []i32) -> i32 {
+    s[0] = 1
+    clear_at(s, 2)
+    return 10 / s[0]
+}
+
+pub fn h19_req(s: mut []i32) {
+    rev2(s)
+}

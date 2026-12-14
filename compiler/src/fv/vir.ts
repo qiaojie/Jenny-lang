@@ -10,14 +10,25 @@ import type { GoalKind, InlineRecord, TcbEntry, VerifyLevel } from "./types.ts";
 
 export type IntWidth = 8 | 16 | 32 | 64;
 
-/** 底层唯一序列根标识（切片形参 / [N]T 局部数组，供 FVM-3b 视图别名描述符使用） */
+/** 底层唯一序列根标识（切片形参 / [N]T 局部数组，FVM-3b 视图别名描述符） */
 export type RootId = string;
+
+export const VIEW_SLICE_ADT_ID = "ViewSlice";
+export const VIEW_SLICE_CTOR = "mk_ViewSlice";
+export const VIEW_SLICE_OFF_SEL = "view_off";
+export const VIEW_SLICE_LEN_SEL = "view_len";
 
 export interface VirRootStorage {
   readonly root: RootId;
   readonly elem: VirType;
   readonly lenVar: string;
   readonly elemsVar: string;
+  /** 定长数组 [N]T 的编译期常量长度；动态切片为 undefined */
+  readonly fixedLen?: number;
+  /** 是否为函数入参的底层根存储（仅入参根长度允许作为顶层静态边界约束，严守 F3） */
+  readonly isParam?: boolean;
+  /** 入参源码名（供反例解码渲染 `s.len()`） */
+  readonly paramSourceName?: string;
 }
 
 export interface VirViewDesc {
@@ -25,6 +36,32 @@ export interface VirViewDesc {
   readonly off: VirExpr;
   readonly len: VirExpr;
 }
+
+/** 静态视图根溯源树（与运行时 ViewSlice(off, len) 正交，保证跨根合并失败关闭） */
+export type ViewRootTree =
+  | { readonly kind: "none" }
+  | { readonly kind: "slice"; readonly root: RootId }
+  | { readonly kind: "tuple"; readonly items: readonly ViewRootTree[] }
+  | { readonly kind: "option"; readonly inner: ViewRootTree }
+  | { readonly kind: "option_none" };
+
+/** 零公理未解释函数声明（供 Elem_T 上 Eq/Clone/Ord/Hash 协议 Trait 方法使用） */
+export interface VirUfDecl {
+  readonly name: string;
+  readonly argTys: readonly VirType[];
+  readonly retTy: VirType;
+}
+
+export type VirBitOpKind =
+  | "rotl"
+  | "rotr"
+  | "clz"
+  | "ctz"
+  | "clo"
+  | "cto"
+  | "popcnt"
+  | "widening_mul_lo"
+  | "widening_mul_hi";
 
 export interface VirIntType {
   readonly kind: "int";
@@ -78,6 +115,7 @@ export type VirType =
   | { readonly kind: "unit" }
   | { readonly kind: "slice"; readonly elem: VirType; readonly mutable: boolean }
   | { readonly kind: "array"; readonly elem: VirType; readonly len: number }
+  | { readonly kind: "array_storage"; readonly elem: VirType }
   | VirTupleType
   | VirOptionType
   | VirStructType
@@ -160,7 +198,14 @@ export type VirExpr =
   | { readonly kind: "ite"; readonly cond: VirExpr; readonly thenExpr: VirExpr; readonly elseExpr: VirExpr; readonly ty: VirType }
   | { readonly kind: "adt_ctor"; readonly adtId: string; readonly ctorName: string; readonly args: readonly VirExpr[]; readonly ty: VirType }
   | { readonly kind: "adt_field"; readonly adtId: string; readonly selectorName: string; readonly target: VirExpr; readonly ty: VirType }
-  | { readonly kind: "adt_is"; readonly adtId: string; readonly ctorName: string; readonly target: VirExpr };
+  | { readonly kind: "adt_is"; readonly adtId: string; readonly ctorName: string; readonly target: VirExpr }
+  | { readonly kind: "array_select"; readonly array: VirExpr; readonly index: VirExpr; readonly ty: VirType }
+  | { readonly kind: "array_store"; readonly array: VirExpr; readonly index: VirExpr; readonly value: VirExpr; readonly ty: VirType }
+  | { readonly kind: "array_const"; readonly value: VirExpr; readonly elemTy: VirType; readonly ty: VirType }
+  | { readonly kind: "int_wrap"; readonly operand: VirExpr; readonly ty: VirIntType }
+  | { readonly kind: "uf_call"; readonly fnName: string; readonly argTys: readonly VirType[]; readonly args: readonly VirExpr[]; readonly ty: VirType }
+  | { readonly kind: "opaque_dummy"; readonly name: string; readonly ty: VirType }
+  | { readonly kind: "bit_op"; readonly op: VirBitOpKind; readonly args: readonly VirExpr[]; readonly ty: VirType };
 
 export function virExprTy(e: VirExpr): VirType {
   switch (e.kind) {
@@ -180,8 +225,131 @@ export function virExprTy(e: VirExpr): VirType {
     case "ite":
     case "adt_ctor":
     case "adt_field":
+    case "array_select":
+    case "array_store":
+    case "array_const":
+    case "int_wrap":
+    case "uf_call":
+    case "opaque_dummy":
+    case "bit_op":
       return e.ty;
   }
+}
+
+/** 构造路径局部视图合法区间不变式：0 <= off && 0 <= len && off + len <= rootLen（支持 slice / tuple / option，闭环 F3） */
+export function buildViewBoundsExpr(
+  valExpr: VirExpr,
+  ty: VirType,
+  tree: ViewRootTree,
+  roots: ReadonlyMap<RootId, VirRootStorage>,
+  targetBits: 32 | 64,
+): VirExpr | null {
+  const isizeTy: VirIntType = { kind: "int", signed: true, bits: targetBits, isPlatform: true };
+  const andPair = (a: VirExpr | null, b: VirExpr | null): VirExpr | null => {
+    if (a === null) return b;
+    if (b === null) return a;
+    return { kind: "binary", op: "&&", left: a, right: b, ty: { kind: "bool" } };
+  };
+
+  if (ty.kind === "slice" && tree.kind === "slice") {
+    const storage = roots.get(tree.root);
+    if (storage === undefined) return null;
+    const offExpr: VirExpr = {
+      kind: "adt_field",
+      adtId: VIEW_SLICE_ADT_ID,
+      selectorName: VIEW_SLICE_OFF_SEL,
+      target: valExpr,
+      ty: isizeTy,
+    };
+    const lenExpr: VirExpr = {
+      kind: "adt_field",
+      adtId: VIEW_SLICE_ADT_ID,
+      selectorName: VIEW_SLICE_LEN_SEL,
+      target: valExpr,
+      ty: isizeTy,
+    };
+    const rootLenExpr: VirExpr =
+      storage.fixedLen !== undefined
+        ? { kind: "int_lit", value: BigInt(storage.fixedLen), ty: isizeTy }
+        : { kind: "var", name: storage.lenVar, ty: isizeTy };
+    const cOff: VirExpr = {
+      kind: "binary",
+      op: "<=",
+      left: { kind: "math_int", value: 0n },
+      right: offExpr,
+      ty: { kind: "bool" },
+      mathOnly: true,
+    };
+    const cLen: VirExpr = {
+      kind: "binary",
+      op: "<=",
+      left: { kind: "math_int", value: 0n },
+      right: lenExpr,
+      ty: { kind: "bool" },
+      mathOnly: true,
+    };
+    const sumOffLen: VirExpr = {
+      kind: "binary",
+      op: "+",
+      left: offExpr,
+      right: lenExpr,
+      ty: isizeTy,
+      mathOnly: true,
+    };
+    const cSum: VirExpr = {
+      kind: "binary",
+      op: "<=",
+      left: sumOffLen,
+      right: rootLenExpr,
+      ty: { kind: "bool" },
+      mathOnly: true,
+    };
+    return andPair(andPair(cOff, cLen), cSum);
+  }
+
+  if (ty.kind === "tuple" && tree.kind === "tuple" && ty.id !== undefined) {
+    let acc: VirExpr | null = null;
+    for (let i = 0; i < ty.items.length && i < tree.items.length; i += 1) {
+      const elemTy = ty.items[i]!;
+      const elemTree = tree.items[i]!;
+      const elemExpr: VirExpr = {
+        kind: "adt_field",
+        adtId: ty.id,
+        selectorName: `p${i}_${ty.id}`,
+        target: valExpr,
+        ty: elemTy,
+      };
+      acc = andPair(acc, buildViewBoundsExpr(elemExpr, elemTy, elemTree, roots, targetBits));
+    }
+    return acc;
+  }
+
+  if (ty.kind === "option" && tree.kind === "option" && ty.id !== undefined) {
+    const innerExpr: VirExpr = {
+      kind: "adt_field",
+      adtId: ty.id,
+      selectorName: `val_${ty.id}`,
+      target: valExpr,
+      ty: ty.inner,
+    };
+    const innerBounds = buildViewBoundsExpr(innerExpr, ty.inner, tree.inner, roots, targetBits);
+    if (innerBounds === null) return null;
+    const isSome: VirExpr = {
+      kind: "adt_is",
+      adtId: ty.id,
+      ctorName: `some_${ty.id}`,
+      target: valExpr,
+    };
+    return {
+      kind: "binary",
+      op: "||",
+      left: { kind: "unary", op: "!", operand: isSome, ty: { kind: "bool" } },
+      right: innerBounds,
+      ty: { kind: "bool" },
+    };
+  }
+
+  return null;
 }
 
 export interface VirGoal {
@@ -268,7 +436,15 @@ export interface VirFn {
   readonly inlineRecords: readonly InlineRecord[];
   /** 按依赖拓扑序排列的聚合体 ADT 定义表 */
   readonly adtDefs: readonly VirAdtDef[];
-  /** 是否含任何位运算（& | ^ ~ << >>），决定整函数是否切换 BitVec（MVP-Q2 = A） */
+  /** 底层序列根存储表（切片形参 / 定长数组 [N]T） */
+  readonly roots: readonly VirRootStorage[];
+  /** 含视图变量的静态根溯源映射（供 loop_cut 在 Havoc 后重注入路径局部区间不变式） */
+  readonly viewVarRoots: ReadonlyMap<string, ViewRootTree>;
+  /** 透明元素泛型不透明排序名列表（发射 declare-sort Elem_<name> 0） */
+  readonly opaqueParams: readonly string[];
+  /** 零公理未解释函数声明表（Elem_T 协议 Trait 方法） */
+  readonly ufDecls: readonly VirUfDecl[];
+  /** 是否含任何位运算（& | ^ ~ << >> 或位级 P-42 原语），决定整函数是否切换 BitVec（MVP-Q2 = A） */
   readonly usesBitwise: boolean;
   /** 变量名 -> 源码变量名映射（供反例解码还原） */
   readonly sourceNames: ReadonlyMap<string, string>;

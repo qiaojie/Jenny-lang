@@ -1,0 +1,39 @@
+// H26 维度1：F1 留出变体——条件经私有内联助手 mut 形参偷改度量（+1）而体内 -1；合法前进型条件副作用须证毕
+// EXPECT h26_cheat falsified goal=decreases_strict
+// EXPECT h26_legit verified
+fn bump(mut x: i64) -> bool {
+    x = x + 1
+    return true
+}
+
+fn adv(mut i: isize) -> isize {
+    i += 1
+    return i
+}
+
+@verify("full")
+pub fn h26_cheat(x0: i64) -> i64
+    requires x0 >= 0 && x0 <= 100
+{
+    var x: i64 = x0
+    while bump(mut x) && x > 0
+        invariant x >= 0 && x <= 100
+        decreases x
+    {
+        x = x - 1
+    }
+    return x
+}
+
+@verify("full")
+pub fn h26_legit(n: isize) -> isize
+    requires n >= 0 && n <= 1000
+{
+    var i: isize = 0
+    while adv(mut i) <= n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+    }
+    return i
+}

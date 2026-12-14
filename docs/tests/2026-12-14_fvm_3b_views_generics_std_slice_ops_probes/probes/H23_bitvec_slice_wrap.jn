@@ -1,0 +1,30 @@
+// H23 维度1：BitVec 档（函数含位运算）下 slice 的 start + count 必须按数学整数检界，不得回绕后假通过
+// BITS: 64,32
+// EXPECT h23_bv_wrap falsified goal=slice_index_bounds
+// EXPECT h23_int_wrap falsified goal=slice_index_bounds
+// EXPECT h23_bv_split_wrap falsified goal=slice_index_bounds
+@verify("full")
+pub fn h23_bv_wrap(s: []i32, st: isize, cnt: isize, x: u32) -> isize
+    requires st >= 0 && st <= s.len() && cnt > s.len() && st > 0
+{
+    val y: u32 = x & 1
+    val r: []i32 = s.slice(st, cnt)
+    return r.len()
+}
+
+@verify("full")
+pub fn h23_int_wrap(s: []i32, st: isize, cnt: isize) -> isize
+    requires st >= 0 && st <= s.len() && cnt > s.len() && st > 0
+{
+    val r: []i32 = s.slice(st, cnt)
+    return r.len()
+}
+
+@verify("full")
+pub fn h23_bv_split_wrap(s: mut []i32, mid: isize, x: u32) -> isize
+    requires mid > s.len()
+{
+    val y: u32 = x << 1
+    val (a, b) = s.split_at_mut(mid)
+    return a.len()
+}

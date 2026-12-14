@@ -11,7 +11,7 @@
 // ============================================================================
 
 import type { CounterexampleModel } from "./types.ts";
-import type { VirAdtDef, VirType } from "./vir.ts";
+import { VIEW_SLICE_ADT_ID, type VirAdtDef, type VirType } from "./vir.ts";
 import type { PassiveVcProgram, VcGoalQuery } from "./vcgen.ts";
 
 export type SExpr =
@@ -227,6 +227,9 @@ function decodeSmtValue(
       }
       if (def.kind === "tuple") {
         return `(${renderedArgs.join(", ")})`;
+      }
+      if (def.id === VIEW_SLICE_ADT_ID) {
+        return `slice(off=${renderedArgs[0] ?? "?"}, len=${renderedArgs[1] ?? "?"})`;
       }
       if (def.kind === "struct") {
         const pairs = ctor.fields.map((f, idx) => `${f.fieldName}: ${renderedArgs[idx]}`);

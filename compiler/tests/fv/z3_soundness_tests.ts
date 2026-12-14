@@ -2290,8 +2290,931 @@ fn q() -> bool
     assert.ok(JSON.stringify(rCross.report).includes("FV_UNSUPPORTED_CONSTRUCT"));
   });
 
+  // ==========================================================================
+  // FVM-3b 健全性与实证套件（视图别名描述符、Elem_T、P-42、[N]T、F1/F3 与 std.slice.ops 副本）
+  // ==========================================================================
+
+  test("FVM-3b binary_search（64/32 位 full 档与泛型 <T: Ord>）正例证毕 + (lo+hi)/2 溢出负例双位宽证伪", () => {
+    const bsSrc = `
+@verify("full")
+pub fn binary_search_i64(s: []i64, target: i64) -> isize?
+    ensures result == null || (match result {
+        some(idx) -> 0 <= idx && idx < s.len()
+        null -> false
+    })
+{
+    var lo: isize = 0
+    var hi: isize = s.len()
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= s.len()
+        decreases hi - lo
+    {
+        val mid: isize = lo + (hi - lo) / 2
+        val v: i64 = s[mid]
+        if v == target {
+            return mid
+        } else if v < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return null
+}
+
+@verify("full")
+pub fn binary_search_ord<T: Ord>(s: []T, target: T) -> isize?
+    ensures result == null || (match result {
+        some(idx) -> 0 <= idx && idx < s.len()
+        null -> false
+    })
+{
+    var lo: isize = 0
+    var hi: isize = s.len()
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= s.len()
+        decreases hi - lo
+    {
+        val mid: isize = lo + (hi - lo) / 2
+        match s[mid].cmp(target) {
+            Ordering.Equal -> { return mid }
+            Ordering.Less -> { lo = mid + 1 }
+            Ordering.Greater -> { hi = mid }
+        }
+    }
+    return null
+}
+`;
+    const r64 = runVerify({ "bs.jn": bsSrc }, "bs.jn", ["--target-bits=64", "--tcb-report"]);
+    assert.equal(r64.status, 0, `binary_search 64位应全部证毕: ${r64.stdout}\n${r64.stderr}`);
+    assert.equal(r64.report?.status, "verified");
+    const tcb64 = r64.report?.tcb as { readonly assumesTerminationCount: number };
+    assert.ok(tcb64.assumesTerminationCount >= 1, "full 档 binary_search_ord 调 Ord.cmp<T> 须记 assumes_termination TCB");
+
+    const r32 = runVerify({ "bs.jn": bsSrc }, "bs.jn", ["--target-bits=32", "--tcb-report"]);
+    assert.equal(r32.status, 0, `binary_search 32位应全部证毕: ${r32.stdout}\n${r32.stderr}`);
+    assert.equal(r32.report?.status, "verified");
+
+    // 负例：(lo + hi) / 2 经典溢出在 64/32 位双档必证伪 arith_overflow
+    const badBsSrc = `
+@verify("full")
+pub fn bad_bs(s: []i64, target: i64) -> isize? {
+    var lo: isize = 0
+    var hi: isize = s.len()
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= s.len()
+        decreases hi - lo
+    {
+        val mid: isize = (lo + hi) / 2
+        if s[mid] == target { return mid } else if s[mid] < target { lo = mid + 1 } else { hi = mid }
+    }
+    return null
+}
+`;
+    for (const bits of ["64", "32"] as const) {
+      const rBad = runVerify({ "bad_bs.jn": badBsSrc }, "bad_bs.jn", [`--target-bits=${bits}`]);
+      assert.equal(rBad.status, 1, `bad_bs ${bits}位 (lo+hi)/2 必证伪`);
+      assert.equal(rBad.report?.status, "falsified");
+      assert.ok(findGoal(rBad.report, "arith_overflow", "falsified") !== undefined, `bad_bs ${bits}位必报 arith_overflow`);
+    }
+  });
+
+  test("FVM-3b std.slice.ops 副本实证（全 6 个公开函数 + 内联 reverse_halves，64/32 位 full 档全部证毕）", () => {
+    // 对照 library/std/slice/ops.jn 的受控副本差异清单（与第 0 步设计卡一致）：
+    // 1. 仅在副本加 @verify("full") 与循环 invariant / decreases；不改动 library/std/**；
+    // 2. reverse<T> 使用 decreases s.len() - i（原 j - i 在相邻交换后会掉到 -1）；
+    // 3. rotate_left<T> 内联私有无契约泛型助手 reverse_halves<T>；
+    // 4. chunks_mut<T> 使用 invariant 0 <= rest.len()（避开前端 E0106 借用冲突）并在 visit(head) 标语句级 @trusted。
+    const opsCopySrc = `
+@verify("full")
+pub fn split_at<T>(s: []T, mid: isize) -> ([]T, []T)
+    requires 0 <= mid && mid <= s.len()
+    ensures result.p0.len() == mid && result.p1.len() == s.len() - mid
+{
+    val head: []T = s.slice(0, mid)
+    val tail: []T = s.slice(mid, s.len() - mid)
+    return (head, tail)
+}
+
+@verify("full")
+pub fn reverse<T>(s: mut []T)
+    ensures s.len() == old(s.len())
+{
+    val n: isize = s.len()
+    if n <= 1 {
+        return
+    }
+    var i: isize = 0
+    var j: isize = n - 1
+    while i < j
+        invariant 0 <= i && 0 <= j && j < n && i + j == n - 1
+        decreases n - i
+    {
+        s.swap(i, j)
+        i += 1
+        j -= 1
+    }
+}
+
+fn reverse_halves<T>(s: mut []T, mid: isize) {
+    val (head, tail) = s.split_at_mut(mid)
+    reverse(head)
+    reverse(tail)
+}
+
+@verify("full")
+pub fn rotate_left<T>(s: mut []T, k: isize)
+    requires k >= 0
+    ensures s.len() == old(s.len())
+{
+    val n: isize = s.len()
+    if n <= 1 {
+        return
+    }
+    val shift: isize = k % n
+    if shift == 0 {
+        return
+    }
+    reverse_halves(s, shift)
+    reverse(s)
+}
+
+@verify("full")
+pub fn rotate_right<T>(s: mut []T, k: isize)
+    requires k >= 0
+    ensures s.len() == old(s.len())
+{
+    val n: isize = s.len()
+    if n <= 1 {
+        return
+    }
+    val shift: isize = k % n
+    if shift == 0 {
+        return
+    }
+    rotate_left(s, n - shift)
+}
+
+@verify("full")
+pub fn split_first_mut<T>(s: mut []T) -> (mut []T, mut []T)?
+    ensures s.len() == 0 && result == null || s.len() > 0 && (match result {
+        some((h, t)) -> h.len() == 1 && t.len() == s.len() - 1
+        null -> false
+    })
+{
+    if s.len() == 0 {
+        return null
+    }
+    return s.split_at_mut(1)
+}
+
+@verify("full")
+pub fn chunks_mut<T>(s: mut []T, chunk_size: isize, visit: fn(mut []T) -> void)
+    requires chunk_size > 0
+{
+    var rest: mut []T = s
+    while rest.len() > 0
+        invariant 0 <= rest.len()
+        decreases rest.len()
+    {
+        val size: isize = if rest.len() < chunk_size { rest.len() } else { chunk_size }
+        val (head, tail) = rest.split_at_mut(size)
+        @trusted("visit callback writes chunk elements only and terminates")
+        visit(head)
+        rest = tail
+    }
+}
+`;
+    const expectedPubFns = ["split_at", "reverse", "rotate_left", "rotate_right", "split_first_mut", "chunks_mut"];
+    for (const bits of ["64", "32"] as const) {
+      const r = runVerify({ "ops_copy.jn": opsCopySrc }, "ops_copy.jn", [`--target-bits=${bits}`, "--tcb-report"]);
+      assert.equal(r.status, 0, `std.slice.ops 副本 ${bits}位应 100% 证毕: ${r.stdout}\n${r.stderr}`);
+      assert.equal(r.report?.status, "verified");
+      const fns = getFns(r.report) as readonly {
+        readonly name: string;
+        readonly status: string;
+        readonly elapsedMs?: number;
+        readonly goals?: readonly { readonly status: string }[];
+      }[];
+      assert.equal(fns.length, expectedPubFns.length, `${bits}位应验证 6 个公开函数`);
+      for (const fnName of expectedPubFns) {
+        const hit = fns.find((f) => f.name === fnName);
+        assert.ok(hit !== undefined && hit.status === "verified", `${bits}位 ${fnName} 必证毕`);
+      }
+      const tcb = r.report?.tcb as {
+        readonly trustedStmtCount: number;
+        readonly inlinedHelpers?: readonly { readonly calleeFnKey: string }[];
+      };
+      assert.equal(tcb.trustedStmtCount, 1, `${bits}位 chunks_mut 须记 1 条 trusted_stmt TCB`);
+      const inlines = tcb.inlinedHelpers ?? [];
+      assert.ok(inlines.some((rec) => rec.calleeFnKey.endsWith(":reverse_halves")), `${bits}位 rotate_left 须内联 reverse_halves`);
+      const timingSummary = fns.map((f) => `${f.name}=${f.elapsedMs ?? 0}ms(${f.goals?.length ?? 0}g)`).join(", ");
+      console.log(`    [std.slice.ops ${bits}位实测] ${timingSummary}`);
+    }
+  });
+
+  test("FVM-3b 定长数组 [N]T 值语义隔离、as_slice/as_mut_slice 立即写穿与 swap/get_opt（64/32 位）", () => {
+    const arrSrc = `
+@verify("full")
+pub fn arr_value_copy_and_view(x: i64) -> i64
+    requires x >= 0 && x <= 1000
+    ensures result == x + 10
+{
+    var a: [3]i64 = [x, x + 1, x + 2]
+    val copy_b: [3]i64 = a
+    a[0] = x + 10
+    a.as_mut_slice().swap(0, 2)
+    val ro: []i64 = a.as_slice()
+    val g: i64? = ro.get_opt(2)
+    val v2: i64 = match g {
+        some(v) -> v
+        null -> 0
+    }
+    if copy_b[0] != x {
+        return 0
+    }
+    return v2
+}
+
+@verify("full")
+pub fn arr_fill_init() -> i64
+    ensures result == 7
+{
+    val z: [4]i64 = [4]i64 { fill: 7 }
+    return z[3]
+}
+`;
+    for (const bits of ["64", "32"] as const) {
+      const r = runVerify({ "arr.jn": arrSrc }, "arr.jn", [`--target-bits=${bits}`]);
+      assert.equal(r.status, 0, `[N]T 正例 ${bits}位应证毕: ${r.stdout}\n${r.stderr}`);
+      assert.equal(r.report?.status, "verified");
+    }
+
+    // 负例：a.as_mut_slice() 写穿后若仍宣称 a[0] 未变，必证伪
+    const rBad = runVerify({
+      "arr_wt_bad.jn": `
+@verify("contracts")
+pub fn bad_arr_wt() -> i64
+    ensures result == 1
+{
+    var a: [2]i64 = [1, 2]
+    if true {
+        val s: mut []i64 = a.as_mut_slice()
+        s[0] = 99
+    }
+    return a[0]
+}
+`,
+    }, "arr_wt_bad.jn");
+    assert.equal(rBad.status, 1);
+    assert.equal(rBad.report?.status, "falsified");
+    assert.ok(findGoal(rBad.report, "fn_ensures", "falsified") !== undefined);
+  });
+
+  test("FVM-3b P-42 整数原语：算术类保 Int 档，位移/循环移位/位计数自动切 BitVec 档精确验证", () => {
+    const arithSrc = `
+@verify("contracts")
+pub fn p42_arith_int(a: u8, b: u8) -> bool
+    ensures result == true
+{
+    val u255: u8 = 255
+    val u250: u8 = 250
+    val u200: u8 = 200
+    val u10: u8 = 10
+    val u5: u8 = 5
+    val u2: u8 = 2
+    val u1: u8 = 1
+    val u0: u8 = 0
+    val imin: i8 = -128
+    val w_max: u8 = u255.wrapping_add(u1)
+    val s_max: u8 = u255.saturating_add(u10)
+    val c_none: u8? = u255.checked_add(u1)
+    val (ov_v, ov_f) = u255.overflowing_add(u1)
+    val (lo, hi) = u200.widening_mul(u2)
+    val (ca_v, ca_c) = u250.carrying_add(u5, true)
+    val (bs_v, bs_b) = u0.borrowing_sub(u0, true)
+    val abs_min: u8 = imin.unsigned_abs()
+    val sat_abs: i8 = imin.saturating_abs()
+    val chk_div: u8? = a.checked_div(u0)
+    val ok1: bool = w_max == 0 && s_max == 255 && c_none == null && ov_v == 0 && ov_f == true
+    val ok2: bool = lo == 144 && hi == 1 && ca_v == 0 && ca_c == true && bs_v == 255 && bs_b == true
+    val ok3: bool = abs_min == 128 && sat_abs == 127 && chk_div == null && a.wrapping_sub(b).wrapping_add(b) == a
+    return ok1 && ok2 && ok3
+}
+`;
+    const rArith = runVerify({ "p42_arith.jn": arithSrc }, "p42_arith.jn");
+    assert.equal(rArith.status, 0, `P-42 算术类 Int 档应全部证毕: ${rArith.stdout}\n${rArith.stderr}`);
+    const arithFn = getFns(rArith.report)[0] as { readonly encoding?: string; readonly status?: string };
+    assert.equal(arithFn.status, "verified");
+    assert.equal(arithFn.encoding, "int", "P-42 纯算术原语必须保持 Int 档，不退化切 BitVec");
+
+    const bitSrc = `
+@verify("contracts")
+pub fn p42_bitwise_bv(x: u8) -> bool
+    ensures result == true
+{
+    val s8: u32 = 8
+    val s9: u32 = 9
+    val s1: u32 = 1
+    val c81: u8 = 0x81
+    val c08: u8 = 0x08
+    val cf0: u8 = 0xF0
+    val c0f: u8 = 0x0F
+    val ws: u8 = x.wrapping_shl(s8)
+    val (os_v, os_f) = x.overflowing_shl(s8)
+    val cs: u8? = x.checked_shr(s8)
+    val rot: u8 = c81.rotate_left(s1)
+    val rot_id: u8 = x.rotate_left(s9).rotate_right(s1)
+    val lz: isize = c08.leading_zeros()
+    val tz: isize = c08.trailing_zeros()
+    val ones: isize = x.count_ones()
+    val zeros: isize = x.count_zeros()
+    val lo_ff: isize = cf0.leading_ones()
+    val to_0f: isize = c0f.trailing_ones()
+    return ws == x && os_v == x && os_f == true && cs == null && rot == 0x03 && rot_id == x && lz == 4 && tz == 3 && ones + zeros == 8 && lo_ff == 4 && to_0f == 4
+}
+`;
+    const rBit = runVerify({ "p42_bit.jn": bitSrc }, "p42_bit.jn");
+    assert.equal(rBit.status, 0, `P-42 位原语 BitVec 档应全部证毕: ${rBit.stdout}\n${rBit.stderr}`);
+    const bitFn = getFns(rBit.report)[0] as { readonly encoding?: string; readonly status?: string };
+    assert.equal(bitFn.status, "verified");
+    assert.equal(bitFn.encoding, "bitvec", "P-42 位移/循环移位/位计数必须自动切 BitVec 档");
+  });
+
+  test("FVM-3b S6 有限元素值域正例锁（Int 档 array_select 后 i8/char 值域 assume，同时作撤回变异 ⑧ 杀手）", () => {
+    const s6Src = `
+@verify("contracts")
+pub fn read_i8_range(s: []i8) -> i64
+    requires s.len() > 0
+    ensures -128 <= result && result <= 127
+{
+    return s[0].as<i64>()
+}
+
+@verify("contracts")
+pub fn read_char_range(s: []char) -> bool
+    requires s.len() > 0
+    ensures result == true
+{
+    val u: u32 = s[0].as<u32>()
+    val lim: u32 = 0x10FFFF
+    return u <= lim
+}
+`;
+    const r = runVerify({ "s6_elem.jn": s6Src }, "s6_elem.jn");
+    assert.equal(r.status, 0, `S6 i8/char 元素值域正例应证毕: ${r.stdout}\n${r.stderr}`);
+    assert.equal(r.report?.status, "verified");
+  });
+
+  test("FVM-3b 健全性锁 S9/x10/N1/N2：子切片立即写穿、不交分片隔离与别名矛盾证伪（撤回变异 ① 杀手）", () => {
+    const posSrc = `
+@verify("contracts")
+pub fn sub_write_visible(s: mut []i64)
+    requires s.len() >= 3
+    ensures s[1] == 99 && s[0] == old(s[0]) && s[2] == old(s[2])
+{
+    val sub: mut []i64 = s.slice_mut(1, 2)
+    sub[0] = 99
+}
+
+@verify("contracts")
+pub fn swap_precise(s: mut []i64)
+    requires s.len() >= 2
+    ensures s[0] == old(s[1]) && s[1] == old(s[0])
+{
+    s.swap(0, 1)
+}
+`;
+    const rPos = runVerify({ "s9_pos.jn": posSrc }, "s9_pos.jn");
+    assert.equal(rPos.status, 0, `S9 立即写穿与 swap 正例应证毕: ${rPos.stdout}\n${rPos.stderr}`);
+
+    // 负例：子切片写穿后，原切片宣称 s[1] == old(s[1]) 必证伪
+    const rNeg = runVerify({
+      "s9_neg.jn": `
+@verify("contracts")
+pub fn sub_write_stale_claim(s: mut []i64)
+    requires s.len() >= 3
+    ensures s[1] == old(s[1])
+{
+    val sub: mut []i64 = s.slice_mut(1, 2)
+    sub[0] = 99
+}
+`,
+    }, "s9_neg.jn");
+    assert.equal(rNeg.status, 1, "S9 子切片写穿后原切片宣称未改必证伪");
+    assert.equal(rNeg.report?.status, "falsified");
+    assert.ok(findGoal(rNeg.report, "fn_ensures", "falsified") !== undefined);
+  });
+
+  test("FVM-3b 健全性锁 x15/S3：默认模式 mut []T 跨调用与循环内 havoc elemsVar（保留 len，撤回变异 ② 杀手）", () => {
+    const src = `
+@verify("contracts")
+fn clobber(a: mut []i64)
+    requires a.len() > 0
+    ensures a.len() == old(a.len())
+{
+    a[0] = 777
+}
+
+@verify("contracts")
+pub fn bad_assume_unchanged(s: mut []i64)
+    requires s.len() > 0
+    ensures s[0] == 42
+{
+    s[0] = 42
+    clobber(s)
+}
+
+@verify("contracts")
+pub fn bad_loop_unchanged(s: mut []i64, n: isize)
+    requires s.len() > 0 && n >= 0 && n <= 10
+    ensures s[0] == 42
+{
+    s[0] = 42
+    var i: isize = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        clobber(s)
+        i += 1
+    }
+}
+
+@verify("contracts")
+pub fn ok_len_preserved(s: mut []i64)
+    requires s.len() > 0
+    ensures s.len() == old(s.len())
+{
+    clobber(s)
+}
+`;
+    const r = runVerify({ "x15_s3.jn": src }, "x15_s3.jn");
+    assert.equal(r.status, 1);
+    const fns = getFns(r.report) as readonly { readonly name: string; readonly status: string }[];
+    assert.equal(fns.find((f) => f.name === "bad_assume_unchanged")?.status, "falsified", "x15：调默认模式 mut []T 函数后宣称元素不变必证伪");
+    assert.equal(fns.find((f) => f.name === "bad_loop_unchanged")?.status, "falsified", "S3：循环内调默认模式 mut []T 函数后宣称元素不变必证伪");
+    assert.equal(fns.find((f) => f.name === "ok_len_preserved")?.status, "verified", "x15：调默认模式 mut []T 函数须保留根长度不变");
+  });
+
+  test("FVM-3b 健全性锁 MC1/x19：slice_bad_length 与 slice_index_bounds 故障精准分账（撤回变异 ③ 杀手）", () => {
+    const rBadLen = runVerify({
+      "mc1_len.jn": `
+@verify("panic_free")
+pub fn neg_len(s: []i64) -> []i64 {
+    return s.slice(0, -1)
+}
+`,
+    }, "mc1_len.jn");
+    assert.equal(rBadLen.status, 1);
+    assert.ok(findGoal(rBadLen.report, "slice_bad_length", "falsified") !== undefined, "len < 0 必报 slice_bad_length");
+    assert.equal(findGoal(rBadLen.report, "slice_index_bounds", "falsified"), undefined, "len < 0 不应混报 slice_index_bounds");
+
+    const rBadBounds = runVerify({
+      "mc1_bounds.jn": `
+@verify("panic_free")
+pub fn oob_slice(s: []i64) -> []i64
+    requires s.len() < 100
+{
+    return s.slice(0, s.len() + 1)
+}
+`,
+    }, "mc1_bounds.jn");
+    assert.equal(rBadBounds.status, 1);
+    assert.ok(findGoal(rBadBounds.report, "slice_index_bounds", "falsified") !== undefined, "off+len > s.len() 必报 slice_index_bounds");
+    assert.equal(findGoal(rBadBounds.report, "slice_bad_length", "falsified"), undefined, "合法非负 len 越界不应混报 slice_bad_length");
+
+    const rSwapOob = runVerify({
+      "mc1_swap.jn": `
+@verify("panic_free")
+pub fn oob_swap(s: mut []i64)
+    requires s.len() >= 1
+{
+    s.swap(0, s.len())
+}
+`,
+    }, "mc1_swap.jn");
+    assert.equal(rSwapOob.status, 1);
+    assert.ok(findGoal(rSwapOob.report, "index_bounds", "falsified") !== undefined, "swap 越界必报 index_bounds");
+  });
+
+  test("FVM-3b 健全性锁 F1（cs03）：while 条件含 mut 副作用调用偷改度量时必证伪 decreases_strict（撤回变异 ④ 杀手）", () => {
+    const r = runVerify({
+      "f1_cs03.jn": `
+@verify("full")
+fn bump(mut x: i64) -> bool
+    requires x < 100
+    ensures x == old(x) + 1 && result == true
+{
+    x = x + 1
+    return true
+}
+
+@verify("full")
+pub fn non_terminating_cond_mut() {
+    var x: i64 = 5
+    while bump(mut x)
+        invariant 0 <= x && x <= 10
+        decreases x
+    {
+        x = x - 1
+    }
+}
+`,
+    }, "f1_cs03.jn");
+    assert.equal(r.status, 1, "F1：while 条件内 mut 副作用抵消循环体递减时必证伪停机");
+    assert.equal(r.report?.status, "falsified");
+    assert.ok(findGoal(r.report, "decreases_strict", "falsified") !== undefined, "F1：必报 decreases_strict 证伪");
+  });
+
+  test("FVM-3b 健全性锁 Elem_T 零公理 UF：Eq/Ord/Clone 绝不注入反射/等价公理（撤回变异 ⑤ 杀手）", () => {
+    const r = runVerify({
+      "elem_uf_lock.jn": `
+@verify("contracts")
+pub fn eq_refl_must_fail<T: Eq>(x: T) -> bool
+    ensures result == true
+{
+    return x == x
+}
+
+@verify("contracts")
+pub fn ord_refl_must_fail<T: Ord>(x: T) -> bool
+    ensures result == true
+{
+    return x.cmp(x) == Ordering.Equal
+}
+
+@verify("contracts")
+pub fn clone_eq_must_fail<T: Clone + Eq>(x: T) -> bool
+    ensures result == true
+{
+    return x.clone() == x
+}
+
+@verify("full")
+pub fn uf_congruence_ok<T: Eq + Hash>(x: T, y: T) -> bool
+    ensures result == true
+{
+    val h1: u32 = x.hash()
+    val h2: u32 = x.hash()
+    val e1: bool = x == y
+    val e2: bool = x == y
+    return h1 == h2 && e1 == e2
+}
+`,
+    }, "elem_uf_lock.jn", ["--tcb-report"]);
+    assert.equal(r.status, 1);
+    const fns = getFns(r.report) as readonly { readonly name: string; readonly status: string }[];
+    assert.equal(fns.find((f) => f.name === "eq_refl_must_fail")?.status, "falsified", "零公理 Eq UF：x == x 不得默认证真");
+    assert.equal(fns.find((f) => f.name === "ord_refl_must_fail")?.status, "falsified", "零公理 Ord UF：x.cmp(x) == Equal 不得默认证真");
+    assert.equal(fns.find((f) => f.name === "clone_eq_must_fail")?.status, "falsified", "零公理 Clone UF：x.clone() == x 不得默认证真");
+    assert.equal(fns.find((f) => f.name === "uf_congruence_ok")?.status, "verified", "UF 纯函数一致律（f(x)==f(x)）应证毕");
+    const tcb = r.report?.tcb as { readonly assumesTerminationCount: number };
+    assert.ok(tcb.assumesTerminationCount >= 2, "full 档 uf_congruence_ok 须记 assumes_termination TCB");
+  });
+
+  test("FVM-3b 健全性锁 F3（f3_no_branch_leak）：分支内返回视图边界 assume 绝不泄漏到顶层（撤回变异 ⑦ 杀手）", () => {
+    const r = runVerify({
+      "f3_no_branch_leak.jn": `
+@verify("contracts")
+fn non_empty_view(s: []i64) -> []i64
+    requires s.len() >= 1
+    ensures result.len() == 1
+{
+    return s.slice(0, 1)
+}
+
+@verify("contracts")
+pub fn f3_no_branch_leak(s: []i64, flag: bool) -> isize
+    ensures result >= 1
+{
+    if flag && s.len() >= 1 {
+        val _v: []i64 = non_empty_view(s)
+    }
+    return s.len()
+}
+`,
+    }, "f3_no_branch_leak.jn");
+    assert.equal(r.status, 1, "F3：条件分支内调返回视图函数产生的边界 assume 绝不得泄漏到分支外");
+    const fns = getFns(r.report) as readonly { readonly name: string; readonly status: string }[];
+    assert.equal(fns.find((f) => f.name === "non_empty_view")?.status, "verified");
+    assert.equal(fns.find((f) => f.name === "f3_no_branch_leak")?.status, "falsified");
+  });
+
+  test("FVM-3b 健全性锁 cs01/cs02 + 循环视图重绑 Havoc 区间重注入（撤回变异 ④ 杀手）", () => {
+    // 正例：循环内重绑视图 rest = rest.slice(1, rest.len() - 1)，不写手工 invariant 0 <= rest.len()，
+    // 依靠 loop_cut.ts 在 Havoc 后路径局部重注入 0 <= rest.len() <= s.len() 推出退出时 rest.len() == 0
+    const rRebindPos = runVerify({
+      "rebind_bounds_pos.jn": `
+@verify("full")
+pub fn view_rebind_bounds_preserved(s: []i64) -> isize
+    ensures result == 0
+{
+    var rest: []i64 = s
+    while rest.len() > 0
+        decreases rest.len()
+    {
+        rest = rest.slice(1, rest.len() - 1)
+    }
+    return rest.len()
+}
+`,
+    }, "rebind_bounds_pos.jn");
+    assert.equal(rRebindPos.status, 0, `循环视图重绑 Havoc 区间重注入正例应证毕: ${rRebindPos.stdout}\n${rRebindPos.stderr}`);
+    assert.equal(rRebindPos.report?.status, "verified");
+
+    const r = runVerify({
+      "cs01_cs02.jn": `
+@verify("contracts")
+pub fn cs01_missing_inv(s: mut []i64, n: isize) -> i64
+    requires s.len() >= 2 && n >= 0 && n <= 2
+{
+    var rest: mut []i64 = s
+    var i: isize = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        if rest.len() > 0 {
+            val (_, t) = rest.split_at_mut(1)
+            rest = t
+        }
+        i += 1
+    }
+    return rest[0]
+}
+
+@verify("contracts")
+pub fn cs02_trusted_cb_havocs_elems(s: mut []i64, cb: fn(mut []i64) -> void)
+    requires s.len() >= 2
+    ensures s[0] == 123
+{
+    s[0] = 123
+    val (head, _) = s.split_at_mut(1)
+    @trusted("callback mutates chunk")
+    cb(head)
+    return
+}
+`,
+    }, "cs01_cs02.jn");
+    assert.equal(r.status, 1, `cs01/cs02 应运行并通过静态检查: ${r.stdout}\n${r.stderr}`);
+    const fns = getFns(r.report) as readonly { readonly name: string; readonly status: string }[];
+    assert.equal(fns.find((f) => f.name === "cs01_missing_inv")?.status, "falsified", `cs01 必证伪: ${JSON.stringify(r.report)}`);
+    assert.equal(fns.find((f) => f.name === "cs02_trusted_cb_havocs_elems")?.status, "falsified", `cs02 必证伪: ${JSON.stringify(r.report)}`);
+  });
+
+  test("FVM-3b 非零父偏移成对锁（V1/V7/V8/V9 杀手）：嵌套子切片、子视图下标读与模块化调用 ensures 平移、子视图 swap 与 split_at_mut 尾写", () => {
+    const nonzeroOffSrc = `
+// 1. V1：子视图的子视图 slice_mut 偏移累加 (2 + 1 + 1 = 4)
+@verify("full")
+pub fn nested_subslice_hit(s: mut []i32) -> i32
+    requires s.len() >= 6
+    ensures result == 9
+{
+    if true {
+        val r: mut []i32 = s.slice_mut(2, 3)
+        val q: mut []i32 = r.slice_mut(1, 2)
+        q[1] = 9
+    }
+    return s[4]
+}
+
+@verify("full")
+pub fn nested_subslice_wrong(s: mut []i32) -> i32
+    requires s.len() >= 6
+    ensures result == 9
+{
+    s[3] = 0
+    if true {
+        val r: mut []i32 = s.slice_mut(2, 3)
+        val q: mut []i32 = r.slice_mut(1, 2)
+        q[1] = 9
+    }
+    return s[3]
+}
+
+// 2. V7：非零偏移子视图直接下标读 + 模块化调用对子视图实参 ensures 偏移平移
+@verify("full")
+pub fn subview_read_hit(s: []i32) -> i32
+    requires s.len() >= 5
+    ensures result == s[3]
+{
+    val r: []i32 = s.slice(2, 3)
+    return r[1]
+}
+
+@verify("full")
+pub fn subview_read_wrong(s: []i32) -> i32
+    requires s.len() >= 5
+    ensures result == s[1]
+{
+    val r: []i32 = s.slice(2, 3)
+    return r[1]
+}
+
+@verify("full")
+pub fn clear_at(s: mut []i32, i: isize)
+    requires 0 <= i && i < s.len()
+    ensures s[i] == 0 && s.len() == old(s.len())
+{
+    s[i] = 0
+}
+
+@verify("full")
+pub fn sub2_ret(s: []i32) -> []i32
+    requires s.len() >= 5
+    ensures result.len() == 2
+{
+    return s.slice(3, 2)
+}
+
+@verify("full")
+pub fn modular_subview_hit(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[2] == 0
+{
+    val t: mut []i32 = s.slice_mut(1, 3)
+    clear_at(t, 1)
+}
+
+@verify("full")
+pub fn modular_subview_wrong(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[1] == 0
+{
+    val t: mut []i32 = s.slice_mut(1, 3)
+    clear_at(t, 1)
+}
+
+@verify("full")
+pub fn ret_view_off_unknown(s: []i32) -> i32
+    requires s.len() >= 5
+    ensures result == s[0]
+{
+    val v: []i32 = sub2_ret(s)
+    return v[0]
+}
+
+@verify("full")
+pub fn ret_view_len_ok(s: []i32) -> i32
+    requires s.len() >= 5
+{
+    val v: []i32 = sub2_ret(s)
+    return v[1]
+}
+
+// 3. V9：非零偏移子视图 swap + 内联私有助手形参绑定非零偏移子视图
+fn set_first_seven(s: mut []i32) {
+    s[0] = 7
+}
+
+@verify("full")
+pub fn inline_subview_hit(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[2] == 7 && s[0] == old(s[0])
+{
+    val t: mut []i32 = s.slice_mut(2, 2)
+    set_first_seven(t)
+}
+
+@verify("full")
+pub fn inline_subview_wrong(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[0] == 7
+{
+    val t: mut []i32 = s.slice_mut(2, 2)
+    set_first_seven(t)
+}
+
+@verify("full")
+pub fn subview_swap_hit(s: mut []i32)
+    requires s.len() >= 3
+    ensures s[1] == old(s[2]) && s[2] == old(s[1]) && s[0] == old(s[0])
+{
+    val t: mut []i32 = s.slice_mut(1, 2)
+    t.swap(0, 1)
+}
+
+@verify("full")
+pub fn subview_swap_wrong(s: mut []i32)
+    requires s.len() >= 3
+    ensures s[0] == old(s[1])
+{
+    val t: mut []i32 = s.slice_mut(1, 2)
+    t.swap(0, 1)
+}
+
+// 4. V8：非零偏移子视图上 split_at_mut 尾视图偏移 parent.off + mid (= 2)
+@verify("full")
+pub fn subview_split_tail_hit(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[2] == 9 && s[1] == old(s[1])
+{
+    val t: mut []i32 = s.slice_mut(1, 3)
+    val (_, u) = t.split_at_mut(1)
+    u[0] = 9
+}
+
+@verify("full")
+pub fn subview_split_tail_wrong(s: mut []i32)
+    requires s.len() >= 4
+    ensures s[1] == 9
+{
+    val t: mut []i32 = s.slice_mut(1, 3)
+    val (_, u) = t.split_at_mut(1)
+    u[0] = 9
+}
+`;
+    const expectVerified = [
+      "nested_subslice_hit",
+      "subview_read_hit",
+      "clear_at",
+      "sub2_ret",
+      "modular_subview_hit",
+      "ret_view_len_ok",
+      "inline_subview_hit",
+      "subview_swap_hit",
+      "subview_split_tail_hit",
+    ];
+    const expectFalsified = [
+      "nested_subslice_wrong",
+      "subview_read_wrong",
+      "modular_subview_wrong",
+      "ret_view_off_unknown",
+      "inline_subview_wrong",
+      "subview_swap_wrong",
+      "subview_split_tail_wrong",
+    ];
+    for (const bits of ["64", "32"] as const) {
+      const r = runVerify({ "nonzero_off.jn": nonzeroOffSrc }, "nonzero_off.jn", [`--target-bits=${bits}`]);
+      assert.equal(r.status, 1, `非零父偏移成对锁 (${bits}位) 须运行完成且含证伪用例: ${r.stdout}\n${r.stderr}`);
+      const fns = getFns(r.report) as readonly {
+        readonly name: string;
+        readonly status: string;
+        readonly goals?: readonly { readonly kind: string; readonly status: string }[];
+      }[];
+      for (const name of expectVerified) {
+        const f = fns.find((x) => x.name === name);
+        assert.equal(f?.status, "verified", `${bits}位 ${name} 正确落点必证毕，实测 ${f?.status}`);
+      }
+      for (const name of expectFalsified) {
+        const f = fns.find((x) => x.name === name);
+        assert.equal(f?.status, "falsified", `${bits}位 ${name} 错误落点必证伪，实测 ${f?.status}`);
+        assert.ok(
+          f?.goals?.some((g) => g.kind === "fn_ensures" && g.status === "falsified"),
+          `${bits}位 ${name} 必报 fn_ensures 证伪`,
+        );
+      }
+    }
+  });
+
+  test("FVM-3b BitVec 档 slice/slice_mut start+count 数学求和溢出锁（V4 杀手，64/32 双位宽）", () => {
+    const cases: readonly { readonly bits: "64" | "32"; readonly isizeMax: string }[] = [
+      { bits: "64", isizeMax: "9223372036854775807" },
+      { bits: "32", isizeMax: "2147483647" },
+    ];
+    for (const { bits, isizeMax } of cases) {
+      const src = `
+@verify("full")
+pub fn bv_slice_ov(s: []i32, st: isize, cnt: isize, x: u32) -> isize
+    requires st > 0 && st <= s.len() && cnt > ${isizeMax} - st
+{
+    val _y: u32 = x & 1
+    val r: []i32 = s.slice(st, cnt)
+    return r.len()
+}
+
+@verify("full")
+pub fn bv_slice_mut_sub_ov(s: mut []i32, st: isize, cnt: isize, x: u32) -> isize
+    requires s.len() >= 2 && st > 0 && st <= s.len() - 1 && cnt > ${isizeMax} - st
+{
+    val _y: u32 = x | 1
+    val t: mut []i32 = s.slice_mut(1, s.len() - 1)
+    val r: mut []i32 = t.slice_mut(st, cnt)
+    return r.len()
+}
+`;
+      const fname = `bv_slice_ov_${bits}.jn`;
+      const r = runVerify({ [fname]: src }, fname, [`--target-bits=${bits}`]);
+      assert.equal(r.status, 1, `BitVec ${bits}位强制 start+count 数学溢出必证伪: ${r.stdout}\n${r.stderr}`);
+      const fns = getFns(r.report) as readonly {
+        readonly name: string;
+        readonly status: string;
+        readonly encoding?: string;
+        readonly goals?: readonly { readonly kind: string; readonly status: string }[];
+      }[];
+      for (const fnName of ["bv_slice_ov", "bv_slice_mut_sub_ov"]) {
+        const f = fns.find((x) => x.name === fnName);
+        assert.equal(f?.encoding, "bitvec", `${bits}位 ${fnName} 必须走 BitVec 档`);
+        assert.equal(f?.status, "falsified", `${bits}位 ${fnName} start+count 数学溢出必证伪（不得回绕假通过）`);
+        assert.ok(
+          f?.goals?.some((g) => g.kind === "slice_index_bounds" && g.status === "falsified"),
+          `${bits}位 ${fnName} 必报 slice_index_bounds 证伪`,
+        );
+      }
+    }
+  });
+
   console.log(
-    `\n[FVM-2/3a Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
+    `\n[FVM-2/3a/3b Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );
 
   return {

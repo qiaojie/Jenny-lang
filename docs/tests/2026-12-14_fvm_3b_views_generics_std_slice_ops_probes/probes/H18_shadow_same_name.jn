@@ -1,0 +1,65 @@
+// H18 维度4 同名异源成对探针：两个互斥分支内各自声明同名视图 r（来自不同根），不构成跨根合并；
+//      与改名版（r1/r2）结论必须一致
+// EXPECT h18_same_name verified
+// EXPECT h18_renamed verified
+// EXPECT h18_same_name_bad falsified goal=fn_ensures
+// EXPECT h18_renamed_bad falsified goal=fn_ensures
+@verify("full")
+pub fn h18_same_name(c: bool, a: mut []i32, b: mut []i32)
+    requires a.len() >= 2 && b.len() >= 2
+    ensures !c || a[1] == 0
+    ensures c || b[0] == 0
+{
+    if c {
+        val r: mut []i32 = a.slice_mut(1, 1)
+        r[0] = 0
+    } else {
+        val r: mut []i32 = b.slice_mut(0, 1)
+        r[0] = 0
+    }
+}
+
+@verify("full")
+pub fn h18_renamed(c: bool, a: mut []i32, b: mut []i32)
+    requires a.len() >= 2 && b.len() >= 2
+    ensures !c || a[1] == 0
+    ensures c || b[0] == 0
+{
+    if c {
+        val r1: mut []i32 = a.slice_mut(1, 1)
+        r1[0] = 0
+    } else {
+        val r2: mut []i32 = b.slice_mut(0, 1)
+        r2[0] = 0
+    }
+}
+
+@verify("full")
+pub fn h18_same_name_bad(c: bool, a: mut []i32, b: mut []i32)
+    requires a.len() >= 2 && b.len() >= 2
+    ensures !c || a[0] == 0
+    ensures c || b[0] == 0
+{
+    if c {
+        val r: mut []i32 = a.slice_mut(1, 1)
+        r[0] = 0
+    } else {
+        val r: mut []i32 = b.slice_mut(0, 1)
+        r[0] = 0
+    }
+}
+
+@verify("full")
+pub fn h18_renamed_bad(c: bool, a: mut []i32, b: mut []i32)
+    requires a.len() >= 2 && b.len() >= 2
+    ensures !c || a[0] == 0
+    ensures c || b[0] == 0
+{
+    if c {
+        val r1: mut []i32 = a.slice_mut(1, 1)
+        r1[0] = 0
+    } else {
+        val r2: mut []i32 = b.slice_mut(0, 1)
+        r2[0] = 0
+    }
+}

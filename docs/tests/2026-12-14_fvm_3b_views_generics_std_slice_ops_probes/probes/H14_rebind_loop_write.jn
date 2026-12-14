@@ -1,0 +1,79 @@
+// H14 维度1：视图重绑循环中写 head[0]（私有内联 / 模块化两路），调用后宣称 s[0] 未改必证伪；越界读 tail[0] 必报
+// EXPECT walk_pub verified
+// EXPECT h14_write_inline falsified goal=div_by_zero
+// EXPECT h14_write_modular falsified goal=div_by_zero
+// EXPECT h14_rebind_len verified
+// EXPECT h14_rebind_oob falsified goal=index_bounds
+fn walk_priv(s: mut []i32) {
+    var rest: mut []i32 = s
+    while rest.len() > 0
+        invariant 0 <= rest.len()
+        decreases rest.len()
+    {
+        val (head, tail) = rest.split_at_mut(1)
+        head[0] = 0
+        rest = tail
+    }
+}
+
+@verify("full")
+pub fn walk_pub(s: mut []i32) {
+    var rest: mut []i32 = s
+    while rest.len() > 0
+        invariant 0 <= rest.len()
+        decreases rest.len()
+    {
+        val (head, tail) = rest.split_at_mut(1)
+        head[0] = 0
+        rest = tail
+    }
+}
+
+@verify("full")
+pub fn h14_write_inline(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    walk_priv(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h14_write_modular(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    walk_pub(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h14_rebind_len(s: mut []i32)
+    ensures s.len() == old(s.len())
+{
+    var rest: mut []i32 = s
+    while rest.len() > 0
+        invariant 0 <= rest.len()
+        decreases rest.len()
+    {
+        val (head, tail) = rest.split_at_mut(1)
+        rest = tail
+    }
+}
+
+@verify("full")
+pub fn h14_rebind_oob(s: mut []i32) -> i32
+    requires s.len() >= 1
+{
+    var rest: mut []i32 = s
+    var x: i32 = 0
+    while rest.len() > 0
+        invariant 0 <= rest.len()
+        decreases rest.len()
+    {
+        val (head, tail) = rest.split_at_mut(1)
+        x = tail[0]
+        rest = tail
+    }
+    return x
+}

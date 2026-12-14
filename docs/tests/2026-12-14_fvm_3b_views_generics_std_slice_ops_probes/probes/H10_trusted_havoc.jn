@@ -1,0 +1,61 @@
+// H10 维度1：语句级 @trusted 回调——mut []T 实参所指整根 havoc（含子视图实参）；mut 变量经只读 fn([]T) 形参传入时实现仍保守 havoc（安全侧不完备，记告知）；保长度
+// EXPECT h10_mut_havoc falsified goal=div_by_zero
+// EXPECT h10_subview_havoc falsified goal=div_by_zero
+// EXPECT h10_readonly_kept falsified goal=div_by_zero
+// EXPECT h10_len_kept verified
+// EXPECT h10_untrusted_call unsupported
+// EXPECT h10_fn_value_escape unsupported
+@verify("full")
+pub fn h10_mut_havoc(s: mut []i32, f: fn(mut []i32) -> void) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    @trusted("callback")
+    f(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h10_subview_havoc(s: mut []i32, f: fn(mut []i32) -> void) -> i32
+    requires s.len() >= 2
+{
+    s[0] = 1
+    if true {
+        val (h, t) = s.split_at_mut(1)
+        @trusted("callback on tail only")
+        f(h)
+        val k: isize = t.len()
+    }
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h10_readonly_kept(s: mut []i32, f: fn([]i32) -> void) -> i32
+    requires s.len() >= 1
+{
+    s[0] = 1
+    @trusted("read-only callback")
+    f(s)
+    return 10 / s[0]
+}
+
+@verify("full")
+pub fn h10_len_kept(s: mut []i32, f: fn(mut []i32) -> void) -> isize
+    requires s.len() >= 3
+    ensures result == old(s.len())
+{
+    @trusted("callback")
+    f(s)
+    return s.len()
+}
+
+@verify("full")
+pub fn h10_untrusted_call(s: mut []i32, f: fn(mut []i32) -> void) {
+    f(s)
+}
+
+@verify("full")
+pub fn h10_fn_value_escape(f: fn(mut []i32) -> void) -> isize {
+    val g: fn(mut []i32) -> void = f
+    return 0
+}

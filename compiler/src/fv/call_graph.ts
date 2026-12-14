@@ -36,6 +36,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import { modKeyIn, nomName, unameOfKey } from "../sema/type_names.ts";
 import {
   blueprintContractKey,
+  expandAliasWithMap,
   lookupFnBlueprintDecl,
   resolveEffectiveFnContracts,
   resolveImplTargetType,
@@ -704,9 +705,13 @@ export function buildModuleCallGraphPlan(input: {
           pubOutputsS = true;
         }
         for (const p of entry.declFn.params) {
-          if (p.mode !== "mut") continue;
           const pTy = p.isSelf ? entry.selfType : p.type;
-          if (pTy !== null && typeExprMentionsStructKey(pTy, sInfo.declKey, input.typeIndex, entry.selfType)) {
+          if (pTy === null) continue;
+          const pExp = expandAliasWithMap(pTy, input.typeIndex.typeAliases);
+          const isMutParamOrMutSlice =
+            p.mode === "mut" || (pExp.kind === "TypeSlice" && pExp.mutable === true);
+          if (!isMutParamOrMutSlice) continue;
+          if (typeExprMentionsStructKey(pTy, sInfo.declKey, input.typeIndex, entry.selfType)) {
             pubOutputsS = true;
           }
         }

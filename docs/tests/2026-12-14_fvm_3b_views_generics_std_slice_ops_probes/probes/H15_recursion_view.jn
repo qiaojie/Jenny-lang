@@ -1,0 +1,26 @@
+// H15 维度1：自递归在子视图上调用（模块化摘要 havoc 同根）+ decreases 视图长度
+// EXPECT fill0 verified
+// EXPECT h15_after falsified goal=div_by_zero
+@verify("full")
+pub fn fill0(s: mut []i32)
+    decreases s.len()
+{
+    if s.len() == 0 {
+        return
+    }
+    s[0] = 0
+    val (h, t) = s.split_at_mut(1)
+    fill0(t)
+}
+
+@verify("full")
+pub fn h15_after(s: mut []i32) -> i32
+    requires s.len() >= 2
+{
+    s[0] = 1
+    if true {
+        val (h, t) = s.split_at_mut(1)
+        fill0(h)
+    }
+    return 10 / s[0]
+}

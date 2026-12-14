@@ -1,0 +1,30 @@
+// H11 维度1：F3——分支内模块化调用返回视图的区间约束 (off + 5 <= len) 不得泄漏到分支外
+// EXPECT five verified
+// EXPECT h11_leak falsified goal=index_bounds
+// EXPECT h11_inside verified
+@verify("full")
+pub fn five(s: []i32) -> []i32
+    requires s.len() >= 5
+    ensures result.len() == 5
+{
+    return s.slice(0, 5)
+}
+
+@verify("full")
+pub fn h11_leak(s: []i32, c: bool) -> i32 {
+    var n: isize = 0
+    if c && s.len() >= 5 {
+        val t: []i32 = five(s)
+        n = t.len()
+    }
+    return s[4]
+}
+
+@verify("full")
+pub fn h11_inside(s: []i32) -> i32 {
+    if s.len() >= 5 {
+        val t: []i32 = five(s)
+        return t[4]
+    }
+    return 0
+}
