@@ -229,3 +229,12 @@
   - `c99_diff.ts --full`：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `196.99s`）；
   - `node tools/orchestrator.ts verify`（`636ac3b6`，耗时 `566.6s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=39(+6) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
   - `p23b_p39_2_iter_fn_tests.ts`：**12 / 12 通过**；3 刀 F5 边界撤回变异：**3 / 3 全部击杀**。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-14（返工轮 3 的复核，承接用户决策 Q1 = A）；验收对象 `570c252d`；报告 [`2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md`](../tests/2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md)
+- **概况**：F5 已按“边界收拢”方式根本修复。jrt 的 7 个独立函数边界（顶层函数、闭包、常量、impl 常量、关联类型、蓝图断言、invariant 辅助）都改走统一快照 `pushFreshFnBoundary` / `popFnBoundary`，iter fn 体和 m=1 直联调用方体这两个展开边界也同步收拢。验收线独立撤回 3 刀（MJ 闭包不隔离、MK 进入 iter 体不置空外提栈、ML 直联不切回调用方外提栈），全部被 `T20_12` 和留出探针双重击杀。D476 的变异 ME 仍被击杀。留出探针 67/67 通过（本轮新增 `h25`～`h29`、`m11`）。主控门禁全绿（`regress --full` 50/50，fuzz `372486008` / `372486009` 健全性缺陷 0）。本单健全性缺陷为 0，无临时补丁。
+- **修复性质**：F1～F5 与 D476 全部是根本修复。三轮暴露的“展开上下文跨嵌套边界记账”这一类问题，已在 jrt 侧收拢到单一入口；C99 侧本来就按函数挂载。铁律 5 的复发链就此终止。
+- **台账 / 提案**：D476 追加“已验收（根本）”；P-23b 提案文件状态行追加“已验收”；P-39 提案文件状态行与总表行追加“本单部分已验收”（P39-2）。提案总表 README 的 P-23b 一行被验收写入守卫拦下（`accept_rules.ts` 的提案行正则只认 `P-数字`，不认 `P-23b`），需要合入时由主控或用户补写“→ **已验收（报告 2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md）**”。`todo.md` 里没有本单专属的勾选行，不改。
+- **需留意**：`patch_census` 的 `K` +2 只是两个展开栈从 `readonly` 改成可变字段造成的计数变化。首轮报告“需留意事项”第 2～6 条仍然有效。

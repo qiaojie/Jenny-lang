@@ -1,0 +1,21 @@
+module a
+
+fn bump(x: i64) -> i64 {
+  return x + 1
+}
+
+pub iter fn twice(n: i64) -> i64 {
+  val f = fn(k: i64) -> i64 {
+    var i: i64 = 0
+    var acc: i64 = 0
+    while i < k {
+      i = i + 1
+      if i == 2 { continue }
+      if i == 4 { break }
+      acc = acc + bump(i)
+    }
+    return acc
+  }
+  yield f(n)
+  yield n
+}
