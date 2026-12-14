@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
+| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -111,6 +111,18 @@
 - **做了什么**：主控预检与定向回归（5/5（--only E8,E19,E37,E38,E43））全部通过，已推送工作分支 orch/T-20261214-fvm-3b-views-generics-std-slice-ops。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m32s
 - **相关产出**：提交 `f35ea0d1`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-14 17:22:47 +09:00）
+
+- **做了什么**：上一轮退回，是因为测试只覆盖了从下标 0 开始的视图，把偏移计算改坏也查不出来。这一轮实施方只补了测试，验证器代码没动。我把同样 5 处代码重新改坏，新测试每次都能报错；之前已经能抓住的 3 种改坏方式也仍然能抓住。我自己写的 40 个对抗探针也全部通过，所以判已验收，可以合入。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m45s · 测试耗时 46s · Token 2.49M（in 18 / out 7.2k / think 779 / cache 2.45M） · $0.87 · 10 轮
+- **相关产出**：提交 `e460cb7d` · [docs/tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance_rework.md](../../../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance_rework.md) · [docs/handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-14 17:22:49 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（fcb5c18d，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `fcb5c18d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -118,14 +130,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3b-views-generics-std-slice-ops · FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h12m（Agent 2h0m + 测试 11m43s）
-- **累计 Token 与费用**：agy 2.32M · claude 14.55M ($8.18)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h23m（Agent 2h11m + 测试 12m29s）
+- **累计 Token 与费用**：agy 2.32M · claude 17.04M ($9.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [详细流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 交接单提及的 saturating_neg 不在现行内建真值源中，封闭建模表已按真值源收口为 373 键并在单测中反向校对与禁止误拼。
   - 按第 0 步核对补充确认项 4 裁定，实施期严守边界红线未触碰 docs/design/specs/**，提案卷首状态行与 proposal/README.md 留待独立验收收口统一回填。
   - 门禁覆盖面提醒：E51/E52 留待 FVM-4 接入 regress.ts，本单定向回归不含 fv Z3 验证，独立验收须实跑 compiler/tests/fv/run_tests.ts。
+  - 跨模块函数调用在 fv 里仍一律失败关闭（基线既有，FVM-3a 已告知），设计 MVP 能力表包含跨模块纯函数调用，需在后续切片排期。
+  - @trusted 回调对 mut []T 变量经只读 fn([]T) 形参传入时仍保守地清空（havoc）整根数据，这是安全侧的不完备，不是健全性问题。
+  - 本批 regress --only 不跑 fv 的 Z3 套件（E51/E52 留待 FVM-4），本单 Z3 套件、探针与变异都是验收线手动实跑。
+  - P-41 只由本单部分落地，已在提案卷首状态行与提案总表追加“本单部分已验收”；本单不开、不关台账，todo.md 中没有本单对应的待办行。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单口径冲突：§1 红线严禁触碰 docs/design/specs/**（且 batch.json 将其列入 regress_affecting_paths），而 §4 #3 要求同步 docs/design/specs/proposal 卷首与总表状态行；已在设计卡“请验收线确认项 #4”建议沿用 FVM-2/FVM-3a 惯例由验收收口回填。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求撤回变异“至少 6 刀”（并逐一列出 ①～⑥），§4 #3 的文档闭环条款却写“如实记录……5 刀撤回变异结果”，同一交接单内刀数口径不一致；按更具体的 §4 #2 列举条文裁定以 6 刀为准，写入 step0_notes。
