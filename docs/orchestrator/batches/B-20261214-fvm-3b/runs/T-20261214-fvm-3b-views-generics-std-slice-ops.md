@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-fvm-3b
-- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：3b94fcdb
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h15m（Agent 1h11m + 测试 4m5s）；消耗：agy 1.84M · claude 2.64M ($2.05)
+- 工作分支：orch/T-20261214-fvm-3b-views-generics-std-slice-ops；最新提交：46974728
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h16m（Agent 1h11m + 测试 4m45s）；消耗：agy 1.84M · claude 2.64M ($2.05)
 
 ## 状态迁移
 
@@ -17,11 +17,16 @@
 | 2026-12-14 15:10:39 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 05e56f78 并推送 |
 | 2026-12-14 15:15:07 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-14 16:14:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ea4f1fee |
+| 2026-12-14 16:15:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 与定向回归（--only E8,E19,E37,E38,E43）全绿，已推送 orch/T-20261214-fvm-3b-views-generics-std-slice-ops |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 7s · regress --only E8,E19,E37,E38,E43 38s · regress --catalog 0s；合计 46s
 - verify：通过 @de66b380（第 2 次，46.0s；regress 5/5（--only E8,E19,E37,E38,E43））
+- 预检分步耗时：preflight 8s · regress --only E8,E19,E37,E38,E43 32s · regress --catalog 0s；合计 40s
+- regress_only：生效：定向回归 --only E8,E19,E37,E38,E43
+- preflight：退出码 0；regress 5/5（--only E8,E19,E37,E38,E43）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
+| T-20261214-fvm-3b-views-generics-std-slice-ops | FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-fvm-3b-views-generics-std-slice-ops | [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261214-fvm-3b-views-generics-std-slice-ops | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单口径冲突：§1 红线严禁触碰 docs/design/specs/**（且 batch.json 将其 | 低 | 已处理 | [issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md](issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md) | — |
-| P02 | T-20261214-fvm-3b-views-generics-std-slice-ops | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求撤回变异“至少 6 刀”（并逐一列出 ①～⑥），§4 #3 的文 | 低 | 待处理 | [issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md](issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md) | — |
+| P02 | T-20261214-fvm-3b-views-generics-std-slice-ops | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求撤回变异“至少 6 刀”（并逐一列出 ①～⑥），§4 #3 的文 | 低 | 已处理 | [issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md](issues/T-20261214-fvm-3b-views-generics-std-slice-ops.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -74,6 +74,18 @@
 - **做了什么**：这一轮完成了 FVM-3b 形式化验证核心能力的全部开发与自检：补齐了切片视图别名追踪与立即写穿、默认模式可变切片跨调用写回、透明泛型元素与协议方法零公理建模、373 个封闭内建与整数原语建模，以及循环停机度量采样缺陷修复。在真实 Z3 5.4.1 下，全套 19 项单元测试与 57 项健全性测试（含 64 位和 32 位二分查找及全部 6 个标准库切片操作副本函数）全部一次证毕，且 10 项隔离撤回变异全部被测试套件精准击杀。本次改动严守文件边界、零新增临时补丁，编排器预检与定向回归已全部通过并入账，现可移交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 55m31s · 测试耗时 4m5s · Token 977.2k（in 752.3k / out 224.8k / think 49.5k / cache 30.70M） · 2 轮
 - **相关产出**：提交 `ea4f1fee` · [docs/log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [docs/handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-14 16:14:48 +09:00）
+
+- **做了什么**：最新基准 develop（5986b05e）已无冲突并入任务分支（46974728），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `46974728`
+
+#### 步骤 5：主控预检与定向回归（--only E8,E19,E37,E38,E43）（2026-12-14 16:15:30 +09:00）
+
+- **做了什么**：主控预检与定向回归（5/5（--only E8,E19,E37,E38,E43））全部通过，已推送工作分支 orch/T-20261214-fvm-3b-views-generics-std-slice-ops。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 40s
+- **相关产出**：提交 `46974728`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +93,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3b-views-generics-std-slice-ops · FVM-3b：视图别名描述符、Elem_T 透明泛型、封闭 R17/P-42 内建建模表与 std.slice.ops 副本实证
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h15m（Agent 1h11m + 测试 4m5s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h16m（Agent 1h11m + 测试 4m45s）
 - **累计 Token 与费用**：agy 1.84M · claude 2.64M ($2.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [交接单](../../../handoff/T-20261214-fvm-3b-views-generics-std-slice-ops.md) · [详细流水](runs/T-20261214-fvm-3b-views-generics-std-slice-ops.md)
 - **需你留意的任务事项（共 3 项）**：
