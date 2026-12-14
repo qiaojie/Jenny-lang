@@ -5,5 +5,12 @@
     1049648000,
     1049649000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 1049648000,
+      "task_id": "T-20261214-fvm-3b-views-generics-std-slice-ops",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-14T07:16:24.340Z"
+    }
+  ]
 }
