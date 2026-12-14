@@ -1906,6 +1906,7 @@
 - **修法 / 关闭条件**：将 `src/sema/user_eq.ts` 登记入 `compiler/tools/lower_import_guard.ts` 的 `LOWER_ALLOWED_SEMA_FILES` 与 `NEUTRAL_SEMA_GUARDED_FILES`（锁死反向隔离），并将 `sema/const_eval.ts#buildConstIntIndex` 的 `explicitEqTypes` 替换为复用 `sema/user_eq.ts`（删除 `:593, 747-763` 自建扫描），补独立 CTFE 含 trait 默认体织入与固有 `@operator("==")` 的单测后关闭。
 - **状态轨迹**：
   - 开放（⚪ 结构债，2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步登记；受本单不改 `compiler/tools/lower_import_guard.ts` 边界限制，待后续统一收敛）
+  - → 补充记录（2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 返工实施轮，按第 0 步核对补充 A）：`compiler/src/verify/decl_check/decl_index.ts:459-469` 的 `constPrivateExplicitEq` 在本单保持逐位不动以零改变 CTFE 行为，后续随本条目一并收敛至 `sema/user_eq.ts` 检查器视图。
 
 ## 临时措施
 

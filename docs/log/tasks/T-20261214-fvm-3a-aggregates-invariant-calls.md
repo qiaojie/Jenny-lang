@@ -598,3 +598,56 @@
 ### 14.9 请验收线确认项
 
 无（前序 2 项确认项均已由核对线答复并全量落实）。
+
+---
+
+## 15. Q1 决策 A 返工实施与自检实测记录（REWORK #2，2026-12-14）
+
+- **返工代码提交**：
+  - `9314e14f4`（新建中立单源 `compiler/src/sema/user_eq.ts`，改造 `decl_index.ts` 与 `fv/{adt,vir_lower}.ts`，补齐单元与 Z3 锁）；
+  - `6c0ff93f7`（`sema/user_eq.ts` `fvPairKey` 改调 `sema/bound_alias.ts#canonImplBoundsSuffix` 合规通过 `E40` 约束展开唯一入口守卫）。
+- **改动文件边界**：仅新增 `compiler/src/sema/user_eq.ts`，修改 `compiler/src/verify/decl_check/decl_index.ts`、`compiler/src/fv/{adt,vir_lower}.ts`、`compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts`；`compiler/tools/**`、`sema/const_eval.ts`、`docs/design/specs/**`、`library/**`、`runtime/**`、`formal/**` 零修改。
+
+### 15.1 修复项与定性清单（全部根本解决，0 项临时补丁）
+
+| 编号 | 实施项 | 定性 | 落实落点与说明 |
+| :-: | :--- | :-: | :--- |
+| 1 | 下沉唯一提供者枚举器 `sema/user_eq.ts` | **根本解决** | `compiler/src/sema/user_eq.ts`（零模块级可变状态，仅依赖 `core/{ast,operator_attr}.ts` 与 `sema/{bound_alias,type_names,type_subst}.ts`）：实现唯一函数 `enumerateImplProviders`、汇总器 `collectUserEqHeadsFromProviders`、`fv` 保守构建器 `buildConservativeUserEqHeads` 与递归分量检查 `typeTreeContainsUserEqHead`。 |
+| 2 | `decl_index.ts` 等价替换共用唯一枚举器（R2 / R3 / 补充 A / 补充 C） | **根本解决** | `compiler/src/verify/decl_check/decl_index.ts`（净减 50 行）：删除内联 `jnImplFns`/`bpStubFns`/`opOfProv`/`provs` 枚举与零散 `explicitEq.add`，统一改调 `enumerateImplProviders`（回调注入原 `pairKeyOf` 与原 `matchPat` `inherentCover`）同时写入 `idx.explicitEq` / `memberCands` / `memberAll` / `opCands`；保留两处 `malformed` 既有顺序语义（补充 C）；按补充 A 保持 `constPrivateExplicitEq`（`:459-469`）逐位不动并挂入 `D478`。 |
+| 3 | `fv` 彻底删除自建扫描并接入保守头级视图（R1 / R5 / 补充 B） | **根本解决** | `compiler/src/fv/adt.ts`（净减 162 行）删除 `eqImplDecls` / `typeExprContainsUserEq` / `virTypeContainsUserEq`，传去重并集 `[...blueprintFiles, ...coreFiles]`（含全部可达被导入模块 `.jn`）调 `buildConservativeUserEqHeads`（刻意省略 `inherentCover` 封堵 `D477`）；`compiler/src/fv/vir_lower.ts` 调 `typeHasConservativeUserEq` 并在聚合体操作数缺 `.ty` 时失败关闭。 |
+| 4 | 全量双层锁补齐（R02/R03、R1 四形态、R5 跨模块 `.jn`、补充 B U1） | **根本解决** | `unit_tests.ts` 新增双视图分流对拍 + 被导入模块 `.jni` 写 `@operator("==")` / `.jn` 省略（U1）单元锁，并在 FC 矩阵追加默认体织入（`B`）与固有遮蔽（`C`）；`z3_soundness_tests.ts` 新增 R02 `o2` / R03 `tup`/`opt`/枚举/泛型锁、R1 `C` 四包裹形态锁、R5 跨模块 `.jn`-only `impl Eq` 锁，保留全部既有 42 项锁。 |
+
+### 15.2 第 0 步核对补充（补充 A–D）落实口径
+
+- **补充 A（`constPrivateExplicitEq` 逐位不变）**：采用推荐方案，未改动 `decl_index.ts:459-469`，并在 `docs/ledger/compiler.md` `D478` 状态轨迹末尾追加注记，后续与 `sema/const_eval.ts#explicitEqTypes` 一并收敛。
+- **补充 B（`fv` 侧 `fvPairKey` 口径与保守性论证）**：`fvPairKey(ent)` 定义为 `` `${ent.modKey}|${ent.trait ?? ""}|${blueprintImplTargetKey(ent.forType, ent.decl.typeParams) ?? serializeTypeExprKey(ent.forType)}|${tpNames}${canonImplBoundsSuffix(ent.decl)}` ``（复用 `sema/type_subst.ts#blueprintImplTargetKey` 与 `sema/bound_alias.ts#canonImplBoundsSuffix`，满足 `E40` 与 `E43`）。不同 impl（不同宿主类型实参、不同 trait、不同约束）键绝不碰撞；若极少数情形下配对 `.jni`/`.jn` 未命中同一键，`.jni` 桩不会被 `jnImplFns` 跳过，其自身 `@operator("==")` 仍直接入集，故 `fvPairKey` 只会偏向保守、绝不漏判；单元锁 #13 已实测验证被导入模块 `.jni` 写 `@operator("==")` / `.jn` 省略（U1）命中 `fv` 保守集合并报 `FV_UNSUPPORTED_CONSTRUCT`。
+- **补充 C（检查器新旧 `decl_index` 逐位等价实测对拍）**：在 `/tmp` 导出副本上对比 `bc3a85b74`（改动前）与 `9314e14f4`（改动后）对 `compiler/tests/spec_corpus/`、`compiler/tests/`、`library/` 与本单留出探针目录全部 **4,563 份** `.jn`/`.jni` 文件（含同目录配对 `.jni`/`.jn` 联合加载；其中 **1,274 份含 `impl`**、**44 份含 `explicitEq`**、**27 份含 `viaDefault` 默认体织入提供者**）的 `buildIndex` 产物，逐一比对 `idx.explicitEq` 及 `idx.opCands` / `idx.memberCands` / `idx.memberAll` 的全部键与有序提供者序列（含 `entity.id`、`fn.name`、`viaDefault` 标记）：**差异数 = 0**。
+- **补充 D（撤回变异与既有锁）**：3 刀新增撤回变异在 `/tmp` 导出副本上 **3/3 立即击杀**（见 §15.3 #4），全部既有 FVM-2/3a 锁与前轮 H01/H01b/V4/V7 完整保留。
+
+### 15.3 实测验证结果（提交态 `6c0ff93f7`）
+
+1. **G2 先写用例跑红**：修改源码前运行 `cd compiler && node tests/fv/z3_soundness_tests.ts`，实测 `通过 43，失败 2`（R02/R03 锁 `r02_o2.jn` 与 R1 四形态锁 `r1_tup.jn` 精准报红，均误判 `verified` 退出码 `0`）。
+2. **静态守卫与类型检查**：
+   - `E19`（`tsc -p .`）：**0 错误**；
+   - `E37`（`state_guard.ts`）：`src` 扫描 **9 项**（完全一致，0 新增模块级可变状态）；
+   - `E40`（`bound_entry_guard.ts`）：扫描 **104 个文件，0 处未登记绕过**；
+   - `E43`（`lower_import_guard.ts`）：扫描 **154 个文件，0 处导入方向违规**，规则自检 **47/47** 通过。
+3. **FVM-2/3a 双层测试套件（`cd compiler && node tests/fv/run_tests.ts`）**：
+   - **纯 Node 单元与 SMT-LIB2 快照套件**：**13/13 通过，0 失败**；
+   - **真实 Z3 健全性套件**（`Z3 version 5.4.1 - 64 bit - build hashcode 145c0c51570a357cc558ce898ce77573ba9d4fbf`）：**45/45 通过，0 失败**（非线性乘除：目标 5，证毕 4、证伪 1、unknown 0，耗时 1058ms）。
+4. **`/tmp` 导出副本撤回变异自证（基于 `git archive`，3/3 立即击杀）**：
+
+| 变异编号 | 撤回目标 | 退出码 | 耗时 | 击杀用例 |
+| :-: | :--- | :-: | :-: | :--- |
+| **M8** | 撤回 `sema/user_eq.ts#enumerateImplProviders` 中 trait 默认体织入分支 | `1` | `43192ms` | 单元 FC 矩阵 + 单元 #13 `sema/user_eq` + Z3 `R02/R03` 锁 + Z3 `R1` 锁四重击杀 |
+| **M9** | 撤回 `sema/user_eq.ts#buildConservativeUserEqHeads` 省略 `inherentCover`（改为固有同名过滤） | `1` | `52853ms` | 单元 FC 矩阵 + 单元 #13 `sema/user_eq` + Z3 `R1` 四形态锁三重击杀 |
+| **M10** | 撤回 `fv/adt.ts` 传入被导入模块 `.jn`（仅传入口模块文件给 `buildConservativeUserEqHeads`） | `1` | `45975ms` | 单元 #13（跨模块 U1）+ Z3 `R5` 跨模块 `.jn`-only 锁双重击杀 |
+
+5. **主控统一自检（`node tools/orchestrator.ts verify`，提交 `6c0ff93f`，耗时 468.3s，已由主控入账）**：
+   - `preflight`：通过（已跳过第 2 项三件套闭环，留待 PREFLIGHT 核对）；
+   - `[PASS] 6 impact_scan`：与 `impact-predict` 完全一致，0 预期外语料变化；
+   - `[PASS] 8 patch_census`：合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`（与基准 `develop` 零增量）；
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径；
+   - `regress`：**50/50** 通过；
+   - `regress --catalog`：**一致**。
+6. **当前状态**：**🔎 自检通过，待独立验收**。
