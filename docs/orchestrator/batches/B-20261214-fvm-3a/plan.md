@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 暂停 | 第 0 步：核对设计卡（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 暂停 | 第 0 步：写设计卡（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,7 @@
 | P03 | T-20261214-fvm-3a-aggregates-invariant-calls | 验收线退回（含健全性缺陷 1 个，自主返工）：【健全性，必改】vir_lower.ts 的 BinaryExpr 分支对聚合体 ==/!= 按操作数类型递归检查 | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P04 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §1 文件边界禁止改 compiler/src/sema/**，铁律 2 要求单一真 | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P05 | T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a 返工复核：构造点锁已补齐（V4 现被击杀），首轮 H01/H01b 及多种变体已失败关闭；但分量的 == ：FVM-3a 给形式化验证器加上了聚合 | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
+| P06 | T-20261214-fvm-3a-aggregates-invariant-calls | 【R1 真值表第 7 行改判，健全性必改】“trait 默认体 @operator("==") 织入 + 固有同名 eq 遮蔽”在 fv 一侧必须算作“含用户  | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -130,6 +131,12 @@
 - **做了什么**：已经按用户 Q1 拍板的方案 A 完成了第 0 步结构设计卡，还没有改动任何实现代码。方案规划在中立语义层新建一份独立的用户相等判定模块，完整覆盖显式实现、固有运算符、特征成员继承、特征默认体织入、固有方法遮蔽以及蓝图配对，由编译器检查器和形式化验证器共同调用这一份真值源，同时彻底删掉验证器里自建的扫描表。与并行批次的冲突已核对完毕：新文件无重叠，检查器索引只做约 25 行局部替换且与迭代器改动互不干扰，可以交给核对线审核设计卡后再进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m8s · 测试耗时 0s · Token 404.8k（in 377.1k / out 27.7k / think 19.9k / cache 5.99M） · 5 轮
 - **相关产出**：提交 `630ab8e9` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 13：第 0 步独立核对（MINOR_FIX）（2026-12-14 11:22:39 +09:00）
+
+- **做了什么**：这次审的是您拍板 A 之后的新方案：把“类型的 == 是不是用户写的”这个判断放到一个公共模块里，检查器和验证器共用一份。方向是对的，但有一处会继续漏：一个类型同时有 trait 默认的 == 和一个同名的普通方法时，方案按“没有用户 ==”处理，可我实测 jrt 和 C99 运行时都会调用用户写的 ==，当前分支的验证器也确实把一个必然违例的程序证成了“已验证”。另外方案里检查器还留着一份自己的判定逻辑，没真正做到只有一份。所以退回重写一次设计卡，改法都很具体，不需要您再拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m34s · 测试耗时 0s · Token 3.99M（in 42 / out 20.8k / think 12.6k / cache 3.76M） · $2.83 · 23 轮
+- **相关产出**：[docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -137,9 +144,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 1h57m（Agent 1h20m + 测试 37m1s）
-- **累计 Token 与费用**：agy 1.67M · claude 18.32M ($8.83)
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：总 2h0m（Agent 1h23m + 测试 37m1s）
+- **累计 Token 与费用**：agy 1.67M · claude 22.30M ($11.66)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 7 项）**：
   - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议由验收线/排期评估是否入台账跟踪。
