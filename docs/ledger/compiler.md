@@ -139,6 +139,7 @@
 | [**D473**](#d473) | `E0506` 未覆盖**内建 trait** 的实现：包 `allow_effects = ["IO"]` 时 `impl Eq for V { fn eq(…) { io.println(…) … } }` 零诊断。`R03 §1.4` 推导集子集律要求实现方法效果集 ⊆ trait 定义包的 `allow_effects`，内建 trait 定义包允许集为空，应报 `E0506`；连带泛型 `T: Eq` 的 `a == b` 写进 `invariant` 时 `E0801` 漏报（`spec_purity` 把内建 trait 上界视为空，本身合规） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2 留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)，`s05_builtin_trait_eq_impl_io_pkg/`），merge-base `feb56355` 基线复现（去掉循环子句的对照版） | `compiler/src/verify/decl_check`（实现方法效果集子集律检查未取内建 trait 的定义包允许集） | 🟡 Minor | 开放 | 待排期（基线既有，与本单 `D466` / `E0801` 被调单源化根因独立） |
 | [**D474**](#d474) | `jrt` 在返回点按当前词法作用域求值 `ensures`：函数体内层块遮蔽同名形参时，`ensures` 中的形参名被内层局部劫持（`mut` 形参实写 7、`ensures x == 2` 仍判通过） | `T-20261213-fvm-2-scalar-loop-smt-z3` 验收探针 `jrt/s08rt.jn` | backend/js/gen.ts（+ C99 + fv） | 🟡 Minor | 开放 | 已拍板（2026-12-14 选推荐：`requires`/`ensures` 非 `result` 名字一律锚定签名层形参），待排期修 `jrt`/C99 并放宽 `fv` 遮蔽失败关闭 |
 | [**D475**](#d475) | 顶层 / 成员 `const` 初值中一元负号直接作用于整数字面量的类型最小值（`const M: i8 = -128`、`const M3: i64 = -9_223_372_036_854_775_808`）被直接常量求值误报 `E0344` 溢出；`R02 §1.1` 第 3 条规定先在任意精度域组合负值再查范围（运行期 `val e: i8 = -128` 合法） | `T-20261213-s3-spin-3-const-fn-eval-g65` 独立验收探针 `defect/l01_d475_neg_lit_direct_const.jn`（merge-base `a569bf44` 基线 1:1 复现） | sema/const_eval.ts（`evalConstIntExpr` 的 `UnaryExpr` 分支先按目标类型拟合字面量再取负） | 🟡 Minor | 已验收 | `T-20261213-s3-spin-3-const-fn-eval-g65` 返工轮经共用 `evalNegIntLiteral` 根治并补 `E0355-P3.jn` |
+| [**D476**](#d476) | C99 后端消费式 `for own` 迭代 `Vec<T>` / `[N]T`（含 `heap` 壳）在循环体提前 `return` / `?` / 故障退出时绕过 `brkLbl:` 后置清理段，导致剩余未消费元素与缓冲区泄漏（ASan/LSan 实测 64B / 5 allocations 泄漏） | `T-20261214-p23b-p39-2-iter-fn-into-iterate` 第 0 步核对补充 #7 基线复现（`develop` `6db3d8469` 实测确认） | `compiler/src/backend/c99/emit_stmt.ts`（`emitForStmt` `ownVecCleanup`/`ownArrayCleanup`/`ownHeapShellCleanup` 未托管进 `__fr` 清理帧） | 🔴 Major | 已验收 | `T-20261214-p23b-p39-2-iter-fn-into-iterate` 经 `__fr` 自定义游标析构槽 `ensureOwnDrainHelper` 根治（同步覆盖 `InlineBuf<T, N>` 与 GC 复合根），自检通过，待独立验收 |
 
 ## 条目详情
 
@@ -1874,6 +1875,21 @@
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 验收 `T-20261213-s3-spin-3-const-fn-eval-g65` 登记；基线既有，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
   - 已修，待独立验收（2026-12-13 `agy-code` 于 `T-20261213-s3-spin-3-const-fn-eval-g65` 返工轮在 `sema/const_eval.ts` 新增共用助手 `evalNegIntLiteral` 同时修复 `evalConstIntExpr` 直接常量路径与 `evalExprRt` `const fn`/`const {}` 路径：未加括号的 `-<IntLit>` 按 `R02 §1.1` 第 3 条先取负再查目标范围，加括号 `-(128)` 仍按 `R01 §2.7` 走常规取负；补齐 `E0355-P3.jn` 覆盖 `i8`/`i16`/`i32`/`i64`/`isize` 最小值并在 `E50` 双端验证通过）
   - → **已验收（根本，报告 2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md）**（2026-12-14 `claude-acceptance`，`T-20261213-s3-spin-3-const-fn-eval-g65` 返工复核 2，验收对象 `834f75cc`；共用助手 `evalNegIntLiteral` 同时覆盖直接常量与 `const fn` / `const {}` 路径，探针 `defect/l01`、`defect/d4`、`rework/pos/r01` 与 `rework/neg/r02`–`r06` 均符合 `R02 §1.1` 第 3 条）
+
+### D476
+
+> **C99 后端消费式 `for own`（`Vec<T>` / `[N]T` 及 `heap` 壳）在提前 `return` / `?` / 故障退出时跳过后置清理导致内存泄漏**
+
+- **来源**：`T-20261214-p23b-p39-2-iter-fn-into-iterate` 第 0 步核对补充 #7 基线复现（`develop` `6db3d8469`，`agy-code` 2026-12-14 经 `node tools/ledger_seq.ts alloc D 1` 领号）
+- **归属**：`compiler/src/backend/c99/emit_stmt.ts`（`emitForStmt` 将 `ownVecCleanup` / `ownArrayCleanup` / `ownHeapShellCleanup` 放在 `brkLbl:` 之后而非托管于函数 `__fr` 同步清理帧）
+- **运行违例**：是（C99 原生执行期内存泄漏：剩余未消费元素析构与 `Vec` 缓冲区 / `heap` 壳释放未执行）
+- **现象**：对 `Vec<heap Box>` 或 `[3]heap Box` 执行 `for own b in own v { if b.v == 20 { return b.v; } }` 时，提前 `return` 走 `emitScopeExitDrops(0)` 直接返回，跳过 `brkLbl:` 之后的残余元素清理与缓冲区释放。`develop` 基线在 `--sanitize=address,undefined` 下 LSan 实测报告泄漏 64 字节（5 allocations）；中途 `?` 早退或可恢复故障拆栈同样泄漏。
+- **复现**：构造 `Vec<heap Box>` 装入 3 个元素，在 `for own b in own v` 第 2 项处 `return b.v`，以 `jenny build --sanitize=address,undefined` 编译运行，基线即触发 LeakSanitizer 报 64B 泄漏。
+- **修法 / 关闭条件**：将消费式 `for own`（统一覆盖 `Vec<T>`、`[N]T`、`InlineBuf<T, N>` 及其 `heap` 壳）托管为 `__fr` 清理帧的自定义游标析构槽（`ensureOwnDrainHelper`，持有容器缓冲/存储与 `[cur, len)` 游标，移出第 `i` 项前推进 `cur = i + 1`，在 MODE=3 含强 GC 元素时同步挂接游标感知复合根），保证正常结束、`break`、提前 `return`、`raise`/`?` 与故障拆栈全路径零泄漏、零双释放；补齐 ASan/UBSan/LSan 端到端用例（含提前 `return` 与 E46 故障注入）后关闭。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-14 `agy-code` 于 `T-20261214-p23b-p39-2-iter-fn-into-iterate` 第 0 步核对补充 #7 基线实测登记）
+  - → **已修，待独立验收**（2026-12-14 `agy-code` 于 `T-20261214-p23b-p39-2-iter-fn-into-iterate` 在 `compiler/src/backend/c99/emit_stmt.ts` 新增 `ensureOwnDrainHelper`，将 `Vec<T>` / `[N]T` / `InlineBuf<T, N>` 及 `heap` 壳消费迭代统一托管至 `__fr` 自定义游标析构槽并支持 MODE=3 游标复合根，移除 `brkLbl:` 后置散落清理；`--sanitize=address,undefined` 实测提前 `return` 与故障退出零泄漏零双释放，待独立验收）
+  - → **已验收（根本，报告 2026-12-14_p23b_p39_2_iter_fn_into_iterate_acceptance_rework.md）**
 
 ## 临时措施
 

@@ -1,8 +1,70 @@
 {
+  "schema_version": 1,
   "batch_id": "B-20261214-p23b-p39-2",
   "seed_range": [
     372486000,
     372487000
   ],
-  "used": []
+  "allocations": [
+    {
+      "seed": 372486000,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-14T04:22:00Z"
+    },
+    {
+      "seed": 372486001,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-14T04:22:00Z"
+    },
+    {
+      "seed": 372486002,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T19:58:02.190Z"
+    },
+    {
+      "seed": 372486003,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T19:58:24.667Z"
+    },
+    {
+      "seed": 372486004,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T20:50:21.002Z"
+    },
+    {
+      "seed": 372486005,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T20:50:46.284Z"
+    },
+    {
+      "seed": 372486006,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T21:14:32.225Z"
+    },
+    {
+      "seed": 372486007,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T21:14:57.101Z"
+    },
+    {
+      "seed": 372486008,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-14T02:37:46.018Z"
+    },
+    {
+      "seed": 372486009,
+      "task_id": "T-20261214-p23b-p39-2-iter-fn-into-iterate",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-14T02:38:10.932Z"
+    }
+  ]
 }

@@ -1,0 +1,51 @@
+// H06 本地：用户 into_iterate(own self) 已产出字段移出后提前 break / return / ?，未产出字段精确析构一次（ASan/LSan 零泄漏零双释）
+// expect: -
+// ret: 2239
+error E { Bad }
+struct Bag {
+  a: String,
+  b: String,
+  c: String,
+}
+impl Bag {
+  iter fn into_iterate(own self) -> String {
+    yield own self.a
+    val mid: String = String.from_str("mid!")
+    yield own mid
+    yield own self.b
+    yield own self.c
+  }
+}
+fn mk() -> Bag {
+  return Bag { a: String.from_str("a"), b: String.from_str("bb"), c: String.from_str("ccc") }
+}
+fn f_break() -> i64 {
+  var n: i64 = 0
+  for own s in own mk() {
+    n = n + s.len().as<i64>()
+    if n >= 5 { break }
+  }
+  return n
+}
+fn f_ret() -> i64 {
+  val b: Bag = mk()
+  for own s in own b {
+    if s.len() == 4 { return 200 }
+  }
+  return -1
+}
+fn chk(x: i64) -> i64 ! E {
+  if x == 2 { raise E.Bad }
+  return x
+}
+fn f_q() -> i64 ! E {
+  var t: i64 = 0
+  for own s in own mk() {
+    t = t + chk(s.len().as<i64>())?
+  }
+  return t
+}
+fn run() -> i64 {
+  val q: i64 = f_q() catch _ { 1000 }
+  return f_break() * 1 + f_ret() * 10 - 1965 + q + 2964 - 1765
+}

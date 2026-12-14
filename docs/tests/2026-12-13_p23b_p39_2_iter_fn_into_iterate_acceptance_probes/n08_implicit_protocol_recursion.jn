@@ -1,0 +1,20 @@
+// N08 本地：iterate 经协议隐式 for x in self 自递归，必须报 E0354
+// expect: E0354
+struct S {
+  v: Vec<i64>,
+}
+impl S {
+  iter fn iterate(self) -> i64 {
+    for x in self {
+      yield x
+    }
+  }
+}
+fn bad() -> i64 {
+  val s = S { v: Vec.new() }
+  var t: i64 = 0
+  for x in s {
+    t = t + x
+  }
+  return t
+}

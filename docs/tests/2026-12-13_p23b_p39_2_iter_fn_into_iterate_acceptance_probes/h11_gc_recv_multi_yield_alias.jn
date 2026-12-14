@@ -1,0 +1,20 @@
+// H11 本地：gc 接收者直接调用多 yield 借用 iter fn，别名写同对象字段 → RUNTIME_BORROW_VIOLATION
+// expect: -
+// fault: RUNTIME_BORROW_VIOLATION
+struct Ring { data: Vec<i64>, n: i64 }
+impl Ring {
+  iter fn two(self) -> i64 {
+    yield self.n
+    yield self.n + 1
+  }
+}
+fn run() -> i64 {
+  val g: gc Ring = new gc Ring { data: Vec.new(), n: 3 }
+  val g2: gc Ring = g
+  var acc: i64 = 0
+  for x in g.two() {
+    g2.data.push(x)
+    acc = acc + x
+  }
+  return acc
+}

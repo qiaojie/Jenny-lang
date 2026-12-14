@@ -1,0 +1,13 @@
+// case: E0211-N134
+// spec: R08 §4.5、R15（P-23b v1.2）：泛型消费式 iter fn 对未定泛型 T 具名位置漏写 yield own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Box<T: NonView> { item: T }
+
+impl<T: NonView> Box<T> {
+  iter fn into_iterate(own self) -> T {
+    yield self.item
+  }
+}

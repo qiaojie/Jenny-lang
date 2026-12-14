@@ -34,6 +34,7 @@
 | `Vec<T>.extend_from_slice` | `现行` | 阶段 1 (`P-37`) | 要求 `T: NonView + Clone`（`E0515`）；克隆中途可恢复故障时逆序析构本次已克隆临时元素，原 `Vec` 完好无损 | `R05 §7.1` |
 | `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `R01 §6.2.2` |
+| `Vec<T>.into_iterate` | `现行` | 阶段 1 (`P-39` `P39-2`) | `内建消费式 `iter fn`（`R01 §6.2.2`、`R08 §4.5`）：逐元素移出并最终释放缓冲（支撑 `for own x in own v` 与 `for own x in own v.into_iterate()`） | `R01 §6.2.2`, `R08 §4.5` |
 | `Vec<T>.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `R01 §6.2.2` |
 | `Vec<T>.as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取只读首元素原生指针 `raw T`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
 | `Vec<T>.as_mut_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取可写首元素原生指针 `raw(mut) T`（`mut self`；须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
@@ -99,6 +100,8 @@ impl<T: NonView> Vec<T> {
     ensures self.len() == old(self.len())
   pub fn to_string(self) -> String
   pub iter fn iterate(self) -> T
+  @builtin(method_meta, drops = "T")
+  pub iter fn into_iterate(own self) -> T
   pub iter fn enumerate(self) -> (isize, T)
   pub fn as_ptr(self) -> raw T
   @builtin(method_meta, drops = "none")

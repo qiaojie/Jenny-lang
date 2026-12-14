@@ -1,0 +1,17 @@
+// case: E0349-N8
+// spec: R01 §6.2、R15（P-23b v1.2）：iter fn 调用被括号包裹不再位于 for 顶层源位置时报 E0349
+// expect: E0349
+// mode: run
+// milestone: M5
+
+iter fn gen() -> i64 {
+  yield 1
+}
+
+fn bad() -> i64 {
+  var s: i64 = 0
+  for x in (gen()) {
+    s = s + x
+  }
+  return s
+}

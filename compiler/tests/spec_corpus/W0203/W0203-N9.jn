@@ -1,0 +1,14 @@
+// case: W0203-N9
+// spec: R08 §4.5、R15（P-23b v1.2）：消费式 iter fn 对具体 TrivialCopy 位置多余写 yield own 报 W0203
+// expect: W0203
+// mode: run
+// milestone: M5
+
+struct Pair { a: i64 }
+
+impl Pair {
+  iter fn into_iterate(own self) -> i64 {
+    val n: i64 = self.a
+    yield own n
+  }
+}

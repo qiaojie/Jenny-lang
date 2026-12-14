@@ -1,9 +1,11 @@
 // decl_check/call_sig.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import {
   type CallArg,
+  type CallInst,
   type ConstDecl,
   type Expr,
   type FnDecl,
+  type ForIterMeta,
   type ResolvedCallee,
   type Stmt,
   type TypeExpr,
@@ -1250,7 +1252,13 @@ export const mayBeIterable = (dc: DeclCheckCtx, t0: TypeExpr): boolean => {
   if (dc.state.ctx.typeParams.has(n)) return false; // Q6：泛型类型形参不论约束一律不可迭代
   const b = BUILTIN_METHODS.get(`${n}.iterate`);
   if (b !== undefined) return b.isIter; // 登记表条目判定（§2.3 第 6 条）
-  // 用户自定义类型：查 impl 方法条目（isIter 声明；普通 fn iterate 不算）
+  // 用户自定义类型：查固有 impl 的 iter fn iterate(self)（零附加实参，普通 fn iterate 不算）
+  const sel = pickProvider(dc.in.idx, { kind: "member", name: "iterate" }, t);
+  if (sel !== null && sel.prov.entity.trait === null && sel.prov.fn.isIter === true) {
+    const sp = sel.prov.fn.params.find((p) => p.isSelf);
+    const nonSelf = sel.prov.fn.params.filter((p) => !p.isSelf);
+    if (sp !== undefined && sp.mode === null && nonSelf.length === 0) return true;
+  }
   const imp = dc.in.idx.methodImpls.get(`${n}.iterate`);
   const um = imp?.members.find((mm) => mm.kind === "FnDecl" && mm.name === "iterate");
   if (um !== undefined && um.kind === "FnDecl") return um.isIter === true;
@@ -1290,14 +1298,98 @@ export const indexElemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | n
   return elemOf(dc, t0);
 };
 
-/** P-23 §2.3 第 6 条：`<recv>.<name>()` 是否命中 `iter fn` 声明——按登记表 `isIter`
-    条目判定（不按方法名硬编码）；返回泛型代入后的声明负载类型与二元负载标志 */
-export const iterCallInfo = (dc: DeclCheckCtx, 
+/** P-23b v1.2 / P39-2：`iter fn` 显式调用或隐式协议解析结果 */
+export interface IterCallResult {
+  readonly payloadTy: TypeExpr | null;
+  readonly binary: boolean;
+  readonly consuming: boolean;
+  readonly kind: "builtin" | "user_free" | "user_method";
+  readonly name: string;
+  readonly hostKey?: string;
+  readonly builtinSig?: BuiltinSig;
+  readonly targs?: readonly TypeExpr[];
+  readonly fnDecl?: FnDecl;
+  readonly sig?: SigResult | null;
+  readonly meta: ForIterMeta;
+}
+
+/**
+ * 判断 `iter fn` 声明是否为二元产出（P-23b §3.2.2 #1）：
+ * 仅借用 `iter fn` 且声明返回类型在泛型代入与别名展开前语法写成顶层二元组 `-> (A, B)` 时为 true；
+ * 消费 `iter fn (own self)` 统一按一元载荷处理（调用点写 `for own (k, v) in own c`）。
+ */
+export const isIterDeclBinary = (fn: FnDecl, consuming: boolean): boolean =>
+  !consuming && fn.ret !== null && fn.ret.type.kind === "TypeTuple" && fn.ret.type.items.length === 2;
+
+/** P-23 / P-23b v1.2：判断调用 `e` 是否命中内建或用户（自由函数 / 固有方法）`iter fn` 声明 */
+export const iterCallInfo = (
+  dc: DeclCheckCtx,
   e: Expr,
   env: ReadonlyMap<string, TypeExpr>,
-): { payloadTy: TypeExpr | null; binary: boolean; hostKey: string; builtinSig: BuiltinSig; targs: readonly TypeExpr[] } | null => {
-    if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr" || e.args.length !== 0) return null;
+  commit = false,
+): IterCallResult | null => {
+  if (e.kind !== "CallExpr") return null;
   const c = e.callee;
+  // 1. 自由 `iter fn`（本地或成员导入）
+  if (c.kind === "IdentExpr") {
+    if (env.has(c.name)) return null;
+    const d = dc.in.idx.fns.get(identName(c));
+    if (d === undefined || !d.isIter) return null;
+    const consuming = false;
+    const binary = isIterDeclBinary(d, consuming);
+    const sig = commit ? sigOf(dc, e, env, null, true) : null;
+    const callInst = e.inst?.call;
+    const declKey = identName(c);
+    const modKey = dc.in.declRefs.get(c)?.member.modKey ?? dc.in.curModKey;
+    return {
+      payloadTy: sig?.ret ?? d.ret?.type ?? null,
+      binary,
+      consuming,
+      kind: "user_free",
+      name: d.name,
+      fnDecl: d,
+      sig,
+      meta: {
+        binary,
+        kind: "user_free",
+        consuming,
+        declKey,
+        methodName: d.name,
+        modKey,
+        ...(callInst !== undefined ? { callInst } : {}),
+      },
+    };
+  }
+  if (c.kind !== "FieldExpr") return null;
+  // 2. 模块限定自由 `iter fn`（`mod.gen(...)`）
+  const mf = modFnOf(dc, c);
+  if (mf !== null) {
+    if (!mf.isIter) return null;
+    const consuming = false;
+    const binary = isIterDeclBinary(mf, consuming);
+    const sig = commit ? sigOf(dc, e, env, null, true) : null;
+    const callInst = e.inst?.call;
+    const modKey = dc.in.declRefs.get(c)?.member.modKey ?? dc.in.curModKey;
+    const declKey = `${modKey}::${mf.name}`;
+    return {
+      payloadTy: sig?.ret ?? mf.ret?.type ?? null,
+      binary,
+      consuming,
+      kind: "user_free",
+      name: mf.name,
+      fnDecl: mf,
+      sig,
+      meta: {
+        binary,
+        kind: "user_free",
+        consuming,
+        declKey,
+        methodName: mf.name,
+        modKey,
+        ...(callInst !== undefined ? { callInst } : {}),
+      },
+    };
+  }
   const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
   const bt =
     bt0?.kind === "TypeRef" && bt0.ctor !== "raw" && bt0.ctor !== "handle" && !(bt0.ctor === "gc" && bt0.params.includes("weak"))
@@ -1305,30 +1397,241 @@ export const iterCallInfo = (dc: DeclCheckCtx,
       : bt0;
   let key: string | null = null;
   let targs: readonly TypeExpr[] = [];
-    if (bt?.kind === "TypeName") {
+  if (bt?.kind === "TypeName") {
     key = nomName(bt);
     targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
-    } else if (bt?.kind === "TypeSlice" || bt?.kind === "TypeArray") {
-      key = bt.kind === "TypeSlice" ? (bt.mutable ? "mut []T" : "[]T") : "[N]T";
+  } else if (bt?.kind === "TypeSlice" || bt?.kind === "TypeArray") {
+    key = bt.kind === "TypeSlice" ? (bt.mutable ? "mut []T" : "[]T") : "[N]T";
     targs = [bt.elem];
   }
-  if (key === null) return null;
-  const b = BUILTIN_METHODS.get(`${key}.${c.name}`);
-  if (b === undefined || !b.isIter) return null;
-  return {
-    payloadTy: b.sig.ret === null ? null : coreToTypeExprOpt(b.sig.ret, targs, b.sig.typeParams, e.span),
-    binary: b.sig.ret?.kind === "tuple",
-    hostKey: key,
-    builtinSig: b,
-    targs,
-  };
+  // 3. 内建 `iter fn` 方法（`iterate` / `enumerate` / `into_iterate`）
+  if (key !== null && e.args.length === 0) {
+    const b = BUILTIN_METHODS.get(`${key}.${c.name}`);
+    if (b !== undefined && b.isIter) {
+      const consuming = b.sig.params.some((p) => p.isSelf && p.mode === "own");
+      const binary = !consuming && b.sig.ret?.kind === "tuple";
+      return {
+        payloadTy: b.sig.ret === null ? null : coreToTypeExprOpt(b.sig.ret, targs, b.sig.typeParams, e.span),
+        binary,
+        consuming,
+        kind: "builtin",
+        name: c.name,
+        hostKey: key,
+        builtinSig: b,
+        targs,
+        meta: {
+          binary,
+          kind: "builtin",
+          consuming,
+          ownerKey: key,
+          methodName: c.name,
+        },
+      };
+    }
+  }
+  // 4. 用户固有 `impl` 中的 `iter fn` 方法（支持泛型 `impl<T>` 与附加只读参数）
+  const recvTySel = bt ?? bt0;
+  if (recvTySel !== null && recvTySel !== undefined) {
+    const sel = pickProvider(dc.in.idx, { kind: "member", name: c.name }, recvTySel);
+    if (sel !== null && sel.prov.entity.trait === null && sel.prov.fn.isIter === true) {
+      const fn = sel.prov.fn;
+      const sp = fn.params.find((p) => p.isSelf);
+      if (sp !== undefined) {
+        const consuming = sp.mode === "own";
+        const binary = isIterDeclBinary(fn, consuming);
+        const sig = commit ? sigOf(dc, e, env, null, true) : null;
+        const { implArgs } = implInstOf(sel, e.span);
+        const callInst: CallInst = e.inst?.call ?? {
+          recvTy: bt0 ?? recvTySel,
+          implArgs,
+          dictArgs: [],
+          recvDicts: false,
+          implId: implIdOf(sel.prov.entity),
+        };
+        const ownerKey = recvTySel.kind === "TypeName" ? nomName(recvTySel) : (key ?? "");
+        const implId = implIdOf(sel.prov.entity);
+        const modKey = sel.prov.entity.modKey ?? dc.in.curModKey;
+        return {
+          payloadTy: sig?.ret ?? fn.ret?.type ?? null,
+          binary,
+          consuming,
+          kind: "user_method",
+          name: fn.name,
+          fnDecl: fn,
+          sig,
+          meta: {
+            binary,
+            kind: "user_method",
+            consuming,
+            ownerKey,
+            methodName: fn.name,
+            implId,
+            modKey,
+            callInst,
+          },
+        };
+      }
+    }
+  }
+  return null;
 };
 
-/** P-23：表达式内是否含 iter fn 调用（剥壳、被调链宿主、if/match 分支尾值）——
+/**
+ * 隐式协议迭代解析（`for x in c` → `iterate(self)`；`for own pat in own c` → `into_iterate(own self)`）：
+ * - 内建借用容器（`Vec`/`[N]T`/`[]T`/`mut []T`/`InlineBuf`/`Range`/`RangeInclusive`/`String`/`str`/`literal`）返回 null，
+ *   保持 `ForStmt.iterFn === undefined` 零干扰既有内建与 FV 路径；
+ * - 用户类型的隐式 `iterate(self)` 与所有类型的隐式 `into_iterate(own self)` 返回带 `implicit: true` 的 `IterCallResult`。
+ */
+export const resolveImplicitIterMethod = (
+  dc: DeclCheckCtx,
+  recvTy0: TypeExpr | null,
+  methodName: "iterate" | "into_iterate",
+  span: SourceSpan,
+  commit = true,
+): IterCallResult | null => {
+  if (recvTy0 === null) return null;
+  const rt = expandTypeAlias(dc, recvTy0) ?? recvTy0;
+  if (methodName === "iterate") {
+    const bt =
+      rt.kind === "TypeRef" && rt.ctor !== "raw" && rt.ctor !== "handle" && !(rt.ctor === "gc" && rt.params.includes("weak"))
+        ? (expandTypeAlias(dc, rt.inner) ?? rt.inner)
+        : rt;
+    if (bt.kind === "TypeArray" || bt.kind === "TypeSlice") return null;
+    if (bt.kind !== "TypeName") return null;
+    const rn = nomName(bt);
+    if (dc.state.ctx.typeParams.has(rn)) return null;
+    if (BUILTIN_METHODS.get(`${rn}.iterate`)?.isIter === true) return null;
+    const sel = pickProvider(dc.in.idx, { kind: "member", name: "iterate" }, bt);
+    if (sel === null || sel.prov.entity.trait !== null || sel.prov.fn.isIter !== true) return null;
+    const fn = sel.prov.fn;
+    const sp = fn.params.find((p) => p.isSelf);
+    const nonSelf = fn.params.filter((p) => !p.isSelf);
+    if (sp === undefined || sp.mode !== null || nonSelf.length !== 0 || fn.typeParams.length !== 0) return null;
+    const ms = memberCallSig(
+      dc,
+      sel,
+      { ty: bt, noteTy: recvTy0 },
+      { node: null, typeArgs: undefined, argTys: () => [], expected: null, commit: false },
+      span,
+      commit,
+    );
+    const { implArgs } = implInstOf(sel, span);
+    const binary = isIterDeclBinary(fn, false);
+    const implId = implIdOf(sel.prov.entity);
+    const modKey = sel.prov.entity.modKey ?? dc.in.curModKey;
+    const callInst: CallInst = { recvTy: recvTy0, implArgs, dictArgs: [], recvDicts: false, implId };
+    return {
+      payloadTy: ms?.ret ?? fn.ret?.type ?? null,
+      binary,
+      consuming: false,
+      kind: "user_method",
+      name: "iterate",
+      fnDecl: fn,
+      meta: {
+        binary,
+        kind: "user_method",
+        consuming: false,
+        implicit: true,
+        ownerKey: rn,
+        methodName: "iterate",
+        implId,
+        modKey,
+        callInst,
+      },
+    };
+  }
+  // into_iterate(own self)：仅剥至多一层 heap（P39-2 / R08 §4.5；不剥 gc / borrow / arena / handle / raw）
+  const unwrapped = rt.kind === "TypeRef" && rt.ctor === "heap" ? (expandTypeAlias(dc, rt.inner) ?? rt.inner) : rt;
+  if (unwrapped.kind === "TypeArray") {
+    const b = BUILTIN_METHODS.get("[N]T.into_iterate");
+    return {
+      payloadTy: expandTypeAlias(dc, unwrapped.elem) ?? unwrapped.elem,
+      binary: false,
+      consuming: true,
+      kind: "builtin",
+      name: "into_iterate",
+      hostKey: "[N]T",
+      ...(b !== undefined ? { builtinSig: b } : {}),
+      targs: [unwrapped.elem],
+      meta: { binary: false, kind: "builtin", consuming: true, implicit: true, ownerKey: "[N]T", methodName: "into_iterate" },
+    };
+  }
+  if (unwrapped.kind === "TypeName") {
+    const rn = nomName(unwrapped);
+    if (rn === "Vec" || rn === "InlineBuf") {
+      const targs = unwrapped.segArgs[unwrapped.segArgs.length - 1] ?? [];
+      const elem = expandTypeAlias(dc, targs[0] ?? null) ?? (targs[0] ?? null);
+      const b = BUILTIN_METHODS.get(`${rn}.into_iterate`);
+      return {
+        payloadTy: elem,
+        binary: false,
+        consuming: true,
+        kind: "builtin",
+        name: "into_iterate",
+        hostKey: rn,
+        ...(b !== undefined ? { builtinSig: b } : {}),
+        targs,
+        meta: { binary: false, kind: "builtin", consuming: true, implicit: true, ownerKey: rn, methodName: "into_iterate" },
+      };
+    }
+    if (dc.state.ctx.typeParams.has(rn)) return null;
+    const sel = pickProvider(dc.in.idx, { kind: "member", name: "into_iterate" }, unwrapped);
+    if (sel === null || sel.prov.entity.trait !== null || sel.prov.fn.isIter !== true) return null;
+    const fn = sel.prov.fn;
+    const sp = fn.params.find((p) => p.isSelf);
+    const nonSelf = fn.params.filter((p) => !p.isSelf);
+    if (sp === undefined || sp.mode !== "own" || nonSelf.length !== 0 || fn.typeParams.length !== 0) return null;
+    const ms = memberCallSig(
+      dc,
+      sel,
+      { ty: unwrapped, noteTy: recvTy0 },
+      { node: null, typeArgs: undefined, argTys: () => [], expected: null, commit: false },
+      span,
+      commit,
+    );
+    const { implArgs } = implInstOf(sel, span);
+    const implId = implIdOf(sel.prov.entity);
+    const modKey = sel.prov.entity.modKey ?? dc.in.curModKey;
+    const callInst: CallInst = { recvTy: recvTy0, implArgs, dictArgs: [], recvDicts: false, implId };
+    return {
+      payloadTy: ms?.ret ?? fn.ret?.type ?? null,
+      binary: false,
+      consuming: true,
+      kind: "user_method",
+      name: "into_iterate",
+      fnDecl: fn,
+      meta: {
+        binary: false,
+        kind: "user_method",
+        consuming: true,
+        implicit: true,
+        ownerKey: rn,
+        methodName: "into_iterate",
+        implId,
+        modKey,
+        callInst,
+      },
+    };
+  }
+  return null;
+};
+
+/** 裸 `iter fn` 函数名作值检测（`val f = my_iter` / `val f = mod.my_iter` → E0349） */
+export const isIterFnValueRef = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
+  if (x.kind === "IdentExpr" && !env.has(x.name)) {
+    return dc.in.idx.fns.get(identName(x))?.isIter === true;
+  }
+  if (x.kind === "FieldExpr") {
+    return modFnOf(dc, x)?.isIter === true;
+  }
+  return false;
+};
+
+/** P-23：表达式内是否含 iter fn 调用或裸 iter fn 名（剥壳、被调链宿主、if/match 分支尾值）——
     含则该表达式的相容/定型级联一律跳过（E0349 已在调用点上报） */
 export const containsIterCall = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<string, TypeExpr>, d = 0): boolean => {
   if (d > 12) return false;
-  if (iterCallInfo(dc, x, env) !== null) return true;
+  if (iterCallInfo(dc, x, env) !== null || isIterFnValueRef(dc, x, env)) return true;
   switch (x.kind) {
     case "UnaryExpr": return containsIterCall(dc, x.operand, env, d + 1);
     case "CallExpr":

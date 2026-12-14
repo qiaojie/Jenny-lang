@@ -815,6 +815,26 @@ export interface GuardStmt extends Node {
   readonly cond: Expr; // 含 `x is Pattern` 形式（IsTestExpr）
   readonly elseBlock: Block;
 }
+/**
+ * `ForStmt.iterFn` 元信息（纯可序列化数据，不含原始 AST 对象引用）：
+ * - 显式调用内建或用户 `iter fn`（`for x in c.iterate()` / `for own x in own c.into_iterate()`）时 `implicit` 省略（非 true）；
+ * - 隐式协议脱糖（用户 `for x in ring` / 消费 `for own x in own c`）时 `implicit: true`；
+ * - 内建借用隐式循环（`for x in v` / `a` / `s` / `0..n`）保持 `iterFn === undefined` 不变，以零干扰既有下游路径。
+ */
+export interface ForIterMeta {
+  readonly binary: boolean;
+  readonly kind?: "builtin" | "user_free" | "user_method";
+  readonly consuming?: boolean;
+  readonly implicit?: boolean;
+  readonly declKey?: string;
+  readonly ownerKey?: string;
+  readonly methodName?: string;
+  readonly implId?: string;
+  readonly modKey?: string;
+  /** 泛型用户 `iter fn` / 泛型 `impl<T>` 实例化参数（经 `type_subst` 同步代换） */
+  readonly callInst?: CallInst;
+}
+
 export interface ForStmt extends Node {
   readonly kind: "ForStmt";
   readonly label: string | null; // :outer
@@ -832,8 +852,8 @@ export interface ForStmt extends Node {
   readonly invariants?: readonly Expr[];
   readonly decreases?: readonly Expr[];
   readonly body: Block;
-  /** S5c-3：检查器判定迭代源是 `iter fn` 调用时写入（`binary`：二元负载）；取代 sema_notes 的 forIter */
-  readonly iterFn?: { readonly binary: boolean };
+  /** S5c-3 / P-23b v1.2 / P39-2：检查器判定迭代源走 `iter fn` 协议时写入（`binary`：二元负载） */
+  readonly iterFn?: ForIterMeta;
   /**
    * S2.1b-4 第 2 步（台账 D44）：循环绑定的类型——decl_check 写，借用检查只读不推。`itemTy` 是单绑定的元素类型或双绑定的下标类型，
    * `secondTy` 是双绑定的第二个绑定；有标注取标注；定不下来（含 OPAQUE）的不写。
@@ -858,7 +878,7 @@ export interface RaiseStmt extends Node {
   readonly value: Expr;
 }
 export interface YieldStmt extends Node {
-  readonly kind: "YieldStmt"; // 仅 iter fn 体内合法（deferred）
+  readonly kind: "YieldStmt"; // 仅 iter fn 体内合法（R01 §6.2 / P-23b v1.2）
   readonly value: Expr;
 }
 export interface BreakStmt extends Node {

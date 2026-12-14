@@ -1,0 +1,17 @@
+// case: E0345-N463
+// spec: R01 §6.2、P-23b v1.2 Q5：二元返回 iter fn -> (K, V) 须用双变量 for k, v 或解构模式消费，单变量 for x 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+iter fn pairs() -> (i64, i64) {
+  yield (1, 2)
+}
+
+fn bad() -> i64 {
+  var s: i64 = 0
+  for x in pairs() {
+    s = s + 1
+  }
+  return s
+}

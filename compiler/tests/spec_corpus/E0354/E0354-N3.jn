@@ -1,0 +1,24 @@
+// case: E0354-N3
+// spec: R01 §6.2、R15（P-23b v1.2 Q8）：无环 iter fn 嵌套展开链深度 17（超过硬上限 16）报 E0354
+// expect: E0354
+// mode: run
+// milestone: M5
+
+iter fn d0() -> i64 { yield 1 }
+iter fn d1() -> i64 { for x in d0() { yield x } }
+iter fn d2() -> i64 { for x in d1() { yield x } }
+iter fn d3() -> i64 { for x in d2() { yield x } }
+iter fn d4() -> i64 { for x in d3() { yield x } }
+iter fn d5() -> i64 { for x in d4() { yield x } }
+iter fn d6() -> i64 { for x in d5() { yield x } }
+iter fn d7() -> i64 { for x in d6() { yield x } }
+iter fn d8() -> i64 { for x in d7() { yield x } }
+iter fn d9() -> i64 { for x in d8() { yield x } }
+iter fn d10() -> i64 { for x in d9() { yield x } }
+iter fn d11() -> i64 { for x in d10() { yield x } }
+iter fn d12() -> i64 { for x in d11() { yield x } }
+iter fn d13() -> i64 { for x in d12() { yield x } }
+iter fn d14() -> i64 { for x in d13() { yield x } }
+iter fn d15() -> i64 { for x in d14() { yield x } }
+iter fn d16() -> i64 { for x in d15() { yield x } }
+iter fn d17() -> i64 { for x in d16() { yield x } }

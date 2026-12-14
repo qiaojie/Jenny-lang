@@ -1,0 +1,22 @@
+module a
+
+pub iter fn gen() -> i64 {
+  yield 1
+  yield 2
+}
+
+pub struct S {
+  v: Vec<i64>,
+}
+
+impl S {
+  pub fn new1() -> S {
+    var v: Vec<i64> = Vec.new()
+    v.push(7)
+    return S { v: own v }
+  }
+  pub iter fn items(self) -> i64 {
+    yield self.v[0]
+    yield self.v[0] * 3
+  }
+}

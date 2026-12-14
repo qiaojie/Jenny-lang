@@ -1,0 +1,22 @@
+// M01 成员导入：import ring.{Ring, evens}，自由 iter fn、隐式 iterate、二元 pairs、消费 into_iterate（多 TU 双端）
+// expect: -
+// ret: 970
+import ring.{Ring, evens}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in evens(4) {
+    s = s + x
+  }
+  val r: Ring = Ring.make(5, 7)
+  for x in r {
+    s = s + x * 10
+  }
+  for k, v in r.pairs() {
+    s = s + k.as<i64>() + v
+  }
+  for own y in own Ring.make(100, 200) {
+    s = s + y
+  }
+  return s
+}

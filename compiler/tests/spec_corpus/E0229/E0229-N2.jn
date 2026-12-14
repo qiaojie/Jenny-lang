@@ -1,0 +1,13 @@
+// case: E0229-N2
+// spec: R01 §6.2、R04 §5.3、R15（P-23b v1.2）：uncheck 围栏内出现 yield 报 E0229
+// expect: E0229
+// mode: run
+// milestone: M5
+
+iter fn bad(xs: []i64) -> i64 {
+  if xs.len() > 0 {
+    uncheck(xs) {
+      yield xs[0]
+    }
+  }
+}

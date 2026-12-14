@@ -1,0 +1,14 @@
+// N23 本地：自由 iter fn 产出源自实参的视图，实参经 gc 路径到达，报 E0215
+// expect: E0215
+struct Holder { name: String }
+iter fn views(h: Holder) -> str {
+  yield h.name.as_str()
+}
+fn bad() -> i64 {
+  val g: gc Holder = new gc Holder { name: String.from_str("hi") }
+  var n: i64 = 0
+  for s in views(g) {
+    n = n + s.len().as<i64>()
+  }
+  return n
+}

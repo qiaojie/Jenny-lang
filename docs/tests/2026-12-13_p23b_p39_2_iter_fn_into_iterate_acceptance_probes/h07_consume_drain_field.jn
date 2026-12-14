@@ -1,0 +1,63 @@
+// H07 本地：消费 iter fn 对 Vec<U> 字段 for own drain 后逐个 yield own，并在 drain 后再 yield 另一 UniqueMove 字段经宿主整体消费；调用侧 break / return / 故障提前退出零泄漏零双释
+// expect: -
+// ret: 4812
+struct U { d: Vec<i64> }
+struct Bag {
+  items: Vec<U>,
+  tail: Vec<U>,
+}
+impl Bag {
+  iter fn into_iterate(own self) -> U {
+    val Bag { own items, own tail } = own self
+    for own x in own items {
+      yield own x
+    }
+    for own y in own tail {
+      yield own y
+    }
+  }
+}
+fn mk(n: i64) -> U {
+  var d: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  while i < n {
+    d.push(i)
+    i = i + 1
+  }
+  return U { d: own d }
+}
+fn bag() -> Bag {
+  var a: Vec<U> = Vec.new()
+  a.push(mk(1))
+  a.push(mk(2))
+  a.push(mk(3))
+  var t: Vec<U> = Vec.new()
+  t.push(mk(4))
+  t.push(mk(5))
+  return Bag { items: own a, tail: own t }
+}
+fn f_all() -> i64 {
+  var s: i64 = 0
+  for own u in own bag() {
+    s = s + u.d.len().as<i64>()
+  }
+  return s
+}
+fn f_break() -> i64 {
+  var s: i64 = 0
+  for own u in own bag() {
+    s = s + u.d.len().as<i64>()
+    if s >= 3 { break }
+  }
+  return s
+}
+fn f_ret() -> i64 {
+  val b: Bag = bag()
+  for own u in own b {
+    if u.d.len() == 4 { return 1000 }
+  }
+  return 0
+}
+fn run() -> i64 {
+  return f_all() * 100 + f_break() * 1 + f_ret() * 3 - 0 + 309 - 0
+}

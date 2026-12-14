@@ -1,0 +1,5 @@
+module lib
+
+pub iter fn gen() -> i64 {
+  yield 1
+}

@@ -1,0 +1,38 @@
+// H19（复核轮）本地：m=1 → m=2 → m=1 → m=1 混合委托链，最内调用方循环体 break :outer / continue :outer，各层持 String 局部（双端一致、零泄漏）
+// expect: -
+// ret: 1056
+iter fn leaf(b: i64) -> i64 {
+  val t: String = String.from_str("leaf")
+  yield b + t.len().as<i64>()
+}
+iter fn mid1(b: i64) -> i64 {
+  for x in leaf(b) {
+    val u: String = String.from_str("m1")
+    yield x * 10 + u.len().as<i64>()
+  }
+}
+iter fn mid2(b: i64) -> i64 {
+  val w: String = String.from_str("w")
+  for x in mid1(b) {
+    yield x
+  }
+  for x in mid1(b + 1) {
+    yield x + w.len().as<i64>()
+  }
+}
+iter fn top(b: i64) -> i64 {
+  for y in mid2(b) {
+    yield y + 1
+  }
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  :outer for a in top(0) {
+    for c in top(a) {
+      if c > 590 { break :outer }
+      if c % 2 == 0 { continue :outer }
+      s = s + c
+    }
+  }
+  return s
+}

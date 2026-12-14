@@ -1,0 +1,20 @@
+// case: E0114-P31
+// spec: R05 §1、R15（P-23b v1.2）：.jni 声明 pub iter fn 且 .jn 一致声明 pub iter fn 通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+pub iter fn gen() -> i64 {
+  yield 1
+  yield 2
+}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in gen() {
+    s = s + x
+  }
+  return s
+}

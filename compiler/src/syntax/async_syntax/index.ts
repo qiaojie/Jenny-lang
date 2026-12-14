@@ -10,8 +10,8 @@ import type { SyntaxFeature } from "../feature.ts";
 
 export const feature: SyntaxFeature = {
   name: "async_syntax",
-  tier: "vnext", // iter fn / yield / .await 全部 deferred（§7、next/02）
-  covers: ["YieldStmt"],
+  tier: "mvp", // iter fn / yield 已放开（P-23b v1.2）；仅 mut self / 非接收者 mut/own 与 async / .await 受门禁
+  covers: ["IterFnDecl", "IterReturnSpec", "YieldStmt"],
   declParser: {
     iter: (p, vis) => {
       p.next(); // iter
@@ -32,17 +32,19 @@ export const feature: SyntaxFeature = {
   },
   gate: [
     {
-      nodeKind: "YieldStmt",
-      production: "YieldStmt",
-      reason: "`yield` 仅 `iter fn` 体内合法，`iter fn` 为 vNext deferred（next/00 §7）",
-      fixRecipe: "MVP 替代：普通 fn 返回数组（`[]T`）收集结果",
-    },
-    {
       nodeKind: "FnDecl",
-      matches: (n) => (n as { isIter: boolean }).isIter,
-      production: "FnHeader",
-      reason: "`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）",
-      fixRecipe: "MVP 替代：普通 fn 返回数组（`[]T`）收集结果",
+      matches: (n) => {
+        const fn = n as { isIter: boolean; params: readonly { name: string; mode: string | null }[] };
+        if (!fn.isIter) return false;
+        return fn.params.some((param) =>
+          param.name === "self"
+            ? param.mode === "mut"
+            : param.mode === "mut" || param.mode === "own",
+        );
+      },
+      production: "IterFnDecl",
+      reason: "`iter fn` 的 `mut self` 及非接收者 `mut` / `own` 形参为 vNext deferred（R01 §6.2 / P-23b v1.2）",
+      fixRecipe: "借用迭代器使用只读 `self` 与只读形参，消费迭代器使用 `own self` 与只读附加形参",
     },
     {
       nodeKind: "FnDecl",

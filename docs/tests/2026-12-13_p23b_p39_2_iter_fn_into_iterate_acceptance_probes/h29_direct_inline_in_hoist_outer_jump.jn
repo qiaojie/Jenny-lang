@@ -1,0 +1,26 @@
+// H29（复核轮 3）本地：多 yield 外提体内嵌单 yield 直联循环，直联调用方体执行 continue :outer / break :outer / return；跳转须经外层外提控制码而非直联体自身
+// expect: -
+// ret: 512121426
+iter fn one(n: i64) -> i64 {
+  yield n * 2
+}
+iter fn two(n: i64) -> i64 {
+  yield n
+  yield n + 1
+}
+fn f(mode: i64) -> i64 {
+  var s: i64 = 0
+  :outer for a in two(1) {
+    for b in one(a) {
+      if mode == 1 && a == 1 { continue :outer }
+      if mode == 2 && a == 2 { break :outer }
+      if mode == 3 && a == 2 { return s + 500 }
+      s = s + b
+    }
+    s = s + 10
+  }
+  return s
+}
+fn run() -> i64 {
+  return f(0) + f(1) * 100 + f(2) * 10000 + f(3) * 1000000
+}

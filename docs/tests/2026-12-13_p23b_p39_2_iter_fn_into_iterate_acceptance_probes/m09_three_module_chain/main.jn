@@ -1,0 +1,17 @@
+// M09（复核轮 2）三模块链：main → b.tripled（多 yield，体内闭包调用 b 私有 fn）→ a.pair（多 yield）→ a 私有单 yield iter fn；带标签跳转与 String 局部，C99 多 TU 外提归属
+// expect: -
+// ret: 576
+import b
+
+fn run() -> i64 {
+  var s: i64 = 0
+  :outer for k in b.tripled(1) {
+    val loc: String = String.from_str("loc")
+    for z in b.tripled(k) {
+      if z > 200 { continue :outer }
+      s = s + z
+    }
+    if k == 12 { break }
+  }
+  return s
+}

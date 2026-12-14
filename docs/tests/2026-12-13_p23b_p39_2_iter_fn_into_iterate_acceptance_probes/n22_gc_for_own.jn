@@ -1,0 +1,19 @@
+// N22 本地：经 gc 路径消费用户 into_iterate 报 E0208
+// expect: E0208
+struct Bag { a: Vec<i64> }
+impl Bag {
+  iter fn into_iterate(own self) -> i64 {
+    for own x in own self.a {
+      yield x
+    }
+  }
+}
+struct H { b: Bag }
+fn bad() -> i64 {
+  val g: gc H = new gc H { b: Bag { a: Vec.new() } }
+  var s: i64 = 0
+  for own x in own g.b {
+    s = s + x
+  }
+  return s
+}

@@ -35,8 +35,8 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 151 条产生式（2026-12-13 FVM-1 / P-41 增 DecreasesClause；此前 150：P-30 S3-Spin-1 增 6 条）", () => {
-  assert.equal(analysis.productions.length, 151);
+await test("附录 A 解析出 153 条产生式（2026-12-14 P-23b 增 IterFnDecl / IterReturnSpec；此前 151：FVM-1 增 DecreasesClause）", () => {
+  assert.equal(analysis.productions.length, 153);
 });
 await test("§1.2 关键字表 = 49 项（2026-11-02 P-07 删 try），且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 49);
@@ -53,9 +53,9 @@ await test("一致性校验零违规（白名单豁免仅作提示）", () => {
   assert.deepEqual(analysis.violations, []);
   assert.ok(analysis.notes.length > 0); // DelegateClause 等豁免提示存在
 });
-await test("deferred tier：YieldStmt / DelegateClause / NewHeadRecovery 为 vnext，其余 mvp（S3-Spin-3 放开 ConstFnDecl / ConstBlockExpr）", () => {
+await test("deferred tier：DelegateClause / NewHeadRecovery 为 vnext，其余 mvp（P-23b 放开 YieldStmt）", () => {
   const vnext = analysis.productions.filter((p) => p.tier === "vnext").map((p) => p.name);
-  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery", "YieldStmt"]);
+  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery"]);
 });
 
 // ---- 正例 2：当前工作区 grammar-check 四方一致 ------------------------------
@@ -100,7 +100,8 @@ await test("识别谓词看得到没有 span 的子节点：PlaceCall 段、标�
 await test("清单行：门禁 / 检查器 / jrt 三列与证据一致（抽查）", () => {
   // 列序：产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99
   assert.deepEqual(checklistRow("RcheckStmt").slice(1), ["mvp", "—", "✅", "✅", "✅", "—"]); // S2.2 放开并落地
-  assert.deepEqual(checklistRow("YieldStmt").slice(1), ["vnext", "🚫", "✅", "⬜", "⬜", "—"]); // 整个门禁，无正例
+  assert.deepEqual(checklistRow("YieldStmt").slice(1), ["mvp", "—", "✅", "✅", "✅", "—"]); // P-23b 放开并落地
+  assert.deepEqual(checklistRow("DelegateClause").slice(1), ["vnext", "🚫", "✅", "⬜", "⬜", "—"]); // 仍整个门禁，无正例
   assert.equal(checklistRow("RefCtor")[2], "◐"); // gc / raw / arena / shared 分支门禁，heap / handle / borrow 放开
   assert.equal(checklistRow("RefCtor")[4], "✅");
   assert.deepEqual(checklistRow("Expr").slice(4), ["—", "—", "—"]); // 选择产生式

@@ -1,0 +1,17 @@
+module a
+
+fn bump(x: i64) -> i64 {
+  return x + 1
+}
+
+iter fn single(n: i64) -> i64 {
+  yield bump(n)
+}
+
+pub iter fn pair(n: i64) -> i64 {
+  val tag: String = String.from_str("aa")
+  for x in single(n) {
+    yield x
+  }
+  yield n * 10 + tag.len().as<i64>()
+}

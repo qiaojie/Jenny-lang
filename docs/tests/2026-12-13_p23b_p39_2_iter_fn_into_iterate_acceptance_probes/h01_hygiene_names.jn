@@ -1,0 +1,18 @@
+// H01 本地：卫生展开——iter fn 局部/形参与调用方同名变量互不捕获
+// expect: -
+// ret: 1060
+iter fn gen(n: i64) -> i64 {
+  var acc: i64 = 0
+  while acc < n {
+    yield acc * 10
+    acc = acc + 1
+  }
+}
+fn run() -> i64 {
+  var acc: i64 = 1000
+  val n: i64 = 99
+  for x in gen(4) {
+    acc = acc + x
+  }
+  return acc + n - 89 - 10
+}

@@ -1,0 +1,6 @@
+// N18 本地：iter fn 体内带值 return 报 E0345
+// expect: E0345
+iter fn g() -> i64 {
+  yield 1
+  return 2
+}

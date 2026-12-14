@@ -611,9 +611,10 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       // S2.1b-3 复验 M3：顶层 static 名字按声明类型定型（`COUNTER.read(...)` 等）
       const sd = dc.in.idx.statics.get(identName(e));
       if (sd !== undefined && sd.type !== null) return expandTypeAlias(dc, sd.type) ?? sd.type;
-      // S2.1b-3：顶层函数名作值（`val g = helper`）定型为 fn 类型
+      // S2.1b-3：顶层函数名作值（`val g = helper`）定型为 fn 类型；iter fn 不是值，返回 null（E0349）
       const fd = dc.in.idx.fns.get(identName(e));
       if (fd !== undefined) {
+        if (fd.isIter) return null;
         return {
           kind: "TypeFn",
           params: fd.params.map((p) => p.type ?? OPAQUE),
@@ -713,6 +714,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           const d = mr.member.decl;
             if (d !== null && (d.kind === "ConstDecl" || d.kind === "StaticDecl")) return d.type !== null ? expandTypeAlias(dc, d.type) ?? d.type : null;
           if (d !== null && d.kind === "FnDecl") {
+            if (d.isIter) return null;
             return {
               kind: "TypeFn",
               params: d.params.map((p) => p.type ?? OPAQUE),
@@ -784,6 +786,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       // 具名头泛型构造（如 Boxy.new()）以 OPAQUE 占位实参保留头名供非泛型字段访问，其余一律返回 null
       const sg = sigOf(dc, e, env);
       if (sg === null || sg.ret === null) return null;
+      if (sg.callee?.kind === "fn" && sg.callee.fn.isIter) return null;
       const r = expandTypeAlias(dc, sg.ret) ?? sg.ret;
       if (sg.retHasUndet === true) {
         if (r.kind === "TypeName" && r.segArgs.some((s) => s.length > 0)) {

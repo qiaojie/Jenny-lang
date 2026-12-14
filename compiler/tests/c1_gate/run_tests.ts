@@ -111,8 +111,9 @@ const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   ["new shared(mutex) 共享分配", M(`fn f() {\n  val c = new shared(mutex) Point { x: 1 }\n}`), "NewHead"],
   ["new gc(weak) 错误恢复形态", M(`fn f() {\n  val w = new gc(weak) Node { id: 1 }\n}`), "NewHeadRecovery"],
   [".await 后缀", M(`fn f() {\n  val v = task.await\n}`), "PostfixOp"],
-  ["iter fn 声明", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "FnHeader"],
-  ["yield 语句", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "YieldStmt"],
+  ["iter fn mut self 接收者", M(`impl S {\n  iter fn gen(mut self) -> i64 {\n    yield 1\n  }\n}`), "IterFnDecl"],
+  ["iter fn 非接收者 mut 形参", M(`iter fn gen(mut n: i64) -> i64 {\n  yield n\n}`), "IterFnDecl"],
+  ["iter fn 非接收者 own 形参", M(`iter fn gen(own s: String) -> i64 {\n  yield 1\n}`), "IterFnDecl"],
   ["shared(weak) T 类型", M(`fn f(w: shared(weak) Node) {}`), "RefCtor"],
   ["shared dyn 共享擦除载体", M(`fn f(w: shared dyn Show) {}`), "RefCtor"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
@@ -162,7 +163,9 @@ test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1 + FFI-1 + S3-Spin-3）：h
       `  @safe("测试语句级标注")\n` +
       `  val ro: arena []i64 = ms\n` +
       `  rcheck(v) {\n    val x = 1\n  }\n` +
-      `  w.get_mut()?.v = 1\n}`,
+      `  w.get_mut()?.v = 1\n}\n` +
+      `iter fn gen_borrow(n: i64) -> i64 {\n  yield n\n}\n` +
+      `impl Boxed {\n  iter fn into_iterate(own self) -> i64 {\n    yield self.v\n  }\n}`,
   );
   const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
   assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));

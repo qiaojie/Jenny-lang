@@ -1,0 +1,19 @@
+// H18 本地：多 yield 外层 iter fn 内 for 委托单 yield iter fn（m=2 包 m=1），双端须一致
+// expect: -
+// ret: 16
+iter fn leaf() -> i64 {
+  yield 10
+}
+iter fn wrap() -> i64 {
+  for x in leaf() {
+    yield x + 1
+  }
+  yield 5
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for w in wrap() {
+    s = s + w
+  }
+  return s
+}

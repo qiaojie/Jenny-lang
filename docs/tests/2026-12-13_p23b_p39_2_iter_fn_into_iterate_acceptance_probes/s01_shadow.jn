@@ -1,0 +1,18 @@
+// S01 同名遮蔽（成对之一）：调用方循环变量与 iter fn 形参/局部同名 i、n，且以外层同名 n 作实参
+// expect: -
+// ret: 10
+iter fn upto(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield i
+    i = i + 1
+  }
+}
+fn run() -> i64 {
+  val n: i64 = 5
+  var s: i64 = 0
+  for i in upto(n) {
+    s = s + i
+  }
+  return s
+}

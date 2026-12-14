@@ -1,0 +1,15 @@
+// case: E0211-N132
+// spec: R08 §4.5、R15（P-23b v1.2）：消费式 iter fn 对具名 UniqueMove 位置漏写 yield own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Unique { h: heap i64 }
+struct Holder { u: Unique }
+
+impl Holder {
+  iter fn into_iterate(own self) -> Unique {
+    val u: Unique = Unique { h: new heap i64 { 1 } }
+    yield u
+  }
+}

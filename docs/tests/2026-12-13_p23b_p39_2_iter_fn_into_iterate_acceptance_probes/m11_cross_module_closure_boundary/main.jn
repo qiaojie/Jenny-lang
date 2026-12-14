@@ -1,0 +1,29 @@
+// M11（复核轮 3）跨模块：a.twice（多 yield，体内闭包含 while break/continue 调 a 私有 fn）在 main 的多 yield 外提体内展开，外提体内另有闭包再展开 a.twice；带 break :outer
+// expect: -
+// ret: 915
+import a
+
+iter fn two(n: i64) -> i64 {
+  yield n
+  yield n + 1
+}
+
+fn run() -> i64 {
+  var s: i64 = 0
+  :outer for x in two(3) {
+    val g = fn(k: i64) -> i64 {
+      var t: i64 = 0
+      for y in a.twice(k) {
+        if y == 4 { continue }
+        t = t + y
+      }
+      return t
+    }
+    for z in a.twice(x) {
+      if z == 4 && x == 4 { break :outer }
+      s = s + z
+    }
+    s = s + g(x) * 100
+  }
+  return s
+}

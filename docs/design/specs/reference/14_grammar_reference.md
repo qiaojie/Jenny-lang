@@ -34,7 +34,7 @@
 - **其他**：`c`（仅 `import c "..." as X`）；`to`（`delegate ... to`）；`copy`（闭包捕获）；`await`（`.await` 后缀，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`async`（仅 `fn` 之前，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`static`（仅顶层声明开头，含属性之后）；`rcheck`（仅语句开头且紧跟 `(`，运行期借用围栏，见 `R12 §5`）；`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，见 `R03 §2.2`）；`decreases`（仅在 `while` / `for` 循环头完整条件/迭代源之后的子句位与 `.jn` 函数头契约区生效；其余所有位置均为普通标识符，可作变量、字段、参数与行首赋值目标）；
 - **结果与可空构造**：`some` / `ok` / `err` 仅在模式位置与构造表达式位置（其后紧跟 `(`）为终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
-**未放开（`vnext`）关键字门禁**：表中 `iter`、`yield`（用户定义生成器，见 `R01 §6.2`）、`delegate`（见 `R03 §1`）及上下文关键字 `async`、`await`（见 [`C01 §1`](../candidate/01_concurrency_and_fiber.md)）当前受特性门禁保护，在现行版本中使用报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`。
+**未放开（`vnext`）关键字门禁**：表中 `delegate`（见 `R03 §1`）及上下文关键字 `async`、`await`（见 [`C01 §1`](../candidate/01_concurrency_and_fiber.md)）当前受特性门禁保护，在现行版本中使用报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`；`iter` / `yield`（用户定义生成器，见 `R01 §6.2`）现行支持借用（`self` 或自由函数借用形参）与消费（`own self`），仅 `mut self` 及非接收者 `mut` / `own` 形参受 `E0109` 门禁保护。
 
 ### 1.3 禁用语法清单
 
@@ -144,7 +144,7 @@
 
 ## 附录 A：完整 ISO EBNF
 
-> 本围栏为全语言 151 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
+> 本围栏为全语言 153 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -155,7 +155,7 @@ ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "." , "{" , IdentList , 
                 | "import" , "c" , StringLit , "as" , Ident ;
 IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
-                | FnDecl | ConstFnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
+                | FnDecl | ConstFnDecl | IterFnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
 ConstFnDecl     = [ AttributeList ] , [ Visibility ] , "const" , "fn" , Ident , [ TypeParams ] ,
                   "(" , [ ParamList ] , ")" , "->" , TypeExpr , { ContractClause } , [ Block ] ;   (* 编译期纯常量函数，.jni 仅声明无体签名、.jn 必带函数体，见 R19 §3 *)
 ConstDecl       = [ AttributeList ] , [ Visibility ] , "const" , Ident , ":" , TypeExpr , "=" , Expr ;   (* 编译期常量声明；类型与机器可读初值必写，R01 §1 *)
@@ -185,18 +185,25 @@ TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeP
                 (* 超 trait 子句用于内建蓝图；用户 trait 仅允许声明内建标记 NonView / Boxable，其余组合请用 + 或约束别名 *)
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
-ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
-                  { DelegateClause | FnDecl | ConstFnDecl | AssocTypeBinding | ConstDecl } , "}" ;
-                (* 注：目标是模式而非类型头——良构/匹配/不相交/提供者次序见 R03 §1.5 *)
+ImplDecl        = "impl" , [ TypeParams ] , TypePath , "{" ,
+                  { DelegateClause | FnDecl | ConstFnDecl | IterFnDecl | AssocTypeBinding | ConstDecl } , "}"
+                | "impl" , [ TypeParams ] , TypePath , "for" , TypeExpr , "{" ,
+                  { DelegateClause | FnDecl | AssocTypeBinding | ConstDecl } , "}" ;
+                (* 注：目标是模式而非类型头——良构/匹配/不相交/提供者次序见 R03 §1.5；trait impl 仅允许普通 FnDecl，不允许 ConstFnDecl 与 IterFnDecl *)
 AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* impl 内关联类型绑定 *)
 
 (* ==================== A.3 函数、参数与契约 ==================== *)
 FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;
-FnHeader        = [ Visibility ] , [ "async" | "iter" ] , "fn" , [ Ident ] , [ TypeParams ] ,
+FnHeader        = [ Visibility ] , [ "async" ] , "fn" , [ Ident ] , [ TypeParams ] ,
                   "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
                   [ MaskClause ] , { ContractClause } , [ DecreasesClause ] ;
                 (* 函数名只在内建蓝图的 @operator / builtin_op 函数上可省略；用户代码仍必填 *)
-                (* 注：签名无 EffectClause（采用效果推导制）；"iter" 与 "async"（上下文关键字，C01 §1.1）为 deferred *)
+                (* 注：签名无 EffectClause（采用效果推导制）；"async"（上下文关键字，C01 §1.1）为 deferred *)
+IterFnDecl      = [ AttributeList ] , [ Visibility ] , "iter" , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , "->" , IterReturnSpec ,
+                  [ MaskClause ] , { ContractClause } , [ DecreasesClause ] , [ Block ] ;
+                (* 迭代器生成器声明（R01 §6.2 / P-23b v1.2）：仅允许模块顶层与固有 impl，不可携带 `! E` 错误通道；`mut self` 与非接收者 `mut`/`own` 形参为 deferred，受 E0109 门禁 *)
+IterReturnSpec  = TypeExpr ;                                           (* 迭代产出类型，不含 `! ErrorSpec`；借用二元产出写作 `(A, B)` *)
 ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
 Param           = [ ParamMode ] , "self"
                 | [ ParamMode ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
@@ -266,12 +273,12 @@ LValue          = "*" , LValue
 PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义与白名单见 R08 §3.5 *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338 *)
 ForStmt         = [ Label ] , "for" , ( ForBinding , [ "," , ForBinding ] | [ "own" ] , TuplePattern ) , "in" , [ "own" ] , Expr , { InvariantClause } , [ DecreasesClause ] , Block ;
-ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略；消费式遍历仅限单绑定，双绑定任何绑定位均不带 own：语义层判定 E0211，R08 §4.5 *)
+ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略；消费式遍历为单绑定或单组 `own (k, v)` 元组解构，借用双绑定 `for k, v in ...` 任何绑定位均不带 own：语义层判定 E0211，R08 §4.5 *)
 WhileStmt       = [ Label ] , "while" , Expr , { InvariantClause } , [ DecreasesClause ] , Block ;
 Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
 ReturnStmt      = "return" , [ Expr ] ;
 RaiseStmt       = "raise" , Expr ;
-YieldStmt       = "yield" , Expr ;                       (* 仅 iter fn 体内合法，deferred，R01 §6.2 *)
+YieldStmt       = "yield" , Expr ;                       (* 仅 iter fn 体内合法，R01 §6.2 / P-23b v1.2 *)
 BreakStmt       = "break" , [ ":" , Ident ] ;
 ContinueStmt    = "continue" , [ ":" , Ident ] ;
 MaskStmt        = "mask" , "[" , IdentList , "]" , Block ;

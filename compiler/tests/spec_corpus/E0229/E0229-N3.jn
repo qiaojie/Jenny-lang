@@ -1,0 +1,11 @@
+// case: E0229-N3
+// spec: R01 §6.2、R15（P-23b v1.2）：rcheck 围栏内出现 yield 报 E0229
+// expect: E0229
+// mode: run
+// milestone: M5
+
+iter fn bad(xs: Vec<i64>) -> i64 {
+  rcheck(xs) {
+    yield xs.len().as<i64>()
+  }
+}

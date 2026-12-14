@@ -1,0 +1,36 @@
+// case: E0202-P34
+// spec: R08 §4.4、R09 §4.3（P-23b v1.2 P4）：经 gc 路径只读调用用户借用式 iter fn 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Ring {
+  data: Vec<i64>,
+}
+
+impl Ring {
+  iter fn items(self) -> i64 {
+    var i: isize = 0
+    while i < self.data.len() {
+      yield self.data[i]
+      i = i + 1
+    }
+  }
+}
+
+struct Holder {
+  ring: Ring,
+  total: i64,
+}
+
+fn run() -> i64 {
+  var d: Vec<i64> = Vec.new()
+  d.push(3)
+  d.push(4)
+  val g: gc Holder = new gc Holder { ring: Ring { data: own d }, total: 0 }
+  var acc: i64 = 0
+  for x in g.ring.items() {
+    acc = acc + x
+  }
+  return acc
+}

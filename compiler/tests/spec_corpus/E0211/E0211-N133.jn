@@ -1,0 +1,14 @@
+// case: E0211-N133
+// spec: R08 §4.5、R15（P-23b v1.2）：消费式 iter fn 对具名 SharedValue（String）位置漏写 yield own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Holder { s: String }
+
+impl Holder {
+  iter fn into_iterate(own self) -> String {
+    val s: String = String.from_str("hi")
+    yield s
+  }
+}

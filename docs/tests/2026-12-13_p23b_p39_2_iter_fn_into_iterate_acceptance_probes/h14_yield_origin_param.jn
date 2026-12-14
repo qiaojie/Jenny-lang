@@ -1,0 +1,26 @@
+// H14 本地：YieldOrigin 溯源 In(s)——split 产出实参子切片，调用方 return 该视图合法（R09 §4）
+// expect: -
+// ret: 3
+iter fn split_byte(s: str, sep: u8) -> str {
+  var start: isize = 0
+  var i: isize = 0
+  while i < s.len() {
+    if s.as_bytes()[i] == sep {
+      yield s.slice(start, i) catch _ { s }
+      start = i + 1
+    }
+    i = i + 1
+  }
+  yield s.slice(start, s.len()) catch _ { s }
+}
+fn first_part(s: str) -> str {
+  for p in split_byte(s, 44) {
+    return p
+  }
+  return s
+}
+fn run() -> i64 {
+  val owner: String = String.from_str("abc,de,f")
+  val p: str = first_part(owner.as_str())
+  return p.len().as<i64>()
+}

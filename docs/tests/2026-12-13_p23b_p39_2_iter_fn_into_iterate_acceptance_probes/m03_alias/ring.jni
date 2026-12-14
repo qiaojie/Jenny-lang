@@ -1,0 +1,17 @@
+```jenny_decl
+module ring
+
+pub struct Ring {
+  data: Vec<i64>,
+}
+
+impl Ring {
+  pub fn make(a: i64, b: i64) -> Ring
+  pub iter fn iterate(self) -> i64
+  pub iter fn pairs(self) -> (isize, i64)
+  pub iter fn into_iterate(own self) -> i64
+}
+
+pub iter fn evens(n: i64) -> i64
+pub iter fn each(v: Vec<i64>) -> i64
+```

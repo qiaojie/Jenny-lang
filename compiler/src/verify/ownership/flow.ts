@@ -13,10 +13,10 @@ import { BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.gen.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
 import { autoDeref, containsGuard, hasUnknown, isExclusiveViewCore, isView, peelNullable, placeCanEscape, selectOperator } from "../borrow_cfg/types.ts";
 import { collectMovedOutLocalArenas, emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind } from "../arena/index.ts";
-import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type FlowImpl, type FnDropFacts, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, bindingStorage, deferredIn, err, errGcView, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
-import { calleeKey, r4LocalsOf, isFromArenaTrivialObj, originSet, loanSet, guardSources, mayCarryGuard, noteAwaitWithGuards, tailGuards, guardFlowOut } from "./origin.ts";
+import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type FlowImpl, type FnDropFacts, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, bindingStorage, deferredIn, err, errGcView, gcCrossesEdge, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
+import { calleeKey, r4LocalsOf, isFromArenaTrivialObj, originSet, loanSet, guardSources, mayCarryGuard, noteAwaitWithGuards, tailGuards, guardFlowOut, hostLockTokens } from "./origin.ts";
 import { noteStmtHook, checkFrozen, exclusivePlace, withCallReserve } from "./freeze.ts";
-import { consumeInit, evalProducedValue, checkReturnArmTail, checkReturn, noteMoved, copyPlace, ownPlace, alreadyMoved, checkPlaceWritable } from "./move.ts";
+import { consumeInit, evalProducedValue, checkReturnArmTail, checkReturn, checkYield, noteMoved, copyPlace, ownPlace, alreadyMoved, checkPlaceWritable } from "./move.ts";
 import { checkArg, evalSiblings, checkCall } from "./call.ts";
 import { checkBind, checkAssign } from "./bind.ts";
 
@@ -210,6 +210,8 @@ function buildIntraModuleCallGraph(ctx: OwnershipFlowCtx, fns: readonly BcFn[]):
         case "loop":
           if (e.cond !== null) walkExpr(e.cond);
           if (e.iter !== null) walkExpr(e.iter);
+          if (e.iterArgs !== undefined) for (const a of e.iterArgs) walkExpr(a);
+          if (e.iterFlowKey !== undefined) recordKey(e.iterFlowKey);
           for (const s of e.body) walkStmt(s);
           return;
         case "coalesce":
@@ -242,6 +244,9 @@ function buildIntraModuleCallGraph(ctx: OwnershipFlowCtx, fns: readonly BcFn[]):
         case "return":
         case "raise":
           if (st.value !== null) walkExpr(st.value);
+          return;
+        case "yield":
+          walkExpr(st.value);
           return;
         case "expr":
           walkExpr(st.expr);
@@ -719,10 +724,34 @@ function checkLoop(ctx: OwnershipFlowCtx, fs: FlowState, e: Extract<BcExpr, { ki
     // D133：`for own x in own e` 的源由循环接管（逐个移交给循环变量）
     if (iterOnce && e.cond.kind === "own") claimTemp(ctx, e.cond);
   }
+  if (e.iterArgs !== undefined && fs.flow === "fall") {
+    for (const arg of e.iterArgs) {
+      checkExpr(ctx, fs, arg);
+      if (fs.flow !== "fall") break;
+    }
+  }
   const ownIter = iterOnce && e.cond !== null && e.cond.kind === "own" ? { ty: e.cond.inner.src?.ty ?? null } : null;
   if (fs.flow !== "fall") {
     if (!iterOnce) ctx.state.frameScopeSeqs.pop();
     return;
+  }
+  // P-23b v1.2：用户 iter fn 冻结锁——全量冻结借用接收者与全部只读附加实参；
+  // 若经 gc 共享路径到达，同步挂整对象静态冻结锁（拦同根 `g.total += x` 等循环体内写入 → E0202，N7）
+  const userIterLockTokens = new Set<string>();
+  if (e.isUserIter === true) {
+    const lockExprs: BcExpr[] = [];
+    if (e.iter !== null && e.iterConsuming !== true) lockExprs.push(e.iter);
+    if (e.iterArgs !== undefined) lockExprs.push(...e.iterArgs);
+    for (const lx of lockExprs) {
+      for (const t of hostLockTokens(ctx, lx)) userIterLockTokens.add(t);
+      if (e.iterConsuming !== true && gcInvolves(ctx, lx)) {
+        const rp = rootPath(ctx, lx);
+        if (rp !== null) {
+          const rb = lookup(ctx, rp.name);
+          if (rb !== null) userIterLockTokens.add(`local:${rb.name}@${rb.seq}`);
+        }
+      }
+    }
   }
   const parent = ctx.state.stack;
   const entry = cloneOf(ctx, parent);
@@ -741,7 +770,28 @@ function checkLoop(ctx: OwnershipFlowCtx, fs: FlowState, e: Extract<BcExpr, { ki
     ctx.state.stack = cloneOf(ctx, aug);
     fs.flow = "fall";
     if (iterOnce) ctx.state.frameScopeSeqs.push(ctx.state.seqCounter);
+    if (userIterLockTokens.size > 0) {
+      ctx.state.stack.push([{
+        name: "__iter_lock",
+        mutable: false,
+        owned: false,
+        storage: "trivial",
+        state: "alive",
+        mayLive: false,
+        dropSrc: { ty: null, path: [], span: e.span },
+        ty: null,
+        origin: new Set(),
+        loan: new Set(),
+        loanGen: 0,
+        activeGens: new Set([0]),
+        lockSrc: new Set(userIterLockTokens),
+        isParam: false,
+        mode: null,
+        seq: ctx.state.seqCounter++,
+      }]);
+    }
     checkStmts(ctx, fs, e.body);
+    if (userIterLockTokens.size > 0) ctx.state.stack.pop();
     ctx.state.frameScopeSeqs.pop();
     bodyFlow = fs.flow;
     bodyStack = ctx.state.stack;
@@ -924,6 +974,11 @@ function checkStmtBody(ctx: OwnershipFlowCtx, fs: FlowState, st: BcStmt, tailDes
       if (st.value !== null) claimTemp(ctx, st.value);
       dropAll(ctx, st.span);
       fs.flow = "return";
+      break;
+    case "yield":
+      checkYield(ctx, (e, d, t) => checkExpr(ctx, fs, e, d, t), st.value, st.span);
+      // P-23b v1.2 §3.2.1 #1：yield 在 CFG 上显式分叉出调用方提前退出边，记录当前活跃局部及残余 self 的析构事实
+      noteExitEdge(ctx, st.span, ctx.ledger.tmps.length);
       break;
     case "raise":
       // C3.2：错误载荷是比一切栈源长寿的去向，视图不得进入（core/03 §3.1）

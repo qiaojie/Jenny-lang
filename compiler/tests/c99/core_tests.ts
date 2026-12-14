@@ -936,14 +936,19 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
         (err: unknown) => err instanceof C99UnsupportedError && err.code === "GC_FORBIDDEN_BY_POLICY",
         "gcPolicy=forbid 下使用 gc 应抛 C99UnsupportedError(GC_FORBIDDEN_BY_POLICY)",
       );
-      // 2. v0.3 iter fn 须失败关闭
-      const fIter = join(dir, "iter_v03.jn");
+      // 2. P-23b 放开后用户 iter fn 可正常生成 C99；仍延期的 v0.4 async fn 须失败关闭
+      const fIter = join(dir, "iter_open.jn");
       writeFileSync(fIter, "iter fn gen() -> i64 { yield 1 }\nfn main() { for x in gen() { assert(x == 1) } }\n", "utf8");
       const prepIter = prepareCheckedCoreProgram(fIter, { gcOpts: { gcPolicy: "cyclic" } });
+      const genIter = generateC99Program({ files: prepIter.coreFiles, blueprintFiles: prepIter.blueprintFiles, entryFile: fIter });
+      assert.ok(genIter.cSource.length > 0, "P-23b 用户 iter fn 应成功生成 C99 源码");
+      const fAsync = join(dir, "async_v04.jn");
+      writeFileSync(fAsync, "async fn work() -> i64 { return 1 }\nfn main() {}\n", "utf8");
+      const prepAsync = prepareCheckedCoreProgram(fAsync, { gcOpts: { gcPolicy: "cyclic" } });
       assert.throws(
-        () => generateC99Program({ files: prepIter.coreFiles, blueprintFiles: prepIter.blueprintFiles, entryFile: fIter }),
-        (err: unknown) => err instanceof C99UnsupportedError && err.phase === "v0.3",
-        "iter/yield 应抛 C99UnsupportedError(v0.3)",
+        () => generateC99Program({ files: prepAsync.coreFiles, blueprintFiles: prepAsync.blueprintFiles, entryFile: fAsync }),
+        (err: unknown) => err instanceof C99UnsupportedError && err.phase === "v0.4",
+        "async fn 应抛 C99UnsupportedError(v0.4)",
       );
     });
 

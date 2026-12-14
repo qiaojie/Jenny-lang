@@ -1,0 +1,20 @@
+// H08 本地：多 yield iter fn 跨 yield 持有 heap/String 局部 + 调用方循环体除零故障，双端同故障、C99 零活块
+// expect: -
+// fault: DIVIDE_BY_ZERO
+struct Box { v: i64 }
+iter fn boxes() -> i64 {
+  val a: heap Box = new heap Box { v: 2 }
+  val s: String = String.from_str("hello")
+  yield a.v
+  val b: heap Box = new heap Box { v: 0 }
+  yield b.v
+  yield s.len().as<i64>()
+}
+fn run() -> i64 {
+  var acc: i64 = 0
+  for x in boxes() {
+    val t: heap Box = new heap Box { v: x }
+    acc = acc + 100 / t.v
+  }
+  return acc
+}

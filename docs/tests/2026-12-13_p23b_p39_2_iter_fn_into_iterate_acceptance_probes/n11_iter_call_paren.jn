@@ -1,0 +1,12 @@
+// N11 本地：括号包裹 iter 调用作 for 源报 E0349
+// expect: E0349
+iter fn seq(n: i64) -> i64 {
+  yield n
+}
+fn bad() -> i64 {
+  var s: i64 = 0
+  for x in (seq(2)) {
+    s = s + x
+  }
+  return s
+}

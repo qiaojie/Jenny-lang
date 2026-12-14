@@ -1,0 +1,12 @@
+// N19 本地：借用二元 iter fn 调用点单绑定报 E0345
+// expect: E0345
+iter fn pairs() -> (i64, i64) {
+  yield (1, 2)
+}
+fn bad() -> i64 {
+  var s: i64 = 0
+  for p in pairs() {
+    s = s + 1
+  }
+  return s
+}

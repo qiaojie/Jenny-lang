@@ -1,0 +1,32 @@
+// H28（复核轮 3）本地：单 yield 直联体内闭包含多 yield 外提循环并从中 return；多 yield 外提体内闭包含单 yield 直联循环并从中 return；闭包 return 只退出闭包
+// expect: -
+// ret: 703
+iter fn one(n: i64) -> i64 {
+  yield n * 2
+}
+iter fn two(n: i64) -> i64 {
+  yield n
+  yield n + 1
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in one(3) {
+    val f = fn(k: i64) -> i64 {
+      for a in two(k) {
+        if a == 7 { return a * 100 }
+      }
+      return -1
+    }
+    s = s + f(x) + f(10)
+  }
+  for x in two(1) {
+    val g = fn(k: i64) -> i64 {
+      for a in one(k) {
+        if a > 3 { return a }
+      }
+      return 0
+    }
+    s = s + g(x)
+  }
+  return s
+}

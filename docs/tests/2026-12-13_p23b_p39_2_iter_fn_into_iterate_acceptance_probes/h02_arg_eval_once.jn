@@ -1,0 +1,20 @@
+// H02 本地：实参只求值一次（多 yield + 循环体修改实参来源变量不影响已绑定形参）
+// expect: -
+// ret: 6
+iter fn upto(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield i
+    yield i
+    i = i + 1
+  }
+}
+fn run() -> i64 {
+  var n: i64 = 3
+  var s: i64 = 0
+  for x in upto(n + 0) {
+    n = n + 10
+    s = s + x
+  }
+  return s
+}

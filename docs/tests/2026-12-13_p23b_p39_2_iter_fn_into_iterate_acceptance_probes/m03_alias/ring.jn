@@ -1,0 +1,58 @@
+module ring
+
+pub struct Ring {
+  data: Vec<i64>,
+}
+
+fn twice(x: i64) -> i64 {
+  return x * 2
+}
+
+impl Ring {
+  pub fn make(a: i64, b: i64) -> Ring {
+    var d: Vec<i64> = Vec.new()
+    d.push(a)
+    d.push(b)
+    return Ring { data: own d }
+  }
+  fn at(self, i: isize) -> i64 {
+    return self.data[i]
+  }
+  pub iter fn iterate(self) -> i64 {
+    var i: isize = 0
+    while i < self.data.len() {
+      yield self.at(i)
+      i = i + 1
+    }
+  }
+  pub iter fn pairs(self) -> (isize, i64) {
+    var i: isize = 0
+    while i < self.data.len() {
+      yield (i, self.at(i))
+      yield (i + 100, twice(self.at(i)))
+      i = i + 1
+    }
+  }
+  pub iter fn into_iterate(own self) -> i64 {
+    val Ring { own data } = own self
+    for own x in own data {
+      yield twice(x)
+    }
+  }
+}
+
+pub iter fn evens(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    yield twice(i)
+    i = i + 1
+  }
+}
+
+pub iter fn each(v: Vec<i64>) -> i64 {
+  var i: isize = 0
+  while i < v.len() {
+    yield v[i]
+    i = i + 1
+  }
+}

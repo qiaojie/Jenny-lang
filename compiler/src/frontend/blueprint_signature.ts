@@ -442,6 +442,10 @@ function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex, bpIdx?: DeclInde
   if ((bf.isConst === true) !== (mf.isConst === true)) {
     out.push(`const 修饰符：.jni \`${bf.isConst === true ? "const fn" : "fn"}\`，.jn \`${mf.isConst === true ? "const fn" : "fn"}\``);
   }
+  // iter 修饰符一致性（R05 §1 / P-23b v1.2；不得单侧省略或错配）
+  if ((bf.isIter === true) !== (mf.isIter === true)) {
+    out.push(`iter 修饰符：.jni \`${bf.isIter === true ? "iter fn" : "fn"}\`，.jn \`${mf.isIter === true ? "iter fn" : "fn"}\``);
+  }
   // 属性（D195）：.jn 可以省略以沿用 .jni；写了须与 .jni 一致且不得新增
   out.push(...attrDiffs(bf.attrs, mf.attrs));
   // 类型形参与常量形参：个数、顺序、约束

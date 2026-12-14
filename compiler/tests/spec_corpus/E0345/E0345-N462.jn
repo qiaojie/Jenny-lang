@@ -1,0 +1,10 @@
+// case: E0345-N462
+// spec: R01 §6.2（P-23b v1.2）：iter fn 内只允许裸 return 提前结束，return 带值报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+iter fn bad() -> i64 {
+  yield 1
+  return 2
+}

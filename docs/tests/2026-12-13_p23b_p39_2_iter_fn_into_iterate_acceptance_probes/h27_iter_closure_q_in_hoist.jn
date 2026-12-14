@@ -1,0 +1,38 @@
+// H27（复核轮 3）本地：iter fn 体内闭包含 while continue 与 raise/?，该 iter fn（多 yield）被外层多 yield 外提体调用
+// expect: -
+// ret: 33
+error Bad { Fail }
+fn may_fail(n: i64) -> i64 ! Bad {
+  if n < 0 { raise Bad.Fail }
+  return n * 10
+}
+iter fn two(n: i64) -> i64 {
+  yield n
+  yield n + 1
+}
+iter fn withcl(n: i64) -> i64 {
+  val f = fn(k: i64) -> i64 ! Bad {
+    var i: i64 = 0
+    var acc: i64 = 0
+    if k > 3 { acc = acc + may_fail(-k)? }
+    while i < k {
+      i = i + 1
+      if i == 2 { continue }
+      acc = acc + may_fail(i - 1)?
+    }
+    return acc
+  }
+  val r1: i64 = f(n) catch _ { -7 }
+  yield r1
+  val r2: i64 = f(n - 1) catch _ { -9 }
+  yield r2
+}
+fn run() -> i64 {
+  var s: i64 = 0
+  for x in two(3) {
+    for y in withcl(x) {
+      s = s + y
+    }
+  }
+  return s
+}

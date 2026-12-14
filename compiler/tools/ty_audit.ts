@@ -144,7 +144,7 @@ function auditUnit(u: Unit, gateOnly: boolean): void {
         seenF.add(v);
         if (Array.isArray(v)) { for (const x of v) scan(x); return; }
         const o = v as Record<string, unknown>;
-        if (o.kind === "ForStmt" && o.iterFn !== undefined) forIterCalls.add(o.iter as object);
+        if (o.kind === "ForStmt" && o.iterFn !== undefined && (o.iterFn as { implicit?: boolean }).implicit !== true) forIterCalls.add(o.iter as object);
         for (const [k, x] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k)) scan(x);
       };
       scan(cf);

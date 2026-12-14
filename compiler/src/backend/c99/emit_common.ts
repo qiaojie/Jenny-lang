@@ -287,9 +287,20 @@ export function consumeValOwnership(ctx: C99CodegenCtx, val: EmittedVal): string
       ctx.emitLine(`${desc.cTypeName} ${tmp} = ${cloneFn}(${ptr});`);
       return tmp;
     }
-    // D404 / FC-1..FC-3：非 SharedValue 独占资源（如 Vec / SlotBuf / BumpArena / heap T / 含 Drop 结构体）自活局部隐式移出时，
-    // 统一失活原局部帧槽并清零直接/复合 GC 影子根，彻底杜绝作用域出口重复释放（double-free）
+    // D404 / FC-1..FC-3：非 SharedValue 独占资源（如 Vec / SlotBuf / InlineBuf / BumpArena / heap T / 含 Drop 结构体）自活局部隐式移出时，
+    // 统一失活原局部帧槽并清零直接/复合 GC 影子根（含附着在同一表达式上的临时复合根/直接槽），彻底杜绝 double-free 与 GC_AUDIT_DANGLING_ROOT
     if (val.sourceLocalAliveFlag !== null) {
+      if (
+        val.tempCompRootAliveFlag !== null &&
+        val.tempCompRootAliveFlag !== undefined &&
+        val.tempCompRootAccessExpr !== null &&
+        val.tempCompRootAccessExpr !== undefined
+      ) {
+        ctx.emitLine(`if (${val.tempCompRootAliveFlag}) { ${val.tempCompRootAliveFlag} = false; __jn_gc_comp_cleanup(&${val.tempCompRootAccessExpr}); }`);
+      }
+      if (val.tempShadowSlotIdx !== null && val.tempShadowSlotIdx !== undefined) {
+        emitGcShadowSetSlot(ctx, val.tempShadowSlotIdx, "NULL", `"consume_local_temp"`);
+      }
       ctx.emitLine(`${val.sourceLocalAliveFlag} = false;`);
       if (val.sourceLocalGcRootRef !== null && val.sourceLocalGcRootRef !== undefined) {
         emitGcClearRootRef(ctx, val.sourceLocalGcRootRef, `"consume_local"`);

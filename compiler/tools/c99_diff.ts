@@ -1703,7 +1703,7 @@ function buildWrappedParamFnSource(
     if (it.kind === "StructDecl") structs.set(it.name, it);
     if (it.kind === "EnumDecl") enums.set(it.name, it);
     if (it.kind === "TypeAliasDecl") aliases.set(it.name, it);
-    if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+    if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
       if (it.params.length === 0) zeroArgFns.push(it.name);
       else if (!it.contracts.some((c) => c.kind === "RequiresClause")) paramFns.push(it);
     }
@@ -2029,7 +2029,7 @@ function diffSingleFileAllFns(
       return { group, id, status: "fail", detail: `前端 check 失败（${prep.totalErrors} 错误）`, elapsedMs: Date.now() - t0 };
     }
     const zeroFns = prep.coreFiles[0]!.items
-      .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0 && it.params.length === 0)
+      .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0 && it.params.length === 0)
       .map((f) => f.name);
     const targetFns = fnFilter !== undefined ? zeroFns.filter((n) => fnFilter.includes(n)) : zeroFns;
     if (targetFns.length === 0) {
@@ -3200,7 +3200,7 @@ function executeG5CorpusTask(task: Extract<DiffTask, { kind: "g5_corpus" }>, opt
           : sc.path;
     const targetNames = runFile === sc.path
       ? entryAst.items
-          .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0 && it.params.length === 0)
+          .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0 && it.params.length === 0)
           .map((f) => f.name)
       : wrapped.entryFnNames;
 

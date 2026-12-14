@@ -1,0 +1,9 @@
+// case: E0105-N53
+// spec: R01 §6.2、R14（P-23b v1.2 Q4）：trait 成员禁止声明 iter fn，语法层报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+trait BadIter {
+  iter fn items(self) -> i64
+}

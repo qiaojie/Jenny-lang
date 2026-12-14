@@ -1,0 +1,5 @@
+// N17 本地：iter fn 非接收者 own 形参仍报 E0109
+// expect: E0109
+iter fn g(own s: String) -> i64 {
+  yield s.len().as<i64>()
+}

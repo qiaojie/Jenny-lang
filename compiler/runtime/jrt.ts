@@ -7636,6 +7636,15 @@ export class Runtime {
       if (!(String(i) in d0.f)) throw new Fault("INDEX_OUT_OF_BOUNDS", `定长数组消费下标 ${i} 越界`, site);
       return this.moveField(d0, String(i), site);
     }
+    if (d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "inlinebuf") {
+      if (!d0.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${d0.buf.res.site}）已释放`, site);
+      const c = d0.buf.cells[Number(i)];
+      if (c === undefined) throw new Error("jrt：InlineBuf drain 越界");
+      if (c.state !== "alive") throw new Violation("READ_MOVED", `元素 ${c.name} 已移交`, site);
+      c.state = "moved";
+      c.gen++;
+      return c.value;
+    }
     const v = this.vecOf(place, site);
     const c = v.buf.cells[Number(i)];
     if (c === undefined) throw new Error("jrt：drain 越界");

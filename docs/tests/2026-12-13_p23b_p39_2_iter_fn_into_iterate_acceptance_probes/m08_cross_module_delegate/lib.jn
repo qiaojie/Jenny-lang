@@ -1,0 +1,31 @@
+module lib
+
+iter fn base(n: i64) -> i64 {
+  yield n
+}
+
+pub struct Ring {
+  data: Vec<i64>,
+}
+
+impl Ring {
+  pub fn make() -> Ring {
+    var d: Vec<i64> = Vec.new()
+    d.push(3)
+    d.push(4)
+    return Ring { data: own d }
+  }
+  pub iter fn iterate(self) -> i64 {
+    for x in self.data {
+      for y in base(x) {
+        yield y * 2
+      }
+    }
+  }
+}
+
+pub iter fn twice_each(r: Ring) -> i64 {
+  for x in r {
+    yield x + 1
+  }
+}
