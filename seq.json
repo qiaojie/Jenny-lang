@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 481,
+    "D": 483,
     "T": 24,
     "G": 65,
     "AF": 6,
@@ -1426,6 +1426,16 @@
       "task": "T-20261215-fvm-5-vacuity-check-deny-vacuous",
       "at": "2026-12-15T10:07:19.774Z",
       "note": "fv 跨模块调用 fnByDecl 失配（验收探针）"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D482",
+        "D483"
+      ],
+      "task": "T-20261215-s1-1-cmp-mod",
+      "at": "2026-12-15T11:33:06.806Z",
+      "note": "std_test C5 test-fence helper misattribution; holdout static check E0348 on imported struct fields"
     }
   ]
 }
