@@ -1,0 +1,13 @@
+// H10 (acceptance line, T-20261215-s1-1-math-int): the same contract faults inside compile-time
+// evaluation MUST be rejected by `check` with E0355 (R19 §3.3 item 5), one per constant.
+import std.math.{div_euclid, rem_euclid, ilog2, clamp}
+
+const C1: isize = ilog2(u64 { 0 })
+const C2: i64 = div_euclid(i64.MIN, i64 { -1 })
+const C3: i64 = div_euclid(i64 { 7 }, i64 { 0 })
+const C4: i64 = rem_euclid(i64 { -7 }, i64 { 0 })
+const C5: i64 = clamp(i64 { 3 }, i64 { 5 }, i64 { 4 })
+
+pub fn h10() -> i64 {
+  return C1.as<i64>() + C2 + C3 + C4 + C5
+}

@@ -1,0 +1,45 @@
+// H09 (acceptance line, T-20261215-s1-1-math-int): contract faults at runtime. Every `f*` entry
+// MUST fault on both `jrt` and C99 (operands come from function parameters so the checker cannot
+// fold them). `ok_*` entries are the non-faulting neighbours and MUST pass.
+import std.math.{div_euclid, rem_euclid, ilog2, clamp}
+
+fn id64(x: i64) -> i64 {
+  return x
+}
+
+fn idu64(x: u64) -> u64 {
+  return x
+}
+
+pub fn f1_ilog2_zero() -> i64 {
+  return ilog2(idu64(0)).as<i64>()
+}
+
+pub fn f2_div_euclid_min_neg1() -> i64 {
+  return div_euclid(id64(i64.MIN), id64(-1))
+}
+
+pub fn f3_div_euclid_by_zero() -> i64 {
+  return div_euclid(id64(7), id64(0))
+}
+
+pub fn f4_rem_euclid_by_zero() -> i64 {
+  return rem_euclid(id64(-7), id64(0))
+}
+
+pub fn f5_clamp_inverted() -> i64 {
+  return clamp(id64(3), id64(5), id64(4))
+}
+
+pub fn f6_ilog2_zero_u8() -> i64 {
+  val z: u8 = idu64(0).as<u8>()
+  return ilog2(z).as<i64>()
+}
+
+pub fn ok_rem_euclid_min_neg1() -> i64 {
+  return rem_euclid(id64(i64.MIN), id64(-1))
+}
+
+pub fn ok_ilog2_one() -> i64 {
+  return ilog2(idu64(1)).as<i64>()
+}

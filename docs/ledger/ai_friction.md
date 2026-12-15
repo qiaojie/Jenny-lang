@@ -14,6 +14,7 @@
 | [**AF5**](#af5) | 冻结蓝图要求 `chunk_size <= 0` 时“经内建切片操作无条件故障”，编码器却在生产 `.jn` 写了测试区内建 `assert(chunk_size > 0)`；编译器因 `D269` 兼容期静默放行、`SKILL.md` `R-Std-1` 条也未给标量前置条件的无条件故障写法 | `T-20261211-s0-slice-ops` 独立验收（[`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)） | `SKILL_GAP` / `COMPILER_DEFECT`（`D269`） | 🟡 Minor | 开放 | 待排期（`SKILL.md` `R-Std-1` 补写法与禁用提示；编译器侧随 `D269` 收紧） |
 | [**AF6**](#af6) | 编码器把稳定排序的置换步骤抽成定义在调用者之后的私有函数 `apply_permutation(s, order.as_mut_slice())`，编译器因前向引用回退签名契约误报 `E0203`（`D460`），诊断给的修法（改拥有值 / 调用点先取视图）不对路，编码器只能靠内联绕开，多花 1 轮编译自愈 | `T-20261211-s0-slice-sort` 独立验收（[`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)） | `COMPILER_DEFECT`（`D460`）/ `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（随 `D460` 根治，提交 `f957055c`） |
 | [**AF7**](#af7) | 冻结蓝图测试区的辅助函数分配被 `std_test` C5 计入目标模块（`D482`），零分配实现被判 `max_allocs=0` 超标 21 次；重试编码器 `pfretry1` 正确判断“改 `.jn` 无法消除”并诚实上报 `CONTRACT_CONFLICT`，人工改蓝图绕开后一次通过 | `T-20261215-s1-1-cmp-mod` 独立验收（[`2026-12-15_s1_1_cmp_mod_acceptance.md`](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)） | `COMPILER_DEFECT`（`D482`） | 🟡 Minor | 开放 | 随 `D482` 修复关闭 |
+| [**AF8**](#af8) | 编码器在泛型整数实现里写 `val neg_one: T = zero - (1).as<T>()`，检查器误报 `E0345`“`-` 的操作数须为数值类型，实得 `T`”（`D484`），文案没给“先绑定再运算”的修法；编码器改成先 `val one: T = (1).as<T>()` 后通过，多花 1 轮编译自愈，Static@1 / Functional@1 记为 ❌ | `T-20261215-s1-1-math-int` 独立验收（[`2026-12-15_s1_1_math_int_acceptance.md`](../tests/2026-12-15_s1_1_math_int_acceptance.md)） | `COMPILER_DEFECT`（`D484`）/ `DIAG_RECIPE_WEAK` | 🟡 Minor | 开放 | 随 `D484` 修复关闭 |
 
 ## 条目详情
 
@@ -123,3 +124,17 @@
 - **建议修法 / 关闭条件**：随 `D482` 修复关闭；修复前写蓝图的人工会话应避免在 `jenny_test` 顶层辅助函数里做堆分配（夹具构造直接写进 `test` 块）。
 - **状态轨迹**：
   - 2026-12-15：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-15_s1_1_cmp_mod_acceptance.md`）
+
+### AF8
+
+> **泛型体内 `(1).as<T>()` 直接作算术操作数被误拒，编码器多花 1 轮自愈**
+
+- **来源**：2026-12-15 `claude-acceptance` 于 `T-20261215-s1-1-math-int` 独立验收五向归因登记（报告 [`2026-12-15_s1_1_math_int_acceptance.md`](../tests/2026-12-15_s1_1_math_int_acceptance.md)）；经 `node tools/ledger_seq.ts alloc AF 1 --task T-20261215-s1-1-math-int` 领号
+- **归属**：`COMPILER_DEFECT`（[`D484`](./compiler.md#d484)，检查器 `badLitOperand`）/ `DIAG_RECIPE_WEAK`（文案“须为数值类型，实得 `T`”对已约束为整数的 `T` 有误导，且无修法提示）
+- **现象与根因**：
+  - 编码器 `primary-agy-gemini-4-neon-high` 首轮快照 `seq_001.jn` 只有一处错误：`rem_euclid` 里 `val neg_one: T = zero - (1).as<T>()`，`check` 报 1 条 `E0345`；
+  - 自愈轮 `seq_002.jn` 只改这一行（先 `val one: T = (1).as<T>()`，再 `zero - one`），随即 `check` 0/0、揭盲 3/3，此后被验收线 19 刀语义变异与 34 条留出用例证明全部正确；
+  - 根因是检查器把包着字面量的 `CastExpr` 当字面量操作数，解出类型形参 `T` 后只认具体数值类型名（`D484`），不是模型能力问题；同一写法在 `==` / `!=` 比较和具体类型上都能过，编码器难以从文案推断原因。
+- **建议修法 / 关闭条件**：随 `D484` 修复关闭；修复前可在 `SKILL.md` 泛型整数小节提示“泛型体内先把 `(k).as<T>()` 绑定到 `val` 再参与算术”。
+- **状态轨迹**：
+  - 2026-12-15：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-15_s1_1_math_int_acceptance.md`）

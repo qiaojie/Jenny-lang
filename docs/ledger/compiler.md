@@ -146,6 +146,9 @@
 | [**D480**](#d480) | 调用实参内的块式表达式（`if` / `match` 臂块）对同一调用中已被兄弟实参借出视图或 `mut` 预约的位置**赋值**（`g2(v.as_mut_slice(), if c { v = Vec.new(); 1 } else { 0 })`、`hd.v = …`、`hd = Hd { … }`）零诊断放行：赋值语句不查外层调用预约，被调方经旧视图写入已释放缓冲（C99 ASan heap-use-after-free，`jrt` `EXCLUSIVE_VIOLATION`） | `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工复核留出探针（[报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)，`sound/s04_block_assign_in_arg.jn`），merge-base `498ef641` 基线 1:1 复现 | `compiler/src/verify/ownership/bind.ts`（`checkAssign` 未对 `callReserve` 链做冲突检查） | 🔴 Major | 已验收 | 本单返工提交 `4be704c20` 在 `checkAssign` 增加外层调用预约冲突检查已顺手修复，返工 2 提交 `204e27d59` 已补齐 `E0106-N112`～`N116` 5 条反例锁并击杀撤回变异 V4，待独立验收 |
 | [**D482**](#d482) | `std_test` C5 把蓝图 `jenny_test` 围栏里的顶层辅助函数（如构造夹具的 `make_box`）当成目标模块代码，夹具自身的 `new heap` 分配计入 `targetInclusive`，零分配实现被判 `max_allocs=0` 超标（`std.cmp` 实测 13 + 8 = 21 次） | `T-20261215-s1-1-cmp-mod` 编码器 `REPORT_ISSUE(CONTRACT_CONFLICT)` 与独立验收复现（[报告](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)） | tools/std_test/runner.ts（`resolveTargetModKeys` 按模块键归属，蓝图测试区与目标同键）/ jrt profiler | 🟡 Minor | 开放 | 待排期（蓝图侧已用内联夹具绕开，见 `13204718`；工具根因未修） |
 | [**D483**](#d483) | `std_test --holdout` 静态检查（`checkHoldoutStatic`）对留出探针读取导入的 `std` 泛型结构体字段（`r.value`，`r: Reverse<i64>`）误报 `E0348_TYPE_NOT_PROVABLE`，结构体解构 `val Reverse { value: y } = r` 误报 `E0320`；同一文件 `jenny check` / `jenny run` 零诊断且全部通过 | `T-20261215-s1-1-cmp-mod` 独立验收留出探针（[报告](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)），merge-base `13204718` 基线 1:1 复现 | tools/std_test/runner.ts（`checkHoldoutStatic` 直接复用目标包 `targetPkg`，未像 `check_file.ts` 那样以探针文件为 `entry` 装包） | 🟡 Minor | 开放 | 待排期（基线既有、工具保守误拒；验收线暂以 `Eq` 比较绕开） |
+| [**D484**](#d484) | 泛型函数体内，算术 / 位运算的一个操作数直接写成字面量转换 `(1).as<T>()`（`T` 为 `Int` / `SignedInt` / `UnsignedInt` 类型集形参）时 `check` 误报 `E0345`“`-` 的操作数须为数值类型，实得 `T`”（`zero - (1).as<T>()`、`(2).as<T>() + x`、`T.MIN / (2).as<T>()`）；先绑定 `val one: T = (1).as<T>()` 再参与运算、`==` / `!=` 比较、具体类型 `x + (2).as<i64>()` 均正常 | `T-20261215-s1-1-math-int` 编码器首轮编译失败（唯一一次 `E0345` 自愈）与独立验收复现（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md)），merge-base `53dbae0b` 基线 1:1 复现 | compiler/src/verify/decl_check/check.ts（二元运算 `badLitOperand`：`literalOnly` 把包着字面量的 `CastExpr` 当字面量操作数，解出类型形参 `T` 后只查 `NUMERIC_WANTS`，不看类型集约束） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒、非健全性；std_factory 泛型整数实现高频踩中，见 `AF8`） |
+| [**D485**](#d485) | `jrt` 后端：泛型函数（类型集形参）在嵌套块（如 `while` 体）里**首次**调用另一个类型集泛型函数、之后又在块外调用同一被调方时，运行期 `unrunnable`“未声明或未初始化的名字：`__map_T_T` is not defined”；C99 后端正常 | `T-20261215-s1-1-math-int` 独立验收留出探针 `H05z`（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md)），最小复现见报告 §8，merge-base `53dbae0b` 基线 1:1 复现 | compiler/src/backend/js/gen.ts（`tsIndexArg`：`const __map_<caller>_<callee>` 在首个调用点所在块内发射，却按函数级 `emittedTsMaps` 缓存复用，块外引用越出 JS 块作用域） | 🟡 Minor | 开放 | 待排期（基线既有、jrt 失败关闭、非健全性；会让 `std_test` C2 / C6 对正确实现报双端分叉） |
+| [**D486**](#d486) | `ConstEval` 不支持非空 `T?` 值与标量做 `==` / `!=`（`val r: i64? = 0` 后 `r == 0`），一律报 `E0355`“二元运算 `==` 不支持该编译期常量操作数”；只支持一侧为 `null` 的判空。冻结蓝图 `std.math.int` 的 `lcm`（`ensures … \|\| result == 0`）与 `next_power_of_two_signed`（`ensures n > 0 \|\| result == 1`）因此在 `lcm(0, x)` / `lcm(x, 0)`、`next_power_of_two_signed(n <= 0)` 时无法编译期求值，运行期正常 | `T-20261215-s1-1-math-int` 独立验收编译期探针 `H08` 与缺口探针 `gap_ctfe_*.jn`（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md)），merge-base `53dbae0b` 基线 1:1 复现 | compiler/src/sema/const_eval.ts（二元比较求值：可空值只处理 `null` 分支，`some` 载荷与标量比较落到 `unsupported_op`） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `R19 §3.2` “可回填值域含内层可回填的可空 `T?`”不符） |
 
 ## 条目详情
 
@@ -1994,6 +1997,46 @@
 - **修法 / 关闭条件**：`checkHoldoutStatic` 与 `jenny check` 共用同一装包与配对路径（以探针文件为 `entry`，或直接调 `check_file.ts` 的入口），`tools/tests/std_test_test.ts` 补“留出探针读导入结构体字段”正例回归。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；验收线留出探针暂用 `Eq` 比较代替字段读取）
+  - 2026-12-15 `claude-acceptance`（`T-20261215-s1-1-math-int` 验收）补记同根新形态：留出探针对导入的 `std` 泛型函数结果直接判空（`assert(lcm(u8 { 16 }, u8 { 17 }) == null)`）报 `E0312_LITERAL_TYPE_UNDETERMINED`“`null` 没有任何类型约束”，把该结果直接传给泛型辅助函数（`isnull(lcm(…))`，`fn isnull<T: Int>(x: T?)`）报 `E0345`“泛型实参无法推出”；先绑定 `val l: u8? = lcm(…)` 或显式写 `isnull<u8>(…)` 即通过，同一文件 `jenny run` 零诊断；merge-base `53dbae0b` 基线同样复现，仍开放（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md) §8）
+
+### D484
+
+> **泛型体内 `x - (1).as<T>()` 这类字面量转换操作数误报 `E0345`**
+
+- **来源**：`T-20261215-s1-1-math-int` 编码器 `primary-agy-gemini-4-neon-high` 首轮快照（`zero - (1).as<T>()`，唯一一次编译自愈）与独立验收复现（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md)）；经 `node tools/ledger_seq.ts alloc D 3 --task T-20261215-s1-1-math-int` 领号
+- **归属**：`compiler/src/verify/decl_check/check.ts`（二元运算操作数检查 `badLitOperand`，约第 711–731 行）
+- **运行违例**：否（保守误拒）
+- **现象**：`fn f<T: SignedInt>(x: T) -> T { return (2).as<T>() + x }`、`return one - (2).as<T>()`、`return T.MIN / (2).as<T>()` 均报 `E0345`“`+` / `-` / `/` 的操作数须为数值类型，实得 `T`”。`x == (2).as<T>()`、`val two: T = (2).as<T>()` 后 `x + two`、具体类型 `x + (2).as<i64>()` 都正常。`literalOnly` 把包着字面量的 `CastExpr` 当成字面量操作数，`resolveExprType` 解出类型形参 `T` 后只查 `NUMERIC_WANTS`（具体数值类型名表），没看 `T` 的 `Int` / `SignedInt` / `UnsignedInt` 类型集约束；`==` / `!=` 提前放行，所以比较不受影响。诊断文案“须为数值类型”对已约束为整数的 `T` 有误导，也没给“先绑定再运算”的修法。
+- **复现**：上述三行任意一行放进 `.jn`，`node compiler/src/jenny.ts check <文件>`；merge-base `53dbae0b` 基线 3 条 `E0345` 完全相同。
+- **修法 / 关闭条件**：`badLitOperand` 对 `CastExpr`（目标为类型形参）不按字面量处理，或在判定数值时接受带数值类型集约束的类型形参；`spec_corpus` 补“泛型体内 `(1).as<T>()` 直接作算术操作数”正例与“无约束 `T` 作算术操作数”反例。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；编码器以先绑定 `val one: T` 绕开，见 [`AF8`](./ai_friction.md#af8)）
+
+### D485
+
+> **`jrt` 把类型集转发表 `__map_*` 发在首个调用点的块里，块外再调同一泛型就 `unrunnable`**
+
+- **来源**：`T-20261215-s1-1-math-int` 独立验收留出探针初稿 `H05z`（`p2_edges_unsigned<T>` 先在 `while` 体内、后在循环外调 `ilog2` / `is_power_of_two` / `next_power_of_two`）（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md)）；经 `node tools/ledger_seq.ts alloc D 3 --task T-20261215-s1-1-math-int` 领号
+- **归属**：`compiler/src/backend/js/gen.ts`（`tsIndexArg`，约第 7121–7143 行）
+- **运行违例**：否（`jrt` 失败关闭为 `unrunnable`；C99 结果正确）
+- **现象**：最小复现：`fn is_zero<T: UnsignedInt>(x: T) -> bool`，调用方 `fn pp_t<T: UnsignedInt>() -> bool { val zero: T = (0).as<T>(); var k: u32 = 0; while k < 2 { val a: bool = is_zero(zero); k += 1 }; return is_zero(zero) }`，`jenny run --fn` 报 `unrunnable`“`__map_T_T is not defined`”（调用方形参改名 `U` 则为 `__map_U_T`）；只在循环内或只在循环外调用、或先在函数顶层调用一次都正常；`--backend=c99` 返回正确值。`tsIndexArg` 在当前发射位置 `emit` 一条 `const __map_…`，却记入函数级 `emittedTsMaps` 供后续调用复用，JS `const` 是块作用域，后续块外调用引用不到。
+- **复现**：上述程序存为 `.jn`，`node compiler/src/jenny.ts run <文件> --fn <入口>`；merge-base `53dbae0b` 基线同样 `unrunnable`。
+- **修法 / 关闭条件**：把 `__map_*` 转发表提升到函数体顶部发射（或按块作用域缓存），`compiler/src/backend/js` 补“循环内外各调一次类型集泛型”双后端回归。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；验收线留出探针把循环外的检查移到循环前绕开）
+
+### D486
+
+> **`ConstEval` 不支持非空 `T?` 与标量比较，`lcm(0, x)` 等无法编译期求值**
+
+- **来源**：`T-20261215-s1-1-math-int` 独立验收编译期探针 `H08` 初稿与缺口探针 `gap_ctfe_lcm_zero.jn`、`gap_ctfe_np2s_nonpos.jn`（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md)）；经 `node tools/ledger_seq.ts alloc D 3 --task T-20261215-s1-1-math-int` 领号
+- **归属**：`compiler/src/sema/const_eval.ts`（二元比较求值，`unsupported_op` 约第 2585 行；可空分支只处理一侧为 `null`）
+- **运行违例**：否（编译期失败关闭报 `E0355`，不会折出错误值；运行期调用正常）
+- **现象**：本地 `const fn opt2(a: i64) -> i64? { val r: i64? = if a == 0 { 0 } else { null }; if r == 0 { return 5 }; return 6 }` 在 `const X: i64 = opt2(0) ?? 1` 处报 `E0355`“二元运算 `==` 不支持该编译期常量操作数”；`ensures a != 0 || result == 0`（返回 `i64?`）同样报错。冻结蓝图 `library/std/math/int.jni` 的 `lcm`（`ensures (a != 0 && b != 0) || result == 0`）和 `next_power_of_two_signed`（`ensures n > 0 || result == 1`）在短路走到右侧时触发：`const K: u64 = lcm(u64 { 0 }, u64 { 5 }) ?? 1`、`const K: i64 = next_power_of_two_signed(i64 { -3 }) ?? 0` 编译失败，`lcm(4, 6)`、`next_power_of_two_signed(5)` 等正常。`R19 §3.2` 把“内层可回填的可空 `T?`”列为可回填值、`const fn` 内允许 `==` 运算符，规范没有排除这种比较。
+- **复现**：上述 `opt2` 或 `docs/tests/2026-12-15_s1_1_math_int_acceptance_probes/gap_ctfe_*.jn`，`node compiler/src/jenny.ts check <文件>`；merge-base `53dbae0b` 基线（本地 `opt2` 版）同样报 `E0355`。
+- **修法 / 关闭条件**：`ConstEval` 二元比较对可空值按 `R02 §6` 语义展开（`some(v) == s` 比较载荷，`null == s` 为假）；补 `const fn` 返回 `T?` 且 `ensures` 比较 `result` 的正例，修好后把两个 `gap_ctfe_*.jn` 改为正例（预期零诊断）。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；`std.math.int` 其余输入与其余 11 个函数编译期求值与运行期一致，见报告 §5）
 
 ## 临时措施
 
