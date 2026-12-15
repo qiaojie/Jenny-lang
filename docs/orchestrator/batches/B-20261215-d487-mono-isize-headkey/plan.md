@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
+| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -89,6 +89,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 d581e22a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-d487-mono-isize-headkey。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
 - **相关产出**：提交 `e9cd913f`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-12-16 01:01:19 +09:00）
+
+- **做了什么**：这一单修好了一个问题：用 isize/usize 调用写在 i64/i32 等定宽整数上的扩展方法时，C99 后端会编译失败。按您拍板的 Q1，前端检查器、参考执行器 jrt 和单态化收集器里同一类问题也一并改成了统一按目标字长换算。我另写了 10 组探针，覆盖本地、跨模块导入、模块限定、同名异源、配对蓝图、泛型、重叠 impl 和字长反例：新代码全部通过，旧代码全部失败；把修复逐处撤回后，测试 6 刀都能抓到。顺带查出 3 个和本单无关或原来就有的问题，已经登记台账。其中要提醒的是 D488：jrt 在 32 位目标下本来就把 isize 当 64 位处理，本单的改动让一种只有 32 位才合法的写法在 32 位 jrt 下分错了方法，C99 和 64 位不受影响，建议后续单独排期。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m26s · 测试耗时 1m35s · Token 12.08M（in 168 / out 73.9k / think 23.4k / cache 11.77M） · $5.68 · 88 轮
+- **相关产出**：提交 `5806963d` · [docs/tests/2026-12-15_d487_mono_isize_headkey_acceptance.md](../../../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md) · [docs/tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/README.md](../../../tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261215-d487-mono-isize-headkey.md](../../../handoff/T-20261215-d487-mono-isize-headkey.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-16 01:01:22 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（d04848f0，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `d04848f0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -96,14 +108,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-d487-mono-isize-headkey · D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 46m26s（Agent 24m2s + 测试 22m24s）
-- **累计 Token 与费用**：agy 1.04M
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h1m（Agent 37m28s + 测试 23m59s）
+- **累计 Token 与费用**：agy 1.04M · claude 12.08M ($5.68)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [详细流水](runs/T-20261215-d487-mono-isize-headkey.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 按 2026-12-16 决策 Q1 选 A 扩大本单范围，除 type_subst.ts 与 mono.ts（10 处头键 + L1776 零形参内建标量 effectiveSelfTy）外，同批根治了 compiler/runtime/jrt.ts 方法/算符表宿主头键与 compiler/src/verify/decl_check/call_sig.ts 静态关联函数头键规范化。
   - 下游复核静态关联函数 trait Mk { fn mk(v: Self) -> Self } 时发现 compiler/src/backend/c99/emit_expr.ts L870-874 漏代换 instBinop 中的 Self（生成 __jn_add_Self），已顺手统一经 ctx.substType 根治并通过撤回变异 M5 验证。
   - Linux aarch64 宿主无 32 位原生工具链，本单 32 位已由 E49 T22 targetPtrBytes: 4 单态化与 C99 代码生成验证，真 32 位原生编链运行按交接单留待 Windows 宿主补测。
+  - 新登记 D488（🟡）：jrt 在 --target-bits=32 下按固定 64 位处理 isize/usize（基线既有：isize 传给 i32 形参报 illtyped、溢出不报错）；本单的 jrt 归一使“同一 Trait 同时 impl for isize 和 impl for i64”这种只有 32 位合法的程序在 32 位 jrt 下由通过变成误分派，C99 和 64 位 jrt 不受影响，不计入本单健全性缺陷。
+  - 新登记 D489（⚪ 能力缺口）：Trait 里有签名提到 Self 的方法时，C99 做 dyn 擦除报 LAYOUT_UNRESOLVED，基线用 u64/i64 就能 1:1 复现，和 isize 无关。
+  - 新登记 D490（🟡）：val d: dyn E = u64 { 64 } 检查器放行、jrt 报 UAF <临时>、C99 加 ASan 正常，同样写法换成结构体会报 E0207；基线 1:1 复现，需按 P-25 §3 定口径。
+  - 改动面比 Q1 拍板的 4 个文件多一个 backend/c99/emit_expr.ts（2 行，instBinop 统一经 ctx.substType 代换 Self），是交接单要求的下游复核里发现的，isize.mk(v: Self) 用例要靠它才能生成 C99；已核实是根本修复，撤回变异能击杀。
+  - 32 位覆盖只验到单态化和 C99 代码生成（宿主编 32 位运行时缺 bits/wordsize.h），真 32 位原生编链运行还要用户在 Windows 宿主补测。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·编码与自检】编排提示词与 tools/lib/neutral_paths.ts 口径不一致：提示词要求在 verify 通过后“仅提交文档改动（含台账更新），PREFLIGHT 将秒级复用本次实测结果”，但 neutral_paths.ts L34 将 docs/ledger/ 划为非回归中性路径导致 verify 缓存失效并触发重跑全量 regress；已在含台账提交的 d581e22a 上重跑 verify 通过（52/52），随后仅提交回归中性的任务日志与交接汇总绕过。
 <!-- ORCH:END:human_summary -->
