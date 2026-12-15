@@ -56,3 +56,20 @@
 ## 不做什么
 
 - **严禁修改** `library/std/math/float.jni`、`library/std/math/mod.jni`、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 及其他任何标准库或编译器文件。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-12-15
+- **目标模块：** `library/std/math/float`（`library/std/math/float.jn`）
+- **实测指标：** primary-agy-gemini-4-neon-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方与时间：** `claude-acceptance`，2026-12-15；验收对象 `ef8bd1d7`（merge-base `96b0e25f`）；报告 [`2026-12-15_s1_1_math_float_acceptance.md`](../tests/2026-12-15_s1_1_math_float_acceptance.md)，探针目录 [`2026-12-15_s1_1_math_float_acceptance_probes/`](../tests/2026-12-15_s1_1_math_float_acceptance_probes/)
+- **判定：** `PASS_WITH_NOTES`。冻结蓝图 0 字节改动、契约可满足；`float.jn` 8 个函数正确（`lerp` 为 C++ P0811 算法加 FMA，`midpoint_float` 与 Rust `f64::midpoint` 相同，`expm1` / `ln_1p` 在 181 个参考点上 jrt 与 C99 最大误差 1 ulp），零分配、零 CJK、零 `assert`。
+- **实测：** `std_test --stage accepting --c99 --c99-sanitize on --english-only on --holdout` PASS（blueprint 4/4，holdout 20/20，C99 64 位 20/20 + ASan/UBSan，allocs=0）；jrt 32 位留出 20/20；H08 编译期对等（顶层 `const`、内联 `const { … }`、`const fn` 遍历）jrt 64 / 32 与 C99 64 均通过；21 刀撤回变异击杀 17 刀，存活 4 刀均为等价变异。
+- **附注：** 32 位原生 C99 因宿主缺工具链未跑（升 `Production` 前须复验）；给 `D483`、`D484`、`AF8` 追加了状态轨迹（基线既有）；交接单与蓝图的文字出入（`signum(NaN)`、`approx_eq` 无穷口径）以蓝图为准。

@@ -1,0 +1,6 @@
+// H10 (acceptance line, T-20261215-s1-1-math-float): the same `approx_eq` contract violations in
+// a top-level `const` must be rejected at compile time (E0355), not folded to `false`.
+import std.math.{approx_eq}
+
+const K_NEG: bool = approx_eq(1.0, 1.0, -1.0)
+const K_NAN: bool = approx_eq(1.0, 1.0, f64.NAN)
