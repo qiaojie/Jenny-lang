@@ -14,7 +14,7 @@
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
-| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
+| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,6 +33,7 @@
 | P07 | T-20261215-s1-1-math-int | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run shares a single 1,000,000-step budge | 低 | 已处理 | [issues/T-20261215-s1-1-math-int.md](issues/T-20261215-s1-1-math-int.md) | — |
 | P08 | T-20261215-s1-1-math-float | claude 撞上额度上限（You've hit your weekly limit · resets 11pm (Asia/Tokyo)），自动等待至 202 | 低 | 已处理 | [issues/T-20261215-s1-1-math-float.md](issues/T-20261215-s1-1-math-float.md) | — |
 | P09 | T-20261215-s1-1-math-float | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test --holdout 的留出静态检查（checkHoldoutStatic） | 低 | 已处理 | [issues/T-20261215-s1-1-math-float.md](issues/T-20261215-s1-1-math-float.md) | — |
+| P10 | T-20261215-s1-1-math-mod | preflight=0，FC-5=ok，check(err=0,warn=0)，run=2/2，std_test_cmd=1(4s) | 低 | 待处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -189,6 +190,11 @@
 - **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m22s · 测试耗时 0s · Token 51.1k（in 38.3k / out 12.9k / think 10.0k） · 1 轮
 - **相关产出**：提交 `3574f343` · [library/std/math/mod.jn](../../../../library/std/math/mod.jn) · [docs/log/tasks/T-20261215-s1-1-math-mod.md](../../../log/tasks/T-20261215-s1-1-math-mod.md)
+
+#### 步骤 2：std_factory 轻量预检未通过（2026-12-15 23:26:20 +09:00）
+
+- **做了什么**：std_factory 预检未通过：preflight=0，FC-5=ok，check(err=0,warn=0)，run=2/2，std_test_cmd=1(4s)
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -252,8 +258,8 @@
 
 #### T-20261215-s1-1-math-mod · 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1m22s（Agent 1m22s + 测试 0s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1m34s（Agent 1m22s + 测试 12s）
 - **累计 Token 与费用**：agy 51.1k
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-mod.md) · [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [详细流水](runs/T-20261215-s1-1-math-mod.md)
