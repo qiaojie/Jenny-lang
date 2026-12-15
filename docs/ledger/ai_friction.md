@@ -138,3 +138,4 @@
 - **建议修法 / 关闭条件**：随 `D484` 修复关闭；修复前可在 `SKILL.md` 泛型整数小节提示“泛型体内先把 `(k).as<T>()` 绑定到 `val` 再参与算术”。
 - **状态轨迹**：
   - 2026-12-15：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-15_s1_1_math_int_acceptance.md`）
+  - 2026-12-15：复发（`claude-acceptance`，`T-20261215-s1-1-math-float` 验收）。同一编码器 `primary-agy-gemini-4-neon-high` 在 `std.math.float` 首轮写了 `x.exp() - (1.0).as<T>()`、`T.EPSILON * (0.25).as<T>()`，报 2 条 `E0345`（`D484` 的 `T: Float` 形态）；自愈轮 `seq_002.jn` 只把这类转换先绑定到 `val` 再运算，算法一行没改，随即 check 0/0、揭盲 4/4。同根第二次复发，建议提高 `D484` 排期或先在 `SKILL.md` 泛型数值小节补“先绑定再运算”提示（[报告](../tests/2026-12-15_s1_1_math_float_acceptance.md) §9）

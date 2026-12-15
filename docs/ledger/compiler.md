@@ -1998,6 +1998,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；验收线留出探针暂用 `Eq` 比较代替字段读取）
   - 2026-12-15 `claude-acceptance`（`T-20261215-s1-1-math-int` 验收）补记同根新形态：留出探针对导入的 `std` 泛型函数结果直接判空（`assert(lcm(u8 { 16 }, u8 { 17 }) == null)`）报 `E0312_LITERAL_TYPE_UNDETERMINED`“`null` 没有任何类型约束”，把该结果直接传给泛型辅助函数（`isnull(lcm(…))`，`fn isnull<T: Int>(x: T?)`）报 `E0345`“泛型实参无法推出”；先绑定 `val l: u8? = lcm(…)` 或显式写 `isnull<u8>(…)` 即通过，同一文件 `jenny run` 零诊断；merge-base `53dbae0b` 基线同样复现，仍开放（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md) §8）
+  - 2026-12-15 `claude-acceptance`（`T-20261215-s1-1-math-float` 验收）补记两个同路径新形态：① 浮点字面量直接作导入 `std` 泛型 `<T: Float>` 函数实参（`approx_eq(1.0, 1.0, 0.0)`，连 `f64 { 1.0 }`、显式类型实参 `approx_eq<f64>(…)` 也一样）报 `E0313_LITERAL_OUT_OF_RANGE`“浮点字面量 `1.0` 不能定型为 `<opaque>`”；② 对导入常量取负（`val x: f64 = -PI`）让 `checkHoldoutStatic` 抛内部错误 `TyCoverageError`（“2 个值位置的表达式没有类型”，`std_test` 进程崩溃退出，报错位置还指向探针里不相关的行）。同一文件 `jenny check` 零诊断、`jenny run` 全部通过；两者都在 merge-base `96b0e25f` 基线副本上 1:1 复现（①用 `library/std/math/int` 作目标模块，不依赖 `float.jn`）。验收线以具体宽度包装函数（`lerp_64` 等）与 `0.0 - PI` 绕开，仍开放（[报告](../tests/2026-12-15_s1_1_math_float_acceptance.md) §4）
 
 ### D484
 
@@ -2011,6 +2012,7 @@
 - **修法 / 关闭条件**：`badLitOperand` 对 `CastExpr`（目标为类型形参）不按字面量处理，或在判定数值时接受带数值类型集约束的类型形参；`spec_corpus` 补“泛型体内 `(1).as<T>()` 直接作算术操作数”正例与“无约束 `T` 作算术操作数”反例。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；编码器以先绑定 `val one: T` 绕开，见 [`AF8`](./ai_friction.md#af8)）
+  - 2026-12-15 `claude-acceptance`（`T-20261215-s1-1-math-float` 验收）补记 `T: Float` 类型集同样复现：编码器首轮快照 `seq_001.jn` 的 2 条 `E0345` 就是 `x.exp() - (1.0).as<T>()` 与 `T.EPSILON * (0.25).as<T>()`（“`-` / `*` 的操作数须为数值类型，实得 `T`”），merge-base `96b0e25f` 基线副本 1:1 复现；连续两单 std_factory 编码器都因此多花 1 轮自愈，仍开放（[报告](../tests/2026-12-15_s1_1_math_float_acceptance.md) §9，[`AF8`](./ai_friction.md#af8)）
 
 ### D485
 

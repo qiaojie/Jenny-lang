@@ -1,0 +1,824 @@
+# `std.math.float` independent holdout probes (acceptance line, T-20261215-s1-1-math-float)
+
+Imports all 8 functions through the public facade `std.math` (the submodule itself is `vis = "pkg"`) and checks them on both `f64` and `f32`:
+- `H01`: `lerp` exact endpoints, opposite-sign extremes (`MIN`/`MAX`) without overflow, monotonicity and boundedness sweeps over `t in [0, 1]` (including `t` one ulp below 1), `lerp(a, a, t) == a`, NaN propagation, struct-field aliasing;
+- `H02`: `to_radians` / `to_degrees` within 2 ulp of the `std.math` constants, signed zero, infinities, NaN, round trip;
+- `H03`: `signum` over signed zeros, subnormals, `MIN_POSITIVE`, `MAX`, infinities, NaN;
+- `H04`: `midpoint_float` overflow-free extremes, subnormal preservation, commutativity and `min <= mid <= max` over a value grid, IEEE special values;
+- `H05`: `approx_eq` NaN / infinity / signed-zero rules, exact tolerance boundaries, overflow of `a - b`, symmetry;
+- `H06` / `H07`: `expm1` / `ln_1p` against a correctly rounded reference table (Python `decimal`, 900 digits, see `gen_refs.py`), tolerance 2 ulp; special values; monotonicity across the internal branch thresholds; algebraic identities (`expm1(2x) = e(e + 2)`, round trips).
+- `H07f`: `ln_1p` on 14 points in `(0.25, 1)` where `1 + x` rounds (a missing rounding correction is >= 3 ulp off there).
+
+All test bodies call concrete-width wrappers (`lerp_64`, `expm1_32`, ...) because of a `std_test` holdout static-check defect (ledger D483 family, see the wrapper comment); the generic helpers `lerp_sweep` / `lerp_const` call the library directly.
+
+```jenny_decl
+import std.math.{lerp, to_radians, to_degrees, signum, midpoint_float, approx_eq, expm1, ln_1p, PI, TAU, FRAC_PI_2, FRAC_PI_4, PI_F32, FRAC_PI_2_F32}
+```
+
+```jenny_test
+// Concrete-width wrappers: the std_test holdout static check rejects any float literal passed
+// directly to an imported generic `<T: Float>` function (E0313 `<opaque>`), and `-PI` (negating an
+// imported const) crashes it with TyCoverageError (ledger D483 family); `0.0 - PI` is used instead,
+// so test bodies call these wrappers; generic helpers below still call the library directly.
+fn lerp_64(a: f64, b: f64, t: f64) -> f64 {
+  return lerp(a, b, t)
+}
+
+fn lerp_32(a: f32, b: f32, t: f32) -> f32 {
+  return lerp(a, b, t)
+}
+
+fn to_radians_64(x: f64) -> f64 {
+  return to_radians(x)
+}
+
+fn to_radians_32(x: f32) -> f32 {
+  return to_radians(x)
+}
+
+fn to_degrees_64(x: f64) -> f64 {
+  return to_degrees(x)
+}
+
+fn to_degrees_32(x: f32) -> f32 {
+  return to_degrees(x)
+}
+
+fn signum_64(x: f64) -> f64 {
+  return signum(x)
+}
+
+fn signum_32(x: f32) -> f32 {
+  return signum(x)
+}
+
+fn midpoint_float_64(a: f64, b: f64) -> f64 {
+  return midpoint_float(a, b)
+}
+
+fn midpoint_float_32(a: f32, b: f32) -> f32 {
+  return midpoint_float(a, b)
+}
+
+fn approx_eq_64(a: f64, b: f64, eps: f64) -> bool {
+  return approx_eq(a, b, eps)
+}
+
+fn approx_eq_32(a: f32, b: f32, eps: f32) -> bool {
+  return approx_eq(a, b, eps)
+}
+
+fn expm1_64(x: f64) -> f64 {
+  return expm1(x)
+}
+
+fn expm1_32(x: f32) -> f32 {
+  return expm1(x)
+}
+
+fn ln_1p_64(x: f64) -> f64 {
+  return ln_1p(x)
+}
+
+fn ln_1p_32(x: f32) -> f32 {
+  return ln_1p(x)
+}
+
+fn udiff64(a: u64, b: u64) -> u64 {
+  if a > b {
+    return a - b
+  }
+  return b - a
+}
+
+fn udiff32(a: u32, b: u32) -> u32 {
+  if a > b {
+    return a - b
+  }
+  return b - a
+}
+
+// 1 when `got` is more than 2 ulp away from the reference bit pattern (sign mismatch or NaN fails).
+fn ck64(got: f64, want: u64) -> isize {
+  if udiff64(got.to_bits(), want) > 2 {
+    return 1
+  }
+  return 0
+}
+
+fn ck32(got: f32, want: u32) -> isize {
+  if udiff32(got.to_bits(), want) > 2 {
+    return 1
+  }
+  return 0
+}
+
+fn near64(got: f64, want: f64, ulps: u64) -> bool {
+  if got.is_nan() || want.is_nan() {
+    return false
+  }
+  if got == want {
+    return true
+  }
+  if got.is_sign_negative() != want.is_sign_negative() {
+    return false
+  }
+  return udiff64(got.to_bits(), want.to_bits()) <= ulps
+}
+
+fn near32(got: f32, want: f32, ulps: u32) -> bool {
+  if got.is_nan() || want.is_nan() {
+    return false
+  }
+  if got == want {
+    return true
+  }
+  if got.is_sign_negative() != want.is_sign_negative() {
+    return false
+  }
+  return udiff32(got.to_bits(), want.to_bits()) <= ulps
+}
+
+fn rel_ok64(got: f64, want: f64, rtol: f64) -> bool {
+  if got.is_nan() || want.is_nan() {
+    return false
+  }
+  return (got - want).abs() <= rtol * want.abs()
+}
+
+// Monotone and bounded sweep of lerp over t = k / steps, k = 0..steps, plus exact endpoints.
+fn lerp_sweep<T: Float>(a: T, b: T, steps: isize) -> bool {
+  val zero: T = (0.0).as<T>()
+  val one: T = (1.0).as<T>()
+  val n: T = steps.as<T>()
+  if lerp(a, b, zero) != a || lerp(a, b, one) != b {
+    return false
+  }
+  val lo: T = if a < b { a } else { b }
+  val hi: T = if a < b { b } else { a }
+  var prev: T = a
+  var k: isize = 1
+  while k <= steps {
+    val t: T = k.as<T>() / n
+    val v: T = lerp(a, b, t)
+    if v.is_nan() || v < lo || v > hi {
+      return false
+    }
+    if b > a && v < prev {
+      return false
+    }
+    if b < a && v > prev {
+      return false
+    }
+    prev = v
+    k += 1
+  }
+  return true
+}
+
+// lerp(a, a, t) == a for t in [0, 1].
+fn lerp_const<T: Float>(a: T, steps: isize) -> bool {
+  val n: T = steps.as<T>()
+  var k: isize = 0
+  while k <= steps {
+    val t: T = k.as<T>() / n
+    if lerp(a, a, t) != a {
+      return false
+    }
+    k += 1
+  }
+  return true
+}
+
+fn grid64(i: isize) -> f64 {
+  return match i {
+    0 -> f64.MAX
+    1 -> f64.MIN
+    2 -> f64.MAX * 0.75
+    3 -> f64.MIN * 0.6
+    4 -> f64.MAX * 0.5
+    5 -> 1.0e300
+    6 -> -1.0e300
+    7 -> 3.5
+    8 -> -2.25
+    9 -> 1.0
+    10 -> 0.0
+    11 -> -0.0
+    12 -> f64.MIN_POSITIVE
+    13 -> -f64.MIN_POSITIVE
+    14 -> f64.from_bits(1)
+    15 -> f64.from_bits(9223372036854775809)
+    16 -> f64.from_bits(3)
+    _ -> 1.0e-310
+  }
+}
+
+fn grid32(i: isize) -> f32 {
+  return match i {
+    0 -> f32.MAX
+    1 -> f32.MIN
+    2 -> f32.MAX * f32 { 0.75 }
+    3 -> f32.MIN * f32 { 0.6 }
+    4 -> f32 { 1.0e38 }
+    5 -> f32 { 3.5 }
+    6 -> f32 { -2.25 }
+    7 -> f32 { 0.0 }
+    8 -> f32.MIN_POSITIVE
+    9 -> f32.from_bits(1)
+    10 -> f32.from_bits(2147483649)
+    _ -> f32 { 1.0e-40 }
+  }
+}
+
+struct Seg {
+  lo: f64
+  hi: f64
+}
+
+test "H01a lerp endpoints, opposite-sign extremes and exact values (f64)" {
+  assert(lerp_64(f64.MAX, f64.MIN, 0.5) == 0.0)
+  assert(lerp_64(f64.MIN, f64.MAX, 0.0) == f64.MIN)
+  assert(lerp_64(f64.MIN, f64.MAX, 1.0) == f64.MAX)
+  assert(lerp_64(f64.MAX, f64.MIN, 0.0) == f64.MAX)
+  assert(lerp_64(f64.MAX, f64.MIN, 1.0) == f64.MIN)
+  val q: f64 = lerp_64(f64.MIN, f64.MAX, 0.25)
+  assert(q.is_finite() && (q + f64.MAX * 0.5).abs() <= f64.MAX * 1.0e-15)
+  val r: f64 = lerp_64(-1.0e300, 1.0e300, 0.75)
+  assert(r.is_finite() && (r - 5.0e299).abs() <= 1.0e285)
+  assert(lerp_64(-4.0, 4.0, 0.25) == -2.0)
+  assert(lerp_64(-1.0, 3.0, 0.5) == 1.0)
+  assert(lerp_64(10.0, 2.0, 0.25) == 8.0)
+  assert(lerp_64(-10.0, -2.0, 0.5) == -6.0)
+  assert(lerp_64(1.0, 3.0, 2.0) == 5.0)
+  assert(lerp_64(1.0, 3.0, -1.0) == -1.0)
+  assert(lerp_64(0.1, 0.3, 0.0) == 0.1)
+  assert(lerp_64(0.1, 0.3, 1.0) == 0.3)
+  assert(lerp_64(f64.MAX * 0.5, f64.MAX, 1.0) == f64.MAX)
+  assert(lerp_64(f64.MAX * 0.5, f64.MAX, 0.5).is_finite())
+  assert(lerp_64(f64.from_bits(1), f64.from_bits(3), 0.5) == f64.from_bits(2))
+  assert(lerp_64(f64.NAN, 1.0, 0.5).is_nan())
+  assert(lerp_64(0.0, f64.NAN, 0.5).is_nan())
+  assert(lerp_64(0.0, 1.0, f64.NAN).is_nan())
+  // Struct-field aliasing: the destination is also an argument.
+  var s: Seg = Seg { lo: -8.0, hi: 8.0 }
+  s.lo = lerp_64(s.lo, s.hi, 0.75)
+  assert(s.lo == 4.0 && s.hi == 8.0)
+  s.hi = lerp_64(s.lo, s.hi, 0.5)
+  assert(s.hi == 6.0)
+}
+
+test "H01b lerp monotonic and bounded sweeps (f64)" {
+  assert(lerp_sweep(0.0, 1.0, 1024))
+  assert(lerp_sweep(-1.0, 1.0, 1024))
+  assert(lerp_sweep(1.0, -1.0, 1024))
+  assert(lerp_sweep(-3.0, 7.0, 1000))
+  assert(lerp_sweep(7.0, -3.0, 1000))
+  assert(lerp_sweep(2.0, 10.0, 1000))
+  assert(lerp_sweep(-2.0, -10.0, 1000))
+  assert(lerp_sweep(f64.MIN, f64.MAX, 1024))
+  assert(lerp_sweep(f64.MAX, f64.MIN, 1024))
+  assert(lerp_sweep(f64.MAX * 0.5, f64.MAX, 512))
+  assert(lerp_sweep(1.0e-310, 3.0e-310, 512))
+  assert(lerp_sweep(0.1, 0.3, 999))
+  assert(lerp_sweep(1.0, 1.0 + 4.0 * f64.EPSILON, 1000))
+}
+
+test "H01c lerp near t = 1 and lerp(a, a, t) == a (f64)" {
+  val half_eps: f64 = f64.EPSILON * 0.5
+  var j: isize = 0
+  var prev: f64 = lerp_64(0.1, 0.7, 1.0)
+  while j < 64 {
+    val t: f64 = 1.0 - j.as<f64>() * half_eps
+    val v: f64 = lerp_64(0.1, 0.7, t)
+    assert(v <= prev && v <= 0.7)
+    prev = v
+    j += 1
+  }
+  assert(lerp_const(1.5, 256))
+  assert(lerp_const(-7.25, 256))
+  assert(lerp_const(f64.MAX, 256))
+  assert(lerp_const(f64.MIN, 256))
+  assert(lerp_const(0.0, 64))
+}
+
+test "H01d lerp f32" {
+  assert(lerp_32(f32.MIN, f32.MAX, f32 { 0.5 }) == f32 { 0.0 })
+  assert(lerp_32(f32.MAX, f32.MIN, f32 { 0.5 }) == f32 { 0.0 })
+  assert(lerp_32(f32.MIN, f32.MAX, f32 { 1.0 }) == f32.MAX)
+  assert(lerp_32(f32 { -4.0 }, f32 { 4.0 }, f32 { 0.25 }) == f32 { -2.0 })
+  assert(lerp_32(f32 { 0.1 }, f32 { 0.3 }, f32 { 1.0 }) == f32 { 0.3 })
+  assert(lerp_32(f32.NAN, f32 { 1.0 }, f32 { 0.5 }).is_nan())
+  assert(lerp_sweep(f32.MIN, f32.MAX, 1024))
+  assert(lerp_sweep(f32 { 3.0 }, f32 { -5.0 }, 1000))
+  assert(lerp_sweep(f32 { 2.0 }, f32 { 10.0 }, 1000))
+  assert(lerp_sweep(f32 { 0.1 }, f32 { 0.3 }, 999))
+  assert(lerp_const(f32 { 2.5 }, 256))
+  assert(lerp_const(f32.MAX, 256))
+}
+
+test "H02 to_radians / to_degrees (f64 and f32)" {
+  assert(near64(to_radians_64(180.0), PI, 2))
+  assert(near64(to_radians_64(360.0), TAU, 2))
+  assert(near64(to_radians_64(90.0), FRAC_PI_2, 2))
+  assert(near64(to_radians_64(45.0), FRAC_PI_4, 2))
+  assert(near64(to_radians_64(-180.0), 0.0 - PI, 2))
+  assert(near64(to_degrees_64(PI), 180.0, 2))
+  assert(near64(to_degrees_64(FRAC_PI_2), 90.0, 2))
+  assert(near64(to_degrees_64(0.0 - TAU), -360.0, 2))
+  assert(near64(to_degrees_64(1.0), 57.29577951308232, 2))
+  assert(to_radians_64(0.0) == 0.0 && to_radians_64(0.0).is_sign_positive())
+  assert(to_radians_64(-0.0) == 0.0 && to_radians_64(-0.0).is_sign_negative())
+  assert(to_degrees_64(-0.0).is_sign_negative())
+  assert(to_radians_64(f64.INFINITY) == f64.INFINITY)
+  assert(to_degrees_64(f64.NEG_INFINITY) == f64.NEG_INFINITY)
+  assert(to_radians_64(f64.NAN).is_nan() && to_degrees_64(f64.NAN).is_nan())
+  assert(to_radians_64(f64.MAX).is_finite())
+  var x: f64 = -720.0
+  while x <= 720.0 {
+    assert(near64(to_degrees_64(to_radians_64(x)), x, 4))
+    x += 7.5
+  }
+  assert(near32(to_radians_32(f32 { 180.0 }), PI_F32, 2))
+  assert(near32(to_radians_32(f32 { 90.0 }), FRAC_PI_2_F32, 2))
+  assert(near32(to_degrees_32(PI_F32), f32 { 180.0 }, 2))
+  assert(near32(to_degrees_32(FRAC_PI_2_F32), f32 { 90.0 }, 2))
+  assert(to_radians_32(f32 { -0.0 }).is_sign_negative())
+  assert(to_degrees_32(f32.NAN).is_nan())
+  assert(to_degrees_32(f32.INFINITY) == f32.INFINITY)
+}
+
+test "H03 signum (f64 and f32)" {
+  assert(signum_64(f64.from_bits(1)) == 1.0)
+  assert(signum_64(f64.from_bits(9223372036854775809)) == -1.0)
+  assert(signum_64(f64.MIN_POSITIVE) == 1.0)
+  assert(signum_64(f64.MAX) == 1.0 && signum_64(f64.MIN) == -1.0)
+  assert(signum_64(f64.INFINITY) == 1.0 && signum_64(f64.NEG_INFINITY) == -1.0)
+  assert(signum_64(0.5) == 1.0 && signum_64(-1.0e-300) == -1.0)
+  assert(signum_64(-0.0).is_sign_negative() && signum_64(0.0).is_sign_positive())
+  assert(signum_64(-f64.NAN).is_nan())
+  assert(signum_32(f32 { 0.0 }) == f32 { 1.0 })
+  assert(signum_32(f32.from_bits(1)) == f32 { 1.0 })
+  assert(signum_32(f32.from_bits(2147483649)) == f32 { -1.0 })
+  assert(signum_32(f32.MIN) == f32 { -1.0 } && signum_32(f32.MAX) == f32 { 1.0 })
+  assert(signum_32(f32.NEG_INFINITY) == f32 { -1.0 })
+}
+
+test "H04a midpoint_float extremes, subnormals and special values (f64)" {
+  assert(midpoint_float_64(f64.MAX, f64.MIN) == 0.0)
+  assert(midpoint_float_64(f64.MAX, 0.0) == f64.MAX * 0.5)
+  assert(midpoint_float_64(0.0, f64.MAX) == f64.MAX * 0.5)
+  assert(midpoint_float_64(f64.MAX, 1.0) == f64.MAX * 0.5)
+  assert(midpoint_float_64(f64.MAX, f64.MAX * 0.5) == f64.MAX * 0.75)
+  assert(midpoint_float_64(f64.MAX, f64.from_bits(1)) == f64.MAX * 0.5)
+  assert(midpoint_float_64(f64.from_bits(1), f64.MAX) == f64.MAX * 0.5)
+  assert(midpoint_float_64(f64.MIN, -1.0) == f64.MIN * 0.5)
+  assert(midpoint_float_64(f64.from_bits(1), f64.from_bits(1)) == f64.from_bits(1))
+  assert(midpoint_float_64(f64.from_bits(1), f64.from_bits(3)) == f64.from_bits(2))
+  assert(midpoint_float_64(f64.MIN_POSITIVE, f64.MIN_POSITIVE) == f64.MIN_POSITIVE)
+  assert(midpoint_float_64(f64.MIN_POSITIVE, -f64.MIN_POSITIVE) == 0.0)
+  assert(midpoint_float_64(0.5, 0.25) == 0.375)
+  assert(midpoint_float_64(-1.0, 3.0) == 1.0)
+  assert(midpoint_float_64(-0.0, -0.0) == 0.0 && midpoint_float_64(-0.0, -0.0).is_sign_negative())
+  assert(midpoint_float_64(f64.INFINITY, f64.INFINITY) == f64.INFINITY)
+  assert(midpoint_float_64(f64.NEG_INFINITY, f64.NEG_INFINITY) == f64.NEG_INFINITY)
+  assert(midpoint_float_64(f64.INFINITY, 1.0) == f64.INFINITY)
+  assert(midpoint_float_64(f64.MAX, f64.INFINITY) == f64.INFINITY)
+  assert(midpoint_float_64(f64.NEG_INFINITY, f64.INFINITY).is_nan())
+  assert(midpoint_float_64(1.0, f64.NAN).is_nan())
+  assert(midpoint_float_64(f64.NAN, f64.NAN).is_nan())
+}
+
+test "H04b midpoint_float commutative and bounded over a grid (f64 and f32)" {
+  var i: isize = 0
+  while i < 18 {
+    var j: isize = 0
+    while j < 18 {
+      val a: f64 = grid64(i)
+      val b: f64 = grid64(j)
+      val m: f64 = midpoint_float_64(a, b)
+      val lo: f64 = if a < b { a } else { b }
+      val hi: f64 = if a < b { b } else { a }
+      assert(m.is_finite() && m >= lo && m <= hi)
+      assert(m == midpoint_float_64(b, a))
+      j += 1
+    }
+    i += 1
+  }
+  var p: isize = 0
+  while p < 12 {
+    var q: isize = 0
+    while q < 12 {
+      val a: f32 = grid32(p)
+      val b: f32 = grid32(q)
+      val m: f32 = midpoint_float_32(a, b)
+      val lo: f32 = if a < b { a } else { b }
+      val hi: f32 = if a < b { b } else { a }
+      assert(m.is_finite() && m >= lo && m <= hi)
+      assert(m == midpoint_float_32(b, a))
+      q += 1
+    }
+    p += 1
+  }
+  assert(midpoint_float_32(f32.MAX, f32 { 0.0 }) == f32.MAX * f32 { 0.5 })
+  assert(midpoint_float_32(f32.from_bits(1), f32.from_bits(3)) == f32.from_bits(2))
+  assert(midpoint_float_32(f32.INFINITY, f32.NEG_INFINITY).is_nan())
+  assert(midpoint_float_32(f32.NEG_INFINITY, f32 { 2.0 }) == f32.NEG_INFINITY)
+}
+
+test "H05 approx_eq rules, boundaries and symmetry (f64 and f32)" {
+  assert(approx_eq_64(1.0, 1.0, 0.0))
+  assert(approx_eq_64(0.0, -0.0, 0.0))
+  assert(approx_eq_64(1.0, 1.5, 0.5))
+  assert(!approx_eq_64(1.0, 1.5, 0.49999999999999994))
+  assert(approx_eq_64(-2.0, 2.0, 4.0) && !approx_eq_64(-2.0, 2.0, 3.9999999999999996))
+  assert(approx_eq_64(f64.NEG_INFINITY, f64.NEG_INFINITY, 0.0))
+  assert(!approx_eq_64(f64.INFINITY, f64.MAX, f64.MAX))
+  assert(!approx_eq_64(f64.NEG_INFINITY, f64.INFINITY, f64.MAX))
+  assert(!approx_eq_64(f64.MAX, f64.MIN, f64.MAX))
+  assert(!approx_eq_64(1.0, f64.NAN, f64.MAX))
+  assert(!approx_eq_64(f64.NAN, f64.NAN, 0.0))
+  assert(!approx_eq_64(f64.from_bits(1), 0.0, 0.0))
+  assert(approx_eq_64(f64.from_bits(1), 0.0, f64.from_bits(1)))
+  assert(approx_eq_64(f64.from_bits(1), -f64.from_bits(1), f64.from_bits(2)))
+  var i: isize = 0
+  while i < 18 {
+    var j: isize = 0
+    while j < 18 {
+      val a: f64 = grid64(i)
+      val b: f64 = grid64(j)
+      assert(approx_eq_64(a, b, 1.0) == approx_eq_64(b, a, 1.0))
+      assert(approx_eq_64(a, b, 0.0) == (a == b))
+      j += 1
+    }
+    i += 1
+  }
+  assert(approx_eq_32(f32 { 1.0 }, f32 { 1.25 }, f32 { 0.25 }))
+  assert(!approx_eq_32(f32 { 1.0 }, f32 { 1.25 }, f32 { 0.24999999 }))
+  assert(approx_eq_32(f32.INFINITY, f32.INFINITY, f32 { 0.0 }))
+  assert(!approx_eq_32(f32.MAX, f32.MIN, f32.MAX))
+  assert(!approx_eq_32(f32.NAN, f32 { 0.0 }, f32 { 1.0 }))
+  assert(approx_eq_32(f32 { -0.0 }, f32 { 0.0 }, f32 { 0.0 }))
+}
+
+test "H06a expm1 reference table f64 (2 ulp)" {
+  var n: isize = 0
+  n += ck64(expm1_64(f64.from_bits(118622047889322841)), 118622047889322841) // expm1_64(1e-300) = 1e-300
+  n += ck64(expm1_64(f64.from_bits(1)), 1) // expm1_64(5e-324) = 5e-324
+  n += ck64(expm1_64(f64.from_bits(4503599627370496)), 4503599627370496) // expm1_64(2.2250738585072014e-308) = 2.2250738585072014e-308
+  n += ck64(expm1_64(f64.from_bits(4352464011485697175)), 4352464011485697175) // expm1_64(1e-17) = 1e-17
+  n += ck64(expm1_64(f64.from_bits(4382569440205035030)), 4382569440205035033) // expm1_64(1e-15) = 1.0000000000000007e-15
+  n += ck64(expm1_64(f64.from_bits(4427486594234968593)), 4427486594234971069) // expm1_64(1e-12) = 1.0000000000005e-12
+  n += ck64(expm1_64(f64.from_bits(4472406533629990549)), 4472406533632408401) // expm1_64(1e-09) = 1.0000000005000001e-09
+  n += ck64(expm1_64(f64.from_bits(4517329193108106637)), 4517329195469290665) // expm1_64(1e-06) = 1.0000005000001665e-06
+  n += ck64(expm1_64(f64.from_bits(4547007122018943789)), 4547007490966123400) // expm1_64(0.0001) = 0.00010000500016667084
+  n += ck64(expm1_64(f64.from_bits(4562254508917369340)), 4562256815529185082) // expm1_64(0.001) = 0.0010005001667083417
+  n += ck64(expm1_64(f64.from_bits(4576918229304087675)), 4576947148659168063) // expm1_64(0.01) = 0.010050167084168058
+  n += ck64(expm1_64(f64.from_bits(4591870180066957722)), 4592242783982456122) // expm1_64(0.1) = 0.10517091807564763
+  n += ck64(expm1_64(f64.from_bits(4596373779694328218)), 4597144895323726952) // expm1_64(0.2) = 0.22140275816016985
+  n += ck64(expm1_64(f64.from_bits(4598175219545276416)), 4598788166960940570) // expm1_64(0.25) = 0.2840254166877415
+  n += ck64(expm1_64(f64.from_bits(4599075939470750515)), 4599974115899632214) // expm1_64(0.3) = 0.3498588075760031
+  n += ck64(expm1_64(f64.from_bits(4600877379321698714)), 4602531546018021248) // expm1_64(0.4) = 0.49182469764127035
+  n += ck64(expm1_64(f64.from_bits(4602678819172646910)), 4604018381291261238) // expm1_64(0.4999999999999999) = 0.648721270700128
+  n += ck64(expm1_64(f64.from_bits(4602678819172646912)), 4604018381291261240) // expm1_64(0.5) = 0.6487212707001282
+  n += ck64(expm1_64(f64.from_bits(4602678819172646913)), 4604018381291261241) // expm1_64(0.5000000000000001) = 0.6487212707001283
+  n += ck64(expm1_64(f64.from_bits(4603579539098121011)), 4605580207391462366) // expm1_64(0.6) = 0.8221188003905089
+  n += ck64(expm1_64(f64.from_bits(4604930618986332160)), 4607709340031236591) // expm1_64(0.75) = 1.1170000166126746
+  n += ck64(expm1_64(f64.from_bits(4607182418800017408)), 4610417272575012563) // expm1_64(1.0) = 1.7182818284590453
+  n += ck64(expm1_64(f64.from_bits(4609434218613702656)), 4615022485599914627) // expm1_64(1.5) = 3.481689070338065
+  n += ck64(expm1_64(f64.from_bits(4611686018427387904)), 4618879456093986222) // expm1_64(2.0) = 6.38905609893065
+  n += ck64(expm1_64(f64.from_bits(4617315517961601024)), 4639390656004895631) // expm1_64(5.0) = 147.4131591025766
+  n += ck64(expm1_64(f64.from_bits(4621819117588971520)), 4671783527892976992) // expm1_64(10.0) = 22025.465794806718
+  n += ck64(expm1_64(f64.from_bits(4629137466983448576)), 4801805078135318253) // expm1_64(30.0) = 10686474581523.463
+  n += ck64(expm1_64(f64.from_bits(4636737291354636288)), 5256625774849891317) // expm1_64(100.0) = 2.6881171418161356e+43
+  n += ck64(expm1_64(f64.from_bits(4649368480934526976)), 9155136748776909966) // expm1_64(700.0) = 1.0142320547350045e+304
+  n += ck64(expm1_64(f64.from_bits(4649447645771726848)), 9213593174447348891) // expm1_64(709.0) = 8.218407461554972e+307
+  n += ck64(expm1_64(f64.from_bits(9341994084744098649)), 9341994084744098649) // expm1_64(-1e-300) = -1e-300
+  n += ck64(expm1_64(f64.from_bits(9223372036854775809)), 9223372036854775809) // expm1_64(-5e-324) = -5e-324
+  n += ck64(expm1_64(f64.from_bits(9227875636482146304)), 9227875636482146304) // expm1_64(-2.2250738585072014e-308) = -2.2250738585072014e-308
+  n += ck64(expm1_64(f64.from_bits(13575836048340472983)), 13575836048340472983) // expm1_64(-1e-17) = -1e-17
+  n += ck64(expm1_64(f64.from_bits(13605941477059810838)), 13605941477059810835) // expm1_64(-1e-15) = -9.999999999999995e-16
+  n += ck64(expm1_64(f64.from_bits(13650858631089744401)), 13650858631089741925) // expm1_64(-1e-12) = -9.999999999995e-13
+  n += ck64(expm1_64(f64.from_bits(13695778570484766357)), 13695778570482348505) // expm1_64(-1e-09) = -9.999999995e-10
+  n += ck64(expm1_64(f64.from_bits(13740701229962882445)), 13740701227601699991) // expm1_64(-1e-06) = -9.999995000001667e-07
+  n += ck64(expm1_64(f64.from_bits(13770379158873719597)), 13770378789951135645) // expm1_64(-0.0001) = -9.999500016666251e-05
+  n += ck64(expm1_64(f64.from_bits(13785626545772145148)), 13785624240697558156) // expm1_64(-0.001) = -0.0009995001666250085
+  n += ck64(expm1_64(f64.from_bits(13800290266158863483)), 13800261538958327967) // expm1_64(-0.01) = -0.009950166250831947
+  n += ck64(expm1_64(f64.from_bits(13815242216921733530)), 13814893644216706604) // expm1_64(-0.1) = -0.09516258196404043
+  n += ck64(expm1_64(f64.from_bits(13819745816549104026)), 13819070970048445083) // expm1_64(-0.2) = -0.18126924692201815
+  n += ck64(expm1_64(f64.from_bits(13821547256400052224)), 13820509598832785364) // expm1_64(-0.25) = -0.22119921692859512
+  n += ck64(expm1_64(f64.from_bits(13822447976325526323)), 13821712660631717878) // expm1_64(-0.3) = -0.2591817793182821
+  n += ck64(expm1_64(f64.from_bits(13824249416176474522)), 13822982642843983397) // expm1_64(-0.4) = -0.32967995396436073
+  n += ck64(expm1_64(f64.from_bits(13826050856027422718)), 13824131770269881323) // expm1_64(-0.4999999999999999) = -0.3934693402873665
+  n += ck64(expm1_64(f64.from_bits(13826050856027422720)), 13824131770269881324) // expm1_64(-0.5) = -0.3934693402873666
+  n += ck64(expm1_64(f64.from_bits(13826050856027422721)), 13824131770269881325) // expm1_64(-0.5000000000000001) = -0.39346934028736663
+  n += ck64(expm1_64(f64.from_bits(13826951575952896819)), 13825171543762925113) // expm1_64(-0.6) = -0.45118836390597356
+  n += ck64(expm1_64(f64.from_bits(13828302655841107968)), 13826299755992979777) // expm1_64(-0.75) = -0.5276334472589853
+  n += ck64(expm1_64(f64.from_bits(13830554455654793216)), 13827240892226439268) // expm1_64(-1.0) = -0.6321205588285577
+  n += ck64(expm1_64(f64.from_bits(13832806255468478464)), 13828544677842594041) // expm1_64(-1.5) = -0.7768698398515702
+  n += ck64(expm1_64(f64.from_bits(13835058055282163712)), 13829335463792484237) // expm1_64(-2.0) = -0.8646647167633873
+  n += ck64(expm1_64(f64.from_bits(13840687554816376832)), 13830493765623604569) // expm1_64(-5.0) = -0.9932620530009145
+  n += ck64(expm1_64(f64.from_bits(13845191154443747328)), 13830554046728579694) // expm1_64(-10.0) = -0.9999546000702375
+  n += ck64(expm1_64(f64.from_bits(13852509503838224384)), 13830554455654792373) // expm1_64(-30.0) = -0.9999999999999064
+  n += ck64(expm1_64(f64.from_bits(13860109328209412096)), 13830554455654793216) // expm1_64(-100.0) = -1.0
+  n += ck64(expm1_64(f64.from_bits(13872740517789302784)), 13830554455654793216) // expm1_64(-700.0) = -1.0
+  n += ck64(expm1_64(f64.from_bits(13872819682626502656)), 13830554455654793216) // expm1_64(-709.0) = -1.0
+  n += ck64(expm1_64(f64.from_bits(13849694754071117824)), 13830554455636227995) // expm1_64(-20.0) = -0.9999999979388464
+  n += ck64(expm1_64(f64.from_bits(13854198353698488320)), 13830554455654793216) // expm1_64(-40.0) = -1.0
+  n += ck64(expm1_64(f64.from_bits(13853776141233422336)), 13830554455654793215) // expm1_64(-37.0) = -0.9999999999999999
+  n += ck64(expm1_64(f64.from_bits(13853635403745067008)), 13830554455654793214) // expm1_64(-36.0) = -0.9999999999999998
+  n += ck64(expm1_64(f64.from_bits(13873136341975302144)), 13830554455654793216) // expm1_64(-745.0) = -1.0
+  assert(n == 0)
+}
+
+test "H06b expm1 reference table f32 (2 ulp)" {
+  var n: isize = 0
+  n += ck32(expm1_32(f32.from_bits(869711765)), 869711766) // f32 expm1_64(1.0000000116860974e-07) = 1.000000082740371e-07
+  n += ck32(expm1_32(f32.from_bits(897988541)), 897988545) // f32 expm1_64(9.999999974752427e-07) = 1.0000004522225936e-06
+  n += ck32(expm1_32(f32.from_bits(953267991)), 953268678) // f32 expm1_64(9.999999747378752e-05) = 0.00010000499605666846
+  n += ck32(expm1_32(f32.from_bits(981668463)), 981672759) // f32 expm1_64(0.0010000000474974513) = 0.0010005001677200198
+  n += ck32(expm1_32(f32.from_bits(1008981770)), 1009035636) // f32 expm1_64(0.009999999776482582) = 0.01005016639828682
+  n += ck32(expm1_32(f32.from_bits(1036831949)), 1037525978) // f32 expm1_64(0.10000000149011612) = 0.10517092049121857
+  n += ck32(expm1_32(f32.from_bits(1048576000)), 1049717704) // f32 expm1_64(0.25) = 0.2840254306793213
+  n += ck32(expm1_32(f32.from_bits(1056964605)), 1059459734) // f32 expm1_64(0.49999991059303284) = 0.6487210988998413
+  n += ck32(expm1_32(f32.from_bits(1056964608)), 1059459737) // f32 expm1_64(0.5) = 0.6487212777137756
+  n += ck32(expm1_32(f32.from_bits(1056964610)), 1059459740) // f32 expm1_64(0.5000001192092896) = 0.64872145652771
+  n += ck32(expm1_32(f32.from_bits(1061158912)), 1066334683) // f32 expm1_64(0.75) = 1.1169999837875366
+  n += ck32(expm1_32(f32.from_bits(1065353216)), 1071378601) // f32 expm1_64(1.0) = 1.718281865119934
+  n += ck32(expm1_32(f32.from_bits(1073741824)), 1087140646) // f32 expm1_64(2.0) = 6.389056205749512
+  n += ck32(expm1_32(f32.from_bits(1092616192)), 1185682158) // f32 expm1_64(10.0) = 22025.46484375
+  n += ck32(expm1_32(f32.from_bits(1112014848)), 1670154271) // f32 expm1_64(50.0) = 5.184705457665547e+21
+  n += ck32(expm1_32(f32.from_bits(1118830592)), 2130215607) // f32 expm1_64(88.0) = 1.6516362661361307e+38
+  n += ck32(expm1_32(f32.from_bits(3017195413)), 3017195412) // f32 expm1_64(-1.0000000116860974e-07) = -9.999999406318238e-08
+  n += ck32(expm1_32(f32.from_bits(3045472189)), 3045472185) // f32 expm1_64(-9.999999974752427e-07) = -9.999995427278918e-07
+  n += ck32(expm1_32(f32.from_bits(3100751639)), 3100750952) // f32 expm1_64(-9.999999747378752e-05) = -9.999499889090657e-05
+  n += ck32(expm1_32(f32.from_bits(3129152111)), 3129147817) // f32 expm1_64(-0.0010000000474974513) = -0.0009995001601055264
+  n += ck32(expm1_32(f32.from_bits(3156465418)), 3156411909) // f32 expm1_64(-0.009999999776482582) = -0.009950165636837482
+  n += ck32(expm1_32(f32.from_bits(3184315597)), 3183666330) // f32 expm1_64(-0.10000000149011612) = -0.09516258537769318
+  n += ck32(expm1_32(f32.from_bits(3196059648)), 3194126860) // f32 expm1_64(-0.25) = -0.22119921445846558
+  n += ck32(expm1_32(f32.from_bits(3204448253)), 3200873678) // f32 expm1_64(-0.49999991059303284) = -0.39346927404403687
+  n += ck32(expm1_32(f32.from_bits(3204448256)), 3200873680) // f32 expm1_64(-0.5) = -0.39346933364868164
+  n += ck32(expm1_32(f32.from_bits(3204448258)), 3200873683) // f32 expm1_64(-0.5000001192092896) = -0.3934694230556488
+  n += ck32(expm1_32(f32.from_bits(3208642560)), 3204911868) // f32 expm1_64(-0.75) = -0.5276334285736084
+  n += ck32(expm1_32(f32.from_bits(3212836864)), 3206664871) // f32 expm1_64(-1.0) = -0.6321205496788025
+  n += ck32(expm1_32(f32.from_bits(3221225472)), 3210566315) // f32 expm1_64(-2.0) = -0.8646647334098816
+  n += ck32(expm1_32(f32.from_bits(3240099840)), 3212836102) // f32 expm1_64(-10.0) = -0.9999545812606812
+  n += ck32(expm1_32(f32.from_bits(3259498496)), 3212836864) // f32 expm1_64(-50.0) = -1.0
+  n += ck32(expm1_32(f32.from_bits(3266314240)), 3212836864) // f32 expm1_64(-88.0) = -1.0
+  assert(n == 0)
+}
+
+test "H07a ln_1p reference table f64 (2 ulp)" {
+  var n: isize = 0
+  n += ck64(ln_1p_64(f64.from_bits(118622047889322841)), 118622047889322841) // ln_1p_64(1e-300) = 1e-300
+  n += ck64(ln_1p_64(f64.from_bits(1)), 1) // ln_1p_64(5e-324) = 5e-324
+  n += ck64(ln_1p_64(f64.from_bits(4352464011485697175)), 4352464011485697175) // ln_1p_64(1e-17) = 1e-17
+  n += ck64(ln_1p_64(f64.from_bits(4382569440205035030)), 4382569440205035027) // ln_1p_64(1e-15) = 9.999999999999995e-16
+  n += ck64(ln_1p_64(f64.from_bits(4427486594234968593)), 4427486594234966117) // ln_1p_64(1e-12) = 9.999999999995e-13
+  n += ck64(ln_1p_64(f64.from_bits(4472406533629990549)), 4472406533627572697) // ln_1p_64(1e-09) = 9.999999995e-10
+  n += ck64(ln_1p_64(f64.from_bits(4517329193108106637)), 4517329190746924970) // ln_1p_64(1e-06) = 9.999995000003334e-07
+  n += ck64(ln_1p_64(f64.from_bits(4547007122018943789)), 4547006753108656129) // ln_1p_64(0.0001) = 9.999500033330834e-05
+  n += ck64(ln_1p_64(f64.from_bits(4562254508917369340)), 4562252204610436799) // ln_1p_64(0.001) = 0.0009995003330835331
+  n += ck64(ln_1p_64(f64.from_bits(4576918229304087675)), 4576889596990338679) // ln_1p_64(0.01) = 0.009950330853168083
+  n += ck64(ln_1p_64(f64.from_bits(4591870180066957722)), 4591532242907186887) // ln_1p_64(0.1) = 0.09531017980432487
+  n += ck64(ln_1p_64(f64.from_bits(4596373779694328218)), 4595736846652446327) // ln_1p_64(0.2) = 0.18232155679395465
+  n += ck64(ln_1p_64(f64.from_bits(4598175219545276412)), 4597207614006925854) // ln_1p_64(0.2499999999999999) = 0.22314355131420965
+  n += ck64(ln_1p_64(f64.from_bits(4598175219545276416)), 4597207614006925858) // ln_1p_64(0.25) = 0.22314355131420976
+  n += ck64(ln_1p_64(f64.from_bits(4598175219545276417)), 4597207614006925859) // ln_1p_64(0.25000000000000006) = 0.2231435513142098
+  n += ck64(ln_1p_64(f64.from_bits(4599075939470750515)), 4598397954332670428) // ln_1p_64(0.3) = 0.26236426446749106
+  n += ck64(ln_1p_64(f64.from_bits(4602678819172646912)), 4600975829957056588) // ln_1p_64(0.5) = 0.4054651081081644
+  n += ck64(ln_1p_64(f64.from_bits(4604930618986332160)), 4603215790453309648) // ln_1p_64(0.75) = 0.5596157879354227
+  n += ck64(ln_1p_64(f64.from_bits(4606281698874543309)), 4603956525390461020) // ln_1p_64(0.9) = 0.6418538861723948
+  n += ck64(ln_1p_64(f64.from_bits(4607182418800017407)), 4604418534313441775) // ln_1p_64(0.9999999999999999) = 0.6931471805599453
+  n += ck64(ln_1p_64(f64.from_bits(9341994084744098649)), 9341994084744098649) // ln_1p_64(-1e-300) = -1e-300
+  n += ck64(ln_1p_64(f64.from_bits(9223372036854775809)), 9223372036854775809) // ln_1p_64(-5e-324) = -5e-324
+  n += ck64(ln_1p_64(f64.from_bits(13575836048340472983)), 13575836048340472983) // ln_1p_64(-1e-17) = -1e-17
+  n += ck64(ln_1p_64(f64.from_bits(13605941477059810838)), 13605941477059810841) // ln_1p_64(-1e-15) = -1.0000000000000007e-15
+  n += ck64(ln_1p_64(f64.from_bits(13650858631089744401)), 13650858631089746877) // ln_1p_64(-1e-12) = -1.0000000000005e-12
+  n += ck64(ln_1p_64(f64.from_bits(13695778570484766357)), 13695778570487184209) // ln_1p_64(-1e-09) = -1.0000000005000001e-09
+  n += ck64(ln_1p_64(f64.from_bits(13740701229962882445)), 13740701232324067261) // ln_1p_64(-1e-06) = -1.0000005000003334e-06
+  n += ck64(ln_1p_64(f64.from_bits(13770379158873719597)), 13770379527833198575) // ln_1p_64(-0.0001) = -0.00010000500033335834
+  n += ck64(ln_1p_64(f64.from_bits(13785626545772145148)), 13785628853153536879) // ln_1p_64(-0.001) = -0.0010005003335835335
+  n += ck64(ln_1p_64(f64.from_bits(13800290266158863483)), 13800319282802840759) // ln_1p_64(-0.01) = -0.010050335853501442
+  n += ck64(ln_1p_64(f64.from_bits(13815242216921733530)), 13815628482782839134) // ln_1p_64(-0.1) = -0.10536051565782631
+  n += ck64(ln_1p_64(f64.from_bits(13819745816549104026)), 13820579650861701666) // ln_1p_64(-0.2) = -0.22314355131420976
+  n += ck64(ln_1p_64(f64.from_bits(13821547256400052220)), 13822226076269861776) // ln_1p_64(-0.2499999999999999) = -0.2876820724517808
+  n += ck64(ln_1p_64(f64.from_bits(13821547256400052224)), 13822226076269861778) // ln_1p_64(-0.25) = -0.2876820724517809
+  n += ck64(ln_1p_64(f64.from_bits(13821547256400052225)), 13822226076269861780) // ln_1p_64(-0.25000000000000006) = -0.287682072451781
+  n += ck64(ln_1p_64(f64.from_bits(13822447976325526323)), 13823468941351141198) // ln_1p_64(-0.3) = -0.35667494393873234
+  n += ck64(ln_1p_64(f64.from_bits(13826050856027422720)), 13827790571168217583) // ln_1p_64(-0.5) = -0.6931471805599453
+  n += ck64(ln_1p_64(f64.from_bits(13828302655841107968)), 13832294170795588079) // ln_1p_64(-0.75) = -1.3862943611198906
+  n += ck64(ln_1p_64(f64.from_bits(13829653735729319117)), 13835739416338191638) // ln_1p_64(-0.9) = -2.302585092994046
+  n += ck64(ln_1p_64(f64.from_bits(13830554455654793215)), 13853739099206662138) // ln_1p_64(-0.9999999999999999) = -36.7368005696771
+  n += ck64(ln_1p_64(f64.from_bits(4607182418800017408)), 4604418534313441775) // ln_1p_64(1.0) = 0.6931471805599453
+  n += ck64(ln_1p_64(f64.from_bits(4609434218613702656)), 4606428432742539384) // ln_1p_64(1.5) = 0.9162907318741551
+  n += ck64(ln_1p_64(f64.from_bits(4611686018427387904)), 4607626529066517259) // ln_1p_64(2.0) = 1.0986122886681098
+  n += ck64(ln_1p_64(f64.from_bits(4613937818241073152)), 4608922133940812271) // ln_1p_64(3.0) = 1.3862943611198906
+  n += ck64(ln_1p_64(f64.from_bits(4621819117588971520)), 4612581998928541516) // ln_1p_64(10.0) = 2.3978952727983707
+  n += ck64(ln_1p_64(f64.from_bits(4681608360884174848)), 4622670824538477814) // ln_1p_64(100000.0) = 11.51293546492023
+  n += ck64(ln_1p_64(f64.from_bits(4756540486875873280)), 4627174418536405070) // ln_1p_64(10000000000.0) = 23.025850930040455
+  n += ck64(ln_1p_64(f64.from_bits(4846369599423283200)), 4630381777992897814) // ln_1p_64(1e+16) = 36.841361487904734
+  n += ck64(ln_1p_64(f64.from_bits(6103021453049119613)), 4642305517632050418) // ln_1p_64(1e+100) = 230.25850929940458
+  n += ck64(ln_1p_64(f64.from_bits(9094988921128908188)), 4649287341619838901) // ln_1p_64(1e+300) = 690.7755278982137
+  n += ck64(ln_1p_64(f64.from_bits(9218868437227405311)), 4649454530587146735) // ln_1p_64(1.7976931348623157e+308) = 709.782712893384
+  n += ck64(ln_1p_64(f64.from_bits(13826050856027422721)), 13827790571168217585) // ln_1p_64(-0.5000000000000001) = -0.6931471805599455
+  assert(n == 0)
+}
+
+test "H07b ln_1p reference table f32 (2 ulp)" {
+  var n: isize = 0
+  n += ck32(ln_1p_32(f32.from_bits(869711765)), 869711764) // f32 ln_1p_64(1.0000000116860974e-07) = 9.999999406318238e-08
+  n += ck32(ln_1p_32(f32.from_bits(897988541)), 897988537) // f32 ln_1p_64(9.999999974752427e-07) = 9.999995427278918e-07
+  n += ck32(ln_1p_32(f32.from_bits(953267991)), 953267304) // f32 ln_1p_64(9.999999747378752e-05) = 9.999499889090657e-05
+  n += ck32(ln_1p_32(f32.from_bits(981668463)), 981664171) // f32 ln_1p_64(0.0010000000474974513) = 0.00099950039293617
+  n += ck32(ln_1p_32(f32.from_bits(1008981770)), 1008928438) // f32 ln_1p_64(0.009999999776482582) = 0.00995033048093319
+  n += ck32(ln_1p_32(f32.from_bits(1036831949)), 1036202492) // f32 ln_1p_64(0.10000000149011612) = 0.09531018137931824
+  n += ck32(ln_1p_32(f32.from_bits(1048575993)), 1046773689) // f32 ln_1p_64(0.24999989569187164) = 0.22314347326755524
+  n += ck32(ln_1p_32(f32.from_bits(1048576000)), 1046773694) // f32 ln_1p_64(0.25) = 0.2231435477733612
+  n += ck32(ln_1p_32(f32.from_bits(1048576003)), 1046773699) // f32 ln_1p_64(0.25000008940696716) = 0.22314362227916718
+  n += ck32(ln_1p_32(f32.from_bits(1056964608)), 1053792543) // f32 ln_1p_64(0.5) = 0.40546509623527527
+  n += ck32(ln_1p_32(f32.from_bits(1061158912)), 1057964795) // f32 ln_1p_64(0.75) = 0.5596157908439636
+  n += ck32(ln_1p_32(f32.from_bits(1063675494)), 1059344521) // f32 ln_1p_64(0.8999999761581421) = 0.6418538689613342
+  n += ck32(ln_1p_32(f32.from_bits(1065353215)), 1060205079) // f32 ln_1p_64(0.9999999403953552) = 0.6931471228599548
+  n += ck32(ln_1p_32(f32.from_bits(3017195413)), 3017195414) // f32 ln_1p_64(-1.0000000116860974e-07) = -1.000000082740371e-07
+  n += ck32(ln_1p_32(f32.from_bits(3045472189)), 3045472193) // f32 ln_1p_64(-9.999999974752427e-07) = -1.0000004522225936e-06
+  n += ck32(ln_1p_32(f32.from_bits(3100751639)), 3100752326) // f32 ln_1p_64(-9.999999747378752e-05) = -0.00010000499605666846
+  n += ck32(ln_1p_32(f32.from_bits(3129152111)), 3129156409) // f32 ln_1p_64(-0.0010000000474974513) = -0.0010005004005506635
+  n += ck32(ln_1p_32(f32.from_bits(3156465418)), 3156519466) // f32 ln_1p_64(-0.009999999776482582) = -0.0100503358989954
+  n += ck32(ln_1p_32(f32.from_bits(3184315597)), 3185035073) // f32 ln_1p_64(-0.10000000149011612) = -0.10536051541566849
+  n += ck32(ln_1p_32(f32.from_bits(3196059641)), 3197324044) // f32 ln_1p_64(-0.24999989569187164) = -0.2876819372177124
+  n += ck32(ln_1p_32(f32.from_bits(3196059648)), 3197324049) // f32 ln_1p_64(-0.25) = -0.28768208622932434
+  n += ck32(ln_1p_32(f32.from_bits(3196059651)), 3197324053) // f32 ln_1p_64(-0.25000008940696716) = -0.2876822054386139
+  n += ck32(ln_1p_32(f32.from_bits(3204448256)), 3207688728) // f32 ln_1p_64(-0.5) = -0.6931471824645996
+  n += ck32(ln_1p_32(f32.from_bits(3208642560)), 3216077336) // f32 ln_1p_64(-0.75) = -1.3862943649291992
+  n += ck32(ln_1p_32(f32.from_bits(3211159142)), 3222494605) // f32 ln_1p_64(-0.8999999761581421) = -2.3025848865509033
+  n += ck32(ln_1p_32(f32.from_bits(3212836863)), 3246724498) // f32 ln_1p_64(-0.9999999403953552) = -16.63553237915039
+  n += ck32(ln_1p_32(f32.from_bits(1065353216)), 1060205080) // f32 ln_1p_64(1.0) = 0.6931471824645996
+  n += ck32(ln_1p_32(f32.from_bits(1073741824)), 1066180436) // f32 ln_1p_64(2.0) = 1.0986123085021973
+  n += ck32(ln_1p_32(f32.from_bits(1092616192)), 1075410718) // f32 ln_1p_64(10.0) = 2.397895336151123
+  n += ck32(ln_1p_32(f32.from_bits(1232348160)), 1096617046) // f32 ln_1p_64(1000000.0) = 13.815511703491211
+  n += ck32(ln_1p_32(f32.from_bits(1621981420)), 1110979825) // f32 ln_1p_64(1.0000000200408773e+20) = 46.051700592041016
+  n += ck32(ln_1p_32(f32.from_bits(2139095039)), 1118925336) // f32 ln_1p_64(3.4028234663852886e+38) = 88.72283935546875
+  assert(n == 0)
+}
+
+test "H06c expm1 special values (f64 and f32)" {
+  val tiny: f64 = f64.from_bits(1)
+  assert(expm1_64(-tiny) == -tiny && expm1_64(-tiny).is_sign_negative())
+  assert(expm1_64(tiny) == tiny)
+  assert(expm1_64(710.0) == f64.INFINITY && expm1_64(f64.MAX) == f64.INFINITY)
+  assert(expm1_64(-f64.MAX) == -1.0 && expm1_64(-1000.0) == -1.0)
+  assert(expm1_32(f32 { 0.0 }) == f32 { 0.0 } && expm1_32(f32 { 0.0 }).is_sign_positive())
+  assert(expm1_32(f32 { -0.0 }).is_sign_negative())
+  assert(expm1_32(f32.from_bits(2147483649)) == f32.from_bits(2147483649))
+  assert(expm1_32(f32.NEG_INFINITY) == f32 { -1.0 })
+  assert(expm1_32(f32.INFINITY) == f32.INFINITY)
+  assert(expm1_32(f32 { 89.0 }) == f32.INFINITY)
+  assert(expm1_32(f32.NAN).is_nan())
+  assert(approx_eq_32(expm1_32(f32 { -1e-6 }), f32 { -9.999995e-7 }, f32 { 1e-11 }))
+  assert(approx_eq_64(expm1_64(-1e-12), -1e-12 + 5e-25, 1e-24))
+  assert(approx_eq_64(expm1_64(1e-15), 1e-15 + 5e-31, 1e-30))
+}
+
+test "H06d expm1 monotonic across the +-0.5 branch threshold" {
+  var x: f64 = 0.49
+  var prev: f64 = expm1_64(x)
+  while x < 0.51 {
+    x += 0.00001
+    val v: f64 = expm1_64(x)
+    assert(v >= prev)
+    prev = v
+  }
+  x = -0.51
+  prev = expm1_64(x)
+  while x < -0.49 {
+    x += 0.00001
+    val v: f64 = expm1_64(x)
+    assert(v >= prev)
+    prev = v
+  }
+  val lo_b: f64 = f64.from_bits(4602678819172646911)
+  val hi_b: f64 = f64.from_bits(4602678819172646913)
+  assert(expm1_64(lo_b) <= expm1_64(0.5) && expm1_64(0.5) <= expm1_64(hi_b))
+  assert(expm1_64(-hi_b) <= expm1_64(-0.5) && expm1_64(-0.5) <= expm1_64(-lo_b))
+  val y_end: f32 = f32 { 0.51 }
+  var y: f32 = f32 { 0.49 }
+  var py: f32 = expm1_32(y)
+  while y < y_end {
+    y += f32 { 0.0001 }
+    val v: f32 = expm1_32(y)
+    assert(v >= py)
+    py = v
+  }
+}
+
+test "H06e expm1 identities: expm1_64(2x) = e(e + 2), expm1_64(-x) = -e / (1 + e)" {
+  var k: isize = -200
+  while k <= 200 {
+    val x: f64 = k.as<f64>() * 0.0031
+    if x != 0.0 {
+      val e: f64 = expm1_64(x)
+      assert(rel_ok64(expm1_64(2.0 * x), e * (e + 2.0), 2.0e-15))
+      assert(rel_ok64(expm1_64(-x), -e / (1.0 + e), 2.0e-15))
+      assert(rel_ok64(ln_1p_64(e), x, 2.0e-15))
+    }
+    k += 1
+  }
+  var s: f64 = 1.0e-300
+  while s < 1.0 {
+    val e: f64 = expm1_64(s)
+    assert(rel_ok64(expm1_64(2.0 * s), e * (e + 2.0), 2.0e-15))
+    s = s * 3.7
+  }
+}
+
+test "H07c ln_1p special values (f64 and f32)" {
+  val tiny: f64 = f64.from_bits(1)
+  assert(ln_1p_64(-tiny) == -tiny && ln_1p_64(-tiny).is_sign_negative())
+  assert(ln_1p_64(tiny) == tiny)
+  assert(ln_1p_64(-1.0 - f64.EPSILON).is_nan())
+  assert(ln_1p_64(f64.NEG_INFINITY).is_nan() && ln_1p_64(f64.MIN).is_nan())
+  assert(ln_1p_64(f64.NAN).is_nan())
+  assert(near64(ln_1p_64(f64.MAX), 709.782712893384, 2))
+  assert(ln_1p_32(f32 { -1.0 }) == f32.NEG_INFINITY)
+  assert(ln_1p_32(f32 { -1.0000001 }).is_nan())
+  assert(ln_1p_32(f32.NEG_INFINITY).is_nan())
+  assert(ln_1p_32(f32.INFINITY) == f32.INFINITY)
+  assert(ln_1p_32(f32 { 0.0 }).is_sign_positive() && ln_1p_32(f32 { -0.0 }).is_sign_negative())
+  assert(ln_1p_32(f32.NAN).is_nan())
+  assert(approx_eq_32(ln_1p_32(f32 { -1e-6 }), f32 { -1.0000005e-6 }, f32 { 1e-11 }))
+  assert(approx_eq_64(ln_1p_64(-1e-12), -1e-12 - 5e-25, 1e-24))
+  assert(approx_eq_64(ln_1p_64(1e-15), 1e-15 - 5e-31, 1e-30))
+}
+
+test "H07d ln_1p monotonic across the +-0.25 and EPSILON / 4 thresholds" {
+  var x: f64 = 0.24
+  var prev: f64 = ln_1p_64(x)
+  while x < 0.26 {
+    x += 0.00001
+    val v: f64 = ln_1p_64(x)
+    assert(v >= prev)
+    prev = v
+  }
+  x = -0.26
+  prev = ln_1p_64(x)
+  while x < -0.24 {
+    x += 0.00001
+    val v: f64 = ln_1p_64(x)
+    assert(v >= prev)
+    prev = v
+  }
+  var k: isize = 0
+  prev = 0.0
+  while k <= 2000 {
+    val t: f64 = k.as<f64>() * 1.0e-19
+    val v: f64 = ln_1p_64(t)
+    assert(v >= prev && v <= t)
+    prev = v
+    k += 1
+  }
+  x = -0.9999
+  prev = ln_1p_64(x)
+  while x < -0.99 {
+    x += 0.000001
+    val v: f64 = ln_1p_64(x)
+    assert(v >= prev)
+    prev = v
+  }
+}
+
+test "H07e ln_1p identities: expm1_64(ln_1p_64(x)) = x, ln_1p_64(x) + ln_1p_64(y) = ln_1p_64(x + y + xy)" {
+  var x: f64 = -0.9
+  while x <= 5.0 {
+    if x != 0.0 {
+      assert(rel_ok64(expm1_64(ln_1p_64(x)), x, 4.0e-15))
+    }
+    x += 0.0137
+  }
+  var k: isize = 1
+  while k <= 100 {
+    val a: f64 = k.as<f64>() * 1.0e-9
+    val b: f64 = k.as<f64>() * -3.0e-10
+    assert(rel_ok64(ln_1p_64(a) + ln_1p_64(b), ln_1p_64(a + b + a * b), 4.0e-15))
+    k += 1
+  }
+}
+
+test "H07f ln_1p rounding of 1 + x on (0.25, 1) (2 ulp)" {
+  var n: isize = 0
+  n += ck64(ln_1p_64(f64.from_bits(4598260926590008710)), 4597344484967211781) // ln_1p(0.25475769672171855) = 0.22694248360200944
+  n += ck64(ln_1p_64(f64.from_bits(4598743741608295814)), 4598105956011249426) // ln_1p(0.2815593142185765) = 0.2480775507439082
+  n += ck64(ln_1p_64(f64.from_bits(4598746153842230302)), 4598109720344110717) // ln_1p(0.28169322010131903) = 0.24818203196928215
+  n += ck64(ln_1p_64(f64.from_bits(4598455795160874974)), 4597653761217764585) // ln_1p(0.2655750754292948) = 0.235526623960346
+  n += ck64(ln_1p_64(f64.from_bits(4598774957824931130)), 4598154639097455685) // ln_1p(0.28329216234108723) = 0.2494287778243082
+  n += ck64(ln_1p_64(f64.from_bits(4598427216310402550)), 4597608569465286502) // ln_1p(0.2639886305387046) = 0.23427230085723777
+  n += ck64(ln_1p_64(f64.from_bits(4598760058888443174)), 4598131411745137792) // ln_1p(0.2824651052245194) = 0.24878408929069806
+  n += ck64(ln_1p_64(f64.from_bits(4598641652868152042)), 4597946283142153481) // ln_1p(0.275892250725447) = 0.24364573835195127
+  n += ck64(ln_1p_64(f64.from_bits(4598715774637033282)), 4598062284330640402) // ln_1p(0.28000683544734184) = 0.24686541811050283
+  n += ck64(ln_1p_64(f64.from_bits(4598612779642960554)), 4597900995029831195) // ln_1p(0.27428946475530813) = 0.24238874072590097
+  n += ck64(ln_1p_64(f64.from_bits(4598319822007180310)), 4597438238243137402) // ln_1p(0.25802704913115926) = 0.22954465974117594
+  n += ck64(ln_1p_64(f64.from_bits(4598763112588545550)), 4598136173665428422) // ln_1p(0.2826346196327173) = 0.24891625912940024
+  n += ck64(ln_1p_64(f64.from_bits(4598473661706460818)), 4597681984827497471) // ln_1p(0.26656686794329076) = 0.2363099864944331
+  n += ck64(ln_1p_64(f64.from_bits(4598612243152803846)), 4597900152997560269) // ln_1p(0.27425968356908503) = 0.24236536963553448
+  assert(n == 0)
+}
+```

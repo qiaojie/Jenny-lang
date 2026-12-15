@@ -1,0 +1,24 @@
+// H09 (acceptance line, T-20261215-s1-1-math-float): runtime contract faults of `approx_eq`
+// (`requires eps >= 0.0`): a negative or NaN tolerance must fault, a zero tolerance must not.
+import std.math.{approx_eq}
+
+pub fn f_aeq_neg_eps() -> bool {
+  val e: f64 = -1.0
+  return approx_eq(1.0, 1.0, e)
+}
+
+pub fn f_aeq_nan_eps() -> bool {
+  return approx_eq(1.0, 1.0, f64.NAN)
+}
+
+pub fn f_aeq_neg_eps_f32() -> bool {
+  val e: f32 = -0.5
+  val x: f32 = 2.0
+  return approx_eq(x, x, e)
+}
+
+// Control: eps == 0.0 and eps == -0.0 satisfy `eps >= 0.0`.
+pub fn ok_aeq_zero_eps() -> bool {
+  val z: f64 = -0.0
+  return approx_eq(1.0, 1.0, 0.0) && approx_eq(1.0, 1.0, z)
+}
