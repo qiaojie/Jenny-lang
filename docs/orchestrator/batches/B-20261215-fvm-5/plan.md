@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
+| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -66,6 +66,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md](decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-12-15 18:24:02 +09:00）
+
+- **做了什么**：已按你的 Q1 拍板（选 A）更新并提交了 FVM-5 第 0 步设计卡，把支持顶层 never 返回的最小改动、防扩散拦截防线和端到端 Z3 用例完整落进了设计方案，同时保持不碰并行批会动到的核心降级文件、做到物理零冲突。设计卡里的待裁定项现已清零，仅留两项常规工程口径请独立核对线顺带确认，现交由第 0 步核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m4s · 测试耗时 0s · Token 70.7k（in 45.1k / out 25.6k / think 2.2k / cache 2.74M） · 2 轮
+- **相关产出**：提交 `4f74abe5` · [docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -73,9 +79,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-5-vacuity-check-deny-vacuous · FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 12m22s（Agent 12m22s + 测试 0s）
-- **累计 Token 与费用**：agy 738.4k
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 15m26s（Agent 15m26s + 测试 0s）
+- **累计 Token 与费用**：agy 809.1k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [详细流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
