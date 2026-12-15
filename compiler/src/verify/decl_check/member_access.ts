@@ -124,14 +124,16 @@ export const checkMethodOrAssocCall = (
   // 接收者类型推不出：归因（外部 / 门禁内 / 已报）或 E0348，不再以能力缺口放行
   if (bt0 === null) { unresolvedHost(dc, c.target, env, c.span, "方法接收者"); return; }
   if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
-    // P-20 裁定 4（next/05 §2.3、§4.1）：句柄不自动脱壳，成员只有闭集内建方法；弱柄另按 P-31 #12A 实现 Clone.clone
+    // P-20 裁定 4（next/05 §2.3、§4.1）：句柄不自动脱壳，成员只有闭集内建方法；弱柄另按 P-31 #12A 实现 Clone.clone；P-06 v2.2 实现 Debug.fmt_debug
     const isWeakClone = c.name === "clone" && !bt0.params.includes("own");
-    if (!isWeakClone && handleMethodSig(bt0, c.name, c.span) === null) {
+    const isDebug = c.name === "fmt_debug";
+    if (!isWeakClone && !isDebug && handleMethodSig(bt0, c.name, c.span) === null) {
       diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有方法 \`${c.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard；内建方法：${bt0.params.includes("own") ? "weak / " : ""}get / get_mut / is_borrowed${bt0.params.includes("own") ? "" : " / eq / clone"}）`, c.span);
     }
     return;
   }
   if (isArenaRef(bt0)) {
+    if (c.name === "fmt_debug") return;
     checkArenaMethodCall(dc, bt0, c.name, c.span, (inner, mName) => {
       const prov = pickProvider(dc.in.idx, { kind: "member", name: mName }, inner);
       if (prov !== null) {
@@ -170,11 +172,13 @@ export const checkMethodOrAssocCall = (
     return;
   }
   if (isGcRef(bt0)) {
+    if (c.name === "fmt_debug") return;
     if (checkGcMethodCall(dc, bt0, c.name, c.span, (inner, bound) => satisfiesTrait(dc, inner, bound, dc.state.ctx.typeParams))) {
       return;
     }
   }
   if (isRawRef(bt0)) {
+    if (c.name === "fmt_debug") return;
     checkRawMethodCall(
       dc,
       bt0,
@@ -296,7 +300,15 @@ export const checkMethodOrAssocCall = (
         || errorSynthMethod(dc, tname, c.name) !== undefined;
       if (!ok) {
         // P-31 §5 #6（t23b）：内建条件 Trait impl（如 impl<T: Clone> Clone for Vec<T>）在实参不满足约束时报 E0515
-        const traitForMethod = c.name === "clone" ? "Clone" : c.name === "eq" ? "Eq" : c.name === "cmp" ? "Ord" : c.name === "hash" ? "Hash" : null;
+        const traitForMethod =
+          c.name === "clone" ? "Clone"
+          : c.name === "eq" ? "Eq"
+          : c.name === "cmp" ? "Ord"
+          : c.name === "hash" ? "Hash"
+          : c.name === "fmt_display" || c.name === "to_string" ? "Display"
+          : c.name === "fmt_debug" ? "Debug"
+          : c.name === "write_str" || c.name === "write_char" ? "FmtWrite"
+          : null;
         if (traitForMethod !== null) {
           const bi = checkBuiltinTraitImplBounds(dc, bt0, traitForMethod, dc.state.ctx.typeParams);
           if (bi.hasImpl && !bi.satisfied && bi.failedArg && bi.failedBound) {

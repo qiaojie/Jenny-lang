@@ -298,11 +298,13 @@ static void test_rt03_errors_faults_and_telemetry(void) {
         "GC_CYCLE_LEAK_DETECTED",
         "EXCLUSIVE_VIOLATION",
         "FFI_BOUNDARY_FAULT",
+        "FORMAT_ERROR_IN_MEMORY",
     };
     for (int i = 0; i < JN_FAULT_COUNT; i++) {
         JN_TEST_ASSERT(strcmp(__jn_fault_code_name((jn_fault_code_t)i), expected_names[i]) == 0);
     }
     JN_TEST_ASSERT(__jn_fault_code_level(JN_FAULT_FFI_BOUNDARY_FAULT) == JN_FAULT_LEVEL_FATAL);
+    JN_TEST_ASSERT(__jn_fault_code_level(JN_FAULT_FORMAT_ERROR_IN_MEMORY) == JN_FAULT_LEVEL_RECOVERABLE);
 
     /* 注册表升序二分查找 + format() ": " 拼接 + 深层 20000 节点迭代释放 */
     uint64_t c_leaf = 0x1000000000000001ULL;
@@ -530,6 +532,73 @@ static void test_rt04_pred_mask_constants(void) {
     JN_TEST_ASSERT(td.pred_mask == 0x1Cu);
 }
 
+static void test_p06_strbuf_and_f32_shortest(void) {
+    /* 1. f32 binary32 精确最短往返（P-06 v2.2 §3.3.2） */
+    jn_str_t s01 = __jn_str_to_string_f32(0.1f);
+    JN_TEST_ASSERT(jn_str_len(s01) == 3u && memcmp(s01.ptr, "0.1", 3u) == 0);
+    __jn_str_release(s01);
+
+    jn_str_t s03 = __jn_str_to_string_f32(0.3f);
+    JN_TEST_ASSERT(jn_str_len(s03) == 3u && memcmp(s03.ptr, "0.3", 3u) == 0);
+    __jn_str_release(s03);
+
+    jn_str_t s1 = __jn_str_to_string_f32(1.0f);
+    JN_TEST_ASSERT(jn_str_len(s1) == 1u && memcmp(s1.ptr, "1", 1u) == 0);
+    __jn_str_release(s1);
+
+    jn_str_t smz = __jn_str_to_string_f32(-0.0f);
+    JN_TEST_ASSERT(jn_str_len(smz) == 1u && memcmp(smz.ptr, "0", 1u) == 0);
+    __jn_str_release(smz);
+
+    jn_str_t snan = __jn_str_to_string_f32(0.0f / 0.0f);
+    JN_TEST_ASSERT(jn_str_len(snan) == 3u && memcmp(snan.ptr, "NaN", 3u) == 0);
+    __jn_str_release(snan);
+
+    jn_str_t sinf = __jn_str_to_string_f32(1.0f / 0.0f);
+    JN_TEST_ASSERT(jn_str_len(sinf) == 8u && memcmp(sinf.ptr, "Infinity", 8u) == 0);
+    __jn_str_release(sinf);
+
+    jn_str_t sminf = __jn_str_to_string_f32(-1.0f / 0.0f);
+    JN_TEST_ASSERT(jn_str_len(sminf) == 9u && memcmp(sminf.ptr, "-Infinity", 9u) == 0);
+    __jn_str_release(sminf);
+
+    /* 2. StringBuf 收缩冻结（关 G-62）：cap > len 强制缩至 8+len，经 __jn_str_release 通过 JENNY_RT_AUDIT_ALLOC */
+    jn_strbuf_t sb = __jn_strbuf_with_capacity(64);
+    JN_TEST_ASSERT(__jn_strbuf_len(&sb) == 0 && __jn_strbuf_cap(&sb) == 64 && __jn_strbuf_is_empty(&sb));
+    jn_str_t hi = __jn_str_from_bytes_unchecked((const uint8_t*)"hi", 2u, true);
+    __jn_strbuf_push_str(&sb, hi);
+    __jn_str_release(hi);
+    __jn_strbuf_push_char(&sb, 0x4E2Du); /* '中' */
+    JN_TEST_ASSERT(__jn_strbuf_len(&sb) == 5);
+    JN_TEST_ASSERT(!jn_str_is_ascii(__jn_strbuf_as_str(&sb)));
+    /* 非法 UTF-8 边界 truncate 返回 false 且保持内容不变 */
+    JN_TEST_ASSERT(!__jn_strbuf_truncate(&sb, 3));
+    JN_TEST_ASSERT(__jn_strbuf_len(&sb) == 5);
+    /* 合法截断单调保持 is_ascii=false */
+    JN_TEST_ASSERT(__jn_strbuf_truncate(&sb, 2));
+    JN_TEST_ASSERT(__jn_strbuf_len(&sb) == 2 && !jn_str_is_ascii(__jn_strbuf_as_str(&sb)));
+    jn_str_t frozen = __jn_strbuf_into_string(sb);
+    JN_TEST_ASSERT(jn_str_len(frozen) == 2u && memcmp(frozen.ptr, "hi", 2u) == 0);
+    JN_TEST_ASSERT(jn_str_is_rc(frozen));
+    __jn_str_release(frozen);
+
+    /* 3. len == 0 && cap > 0 走 into_string 释放原块返回静态空串 */
+    jn_strbuf_t sb_empty = __jn_strbuf_with_capacity(32);
+    jn_str_t empty_s = __jn_strbuf_into_string(sb_empty);
+    JN_TEST_ASSERT(jn_str_len(empty_s) == 0u && !jn_str_is_rc(empty_s));
+    __jn_str_release(empty_s);
+
+    /* 4. clear 重置 is_ascii=1 且保留容量 */
+    jn_strbuf_t sb2 = __jn_strbuf_new();
+    __jn_strbuf_push_char(&sb2, 0x4E2Du);
+    JN_TEST_ASSERT(!jn_str_is_ascii(__jn_strbuf_as_str(&sb2)));
+    int64_t saved_cap = __jn_strbuf_cap(&sb2);
+    __jn_strbuf_clear(&sb2);
+    JN_TEST_ASSERT(__jn_strbuf_len(&sb2) == 0 && __jn_strbuf_cap(&sb2) == saved_cap);
+    JN_TEST_ASSERT((sb2.len_and_flags & JN_STR_IS_ASCII_MASK) != 0u);
+    __jn_strbuf_drop(&sb2);
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt01_alloc_and_zero_size);
     JN_RUN_TEST(test_rt02_p40_hash_and_bare_fnv1a);
@@ -537,5 +606,6 @@ int main(void) {
     JN_RUN_TEST(test_rt03_errors_faults_and_telemetry);
     JN_RUN_TEST(test_rt_arith_p42);
     JN_RUN_TEST(test_rt04_pred_mask_constants);
+    JN_RUN_TEST(test_p06_strbuf_and_f32_shortest);
     return jn_test_finish("test_rt_core");
 }

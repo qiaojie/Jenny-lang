@@ -1,0 +1,2 @@
+error E1 { A = "a" }
+impl Debug for E1 { fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError { return } }

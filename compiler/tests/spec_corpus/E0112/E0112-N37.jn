@@ -1,0 +1,10 @@
+// case: E0112-N37
+// spec: reference/16_attributes.md (P-06 v2.2 §3.4.5)
+// expect: E0112
+// mode: run
+// milestone: M2
+
+@std_fmt_sink("invalid")
+pub fn my_write(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
+  return out.write_str(s)
+}

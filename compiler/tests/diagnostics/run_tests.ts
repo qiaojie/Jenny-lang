@@ -47,11 +47,11 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：163 码（退役 16），29 别名，28 故障名（2026-12-14 P-06 v2.2 P06-1：新增 E0119_MULTILINE_STRING_INDENT〔现行〕；2026-12-14 P-23b：新增 E0120_YIELD_OUTSIDE_ITER_FN / E0229_YIELD_IN_RESTRICTED_BLOCK / E0354_ITER_FN_RECURSION_OR_DEPTH〔现行〕；2026-12-13 S3-Spin-3：新增 E0355_SPIN_EVAL_ERROR〔现行〕；2026-12-13 FVM-1：新增 E08xx 码族与 E0801_IMPURE_SPEC_EXPR〔现行〕；2026-12-11 FFI-1：新增 E0601～E0613 共 13 码〔其中 E0608 退役、旧名入退役别名〕与 FFI_BOUNDARY_FAULT 致命故障；2026-12-04 S2.8-Z / Q7=A：next/07·05·04 升格现行，14 编译码 E0227/E0326/W0201/E0322～E0325/E0327～E0329/E0331/W0306/E0335/W0308 与 5 运行期故障 HANDLE_POOL_DESTROYING/HANDLE_DESTROY_WITH_LIVE_GUARD/ARENA_STALE_ACCESS/RUNTIME_BORROW_VIOLATION/BORROW_COUNT_OVERFLOW 翻为现行；2026-12-04 P-38 Q16 / P38-2：登记可恢复预言机故障 EXCLUSIVE_VIOLATION；2026-11-27 S2.4-0：登记 E0353 / E0520 / W0308 为已分配与轻微级故障 GC_CYCLE_LEAK_DETECTED；2026-11-26 P-29：E0116 / E0117 登记；2026-11-26 P-26 / 台账 D61、D77：E0118 / E0519 登记；2026-11-26 G-37：登记 BAD_LENGTH，原两项长度故障名并入后退役；2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复增 E0514；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：163 码（退役 16），29 别名，29 故障名（2026-12-15 P-06 v2.2 P06-2：新增 FORMAT_ERROR_IN_MEMORY 可恢复故障名〔现行〕；2026-12-14 P-06 v2.2 P06-1：新增 E0119_MULTILINE_STRING_INDENT〔现行〕；2026-12-14 P-23b：新增 E0120_YIELD_OUTSIDE_ITER_FN / E0229_YIELD_IN_RESTRICTED_BLOCK / E0354_ITER_FN_RECURSION_OR_DEPTH〔现行〕；2026-12-13 S3-Spin-3：新增 E0355_SPIN_EVAL_ERROR〔现行〕；2026-12-13 FVM-1：新增 E08xx 码族与 E0801_IMPURE_SPEC_EXPR〔现行〕；2026-12-11 FFI-1：新增 E0601～E0613 共 13 码〔其中 E0608 退役、旧名入退役别名〕与 FFI_BOUNDARY_FAULT 致命故障；2026-12-04 S2.8-Z / Q7=A：next/07·05·04 升格现行，14 编译码 E0227/E0326/W0201/E0322～E0325/E0327～E0329/E0331/W0306/E0335/W0308 与 5 运行期故障 HANDLE_POOL_DESTROYING/HANDLE_DESTROY_WITH_LIVE_GUARD/ARENA_STALE_ACCESS/RUNTIME_BORROW_VIOLATION/BORROW_COUNT_OVERFLOW 翻为现行；2026-12-04 P-38 Q16 / P38-2：登记可恢复预言机故障 EXCLUSIVE_VIOLATION；2026-11-27 S2.4-0：登记 E0353 / E0520 / W0308 为已分配与轻微级故障 GC_CYCLE_LEAK_DETECTED；2026-11-26 P-29：E0116 / E0117 登记；2026-11-26 P-26 / 台账 D61、D77：E0118 / E0519 登记；2026-11-26 G-37：登记 BAD_LENGTH，原两项长度故障名并入后退役；2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复增 E0514；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 163);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 16);
   assert.equal(reg.aliases.length, 29);
-  assert.equal(reg.panics.length, 28);
+  assert.equal(reg.panics.length, 29);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次与 S2.8-Z（Q7=A）升格码状态：14 个 next/05·04 独有及共享码翻为现行，纯 next/03·02 码维持 vnext 对照
   const landing: Record<string, string> = {
@@ -91,6 +91,8 @@ test("S2.8-Z（设计卡 FC-2）+ G-59：运行期故障名状态锁（7 项现�
     // 2026-12-06 P-12 v2.1 拍板 R-1=A / 台账 G-59：R04 §6.6、R13 §10 现行正文已规定并在 jrt S2.7 / D332 落地，翻为现行
     FAULT_DURING_TEARDOWN: "现行",
     GC_CYCLE_LEAK_DETECTED: "现行",
+    // 2026-12-15 P-06 v2.2 P06-2：内存格式化失败可恢复故障名翻为现行
+    FORMAT_ERROR_IN_MEMORY: "现行",
     // 2026-12-11 FFI-1（P-02 v3.2 / 核对补充 #2）：FFI 边界违例致命故障（防火墙留待 FFI-4，暂标 vnext）
     FFI_BOUNDARY_FAULT: "vnext",
     // 未升格对照组：仅由 v0.4 @tls static / FiberLocal 触发（现行受 E0109 门禁），维持 vnext
@@ -113,6 +115,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
   assert.equal(PANIC_LEVELS.ARENA_STALE_ACCESS, "可恢复"); // 2026-11-24 S2.3-1d / P-35 恢复为现行可恢复故障名
   assert.equal(PANIC_LEVELS.EXCLUSIVE_VIOLATION, "可恢复"); // 2026-12-04 P-38 Q16 / P38-2 登记 jrt 独占借用标签栈预言机故障
   assert.equal(PANIC_LEVELS.FFI_BOUNDARY_FAULT, "致命"); // 2026-12-11 FFI-1 / P-02 v3.2 登记 FFI 边界致命故障
+  assert.equal(PANIC_LEVELS.FORMAT_ERROR_IN_MEMORY, "可恢复"); // 2026-12-15 P-06 v2.2 P06-2 登记内存格式化失败可恢复故障
   const bad = parseRegistry(readFileSync(join(root, REGISTRY_DOC_REL), "utf8").replace("| `RUNTIME_BORROW_VIOLATION` | 可恢复 |", "| `RUNTIME_BORROW_VIOLATION` | 严重 |"));
   assert.ok(bad.violations.some((v) => v.includes("RUNTIME_BORROW_VIOLATION 级别非法")));
 });

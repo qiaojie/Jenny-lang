@@ -125,6 +125,8 @@ const UNDEFINED_REF_WHITELIST: ReadonlyMap<string, string> = new Map([
   ["OctDigits", "A.8 词法示意"],
   ["CharNoQuote", "A.8 词法示意"],
   ["CharNoBacktick", "A.8 词法示意"],
+  ["InterpTextChar", "A.8 词法示意"],
+  ["InterpRawChar", "A.8 词法示意"],
 ]);
 
 const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
@@ -138,7 +140,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "@", // 属性前缀 Attribute（2026-10-25 1C G4）
   "$", // MetaIdent 编译期元变量前缀（R14 A.8，留待 S3-Spin-4）
   "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
-  "\"", "'", "`", "``", // StringLit / RawStringLit / CharLit 的引号字面量与双反引号转义（词法示意）
+  "\"", "'", "`", "``", 'f"', "f`", "{{", "}}", // StringLit / RawStringLit / InterpStringExpr / CharLit 的引号与花括号双写转义（词法示意）
   "\\", "0", // EscapeSeq 转义引导符与 \0（词法示意，§1.6）
   "try_as", // PostfixOp 显式可败转换 .try_as<T>()（MVP core/01 §2 强制，上下文关键字形态）
 ]);

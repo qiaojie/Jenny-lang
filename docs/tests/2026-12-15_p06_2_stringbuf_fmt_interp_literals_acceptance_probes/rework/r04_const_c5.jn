@@ -1,0 +1,3 @@
+const N: isize = 2
+pub fn f() -> isize { val a: [f"ab".len()]i64 = [1, 2]
+ return 0 }

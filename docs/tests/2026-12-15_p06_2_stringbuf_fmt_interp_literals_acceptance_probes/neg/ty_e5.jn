@@ -1,0 +1,3 @@
+struct S { pub v: str }
+fn f(x: i64) -> isize { val s = S { v: f"x={x}" }
+ return 0 }

@@ -1,0 +1,25 @@
+// case: E0106-N108
+// spec: reference/08_ownership_and_borrowing.md §2 (P-06 v2.2 §3.1.2 #3 / #5)
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn grow(mut v: Vec<i64>) -> i64 {
+  var i: i64 = 0
+  while i < 100 {
+    v.push(i)
+    i = i + 1
+  }
+  return 7
+}
+
+fn take_mut_slice(out: mut []i64, s: str) -> isize {
+  out[0] = 99
+  return s.len()
+}
+
+pub fn bad_view_arg_then_slot_mut() -> isize {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return take_mut_slice(v.as_mut_slice(), f"{grow(mut v)}")
+}

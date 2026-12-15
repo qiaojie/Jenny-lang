@@ -108,7 +108,7 @@ function builtinPtrHostOf(ty: TypeExpr | undefined, idx: DeclIndex): string | nu
   if (cur.kind === "TypeArray") return "[N]T";
   if (cur.kind === "TypeName") {
     const n = nomName(cur);
-    if ((n === "Vec" || n === "String" || n === "str" || n === "literal") && !idx.structs.has(n)) {
+    if ((n === "Vec" || n === "String" || n === "StringBuf" || n === "str" || n === "literal") && !idx.structs.has(n)) {
       return n;
     }
   }
@@ -541,6 +541,9 @@ export function checkUnsafeBoundary(opts: UnsafeBoundaryOptions): SemaDiagnostic
         return;
       case "ConstBlockExpr":
         walkBlock(e.body, inUnsafeMask, new Set(locals));
+        return;
+      case "InterpStringExpr":
+        for (const slot of e.slots) walkExpr(slot, inUnsafeMask, locals, false);
         return;
       case "LiteralExpr":
       case "SelfExpr":

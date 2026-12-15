@@ -1,0 +1,1 @@
+fn f(x: i64, c: bool) -> str { return if c { f"a{x}" } else { "b" } }

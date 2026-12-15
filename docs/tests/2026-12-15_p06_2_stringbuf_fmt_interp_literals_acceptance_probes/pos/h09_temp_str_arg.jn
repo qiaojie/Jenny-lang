@@ -1,0 +1,2 @@
+fn take(s: str) -> isize { return s.len() }
+fn f(x: i64) -> isize { return take(f"x={x}") + take(if x > 0 { f"p{x}" } else { f"n" }) }

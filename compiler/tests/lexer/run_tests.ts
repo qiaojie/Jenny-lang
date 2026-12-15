@@ -529,4 +529,46 @@ test("P06-1 fence：四/五反引号 .jni jenny_test 围栏内嵌含三/四连�
   assert.equal(decodeJennyStringLit(rawTok.value), "  hello\n  ``");
 });
 
+test("P06-2 插值词法：f\"...\" 与 f`...` 令牌流、{{ / }} 转义、嵌套插值、槽内注释/换行与 E0119 多行缩进", () => {
+  // 1) 普通 f"..." 多槽与 {{ / }} 转义
+  const ts1 = tokensOf(`f"a={{ {x + 1} }} b={y}"`);
+  assert.equal(ts1[0]?.kind, "interp_start");
+  assert.equal(ts1[0]?.value, "a={ ");
+  assert.equal(ts1[ts1.length - 1]?.kind, "interp_end");
+  assert.equal(ts1[ts1.length - 1]?.value, "");
+  assert.ok(ts1.some((t) => t.kind === "interp_mid" && t.value === " } b="));
+
+  // 2) 零槽 f"plain {{x}}" 产出单个 interp_single
+  const ts0 = tokensOf(`f"plain {{x}}"`);
+  assert.equal(ts0.length, 1);
+  assert.equal(ts0[0]?.kind, "interp_single");
+  assert.equal(ts0[0]?.value, "plain {x}");
+
+  // 3) 嵌套插值；槽内注释/换行被禁止（P-06 v2.2 §3.4.1）
+  const tsNested = tokensOf(`f"outer {f"in {a}"} {b}"`);
+  assert.equal(tsNested.filter((t) => t.kind === "interp_start").length, 2);
+  assert.equal(tsNested.filter((t) => t.kind === "interp_end").length, 2);
+  const badComment = lex(`f"x={a /* c */}"`, "f_cmt.jn");
+  assert.ok(badComment.diagnostics.some((d) => d.message.includes("禁止注释")));
+  const badNl = lex("f\"x={a\n+ b}\"", "f_nl.jn");
+  assert.ok(badNl.diagnostics.length > 0);
+
+  // 4) 多行 f`...` 缩进剥离（含反斜杠免转义与 `` 双反引号）
+  const tsRaw = tokensOf("f`\n    line1 {x}\n    C:\\dir\\``ok``\n  `");
+  assert.equal(tsRaw[0]?.kind, "interp_start");
+  assert.equal(tsRaw[0]?.value, "  line1 ");
+  assert.equal(tsRaw[tsRaw.length - 1]?.kind, "interp_end");
+  assert.equal(tsRaw[tsRaw.length - 1]?.value, "\n  C:\\dir\\`ok`");
+
+  // 5) 多行 f`...` 缩进不足报 E0119
+  const badIndent = lex("val s: String = f`\n    ok {x}\n  bad\n    `", "f_indent.jn");
+  assert.ok(badIndent.diagnostics.some((d) => d.code === E0119), badIndent.diagnostics.map((d) => d.message).join("\n"));
+
+  // 6) 孤立 } 与未闭合插值槽报错
+  const loneClose = lex(`f"a } b"`, "f_close.jn");
+  assert.ok(loneClose.diagnostics.length > 0);
+  const unclosedSlot = lex(`f"a {x"`, "f_unclosed.jn");
+  assert.ok(unclosedSlot.diagnostics.length > 0);
+});
+
 console.log(`\n${passed} 个自检用例全部通过。`);

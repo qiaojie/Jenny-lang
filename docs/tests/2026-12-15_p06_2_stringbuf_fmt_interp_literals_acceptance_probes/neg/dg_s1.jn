@@ -1,0 +1,4 @@
+trait Display { fn fmt_display(self) -> i64 }
+struct W { pub a: i64 }
+impl Display for W { fn fmt_display(self) -> i64 { return 1 } }
+fn f(w: W) -> String { return f"{w}" }

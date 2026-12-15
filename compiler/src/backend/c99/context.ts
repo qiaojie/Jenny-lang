@@ -12,6 +12,7 @@ import {
   type BlueprintAssert,
   type BlueprintTestBlock,
   type ClosureExpr,
+  stdFmtSinkKindOf,
   type ConstDecl,
   type ContractClause,
   type EnumDecl,
@@ -33,6 +34,7 @@ import { collectSafeScopes, type SafeScopeInfo } from "../../core/safe_scope.ts"
 import type { SourceSpan } from "../../frontend/span.ts";
 import { buildBoundAliasContextFromFiles } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
+import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
   buildLowerDropEffEnv,
   queryDropFlags,
@@ -290,6 +292,7 @@ export const FAULT_CODE_MAP: Readonly<Record<string, string>> = {
   GcCycleLeakDetected: "JN_FAULT_GC_CYCLE_LEAK_DETECTED",
   ExclusiveViolation: "JN_FAULT_EXCLUSIVE_VIOLATION",
   FfiBoundaryFault: "JN_FAULT_FFI_BOUNDARY_FAULT",
+  FormatErrorInMemory: "JN_FAULT_FORMAT_ERROR_IN_MEMORY",
 };
 
 export interface FrameSlotRecord {
@@ -615,6 +618,12 @@ export class C99CodegenCtx {
   readonly emittedHashFns = new Map<string, string>();
   readonly emittedCloneFns = new Map<string, string>();
   readonly emittedDefaultFns = new Map<string, string>();
+  readonly emittedDisplayFns = new Map<string, string>();
+  readonly emittedDebugFns = new Map<string, string>();
+  readonly emittedDisplayToStringFns = new Map<string, string>();
+  readonly emittedFmtWriteCharFns = new Map<string, string>();
+  readonly emittedVTableStructs = new Set<string>();
+  emittedFmtDispatchHelpers = false;
   readonly emittedVecHelpers = new Map<string, string>();
   readonly emittedVecExtendHelpers = new Map<string, string>();
   readonly emittedSlotBufHelpers = new Map<string, string>();
@@ -687,12 +696,18 @@ export class C99CodegenCtx {
       if (t.kind === "TypeSlice") return t.mutable ? "mut []T" : "[]T";
       return nomName(d.target);
     };
+    // P-06 v2.2：预装内建 Trait 声明（FmtWrite / Display / Debug 等）供虚表结构体与默认方法槽发射使用
+    for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone", "FmtWrite", "Display", "Debug"] as const) {
+      const bd = BASE_BUILTIN_INDEX.decls.traits[tName];
+      if (bd !== undefined) this.traits.set(tName, bd as unknown as TraitDecl);
+    }
+
     for (const bp of input.blueprintFiles ?? []) {
       const bmk = modKeyIn(bp, this.headKey);
       for (const it of bp.items) {
         if (it.kind === "FnDecl") {
-          // 关闭 D443（设计卡 FC-5）：自由函数仅按声明唯一身份键登记，严禁再写裸名键致跨模块串挂
-          if (it.contracts.length > 0) {
+          // 关闭 D443（设计卡 FC-5）：自由函数仅按声明唯一身份键登记，严禁再写裸名键致跨模块串挂；同时保留 .jni 上的 @std_fmt_sink 声明供双后端单源判定
+          if (it.contracts.length > 0 || stdFmtSinkKindOf(it, null, bp.pkgId) !== null) {
             const k = blueprintContractKey({ modKey: bmk, fnName: it.name });
             if (k !== null) this.blueprintContracts.set(k, it);
           }
@@ -1545,6 +1560,10 @@ export class C99CodegenCtx {
     };
 
     // 1. 全部内建错误变体（均为零节点平凡变体）
+    const builtinErrMsgs: Readonly<Record<string, string>> = {
+      "FmtError.CapacityExceeded": "format buffer capacity exceeded",
+      "FmtError.SinkFailed": "format output sink failed",
+    };
     for (const be of BUILTIN_ERRORS_ALL) {
       const normTypeKey = `builtin.${be.name}`;
       for (const v of be.variants) {
@@ -1554,7 +1573,7 @@ export class C99CodegenCtx {
           variantName: v,
           normTypeKey,
           code,
-          declaredMessage: null,
+          declaredMessage: builtinErrMsgs[`${be.name}.${v}`] ?? null,
           isBuiltin: true,
           hasNode: false,
           scalarFields: [],

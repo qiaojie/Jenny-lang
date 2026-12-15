@@ -1,0 +1,19 @@
+// case: E0106-N115
+// spec: reference/08_ownership_and_borrowing.md §2 (D480)
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn take_mut_slice(out: mut []i64, n: i64) -> i64 {
+  out[0] = 99
+  return n
+}
+
+pub fn bad_arg_match_assign_var(k: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return take_mut_slice(v.as_mut_slice(), match k {
+    0 -> { v = Vec.new(); 1 }
+    _ -> 0
+  })
+}

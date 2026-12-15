@@ -10,6 +10,7 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
+import { decodeJennyStringLit } from "./string_lit.ts";
 import type { Attribute, ImportCDecl, ImportDecl, ModuleDecl, RefCtorName, Visibility } from "../frontend/surface_ast.ts";
 import type { ConstVal } from "./const_val.ts";
 
@@ -213,6 +214,29 @@ export function stdMemIntrinsicOf(name: string, pkgId: string | undefined): StdM
   return pkgId === STD_PKG_ID ? stdMemIntrinsicName(name) : null;
 }
 
+export type StdFmtSinkKind = "write" | "writeln";
+
+/**
+ * 识别官方 `std` 包声明的 `@std_fmt_sink("write" | "writeln")` 函数（P-06 v2.2 §3.1.2 #5）：
+ * 严格按声明身份（属性 + 所属包 `pkgId === STD_PKG_ID`）判定，同时支持从配对 `.jni` 蓝图读取属性，与导入别名无关。
+ */
+export function stdFmtSinkKindOf(
+  fn: FnDecl,
+  blueprint?: FnDecl | null,
+  pkgId?: string,
+): StdFmtSinkKind | null {
+  const effPkg = pkgId ?? fn.pkgId ?? blueprint?.pkgId;
+  if (effPkg !== STD_PKG_ID) return null;
+  for (const src of [fn, blueprint]) {
+    if (src === undefined || src === null) continue;
+    const attr = src.attrs.find((a) => a.name === "std_fmt_sink");
+    if (attr === undefined || attr.args.length !== 1 || attr.args[0]?.kind !== "string") continue;
+    const val = decodeJennyStringLit(attr.args[0].text);
+    if (val === "write" || val === "writeln") return val;
+  }
+  return null;
+}
+
 /** 类型身份键的唯一拼法：`<包级模块键>:<声明名>`。声明名只含字母数字下划线，不含 `:`，所以键可用 `splitDeclKey`（`lastIndexOf(":")`）无损拆开 */
 export function declKeyOf(modKey: string, name: string): string {
   return `${modKey}:${name}`;
@@ -262,6 +286,11 @@ export function stampModuleIdentity(file: ModuleFile, pkgId: string, pkgModKey: 
   const w = file as { pkgId?: string; pkgModKey?: string };
   w.pkgId = pkgId;
   w.pkgModKey = pkgModKey;
+  for (const it of file.items) {
+    if (it.kind === "FnDecl") {
+      (it as { pkgId?: string }).pkgId = pkgId;
+    }
+  }
 }
 
 /**
@@ -412,6 +441,7 @@ export interface ErrorUnion extends Node {
 
 export type Expr =
   | LiteralExpr
+  | InterpStringExpr
   | IdentExpr
   | SelfExpr
   | ResultExpr
@@ -446,6 +476,14 @@ export interface LiteralExpr extends ExprBase {
   readonly kind: "LiteralExpr";
   readonly litKind: "int" | "float" | "string" | "char" | "bool";
   readonly value: string; // 源码原文（raw），供 Printer 往返
+}
+/** 双形态插值字符串表达式 `f"..."` / `` f`...` ``（P-06 v2.2 §3.1.2，仅限 PrimaryExpr） */
+export interface InterpStringExpr extends ExprBase {
+  readonly kind: "InterpStringExpr";
+  /** 已完成换行归一化、缩进剥离与反转义的静态文本段序列，长度恒为 `slots.length + 1` */
+  readonly parts: readonly string[];
+  /** 按左到右顺序排列的插值槽子表达式序列 */
+  readonly slots: readonly Expr[];
 }
 export interface IdentExpr extends ExprBase {
   readonly kind: "IdentExpr";
@@ -1050,6 +1088,8 @@ export interface FnDecl extends Node {
   readonly contracts: readonly ContractClause[];
   readonly decreases?: readonly Expr[];
   readonly body: Block | null;
+  /** 由 stampModuleIdentity 写入的所属包标识（供 @std_fmt_sink 单源判定，在 NON_CHILD_KEYS 内） */
+  readonly pkgId?: string;
 }
 export type TraitMember = AssocTypeDecl | FnDecl;
 export interface TraitDecl extends Node {

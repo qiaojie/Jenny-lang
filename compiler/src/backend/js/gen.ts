@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
@@ -1921,11 +1921,20 @@ export class JsGen {
     const h = this.dropHookArg(sn, s.span);
     const structTps = s.typeParams.map((tp) => tp.name);
     const ftEntries: string[] = [];
+    const fdEntries: string[] = [];
+    const pubFields: string[] = [];
     for (const f of fieldDecls) {
+      if (f.vis === "pub") pubFields.push(f.name);
       const spec = this.structFieldTypeSpec(f.type, structTps);
       if (spec !== null) ftEntries.push(`${JSON.stringify(f.name)}: ${spec}`);
+      if (f.vis === "pub") {
+        const fd = this.fmtDebugDescOf(f.type, 0);
+        if (fd !== null) fdEntries.push(`${JSON.stringify(f.name)}: ${JSON.stringify(fd)}`);
+      }
     }
     let meta = ftEntries.length > 0 ? `, fieldTypes: { ${ftEntries.join(", ")} }` : "";
+    meta += `, pubFields: ${JSON.stringify(pubFields)}, shortName: ${JSON.stringify(s.name)}`;
+    if (fdEntries.length > 0) meta += `, fieldDebugDescs: { ${fdEntries.join(", ")} }`;
     if (s.typeParams.length === 0 && s.name !== "Range" && s.name !== "RangeInclusive") {
       const qCtx = this.queryCtx();
       const tExpr: TypeExpr = this.declTypeExpr(s);
@@ -1960,15 +1969,24 @@ export class JsGen {
     const hk = this.dropHookArg(dn, d.span);
     const hookMeta = hk !== "null" ? `, hook: ${hk}` : "";
     let recFieldsMeta = "";
-    if (this.gcState.enumRecordGcNames.has(dn)) {
-      const rf: Record<string, string[]> = {};
-      for (const v of d.variants) {
-        if (v.recordPayload !== null) rf[v.name] = v.recordPayload.map((f) => f.name);
+    const rf: Record<string, string[]> = {};
+    const vd: Record<string, (unknown | null)[]> = {};
+    for (const v of d.variants) {
+      if (v.recordPayload !== null) {
+        rf[v.name] = v.recordPayload.map((f) => f.name);
+        const ds = v.recordPayload.map((f) => this.fmtDebugDescOf(f.type, 0));
+        if (ds.some((x) => x !== null)) vd[v.name] = ds;
+      } else if (v.tuplePayload !== null && v.tuplePayload.length > 0) {
+        const ds = v.tuplePayload.map((t) => this.fmtDebugDescOf(t, 0));
+        if (ds.some((x) => x !== null)) vd[v.name] = ds;
       }
-      if (Object.keys(rf).length > 0) recFieldsMeta = `, recordFields: ${JSON.stringify(rf)}`;
     }
+    if (Object.keys(rf).length > 0) recFieldsMeta = `, recordFields: ${JSON.stringify(rf)}`;
+    const dbgMeta = `, isPub: ${d.vis === "pub"}, shortName: ${JSON.stringify(d.name)}${
+      Object.keys(vd).length > 0 ? `, variantDebugDescs: ${JSON.stringify(vd)}` : ""
+    }`;
     if (d.typeParams.length > 0) {
-      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}${hookMeta}${recFieldsMeta} });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}${hookMeta}${recFieldsMeta}${dbgMeta} });`);
       return;
     }
     const qCtx = this.queryCtx();
@@ -1976,9 +1994,9 @@ export class JsGen {
     const layout = evalLayout(tExpr, qCtx);
     const id = evalTypeId(tExpr, qCtx).id;
     if (layout !== null) {
-      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}, size: ${layout.size}n, align: ${layout.align}n, id: ${id}n${hookMeta}${recFieldsMeta} });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}, size: ${layout.size}n, align: ${layout.align}n, id: ${id}n${hookMeta}${recFieldsMeta}${dbgMeta} });`);
     } else {
-      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}${hookMeta}${recFieldsMeta} });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}${hookMeta}${recFieldsMeta}${dbgMeta} });`);
     }
   }
 
@@ -1995,14 +2013,81 @@ export class JsGen {
     const tExpr: TypeExpr = this.declTypeExpr(d);
     const layout = evalLayout(tExpr, qCtx);
     const id = evalTypeId(tExpr, qCtx).id;
-    const meta = layout !== null ? `, { size: ${layout.size}n, align: ${layout.align}n, id: ${id}n }` : "";
+    const meta = layout !== null
+      ? `, { size: ${layout.size}n, align: ${layout.align}n, id: ${id}n, shortName: ${JSON.stringify(d.name)} }`
+      : `, { shortName: ${JSON.stringify(d.name)} }`;
     // 错误码 = fnv1a32(限定名) << 32 | fnv1a32(变体名)（core/04 §1.1）。参考执行散列登记的唯一名：重名才带模块，包身份不进名字；
     // 同名异源时限定名里的包身份用相对入口包根的形式，不把本机绝对路径放进散列。非重名的错误类型照旧散列声明名
     const un = this.declNames.get(d) ?? d.name;
     const key = this.declKeys.get(d);
     const sp = key !== undefined && un.includes("~") ? splitDeclKey(key) : null;
     const codeName = sp !== null ? `${sp.name}~${hashModKey(sp.modKey, this.pkgRootId).replace(/\./g, "·")}` : null;
-    this.emit(`rt.defineError(${JSON.stringify(un)}, { ${vs} }${layout !== null ? meta : ", undefined"}${codeName !== null ? `, ${JSON.stringify(codeName)}` : ""});`);
+    this.emit(`rt.defineError(${JSON.stringify(un)}, { ${vs} }${meta}${codeName !== null ? `, ${JSON.stringify(codeName)}` : ""});`);
+  }
+
+  /** P-06 v2.2 §3.3.3：为 jrt 生成紧凑静态 Debug 类型描述符（名义 struct/enum 处终止递归防环） */
+  private fmtDebugDescOf(ty0: TypeExpr | null | undefined, depth = 0): unknown | null {
+    if (ty0 === null || ty0 === undefined || depth > 8) return null;
+    const ty = this.resolveTypeFull(ty0);
+    switch (ty.kind) {
+      case "TypeName": {
+        const n = nomName(ty);
+        if (n === "void") return "void";
+        if (n === "f32") return "f32";
+        if (n === "f64") return "f64";
+        if (n === "Vec" || n === "InlineBuf") {
+          const elem = this.fmtDebugDescOf(ty.segArgs[ty.segArgs.length - 1]?.[0] ?? null, depth + 1);
+          return elem !== null ? { k: "seq", elem } : null;
+        }
+        if (n === "Range" || n === "RangeInclusive") {
+          const elem = this.fmtDebugDescOf(ty.segArgs[ty.segArgs.length - 1]?.[0] ?? null, depth + 1);
+          return elem !== null ? { k: "range", elem } : null;
+        }
+        if (n === "SlotPut") {
+          const elem = this.fmtDebugDescOf(ty.segArgs[ty.segArgs.length - 1]?.[0] ?? null, depth + 1);
+          return elem !== null ? { k: "slotput", elem } : null;
+        }
+        return null;
+      }
+      case "TypeRef":
+        if (ty.ctor === "heap") {
+          if (ty.inner.kind === "TypeDyn") return nomName(ty.inner.target) === "Debug" ? "dyn_debug" : "dyn_other";
+          if (ty.inner.kind === "TypeFn") return "fn";
+          const inner = this.fmtDebugDescOf(ty.inner, depth + 1);
+          return inner !== null ? { k: "heap", inner } : null;
+        }
+        if (ty.ctor === "gc") {
+          if (ty.params.includes("weak")) return "gc_weak";
+          if (ty.inner.kind === "TypeDyn") return nomName(ty.inner.target) === "Debug" ? "dyn_debug" : "dyn_other";
+          if (ty.inner.kind === "TypeFn") return "fn";
+          return "gc";
+        }
+        if (ty.ctor === "handle") return ty.params.includes("own") ? "handle_own" : "handle_weak";
+        if (ty.ctor === "arena") return "arena";
+        if (ty.ctor === "borrow") return "borrow";
+        if (ty.ctor === "raw") return "raw";
+        return "shared";
+      case "TypeFn":
+        return "fn";
+      case "TypeDyn":
+        return nomName(ty.target) === "Debug" ? "dyn_debug" : "dyn_other";
+      case "TypeNullable":
+        return { k: "opt", inner: this.fmtDebugDescOf(ty.inner, depth + 1) };
+      case "TypeResult": {
+        const ok = this.fmtDebugDescOf(ty.ok, depth + 1);
+        const err = ty.error.kind === "ErrorSingle" ? this.fmtDebugDescOf(ty.error.target, depth + 1) : null;
+        return ok !== null || err !== null ? { k: "res", ok, err } : null;
+      }
+      case "TypeTuple":
+        return { k: "tup", items: ty.items.map((it) => this.fmtDebugDescOf(it, depth + 1)) };
+      case "TypeArray":
+      case "TypeSlice": {
+        const elem = this.fmtDebugDescOf(ty.elem, depth + 1);
+        return elem !== null ? { k: "seq", elem } : null;
+      }
+      default:
+        return null;
+    }
   }
 
   /**
@@ -3107,15 +3192,22 @@ export class JsGen {
     if (fence !== null) this.emit(`rt.fenceEnter([${fence.join(", ")}], ${this.site(b.span)});`);
     this.pushScope();
     for (const s of b.stmts) this.stmt(s);
+    let keepViewTemps = false;
     if (b.tail !== null) {
-      const m = `$m${this.tmpN++}`;
-      this.emit(`const ${m} = rt.tmark();`);
-      if (out !== null) this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
-      else this.exprStmt(b.tail);
-      this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
+      const tailTy = out !== null ? (tailWant ?? this.tyOf(b.tail)) : null;
+      keepViewTemps = tailTy !== null && this.isViewExprType(tailTy);
+      if (keepViewTemps) {
+        this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
+      } else {
+        const m = `$m${this.tmpN++}`;
+        this.emit(`const ${m} = rt.tmark();`);
+        if (out !== null) this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
+        else this.exprStmt(b.tail);
+        this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
+      }
     }
     this.popScope();
-    this.emit(`rt.exit(${this.site(b.span)});`);
+    this.emit(`rt.exit(${this.site(b.span)}${keepViewTemps ? ", true" : ""});`);
   }
 
   /** 循环体的“语句 + 尾表达式”共用发射（R7-B1）：分号可选、末位裸表达式解析成
@@ -5262,7 +5354,8 @@ export class JsGen {
         }, null);
       } else body();
       this.popScope();
-      this.emit(`rt.exit(${st});`);
+      const keepViewTemps = out !== null && armWant !== null && this.isViewExprType(armWant);
+      this.emit(`rt.exit(${st}${keepViewTemps ? ", true" : ""});`);
       this.close();
     }
     this.emitReleaseExclFrom(scrutMark);
@@ -5303,6 +5396,51 @@ export class JsGen {
     switch (e.kind) {
       case "LiteralExpr":
         return { code: this.tmp(this.literal(e.litKind, e.value, e.ty)), isPlace: false };
+      case "InterpStringExpr": {
+        const effTy = this.resolveTypeFull(e.ty ?? want ?? { kind: "TypeName", path: ["String"], segArgs: [[]], span: e.span });
+        const tyName = effTy.kind === "TypeName" ? nomName(effTy) : "";
+        if (e.slots.length === 0) {
+          const text = e.parts[0] ?? "";
+          if (tyName === "String") {
+            return { code: this.tmp(`rt.string(${JSON.stringify(text)}, ${st})`), isPlace: false };
+          }
+          return { code: this.tmp(`rt.literal(${JSON.stringify(text)})`), isPlace: false };
+        }
+        const isTempStr = tyName === "str";
+        const slotMark = `$sm${this.tmpN++}`;
+        this.emit(`const ${slotMark} = rt.tmark();`);
+        // ① 第一阶段：按左到右先求值全部插值槽
+        const evalSlots: { readonly sv: string; readonly sst: string; readonly scArg: string }[] = [];
+        for (let i = 0; i < e.slots.length; i++) {
+          const slot = e.slots[i]!;
+          const sst = this.site(slot.span);
+          const sc = this.scalarOf(this.tyOf(slot)) ?? this.exprScalar(slot);
+          const scArg = sc === "f32" ? `, "f32"` : "";
+          const sv = this.gplace(slot);
+          evalSlots.push({ sv, sst, scArg });
+        }
+        // ② 第二阶段：构造 StringBuf 并顺序写出
+        const sb = this.tmp(`rt.tmp(rt.stringBufNew(0, ${st}), ${st})`);
+        const p0 = e.parts[0] ?? "";
+        if (p0.length > 0) {
+          this.emit(`rt.fmtUnwrapOrFault(rt.fmtWriteStr(${sb}, ${JSON.stringify(p0)}, ${st}), ${st});`);
+        }
+        for (let i = 0; i < evalSlots.length; i++) {
+          const es = evalSlots[i]!;
+          this.emit(`rt.fmtUnwrapOrFault(rt.fmtDisplay(${es.sv}, ${sb}, ${es.sst}${es.scArg}), ${es.sst});`);
+          const pi = e.parts[i + 1] ?? "";
+          if (pi.length > 0) {
+            this.emit(`rt.fmtUnwrapOrFault(rt.fmtWriteStr(${sb}, ${JSON.stringify(pi)}, ${st}), ${st});`);
+          }
+        }
+        const frozen = this.tmp(`rt.fmtInterpFinish(${sb}, false, ${st})`);
+        this.emit(`rt.tend(${slotMark}, ${st});`);
+        if (isTempStr) {
+          const hold = this.tmp(`rt.tmp(${frozen}, ${st})`);
+          return { code: this.tmp(`rt.asStr(rt.val(${hold}, ${st}), ${st})`), isPlace: false };
+        }
+        return { code: frozen, isPlace: false };
+      }
       case "NullExpr":
         return { code: "null", isPlace: false };
       case "IdentExpr": {
@@ -5577,10 +5715,12 @@ export class JsGen {
           const errVal = inPlaceDyn ? `rt.copy(rt.unwrap(${v}, ${st}), ${st})` : `rt.unwrap(${v}, ${st})`;
           this.emit(`const ${js} = rt.decl(${JSON.stringify(e.binder)}, ${errVal}, true, ${st});`);
         }
-        if (e.body.kind === "Block") this.block(e.body, out);
-        else this.emit(`${out} = ${this.armTail(e.body)};`);
+        const catchWant = want ?? this.tyOf(e);
+        if (e.body.kind === "Block") this.block(e.body, out, null, catchWant);
+        else this.emit(`${out} = ${this.armTail(e.body, catchWant)};`);
         this.popScope();
-        this.emit(`rt.exit(${st});`);
+        const keepCatchViewTemps = catchWant !== null && this.isViewExprType(catchWant);
+        this.emit(`rt.exit(${st}${keepCatchViewTemps ? ", true" : ""});`);
         this.close(" else {");
         this.indent++;
         if (inPlaceDyn) this.emit(`${out} = rt.dynOf(rt.unwrapLoc(${v}, ${st}), ${st}${this.dynHintArg(e.inner)});`);
@@ -5995,7 +6135,7 @@ export class JsGen {
     if (genShellOf(e) === null && this.leafDyn(e) !== null) {
       const r = this.gp(e);
       const st = this.site(e.span);
-      const strLit = e.kind === "LiteralExpr" && e.litKind === "string";
+      const strLit = (e.kind === "LiteralExpr" && e.litKind === "string") || (e.kind === "InterpStringExpr" && e.slots.length === 0);
       // 右值臂：值先写进外层语句作用域预建的临时槽（dynHoist），擦除借这个槽——Temp_stmt 活到语句末，
       // 不随臂的块作用域提前结束（作实参在语句内消费合法，P-25 DO-1 收窄 3）
       if (!r.isPlace && !strLit && this.dynHoist !== null) {
@@ -6034,6 +6174,10 @@ export class JsGen {
       (ty.path[0] === "str" || ty.path[0] === "String" || ty.path[0] === "literal");
     const hint = ty !== null && (ty.kind === "TypeSlice" || isStrFamily) ? this.dictCode(ty, null, this.site(e.span)) : null;
     const isMut = this.isMutDynTarget(e, want);
+    const fmtDesc = ty !== null ? this.fmtDebugDescOf(ty, 0) : null;
+    if (fmtDesc !== null) {
+      return `, ${hint ?? "undefined"}, ${isMut}, ${JSON.stringify(fmtDesc)}`;
+    }
     if (hint !== null) return isMut ? `, ${hint}, true` : `, ${hint}`;
     return isMut ? `, undefined, true` : "";
   }
@@ -6657,6 +6801,8 @@ export class JsGen {
         if (e.litKind === "char") return "char";
         if (e.litKind === "string") return "literal";
         return null;
+      case "InterpStringExpr":
+        return e.slots.length === 0 ? "literal" : "String";
       case "IdentExpr": {
         const js = this.lookup(e.name);
         return js !== null ? (this.bindConcreteTypes.get(js) ?? null) : null;
@@ -6878,6 +7024,58 @@ export class JsGen {
 
   private emitGenericFnCall(f: FnInfo, e: Extract<Expr, { kind: "CallExpr" }>, st: string, want: TypeExpr | null = null): string {
     const blueprint = this.contracts.get(f.owner === null ? (f.key ?? f.decl.name) : `${f.owner}.${f.decl.name}`);
+    const sinkKind = stdFmtSinkKindOf(f.decl, blueprint);
+    if (sinkKind !== null && e.args.length === 2 && e.args[1]!.value.kind === "InterpStringExpr") {
+      const interp = e.args[1]!.value;
+      const slotMark = `$sm${this.tmpN++}`;
+      this.emit(`const ${slotMark} = rt.tmark();`);
+      // ① 第一阶段：按左到右先求值全部插值槽（在取得 mut out 之前，确保 f"len={sb.len()}" 读到写入前长度且无独占冲突）
+      const evalSlots: { readonly sv: string; readonly sst: string; readonly scArg: string }[] = [];
+      for (let i = 0; i < interp.slots.length; i++) {
+        const slot = interp.slots[i]!;
+        const sst = this.site(slot.span);
+        const sc = this.scalarOf(this.tyOf(slot)) ?? this.exprScalar(slot);
+        const scArg = sc === "f32" ? `, "f32"` : "";
+        const sv = this.gplace(slot);
+        evalSlots.push({ sv, sst, scArg });
+      }
+      // ② 第二阶段：取得 out: mut dyn FmtWrite 并顺序流式写出
+      const guardVars: string[] = [];
+      const reserveVars: string[] = [];
+      const exclMark = this.emitExclMark();
+      const mutRefreshSlots: { slotIdx: number; cellJs: string }[] = [];
+      const dynVar = e.args[0]!.mode === "mut" ? `$cg${this.tmpN++}` : null;
+      if (dynVar !== null) this.emit(`const ${dynVar} = [];`);
+      const outArg = this.tmp(this.argByParam(e.args[0]!, f.decl.params[0]?.type ?? null, guardVars, dynVar, reserveVars, mutRefreshSlots));
+      const savedOut = this.lines.length;
+      const sr = `$sr${this.tmpN++}`;
+      this.emit(`let ${sr} = rt.ok(undefined);`);
+      const p0 = interp.parts[0] ?? "";
+      if (p0.length > 0) {
+        this.emit(`${sr} = rt.fmtWriteStr(${outArg}, ${JSON.stringify(p0)}, ${st});`);
+      }
+      for (let i = 0; i < evalSlots.length; i++) {
+        const es = evalSlots[i]!;
+        this.open(`if (${sr}.ok)`);
+        this.emit(`${sr} = rt.fmtDisplay(${es.sv}, ${outArg}, ${es.sst}${es.scArg});`);
+        this.close();
+        const pi = interp.parts[i + 1] ?? "";
+        if (pi.length > 0) {
+          this.open(`if (${sr}.ok)`);
+          this.emit(`${sr} = rt.fmtWriteStr(${outArg}, ${JSON.stringify(pi)}, ${st});`);
+          this.close();
+        }
+      }
+      if (sinkKind === "writeln") {
+        this.open(`if (${sr}.ok)`);
+        this.emit(`${sr} = rt.fmtWriteStr(${outArg}, "\\n", ${st});`);
+        this.close();
+      }
+      const emittedLines = this.lines.splice(savedOut);
+      const outRes = this.wrapEmittedLinesWithGuards(emittedLines, sr, guardVars, dynVar, st, reserveVars, [], mutRefreshSlots, exclMark);
+      this.emit(`rt.tend(${slotMark}, ${st});`);
+      return outRes;
+    }
     const tps = this.effectiveTypeParams(f.decl, blueprint);
     const guardVars: string[] = [];
     const reserveVars: string[] = [];
@@ -7184,6 +7382,7 @@ export class JsGen {
         owner === "SlotBuf" ||
         owner === "InlineBuf" ||
         owner === "String" ||
+        owner === "StringBuf" ||
         owner === "str" ||
         owner === "literal" ||
         this.methods.has(owner)
@@ -7240,7 +7439,7 @@ export class JsGen {
       // FFI-1（第 0 步核对补充 #7）：raw/raw(mut) 方法与内建 .as_ptr/.as_mut_ptr 在 jrt 下显式失败关闭（留 FFI-2）
       const rawRecvTy0 = this.resolveType(this.tyOf(c.target) ?? e.inst?.call?.recvTy ?? null);
       if (rawRecvTy0 !== null) {
-        if (isRawRef(rawRecvTy0)) {
+        if (isRawRef(rawRecvTy0) && c.name !== "fmt_debug") {
           return this.unr(`raw 指针方法 .${c.name}() 运行期求值留待 FFI-2 实现`);
         }
         if (c.name === "as_ptr" || c.name === "as_mut_ptr") {
@@ -7415,6 +7614,25 @@ export class JsGen {
       if (direct !== null) {
         const emittedLines = this.lines.splice(savedOut);
         return this.wrapEmittedLinesWithGuards(emittedLines, direct, guardVars, dynVar, st, reserveVars, dynReserveVars, mutRefreshSlots, exclMark);
+      }
+      // P-06 v2.2 §3.3.3：静态具体类型上的 fmt_debug 携带静态类型描述符，保证 f32 / T? / Tuple / opaque 域与 C99 逐字节一致
+      if (c.name === "fmt_debug" && e.args.length === 1 && recvTp === null) {
+        const dbgTy = this.resolveType(recvDeclTy);
+        if (dbgTy !== null && dbgTy.kind !== "TypeDyn") {
+          const fd = this.fmtDebugDescOf(dbgTy, 0);
+          if (fd !== null) {
+            return this.wrapCallWithGuards(
+              `rt.fmtDebug(${recv}, ${args[0]}, ${st}, ${JSON.stringify(fd)})`,
+              guardVars,
+              dynVar,
+              st,
+              reserveVars,
+              dynReserveVars,
+              mutRefreshSlots,
+              exclMark,
+            );
+          }
+        }
       }
       // R7-B2：dyn/未直发的调用——方法层字典走注解，impl 字典取自接收者值
       const dd = this.callDicts(e, st);

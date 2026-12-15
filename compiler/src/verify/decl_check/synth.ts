@@ -45,7 +45,7 @@ import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup, variantOwnerTypeName } from "./decl_index.ts";
 import { createExtentMemo, expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
-import { literalOnly, literalCompat, literalFamily } from "./literals.ts";
+import { literalOnly, literalCompat, literalFamily, interpTargetType } from "./literals.ts";
 import { compat, derefOf, joinCompatTy } from "./compat.ts";
 import {
   type InferTy,
@@ -460,6 +460,7 @@ const isDeferrableLitExpr = (root: Expr): boolean => {
   while (stack.length > 0) {
     const e = stack.pop()!;
     if (e.kind === "OwnExpr") { stack.push(e.inner); continue; }
+    if (e.kind === "InterpStringExpr") return true;
     if (literalOnly(e)) return true;
     if (e.kind === "TupleExpr") {
       for (let i = e.items.length - 1; i >= 0; i--) stack.push(e.items[i]!);
@@ -542,6 +543,20 @@ export function synthShell(dc: DeclCheckCtx, e: Expr, sh: Shell, env: ReadonlyMa
         diag(dc, E0345, `?? 两侧类型 \`${showType(dc, unwrapped)}\` 与 \`${right.litKind} 字面量\` 不相同`, e.span);
         return null;
       }
+      if (rt === null && right.kind === "InterpStringExpr") {
+        if (right.slots.length === 0) {
+          if (!literalCompat(dc, unwrapped, "string")) {
+            diag(dc, E0345, `?? 两侧类型 \`${showType(dc, unwrapped)}\` 与 \`string 字面量\` 不相同`, e.span);
+            return null;
+          }
+        } else {
+          const target = interpTargetType(dc, right, unwrapped);
+          if (!compat(dc, unwrapped, target)) {
+            diag(dc, E0345, `?? 两侧类型 \`${showType(dc, unwrapped)}\` 与 \`${showType(dc, target)}\` 不相同`, e.span);
+            return null;
+          }
+        }
+      }
       return unwrapped;
     }
     // S2.1b-3 复验 B1：左侧是非字面量且推不出 → null 收口（`v.foo ?? n` 不能白拿右侧类型）
@@ -584,6 +599,14 @@ export function synthShell(dc: DeclCheckCtx, e: Expr, sh: Shell, env: ReadonlyMa
   }
   if (ty === null) return deferred.length > 0 ? null : NEVERTY;
   for (const d of deferred) {
+    if (d.kind === "InterpStringExpr" && d.slots.length > 0) {
+      const target = interpTargetType(dc, d, ty);
+      if (!compat(dc, ty, target)) {
+        if (sh.form === "if") diag(dc, E0345, `${e.kind === "SpinExpr" ? "@spin if" : "if"} 两臂类型 \`${showType(dc, ty)}\` 与 \`${showType(dc, target)}\` 不相同`, e.span);
+        return null;
+      }
+      continue;
+    }
     const fam = literalFamily(d);
     if (fam !== null && !literalCompat(dc, ty, fam)) {
       if (sh.form === "if") diag(dc, E0345, `${e.kind === "SpinExpr" ? "@spin if" : "if"} 两臂类型 \`${showType(dc, ty)}\` 与 \`${fam === "null" ? "null" : `${fam} 字面量`}\` 不相同`, e.span);
@@ -965,7 +988,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
     }
     // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkRules 上下文定向；
     // AwaitExpr/SpinExpr 属 deferred，ErrorExpr 是错误声明占位不是值
-    case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
+    case "LiteralExpr": case "InterpStringExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
     // 控制流壳已在入口经 shellOf → synthShell 定型
     case "IfExpr": case "MatchExpr": case "CatchExpr": return null;
     default: {

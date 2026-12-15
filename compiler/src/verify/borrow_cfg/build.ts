@@ -46,7 +46,7 @@ import type {
   TypeParam,
 } from "../../core/ast.ts";
 import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
-import { declKeyOf, moduleKeyOf } from "../../core/ast.ts";
+import { declKeyOf, moduleKeyOf, stdFmtSinkKindOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
@@ -733,6 +733,19 @@ function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
       return { kind: "literal", lit: e.litKind, span: e.span };
+    case "InterpStringExpr": {
+      const isTempStr =
+        e.slots.length > 0 &&
+        e.ty !== undefined &&
+        e.ty.kind === "TypeName" &&
+        nomName(e.ty) === "str";
+      return {
+        kind: "interp",
+        slots: e.slots.map((s) => buildBcExpr(bctx, s)),
+        isTempStr,
+        span: e.span,
+      };
+    }
     case "NullExpr":
       return { kind: "literal", lit: "null", span: e.span };
     case "ResultExpr":
@@ -1486,6 +1499,7 @@ function registerSig(
   ownerTypeParams: readonly TypeParam[] = [],
   selfAst: TypeExpr | null = null,
   selfTraitKey: string | null = null,
+  modPkgId?: string,
 ): void {
   const prevAlias = bctx.selfAlias;
   bctx.selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
@@ -1514,7 +1528,11 @@ function registerSig(
       if (isDropHook(fn, host)) pushBucket(tab.userDrop, owner, ms);
       return;
     }
-    tab.sigs.set(owner !== null ? `${owner}.${fn.name}` : (freeKey ?? fn.name), sig);
+    const sigKey = owner !== null ? `${owner}.${fn.name}` : (freeKey ?? fn.name);
+    const prevSig = tab.sigs.get(sigKey);
+    const sinkKind = stdFmtSinkKindOf(fn, null, modPkgId) ?? prevSig?.stdFmtSink ?? null;
+    const finalSig: FnSig = sinkKind !== null ? { ...sig, stdFmtSink: sinkKind } : sig;
+    tab.sigs.set(sigKey, finalSig);
   } finally {
     bctx.selfAlias = prevAlias;
   }
@@ -1716,12 +1734,12 @@ export function buildBorrowCfg(
           bctx.enumNames.add(U(mod, item.name));
           break;
         case "FnDecl":
-          registerSig(bctx, item, null, null, null, false, tab, U(mod, item.name));
+          registerSig(bctx, item, null, null, null, false, tab, U(mod, item.name), null, null, [], null, null, mod.pkgId);
           if (mod !== file && modShort !== null && modShort !== "") {
-            registerSig(bctx, item, modShort, null, null, false, tab);
+            registerSig(bctx, item, modShort, null, null, false, tab, null, null, null, [], null, null, mod.pkgId);
           }
           if (mod !== file && modPath !== null && modPath !== "" && modPath !== modShort) {
-            registerSig(bctx, item, modPath, null, null, false, tab);
+            registerSig(bctx, item, modPath, null, null, false, tab, null, null, null, [], null, null, mod.pkgId);
           }
           break;
         case "ImplDecl": {

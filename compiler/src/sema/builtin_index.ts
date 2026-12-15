@@ -35,6 +35,7 @@ export interface BuiltinMethodInfo {
   readonly retView: "selfIn" | "selfPlace" | "static" | "none" | null;
   readonly drops: "T" | "none" | null;
   readonly disjointPair?: boolean;
+  readonly hasBuiltinDefault?: boolean;
   readonly typeParams: readonly string[];
   readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
   readonly decl: FnDecl;
@@ -228,6 +229,8 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             const first = m.params[0];
             const isAssocFn = !(first?.isSelf === true);
             const recvMode = isAssocFn ? null : (first.mode ?? null);
+            const bAttr = attrOf(m.attrs, "builtin");
+            const hasBuiltinDefault = bAttr?.args[0]?.text === "builtin_default";
             const { typeParams, typeParamBounds } = extractBounds(m.typeParams);
             push(methods, host, {
               host,
@@ -238,6 +241,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               isConst: m.isConst === true,
               retView: null,
               drops: null,
+              ...(hasBuiltinDefault ? { hasBuiltinDefault: true } : {}),
               typeParams,
               typeParamBounds,
               decl: m,

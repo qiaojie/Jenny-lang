@@ -423,6 +423,8 @@ export function evalConstIntExpr(
   };
 
   switch (expr.kind) {
+    case "InterpStringExpr":
+      return makeErr("unsupported_expr", expr.span);
     case "LiteralExpr": {
       if (expr.litKind !== "int") return makeErr("non_int", expr.span);
       const bv = intLitValue(expr.value);
@@ -2600,6 +2602,8 @@ function evalExprRt(
   const expScalar = scalarNameOf(expResolved);
 
   switch (expr.kind) {
+    case "InterpStringExpr":
+      return sess.err("unsupported_expr", "插值字符串不能用于编译期常量求值", expr.span, frame.inConstFnOrBlock);
     case "LiteralExpr": {
       if (expr.litKind === "int") {
         const v = intLitValue(expr.value);

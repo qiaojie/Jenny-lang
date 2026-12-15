@@ -567,6 +567,8 @@ function evalSpinValue(
     case "GroupExpr":
       return evalSpinValue(ctx, expr.inner, locals, allowGenericPred);
 
+    case "InterpStringExpr":
+      return emitDiag(ctx, E0344, "`@spin if` 条件中不允许使用插值字符串表达式", "移除 `@spin if` 条件中的插值字符串。", expr.span);
     case "LiteralExpr": {
       if (expr.litKind === "bool") return { kind: "bool", value: expr.value === "true" };
       if (expr.litKind === "int") {
@@ -1629,6 +1631,7 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
 /** 判别某个普通节点是否为 Surface Expr */
 const EXPR_KINDS: ReadonlySet<string> = new Set([
   "LiteralExpr",
+  "InterpStringExpr",
   "IdentExpr",
   "SelfExpr",
   "ResultExpr",

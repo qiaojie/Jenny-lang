@@ -1,0 +1,2 @@
+pub fn f() -> isize { const L: literal = f"x"
+ return L.len() }

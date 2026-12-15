@@ -1,0 +1,61 @@
+// case: E0311-P4
+// spec: reference/01_types_and_literals.md §1.5 (P-06 v2.2 §3.4.3)
+// expect: -
+// mode: run
+// milestone: M2
+
+error MiniErr { Fail = "fail" }
+
+fn may_str(flag: bool) -> String ! MiniErr {
+  if flag { return String.from_str("ok") }
+  raise MiniErr.Fail
+}
+
+fn may_opt(flag: bool) -> String? {
+  if flag { return String.from_str("some") }
+  return null
+}
+
+fn consume_str(s: str) -> isize { return s.len() }
+
+fn ret_if(c: bool, x: i32) -> String {
+  return if c { f"a={x}" } else { f"b" }
+}
+
+fn ret_match(x: i32) -> String {
+  return match x {
+    0 -> f"zero"
+    _ -> f"n={x}"
+  }
+}
+
+fn ret_catch(c: bool, x: i32) -> String {
+  return may_str(c) catch _ { f"fallback={x}" }
+}
+
+fn ret_coalesce(c: bool, x: i32) -> String {
+  return may_opt(c) ?? f"default={x}"
+}
+
+fn shell_matrix(c: bool, x: i32) -> isize {
+  val s1: String = if c { f"zero" } else { f"x={x}" }
+  val s2: String = match c {
+    true -> f"t={x}"
+    false -> f"f"
+  }
+  val s3: String = may_str(c) catch _ { f"e={x}" }
+  val s4: String = may_opt(c) ?? f"n={x}"
+  val n1: isize = consume_str(if c { f"a" } else { f"b={x}" })
+  val n2: isize = consume_str(match c {
+    true -> f"c={x}"
+    false -> f"d"
+  })
+  val eq1: bool = s1 == f"x={x}"
+  val eq2: bool = f"zero" == s1
+  // UniqueMove StringBuf slot does not move sb
+  val sb: StringBuf = StringBuf.from_str("hi")
+  val s5: String = f"sb={sb}"
+  val s6: String = f"again={sb}"
+  val eq3: bool = eq1 || eq2
+  return s1.len() + s2.len() + s3.len() + s4.len() + n1 + n2 + s5.len() + s6.len() + (if eq3 { 1 } else { 0 })
+}

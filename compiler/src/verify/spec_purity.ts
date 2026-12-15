@@ -461,6 +461,9 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
       case "TypeQueryExpr":
       case "ErrorExpr":
         return;
+      case "InterpStringExpr":
+        pushImpure(`${where} 中不允许使用插值字符串字面量`, e.span);
+        return;
       case "ResultExpr":
         pushImpure(`${where} 中不允许使用 \`result\`（\`result\` 仅限函数 \`ensures\` 契约）`, e.span);
         return;

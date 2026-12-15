@@ -139,6 +139,7 @@ import {
   literalValued,
   litFitsScalar,
   literalTyOf,
+  interpTargetType,
   litRangeCheck,
   negLitRangeCheck,
 } from "./literals.ts";
@@ -377,6 +378,9 @@ function methodIsMutSelf(dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" 
     const sp = m.params[0];
     return sp?.isSelf === true && sp.mode === "mut";
   }
+  if (c.name === "write_str" || c.name === "write_char") {
+    return satisfiesTrait(dc, bt0, "FmtWrite", dc.state.ctx.typeParams);
+  }
   return false;
 }
 
@@ -425,7 +429,12 @@ export function leafCompat(
     }
     return;
   }
-  let act = e.kind === "CallExpr" ? null : synth(dc, e, env);
+  let act =
+    e.kind === "CallExpr"
+      ? null
+      : e.kind === "InterpStringExpr" && e.slots.length > 0
+        ? interpTargetType(dc, e, want)
+        : synth(dc, e, env);
   if (act === null && e.kind === "BinaryExpr" && (e.op === ".." || e.op === "..=")) {
     act = resolveExprType(dc, e, env, { hint: okWant(dc, want), allowFallback: true });
   }
@@ -1419,7 +1428,7 @@ function checkBinaryExprRules(
     putCallCallee(e, { kind: "builtin", recvMode: null, label: e.op });
   }
   const lOperand = operand ?? (rightUndetCall ? OPAQUE : null);
-  const leftWant = ltC === null && rtC !== null && scalarLiteralOnly(e.left, dc) ? rtC : (lt ?? lOperand);
+  const leftWant = ltC === null && rtC !== null && (scalarLiteralOnly(e.left, dc) || e.left.kind === "InterpStringExpr") ? rtC : (lt ?? lOperand);
   const runRight = (): void => {
     // 若左操作数本身为未定泛型调用或在单趟规则检查中报了非 E0312 的实体级错误，右侧字面量（如 null）不再级联 E0312；
     // 若左侧自身报的是 E0312（如 null == null），右侧仍照常独立报 E0312
@@ -1428,7 +1437,7 @@ function checkBinaryExprRules(
       (leftUndetCall || dc.ledger.out.some((d) => !d.code.startsWith("W") && d.code !== E0312 && spanWithin(d.span, e.left.span))
         ? OPAQUE
         : null);
-    const rightWant = rtC === null && ltC !== null && scalarLiteralOnly(e.right, dc) ? ltC : (rt ?? rOperand);
+    const rightWant = rtC === null && ltC !== null && (scalarLiteralOnly(e.right, dc) || e.right.kind === "InterpStringExpr") ? ltC : (rt ?? rOperand);
     scheduleRules(dc, workStack, e.right, rightWant, env);
   };
   if (workStack !== undefined) {
@@ -1569,6 +1578,34 @@ export function checkRulesAt(
       }
       if (expected !== null && !literalCompat(dc, expected, e.litKind)) return;
       if (eff !== null) litRangeCheck(dc, e, eff);
+      return;
+    }
+    case "InterpStringExpr": {
+      const targetTy = interpTargetType(dc, e, expected);
+      commitTy(dc, e, targetTy);
+      if (e.slots.length === 0) {
+        if (expected !== null && !literalCompat(dc, expected, "string") && !errAtExactSpan(dc, e.span)) {
+          diag(dc, E0345, `\`str 字面量\` 不能进入 \`${showType(dc, expected)}\` 位置`, e.span);
+        }
+        return;
+      }
+      for (const slot of e.slots) {
+        check(dc, slot, null, env, "插值槽表达式");
+        const rawSlotTy = slot.ty ?? synth(dc, slot, env) ?? resolveExprType(dc, slot, env, { allowFallback: true });
+        const slotTy = rawSlotTy !== null ? (expandTypeAlias(dc, rawSlotTy) ?? rawSlotTy) : null;
+        if (slotTy === null || errReportedAt(dc, slot.span)) continue;
+        if (slotTy.kind === "TypeName" && nomName(slotTy) === "never") continue;
+        if (!satisfiesTrait(dc, slotTy, "Display", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets)) {
+          const hasDebug = satisfiesTrait(dc, slotTy, "Debug", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets);
+          const fix = hasDebug
+            ? "若需调试输出请改为 `{fmt.debug(expr)}`，或为该类型显式实现 `impl Display`。"
+            : "请为该类型显式实现 `impl Display`。";
+          diag(dc, E0515, `插值槽表达式类型 \`${showType(dc, slotTy)}\` 未实现 \`Display\` 约束`, slot.span, fix);
+        }
+      }
+      if (expected !== null && !compat(dc, expected, targetTy) && !errAtExactSpan(dc, e.span)) {
+        diag(dc, E0345, `插值字符串 \`${showType(dc, targetTy)}\` 不能进入 \`${showType(dc, expected)}\` 位置`, e.span);
+      }
       return;
     }
     case "NullExpr": {

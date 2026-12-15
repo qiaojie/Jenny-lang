@@ -113,12 +113,13 @@ static inline uint32_t __jn_str_hash32_nonzero(const uint8_t* ptr, size_t len) {
 }
 ```
 
-### 2.3 `StringBuf -> String` 的 $O(1)$ 零拷贝冻结实现（随 `v0.3` [`P-06`](../proposal/string_formatting_builder_and_literals_proposal.md) 落地）
+### 2.3 `StringBuf -> String` 的尺寸对齐收缩冻结实现（随 `v0.3` [`P-06 v2.2`](../proposal/string_formatting_builder_and_literals_proposal.md) `P06-2` 落地，关闭 [`G-62`](../../../ledger/spec_gap_ledger.md#g-62)）
 
-1. `StringBuf` 在分配底层缓冲区时，始终按 `8 + cap` 字节分配，并将 `buf.ptr` 指向 `(uint8_t*)raw_block + 8`；
-2. 在 `buf.into_string(own self)` 时：
-   * 若 `buf.len == 0`：释放 `raw_block`（若有）并返回静态空串 `{ ro_empty_ptr, meta = IS_ASCII_BIT }`；
-   * 若 `buf.len > 0`：原地向 `buf.ptr - 8` 写入 `{ rc = 1, hash_cache = 0 }`，直接返回 `{ ptr = buf.ptr, meta = (buf.is_ascii << (W-1)) | IS_RC_BIT | buf.len }`，**零内存分配、零字节复制**！
+1. `StringBuf` 为 $3P$ 值类型（64 位 24B / 对齐 8B，32 位 12B / 对齐 4B：`{ data: uint8_t*, len_and_flags: uintptr_t, cap: jn_isize_t }`，其中 `len_and_flags` 编码 `[ is_ascii : 1 (bit W-1) | 0 : 1 | byte_len : W-2 ]`）；分配底层缓冲区时按 `8 + cap` 字节（`align = 8`）分配，`data` 指向 `(uint8_t*)raw_block + 8`；`cap == 0` 时 `data` 指向静态空串、不分配堆块。
+2. 在 `buf.into_string(own self)` 时（严格闭合 §2.2 `__jn_str_release` 按 `8 + byte_len` 释放的尺寸契约，确保 `JENNY_RT_AUDIT_ALLOC=1` 与 C23 `free_sized` 100% 一致）：
+   * 若 `byte_len == 0`：若 `cap > 0` 则按精确旧尺寸 `__jn_free(hdr, 8u + (size_t)cap, 8u)` 释放底层堆块，返回静态空串 `{ ro_empty_ptr, meta = JN_STR_IS_ASCII_MASK }`；
+   * 若 `byte_len > 0` 且 `cap == byte_len`：$O(1)$ 原地零拷贝向 `data - 8` 写入 `{ rc = 1u, hash_cache = 0u }`，直接返回 `{ ptr = data, meta = (is_ascii << (W-1)) | JN_STR_IS_RC_MASK | byte_len }`；
+   * 若 `byte_len > 0` 且 `cap > byte_len`：由实现强制先调用 `__jn_try_realloc(hdr, 8u + (size_t)cap, 8u + byte_len, 8u)` 将底层堆块收缩至精确 `8 + byte_len` 字节；若极罕见收缩返回 `NULL`，则回退精确分配 `__jn_alloc(8u + byte_len, 8u)`（失败触发致命级 `OUT_OF_MEMORY`）、拷贝 `byte_len` 字节并按 `8u + (size_t)cap` 释放旧块；随后写入 `{ rc = 1u, hash_cache = 0u }` 并返回 `0b01` RC 堆串。原 `StringBuf` 生命周期终结、不再触发析构。
 
 ### 2.4 动态字面量驻留池（Dynamic Literal Pool）
 

@@ -80,7 +80,13 @@ function effective(ctx: OwnershipCtx, arg: BcArg): { mode: ParamMode; expr: BcEx
  * - `needCallsiteMut`：仅当形参带 `mut` 模式，或形参为 `mut dyn` 且实参是非独占位置（隐式擦除 `ToDyn(mut: true)`）时要求调用点写 `mut`；
  * - `needExclusive`：形参带 `mut` 模式，或形参类型为 `IsExclusiveView`（`mut []T` / `mut dyn` / 含它们的元组或可空）时须做独占预约与冻结检查。
  */
-export function checkArg(ctx: OwnershipCtx, evalExpr: EvalExpr, arg: BcArg, param: FnSig["params"][number]): void {
+export function checkArg(
+  ctx: OwnershipCtx,
+  evalExpr: EvalExpr,
+  arg: BcArg,
+  param: FnSig["params"][number],
+  twoPhaseMut = false,
+): void {
   noteErasure(ctx, arg.expr);
   if (arg.mode === "mut" && arg.expr.kind === "own") {
     err(ctx, E0211, arg.span, "同一个实参不能既写 mut 又写 own");
@@ -113,7 +119,7 @@ export function checkArg(ctx: OwnershipCtx, evalExpr: EvalExpr, arg: BcArg, para
     } else {
       evalExpr(eff.expr, "value", param.ty);
     }
-    reserveAdd(ctx, eff.expr, "mut");
+    reserveAdd(ctx, eff.expr, twoPhaseMut ? "reservedMut" : "mut");
   };
   if (param.mode === "own") {
     if (eff.mode !== "mut" && !ownMoves(ctx, eff.expr)) {
@@ -168,7 +174,7 @@ export function checkArg(ctx: OwnershipCtx, evalExpr: EvalExpr, arg: BcArg, para
     }
     if (reserveConflict(ctx, eff.expr, "mut", arg.span)) return;
     if (checkFrozen(ctx, eff.expr, arg.span, "mut 出借")) return;
-    reserveAdd(ctx, eff.expr, "mut");
+    reserveAdd(ctx, eff.expr, twoPhaseMut ? "reservedMut" : "mut");
     return;
   }
   if (paramIsExcl) {
@@ -245,11 +251,17 @@ export function evalSiblings(ctx: OwnershipCtx, evalExpr: EvalExpr,
 }
 
 
-function zipArgs(ctx: OwnershipCtx, evalExpr: EvalExpr, args: readonly BcArg[], params: readonly FnSig["params"][number][]): void {
+function zipArgs(
+  ctx: OwnershipCtx,
+  evalExpr: EvalExpr,
+  args: readonly BcArg[],
+  params: readonly FnSig["params"][number][],
+  twoPhaseFirstArg = false,
+): void {
   for (let i = 0; i < args.length; i++) {
     const param = params[i];
     if (param === undefined) evalExpr(args[i].expr);
-    else checkArg(ctx, evalExpr, args[i], param);
+    else checkArg(ctx, evalExpr, args[i], param, twoPhaseFirstArg && i === 0);
   }
 }
 
@@ -503,7 +515,8 @@ function checkCallModes(ctx: OwnershipCtx, evalExpr: EvalExpr, call: Extract<BcE
           }
         }
       }
-      zipArgs(ctx, evalExpr, call.args, params);
+      const isStdFmtSinkInterp = sig.stdFmtSink !== undefined && call.args.length === 2 && call.args[1]!.expr.kind === "interp";
+      zipArgs(ctx, evalExpr, call.args, params, isStdFmtSinkInterp);
       if (pushedTempRecvLock) ctx.state.stack.pop();
     });
     return;
@@ -514,7 +527,8 @@ function checkCallModes(ctx: OwnershipCtx, evalExpr: EvalExpr, call: Extract<BcE
     evalExpr(call.callee);
     withCallReserve(ctx, () => {
       reserveAdd(ctx, call.callee, "read");
-      zipArgs(ctx, evalExpr, call.args, sig.params);
+      const isStdFmtSinkInterp = sig.stdFmtSink !== undefined && call.args.length === 2 && call.args[1]!.expr.kind === "interp";
+      zipArgs(ctx, evalExpr, call.args, sig.params, isStdFmtSinkInterp);
     });
     return;
   }

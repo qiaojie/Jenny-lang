@@ -11,6 +11,7 @@
 | `String` | `现行` | 阶段 1 (MVP) | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `R02 §3.2`, `R05 §7.3` |
 | `str` | `现行` | 阶段 1 (MVP) | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `R02 §3.3`, `R09` |
 | `literal` | `现行` | 阶段 1 (MVP) | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `R02 §3.1` |
+| `StringBuf` | `现行` | 阶段 1 (`P-06` `P06-2`) | 预置 8B RC 头的可变 UTF-8 字符串构建器（`3P`：`UniqueMove ∧ NeedsDrop ∧ Send ∧ Sync ∧ ¬ArenaStorable`）；禁止 `StringBuf { ... }` 构造（`E0315`）与用户固有 `impl`（`E0513`）；`into_string` 在 `cap > len > 0` 时强制收缩至精确 `8 + byte_len` 字节 | `R02 §3.4`, `R05 §7.3` |
 
 ## 2. 错误文档表
 
@@ -81,6 +82,24 @@
 | `literal.contains` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
 | `literal.find` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
 | `literal.as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取静态只读字节首地址 `raw u8`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
+| `StringBuf.new` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.with_capacity` | `现行` | 阶段 1 (`P-06` `P06-2`) | *(负容量或超上限恒触发可恢复故障 `BAD_LENGTH`，不写 `requires`)* | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.from_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.len` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.cap` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.is_empty` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.as_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | `O(1)` 借出只读 UTF-8 视图 `str`（`selfPlace` 冻结宿主） | `R02 §3.4`, `R09 §3.1` |
+| `StringBuf.as_bytes` | `现行` | 阶段 1 (`P-06` `P06-2`) | `O(1)` 借出只读字节切片视图 `[]u8`（`selfPlace` 冻结宿主） | `R02 §3.4`, `R09 §3.1` |
+| `StringBuf.byte_at` | `现行` | 阶段 1 (`P-06` `P06-2`) | 越界恒触发 `INDEX_OUT_OF_BOUNDS` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.is_char_boundary` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.reserve` | `现行` | 阶段 1 (`P-06` `P06-2`) | *(负增量或溢出恒触发可恢复故障 `BAD_LENGTH`，不写 `requires`)* | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.shrink_to_fit` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.clear` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.truncate` | `现行` | 阶段 1 (`P-06` `P06-2`) | 负长度报 `BAD_LENGTH`；非 UTF-8 码点边界返 `err(StrError.InvalidUtf8Boundary)` 且原缓冲不变 | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.push_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.push_char` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.to_string` | `现行` | 阶段 1 (`P-06` `P06-2`) | — | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf.into_string` | `现行` | 阶段 1 (`P-06` `P06-2`) | `len == 0` 释放旧块返静态空串；`cap == len` 原地冻结；`cap > len` 强制收缩至精确 `8 + byte_len` | `R02 §3.4`, `RT-Vol.1 §2.3` |
 
 ## 4. 声明蓝图
 
@@ -154,6 +173,8 @@ impl Ord for String { pub fn cmp(self, other: String) -> Ordering }
 impl Hash for String { pub fn hash(self) -> u32 }
 impl Default for String { pub fn default() -> String }
 impl Clone for String { pub fn clone(self) -> String }
+impl Display for String { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for String { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(view, ownership = "View", layout = "fields")
 pub struct str {
@@ -200,6 +221,8 @@ impl Eq for str { pub fn eq(self, other: str) -> bool }
 impl Ord for str { pub fn cmp(self, other: str) -> Ordering }
 impl Hash for str { pub fn hash(self) -> u32 }
 impl Default for str { pub fn default() -> str }
+impl Display for str { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for str { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
 pub struct literal {
@@ -240,4 +263,64 @@ impl Ord for literal { pub fn cmp(self, other: literal) -> Ordering }
 impl Hash for literal { pub fn hash(self) -> u32 }
 impl Default for literal { pub fn default() -> literal }
 impl Clone for literal { pub fn clone(self) -> literal }
+impl Display for literal { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for literal { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
+
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
+pub struct StringBuf {
+  data: raw(mut) u8,
+  len_and_flags: usize,
+  cap: isize,
+}
+
+impl StringBuf {
+  pub fn new() -> StringBuf
+    ensures result.len() == 0 && result.cap() == 0
+  pub fn with_capacity(cap: isize) -> StringBuf
+    ensures result.len() == 0 && result.cap() >= cap
+  pub fn from_str(s: str) -> StringBuf
+    ensures result.len() == s.len()
+  pub fn len(self) -> isize
+    ensures result >= 0
+  pub fn cap(self) -> isize
+    ensures result >= self.len()
+  pub fn is_empty(self) -> bool
+    ensures result == (self.len() == 0)
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn as_str(self) -> str
+    ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn as_bytes(self) -> []u8
+    ensures result.len() == self.len()
+  pub fn byte_at(self, i: isize) -> u8
+    requires 0 <= i && i < self.len()
+  pub fn is_char_boundary(self, i: isize) -> bool
+  pub fn reserve(mut self, additional: isize)
+    ensures self.cap() >= old(self.len()) + additional
+  pub fn shrink_to_fit(mut self)
+    ensures self.cap() >= self.len() && self.len() == old(self.len())
+  pub fn clear(mut self)
+    ensures self.len() == 0
+  pub fn truncate(mut self, new_len: isize) -> void ! StrError
+  pub fn push_str(mut self, s: str)
+    ensures self.len() == old(self.len()) + s.len()
+  pub fn push_char(mut self, c: char)
+    ensures self.len() == old(self.len()) + c.len_utf8()
+  pub fn to_string(self) -> String
+    ensures result.len() == self.len()
+  pub fn into_string(own self) -> String
+    ensures result.len() == self.len()
+}
+
+impl Default for StringBuf { pub fn default() -> StringBuf }
+impl Clone for StringBuf { pub fn clone(self) -> StringBuf }
+impl Eq for StringBuf { pub fn eq(self, other: StringBuf) -> bool }
+impl Ord for StringBuf { pub fn cmp(self, other: StringBuf) -> Ordering }
+impl Hash for StringBuf { pub fn hash(self) -> u32 }
+impl FmtWrite for StringBuf {
+  pub fn write_str(mut self, s: str) -> void ! FmtError
+  pub fn write_char(mut self, c: char) -> void ! FmtError
+}
+impl Display for StringBuf { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for StringBuf { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 ```

@@ -76,6 +76,8 @@ impl<T: Boxable> OwnedHandle<T> {
   pub fn is_borrowed(self) -> bool
 }
 
+impl<T: Boxable> Debug for OwnedHandle<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
+
 @builtin(ref_ctor, syntax = "handle T", ownership = "TrivialCopy", layout = "fields", stage = "mvp")
 struct WeakHandle<T: Boxable> {
   idx: u32,
@@ -92,12 +94,17 @@ impl<T: Boxable> WeakHandle<T> {
 impl<T: Boxable> Eq for WeakHandle<T> { pub fn eq(self, other: handle T) -> bool }
 impl<T: Boxable> Default for WeakHandle<T> { pub fn default() -> handle T }
 impl<T: Boxable> Clone for WeakHandle<T> { pub fn clone(self) -> handle T }
+impl<T: Boxable> Debug for WeakHandle<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "borrow T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp")
 struct BorrowGuard<T: Boxable> {}
 
+impl<T: Boxable> Debug for BorrowGuard<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
+
 @builtin(ref_ctor, syntax = "borrow(mut) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp")
 struct BorrowMutGuard<T: Boxable> {}
+
+impl<T: Boxable> Debug for BorrowMutGuard<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(builtin_error, type_key = "builtin.ArenaError", stage = "mvp")
 pub error ArenaError {
@@ -133,6 +140,7 @@ impl<T> GcRef<T> {
 impl<T> Eq for GcRef<T> { pub fn eq(self, other: gc T) -> bool }
 impl<T> Hash for GcRef<T> { pub fn hash(self) -> u32 }
 impl<T> Clone for GcRef<T> { pub fn clone(self) -> gc T }
+impl<T> Debug for GcRef<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "gc(weak) T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")
 struct GcWeak<T: Boxable> {
@@ -149,6 +157,7 @@ impl<T: Boxable> GcWeak<T> {
 impl<T: Boxable> Eq for GcWeak<T> { pub fn eq(self, other: gc(weak) T) -> bool }
 impl<T: Boxable> Default for GcWeak<T> { pub fn default() -> gc(weak) T }
 impl<T: Boxable> Clone for GcWeak<T> { pub fn clone(self) -> gc(weak) T }
+impl<T: Boxable> Debug for GcWeak<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "raw T", ownership = "TrivialCopy", layout = "fields", stage = "mvp")
 struct RawPtr<T> {
@@ -168,6 +177,7 @@ impl<T> RawPtr<T> {
 impl<T> Eq for RawPtr<T> { pub fn eq(self, other: raw T) -> bool }
 impl<T> Hash for RawPtr<T> { pub fn hash(self) -> u32 }
 impl<T> Clone for RawPtr<T> { pub fn clone(self) -> raw T }
+impl<T> Debug for RawPtr<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "raw(mut) T", ownership = "TrivialCopy", layout = "fields", stage = "mvp")
 struct RawMutPtr<T> {
@@ -189,4 +199,5 @@ impl<T> RawMutPtr<T> {
 impl<T> Eq for RawMutPtr<T> { pub fn eq(self, other: raw(mut) T) -> bool }
 impl<T> Hash for RawMutPtr<T> { pub fn hash(self) -> u32 }
 impl<T> Clone for RawMutPtr<T> { pub fn clone(self) -> raw(mut) T }
+impl<T> Debug for RawMutPtr<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 ```

@@ -1,0 +1,11 @@
+// case: E0218-N5
+// spec: reference/04_errors_and_effects.md §2.3 (P-06 v2.2 §3.3.2)
+// expect: E0218
+// mode: run
+// milestone: M2
+
+impl Display for AnyError {
+  pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    return out.write_str("any")
+  }
+}

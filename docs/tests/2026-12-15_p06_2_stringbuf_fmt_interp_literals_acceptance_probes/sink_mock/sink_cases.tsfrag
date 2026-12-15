@@ -1,0 +1,46 @@
+// ===== claude-acceptance 复核轮留出：@std_fmt_sink 路径 =====
+{
+  const cases: readonly (readonly [string, boolean, string])[] = [
+    ["K1 成员导入 write + 槽内 mut 宿主", true, `module app\nimport std.fmt.{write}\nfn bump(mut sb: StringBuf) -> isize {\n  sb.push_str("abc")\n  return sb.len()\n}\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return write(mut sb, f"{bump(mut sb)}")\n}\n`],
+    ["K2 writeln 自借用 f\"{sb}\"", true, `module app\nimport std.fmt\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.writeln(mut sb, f"{sb}")\n}\n`],
+    ["K3 瞬时只读 len/is_empty（期望放行）", true, `module app\nimport std.fmt\nfn ok() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{sb.len()}-{sb.is_empty()}")\n}\n`],
+    ["K4 字段 out + 槽内 mut 同字段", false, `module app\nimport std.fmt\nstruct Hd { pub sb: StringBuf, pub n: i64 }\nfn bump(mut sb: StringBuf) -> isize {\n  sb.push_str("abc")\n  return sb.len()\n}\nfn bad() -> void ! FmtError {\n  var hd = Hd { sb: StringBuf.new(), n: 1 }\n  return fmt.write(mut hd.sb, f"{bump(mut hd.sb)}")\n}\n`],
+    ["K5 字段 out + 槽读兄弟字段（对照 h(mut hd.sb, hd.n)）", false, `module app\nimport std.fmt\nstruct Hd { pub sb: StringBuf, pub n: i64 }\nfn ok() -> void ! FmtError {\n  var hd = Hd { sb: StringBuf.new(), n: 1 }\n  return fmt.write(mut hd.sb, f"{hd.n}")\n}\n`],
+    ["K6 槽内块里 own 宿主", true, `module app\nimport std.fmt\nfn eat(own sb: StringBuf) -> isize { return sb.len() }\nfn bad(c: bool) -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{if c { eat(own sb) } else { 0 }}")\n}\n`],
+    ["K8 嵌套调用只读形参读宿主 count(sb)（期望放行）", true, `module app\nimport std.fmt\nfn count(s: StringBuf) -> isize { return s.len() }\nfn ok() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"n={count(sb)}")\n}\n`],
+    ["K9 普通函数对照 h(mut sb, f\"{count(sb)}\")", true, `module app\nfn count(s: StringBuf) -> isize { return s.len() }\nfn h(mut sb: StringBuf, s: str) -> isize { return s.len() }\nfn ok() -> isize {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return h(mut sb, f"n={count(sb)}")\n}\n`],
+    ["K10 嵌套调用只读视图实参 id(sb.as_str())", true, `module app\nimport std.fmt\nfn id(s: str) -> str { return s }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{id(sb.as_str())}")\n}\n`],
+    ["K7 嵌套插值里 mut 宿主", false, `module app\nimport std.fmt\nfn bump(mut sb: StringBuf) -> isize {\n  sb.push_str("abc")\n  return sb.len()\n}\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"<{f"{bump(mut sb)}".len()}>")\n}\n`],
+  ];
+  for (const [label, paired, src] of cases) {
+    const { pkg, appMod } = buildMockStdFmtPackage(src, paired);
+    const ds = checkModule(appMod.file, [], null, pkg).filter((d) => !d.code.startsWith("W"));
+    console.log(`${label}${paired ? "（配对 .jni）" : "（单 .jn）"}: ${ds.map((d) => d.code).join(",") || "零诊断"}`);
+  }
+}
+
+// K8 执行（jrt + C99 审计）
+{
+  const src = `module app\nimport std.fmt\nfn count(s: StringBuf) -> isize { return s.len() }\npub fn run_k8() -> i64 {\n  var sb: StringBuf = StringBuf.from_str("xy")\n  val r: void ! FmtError = fmt.write(mut sb, f"|n={count(sb)}")\n  if !(r is ok(_)) { return -1 }\n  if sb.as_str() != "xy|n=2" { return -2 }\n  return 8\n}\n`;
+  const { pkg, appMod, stdMod, stdBpFile } = buildMockStdFmtPackage(src, true);
+  const k8rep = checkModuleReport(appMod.file, [], null, pkg);
+  console.log(`K8-exec check: ${k8rep.diagnostics.filter((d) => !d.code.startsWith("W")).map((d) => d.code).join(",") || "clean"}`);
+  const inputs = [
+    { file: stdMod.bpPath!, ast: coreOf(stdBpFile!) },
+    { file: stdMod.implPath!, ast: coreOf(stdMod.implFile!) },
+    { file: appMod.path, ast: coreOf(appMod.file) },
+  ];
+  const ld = load(inputs, undefined, pkg);
+  let rv: unknown;
+  const out = runOne(ld, "run_k8", () => { rv = ld.fns["run_k8"]!(); return rv as never; });
+  console.log(`K8-exec jrt: ${out.kind} ${out.detail ?? ""} rv=${String(unwrapJrtInt(rv))}`);
+  const dir = mkdtempSync(join(tmpdir(), "k8_"));
+  const gen = generateC99Program(
+    { files: [coreOf(stdMod.implFile!), coreOf(appMod.file)], blueprintFiles: [coreOf(stdBpFile!)], entryBlueprintFiles: [], entryFile: appMod.path, targetPtrBytes: 8 },
+    { entryMode: { kind: "fn", fnName: "run_k8" }, auditAlloc: true },
+  );
+  const b = buildC99Binary(gen, { outputPath: join(dir, "k8bin"), cacheDir: join(dir, "cache") });
+  const r = runC99Binary(b.binaryPath, { auditAlloc: true });
+  console.log(`K8-exec c99: exit=${r.exitCode} stdout=${r.stdout.trim()} live=${r.auditLiveAllocs}`);
+  rmSync(dir, { recursive: true, force: true });
+}

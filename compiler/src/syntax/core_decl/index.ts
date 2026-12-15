@@ -3,7 +3,7 @@
 // module / import / pub / pkg / error / enum / struct / trait / impl
 // ============================================================================
 
-import { mergeSpans } from "../../frontend/span.ts";
+import { mergeSpans, type SourceSpan } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type {
   Attribute,
@@ -19,7 +19,7 @@ import type {
   Visibility,
 } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
-import { E0110, E0501, FIX_E0110, FIX_E0501 } from "../../frontend/forbid.ts";
+import { E0110, E0501, FIX_E0105, FIX_E0110, FIX_E0501 } from "../../frontend/forbid.ts";
 import { ATTRIBUTES } from "../../attributes/registry.gen.ts";
 
 /** ModulePath = Ident {"." Ident}（S4）；`::` 报 E0110 后按 `.` 继续 */
@@ -222,6 +222,28 @@ function parseEnumDecl(p: Parser, vis: Visibility | null, attrs: readonly Attrib
   return { kind: "EnumDecl", attrs, vis, name: name.value, typeParams, variants, span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()) };
 }
 
+/** 递归检查常量初值子树是否出现插值字符串字面量（P-06 v2.2 §3.1.2、R01 §2.3、R14 §1.6：禁入 const 初值，统一报 E0105） */
+function findInterpStringSpan(node: unknown): SourceSpan | null {
+  if (node === null || node === undefined || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = findInterpStringSpan(item);
+      if (hit !== null) return hit;
+    }
+    return null;
+  }
+  const rec = node as Record<string, unknown>;
+  if (rec["kind"] === "InterpStringExpr" && rec["span"] !== undefined) {
+    return rec["span"] as SourceSpan;
+  }
+  for (const [k, v] of Object.entries(rec)) {
+    if (k === "span") continue;
+    const hit = findInterpStringSpan(v);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
 /** ConstDecl = [AttributeList] [Visibility] "const" Ident ":" TypeExpr "=" Expr（P-17 §4.1） */
 function parseConstDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl & { kind: "ConstDecl" } {
   const kw = p.expect("const");
@@ -230,6 +252,10 @@ function parseConstDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
   const type = p.parseTypeExpr();
   p.expect("=", "const 初值 `=`（编译期常量必须写出 `= Expr`，next/00 §2.4）");
   const value = p.parseExpr(0);
+  const interpSpan = findInterpStringSpan(value);
+  if (interpSpan !== null) {
+    p.noteParseError("插值字符串字面量禁止出现在 const 常量初值中（R01 §2.3、R14 §1.6）。", FIX_E0105, interpSpan);
+  }
   return { kind: "ConstDecl", attrs, vis, name: name.value, type, value, span: mergeSpans(attrs[0]?.span ?? kw.span, value.span) };
 }
 

@@ -142,3 +142,142 @@
    - 将 [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 中 `G-62` 标为 `待验收`（写明落点提交/单号）；
    - 同步 `docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md` 卷首状态行与 `docs/design/specs/proposal/README.md` `P-06` 行（标注 `P06-2` 自检通过、待独立验收，`P06-3` 待后续切片）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*）
+
+- **选择：** A（（推荐）以已拍板 P-06 v2.2 为全部 8 处唯一口径，并放行 fv/ 6 行最小失败关闭补齐后直接开跑实现）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-15 14:11:08 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与分支**：`agy-code`；分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`（基线 `develop`）
+- **核心提交**：
+  - `3dc250d92`：P06-2 规范、四真值源、前端/语义/所有权、`jrt` 与 C99 运行时/双后端、23 条 `spec_corpus` 与 T21 双后端套件全量落地
+  - `6841b6d18`：修复 `checkErasureLeaf` 裸泛型形参 `E0512` 漏报并补全 3 份历史探针 `impact-predict`
+  - `901c9ef32`：修复回归门禁 E16/E18/E23/E34/E49 的 5 处问题（主控自检入账提交）
+- **实测验证结果（提交 `901c9ef32`，`node tools/orchestrator.ts verify` 主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 处预测外变化；`patch_census` `S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`，0 裸 `R<N>` 注释）；
+  - `regress`：**50 / 50 全部通过**（含四 `*-check`、`E16` `spec_corpus` 3519/3519、`E18` `jrt_tests` 149/149、`E19` `tsc` 0 错、`E23` 差分 0 健全性缺陷、`E34` 能力缺口 0 新发现、`E42` `formal_diff` 149/149 + 258/258、`E48` `c99_rt` 13/13 含 `JENNY_RT_AUDIT_ALLOC=1` & ASan/UBSan、`E49` `c99_abi_lower_tests` 21/21 含新增 T21 `p06_2_fmt_interp_tests` 6/6 双端 `auditLiveAllocs === 0`、`E50` 双后端黄金差分 `runtimeDiffPassed=86, failed=0` + GCC 常驻档通过）；
+  - `regress --catalog`：**一致**；
+  - `docs_audit.ts`：**0 断链**；
+  - 独立模糊种子 `783879000`（已登记 `docs/orchestrator/batches/B-20261215-p06-2/fuzz_seeds.json`）：`--n 3000` 跑出 2015 变异体，**0 健全性缺陷 / 0 审计缺陷**；
+  - 导出副本 5 刀撤回变异（M1 `StringBuf.into_string` 收缩 / M2 `@std_fmt_sink` `E0106` 别名 / M3 `Temp_stmt` `E0207` / M4 `pub`-only `Debug` 私有遮蔽 / M5 `f32` binary32 最短往返）：**5 / 5 全部击杀**。
+- **台账与提案同步**：
+  - `docs/ledger/spec_gap_ledger.md`：`G-62` 已标为 `待验收` 并追加状态轨迹；
+  - `docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md` 与 `docs/design/specs/proposal/README.md` 已同步标注 `P06-2` 自检通过、待独立验收。
+- **详细任务日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)（含 FC-1～FC-16 逐项落点与根治分类）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期**：`claude-acceptance`，2026-12-15；验收对象 `4585f3c7`（实施末次提交 `901c9ef32`）
+- **报告**：[`docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance.md`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance.md)；留出探针 [`2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/)
+- **门禁**：主控实测 `regress --full --fast` 52/52、`--catalog` 一致、`impact_scan` 0 处预测外、新种子 fuzz `783879001` / `783879002` 0 缺陷；验收线 4 刀撤回变异全部变红。
+- **退回原因（本单引入的健全性缺陷 1 处）**：`verify/ownership/flow.ts` `case "interp"` 在检查插值槽时用 `withoutTopCallReserve` 整体移除了外层调用的借用预约（对所有调用生效，不限 `@std_fmt_sink`），只检查槽的结果是否与预约相交，没检查槽内部的 `mut` / `own` / 写操作。于是 `g(v.as_mut_slice(), f"{grow(mut v)}")`、`h(mut sb, f"{eat(own sb)}")`、`gv(v.as_slice(), f"{clr(mut v)}")` 零诊断放行，`jrt` 报 `EXCLUSIVE_VIOLATION` / `STALE_REF`，C99 ASan 报 heap-use-after-free；同形无插值写法报 `E0106`。
+- **返工清单**（详见报告 §5）：
+  - **R1（健全性，必修）**：槽内 `mut` 借用、`own` 移交和写操作仍须与外层调用预约做冲突检查并报 `E0106`，只对瞬时只读、结果非视图的借用保留两阶段例外；探针 `sound/s01`、`s02` 须被拒，`s03` 的 `t_bump` 与 `base_bump` 同判；`spec_corpus` `E0106` 目录按一个分支一个文件补反例，`@std_fmt_sink` 模拟夹具补槽内 `mut` 宿主一例；`impact-predict` 列入上述 3 个探针。
+  - **R2（规范一致）**：`const` 初值写插值串现报 `E0344`，按 `P-06 v2.2 §3.1.2` 与本单写入的 `R01 §2.3` / `R14 §1.6` 改报 `E0105`（或先走规范修订请用户裁定）；`impact-predict` 列入探针 `neg/lex_n9.jn`。
+  - **R3（双后端单一真值源）**：`@std_fmt_sink` 识别收敛为 `core/ast.ts` 单一辅助函数供 `jrt` 与 C99 共用，同时判 `pkgId` 并读取配对 `.jni` 蓝图属性；补 `.jni` 属性 + `.jn` 实现的模拟夹具双后端单测。
+- 返工方须在本文末追加 `## 完成情况汇总（返工）`。本轮结论为退回，验收线未追加 `G-62` 台账与 `P-06` 提案的验收状态。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与分支**：`agy-code`（返工轮）；分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`（基线 `develop`）
+- **返工代码提交**：`4be704c20`（`[agy-code] fix(ownership+parser+backend): 根治 P06-2 验收返工三项（插值槽预约健全性 / const 初值 E0105 / @std_fmt_sink 单源）`）
+- **返工清单闭环情况（3/3 全部根本解决，0 项临时补丁）**：
+  - **R1（健全性）**：删除 `freeze.ts#withoutTopCallReserve`，`flow.ts` `case "interp"` 完整保持外层调用预约栈、`bind.ts#checkAssign` 同步校验外层 `callReserve`；仅对经 `core/ast.ts#stdFmtSinkKindOf` 识别并透传至 `FnSig.stdFmtSink` 的 `@std_fmt_sink` 调用，按既有两阶段语义将第 0 实参预订为 `"reservedMut"`，放行 `sb.len()` 等瞬时只读非视图借用。实测验收探针 `sound/s01` 报 `E0106`、`sound/s02`（`t_own` 报 `E0201`、`t_roview` 报 `E0106`）、`sound/s03` 6/6 全报 `E0106` 与无插值写法完全同判；`E0106/` 新增 3 条单分支反例（`E0106-N108/N109/N110`）、`E0201/` 新增 `E0201-N89`，`T6` 补齐 `@std_fmt_sink` 槽内 `mut`（`E0106`）与 `own`（`E0201`）反例；现有正例（`T6`、`E0311-P4`、`E0207-P41/P42`、`E0515-P51`）全部通过。
+  - **R2（规范一致）**：`syntax/core_decl/index.ts#parseConstDecl` 递归拦截 `const` 初值中的插值串并统一报 `E0105`（对齐 `P-06 v2.2 §3.1.2`、`R01 §2.3`、`R14 §1.6`）；实测 `neg/lex_n9.jn` 报 1 条 `E0105`（零级联 `E0344`）；新增 `E0105-N60.jn` 与 `E0105-N61.jn`。
+  - **R3（双后端单一真值源）**：收敛为 `core/ast.ts#stdFmtSinkKindOf(fn, blueprint?, pkgId?)` 唯一入口（同判 `pkgId === STD_PKG_ID` 且兼读配对 `.jni` 蓝图），`js/gen.ts` 删除私有实现改调单源、`c99/context.ts` 收录带 `@std_fmt_sink` 的 `.jni` 自由函数、`c99/emit_call.ts` 透传配对蓝图；`T6` 新增 `.jni` 声明属性 + `.jn` 实现 + 成员导入（`import std.fmt.{write}`）模拟 `std.fmt` 双后端流式降级单测（含 `FailDisp` 双端一致返回 `err(FmtError.SinkFailed)`、C99 `auditLiveAllocs === 0`）。
+- **提交态实测结果（提交 `4be704c20`，`node tools/orchestrator.ts verify` 主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 处预测外变化；`patch_census` `S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`，0 裸 `R<N>` 注释）；
+  - `regress`：**52 / 52 全部通过**；
+  - `regress --catalog`：**一致**；
+  - `docs_audit.ts`：**0 断链**。
+- **详细返工日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) §11。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收线与日期**：`claude-acceptance`，2026-12-15。验收对象 `49590246`，返工代码提交 `4be704c20`。
+- **报告**：[`docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)。留出探针在同名 `_probes/` 目录，本轮新增 `rework/`、`sink_mock/`、`sound/s04`。
+- **门禁**：
+  - 主控实测 `regress --full --fast` 52 / 52，`--catalog` 一致。
+  - `impact_scan` 预测外变化 0。
+  - 新种子 fuzz `783879003` / `783879004` 均 0 缺陷。
+- **首轮三项已根本解决，本单健全性缺陷为 0**：
+  - R1：`sound/s01`～`s03` 全部翻转为拒绝，与无插值写法同判。另写了 10 个槽内变体和 10 个 `@std_fmt_sink` 模拟用例，全部符合期望。
+  - R2：`const` 初值中的插值串统一报 `E0105`。
+  - R3：`core/ast.ts#stdFmtSinkKindOf` 成为单一入口，双后端配对 `.jni` 已实测通过。
+- **退回原因：漏测。** 4 刀撤回变异中有 2 刀存活，全部门禁仍绿：
+  - V2：`@std_fmt_sink` 第 0 实参改回普通 `mut` 预约（关掉 `isStdFmtSinkInterp`）。
+  - V4：去掉 `bind.ts#checkAssign` 新增的外层调用预约检查。这项检查顺手修好了一个基线既有的 UAF，本轮新登记为台账 `D480`，状态“开放”。
+- **返工清单**（详见报告 §6）：
+  - **RW-1**：在 T6 或 `spec_corpus` 补正例 `fmt.write(mut sb, f"n={count(sb)}")`（零诊断，最好双后端执行），并补普通函数对照 `h(mut sb, f"n={count(sb)}")`（报 `E0106`）。撤回两阶段放行后，这组用例必须变红。
+  - **RW-2**：在 `spec_corpus/E0106` 按“一个分支一个文件”补普通调用实参块内赋值反例：变量、字段、整体重绑、`match` 臂各一，外加插值槽单行块赋值一例（形态见探针 `sound/s04`、`rework/r03`）。撤回 `checkAssign` 预约检查后，这些用例必须变红。
+  - **RW-3**：在日志 `impact-predict` 补列本轮新探针。
+    - `expected_new_reject`：`sound/s04_block_assign_in_arg.jn`。
+    - `expected_other_change`：`rework/r01`、`r02`、`r03`、`r04_const_c3`、`r04_const_c5`。
+    - 以 `impact_scan` 实跑为准。
+  - **RW-4**：日志写明顺手修复 `D480` 的修法性质和锁死用例；在 `D480` 状态轨迹追加 `→ **已修，待独立验收**`。
+- 本轮结论为退回，验收线没有追加 `G-62` 台账、`P-06` 提案的验收状态，也没有勾选 `todo.md`。返工方完成后，在本文末追加 `## 完成情况汇总（返工 2）`。
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与分支**：`agy-code`（返工 2 轮）；分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`（基线 `develop`）
+- **返工 2 提交**：`204e27d59`（`[agy-code] test(ownership+c99): 补齐 @std_fmt_sink 两阶段放行与 D480 块内赋值 7 条锁死用例并更新 impact-predict`）
+- **返工清单闭环情况（RW-1～RW-4 全部闭环）**：
+  - **RW-1**：`compiler/tests/c99/p06_2_fmt_interp_tests.ts` T6 `run_paired_sink` 新增 `fmt.write(mut sb, f",n={count(sb)}")` 双后端（`jrt` + C99 `auditLiveAllocs === 0`）零诊断正例，并补普通函数对照反例 `h(mut sb, f"n={count(sb)}")`（T6 与 `E0106-N111.jn` 均报 `E0106`）；导出副本撤回变异 V2（关掉 `call.ts#isStdFmtSinkInterp`）实测退出码 `1` 立即击杀。
+  - **RW-2**：`compiler/tests/spec_corpus/E0106/` 按一个分支一个文件新增 5 条反例锁死 `D480`（`E0106-N112.jn` 变量赋值、`E0106-N113.jn` 字段赋值、`E0106-N114.jn` 整体重绑、`E0106-N115.jn` `match` 臂块内赋值、`E0106-N116.jn` 插值槽内单行块赋值）；导出副本撤回变异 V4（撤回 `bind.ts#checkAssign` 外层 `callReserve` 检查）实测退出码 `1` 立即击杀。
+  - **RW-3**：任务日志 `impact-predict` 已补列 `sound/s04_block_assign_in_arg.jn`（`expected_new_reject`）与 `rework/r01_slot_variants.jn`、`rework/r02_field_sibling_pair.jn`、`rework/r03_slot_block_assign.jn`、`rework/r04_const_c3.jn`、`rework/r04_const_c5.jn`（`expected_other_change`），`impact_scan` 实跑 0 处预测外变化。
+  - **RW-4**：任务日志 §12 已写明 `bind.ts#checkAssign` 顺手**根本解决** `D480` 及全部锁死用例；[`docs/ledger/compiler.md`](../ledger/compiler.md#d480) `D480` 总览状态已更新为 `待验收` 并在状态轨迹追加 `→ **已修，待独立验收**`。
+- **提交态实测结果（提交 `204e27d59`，`node tools/orchestrator.ts verify` 主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 处预测外变化；`patch_census` `S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`）；
+  - `regress`：**52 / 52 全部通过**；
+  - `regress --catalog`：**一致**；
+  - `docs_audit.ts`：**0 断链**。
+- **详细返工 2 日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) §12。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期**：`claude-acceptance`，2026-12-15，第 2 轮返工复核；验收对象 `dad9c9d8`，返工 2 提交 `204e27d59`。
+- **报告**：[`docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md)。留出探针在同名 `_probes/` 目录，本轮新增 `rework/r05`。
+- **门禁**（主控实测）：
+  - `regress --full --fast` 52 / 52，`--catalog` 一致。
+  - `impact_scan` 预测外变化 0。
+  - 新种子 fuzz `783879005` / `783879006` 均为 0 缺陷。
+- **返工 2 闭环**：
+  - RW-1～RW-4 全部完成。
+  - 上轮存活的两刀撤回变异，本轮由验收线独立复做，均被精准击杀：
+    - V2（关掉 `@std_fmt_sink` 两阶段放行）：T6 新增的 `count(sb)` 正例变红。
+    - V4（关掉 `checkAssign` 外层预约检查）：`E0106-N112`～`N116` 共 5 条变红。
+  - 新探针 `r05` 覆盖复合赋值与下标赋值两种变体，均报 `E0106`，基线同样漏检。
+- **本单健全性缺陷**：0。
+- **台账与提案收尾**：
+  - `G-62` 与 `D480` 的状态轨迹追加“已验收（根本）”，总览状态改为“已验收”。
+  - `P-06` 提案状态行与提案总表追加“本单部分已验收”（`P06-3` 待后续切片）。
+  - `todo.md` 无本单专属待办，未改动。
+- **告知**：
+  - `D480` 为基线既有缺陷，由本单顺手根本修复并关闭。
+  - fuzz 不覆盖插值串与实参块内赋值形态。
+  - 32 位 C99 未实测。
+  - 字段不敏感与数组长度位 `E0344` 属既有保守口径。

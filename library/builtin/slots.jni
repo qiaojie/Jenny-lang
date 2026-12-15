@@ -59,6 +59,7 @@ pub enum SlotPut<T: NonView> {
 impl<T: NonView + Eq> Eq for SlotPut<T> { pub fn eq(self, other: SlotPut<T>) -> bool }
 impl<T: NonView + Eq + Hash> Hash for SlotPut<T> { pub fn hash(self) -> u32 }
 impl<T: NonView + Clone> Clone for SlotPut<T> { pub fn clone(self) -> SlotPut<T> }
+impl<T: NonView + Debug> Debug for SlotPut<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct SlotBuf<T: NonView> {
@@ -98,6 +99,8 @@ impl<T: NonView> SlotBuf<T> {
   @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
   pub fn (mut self, idx: isize, item: T)
 }
+
+impl<T: NonView> Debug for SlotBuf<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "inline_buf")
 pub struct InlineBuf<T: NonView, const N: isize> {
@@ -169,4 +172,5 @@ impl<T: NonView, const N: isize> InlineBuf<T, N> {
 
 impl<T: NonView, const N: isize> Default for InlineBuf<T, N> { pub fn default() -> InlineBuf<T, N> }
 impl<T: NonView + Clone, const N: isize> Clone for InlineBuf<T, N> { pub fn clone(self) -> InlineBuf<T, N> }
+impl<T: NonView + Debug, const N: isize> Debug for InlineBuf<T, N> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 ```

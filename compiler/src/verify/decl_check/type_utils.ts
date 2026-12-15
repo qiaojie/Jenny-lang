@@ -76,7 +76,7 @@ export const TYPE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 export const EXPR_KINDS: ReadonlySet<string> = new Set([
-  "LiteralExpr", "IdentExpr", "SelfExpr", "ResultExpr", "NullExpr", "OldExpr",
+  "LiteralExpr", "InterpStringExpr", "IdentExpr", "SelfExpr", "ResultExpr", "NullExpr", "OldExpr",
   "UnaryExpr", "OwnExpr", "BinaryExpr", "IsTestExpr", "DivergeExpr", "CallExpr",
   "IndexExpr", "FieldExpr", "OptChainExpr", "PropagateExpr", "AwaitExpr", "CastExpr",
   "CatchExpr", "IfExpr", "MatchExpr", "ClosureExpr", "ConstructExpr",
@@ -360,11 +360,11 @@ export const substTypeParams = (
 ): TypeExpr => substTypeParamsStatic(t, params, args, projTraitLookup);
 
 export const wrapBuiltinRet = (okRet: TypeExpr | null, err: string | null, span: SourceSpan): TypeExpr | null => {
-  if (okRet === null) return null;
   if (err === null) return okRet;
+  const ok = okRet ?? ({ kind: "TypeName", path: ["void"], segArgs: [[]], span } as TypeExpr);
   return {
     kind: "TypeResult",
-    ok: okRet,
+    ok,
     error: {
       kind: "ErrorSingle",
       target: { kind: "TypeName", path: [err], segArgs: [[]], span },
@@ -437,7 +437,7 @@ export const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
 };
 
 export const BUILTIN_HOSTS: ReadonlySet<string> = new Set([
-    "Vec", "SlotBuf", "SlotPut", "InlineBuf", "String", "str", "literal", "AnyError", "BumpArena",
+    "Vec", "SlotBuf", "SlotPut", "InlineBuf", "String", "StringBuf", "str", "literal", "AnyError", "BumpArena",
     "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS_ACTIVE.map((e) => e.name), ...SCALARS,
 ]);
 

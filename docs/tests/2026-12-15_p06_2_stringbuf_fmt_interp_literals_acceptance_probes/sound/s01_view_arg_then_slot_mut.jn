@@ -1,0 +1,24 @@
+// S01（维度 1 本地·健全性）：期望 check 报 E0106（同形无插值写法基线即报 E0106）；实测零诊断放行，jrt EXCLUSIVE_VIOLATION、C99 ASan heap-use-after-free
+fn grow(mut v: Vec<i64>) -> i64 {
+  var i: i64 = 0
+  while i < 100 {
+    v.push(i)
+    i = i + 1
+  }
+  return 7
+}
+fn g(out: mut []i64, s: str) -> i64 {
+  out[0] = 99
+  return s.len()
+}
+fn g2(out: mut []i64, n: i64) -> i64 {
+  out[0] = 99
+  return n
+}
+// 对照：无插值的同形调用
+// 插值槽内 mut 借用宿主
+pub fn t() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"{grow(mut v)}")
+}

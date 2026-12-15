@@ -208,6 +208,7 @@ function nonViewBorrowOf(ctx: OwnershipCtx, e: BcExpr, name: string, viaNonView 
       return e.arms.some((arm) => arm.some(walkSt));
     }
     case "literal":
+    case "interp":
     case "opaque":
       return false;
     default:
@@ -427,7 +428,7 @@ function buildReserveEntry(ctx: OwnershipCtx, e: BcExpr, mode: "mut" | "read" | 
         if (cur.callee.kind === "field") collectImmediate(cur.callee.target);
         for (const a of cur.args) {
           const at = tyOf(ctx, a.expr);
-          if (at === null || isViewTy(ctx, at) || a.mode === "mut") collectImmediate(a.expr);
+          if (at === null || isViewTy(ctx, at) || a.mode === "mut" || toDyn(ctx, a.expr) !== null) collectImmediate(a.expr);
         }
         return;
       }
@@ -441,6 +442,14 @@ function buildReserveEntry(ctx: OwnershipCtx, e: BcExpr, mode: "mut" | "read" | 
       }
       if (cur.kind === "seq") {
         for (const x of cur.exprs) collectImmediate(x);
+        return;
+      }
+      if (cur.kind === "interp") {
+        for (const s of cur.slots) {
+          if (rootPath(ctx, s) !== null || !provenNonViewExpr(ctx, s)) {
+            collectImmediate(s);
+          }
+        }
         return;
       }
       if (!provenNonViewExpr(ctx, cur)) {

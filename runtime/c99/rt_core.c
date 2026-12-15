@@ -62,6 +62,7 @@ static const char* const g_fault_names[JN_FAULT_COUNT] = {
     "GC_CYCLE_LEAK_DETECTED",
     "EXCLUSIVE_VIOLATION",
     "FFI_BOUNDARY_FAULT",
+    "FORMAT_ERROR_IN_MEMORY",
 };
 
 static const jn_fault_level_t g_fault_levels[JN_FAULT_COUNT] = {
@@ -83,6 +84,7 @@ static const jn_fault_level_t g_fault_levels[JN_FAULT_COUNT] = {
     JN_FAULT_LEVEL_MINOR,       /* GC_CYCLE_LEAK_DETECTED */
     JN_FAULT_LEVEL_RECOVERABLE, /* EXCLUSIVE_VIOLATION */
     JN_FAULT_LEVEL_FATAL,       /* FFI_BOUNDARY_FAULT */
+    JN_FAULT_LEVEL_RECOVERABLE, /* FORMAT_ERROR_IN_MEMORY */
 };
 
 static jn_domain_ctx_t g_domain = {
@@ -913,6 +915,477 @@ jn_str_t __jn_str_concat(jn_str_t a, jn_str_t b) {
     JN_SAFE_MEMCPY((uint8_t*)out.ptr, a.ptr, la);
     JN_SAFE_MEMCPY((uint8_t*)out.ptr + la, b.ptr, lb);
     return out;
+}
+
+/* ============================================================================
+ * 3.1 P-06 v2.2 §3.3.2：IEEE-754 binary32 精确最短往返十进制渲染（零外部依赖）
+ * ============================================================================ */
+
+typedef struct {
+    uint32_t w[16];
+    int      len;
+} jn_bi512_t;
+
+static void jn_bi_set_u32(jn_bi512_t* a, uint32_t v) {
+    memset(a->w, 0, sizeof(a->w));
+    if (v == 0u) {
+        a->len = 0;
+    } else {
+        a->w[0] = v;
+        a->len = 1;
+    }
+}
+
+static void jn_bi_shl(jn_bi512_t* a, int bits) {
+    if (a->len == 0 || bits <= 0) return;
+    int word_shift = bits / 32;
+    int bit_shift = bits % 32;
+    if (word_shift > 0) {
+        for (int i = a->len - 1; i >= 0; i--) {
+            if (i + word_shift < 16) a->w[i + word_shift] = a->w[i];
+        }
+        for (int i = 0; i < word_shift && i < 16; i++) a->w[i] = 0u;
+        a->len += word_shift;
+        if (a->len > 16) a->len = 16;
+    }
+    if (bit_shift > 0) {
+        uint32_t carry = 0u;
+        for (int i = word_shift; i < a->len; i++) {
+            uint64_t cur = ((uint64_t)a->w[i] << (unsigned)bit_shift) | carry;
+            a->w[i] = (uint32_t)cur;
+            carry = (uint32_t)(cur >> 32u);
+        }
+        if (carry != 0u && a->len < 16) {
+            a->w[a->len++] = carry;
+        }
+    }
+}
+
+static void jn_bi_mul_u32(jn_bi512_t* a, uint32_t m) {
+    if (a->len == 0) return;
+    if (m == 0u) { a->len = 0; return; }
+    uint64_t carry = 0u;
+    for (int i = 0; i < a->len; i++) {
+        uint64_t cur = (uint64_t)a->w[i] * (uint64_t)m + carry;
+        a->w[i] = (uint32_t)cur;
+        carry = cur >> 32u;
+    }
+    if (carry != 0u && a->len < 16) {
+        a->w[a->len++] = (uint32_t)carry;
+    }
+}
+
+static void jn_bi_add(const jn_bi512_t* a, const jn_bi512_t* b, jn_bi512_t* out) {
+    int n = a->len > b->len ? a->len : b->len;
+    uint64_t carry = 0u;
+    for (int i = 0; i < n; i++) {
+        uint64_t av = i < a->len ? (uint64_t)a->w[i] : 0u;
+        uint64_t bv = i < b->len ? (uint64_t)b->w[i] : 0u;
+        uint64_t sum = av + bv + carry;
+        out->w[i] = (uint32_t)sum;
+        carry = sum >> 32u;
+    }
+    if (carry != 0u && n < 16) {
+        out->w[n++] = (uint32_t)carry;
+    }
+    out->len = n;
+}
+
+static int jn_bi_cmp(const jn_bi512_t* a, const jn_bi512_t* b) {
+    if (a->len != b->len) return a->len < b->len ? -1 : 1;
+    for (int i = a->len - 1; i >= 0; i--) {
+        if (a->w[i] != b->w[i]) return a->w[i] < b->w[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+static void jn_bi_sub_inplace(jn_bi512_t* a, const jn_bi512_t* b) {
+    uint64_t borrow = 0u;
+    for (int i = 0; i < a->len; i++) {
+        uint64_t av = (uint64_t)a->w[i];
+        uint64_t bv = (i < b->len ? (uint64_t)b->w[i] : 0u) + borrow;
+        if (av >= bv) {
+            a->w[i] = (uint32_t)(av - bv);
+            borrow = 0u;
+        } else {
+            a->w[i] = (uint32_t)((((uint64_t)1u << 32u) + av) - bv);
+            borrow = 1u;
+        }
+    }
+    while (a->len > 0 && a->w[a->len - 1] == 0u) a->len--;
+}
+
+jn_str_t __jn_str_to_string_f32(float v) {
+    uint32_t bits = 0u;
+    memcpy(&bits, &v, sizeof(bits));
+    bool neg = (bits >> 31u) != 0u;
+    uint32_t exp_bits = (bits >> 23u) & 0xFFu;
+    uint32_t mant_bits = bits & 0x7FFFFFu;
+    if (exp_bits == 0xFFu) {
+        if (mant_bits != 0u) return __jn_str_from_bytes_unchecked((const uint8_t*)"NaN", 3u, true);
+        if (neg) return __jn_str_from_bytes_unchecked((const uint8_t*)"-Infinity", 9u, true);
+        return __jn_str_from_bytes_unchecked((const uint8_t*)"Infinity", 8u, true);
+    }
+    if (exp_bits == 0u && mant_bits == 0u) {
+        return __jn_str_from_bytes_unchecked((const uint8_t*)"0", 1u, true);
+    }
+    int e2;
+    uint32_t m2;
+    bool lower_half;
+    if (exp_bits == 0u) {
+        e2 = -149;
+        m2 = mant_bits;
+        lower_half = false;
+    } else {
+        e2 = (int)exp_bits - 127 - 23;
+        m2 = (1u << 23u) | mant_bits;
+        lower_half = (mant_bits == 0u && exp_bits > 1u);
+    }
+    bool accept_bounds = ((m2 & 1u) == 0u);
+    jn_bi512_t r, s, m_plus, m_minus, tmp;
+    jn_bi_set_u32(&r, m2 * 4u);
+    jn_bi_set_u32(&m_plus, 2u);
+    jn_bi_set_u32(&m_minus, lower_half ? 1u : 2u);
+    jn_bi_set_u32(&s, 4u);
+    if (e2 >= 0) {
+        jn_bi_shl(&r, e2);
+        jn_bi_shl(&m_plus, e2);
+        jn_bi_shl(&m_minus, e2);
+    } else {
+        jn_bi_shl(&s, -e2);
+    }
+    int k = 0;
+    for (;;) {
+        jn_bi_add(&r, &m_plus, &tmp);
+        int c = jn_bi_cmp(&tmp, &s);
+        if (accept_bounds ? (c >= 0) : (c > 0)) {
+            jn_bi_mul_u32(&s, 10u);
+            k++;
+        } else {
+            break;
+        }
+    }
+    for (;;) {
+        jn_bi_add(&r, &m_plus, &tmp);
+        jn_bi_mul_u32(&tmp, 10u);
+        int c = jn_bi_cmp(&tmp, &s);
+        if (accept_bounds ? (c < 0) : (c <= 0)) {
+            jn_bi_mul_u32(&r, 10u);
+            jn_bi_mul_u32(&m_plus, 10u);
+            jn_bi_mul_u32(&m_minus, 10u);
+            k--;
+        } else {
+            break;
+        }
+    }
+    char digs[16];
+    int dlen = 0;
+    for (;;) {
+        jn_bi_mul_u32(&r, 10u);
+        jn_bi_mul_u32(&m_plus, 10u);
+        jn_bi_mul_u32(&m_minus, 10u);
+        int d = 0;
+        while (jn_bi_cmp(&r, &s) >= 0) {
+            jn_bi_sub_inplace(&r, &s);
+            d++;
+        }
+        int c_low = jn_bi_cmp(&r, &m_minus);
+        bool low = accept_bounds ? (c_low <= 0) : (c_low < 0);
+        jn_bi_add(&r, &m_plus, &tmp);
+        int c_high = jn_bi_cmp(&tmp, &s);
+        bool high = accept_bounds ? (c_high >= 0) : (c_high > 0);
+        if (!low && !high) {
+            digs[dlen++] = (char)('0' + d);
+            continue;
+        }
+        if (low && !high) {
+            digs[dlen++] = (char)('0' + d);
+            break;
+        }
+        if (!low && high) {
+            digs[dlen++] = (char)('0' + d + 1);
+            break;
+        }
+        jn_bi_add(&r, &r, &tmp);
+        int c_mid = jn_bi_cmp(&tmp, &s);
+        if (c_mid < 0 || (c_mid == 0 && (d % 2 == 0))) {
+            digs[dlen++] = (char)('0' + d);
+        } else {
+            digs[dlen++] = (char)('0' + d + 1);
+        }
+        break;
+    }
+    char out[64];
+    size_t pos = 0u;
+    if (neg) out[pos++] = '-';
+    int n = k;
+    int exp10 = k - 1;
+    if (dlen <= n && n <= 21) {
+        for (int i = 0; i < dlen; i++) out[pos++] = digs[i];
+        for (int i = dlen; i < n; i++) out[pos++] = '0';
+    } else if (0 < n && n <= 21) {
+        for (int i = 0; i < n; i++) out[pos++] = digs[i];
+        out[pos++] = '.';
+        for (int i = n; i < dlen; i++) out[pos++] = digs[i];
+    } else if (-6 < n && n <= 0) {
+        out[pos++] = '0';
+        out[pos++] = '.';
+        for (int i = 0; i < -n; i++) out[pos++] = '0';
+        for (int i = 0; i < dlen; i++) out[pos++] = digs[i];
+    } else {
+        out[pos++] = digs[0];
+        if (dlen > 1) {
+            out[pos++] = '.';
+            for (int i = 1; i < dlen; i++) out[pos++] = digs[i];
+        }
+        out[pos++] = 'e';
+        out[pos++] = exp10 >= 0 ? '+' : '-';
+        int aexp = exp10 >= 0 ? exp10 : -exp10;
+        int en = snprintf(out + pos, sizeof(out) - pos, "%d", aexp);
+        if (en > 0) pos += (size_t)en;
+    }
+    return __jn_str_from_bytes_unchecked((const uint8_t*)out, pos, true);
+}
+
+/* ============================================================================
+ * 3.2 P-06 v2.2 §3.2 & RT-Vol.1 §2.3（关 G-62）：StringBuf（3P）可变 UTF-8 缓冲
+ * ============================================================================ */
+
+jn_strbuf_t __jn_strbuf_new(void) {
+    jn_strbuf_t sb;
+    sb.data = NULL;
+    sb.len_and_flags = JN_STR_IS_ASCII_MASK;
+    sb.cap = 0;
+    return sb;
+}
+
+jn_strbuf_t __jn_strbuf_with_capacity(int64_t cap) {
+    if (cap < 0) {
+        __jn_panic_bad_length(cap, "StringBuf.with_capacity");
+    }
+    if (cap == 0) return __jn_strbuf_new();
+    size_t ucap = (size_t)cap;
+    if (ucap > (size_t)JN_STR_LEN_MASK || ucap > SIZE_MAX - 8u) {
+        __jn_panic_bad_length(cap, "StringBuf.with_capacity");
+    }
+    uint8_t* raw = (uint8_t*)__jn_alloc_at(8u + ucap, 8u, "StringBuf.with_capacity");
+    jn_strbuf_t sb;
+    sb.data = raw + 8u;
+    sb.len_and_flags = JN_STR_IS_ASCII_MASK;
+    sb.cap = (intptr_t)ucap;
+    return sb;
+}
+
+jn_strbuf_t __jn_strbuf_from_str(jn_str_t s) {
+    size_t len = jn_str_len(s);
+    if (len == 0u) return __jn_strbuf_new();
+    jn_strbuf_t sb = __jn_strbuf_with_capacity((int64_t)len);
+    JN_SAFE_MEMCPY(sb.data, s.ptr, len);
+    sb.len_and_flags = (jn_str_is_ascii(s) ? JN_STR_IS_ASCII_MASK : (uintptr_t)0u) | (uintptr_t)len;
+    return sb;
+}
+
+int64_t __jn_strbuf_len(const jn_strbuf_t* sb) {
+    return (int64_t)(size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+}
+
+int64_t __jn_strbuf_cap(const jn_strbuf_t* sb) {
+    return (int64_t)sb->cap;
+}
+
+bool __jn_strbuf_is_empty(const jn_strbuf_t* sb) {
+    return (sb->len_and_flags & JN_STR_LEN_MASK) == 0u;
+}
+
+jn_str_t __jn_strbuf_as_str(const jn_strbuf_t* sb) {
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    if (len == 0u) return __jn_str_empty();
+    jn_str_t s;
+    s.ptr = sb->data;
+    s.meta = sb->len_and_flags & ~JN_STR_IS_RC_MASK;
+    return s;
+}
+
+uint8_t __jn_strbuf_byte_at(const jn_strbuf_t* sb, int64_t idx, const char* site) {
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    if (idx < 0 || (size_t)idx >= len) {
+        __jn_panic_oob(idx, (int64_t)len, site != NULL ? site : "StringBuf.byte_at");
+    }
+    return sb->data[(size_t)idx];
+}
+
+bool __jn_strbuf_is_char_boundary(const jn_strbuf_t* sb, int64_t idx) {
+    return __jn_str_is_char_boundary(__jn_strbuf_as_str(sb), idx);
+}
+
+void __jn_strbuf_reserve(jn_strbuf_t* sb, int64_t additional) {
+    if (additional < 0) {
+        __jn_panic_bad_length(additional, "StringBuf.reserve");
+    }
+    if (additional == 0) return;
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    size_t cap = (size_t)sb->cap;
+    size_t add = (size_t)additional;
+    if (add > (size_t)JN_STR_LEN_MASK - len || len + add > SIZE_MAX - 8u) {
+        __jn_panic_bad_length(additional, "StringBuf.reserve");
+    }
+    size_t need = len + add;
+    if (need <= cap) return;
+    size_t new_cap = cap < 8u ? 8u : cap;
+    while (new_cap < need) {
+        if (new_cap > ((size_t)JN_STR_LEN_MASK) / 2u) {
+            new_cap = need;
+            break;
+        }
+        new_cap *= 2u;
+    }
+    if (new_cap > (size_t)JN_STR_LEN_MASK) new_cap = (size_t)JN_STR_LEN_MASK;
+    if (cap == 0u || sb->data == NULL) {
+        uint8_t* raw = (uint8_t*)__jn_alloc_at(8u + new_cap, 8u, "StringBuf.reserve");
+        sb->data = raw + 8u;
+        sb->cap = (intptr_t)new_cap;
+    } else {
+        uint8_t* raw = (uint8_t*)__jn_realloc_at(sb->data - 8u, 8u + cap, 8u + new_cap, 8u, "StringBuf.reserve");
+        sb->data = raw + 8u;
+        sb->cap = (intptr_t)new_cap;
+    }
+}
+
+void __jn_strbuf_shrink_to_fit(jn_strbuf_t* sb) {
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    size_t cap = (size_t)sb->cap;
+    if (len == cap || sb->data == NULL) return;
+    if (len == 0u) {
+        __jn_free_at(sb->data - 8u, 8u + cap, 8u, "StringBuf.shrink_to_fit");
+        sb->data = NULL;
+        sb->cap = 0;
+        return;
+    }
+    uint8_t* raw = (uint8_t*)__jn_try_realloc_at(sb->data - 8u, 8u + cap, 8u + len, 8u, "StringBuf.shrink_to_fit");
+    if (raw != NULL) {
+        sb->data = raw + 8u;
+        sb->cap = (intptr_t)len;
+    }
+}
+
+void __jn_strbuf_clear(jn_strbuf_t* sb) {
+    sb->len_and_flags = JN_STR_IS_ASCII_MASK;
+}
+
+bool __jn_strbuf_truncate(jn_strbuf_t* sb, int64_t new_len) {
+    if (new_len < 0) {
+        __jn_panic_bad_length(new_len, "StringBuf.truncate");
+    }
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    if ((size_t)new_len >= len) return true;
+    if (new_len == 0) {
+        sb->len_and_flags = JN_STR_IS_ASCII_MASK;
+        return true;
+    }
+    if (!__jn_str_is_char_boundary(__jn_strbuf_as_str(sb), new_len)) {
+        return false;
+    }
+    /* 规范 02 §3：非空截断单调保持 is_ascii，不重扫 */
+    sb->len_and_flags = (sb->len_and_flags & JN_STR_IS_ASCII_MASK) | (uintptr_t)(size_t)new_len;
+    return true;
+}
+
+void __jn_strbuf_push_str(jn_strbuf_t* sb, jn_str_t s) {
+    size_t add = jn_str_len(s);
+    if (add == 0u) return;
+    __jn_strbuf_reserve(sb, (int64_t)add);
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    JN_SAFE_MEMCPY(sb->data + len, s.ptr, add);
+    bool ascii = ((sb->len_and_flags & JN_STR_IS_ASCII_MASK) != 0u) && jn_str_is_ascii(s);
+    sb->len_and_flags = (ascii ? JN_STR_IS_ASCII_MASK : (uintptr_t)0u) | (uintptr_t)(len + add);
+}
+
+void __jn_strbuf_push_char(jn_strbuf_t* sb, uint32_t cp) {
+    uint8_t buf[4];
+    size_t n = 0u;
+    if (cp < 0x80u) {
+        buf[0] = (uint8_t)cp;
+        n = 1u;
+    } else if (cp < 0x800u) {
+        buf[0] = (uint8_t)(0xC0u | (cp >> 6u));
+        buf[1] = (uint8_t)(0x80u | (cp & 0x3Fu));
+        n = 2u;
+    } else if (cp < 0x10000u) {
+        buf[0] = (uint8_t)(0xE0u | (cp >> 12u));
+        buf[1] = (uint8_t)(0x80u | ((cp >> 6u) & 0x3Fu));
+        buf[2] = (uint8_t)(0x80u | (cp & 0x3Fu));
+        n = 3u;
+    } else if (cp <= 0x10FFFFu) {
+        buf[0] = (uint8_t)(0xF0u | (cp >> 18u));
+        buf[1] = (uint8_t)(0x80u | ((cp >> 12u) & 0x3Fu));
+        buf[2] = (uint8_t)(0x80u | ((cp >> 6u) & 0x3Fu));
+        buf[3] = (uint8_t)(0x80u | (cp & 0x3Fu));
+        n = 4u;
+    } else {
+        buf[0] = 0xEFu; buf[1] = 0xBFu; buf[2] = 0xBDu;
+        n = 3u;
+    }
+    __jn_strbuf_reserve(sb, (int64_t)n);
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    JN_SAFE_MEMCPY(sb->data + len, buf, n);
+    bool ascii = ((sb->len_and_flags & JN_STR_IS_ASCII_MASK) != 0u) && (cp < 0x80u);
+    sb->len_and_flags = (ascii ? JN_STR_IS_ASCII_MASK : (uintptr_t)0u) | (uintptr_t)(len + n);
+}
+
+jn_str_t __jn_strbuf_to_string(const jn_strbuf_t* sb) {
+    size_t len = (size_t)(sb->len_and_flags & JN_STR_LEN_MASK);
+    if (len == 0u) return __jn_str_empty();
+    return __jn_str_from_bytes_unchecked(sb->data, len, (sb->len_and_flags & JN_STR_IS_ASCII_MASK) != 0u);
+}
+
+jn_str_t __jn_strbuf_into_string(jn_strbuf_t sb) {
+    size_t len = (size_t)(sb.len_and_flags & JN_STR_LEN_MASK);
+    size_t cap = (size_t)sb.cap;
+    bool is_ascii = (sb.len_and_flags & JN_STR_IS_ASCII_MASK) != 0u;
+    if (len == 0u) {
+        if (cap > 0u && sb.data != NULL) {
+            __jn_free_at(sb.data - 8u, 8u + cap, 8u, "StringBuf.into_string");
+        }
+        return __jn_str_empty();
+    }
+    uint8_t* old_hdr = sb.data - 8u;
+    uint8_t* final_hdr = old_hdr;
+    if (cap > len) {
+        /* RT-Vol.1 §2.3（关 G-62）：强制精确收缩至 8 + len；try_realloc 返回 NULL 时精确分配并拷贝回退 */
+        uint8_t* shrunk = (uint8_t*)__jn_try_realloc_at(old_hdr, 8u + cap, 8u + len, 8u, "StringBuf.into_string");
+        if (shrunk != NULL) {
+            final_hdr = shrunk;
+        } else {
+            final_hdr = (uint8_t*)__jn_alloc_at(8u + len, 8u, "StringBuf.into_string_fallback");
+            JN_SAFE_MEMCPY(final_hdr + 8u, old_hdr + 8u, len);
+            __jn_free_at(old_hdr, 8u + cap, 8u, "StringBuf.into_string_fallback");
+        }
+    }
+    jn_str_hdr_t* hdr = (jn_str_hdr_t*)final_hdr;
+#if JENNY_RT_SINGLE_THREADED
+    hdr->rc = 1u;
+    hdr->hash_cache = 0u;
+#else
+    atomic_init(&hdr->rc, 1u);
+    atomic_init(&hdr->hash_cache, 0u);
+#endif
+    jn_str_t s;
+    s.ptr = final_hdr + 8u;
+    s.meta = (is_ascii ? JN_STR_IS_ASCII_MASK : (uintptr_t)0u) | JN_STR_IS_RC_MASK | (uintptr_t)len;
+    return s;
+}
+
+jn_strbuf_t __jn_strbuf_clone(const jn_strbuf_t* sb) {
+    return __jn_strbuf_from_str(__jn_strbuf_as_str(sb));
+}
+
+void __jn_strbuf_drop(jn_strbuf_t* sb) {
+    if (sb->cap > 0 && sb->data != NULL) {
+        __jn_free_at(sb->data - 8u, 8u + (size_t)sb->cap, 8u, "StringBuf.drop");
+    }
+    sb->data = NULL;
+    sb->len_and_flags = JN_STR_IS_ASCII_MASK;
+    sb->cap = 0;
 }
 
 /* RFC 3629 严格单码点解码（对齐 compiler/runtime/jrt.ts:decodeUtf8ScalarAt） */

@@ -11,7 +11,7 @@ import type { Parser } from "../../frontend/rd_parser.ts";
 import type { Token } from "../../frontend/lexer.ts";
 import type { ConstructHead, Expr, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
 import { E0110, E0116, E0223, FIX_E0105_NULLABLE_HEAD, FIX_E0110, FIX_E0116, FIX_E0223 } from "../../frontend/forbid.ts";
-import { binaryLed, NUD_IDENT, NUD_LITERAL, type SyntaxFeature } from "../feature.ts";
+import { binaryLed, NUD_IDENT, NUD_INTERP, NUD_LITERAL, type SyntaxFeature } from "../feature.ts";
 
 /** §1.5 第 3~13 级中缀（is→patterns、??→errors_propagation、|>→pipeline） */
 const BINARY_OPS = [
@@ -26,6 +26,50 @@ function literalNud(p: Parser, tok: Token): Expr {
     litKind: tok.kind as "int" | "float" | "string" | "char",
     value: tok.value,
     span: tok.span,
+  };
+}
+
+function interpNud(p: Parser, tok: Token): Expr {
+  if (tok.kind === "interp_single") {
+    p.next();
+    return {
+      kind: "InterpStringExpr",
+      parts: [tok.value],
+      slots: [],
+      span: tok.span,
+    };
+  }
+  p.next(); // interp_start
+  const parts: string[] = [tok.value];
+  const slots: Expr[] = [];
+  let endSpan = tok.span;
+  const savedSuppress = p.suppressStructInit;
+  try {
+    for (;;) {
+      p.suppressStructInit = false; // 插值槽 `{ ... }` 内允许结构体/数组构造表达式
+      slots.push(p.parseExpr(0));
+      const cur = p.peek();
+      if (cur.kind === "interp_mid") {
+        p.next();
+        parts.push(cur.value);
+        continue;
+      }
+      if (cur.kind === "interp_end") {
+        p.next();
+        parts.push(cur.value);
+        endSpan = cur.span;
+        break;
+      }
+      p.error(`插值字符串期望闭合 \`}\`，得到 \`${cur.value}\``, cur.span);
+    }
+  } finally {
+    p.suppressStructInit = savedSuppress;
+  }
+  return {
+    kind: "InterpStringExpr",
+    parts,
+    slots,
+    span: mergeSpans(tok.span, endSpan),
   };
 }
 
@@ -107,12 +151,13 @@ export const feature: SyntaxFeature = {
   covers: [
     "Expr", "LogicOrExpr", "LogicAndExpr", "CompareExpr", "RangeExpr", "BitOrExpr",
     "BitAndExpr", "ShiftExpr", "AddExpr", "MulExpr", "UnaryExpr", "PostfixExpr",
-    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "ConstBlockExpr", "TypeQueryExpr", "Literal", "ArrayLit",
+    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "InterpStringExpr", "ConstBlockExpr", "TypeQueryExpr", "Literal", "ArrayLit",
     "ConstructExpr", "ConstructHead", "ConstructableScalar", "ArrayHead", "InitList", "FieldInit", "PosInit",
   ],
   prattHooks: {
     nud: {
       [NUD_LITERAL]: literalNud,
+      [NUD_INTERP]: interpNud,
       [NUD_IDENT]: pathNud,
       // some/ok/err 在表达式位置按上下文关键字作构造调用（B.2 待裁定 3）
       some: pathNud,

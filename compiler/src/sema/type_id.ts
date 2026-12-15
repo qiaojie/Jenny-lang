@@ -47,6 +47,7 @@ const BUILTIN_ERROR_NAMES = new Set<string>([
   "BoundsError",
   "CastError",
   "StrError",
+  "FmtError",
   "ArenaError",
   "HandleError",
 ]);
@@ -58,6 +59,7 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
   "str",
   "literal",
   "String",
+  "StringBuf",
   "AnyError",
   "void",
   "never",
@@ -793,7 +795,7 @@ export function evalLayout(
       if (declName === "str" || declName === "literal" || declName === "String") {
         return evalFieldsLayout([ptrField, ptrField]);
       }
-      if (declName === "Vec" || declName === "SlotBuf") {
+      if (declName === "Vec" || declName === "SlotBuf" || declName === "StringBuf") {
         return evalFieldsLayout([ptrField, ptrField, ptrField]);
       }
       if (declName === "BumpArena") {

@@ -81,7 +81,13 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 ### 2.3 字面量、构造表达式、`new` 与条件位构造抑制消歧
 
-- **字面量**：标量字面量（整数含 `0x`/`0b`/`0o` 前缀与 `_` 分隔、浮点、字符、字符串、`true` / `false` / `null`）、数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
+- **字面量**：标量字面量（整数含 `0x`/`0b`/`0o` 前缀与 `_` 分隔、浮点、字符、字符串含双引号单行与反引号免转义单/多行、`true` / `false` / `null`）、数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
+- **双形态插值字符串表达式 `InterpStringExpr`（`f"..."` 与 `` f`...` ``，[`R14 §1.6`](./14_grammar_reference.md)）**：
+  - 仅限运行期值表达式 `PrimaryExpr` 位置（严禁进入模式、`import`、属性实参、`ErrorVariant`、`BlueprintTest` 与 `const` 初值，违者报 `E0105`），且不豁免 §1.1 规则一（无标注 `val s = f"..."` 报 `E0311`）；
+  - **0 槽退化**：不含 `{expr}` 槽时静态定型为 `literal`（0 堆分配，兼容 `literal`/`str`/`String`）；
+  - **含槽（$m \ge 1$）按期望类型定型**：当期望类型为 `str`、`str?` 或 `str ! E` 时定型为 `Temp_stmt` 临时借用视图 `str`（经常规规则自动可空/错误提升，语句末释放底层缓冲；跨语句逃逸如 `val s: str = f"..."` 或 `return f"..."` 由 [`R09 §3.5`](./09_views_and_origin.md) 报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`）；其余位置定型为 `String`；
+  - **逐槽约束与左到右预求值（`eval_ro_or_temp`）**：每个槽表达式类型 $T_k$ 须满足 `T_k: Display`（否则报 `E0515_TRAIT_BOUND_UNSATISFIED`，若 $T_k: Debug$ 则提示改写为 `{fmt.debug(expr)}`）；先严格按从左到右求值全部槽（具名位置原地只读借用、绝不对 `UniqueMove` 隐式 move；右值物化至 `Temp_stmt` 临时槽并在出口逆序 LIFO 析构），再顺序写出至内存 `StringBuf`（若用户 `impl Display.fmt_display` 主动返回 `err(FmtError)` 则触发可恢复故障 `FORMAT_ERROR_IN_MEMORY`）并冻结或借出 `as_str()`；
+  - **`@std_fmt_sink("write" | "writeln")` 流式直写等价下沉**：当调用目标按声明身份匹配官方 `std` 包带 `@std_fmt_sink` 属性的函数且末实参为直接书写的 `InterpStringExpr` 时，在借用检查阶段（下沉前）统一校验全部槽的 `PlaceRoot`/`Origin` 不与首实参 `mut out` 写入根相交（相交统一报 `E0106_READONLY_PARAM_MUTATION`，与非下沉调用 100% 同判），再按相同先左到右预求值次序展开为产出 `void ! FmtError` 的块值表达式（`"writeln"` 末尾追加 `"\n"`），零中间 `StringBuf`/`String` 堆分配；
 - **构造表达式 `ConstructExpr`**：结构体 / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类在语义层解释（[`R02 §1.2`](./02_type_system.md)、[`§2.1`](./02_type_system.md)、[`§4`](./02_type_system.md)）。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才为数组构造；
 - **对象创建 `new <类型头> <值>`**：统一承载各存储域对象创建（`new heap`、`new stack [n]T { fill: v }`、`new arena(a)`、`new handle`、`new gc`，以及随 `v0.4` 并发启用的 `new shared[(mode)]`；选项括注 `new(...)` 按类型头白名单校验，未知选项报 `E0308`；堆闭包写 `new heap fn[...]`，托管闭包写 `new gc fn[...]`）。结果类型与操作数接管规则见 [`R05 §6`](./05_modules_blueprints_and_stdlib_surface.md)、[`R08 §2.2.1`](./08_ownership_and_borrowing.md) 及各存储域专章 `R10`–`R13`；
 - **条件位一律抑制构造表达式（解析消歧规则）**：在 `if`、`while`、`guard`、`for`、`match` 的条件 / 源位置、`@spin if` 条件位置以及规约子句（`requires` / `ensures` / `invariant` / `decreases`）中，**`{` 一律视为块起始而不解析为构造表达式**。该抑制覆盖全部构造形态——点分路径记录字面量、类型构造、数组构造与 `new … { … }`；确需在条件位书写构造表达式时须外加圆括号（与 [`R14 §1.4`](./14_grammar_reference.md) 对齐）。

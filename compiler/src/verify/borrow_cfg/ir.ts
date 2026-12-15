@@ -27,6 +27,8 @@ type BcExprNode =
   | { readonly kind: "ident"; readonly name: string; readonly span: SourceSpan }
   | { readonly kind: "self"; readonly span: SourceSpan }
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
+  /** P-06 v2.2：插值字符串（0 槽退化为 static literal；≥1 槽且期望 str 时 isTempStr=true 产出 Temp_stmt） */
+  | { readonly kind: "interp"; readonly slots: readonly BcExpr[]; readonly isTempStr: boolean; readonly span: SourceSpan }
   /**
    * `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分。
    * `keep`：消费型模式的宿主语句（`ownHostStmt`）才有——本模式里 `own` 绑定拿走的选择路径；宿主其余部分在这里析构（core/04 §5.4，D133 设计卡 §10.6）

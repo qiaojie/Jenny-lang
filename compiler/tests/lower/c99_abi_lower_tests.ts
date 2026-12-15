@@ -26,6 +26,7 @@ import { runStdBugfix1Tests } from "../c99/std_bugfix_1_tests.ts";
 import { runStdBugfix2Tests } from "../c99/std_bugfix_2_tests.ts";
 import { runP39InlineBufTests } from "../c99/p39_inline_buf_tests.ts";
 import { runP23bP392IterFnTests } from "../c99/p23b_p39_2_iter_fn_tests.ts";
+import { runP062FmtInterpTests } from "../c99/p06_2_fmt_interp_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1749,6 +1750,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T20 P-23b v1.2 用户 iter fn / yield 与 P39-2 into_iterate 双端回归套件（8 项全绿）", () => {
     const summary = runP23bP392IterFnTests(true);
     assert.equal(summary.failed, 0, `p23b_p39_2_iter_fn_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T21：P06-2 StringBuf / FmtWrite / Display / pub-only Debug / @std_fmt_sink / 插值双端回归套件（6 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T21 P06-2 StringBuf 收缩冻结 / FmtWrite·Display·pub-only Debug / @std_fmt_sink / 插值双端回归套件（6 项全绿）", () => {
+    const summary = runP062FmtInterpTests(true);
+    assert.equal(summary.failed, 0, `p06_2_fmt_interp_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

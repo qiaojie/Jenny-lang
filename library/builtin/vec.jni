@@ -122,4 +122,5 @@ impl<T: NonView + Clone> Vec<T> {
 
 impl<T: NonView> Default for Vec<T> { pub fn default() -> Vec<T> }
 impl<T: NonView + Clone> Clone for Vec<T> { pub fn clone(self) -> Vec<T> }
+impl<T: NonView + Debug> Debug for Vec<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 ```

@@ -49,11 +49,28 @@ export const literalTyOf = (dc: DeclCheckCtx, lit: Extract<Expr, { kind: "Litera
 /** E0107 禁用的类型头：已有专码，不再叠报 E0345。 */
 export const FORBIDDEN_HEADS: ReadonlySet<string> = new Set(["Option", "Result"]);
 
+/** P-06 v2.2 §3.1.2 #3：插值字符串唯一目标定型入口（0 槽 → literal；≥1 槽剥 ! E / ? 后为 str 则 str〔Temp_stmt〕，其余默认 String） */
+export const interpTargetType = (
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "InterpStringExpr" }>,
+  hint: TypeExpr | null,
+): TypeExpr => {
+  if (e.slots.length === 0) return nameTy("literal", e.span);
+  let w: TypeExpr | null = hint !== null ? (expandTypeAlias(dc, hint) ?? hint) : null;
+  if (w !== null && w.kind === "TypeResult") w = expandTypeAlias(dc, w.ok) ?? w.ok;
+  if (w !== null && w.kind === "TypeNullable") w = expandTypeAlias(dc, w.inner) ?? w.inner;
+  if (w !== null && w.kind === "TypeName" && nomName(w) === "str") {
+    return nameTy("str", e.span);
+  }
+  return nameTy("String", e.span);
+};
+
 /** 值表达式的字面量族；null 表示不是字面量。 */
 export function literalFamily(e: Expr): "int" | "float" | "string" | "char" | "bool" | "null" | null {
   if (e.kind === "OwnExpr") return literalFamily(e.inner);
   if (e.kind === "NullExpr") return "null";
   if (e.kind === "LiteralExpr") return e.litKind;
+  if (e.kind === "InterpStringExpr" && e.slots.length === 0) return "string";
   if (e.kind === "UnaryExpr" && e.op === "-") {
     const f = literalFamily(e.operand);
     return f === "int" || f === "float" ? f : null;
@@ -258,6 +275,10 @@ export function litFlagsOf(dc: DeclCheckCtx | undefined, root: Expr): number {
       if (local.has(x)) continue;
       if (x.kind === "LiteralExpr") {
         local.set(x, LIT_FLAG_ONLY | LIT_FLAG_SCALAR | LIT_FLAG_VALUED | litKindBit(x.litKind));
+        continue;
+      }
+      if (x.kind === "InterpStringExpr" && x.slots.length === 0) {
+        local.set(x, LIT_FLAG_ONLY | LIT_FLAG_SCALAR | LIT_FLAG_VALUED | LIT_FAM_STRING);
         continue;
       }
       if (x.kind === "NullExpr") {

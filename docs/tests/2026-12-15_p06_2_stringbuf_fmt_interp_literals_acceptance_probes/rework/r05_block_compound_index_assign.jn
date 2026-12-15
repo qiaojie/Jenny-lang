@@ -1,0 +1,23 @@
+fn f(mut a: i64, b: i64) -> i64 {
+  a = a + b
+  return a
+}
+fn g(out: mut []i64, n: i64) -> i64 {
+  out[0] = 9
+  return n
+}
+pub fn t_compound(c: bool) -> i64 {
+  var n: i64 = 1
+  return f(mut n, if c { n += 1; 1 } else { 0 })
+}
+pub fn t_index(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), if c { v[0] = 5; 1 } else { 0 })
+}
+pub fn t_ok(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  var m: i64 = 0
+  v.push(1)
+  return g(v.as_mut_slice(), if c { m = 5; m } else { 0 })
+}

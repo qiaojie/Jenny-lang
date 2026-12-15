@@ -5,5 +5,48 @@
     783879000,
     783880000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 783879000,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-15T06:30:00Z"
+    },
+    {
+      "seed": 783879001,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T07:27:25.037Z"
+    },
+    {
+      "seed": 783879002,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T07:27:49.902Z"
+    },
+    {
+      "seed": 783879003,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T08:10:10.448Z"
+    },
+    {
+      "seed": 783879004,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T08:10:33.170Z"
+    },
+    {
+      "seed": 783879005,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T08:40:05.240Z"
+    },
+    {
+      "seed": 783879006,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T08:40:29.865Z"
+    }
+  ]
 }

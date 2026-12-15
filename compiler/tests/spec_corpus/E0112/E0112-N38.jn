@@ -1,0 +1,10 @@
+// case: E0112-N38
+// spec: reference/16_attributes.md (P-06 v2.2 §3.3.1)
+// expect: E0112
+// mode: run
+// milestone: M2
+
+trait MyTr {
+  @builtin(builtin_default)
+  fn helper(self) -> i32
+}

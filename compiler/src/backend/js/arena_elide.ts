@@ -86,8 +86,8 @@ const PURE_PRIMITIVE_TYPES: ReadonlySet<string> = new Set([
   "i8", "i16", "i32", "i64", "isize",
   "u8", "u16", "u32", "u64", "usize",
   "f32", "f64", "bool", "char", "void", "never", "null",
-  "str", "literal", "String",
-  "ArenaError", "HandleError", "BoundsError", "CastError", "StrError", "AnyError", "FaultCode",
+  "str", "literal", "String", "StringBuf",
+  "ArenaError", "HandleError", "BoundsError", "CastError", "StrError", "FmtError", "AnyError", "FaultCode",
 ]);
 
 const CONTAINER_TYPE_NAMES: ReadonlySet<string> = new Set([
@@ -1235,6 +1235,14 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
       case "ErrorExpr":
         return;
 
+      case "InterpStringExpr": {
+        for (const slot of e.slots) {
+          this.walkExpr(slot, provenValid, false);
+        }
+        if (e.slots.length > 0) this.killOnUnknownCall(provenValid);
+        return;
+      }
+
       case "OwnExpr": {
         this.walkExpr(e.inner, provenValid, false);
         const it = this.exprType(e.inner);
@@ -2050,6 +2058,9 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
       case "TypeQueryExpr":
       case "OldExpr":
         return true;
+
+      case "InterpStringExpr":
+        return e.slots.length === 0;
 
       case "IdentExpr":
         // 补充 #3：裸借用绑定不得在非白名单位置出现（防逃逸/复制/传参/捕获/返回）

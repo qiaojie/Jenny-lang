@@ -1,0 +1,70 @@
+pub fn t_api() {
+  var b: StringBuf = StringBuf.with_capacity(1024)
+  assert(b.cap() >= 1024)
+  assert(b.is_empty())
+  b.push_str("héllo")
+  b.push_char('!')
+  assert(b.len() == 7)
+  assert(b.as_str() == "héllo!")
+  assert(b.byte_at(0) == u8 { 104 })
+  assert(!b.is_char_boundary(2))
+  assert(b.is_char_boundary(3))
+  var hit: i64 = 0
+  b.truncate(2) catch e { hit = 1 }
+  assert(hit == 1)
+  assert(b.as_str() == "héllo!")
+  b.truncate(3) catch e { hit = 2 }
+  assert(b.as_str() == "hé")
+  val c: StringBuf = b.clone()
+  assert(c == b)
+  assert(c.hash() == "hé".hash())
+  assert(c.to_string() == "hé")
+  val s: String = b.into_string()
+  assert(s == "hé")
+  assert(s.len() == 3)
+}
+pub fn t_empty() {
+  var b: StringBuf = StringBuf.with_capacity(64)
+  b.push_str("abc")
+  b.clear()
+  val s: String = b.into_string()
+  assert(s.len() == 0)
+  assert(s == "")
+}
+pub fn t_exact() {
+  var b: StringBuf = StringBuf.from_str("abcd")
+  b.shrink_to_fit()
+  val s: String = b.into_string()
+  assert(s == "abcd")
+}
+pub fn t_reserve() {
+  var b: StringBuf = StringBuf.new()
+  b.reserve(100)
+  b.push_str("xy")
+  val s: String = b.into_string()
+  val t: String = s + "z"
+  assert(t == "xyz")
+}
+pub fn t_bad_cap() {
+  val b: StringBuf = StringBuf.with_capacity(-1)
+  assert(false)
+}
+pub fn t_bad_reserve() {
+  var b: StringBuf = StringBuf.new()
+  b.reserve(-1)
+  assert(false)
+}
+pub fn t_ord() {
+  val a: StringBuf = StringBuf.from_str("a")
+  val b: StringBuf = StringBuf.from_str("b")
+  assert(a < b)
+  val d: StringBuf = StringBuf.default()
+  assert(d.is_empty())
+}
+pub fn t_dbg() {
+  var b: StringBuf = StringBuf.from_str("q\"")
+  var o: StringBuf = StringBuf.new()
+  b.fmt_debug(mut o) catch _ { assert(false) }
+  assert(o.as_str() == "\"q\\\"\"")
+  assert(f"{b}" == "q\"")
+}

@@ -479,6 +479,39 @@ export interface StrV {
   /** 关闭 D351：标记静态字符串字面量（literal），与 String 区分运行期分派与边界定型 */
   readonly lit?: true;
 }
+/** P-06 v2.2 §3.2：可变 UTF-8 字符串构建器 StringBuf（3P，UniqueMove，into_string 收缩冻结关 G-62） */
+export interface StringBufV {
+  readonly k: "strbuf";
+  res: Res;
+  text: string;
+  bytes: Uint8Array;
+  cap: number;
+  isAscii: boolean;
+  viewSb: StrBuf | null;
+}
+/** P-06 v2.2 §3.3.3：跨 jrt ↔ C99 确定性 Debug 类型描述符（静态保真 f32 / T? / Tuple / opaque 域） */
+export type FmtDebugDesc =
+  | "f32"
+  | "f64"
+  | "void"
+  | "gc"
+  | "gc_weak"
+  | "handle_own"
+  | "handle_weak"
+  | "arena"
+  | "borrow"
+  | "raw"
+  | "shared"
+  | "fn"
+  | "dyn_other"
+  | "dyn_debug"
+  | { readonly k: "opt"; readonly inner: FmtDebugDesc | null }
+  | { readonly k: "res"; readonly ok: FmtDebugDesc | null; readonly err: FmtDebugDesc | null }
+  | { readonly k: "tup"; readonly items: readonly (FmtDebugDesc | null)[] }
+  | { readonly k: "seq"; readonly elem: FmtDebugDesc | null }
+  | { readonly k: "heap"; readonly inner: FmtDebugDesc | null }
+  | { readonly k: "range"; readonly elem: FmtDebugDesc | null }
+  | { readonly k: "slotput"; readonly elem: FmtDebugDesc | null };
 /**
  * 视图：str / []T（core/03）。字符串视图校验缓冲区存活；切片视图在创建时快照所覆盖的单元
  * （真实实现中切片长度创建即固定），访问时逐个校验——缓冲区重新分配或元素被 pop 都会暴露。
@@ -502,6 +535,8 @@ export interface View {
   dicts?: readonly Value[];
   /** P-38 Q16：独占/读降级借用标签（单一持有者：由承载本 View 的槽或值唯一释放） */
   exclTag?: ExclTagNode;
+  /** P-06 v2.2：擦除为 dyn Display / dyn Debug 时的静态类型描述符 */
+  fmtDesc?: FmtDebugDesc;
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
 /**
@@ -535,6 +570,8 @@ export interface Loc {
   readonly exclLo?: number;
   readonly exclHi?: number;
   readonly exclWhole?: boolean;
+  /** P-06 v2.2：擦除为 dyn Display / dyn Debug 时的静态类型描述符 */
+  readonly fmtDesc?: FmtDebugDesc;
 }
 /** `heap fn` / 栈借用守卫闭包的载荷：生成的函数体 + 环境盒（own/copy 捕获或栈闭包 gc 守卫单元） */
 export interface HfnV {
@@ -628,6 +665,7 @@ export type Value =
   | SlotBufV
   | InlineBufV
   | StrV
+  | StringBufV
   | View
   | Loc
   | IntV
@@ -759,6 +797,11 @@ export interface TypeLayoutMeta {
   readonly variants?: readonly string[];
   /** S2.6：记录载荷枚举变体名 → 声明字段顺序（用于解析 GcTypeDesc enum record 字段名到 EnumV.p 位置下标） */
   readonly recordFields?: Readonly<Record<string, readonly string[]>>;
+  /** P-06 v2.2 §3.3.3：pub/私有枚举判定与声明短名（非 pub 枚举隐藏载荷为 E.V(..)） */
+  readonly isPub?: boolean;
+  readonly shortName?: string;
+  /** P-06 v2.2 §3.3.3：枚举变体载荷 Debug 类型描述符 */
+  readonly variantDebugDescs?: Readonly<Record<string, readonly (FmtDebugDesc | null)[]>>;
 }
 
 /** 结构体字段声明族规格：具体标签串（标量/可空/元组）或泛型形参下标（含可空包装） */
@@ -769,6 +812,9 @@ export interface TypeDesc extends TypeLayoutMeta {
   readonly fields: readonly string[];
   readonly hook: ((self: Value) => void) | null;
   readonly fieldTypes?: Readonly<Record<string, TypeFieldSpec>>;
+  /** P-06 v2.2 §3.3.3：公开字段名（按声明顺序）与字段 Debug 类型描述符 */
+  readonly pubFields?: readonly string[];
+  readonly fieldDebugDescs?: Readonly<Record<string, FmtDebugDesc | null>>;
 }
 
 /** 错误变体描述：声明文案与记录字段名（合成方法与 parent 链的元数据，core/04 §2.3–2.4） */
@@ -881,6 +927,7 @@ export function builtinHostOf(base: Value, scalarHint?: string): BuiltinPrecondH
     if (base.k === "vec") return BUILTIN_PRECOND_HOST.Vec;
     if (base.k === "slotbuf") return BUILTIN_PRECOND_HOST.SlotBuf;
     if (base.k === "inlinebuf") return BUILTIN_PRECOND_HOST.InlineBuf;
+    if (base.k === "strbuf") return BUILTIN_PRECOND_HOST.StringBuf;
     if (base.k === "view" && base.sb === null) {
       return base.mutable === true ? BUILTIN_PRECOND_HOST.MutSlice : BUILTIN_PRECOND_HOST.Slice;
     }
@@ -1360,6 +1407,20 @@ export class Runtime {
       this.errors.set(seMeta.name, seMap);
       this.errorCodeNames.set(seMeta.name, seMeta.typeKey);
     }
+    // P-06 v2.2 §3.3.1：从单一真值源 BUILTIN_ERRORS_ALL 派生登记 FmtError
+    const feMeta = BUILTIN_ERRORS_ALL.find((e) => e.name === "FmtError");
+    if (feMeta !== undefined) {
+      const feMsgs: Readonly<Record<string, string>> = {
+        CapacityExceeded: "format buffer capacity exceeded",
+        SinkFailed: "format output sink failed",
+      };
+      const feMap: Record<string, { msg: string; rec: readonly string[] | null }> = {};
+      for (const v of feMeta.variants) {
+        feMap[v] = { msg: feMsgs[v] ?? v, rec: null };
+      }
+      this.errors.set(feMeta.name, feMap);
+      this.errorCodeNames.set(feMeta.name, feMeta.typeKey);
+    }
   }
 
   // ---- 类型登记与计步 ---------------------------------------------------------
@@ -1381,8 +1442,23 @@ export class Runtime {
     if (meta?.recordFields !== undefined) {
       this.enumRecordFields.set(name, meta.recordFields);
     }
+    if (meta?.isPub !== undefined) {
+      this.enumIsPub.set(name, meta.isPub);
+    }
+    if (meta?.shortName !== undefined) {
+      this.enumShortNames.set(name, meta.shortName);
+    }
+    if (meta?.variantDebugDescs !== undefined) {
+      this.enumVariantDebugDescs.set(name, meta.variantDebugDescs);
+    }
     if (meta?.hook != null) this.enumHooks.set(name, meta.hook);
   }
+
+  /** P-06 v2.2 §3.3.3：枚举可见性与声明短名元数据 */
+  private readonly enumIsPub = new Map<string, boolean>();
+  private readonly enumShortNames = new Map<string, string>();
+  private readonly enumVariantDebugDescs = new Map<string, Readonly<Record<string, readonly (FmtDebugDesc | null)[]>>>();
+  private readonly errorShortNames = new Map<string, string>();
 
   /** 枚举类型的用户 drop 钩子（`defineEnum` 登记，台账 D121 ①） */
   private readonly enumHooks = new Map<string, (self: Value) => void>();
@@ -1395,6 +1471,7 @@ export class Runtime {
   defineError(name: string, desc: ErrorDesc, meta?: TypeLayoutMeta, codeName?: string): void {
     this.errors.set(name, desc);
     if (codeName !== undefined) this.errorCodeNames.set(name, codeName);
+    if (meta?.shortName !== undefined) this.errorShortNames.set(name, meta.shortName);
     if (meta?.size !== undefined && meta.align !== undefined && meta.id !== undefined) {
       this.typeMeta.set(name, { size: meta.size, align: meta.align, id: meta.id });
     }
@@ -1568,6 +1645,7 @@ export class Runtime {
       }
       case "vec":
       case "slotbuf":
+      case "strbuf":
       case "arena":
         // 自身头与缓冲已在各自独立资源条目记账，此处仅报槽宽防外层 Rec 误计对齐空洞
         return { payload: 0, links: 0, padding: 0, slotStride: 24 };
@@ -4754,27 +4832,29 @@ export class Runtime {
     markInFlightTeardownFault(this.gcDomain, err);
   }
 
-  /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
-  exit(site: string): void {
+  /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根；preserveTemps=true 时将尾表达式产出的视图宿主 Temp_stmt 留给外层语句 rt.tend 释放 */
+  exit(site: string, preserveTemps = false): void {
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：exit 无对应 enter");
     if (this.prof !== null) this.prof.onScopeExiting(this.scopes.length);
     let firstFault: Fault | null = null;
     try {
-      try {
-        this.tend(top.tmp0, site);
-      } catch (err) {
-        if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
-        if (this.isSecondRecoverableTeardownFault(err, firstFault)) {
-          throw new Fault(
-            "FAULT_DURING_TEARDOWN",
-            `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
-            site,
-          );
+      if (!preserveTemps) {
+        try {
+          this.tend(top.tmp0, site);
+        } catch (err) {
+          if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
+          if (this.isSecondRecoverableTeardownFault(err, firstFault)) {
+            throw new Fault(
+              "FAULT_DURING_TEARDOWN",
+              `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
+              site,
+            );
+          }
+          if (top.cells.length === 0) throw err;
+          firstFault = err;
+          this.markInFlightTeardownFault(err);
         }
-        if (top.cells.length === 0) throw err;
-        firstFault = err;
-        this.markInFlightTeardownFault(err);
       }
       while (top.cells.length > 0) {
         const c = top.cells[top.cells.length - 1]!;
@@ -5955,6 +6035,8 @@ export class Runtime {
         return d.t;
       case "str":
         return d.lit === true ? "literal" : "String";
+      case "strbuf":
+        return "StringBuf";
       case "vec":
         return `Vec<${d.t}>`;
       case "slotbuf":
@@ -6498,6 +6580,8 @@ export class Runtime {
       }
       case "str":
         return [() => this.releaseStr(v.sb, site)];
+      case "strbuf":
+        return [() => this.releaseStringBuf(v, site)];
       case "handle":
         return v.own ? [() => this.dropMainHandle(v, site)] : [];
       case "arena":
@@ -6663,6 +6747,488 @@ export class Runtime {
     const old = cur.sb;
     this.releaseStr(old, site);
     cur.sb = this.string("", site).sb;
+  }
+
+  // ---- StringBuf（P-06 v2.2 §3.2 & RT-Vol.1 §2.3，关 G-62） ------------------
+
+  stringBufNew(cap: number, site: string): StringBufV {
+    const res = this.newRes("strbuf", "StringBuf", site);
+    return { k: "strbuf", res, text: "", bytes: new Uint8Array(0), cap, isAscii: true, viewSb: null };
+  }
+
+  stringBufFromStr(s: Value, site: string): StringBufV {
+    const bytes = new Uint8Array(this.textBytes(s, site));
+    const text = this.text(s, site);
+    let isAscii = true;
+    for (let i = 0; i < bytes.length; i++) {
+      if (bytes[i]! >= 0x80) {
+        isAscii = false;
+        break;
+      }
+    }
+    const res = this.newRes("strbuf", "StringBuf", site);
+    return { k: "strbuf", res, text, bytes, cap: bytes.length, isAscii, viewSb: null };
+  }
+
+  private liveStringBuf(v: StringBufV, site: string): StringBufV {
+    if (!v.res.live) throw new Violation("UAF", `StringBuf 缓冲（分配于 ${v.res.site}）已释放`, site);
+    return v;
+  }
+
+  private releaseStringBuf(v: StringBufV, site: string): void {
+    if (!v.res.live) throw new Violation("DOUBLE_DROP", `StringBuf 缓冲（分配于 ${v.res.site}）被重复释放`, site);
+    this.release(v.res, "strbuf", site);
+  }
+
+  private invalidateStringBufViews(sb: StringBufV, site: string): void {
+    if (sb.viewSb !== null) {
+      this.release(sb.res, "strbuf", site);
+      sb.res = this.newRes("strbuf", "StringBuf", site);
+      sb.viewSb = null;
+    }
+  }
+
+  private stringBufGrowTo(sb: StringBufV, needed: number, site: string): void {
+    if (needed > BUILTIN_ALLOC_CAP) {
+      throw new Fault("BAD_LENGTH", `StringBuf 容量 ${needed} 超过单次分配上限 ${BUILTIN_ALLOC_CAP}`, site);
+    }
+    if (needed <= sb.cap) return;
+    let next = sb.cap === 0 ? 16 : sb.cap * 2;
+    while (next < needed) next *= 2;
+    if (next > BUILTIN_ALLOC_CAP) next = needed;
+    sb.cap = next;
+  }
+
+  private stringBufPushBytes(target: Value, sb: StringBufV, addBytes: Uint8Array, addText: string, site: string): void {
+    if (isLoc(target)) this.writeGate(target, "write", site);
+    this.liveStringBuf(sb, site);
+    this.invalidateStringBufViews(sb, site);
+    if (addBytes.length === 0) return;
+    const needed = sb.bytes.length + addBytes.length;
+    this.stringBufGrowTo(sb, needed, site);
+    const merged = new Uint8Array(needed);
+    merged.set(sb.bytes, 0);
+    merged.set(addBytes, sb.bytes.length);
+    if (sb.isAscii) {
+      for (let i = 0; i < addBytes.length; i++) {
+        if (addBytes[i]! >= 0x80) {
+          sb.isAscii = false;
+          break;
+        }
+      }
+    }
+    sb.bytes = merged;
+    sb.text += addText;
+  }
+
+  private stringBufAsStr(sb: StringBufV, site: string): View {
+    this.liveStringBuf(sb, site);
+    const vsb: StrBuf = { res: sb.res, text: sb.text, bytes: sb.bytes };
+    sb.viewSb = vsb;
+    return { k: "view", sb: vsb, buf: null, cells: [], lo: 0, hi: sb.bytes.length };
+  }
+
+  private stringBufIntoString(recv: Value, site: string): StrV {
+    const taken = this.deref(this.take(recv, site), site);
+    if (!isStringBuf(taken)) throw new TypeConfusion(`jrt：StringBuf.into_string 期望 StringBuf，得到 ${describe(taken)} @${site}`);
+    this.liveStringBuf(taken, site);
+    const text = taken.text;
+    this.releaseStringBuf(taken, site);
+    return this.string(text, site);
+  }
+
+  /** P-06 v2.2 §3.3 & §3.4：格式化公共入口（jrt ↔ C99 逐字节对齐） */
+  fmtWriteStr(out: Value, s: string, site: string): ResV {
+    const view = this.litStr(s);
+    const res = this.call(out, "write_str", [this.asStr(view, site)], site);
+    if (!isRes(res)) throw new TypeConfusion(`jrt：FmtWrite.write_str 期望返回 Result，得到 ${describe(res)} @${site}`);
+    return res;
+  }
+
+  fmtWriteChar(out: Value, ch: Value, site: string): ResV {
+    const cv = this.val(ch, site);
+    if (!isChar(cv)) throw new TypeConfusion(`jrt：FmtWrite.write_char 期望 char，得到 ${describe(cv)} @${site}`);
+    return this.fmtWriteStr(out, cv.c, site);
+  }
+
+  fmtUnwrapOrFault(r: Value, site: string): void {
+    const rv = this.val(r, site);
+    if (!isRes(rv)) return;
+    if (!rv.ok) {
+      this.dropValue(rv, site);
+      throw new Fault("FORMAT_ERROR_IN_MEMORY", "内存格式化缓冲写入失败（Display.to_string / f\"...\"）", site);
+    }
+  }
+
+  displayToString(recv: Value, site: string, scalarHint?: string): StrV {
+    const sb = this.stringBufNew(0, site);
+    const sbCell = this.tmp(sb, site);
+    const r = this.fmtDisplay(recv, sbCell, site, scalarHint);
+    if (!r.ok) {
+      this.dropValue(r, site);
+      throw new Fault("FORMAT_ERROR_IN_MEMORY", "Display.to_string 写入内存 StringBuf 失败", site);
+    }
+    return this.stringBufIntoString(sbCell, site);
+  }
+
+  fmtInterpFinish(sbLoc: Loc, asTempStr: boolean, site: string): Value {
+    const s = this.stringBufIntoString(sbLoc, site);
+    if (!asTempStr) return s;
+    const hold = this.tmp(s, site);
+    return this.asStr(this.val(hold, site), site);
+  }
+
+  private extractFmtDesc(v: Value): FmtDebugDesc | undefined {
+    let cur = v;
+    for (let depth = 0; depth < 16; depth++) {
+      if (isLoc(cur)) {
+        if (cur.fmtDesc !== undefined) return cur.fmtDesc;
+        if (cur.cell.state !== "alive") break;
+        const inner = cur.cell.value;
+        if (isLoc(inner)) {
+          cur = inner;
+          continue;
+        }
+        if (isView(inner) && inner.fmtDesc !== undefined) return inner.fmtDesc;
+        break;
+      }
+      if (isView(cur) && cur.fmtDesc !== undefined) return cur.fmtDesc;
+      break;
+    }
+    return undefined;
+  }
+
+  fmtDisplay(val: Value, out: Value, site: string, scalarHint?: string): ResV {
+    const fmtDesc = this.extractFmtDesc(val);
+    const effHint = scalarHint ?? (fmtDesc === "f32" ? "f32" : undefined);
+    const v0 = this.val(val, site);
+    const base = this.deref(v0, site);
+    // 1. 具名 error / AnyError：链式 format()（不可覆写）
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && this.errors.has(base.t)) {
+      const parts: string[] = [];
+      let cur: Value = base;
+      while (cur !== null && typeof cur === "object" && "k" in cur && cur.k === "enum" && this.errors.has(cur.t)) {
+        parts.push(this.text(this.call(cur, "message", [], site), site));
+        cur = this.errorParent(cur);
+      }
+      return this.fmtWriteStr(out, parts.join(": "), site);
+    }
+    // 2. 用户 impl Display for T：优先分派用户 fmt_display
+    const node = this.recvNode(base);
+    if (node !== null) {
+      const sel = this.selectMethodForNode(node, "fmt_display");
+      if (sel !== null) {
+        const res = this.call(val, "fmt_display", [out], site, effHint);
+        if (!isRes(res)) throw new TypeConfusion(`jrt：Display.fmt_display 期望返回 Result，得到 ${describe(res)} @${site}`);
+        return res;
+      }
+    }
+    // 3. 内建 Display 家族
+    if (isInt(base)) return this.fmtWriteStr(out, base.v.toString(), site);
+    if (typeof base === "bigint") return this.fmtWriteStr(out, base.toString(), site);
+    if (typeof base === "boolean") return this.fmtWriteStr(out, base ? "true" : "false", site);
+    if (typeof base === "number") {
+      return this.fmtWriteStr(out, effHint === "f32" ? formatF32Shortest(base) : String(base), site);
+    }
+    if (isChar(base)) return this.fmtWriteStr(out, base.c, site);
+    if (isText(base)) return this.fmtWriteStr(out, this.text(base, site), site);
+    if (isStringBuf(base)) {
+      this.liveStringBuf(base, site);
+      return this.fmtWriteStr(out, base.text, site);
+    }
+    throw new TypeConfusion(`jrt：类型 ${describe(base)} 未实现 Display.fmt_display @${site}`);
+  }
+
+  fmtDebug(val: Value, out: Value, site: string, descArg?: FmtDebugDesc | null): ResV {
+    const desc = descArg !== undefined ? descArg : (this.extractFmtDesc(val) ?? null);
+    let rawV = this.val(val, site);
+    while (isLoc(rawV)) rawV = this.val(rawV, site);
+    // 0. 检查显式用户 impl Debug for T（在任何脱壳前对用户 struct/enum 优先分派）
+    if (desc === null || (typeof desc === "object" && desc.k !== "opt" && desc.k !== "res" && desc.k !== "tup" && desc.k !== "seq" && desc.k !== "heap")) {
+      const baseCheck = (isBox(rawV) || isGcRef(rawV) || isGuard(rawV)) ? null : rawV;
+      if (baseCheck !== null && typeof baseCheck === "object" && "k" in baseCheck && (baseCheck.k === "rec" || baseCheck.k === "enum") && baseCheck.t !== "[]" && !this.errors.has(baseCheck.t)) {
+        const node = this.recvNode(baseCheck);
+        const sel = node !== null ? this.selectMethodForNode(node, "fmt_debug") : null;
+        if (sel !== null) {
+          const res = this.call(val, "fmt_debug", [out], site);
+          if (!isRes(res)) throw new TypeConfusion(`jrt：Debug.fmt_debug 期望返回 Result，得到 ${describe(res)} @${site}`);
+          return res;
+        }
+      }
+    }
+    // 1. 描述符驱动分支（精确区分 f32 / T? / Tuple / opaque 域 / void）
+    if (desc === "void") return this.fmtWriteStr(out, "()", site);
+    if (desc === "f32") return this.fmtWriteStr(out, formatF32Shortest(Number(this.deref(rawV, site))), site);
+    if (desc === "f64") return this.fmtWriteStr(out, String(this.deref(rawV, site)), site);
+    if (desc === "gc") return this.fmtWriteStr(out, rawV === null ? "null" : "gc(..)", site);
+    if (desc === "gc_weak") return this.fmtWriteStr(out, "gc(weak)", site);
+    if (desc === "handle_own") return this.fmtWriteStr(out, rawV === null ? "null" : "handle(own)", site);
+    if (desc === "handle_weak") return this.fmtWriteStr(out, rawV === null ? "handle(null)" : "handle(weak)", site);
+    if (desc === "arena") return this.fmtWriteStr(out, rawV === null ? "arena(null)" : "arena(..)", site);
+    if (desc === "borrow") return this.fmtWriteStr(out, "borrow(..)", site);
+    if (desc === "raw") return this.fmtWriteStr(out, rawV === null ? "raw(null)" : "raw(..)", site);
+    if (desc === "shared") return this.fmtWriteStr(out, "shared(..)", site);
+    if (desc === "fn") return this.fmtWriteStr(out, "fn(..)", site);
+    if (desc === "dyn_other") return this.fmtWriteStr(out, "dyn(..)", site);
+    if (desc === "dyn_debug") {
+      return this.fmtDebug(val, out, site, this.extractFmtDesc(val) ?? null);
+    }
+    if (desc !== null && typeof desc === "object") {
+      if (desc.k === "opt") {
+        if (rawV === null) return this.fmtWriteStr(out, "null", site);
+        if (desc.inner === "gc") return this.fmtWriteStr(out, "gc(..)", site);
+        if (desc.inner === "handle_own") return this.fmtWriteStr(out, "handle(own)", site);
+        if (desc.inner === "raw") return this.fmtWriteStr(out, "raw(..)", site);
+        let r = this.fmtWriteStr(out, "some(", site);
+        if (!r.ok) return r;
+        r = this.fmtDebug(rawV, out, site, desc.inner);
+        if (!r.ok) return r;
+        return this.fmtWriteStr(out, ")", site);
+      }
+      if (desc.k === "heap") {
+        const inner = isBox(rawV) ? this.deref(rawV, site) : rawV;
+        return this.fmtDebug(inner, out, site, desc.inner);
+      }
+      if (desc.k === "res") {
+        const rv = this.deref(rawV, site);
+        if (!isRes(rv)) throw new TypeConfusion(`jrt：Debug 期望 Result，得到 ${describe(rv)} @${site}`);
+        let r = this.fmtWriteStr(out, rv.ok ? "ok(" : "err(", site);
+        if (!r.ok) return r;
+        r = this.fmtDebug(rv.v, out, site, rv.ok ? desc.ok : desc.err);
+        if (!r.ok) return r;
+        return this.fmtWriteStr(out, ")", site);
+      }
+      if (desc.k === "tup") {
+        const tv = this.deref(rawV, site);
+        if (tv === null || typeof tv !== "object" || !("k" in tv) || tv.k !== "rec") {
+          throw new TypeConfusion(`jrt：Debug 期望元组，得到 ${describe(tv)} @${site}`);
+        }
+        let r = this.fmtWriteStr(out, "(", site);
+        if (!r.ok) return r;
+        for (let i = 0; i < desc.items.length; i++) {
+          if (i > 0) {
+            r = this.fmtWriteStr(out, ", ", site);
+            if (!r.ok) return r;
+          }
+          r = this.fmtDebug(tv.f[String(i)], out, site, desc.items[i] ?? null);
+          if (!r.ok) return r;
+        }
+        return this.fmtWriteStr(out, ")", site);
+      }
+      if (desc.k === "seq") {
+        return this.fmtDebugSeq(this.deref(rawV, site), out, site, desc.elem);
+      }
+      if (desc.k === "range") {
+        const rv = this.deref(rawV, site);
+        if (rv !== null && typeof rv === "object" && "k" in rv && rv.k === "rec") {
+          const sep = rv.t === "RangeInclusive" ? "..=" : "..";
+          let r = this.fmtDebug(rv.f["start"], out, site, desc.elem);
+          if (!r.ok) return r;
+          r = this.fmtWriteStr(out, sep, site);
+          if (!r.ok) return r;
+          return this.fmtDebug(rv.f["end"], out, site, desc.elem);
+        }
+      }
+      if (desc.k === "slotput") {
+        const sv = this.deref(rawV, site);
+        if (sv !== null && typeof sv === "object" && "k" in sv && sv.k === "enum") {
+          if (sv.v === "Placed") {
+            const iv = sv.p[0];
+            return this.fmtWriteStr(out, `SlotPut.Placed(${isInt(iv) ? iv.v.toString() : String(iv)})`, site);
+          }
+          let r = this.fmtWriteStr(out, "SlotPut.Full(", site);
+          if (!r.ok) return r;
+          r = this.fmtDebug(sv.p[0], out, site, desc.elem);
+          if (!r.ok) return r;
+          return this.fmtWriteStr(out, ")", site);
+        }
+      }
+    }
+    // 2. 运行期值驱动分支（无描述或穿透后）
+    if (rawV === undefined) return this.fmtWriteStr(out, "()", site);
+    if (rawV === null) return this.fmtWriteStr(out, "null", site);
+    if (isGcRef(rawV)) return this.fmtWriteStr(out, rawV.obj.isFn ? "fn(..)" : "gc(..)", site);
+    if (isGcWeak(rawV)) return this.fmtWriteStr(out, "gc(weak)", site);
+    if (isHandleV(rawV)) return this.fmtWriteStr(out, rawV.own ? "handle(own)" : "handle(weak)", site);
+    if (isArenaPtr(rawV)) return this.fmtWriteStr(out, "arena(..)", site);
+    if (isGuard(rawV) || isGcGuard(rawV)) return this.fmtWriteStr(out, "borrow(..)", site);
+    if (isBox(rawV)) {
+      const inner = this.deref(rawV, site);
+      if (inner !== null && typeof inner === "object" && "k" in inner && inner.k === "hfn") {
+        return this.fmtWriteStr(out, "fn(..)", site);
+      }
+      return this.fmtDebug(inner, out, site, null);
+    }
+    if (typeof rawV === "function" || (typeof rawV === "object" && "k" in rawV && rawV.k === "hfn")) {
+      return this.fmtWriteStr(out, "fn(..)", site);
+    }
+    if (isInt(rawV)) return this.fmtWriteStr(out, rawV.v.toString(), site);
+    if (typeof rawV === "bigint") return this.fmtWriteStr(out, rawV.toString(), site);
+    if (typeof rawV === "boolean") return this.fmtWriteStr(out, rawV ? "true" : "false", site);
+    if (typeof rawV === "number") return this.fmtWriteStr(out, String(rawV), site);
+    if (isChar(rawV)) return this.fmtWriteStr(out, fmtEscapedChar(rawV.c), site);
+    if (isText(rawV)) return this.fmtWriteStr(out, fmtEscapedStr(this.text(rawV, site)), site);
+    if (isStringBuf(rawV)) {
+      this.liveStringBuf(rawV, site);
+      return this.fmtWriteStr(out, fmtEscapedStr(rawV.text), site);
+    }
+    if (isRes(rawV)) {
+      let r = this.fmtWriteStr(out, rawV.ok ? "ok(" : "err(", site);
+      if (!r.ok) return r;
+      r = this.fmtDebug(rawV.v, out, site, null);
+      if (!r.ok) return r;
+      return this.fmtWriteStr(out, ")", site);
+    }
+    if (typeof rawV === "object" && "k" in rawV) {
+      if (rawV.k === "vec" || rawV.k === "inlinebuf" || (rawV.k === "view" && rawV.sb === null)) {
+        return this.fmtDebugSeq(rawV, out, site, null);
+      }
+      if (rawV.k === "slotbuf") {
+        if (!rawV.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${rawV.res.site}）已释放`, site);
+        let occ = 0;
+        for (const c of rawV.cells) if (c !== null) occ++;
+        return this.fmtWriteStr(out, `SlotBuf(len=${occ}, cap=${rawV.cap})`, site);
+      }
+      if (rawV.k === "enum") {
+        if (rawV.t === "Ordering") return this.fmtWriteStr(out, `Ordering.${rawV.v}`, site);
+        if (rawV.t === "FaultCode") return this.fmtWriteStr(out, `FaultCode.${rawV.v}`, site);
+        if (rawV.t === "SlotPut") {
+          if (rawV.v === "Placed") {
+            const iv = rawV.p[0];
+            return this.fmtWriteStr(out, `SlotPut.Placed(${isInt(iv) ? iv.v.toString() : String(iv)})`, site);
+          }
+          let r = this.fmtWriteStr(out, "SlotPut.Full(", site);
+          if (!r.ok) return r;
+          r = this.fmtDebug(rawV.p[0], out, site, null);
+          if (!r.ok) return r;
+          return this.fmtWriteStr(out, ")", site);
+        }
+        if (this.errors.has(rawV.t)) {
+          const shortErr = this.errorShortNames.get(rawV.t) ?? rawV.t.split("$").pop() ?? rawV.t;
+          const parts: string[] = [];
+          let cur: Value = rawV;
+          while (cur !== null && typeof cur === "object" && "k" in cur && cur.k === "enum" && this.errors.has(cur.t)) {
+            parts.push(this.text(this.call(cur, "message", [], site), site));
+            cur = this.errorParent(cur);
+          }
+          return this.fmtWriteStr(out, `${shortErr}.${rawV.v}(${fmtEscapedStr(parts.join(": "))})`, site);
+        }
+        // 用户 enum（P-06 v2.2 §3.3.3：pub enum 递归输出载荷，非 pub enum 输出 E.V(..)）
+        const shortName = this.enumShortNames.get(rawV.t) ?? rawV.t.split("$").pop() ?? rawV.t;
+        if (rawV.p.length === 0) {
+          return this.fmtWriteStr(out, `${shortName}.${rawV.v}`, site);
+        }
+        const isPub = this.enumIsPub.get(rawV.t) ?? false;
+        if (!isPub) {
+          return this.fmtWriteStr(out, `${shortName}.${rawV.v}(..)`, site);
+        }
+        const recFields = this.enumRecordFields.get(rawV.t)?.[rawV.v];
+        const vDescs = this.enumVariantDebugDescs.get(rawV.t)?.[rawV.v];
+        if (recFields !== undefined && recFields.length > 0) {
+          let r = this.fmtWriteStr(out, `${shortName}.${rawV.v} { `, site);
+          if (!r.ok) return r;
+          for (let i = 0; i < recFields.length; i++) {
+            if (i > 0) {
+              r = this.fmtWriteStr(out, ", ", site);
+              if (!r.ok) return r;
+            }
+            r = this.fmtWriteStr(out, `${recFields[i]}: `, site);
+            if (!r.ok) return r;
+            r = this.fmtDebug(rawV.p[i], out, site, vDescs?.[i] ?? null);
+            if (!r.ok) return r;
+          }
+          return this.fmtWriteStr(out, " }", site);
+        }
+        let r = this.fmtWriteStr(out, `${shortName}.${rawV.v}(`, site);
+        if (!r.ok) return r;
+        for (let i = 0; i < rawV.p.length; i++) {
+          if (i > 0) {
+            r = this.fmtWriteStr(out, ", ", site);
+            if (!r.ok) return r;
+          }
+          r = this.fmtDebug(rawV.p[i], out, site, vDescs?.[i] ?? null);
+          if (!r.ok) return r;
+        }
+        return this.fmtWriteStr(out, ")", site);
+      }
+      if (rawV.k === "rec") {
+        if (rawV.t === "[]") {
+          return this.fmtDebugSeq(rawV, out, site, null);
+        }
+        if (rawV.t === "Phantom") return this.fmtWriteStr(out, "Phantom", site);
+        if (rawV.t === "Range" || rawV.t === "RangeInclusive") {
+          const sep = rawV.t === "RangeInclusive" ? "..=" : "..";
+          let r = this.fmtDebug(rawV.f["start"], out, site, null);
+          if (!r.ok) return r;
+          r = this.fmtWriteStr(out, sep, site);
+          if (!r.ok) return r;
+          return this.fmtDebug(rawV.f["end"], out, site, null);
+        }
+        const td = this.types.get(rawV.t);
+        const shortName = td?.shortName ?? rawV.t.split("$").pop() ?? rawV.t;
+        const allFields = td?.fields ?? Object.keys(rawV.f);
+        const pubFields = td?.pubFields ?? [];
+        const hiddenCount = allFields.length - pubFields.length;
+        if (allFields.length === 0) return this.fmtWriteStr(out, `${shortName} {}`, site);
+        if (pubFields.length === 0) return this.fmtWriteStr(out, `${shortName} { .. }`, site);
+        let r = this.fmtWriteStr(out, `${shortName} { `, site);
+        if (!r.ok) return r;
+        for (let i = 0; i < pubFields.length; i++) {
+          const fn = pubFields[i]!;
+          if (i > 0) {
+            r = this.fmtWriteStr(out, ", ", site);
+            if (!r.ok) return r;
+          }
+          r = this.fmtWriteStr(out, `${fn}: `, site);
+          if (!r.ok) return r;
+          r = this.fmtDebug(rawV.f[fn], out, site, td?.fieldDebugDescs?.[fn] ?? null);
+          if (!r.ok) return r;
+        }
+        return this.fmtWriteStr(out, hiddenCount > 0 ? ", .. }" : " }", site);
+      }
+    }
+    return this.ok(undefined);
+  }
+
+  private fmtDebugSeq(seq: Value, out: Value, site: string, elemDesc: FmtDebugDesc | null): ResV {
+    let r = this.fmtWriteStr(out, "[", site);
+    if (!r.ok) return r;
+    if (seq !== null && typeof seq === "object" && "k" in seq) {
+      if (seq.k === "vec" || seq.k === "inlinebuf") {
+        if (!seq.buf.res.live) throw new Violation("UAF", `容器缓冲区（分配于 ${seq.buf.res.site}）已释放`, site);
+        for (let i = 0; i < seq.buf.cells.length; i++) {
+          if (i > 0) {
+            r = this.fmtWriteStr(out, ", ", site);
+            if (!r.ok) return r;
+          }
+          const elem = this.lread({ k: "loc", cell: seq.buf.cells[i]!, gen: seq.buf.cells[i]!.gen, path: [] }, site);
+          r = this.fmtDebug(elem, out, site, elemDesc);
+          if (!r.ok) return r;
+        }
+      } else if (seq.k === "view" && seq.sb === null) {
+        const cs = this.viewCells(seq, site);
+        for (let i = 0; i < cs.length; i++) {
+          if (i > 0) {
+            r = this.fmtWriteStr(out, ", ", site);
+            if (!r.ok) return r;
+          }
+          const elem = this.lread({ k: "loc", cell: cs[i]!, gen: cs[i]!.gen, path: [] }, site);
+          r = this.fmtDebug(elem, out, site, elemDesc);
+          if (!r.ok) return r;
+        }
+      } else if (seq.k === "rec" && seq.t === "[]") {
+        const keys = Object.keys(seq.f);
+        for (let i = 0; i < keys.length; i++) {
+          if (i > 0) {
+            r = this.fmtWriteStr(out, ", ", site);
+            if (!r.ok) return r;
+          }
+          r = this.fmtDebug(seq.f[String(i)], out, site, elemDesc);
+          if (!r.ok) return r;
+        }
+      }
+    }
+    return this.fmtWriteStr(out, "]", site);
   }
 
   // ---- Vec（surface/03 §2；R0 §6；最坏情况：每次 push 都重新分配） -------------
@@ -7739,18 +8305,25 @@ export class Runtime {
    * 擦除位置上的 `own x`（台账 D118，core/03 §3.4）：x 是平凡值时 own 是空操作，擦除借 x 所在的位置（等同不写 own）；
    * 其余值按移交处理——`take` 移出成语句级临时，d 借临时
    */
-  dynOfOwn(place: Value, site: string, hint?: Value, isMutDyn = false): Value {
-    if (isLoc(place) && this.storage(this.lread(place, site)) === "trivial") return this.dynOf(place, site, hint, isMutDyn);
-    return this.dynOf(this.take(place, site), site, hint, isMutDyn);
+  dynOfOwn(place: Value, site: string, hint?: Value, isMutDyn = false, fmtDesc?: FmtDebugDesc): Value {
+    if (isLoc(place) && this.storage(this.lread(place, site)) === "trivial") return this.dynOf(place, site, hint, isMutDyn, fmtDesc);
+    return this.dynOf(this.take(place, site), site, hint, isMutDyn, fmtDesc);
   }
 
-  dynOf(v: Value, site: string, hint?: Value, isMutDyn = false): Value {
+  dynOf(v: Value, site: string, hint?: Value, isMutDyn = false, fmtDesc?: FmtDebugDesc): Value {
+    const inheritedFmt = fmtDesc ?? this.extractFmtDesc(v);
+    const attachFmt = (val: Value): Value => {
+      if (inheritedFmt === undefined) return val;
+      if (isLoc(val)) return { ...val, fmtDesc: inheritedFmt };
+      if (isView(val)) return { ...val, fmtDesc: inheritedFmt };
+      return val;
+    };
     const hintHead =
       hint !== null && hint !== undefined && typeof hint === "object" && "k" in hint && hint.k === "tdict"
         ? ((hint as TypeDict).head ?? (hint as TypeDict).name ?? null)
         : null;
     if (!isLoc(v) && isStr(v) && v.lit === true && (hintHead === null || hintHead === "str")) {
-      return this.staticStrView(v);
+      return attachFmt(this.staticStrView(v));
     }
     let cur = v;
     let srcLocTag: ExclTagNode | undefined;
@@ -7785,7 +8358,7 @@ export class Runtime {
       const childTag = this.pushExclTag(parentTag.carrier, parentTag, isMutDyn ? "mut" : "read", innerView.lo, innerView.hi, parentTag.wholeCarrier, site);
       const derived: View = { ...innerView, exclTag: childTag };
       applyHint(derived);
-      return derived;
+      return attachFmt(derived);
     }
     let out: Value = cur;
     if (isStr(inner) && inner.lit === true) {
@@ -7810,7 +8383,7 @@ export class Runtime {
     if (isLoc(out) && srcLocTag !== undefined) {
       this.checkExclAccess(srcLocTag.carrier, srcLocTag, isMutDyn ? "write" : "read", srcLocTag.lo, srcLocTag.hi, srcLocTag.wholeCarrier, site);
       const childTag = this.pushExclTag(srcLocTag.carrier, srcLocTag, isMutDyn ? "mut" : "read", srcLocTag.lo, srcLocTag.hi, srcLocTag.wholeCarrier, site);
-      return {
+      return attachFmt({
         k: "loc",
         cell: out.cell,
         gen: out.gen,
@@ -7821,14 +8394,14 @@ export class Runtime {
         exclLo: childTag.lo,
         exclHi: childTag.hi,
         exclWhole: childTag.wholeCarrier,
-      };
+      });
     }
     // 3) 源为具体宿主 Loc 擦除为 mut dyn：在宿主 Cell 上懒建独占载体并压入根标签
     if (isLoc(out) && isMutDyn) {
       const carrier = (out.cell.excl ??= { kind: "cell", roots: [] });
       this.checkExclAccess(carrier, null, "write", 0, Infinity, true, site);
       const rootTag = this.pushExclTag(carrier, null, "mut", 0, Infinity, true, site);
-      return {
+      return attachFmt({
         k: "loc",
         cell: out.cell,
         gen: out.gen,
@@ -7839,9 +8412,9 @@ export class Runtime {
         exclLo: 0,
         exclHi: Infinity,
         exclWhole: true,
-      };
+      });
     }
-    return out;
+    return attachFmt(out);
   }
 
   /**
@@ -8323,6 +8896,9 @@ export class Runtime {
     }
     if (isChar(a) && isChar(b)) return a.c === b.c;
     if (isText(a) && isText(b)) return this.text(a, site) === this.text(b, site);
+    if (isStringBuf(a) && isStringBuf(b)) {
+      return this.liveStringBuf(a, site).text === this.liveStringBuf(b, site).text;
+    }
     if (isView(a) && isView(b) && a.sb === null && b.sb === null) {
       const ca = this.viewCells(a, site);
       const cb = this.viewCells(b, site);
@@ -8385,6 +8961,16 @@ export class Runtime {
     if (isText(a) && isText(b)) {
       const ba = new TextEncoder().encode(this.text(a, site));
       const bb = new TextEncoder().encode(this.text(b, site));
+      const len = Math.min(ba.length, bb.length);
+      for (let i = 0; i < len; i++) {
+        if (ba[i]! < bb[i]!) return "Less";
+        if (ba[i]! > bb[i]!) return "Greater";
+      }
+      return ba.length < bb.length ? "Less" : ba.length > bb.length ? "Greater" : "Equal";
+    }
+    if (isStringBuf(a) && isStringBuf(b)) {
+      const ba = this.liveStringBuf(a, site).bytes;
+      const bb = this.liveStringBuf(b, site).bytes;
       const len = Math.min(ba.length, bb.length);
       for (let i = 0; i < len; i++) {
         if (ba[i]! < bb[i]!) return "Less";
@@ -8455,6 +9041,7 @@ export class Runtime {
     if (typeof v === "boolean") return BigInt(fmix32(((v ? 1 : 0) ^ HASH32_BASIS) >>> 0));
     if (isChar(v)) return BigInt(fmix32((((v.c.codePointAt(0) ?? 0) >>> 0) ^ HASH32_BASIS) >>> 0));
     if (isText(v)) return strHash32NonZero(this.text(v, site));
+    if (isStringBuf(v)) return strHash32NonZero(this.liveStringBuf(v, site).text);
     if (isView(v) && v.sb === null) {
       const cs = this.viewCells(v, site);
       let h = mixHash32(HASH32_BASIS, cs.length >>> 0);
@@ -8944,6 +9531,7 @@ export class Runtime {
       if (base.k === "vec") return { head: "Vec", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
       if (base.k === "slotbuf") return { head: "SlotBuf", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
       if (base.k === "inlinebuf") return { head: "InlineBuf", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
+      if (base.k === "strbuf") return { head: "StringBuf", args: [] };
       if (base.k === "str") return { head: base.lit === true ? "literal" : "String", args: [] };
       if (base.k === "int") return { head: base.w ?? "i64", args: [] };
       if (base.k === "char") return { head: "char", args: [] };
@@ -9296,6 +9884,14 @@ export class Runtime {
         return this.string(decodeUtf8Lossy(bytes), site);
       }
     }
+    if (t === "StringBuf") {
+      if (name === "new" && args.length === 0) return this.stringBufNew(0, site);
+      if (name === "with_capacity" && args.length === 1) {
+        const cap = Number(checkBuiltinSize(this.val(args[0], site), "StringBuf.with_capacity", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP) }));
+        return this.stringBufNew(cap, site);
+      }
+      if (name === "from_str" && args.length === 1) return this.stringBufFromStr(args[0], site);
+    }
     if (t === "char" && name === "from_u32") {
       const v = this.val(args[0], site);
       if (!isInt(v)) throw new TypeConfusion(`jrt：char.from_u32 期望 u32 整数，得到 ${describe(v)} @${site}`);
@@ -9361,6 +9957,7 @@ export class Runtime {
     }
     if (name === "eq" && args.length === 1) return { handled: true, value: this.eq(recv, args[0], site) };
     if (name === "hash" && args.length === 0) return { handled: true, value: this.int(gcRefHash(v0, site), "u32") };
+    if (name === "fmt_debug" && args.length === 1) return { handled: true, value: this.fmtDebug(recv, args[0], site) };
     if (v0.obj.isFn) {
       if (name === "take" && args.length === 0 && isLoc(recv)) {
         return { handled: true, value: this.memTake(recv, site) };
@@ -9396,9 +9993,13 @@ export class Runtime {
       const hit = this.dispatchGcRefBuiltin(recv, v0, name, args, site, internalClone);
       if (hit.handled) return hit.value;
     }
-    // Q6 / FC-7：gc(weak) T 只查内建闭集 { upgrade, is_alive, eq, clone }，不自动解引用
+    // Q6 / FC-7：gc(weak) T 只查内建闭集 { upgrade, is_alive, eq, clone, fmt_debug }，不自动解引用
     if (isGcWeak(v0)) {
       return this.builtin(recv, v0, name, args, site, scalarHint, internalClone);
+    }
+    // P-06 v2.2 §3.3.3：borrow guard / arena / handle 的 fmt_debug 不得经 deref 脱壳，直接输出无地址不透明摘要
+    if (name === "fmt_debug" && args.length === 1 && (isGuard(v0) || isGcGuard(v0) || isHandleV(v0) || isArenaPtr(v0))) {
+      return this.fmtDebug(recv, args[0], site);
     }
     const base = this.deref(v0, site);
     const node = this.recvNode(base);
@@ -9446,10 +10047,73 @@ export class Runtime {
     return this.builtin(recv, base, name, args, site, scalarHint, internalClone);
   }
 
+  /** P-06 v2.2 §3.3.3：从泛型运行期 TypeDict 恢复精确 Debug 描述符（Tuple/T?/f32/opaque 域） */
+  private fmtDebugDescFromDict(td: TypeDict | undefined, depth = 0): FmtDebugDesc | null {
+    if (td === undefined || depth > 8) return null;
+    const head = td.head ?? td.name ?? "";
+    const nm = td.name ?? "";
+    if (head === "void" || nm === "void") return "void";
+    if (head === "f32" || nm === "f32") return "f32";
+    if (head === "f64" || nm === "f64") return "f64";
+    if (head === "gc(weak)" || nm.startsWith("gc(weak)")) return "gc_weak";
+    if (head === "gc" || nm.startsWith("gc ")) {
+      if (nm.includes("dyn Debug")) return "dyn_debug";
+      if (nm.includes("dyn ")) return "dyn_other";
+      if (nm.includes("fn(")) return "fn";
+      return "gc";
+    }
+    if (head === "handle(own)" || nm.startsWith("handle(own)")) return "handle_own";
+    if (head === "handle" || nm.startsWith("handle ")) return "handle_weak";
+    if (head === "arena" || nm.startsWith("arena ") || nm.startsWith("arena(")) return "arena";
+    if (head === "borrow" || nm.startsWith("borrow ") || nm.startsWith("borrow(")) return "borrow";
+    if (head === "raw" || nm.startsWith("raw ") || nm.startsWith("raw(")) return "raw";
+    if (head === "shared" || nm.startsWith("shared(")) return "shared";
+    if (head === "fn" || nm.startsWith("fn(")) return "fn";
+    if (head === "dyn" || nm.startsWith("dyn ") || nm.startsWith("mut dyn ")) {
+      return nm.endsWith("Debug") ? "dyn_debug" : "dyn_other";
+    }
+    const inst = (td.instanceDicts ?? []).map((x) =>
+      x !== null && typeof x === "object" && "k" in x && x.k === "tdict" ? (x as TypeDict) : undefined,
+    );
+    if (head === "nul" || head === "T?" || nm.endsWith("?") || nm.startsWith("T?<")) {
+      return { k: "opt", inner: this.fmtDebugDescFromDict(inst[0], depth + 1) };
+    }
+    if (head === "heap" || nm.startsWith("heap ")) {
+      if (nm.includes("dyn Debug")) return "dyn_debug";
+      if (nm.includes("dyn ")) return "dyn_other";
+      if (nm.includes("fn(")) return "fn";
+      const inner = this.fmtDebugDescFromDict(inst[0], depth + 1);
+      return inner !== null ? { k: "heap", inner } : null;
+    }
+    if (head === "tup") {
+      return { k: "tup", items: inst.map((d) => this.fmtDebugDescFromDict(d, depth + 1)) };
+    }
+    if (head === "res" || head === "T ! E") {
+      return { k: "res", ok: this.fmtDebugDescFromDict(inst[0], depth + 1), err: this.fmtDebugDescFromDict(inst[1], depth + 1) };
+    }
+    if (head === "Vec" || head === "InlineBuf" || head === "arr" || head === "[]" || head === "mut []") {
+      const elem = this.fmtDebugDescFromDict(inst[0], depth + 1);
+      return elem !== null ? { k: "seq", elem } : null;
+    }
+    if (head === "Range" || head === "RangeInclusive") {
+      const elem = this.fmtDebugDescFromDict(inst[0], depth + 1);
+      return elem !== null ? { k: "range", elem } : null;
+    }
+    if (head === "SlotPut") {
+      const elem = this.fmtDebugDescFromDict(inst[0], depth + 1);
+      return elem !== null ? { k: "slotput", elem } : null;
+    }
+    return null;
+  }
+
   /** 泛型形参 `x: T` 上的受约束方法分派（next/01 §3.4 JnWitnessDict）：校验方法属于 Trait 约束见证字典 */
   callBound(td: TypeDict | undefined, recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
     if (td !== undefined && td.allowedMethods !== null && !td.allowedMethods.has(name)) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含方法 ${name} @${site}`);
+    }
+    if (name === "fmt_debug" && args.length === 1) {
+      const fd = this.fmtDebugDescFromDict(td, 0);
+      if (fd !== null) return this.fmtDebug(recv, args[0], site, fd);
     }
     return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined), mdicts);
   }
@@ -9792,6 +10456,7 @@ export class Runtime {
     if (head === "bool") return false;
     if (head === "char") return this.char("\0");
     if (head === "String") return this.string("", site);
+    if (head === "StringBuf") return this.stringBufNew(0, site);
     if (head === "str") return this.asStr(this.litStr(""), site);
     if (head === "literal") return this.literal("");
     if (head === "Vec") {
@@ -9841,6 +10506,19 @@ export class Runtime {
           if (d.sb.res !== null && !d.sb.res.live) throw new Violation("UAF", `字符串缓冲（分配于 ${d.sb.res.site}）已释放`, site);
           if (d.sb.res !== null) d.sb.res.rc++;
           return { k: "str", sb: d.sb, ...(d.lit === true ? { lit: true as const } : {}) };
+        case "strbuf": {
+          this.liveStringBuf(d, site);
+          const copy = new Uint8Array(d.bytes);
+          return {
+            k: "strbuf",
+            res: this.newRes("strbuf", "StringBuf", site),
+            text: d.text,
+            bytes: copy,
+            cap: copy.length,
+            isAscii: d.isAscii,
+            viewSb: null,
+          };
+        }
         case "vec": {
           if (!d.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
           const cells = d.buf.cells.map(
@@ -9968,6 +10646,12 @@ export class Runtime {
       case BUILTIN_PRECOND_HOST.str:
       case BUILTIN_PRECOND_HOST.literal:
         return BigInt(this.textBytes(base, site).length);
+      case BUILTIN_PRECOND_HOST.StringBuf:
+        if (isStringBuf(base)) {
+          this.liveStringBuf(base, site);
+          return BigInt(base.bytes.length);
+        }
+        return null;
       case BUILTIN_PRECOND_HOST.char:
         return isChar(base) ? BigInt(charUtf8Len(base.c)) : null;
       case BUILTIN_PRECOND_HOST.ArenaSlice:
@@ -10085,6 +10769,9 @@ export class Runtime {
     // Arena 胖指针闭集内建方法分派（FC-1 / FC-13）
     if (isArenaPtr(base)) {
       switch (name) {
+        case "fmt_debug":
+          if (args.length === 1) return this.fmtDebug(recv, a0, site);
+          throw new TypeConfusion(`jrt：arena.fmt_debug 需要 1 个实参 @${site}`);
         case "len":
           return arenaPtrLen(this.arenaHost, recv, site);
         case "at":
@@ -10138,12 +10825,15 @@ export class Runtime {
     }
     // 句柄值上只有句柄方法闭集与通用方法（`eq` 判等、可空主柄的 `take`、弱柄的 `clone` P-31 #12A）合法；其余方法名落进通用内建只会得到“未定义的方法”，
     // 直接按类型混淆失败关闭（台账 D120 ①，设计卡 FC-6 “不允许落进通用 builtin 兜底”）
-    if (isHandleV(base) && name !== "eq" && name !== "take" && !(name === "clone" && !base.own)) {
+    if (isHandleV(base) && name !== "eq" && name !== "take" && name !== "fmt_debug" && !(name === "clone" && !base.own)) {
       throw new TypeConfusion(`jrt：句柄值上没有方法 ${name} @${site}`);
     }
     // 托管堆弱引用闭集分派（next/03 §5.2；FC-7）：GcWeakV 或空弱引用 null 的 upgrade / is_alive
     if (isGcWeak(base) || (base === null && (name === "upgrade" || name === "is_alive"))) {
       switch (name) {
+        case "fmt_debug":
+          if (args.length === 1) return this.fmtDebug(recv, a0, site);
+          throw new TypeConfusion(`jrt：gc(weak).fmt_debug 需要 1 个实参 @${site}`);
         case "upgrade":
           if (args.length !== 0) throw new TypeConfusion(`jrt：gc(weak).upgrade 不接受实参 @${site}`);
           return gcWeakUpgrade(base, this.gcDomain, site);
@@ -10175,6 +10865,130 @@ export class Runtime {
       const cloned = this.valClone(recv, site);
       if (!internalClone) this.noteExplicitClone();
       return cloned;
+    }
+    // P-06 v2.2：StringBuf 实例方法与 FmtWrite/Display/Debug 统一分派
+    if (isStringBuf(base)) {
+      switch (name) {
+        case "len":
+          return this.int(BigInt(this.liveStringBuf(base, site).bytes.length), "isize");
+        case "cap":
+          return this.int(BigInt(this.liveStringBuf(base, site).cap), "isize");
+        case "is_empty":
+          return this.liveStringBuf(base, site).bytes.length === 0;
+        case "as_str":
+          return this.stringBufAsStr(base, site);
+        case "as_bytes": {
+          this.liveStringBuf(base, site);
+          const cells = Array.from(base.bytes, (b, idx) => new Cell(this.nextId++, `sb[${idx}]`, this.int(BigInt(b), "u8"), "alive", false, site));
+          const u8Dicts = [this.dictOfType("u8", site)];
+          return { k: "view", sb: null, buf: { res: base.res, cells }, cells, lo: 0, hi: cells.length, dicts: u8Dicts };
+        }
+        case "byte_at": {
+          this.liveStringBuf(base, site);
+          const iv = this.val(a0, site);
+          if (!isInt(iv)) throw new TypeConfusion(`jrt：StringBuf.byte_at 期望整数，得到 ${describe(iv)} @${site}`);
+          return this.int(BigInt(base.bytes[Number(iv.v)]!), "u8");
+        }
+        case "is_char_boundary": {
+          this.liveStringBuf(base, site);
+          const iv = this.val(a0, site);
+          if (!isInt(iv)) throw new TypeConfusion(`jrt：StringBuf.is_char_boundary 期望整数，得到 ${describe(iv)} @${site}`);
+          if (iv.v < 0n || iv.v > BigInt(base.bytes.length)) return false;
+          return isUtf8CharBoundary(base.bytes, Number(iv.v));
+        }
+        case "shrink_to_fit": {
+          if (isLoc(recv)) this.writeGate(recv, "write", site);
+          this.liveStringBuf(base, site);
+          this.invalidateStringBufViews(base, site);
+          base.cap = base.bytes.length;
+          return undefined;
+        }
+        case "reserve": {
+          const add = Number(checkBuiltinSize(this.val(a0, site), "StringBuf.reserve", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP), baseLen: BigInt(base.bytes.length) }));
+          if (isLoc(recv)) this.writeGate(recv, "write", site);
+          this.liveStringBuf(base, site);
+          this.invalidateStringBufViews(base, site);
+          this.stringBufGrowTo(base, base.bytes.length + add, site);
+          return undefined;
+        }
+        case "push_str": {
+          const addBytes = this.textBytes(a0, site);
+          const addText = this.text(a0, site);
+          this.stringBufPushBytes(recv, base, addBytes, addText, site);
+          return undefined;
+        }
+        case "push_char": {
+          const cv = this.val(a0, site);
+          if (!isChar(cv)) throw new TypeConfusion(`jrt：StringBuf.push_char 期望 char，得到 ${describe(cv)} @${site}`);
+          this.stringBufPushBytes(recv, base, utf8Encode(cv.c), cv.c, site);
+          return undefined;
+        }
+        case "clear": {
+          if (isLoc(recv)) this.writeGate(recv, "write", site);
+          this.liveStringBuf(base, site);
+          this.invalidateStringBufViews(base, site);
+          base.bytes = new Uint8Array(0);
+          base.text = "";
+          base.isAscii = true;
+          return undefined;
+        }
+        case "truncate": {
+          const nv = this.val(a0, site);
+          const nBig = isInt(nv) ? nv.v : typeof nv === "bigint" ? nv : null;
+          if (nBig === null) throw new TypeConfusion(`jrt：StringBuf.truncate 期望整数，得到 ${describe(nv)} @${site}`);
+          if (nBig < 0n) throw new Fault("BAD_LENGTH", `StringBuf.truncate 收到负长度 ${nBig}`, site);
+          if (isLoc(recv)) this.writeGate(recv, "write", site);
+          this.liveStringBuf(base, site);
+          this.invalidateStringBufViews(base, site);
+          const n = Number(nBig);
+          if (n >= base.bytes.length) return this.ok(undefined);
+          if (n === 0) {
+            base.bytes = new Uint8Array(0);
+            base.text = "";
+            base.isAscii = true;
+            return this.ok(undefined);
+          }
+          if (!isUtf8CharBoundary(base.bytes, n)) {
+            return this.err(this.enumv("StrError", "InvalidUtf8Boundary", []));
+          }
+          const sliced = base.bytes.slice(0, n);
+          const decoded = decodeUtf8Strict(sliced);
+          if (decoded === null) return this.err(this.enumv("StrError", "InvalidUtf8Boundary", []));
+          base.bytes = sliced;
+          base.text = decoded;
+          // 规范 02 §3：非空截断单调保持 isAscii，不重扫
+          return this.ok(undefined);
+        }
+        case "into_string":
+          return this.stringBufIntoString(recv, site);
+        case "write_str": {
+          const addBytes = this.textBytes(a0, site);
+          const addText = this.text(a0, site);
+          this.stringBufPushBytes(recv, base, addBytes, addText, site);
+          return this.ok(undefined);
+        }
+        case "write_char": {
+          const cv = this.val(a0, site);
+          if (!isChar(cv)) throw new TypeConfusion(`jrt：StringBuf.write_char 期望 char，得到 ${describe(cv)} @${site}`);
+          this.stringBufPushBytes(recv, base, utf8Encode(cv.c), cv.c, site);
+          return this.ok(undefined);
+        }
+        case "to_string":
+          return this.string(this.liveStringBuf(base, site).text, site);
+        case "fmt_display":
+          return this.fmtDisplay(recv, a0, site);
+        case "fmt_debug":
+          return this.fmtDebug(recv, a0, site);
+      }
+    }
+    if (name === "fmt_display" && args.length === 1) {
+      return this.fmtDisplay(recv, a0, site, scalarHint);
+    }
+    if (name === "fmt_debug" && args.length === 1) {
+      return this.fmtDebug(recv, a0, site);
+    }
+    if (name === "write_char" && args.length === 1) {
+      return this.fmtWriteChar(recv, a0, site);
     }
     // dyn / heap dyn 的 .dyn_type_id(self) -> u64（next/01 §2.3）
     if (name === "dyn_type_id" && args.length === 0) {
@@ -10997,7 +11811,19 @@ export class Runtime {
     }
     if (name === "to_string") {
       if (isInt(base)) return this.string(base.v.toString(), site);
-      if (typeof base === "number" || typeof base === "boolean") return this.string(String(base), site);
+      if (typeof base === "number") {
+        const fd = this.extractFmtDesc(recv);
+        const isF32 = scalarHint === "f32" || fd === "f32";
+        return this.string(isF32 ? formatF32Shortest(base) : String(base), site);
+      }
+      if (typeof base === "boolean") return this.string(String(base), site);
+      if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && this.errors.has(base.t)) {
+        return this.displayToString(recv, site, scalarHint);
+      }
+      const dNode = this.recvNode(base);
+      if (dNode !== null && this.selectMethodForNode(dNode, "fmt_display") !== null) {
+        return this.displayToString(recv, site, scalarHint);
+      }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && base.t === "FaultCode") {
       if (name === "name" && args.length === 0) {
@@ -11111,6 +11937,7 @@ export class Runtime {
       case "vec":
       case "slotbuf":
       case "inlinebuf":
+      case "strbuf":
       case "guard":
       case "arena":
       case "gc_guard":
@@ -11403,6 +12230,9 @@ export class Runtime {
         case "str":
           this.liveText(v0.sb, site);
           return;
+        case "strbuf":
+          this.liveStringBuf(v0, site);
+          return;
         case "rec":
           for (const n of Object.keys(v0.f)) if (!v0.mv.has(n)) this.probe(v0.f[n], site, seen);
           return;
@@ -11523,6 +12353,156 @@ export function isIntTy(t: string): t is IntTy {
 
 function isStr(v: Value): v is StrV {
   return v !== null && typeof v === "object" && "k" in v && v.k === "str";
+}
+
+function isStringBuf(v: Value): v is StringBufV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "strbuf";
+}
+
+/** P-06 v2.2 §3.3.2：IEEE-754 binary32 精确最短往返十进制渲染（与 C99 __jn_str_to_string_f32 逐字节一致） */
+export function formatF32Shortest(v: number): string {
+  const buf = new ArrayBuffer(4);
+  const dv = new DataView(buf);
+  dv.setFloat32(0, Math.fround(v), true);
+  const bits = dv.getUint32(0, true);
+  const neg = (bits >>> 31) !== 0;
+  const expBits = (bits >>> 23) & 0xff;
+  const mantBits = bits & 0x7fffff;
+  if (expBits === 0xff) {
+    if (mantBits !== 0) return "NaN";
+    return neg ? "-Infinity" : "Infinity";
+  }
+  if (expBits === 0 && mantBits === 0) return "0";
+  let e2: number;
+  let m2: number;
+  let lowerHalf: boolean;
+  if (expBits === 0) {
+    e2 = -149;
+    m2 = mantBits;
+    lowerHalf = false;
+  } else {
+    e2 = expBits - 127 - 23;
+    m2 = (1 << 23) | mantBits;
+    lowerHalf = mantBits === 0 && expBits > 1;
+  }
+  const acceptBounds = (m2 & 1) === 0;
+  let r = BigInt(m2) * 4n;
+  let mPlus = 2n;
+  let mMinus = lowerHalf ? 1n : 2n;
+  let s = 4n;
+  if (e2 >= 0) {
+    const sh = BigInt(e2);
+    r <<= sh;
+    mPlus <<= sh;
+    mMinus <<= sh;
+  } else {
+    s <<= BigInt(-e2);
+  }
+  let k = 0;
+  for (;;) {
+    const tmp = r + mPlus;
+    if (acceptBounds ? tmp >= s : tmp > s) {
+      s *= 10n;
+      k++;
+    } else {
+      break;
+    }
+  }
+  for (;;) {
+    const tmp = (r + mPlus) * 10n;
+    if (acceptBounds ? tmp < s : tmp <= s) {
+      r *= 10n;
+      mPlus *= 10n;
+      mMinus *= 10n;
+      k--;
+    } else {
+      break;
+    }
+  }
+  const digs: string[] = [];
+  for (;;) {
+    r *= 10n;
+    mPlus *= 10n;
+    mMinus *= 10n;
+    const d = Number(r / s);
+    r = r % s;
+    const low = acceptBounds ? r <= mMinus : r < mMinus;
+    const high = acceptBounds ? r + mPlus >= s : r + mPlus > s;
+    if (!low && !high) {
+      digs.push(String(d));
+      continue;
+    }
+    if (low && !high) {
+      digs.push(String(d));
+      break;
+    }
+    if (!low && high) {
+      digs.push(String(d + 1));
+      break;
+    }
+    const r2 = r * 2n;
+    if (r2 < s || (r2 === s && d % 2 === 0)) {
+      digs.push(String(d));
+    } else {
+      digs.push(String(d + 1));
+    }
+    break;
+  }
+  const sign = neg ? "-" : "";
+  const dlen = digs.length;
+  const ds = digs.join("");
+  const n = k;
+  const exp10 = k - 1;
+  if (dlen <= n && n <= 21) {
+    return sign + ds + "0".repeat(n - dlen);
+  }
+  if (0 < n && n <= 21) {
+    return sign + ds.slice(0, n) + "." + ds.slice(n);
+  }
+  if (-6 < n && n <= 0) {
+    return sign + "0." + "0".repeat(-n) + ds;
+  }
+  const mant = dlen > 1 ? `${ds[0]}.${ds.slice(1)}` : ds[0]!;
+  return `${sign}${mant}e${exp10 >= 0 ? "+" : "-"}${Math.abs(exp10)}`;
+}
+
+/** P-06 v2.2 §3.3.3：Debug 字符串确定性转义（与 C99 __jn_fmt_write_escaped_str 逐字节一致） */
+function fmtEscapedStr(s: string): string {
+  const bytes = utf8Encode(s);
+  let out = '"';
+  let run = 0;
+  const dec = new TextDecoder();
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    let esc: string | null = null;
+    if (b === 0x22) esc = '\\"';
+    else if (b === 0x5c) esc = "\\\\";
+    else if (b === 0x0a) esc = "\\n";
+    else if (b === 0x0d) esc = "\\r";
+    else if (b === 0x09) esc = "\\t";
+    else if (b === 0x00) esc = "\\0";
+    else if (b < 0x20 || b === 0x7f) esc = `\\x${b.toString(16).padStart(2, "0")}`;
+    if (esc !== null) {
+      if (i > run) out += dec.decode(bytes.subarray(run, i));
+      out += esc;
+      run = i + 1;
+    }
+  }
+  if (bytes.length > run) out += dec.decode(bytes.subarray(run));
+  return out + '"';
+}
+
+/** P-06 v2.2 §3.3.3：Debug 字符确定性转义（与 C99 __jn_fmt_write_escaped_char 逐字节一致） */
+function fmtEscapedChar(ch: string): string {
+  const cp = ch.codePointAt(0) ?? 0;
+  if (cp === 0x27) return "'\\''";
+  if (cp === 0x5c) return "'\\\\'";
+  if (cp === 0x0a) return "'\\n'";
+  if (cp === 0x0d) return "'\\r'";
+  if (cp === 0x09) return "'\\t'";
+  if (cp === 0x00) return "'\\0'";
+  if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) return `'\\u{${cp.toString(16)}}'`;
+  return `'${ch}'`;
 }
 
 function isView(v: Value): v is View {

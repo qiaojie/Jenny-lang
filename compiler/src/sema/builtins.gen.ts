@@ -59,6 +59,7 @@ export interface GenBuiltinMethod {
   readonly isTargetAlias?: boolean;
   readonly isIter: boolean;
   readonly isConst?: boolean;
+  readonly hasBuiltinDefault?: boolean;
 }
 
 export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
@@ -278,6 +279,54 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "ownership": "—",
     "layout": "—",
     "specRef": "`R02 §9`, `R03 §1.2`"
+  },
+  {
+    "names": [
+      "FmtError"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "kind": "builtin_error",
+    "ownership": "TrivialCopy",
+    "layout": "Tier-1 无载荷错误 (16B)",
+    "specRef": "`R03 §1.2`, `R04 §2.3`"
+  },
+  {
+    "names": [
+      "FmtWrite"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "kind": "builtin_trait",
+    "ownership": "—",
+    "layout": "—",
+    "specRef": "`R03 §1.2`"
+  },
+  {
+    "names": [
+      "Display"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "kind": "builtin_trait",
+    "ownership": "—",
+    "layout": "—",
+    "specRef": "`R03 §1.2`"
+  },
+  {
+    "names": [
+      "Debug"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "kind": "builtin_trait",
+    "ownership": "—",
+    "layout": "—",
+    "specRef": "`R03 §1.2`"
   },
   {
     "names": [
@@ -745,6 +794,18 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
   },
   {
     "names": [
+      "StringBuf"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "kind": "opaque_struct",
+    "ownership": "UniqueMove ∧ NeedsDrop",
+    "layout": "fields: { data: raw(mut) u8, len_and_flags: usize, cap: isize } (3P)",
+    "specRef": "`R02 §3.4`, `R05 §7.3`"
+  },
+  {
+    "names": [
       "Vec<T>"
     ],
     "status": "`现行`",
@@ -794,6 +855,18 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
 ];
 
 export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
+  {
+    "name": "FmtError",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "variants": [
+      "CapacityExceeded",
+      "SinkFailed"
+    ],
+    "typeKey": "builtin.FmtError",
+    "specRef": "`R03 §1.2`, `R04 §2.3`"
+  },
   {
     "name": "BoundsError",
     "status": "`现行`",
@@ -1070,6 +1143,16 @@ export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEnt
     ],
     "ownArgs": []
   },
+  "StringBuf.byte_at": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      }
+    ],
+    "ownArgs": []
+  },
   "Vec.with_capacity": {
     "rules": [
       {
@@ -1276,6 +1359,18 @@ export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEnt
 };
 
 export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [
+  {
+    "name": "FmtError",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "variants": [
+      "CapacityExceeded",
+      "SinkFailed"
+    ],
+    "typeKey": "builtin.FmtError",
+    "specRef": "`R03 §1.2`, `R04 §2.3`"
+  },
   {
     "name": "BoundsError",
     "status": "`现行`",
@@ -1994,6 +2089,127 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "params": [],
     "retOk": "Self",
     "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R03 §1.2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "FmtWrite",
+    "name": "write_str",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "s",
+        "mode": null,
+        "ty": "str"
+      }
+    ],
+    "retOk": "void",
+    "retErr": "FmtError",
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R03 §1.2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "FmtWrite",
+    "name": "write_char",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "c",
+        "mode": null,
+        "ty": "char"
+      }
+    ],
+    "retOk": "void",
+    "retErr": "FmtError",
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R03 §1.2`",
+    "isTargetAlias": false,
+    "isIter": false,
+    "hasBuiltinDefault": true
+  },
+  {
+    "host": "Display",
+    "name": "fmt_display",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "out",
+        "mode": null,
+        "ty": "mut dyn FmtWrite"
+      }
+    ],
+    "retOk": "void",
+    "retErr": "FmtError",
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R03 §1.2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "Display",
+    "name": "to_string",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "String",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R03 §1.2`",
+    "isTargetAlias": false,
+    "isIter": false,
+    "hasBuiltinDefault": true
+  },
+  {
+    "host": "Debug",
+    "name": "fmt_debug",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "out",
+        "mode": null,
+        "ty": "mut dyn FmtWrite"
+      }
+    ],
+    "retOk": "void",
+    "retErr": "FmtError",
     "retView": null,
     "contracts": [],
     "specRef": "`R03 §1.2`",
@@ -14986,6 +15202,428 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "StringBuf",
+    "name": "new",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": true,
+    "recvMode": null,
+    "params": [],
+    "retOk": "StringBuf",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result.len() == 0 && result.cap() == 0"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "with_capacity",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": true,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "cap",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "StringBuf",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result.len() == 0 && result.cap() >= cap"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "from_str",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": true,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "s",
+        "mode": null,
+        "ty": "str"
+      }
+    ],
+    "retOk": "StringBuf",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result.len() == s.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "len",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "isize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result >= 0"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "cap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "isize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result >= self.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "is_empty",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "bool",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result == (self.len() == 0)"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "as_str",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "str",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R09 §3.1`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "as_bytes",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "[]u8",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R09 §3.1`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "byte_at",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "u8",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "is_char_boundary",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "bool",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "reserve",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "additional",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.cap() >= old(self.len()) + additional"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "shrink_to_fit",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.cap() >= self.len() && self.len() == old(self.len())"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "clear",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() == 0"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "truncate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "new_len",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": "StrError",
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "push_str",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "s",
+        "mode": null,
+        "ty": "str"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() == old(self.len()) + s.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "push_char",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "c",
+        "mode": null,
+        "ty": "char"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() == old(self.len()) + c.len_utf8()"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "to_string",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "String",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`R02 §3.4`, `R05 §7.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "StringBuf",
+    "name": "into_string",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "string.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "own",
+    "params": [],
+    "retOk": "String",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`R02 §3.4`, `RT-Vol.1 §2.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "Vec",
     "name": "new",
     "status": "`现行`",
@@ -18586,13 +19224,14 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   "DomainSealedAccess": "DOMAIN_SEALED_ACCESS",
   "GcCycleLeakDetected": "GC_CYCLE_LEAK_DETECTED",
   "ExclusiveViolation": "EXCLUSIVE_VIOLATION",
-  "FfiBoundaryFault": "FFI_BOUNDARY_FAULT"
+  "FfiBoundaryFault": "FFI_BOUNDARY_FAULT",
+  "FormatErrorInMemory": "FORMAT_ERROR_IN_MEMORY"
 };
-export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","BadLength","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess","GcCycleLeakDetected","ExclusiveViolation","FfiBoundaryFault"];
+export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","BadLength","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess","GcCycleLeakDetected","ExclusiveViolation","FfiBoundaryFault","FormatErrorInMemory"];
 
-export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Phantom","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","Slice","MutSlice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf","InlineBuf"]);
+export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Phantom","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","FmtError","FmtWrite","Display","Debug","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","Slice","MutSlice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","StringBuf","Vec","SlotPut","SlotBuf","InlineBuf"]);
 export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","Slice","MutSlice","Array","Nullable","Tuple","HeapBox"]);
-export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Phantom","Ordering","FaultCode","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf","InlineBuf"]);
+export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Phantom","Ordering","FaultCode","FmtError","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","StringBuf","Vec","SlotPut","SlotBuf","InlineBuf"]);
 export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe"]);
-export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Eq","Ord","Hash","Default","Clone"]);
-export const OPAQUE_BUILTIN_STRUCTS: ReadonlySet<string> = new Set(["AnyError","String","Vec","SlotBuf","InlineBuf"]);
+export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Eq","Ord","Hash","Default","Clone","FmtWrite","Display","Debug"]);
+export const OPAQUE_BUILTIN_STRUCTS: ReadonlySet<string> = new Set(["AnyError","String","StringBuf","Vec","SlotBuf","InlineBuf"]);

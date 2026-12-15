@@ -1,0 +1,38 @@
+struct P { pub x: i64, pub y: i64 }
+struct Q { pub a: i64, b: i64 }
+struct E {}
+struct H { c: i64 }
+pub enum Pe { A, B(i64), C { v: i64 } }
+enum Pr { A, B(i64) }
+struct Node { pub v: i64, pub next: heap? Node }
+struct Ov { pub a: i64 }
+impl Debug for Ov {
+  fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    out.write_str("OV!")?
+  }
+}
+struct Str { pub s: String, pub c: char, pub o: i64?, pub arr: [2]i64 }
+
+fn dbg<T: Debug>(v: T) -> String {
+  var sb: StringBuf = StringBuf.new()
+  v.fmt_debug(mut sb) catch _ { return String.from_str("ERR") }
+  return sb.into_string()
+}
+
+pub fn t() {
+  assert(dbg(P { x: 1, y: 2 }) == "P { x: 1, y: 2 }")
+  assert(dbg(Q { a: 1, b: 2 }) == "Q { a: 1, .. }")
+  assert(dbg(E {}) == "E {}")
+  assert(dbg(H { c: 3 }) == "H { .. }")
+  assert(dbg(Pe.A) == "Pe.A")
+  assert(dbg(Pe.B(5)) == "Pe.B(5)")
+  assert(dbg(Pe.C { v: 6 }) == "Pe.C { v: 6 }")
+  assert(dbg(Pr.A) == "Pr.A")
+  assert(dbg(Pr.B(7)) == "Pr.B(..)")
+  val n = Node { v: 1, next: new heap Node { v: 2, next: null } }
+  assert(dbg(n) == "Node { v: 1, next: some(Node { v: 2, next: null }) }")
+  assert(dbg(Ov { a: 1 }) == "OV!")
+  val st = Str { s: String.from_str("a\"b\n"), c: '\t', o: 3, arr: [4, 5] }
+  val r: String = dbg(st)
+  assert(r == "Str { s: \"a\\\"b\\n\", c: '\\t', o: some(3), arr: [4, 5] }")
+}

@@ -1,0 +1,31 @@
+// R03（复核轮）：插值槽单行块内赋值 + 普通实参块内赋值 —— 期望 E0106（bind.ts checkAssign 新增预约检查）
+fn g(out: mut []i64, s: str) -> i64 {
+  out[0] = 99
+  return s.len()
+}
+fn g2(out: mut []i64, n: i64) -> i64 {
+  out[0] = 99
+  return n
+}
+pub fn t_interp(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"{if c { v = Vec.new(); 1 } else { 0 }}")
+}
+pub fn t_plain(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g2(v.as_mut_slice(), if c {
+    v = Vec.new()
+    1
+  } else { 0 })
+}
+pub fn t_plain2(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: Vec<i64> = Vec.new()
+  return g2(v.as_mut_slice(), if c {
+    w = Vec.new()
+    1
+  } else { 0 })
+}

@@ -176,6 +176,9 @@ export function collectMovedOutLocalArenas(fn: BcFn): ReadonlySet<string> {
         walkExpr(e.len, null, false);
         walkExpr(e.fill, localDest, false);
         return;
+      case "interp":
+        for (const s of e.slots) walkExpr(s, null, false);
+        return;
       default:
         return;
     }

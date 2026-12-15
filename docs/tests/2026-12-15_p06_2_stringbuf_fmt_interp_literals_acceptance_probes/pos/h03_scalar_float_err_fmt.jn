@@ -1,0 +1,82 @@
+error MyErr { Bad = "bad thing", Worse = "worse" }
+struct Holder { pub g: gc i64, pub h: handle(own) i64, pub hp: heap i64, pub f: fn(i64) -> i64 }
+fn inc(x: i64) -> i64 { return x + 1 }
+
+fn dbg<T: Debug>(v: T) -> String {
+  var sb: StringBuf = StringBuf.new()
+  v.fmt_debug(mut sb) catch _ { return String.from_str("ERR") }
+  return sb.into_string()
+}
+fn disp<T: Display>(v: T) -> String {
+  return v.to_string()
+}
+
+pub fn t_err() {
+  val e = MyErr.Bad
+  assert(disp(e) == e.format())
+  val d: String = dbg(e)
+  assert(d == "MyErr.Bad(\"bad thing\")")
+}
+pub fn t_float() {
+  val a: f32 = 0.1
+  assert(a.to_string() == "0.1")
+  val b: f32 = 0.3
+  assert(f"{b}" == "0.3")
+  val c: f32 = 16777216.0
+  assert(c.to_string() == "16777216")
+  val d: f32 = 1.0e-7
+  assert(d.to_string() == "1e-7")
+  val e: f32 = 3.4028235e38
+  assert(e.to_string() == "3.4028235e+38")
+  val f: f32 = 1.0e-45
+  assert(f.to_string() == "1e-45")
+  val g: f64 = 0.1
+  assert(g.to_string() == "0.1")
+  val h: f64 = 1.0e21
+  assert(h.to_string() == "1e+21")
+  val i: f64 = 1.0e20
+  assert(i.to_string() == "100000000000000000000")
+  val j: f64 = 0.000001
+  assert(j.to_string() == "0.000001")
+  val k: f64 = 0.0000001
+  assert(k.to_string() == "1e-7")
+  val z: f32 = -0.0
+  assert(f"{z}" == "0")
+  val one: f32 = 1.5
+  assert(dbg(one) == "1.5")
+  val nan: f64 = 0.0 / 0.0
+  assert(nan.to_string() == "NaN")
+  val inf: f32 = 1.0e38 * 10.0
+  assert(f"{inf}|{-inf}" == "Infinity|-Infinity")
+}
+pub fn t_int() {
+  val a: i8 = -128
+  val b: u64 = 18446744073709551615
+  val c: i64 = -9223372036854775807 - 1
+  assert(f"{a} {b} {c}" == "-128 18446744073709551615 -9223372036854775808")
+  val ch: char = '\n'
+  assert(dbg(ch) == "'\\n'")
+  val ch2: char = '\''
+  assert(dbg(ch2) == "'\\''")
+  val ch3: char = '中'
+  assert(f"{ch3}" == "中")
+  assert(dbg(ch3) == "'中'")
+  val s: str = "a\u{1}b"
+  assert(dbg(s) == "\"a\\x01b\"")
+  val bo: bool = false
+  assert(dbg(bo) == "false")
+}
+pub fn t_comp() {
+  val v: Vec<i64> = Vec.new()
+  var w: Vec<i64> = Vec.new()
+  w.push(1)
+  w.push(2)
+  assert(dbg(w) == "[1, 2]")
+  assert(dbg(v) == "[]")
+  val tup: (i64, bool) = (1, true)
+  assert(dbg(tup) == "(1, true)")
+  val o: i64? = null
+  assert(dbg(o) == "null")
+  val hp: heap i64 = new heap i64 { 5 }
+  assert(dbg(hp) == "5")
+}

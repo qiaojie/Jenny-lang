@@ -1,0 +1,14 @@
+// case: E0207-P41
+// spec: reference/03_views_and_borrowing.md §3.3 (P-06 v2.2 §3.4.3)
+// expect: -
+// mode: run
+// milestone: M2
+
+fn zero_slot_ret() -> str {
+  return f"static-literal"
+}
+
+fn zero_slot_val() -> isize {
+  val s: str = f"hello {{world}}"
+  return s.len()
+}

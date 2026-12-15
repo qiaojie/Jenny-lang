@@ -1405,6 +1405,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
     case "NewExpr":
     case "SpinExpr":
     case "ConstBlockExpr":
+    case "InterpStringExpr":
     case "ErrorExpr":
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
@@ -1843,6 +1844,7 @@ function checkTrustedExpr(
     case "ArrayLitExpr":
     case "SpinExpr":
     case "ConstBlockExpr":
+    case "InterpStringExpr":
     case "ErrorExpr":
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",

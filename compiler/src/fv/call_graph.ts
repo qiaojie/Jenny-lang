@@ -236,6 +236,9 @@ function scanExprFacts(e: Expr, facts: BodyScanFacts, typeIndex: ProgramTypeInde
     case "ConstBlockExpr":
       scanBlockFacts(e.body, facts, typeIndex);
       return;
+    case "InterpStringExpr":
+      for (const s of e.slots) scanExprFacts(s, facts, typeIndex);
+      return;
   }
 }
 

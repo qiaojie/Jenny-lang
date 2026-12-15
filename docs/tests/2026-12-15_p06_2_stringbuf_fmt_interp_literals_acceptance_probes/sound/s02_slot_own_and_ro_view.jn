@@ -1,0 +1,17 @@
+// S02（维度 1 本地·健全性）：t_own 槽内 own 移走已被 mut 预约的实参、t_roview 槽内 mut 改写已取只读视图的宿主；期望 check 拒绝，实测零诊断放行，jrt 均报 STALE_REF
+fn h(mut sb: StringBuf, s: str) -> isize { return s.len() + sb.len() }
+fn eat(own sb: StringBuf) -> isize { return sb.len() }
+fn gv(out: []i64, s: str) -> i64 { return out[0] + s.len() }
+fn clr(mut v: Vec<i64>) -> i64 {
+  v.clear()
+  return 0
+}
+pub fn t_own() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h(mut sb, f"{eat(own sb)}")
+}
+pub fn t_roview() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  return gv(v.as_slice(), f"{clr(mut v)}")
+}

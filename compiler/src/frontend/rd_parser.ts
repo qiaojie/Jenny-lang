@@ -43,6 +43,7 @@ import type {
 } from "./surface_ast.ts";
 import {
   NUD_IDENT,
+  NUD_INTERP,
   NUD_LITERAL,
   tableBp,
   type DeclParseHandler,
@@ -654,14 +655,21 @@ export class Parser {
       const key =
         tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char"
           ? NUD_LITERAL
-          : tok.kind === "ident"
-            ? this.registry.nud.has(tok.value) ? tok.value : NUD_IDENT // heap / gc 构造前缀消歧（closures 特性）
-            : tok.value;
+          : tok.kind === "interp_single" || tok.kind === "interp_start"
+            ? NUD_INTERP
+            : tok.kind === "ident"
+              ? this.registry.nud.has(tok.value) ? tok.value : NUD_IDENT // heap / gc 构造前缀消歧（closures 特性）
+              : tok.value;
       const nud = this.registry.nud.get(key);
       if (!nud) this.error(`期望表达式，得到 ${describeToken(tok)}`, tok.span);
       left = nud(this, tok);
     }
     for (;;) {
+      const t = this.peek();
+      // P-06 v2.2：插值字符串静态段记号（如 `f"{a}|{b}"` 里的 `interp_mid "|"`）绝不得参与中缀/后缀解析
+      if (t.kind === "interp_single" || t.kind === "interp_start" || t.kind === "interp_mid" || t.kind === "interp_end") {
+        break;
+      }
       // 中缀 `x as T`。`.as<T>()` 的 token 是 `.`，不会进这里。
       if (this.at("as")) {
         const asTok = this.next();
@@ -676,7 +684,6 @@ export class Parser {
         };
         continue;
       }
-      const t = this.peek();
       // `f<A, 3>(x)` 显式泛型调用（next/00 §1.5.1 消歧）：`<` 紧跟 IdentExpr/FieldExpr 时
       // 按后缀级优先级试解 `"<" TypeArgList ">"`——`>` 后是 `(` 即采纳、不回落（实参错误按调用报告），
       // 其余 reset 还原记号流与 `>>` 拆分、回到 `<` 中缀比较。挂在主循环而非 led，
@@ -1643,6 +1650,13 @@ export class Parser {
           continue;
         }
       }
+      if (a.name === "std_fmt_sink" && a.args.length === 1) {
+        const mode = this.decodeStringValue(a.args[0]!.text);
+        if (mode !== "write" && mode !== "writeln") {
+          this.note(E0112, `属性 \`@std_fmt_sink\` 参数只允许 "write" 或 "writeln"，收到 "${mode}"（R16）。`, FIX_E0112, a.span);
+          continue;
+        }
+      }
       // P-07 §3.4.2 / P-02 §5.1 / R16：@safe / @trusted / @unsafe_api / @safe_send / @safe_sync / @extern / @export_c 字符串参数非空校验
       if (
         (a.name === "safe" || a.name === "trusted" || a.name === "unsafe_api" || a.name === "safe_send" || a.name === "safe_sync" || a.name === "extern" || a.name === "export_c") &&
@@ -1994,10 +2008,11 @@ const BUILTIN_ERROR_TYPE_KEYS = new Set([
   "builtin.BoundsError",
   "builtin.CastError",
   "builtin.StrError",
+  "builtin.FmtError",
   "builtin.ArenaError",
   "builtin.HandleError",
 ]);
-const BUILTIN_FN_KINDS = new Set(["builtin_fn", "method_meta", "builtin_op", "type_query"]);
+const BUILTIN_FN_KINDS = new Set(["builtin_fn", "method_meta", "builtin_op", "type_query", "builtin_default"]);
 const BUILTIN_OP_NAMES = new Set(["index_place", "index_mut_place", "slice_range"]);
 const BUILTIN_TYPE_ALIAS_KINDS = new Set(["type_set", "target_alias"]);
 
@@ -2134,6 +2149,12 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
         } else {
           return `FnDecl 的 @builtin(builtin_op) 不允许未知键 \`${k}\``;
         }
+      }
+    } else if (kind === "builtin_default") {
+      for (const [k, v] of kvMap) {
+        const common = validateBuiltinCommonMeta(k, v);
+        if (common !== undefined) { if (common !== null) return common; continue; }
+        return `FnDecl 的 @builtin(builtin_default) 不允许未知键 \`${k}\``;
       }
     } else {
       const q = kvMap.get("query");

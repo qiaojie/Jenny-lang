@@ -1,0 +1,6 @@
+fn f(x: i64) -> i64 {
+  return match "a" {
+    f"a" -> 1
+    _ -> 0
+  }
+}

@@ -1,0 +1,12 @@
+// R02（复核轮·成对同构）：mut 字段实参 + 读兄弟字段，插值与无插值同报 E0106（基线既有的字段不敏感保守规则）
+struct Hd { pub sb: StringBuf, pub n: i64 }
+fn h2(mut sb: StringBuf, n: i64) -> isize { return sb.len() }
+fn h(mut sb: StringBuf, s: str) -> isize { return sb.len() + s.len() }
+pub fn p_plain() -> isize {
+  var hd = Hd { sb: StringBuf.new(), n: 1 }
+  return h2(mut hd.sb, hd.n)
+}
+pub fn p_interp() -> isize {
+  var hd = Hd { sb: StringBuf.new(), n: 1 }
+  return h(mut hd.sb, f"{hd.n}")
+}
