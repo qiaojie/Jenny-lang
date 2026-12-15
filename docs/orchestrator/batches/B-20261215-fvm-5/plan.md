@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
+| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261215-fvm-5-vacuity-check-deny-vacuous | 完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持：FVM-5 交接单 §2.2 第 2  | 高 | 待处理 | [issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) | — |
+| P01 | T-20261215-fvm-5-vacuity-check-deny-vacuous | 完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持：FVM-5 交接单 §2.2 第 2  | 高 | 已处理 | [issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261215-fvm-5-vacuity-check-deny-vacuous | 范围变更：完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持 | 待拍板 | — | [decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md](decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md) |
+| Q01 | T-20261215-fvm-5-vacuity-check-deny-vacuous | 范围变更：完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持 | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md](decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -60,6 +60,12 @@
 - **做了什么**：我已经完成了 FVM-5 空洞检测的摸底和第 0 步设计卡（6 处退出点区分、复用同一个 Z3 会话增量查询、死循环发散豁免的图判定、存量 93 条用例兼容性全部核清并提交了设计卡）。但实测发现，现在验证器底层压根还不认识 never 返回类型，写一个返回 never 的函数会被直接拒掉，而交接单既要求实测返回 never 函数的豁免逻辑，又没把负责类型转换的那个文件放进允许修改名单。因为扩大改动文件名单和改用内部构造用例测豁免都会改变任务边界，我先按规矩停下来请你拍板选哪种方案（推荐允许顺手补 25 行左右支持顶层 never 返回，且与并行批仍然零冲突）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m22s · 测试耗时 0s · Token 738.4k（in 661.2k / out 77.3k / think 55.2k / cache 8.16M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-15 18:20:55 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md](decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -67,7 +73,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-5-vacuity-check-deny-vacuous · FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous）
 
-- **结论**：当前等待你拍板（范围变更：完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 12m22s（Agent 12m22s + 测试 0s）
 - **累计 Token 与费用**：agy 738.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [详细流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)

@@ -107,3 +107,12 @@
    - 任务日志 `docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md` 逐项标明“根本解决 / 临时补丁”，如实记录 `E51`/`E52` 实测数字与空洞检测额外耗时实测；
    - 在 `docs/design/tools/fv_hardening_and_contract_audit_design.md` §3 `FVM-5` 行标注自检通过、待独立验收（严禁改写附录 A～D）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持）
+
+- **选择：** A（(推荐) 允许本单增量改动 compiler/src/fv/adt.ts（约 25 行），端到端支持顶层 -> never 返回类型并在 E52 跑真实 .jn 用例）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-15 18:20:55 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md`
