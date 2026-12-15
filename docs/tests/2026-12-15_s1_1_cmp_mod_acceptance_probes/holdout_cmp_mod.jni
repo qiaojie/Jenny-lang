@@ -1,0 +1,313 @@
+# `std.cmp` independent holdout probes (acceptance line, T-20261215-s1-1-cmp-mod)
+
+Imports `Reverse` and all 9 public functions of `std.cmp` and checks:
+- `H01`: `Reverse<T>` total order over a grid of `i64` values (including `i64.MIN` / `i64.MAX`): exact inversion, antisymmetry, transitivity, `Eq` / `Hash` congruence, `Default` / `Clone` on `String`;
+- `H02`: `min` / `max` / `clamp` with `UniqueMove` (`heap` payload) arguments: which object is returned on every tie, `lo == hi` boundaries, `v == lo` / `v == hi`, `String` values, zero leaks;
+- `H03`: `min_by` / `max_by` call `compare` exactly once with `(v1, v2)` argument order; `Less` / `Equal` / `Greater` routing;
+- `H04`: `min_by_key` / `max_by_key` evaluate `key_fn` exactly twice, `v1` first, with `UniqueMove` arguments and a `NeedsDrop` (`String`) key type, strict and tie cases, zero leaks;
+- Note: field reads on the imported `Reverse<T>` (`r.value`) are avoided on purpose; `std_test` holdout static check falsely rejects them with `E0348` (see the acceptance report), so `Eq` against freshly built values is used instead;
+- `H05`: `then_ordering` full 3x3 table and `then_with` lazy evaluation counted with a capturing closure (0 calls on `Less` / `Greater`, exactly 1 on `Equal`), chained lexicographic comparison.
+
+```jenny_decl
+import std.cmp.{Reverse, min, max, clamp, min_by, max_by, min_by_key, max_by_key, then_ordering, then_with}
+```
+
+```jenny_test
+struct Boxed {
+  pub key: i64,
+  pub tag: i64,
+  pub payload: heap i64,
+}
+
+impl Eq for Boxed {
+  pub fn eq(self, other: Boxed) -> bool {
+    return self.key == other.key
+  }
+}
+
+impl Ord for Boxed {
+  pub fn cmp(self, other: Boxed) -> Ordering {
+    return self.key.cmp(other.key)
+  }
+}
+
+fn ord_code(o: Ordering) -> i64 {
+  return match o {
+    Ordering.Less -> -1
+    Ordering.Equal -> 0
+    Ordering.Greater -> 1
+  }
+}
+
+fn code_ord(c: i64) -> Ordering {
+  if c < 0 {
+    return Ordering.Less
+  }
+  if c > 0 {
+    return Ordering.Greater
+  }
+  return Ordering.Equal
+}
+
+fn ref_then(a: Ordering, b: Ordering) -> Ordering {
+  if ord_code(a) != 0 {
+    return a
+  }
+  return b
+}
+
+fn grid(i: isize) -> i64 {
+  return match i {
+    0 -> i64.MIN
+    1 -> -7
+    2 -> -1
+    3 -> 0
+    4 -> 1
+    5 -> 7
+    _ -> i64.MAX
+  }
+}
+
+fn cmp_lex(a1: i64, a2: i64, b1: i64, b2: i64) -> Ordering {
+  return then_with(a1.cmp(b1), fn[a2, b2]() -> Ordering {
+    return a2.cmp(b2)
+  })
+}
+
+test "H01 Reverse total order inversion, antisymmetry, transitivity, Eq/Hash congruence" {
+  var i: isize = 0
+  while i < 7 {
+    var j: isize = 0
+    while j < 7 {
+      val ri: Reverse<i64> = Reverse { value: grid(i) }
+      val rj: Reverse<i64> = Reverse { value: grid(j) }
+      assert(ord_code(ri.cmp(rj)) == -ord_code(grid(i).cmp(grid(j))))
+      assert(ord_code(ri.cmp(rj)) == -ord_code(rj.cmp(ri)))
+      assert((ri == rj) == (i == j))
+      if ri == rj {
+        assert(ri.hash() == rj.hash())
+      }
+      assert(ri.hash() == grid(i).hash())
+      assert((ri < rj) == (grid(i) > grid(j)))
+      assert((ri >= rj) == (grid(i) <= grid(j)))
+      var k: isize = 0
+      while k < 7 {
+        val rk: Reverse<i64> = Reverse { value: grid(k) }
+        if ri < rj && rj < rk {
+          assert(ri < rk)
+        }
+        if ri <= rj && rj <= rk {
+          assert(ri <= rk)
+        }
+        k += 1
+      }
+      j += 1
+    }
+    i += 1
+  }
+
+  val ds: Reverse<String> = Reverse.default()
+  assert(ds == Reverse { value: String.from_str("") })
+  val db: Reverse<bool> = Reverse.default()
+  assert(db == Reverse { value: false })
+
+  val s1: Reverse<String> = Reverse { value: String.from_str("a") }
+  val s2: Reverse<String> = Reverse { value: String.from_str("ab") }
+  val s1c: Reverse<String> = s1.clone()
+  assert(s1c == s1)
+  assert(s1c == Reverse { value: String.from_str("a") })
+  assert(s1c != s2)
+  assert(s1.hash() == String.from_str("a").hash())
+  assert(s2.cmp(s1) == Ordering.Less)
+  assert(s1.cmp(s2) == Ordering.Greater)
+  assert(s1.cmp(s1c) == Ordering.Equal)
+
+  val nested: Reverse<Reverse<i64>> = Reverse { value: Reverse { value: 3 } }
+  val nested2: Reverse<Reverse<i64>> = Reverse { value: Reverse { value: 9 } }
+  assert(nested.cmp(nested2) == Ordering.Less)
+  assert(nested < nested2)
+}
+
+test "H02 min, max, clamp with UniqueMove ties, lo == hi boundaries, String values" {
+  assert(min(i64.MIN, i64.MAX) == i64.MIN)
+  assert(max(i64.MIN, i64.MAX) == i64.MAX)
+  assert(clamp(i64.MIN, -1, 1) == -1)
+  assert(clamp(i64.MAX, -1, 1) == 1)
+  assert(clamp(0, 0, 0) == 0)
+  assert(clamp(-3, 4, 4) == 4)
+  assert(clamp(9, 4, 4) == 4)
+
+  val a: Boxed = Boxed { key: 1, tag: 1, payload: new heap i64 { 11 } }
+  val b: Boxed = Boxed { key: 2, tag: 2, payload: new heap i64 { 22 } }
+  val m1: Boxed = min(own b, own a)
+  assert(m1.tag == 1 && *m1.payload == 11)
+
+  val c: Boxed = Boxed { key: 1, tag: 3, payload: new heap i64 { 33 } }
+  val d: Boxed = Boxed { key: 2, tag: 4, payload: new heap i64 { 44 } }
+  val x1: Boxed = max(own d, own c)
+  assert(x1.tag == 4 && *x1.payload == 44)
+
+  val e: Boxed = Boxed { key: 3, tag: 5, payload: new heap i64 { 55 } }
+  val f: Boxed = Boxed { key: 3, tag: 6, payload: new heap i64 { 66 } }
+  val m2: Boxed = min(own f, own e)
+  assert(m2.tag == 6)
+
+  val g: Boxed = Boxed { key: 3, tag: 7, payload: new heap i64 { 77 } }
+  val h: Boxed = Boxed { key: 3, tag: 8, payload: new heap i64 { 88 } }
+  val x2: Boxed = max(own h, own g)
+  assert(x2.tag == 7)
+
+  val v1: Boxed = Boxed { key: 0, tag: 10, payload: new heap i64 { 1 } }
+  val l1: Boxed = Boxed { key: 4, tag: 20, payload: new heap i64 { 2 } }
+  val h1: Boxed = Boxed { key: 4, tag: 30, payload: new heap i64 { 3 } }
+  val r1: Boxed = clamp(own v1, own l1, own h1)
+  assert(r1.tag == 20 && *r1.payload == 2)
+
+  val v2: Boxed = Boxed { key: 9, tag: 10, payload: new heap i64 { 1 } }
+  val l2: Boxed = Boxed { key: 4, tag: 20, payload: new heap i64 { 2 } }
+  val h2: Boxed = Boxed { key: 4, tag: 30, payload: new heap i64 { 3 } }
+  val r2: Boxed = clamp(own v2, own l2, own h2)
+  assert(r2.tag == 30 && *r2.payload == 3)
+
+  val v3: Boxed = Boxed { key: 4, tag: 10, payload: new heap i64 { 1 } }
+  val l3: Boxed = Boxed { key: 4, tag: 20, payload: new heap i64 { 2 } }
+  val h3: Boxed = Boxed { key: 8, tag: 30, payload: new heap i64 { 3 } }
+  val r3: Boxed = clamp(own v3, own l3, own h3)
+  assert(r3.tag == 10 && *r3.payload == 1)
+
+  val v4: Boxed = Boxed { key: 8, tag: 10, payload: new heap i64 { 1 } }
+  val l4: Boxed = Boxed { key: 4, tag: 20, payload: new heap i64 { 2 } }
+  val h4: Boxed = Boxed { key: 8, tag: 30, payload: new heap i64 { 3 } }
+  val r4: Boxed = clamp(own v4, own l4, own h4)
+  assert(r4.tag == 10 && *r4.payload == 1)
+
+  val sa: String = String.from_str("pear")
+  val sb: String = String.from_str("apple")
+  val smin: String = min(own sa, own sb)
+  assert(smin.len() == 5)
+  val sc: String = String.from_str("kiwi")
+  val sd: String = String.from_str("fig")
+  val se: String = String.from_str("grape")
+  val sclamp: String = clamp(own sc, own sd, own se)
+  assert(sclamp.len() == 5)
+}
+
+test "H03 min_by and max_by call compare exactly once with (v1, v2)" {
+  var calls: isize = 0
+  var first_key: i64 = 0
+  val a1: Boxed = Boxed { key: 5, tag: 1, payload: new heap i64 { 1 } }
+  val a2: Boxed = Boxed { key: 9, tag: 2, payload: new heap i64 { 2 } }
+  val r1: Boxed = min_by(own a1, own a2, fn[mut calls, mut first_key](p: Boxed, q: Boxed) -> Ordering {
+    calls = calls + 1
+    first_key = p.key
+    return q.key.cmp(p.key)
+  })
+  assert(calls == 1 && first_key == 5)
+  assert(r1.tag == 2)
+
+  calls = 0
+  first_key = 0
+  val b1: Boxed = Boxed { key: 5, tag: 1, payload: new heap i64 { 1 } }
+  val b2: Boxed = Boxed { key: 9, tag: 2, payload: new heap i64 { 2 } }
+  val r2: Boxed = max_by(own b1, own b2, fn[mut calls, mut first_key](p: Boxed, q: Boxed) -> Ordering {
+    calls = calls + 1
+    first_key = p.key
+    return q.key.cmp(p.key)
+  })
+  assert(calls == 1 && first_key == 5)
+  assert(r2.tag == 1)
+
+  assert(min_by(1, 2, fn(p: i64, q: i64) -> Ordering { return Ordering.Less }) == 1)
+  assert(min_by(1, 2, fn(p: i64, q: i64) -> Ordering { return Ordering.Equal }) == 1)
+  assert(min_by(1, 2, fn(p: i64, q: i64) -> Ordering { return Ordering.Greater }) == 2)
+  assert(max_by(1, 2, fn(p: i64, q: i64) -> Ordering { return Ordering.Less }) == 2)
+  assert(max_by(1, 2, fn(p: i64, q: i64) -> Ordering { return Ordering.Equal }) == 2)
+  assert(max_by(1, 2, fn(p: i64, q: i64) -> Ordering { return Ordering.Greater }) == 1)
+}
+
+test "H04 min_by_key and max_by_key evaluate key_fn exactly twice, v1 first" {
+  var calls: isize = 0
+  var seq: i64 = 0
+  val a1: Boxed = Boxed { key: 3, tag: 1, payload: new heap i64 { 1 } }
+  val a2: Boxed = Boxed { key: 1, tag: 2, payload: new heap i64 { 2 } }
+  val r1: Boxed = min_by_key(own a1, own a2, fn[mut calls, mut seq](b: Boxed) -> i64 {
+    calls = calls + 1
+    seq = seq * 10 + b.tag
+    return b.key
+  })
+  assert(calls == 2 && seq == 12)
+  assert(r1.tag == 2 && *r1.payload == 2)
+
+  calls = 0
+  seq = 0
+  val b1: Boxed = Boxed { key: 3, tag: 1, payload: new heap i64 { 1 } }
+  val b2: Boxed = Boxed { key: 1, tag: 2, payload: new heap i64 { 2 } }
+  val r2: Boxed = max_by_key(own b1, own b2, fn[mut calls, mut seq](b: Boxed) -> i64 {
+    calls = calls + 1
+    seq = seq * 10 + b.tag
+    return b.key
+  })
+  assert(calls == 2 && seq == 12)
+  assert(r2.tag == 1 && *r2.payload == 1)
+
+  calls = 0
+  val c1: Boxed = Boxed { key: 6, tag: 1, payload: new heap i64 { 1 } }
+  val c2: Boxed = Boxed { key: 6, tag: 2, payload: new heap i64 { 2 } }
+  val r3: Boxed = min_by_key(own c1, own c2, fn[mut calls](b: Boxed) -> String {
+    calls = calls + 1
+    if b.key > 5 {
+      return String.from_str("same")
+    }
+    return String.from_str("other")
+  })
+  assert(calls == 2 && r3.tag == 1)
+
+  calls = 0
+  val d1: Boxed = Boxed { key: 6, tag: 1, payload: new heap i64 { 1 } }
+  val d2: Boxed = Boxed { key: 6, tag: 2, payload: new heap i64 { 2 } }
+  val r4: Boxed = max_by_key(own d1, own d2, fn[mut calls](b: Boxed) -> String {
+    calls = calls + 1
+    return String.from_str("same")
+  })
+  assert(calls == 2 && r4.tag == 2)
+
+  val k1: i64 = min_by_key(4, -9, fn(x: i64) -> i64 { return x * x })
+  assert(k1 == 4)
+  val k2: i64 = max_by_key(4, -9, fn(x: i64) -> i64 { return x * x })
+  assert(k2 == -9)
+  val k3: i64 = min_by_key(3, -3, fn(x: i64) -> i64 { return x * x })
+  assert(k3 == 3)
+  val k4: i64 = max_by_key(3, -3, fn(x: i64) -> i64 { return x * x })
+  assert(k4 == -3)
+}
+
+test "H05 then_ordering 3x3 table and then_with lazy evaluation" {
+  var i: i64 = -1
+  while i <= 1 {
+    var j: i64 = -1
+    while j <= 1 {
+      assert(then_ordering(code_ord(i), code_ord(j)) == ref_then(code_ord(i), code_ord(j)))
+      var calls: isize = 0
+      val jo: Ordering = code_ord(j)
+      val got: Ordering = then_with(code_ord(i), fn[mut calls, jo]() -> Ordering {
+        calls = calls + 1
+        return jo
+      })
+      assert(got == ref_then(code_ord(i), jo))
+      if i == 0 {
+        assert(calls == 1)
+      } else {
+        assert(calls == 0)
+      }
+      j += 1
+    }
+    i += 1
+  }
+
+  assert(cmp_lex(1, 9, 2, 0) == Ordering.Less)
+  assert(cmp_lex(2, 0, 1, 9) == Ordering.Greater)
+  assert(cmp_lex(1, 3, 1, 4) == Ordering.Less)
+  assert(cmp_lex(1, 4, 1, 4) == Ordering.Equal)
+  assert(then_ordering(then_ordering(Ordering.Equal, Ordering.Equal), Ordering.Greater) == Ordering.Greater)
+}
+```

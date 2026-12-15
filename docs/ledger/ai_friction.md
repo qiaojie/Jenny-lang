@@ -13,6 +13,7 @@
 | [**AF4**](#af4) | `jenny_syntax_card.md` 未列出整数关联常量（`MIN`/`MAX`/`BITS`）、`isize`/`usize` 及 `checked_*`/`wrapping_*`/`unsigned_abs` 精确方法名与返回类型，导致 `claude-haiku-card` 触发 `CONTEXT_GAP`、`agy-flash-card` 经历 2 轮编译自愈（`E0348`→`E0345`） | `T-20261208-std-pilot-math-int` 独立验收（[`2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后与 `AF3` 一并评估是否增补） |
 | [**AF5**](#af5) | 冻结蓝图要求 `chunk_size <= 0` 时“经内建切片操作无条件故障”，编码器却在生产 `.jn` 写了测试区内建 `assert(chunk_size > 0)`；编译器因 `D269` 兼容期静默放行、`SKILL.md` `R-Std-1` 条也未给标量前置条件的无条件故障写法 | `T-20261211-s0-slice-ops` 独立验收（[`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)） | `SKILL_GAP` / `COMPILER_DEFECT`（`D269`） | 🟡 Minor | 开放 | 待排期（`SKILL.md` `R-Std-1` 补写法与禁用提示；编译器侧随 `D269` 收紧） |
 | [**AF6**](#af6) | 编码器把稳定排序的置换步骤抽成定义在调用者之后的私有函数 `apply_permutation(s, order.as_mut_slice())`，编译器因前向引用回退签名契约误报 `E0203`（`D460`），诊断给的修法（改拥有值 / 调用点先取视图）不对路，编码器只能靠内联绕开，多花 1 轮编译自愈 | `T-20261211-s0-slice-sort` 独立验收（[`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)） | `COMPILER_DEFECT`（`D460`）/ `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（随 `D460` 根治，提交 `f957055c`） |
+| [**AF7**](#af7) | 冻结蓝图测试区的辅助函数分配被 `std_test` C5 计入目标模块（`D482`），零分配实现被判 `max_allocs=0` 超标 21 次；重试编码器 `pfretry1` 正确判断“改 `.jn` 无法消除”并诚实上报 `CONTRACT_CONFLICT`，人工改蓝图绕开后一次通过 | `T-20261215-s1-1-cmp-mod` 独立验收（[`2026-12-15_s1_1_cmp_mod_acceptance.md`](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)） | `COMPILER_DEFECT`（`D482`） | 🟡 Minor | 开放 | 随 `D482` 修复关闭 |
 
 ## 条目详情
 
@@ -108,3 +109,17 @@
   - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_sort_acceptance.md`）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：随 `D460` 在 `verify/ownership/flow.ts` 实现模块内调用图 Tarjan SCC 逆拓扑序与四字段单调最小不动点推导，前向直接调用不再回退 `FlowContract` 误报 `E0203`；并细化 `FlowContract` 回退路径的 `E0203` 诊断修法提示（注明签名契约回退原因及具名直接调用建议）；提交 `f957055c`
   - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**
+
+### AF7
+
+> **蓝图测试区辅助函数的分配被 C5 算进目标模块，编码器只能停单上报**
+
+- **来源**：2026-12-15 `claude-acceptance` 于 `T-20261215-s1-1-cmp-mod` 独立验收五向归因登记（报告 [`2026-12-15_s1_1_cmp_mod_acceptance.md`](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)）；经 `node tools/ledger_seq.ts alloc AF 1 --task T-20261215-s1-1-cmp-mod` 领号
+- **归属**：`COMPILER_DEFECT`（[`D482`](./compiler.md#d482)，`std_test` 工具侧）
+- **现象与根因**：
+  - 首轮编码器 `primary-agy-gemini-4-neon-high` 静态 / 功能一次通过，但预检 C5 报两条用例共 21 次分配超过蓝图 `max_allocs=0`；
+  - 重试编码器 `primary-agy-gemini-4-neon-high-pfretry1` 逐个核对 14 个实现入口都不分配，判断分配来自蓝图测试夹具，诚实上报 `REPORT_ISSUE(CONTRACT_CONFLICT)`，没有去改实现硬凑预算；判断正确：验收线用修复前蓝图复跑，现行零分配实现照样得到 `allocs=21`；
+  - 根因是 C5 按模块键圈定目标代码，蓝图 `jenny_test` 围栏里的顶层辅助函数 `make_box` 与目标同键，其 `new heap` 被计入 `targetInclusive`（`D482`）；人工在 `13204718` 把夹具构造内联进 `test` 块绕开，编码器带原实现重跑一次通过。
+- **建议修法 / 关闭条件**：随 `D482` 修复关闭；修复前写蓝图的人工会话应避免在 `jenny_test` 顶层辅助函数里做堆分配（夹具构造直接写进 `test` 块）。
+- **状态轨迹**：
+  - 2026-12-15：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-15_s1_1_cmp_mod_acceptance.md`）
