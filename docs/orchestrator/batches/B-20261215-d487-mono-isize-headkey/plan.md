@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
+| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -64,6 +64,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md](decisions/T-20261215-d487-mono-isize-headkey_Q1.md)
+
+#### 步骤 3：编码与自检（2026-12-16 00:30:22 +09:00）
+
+- **做了什么**：按照您拍板的方案 A，我们把单态化收集器、参考运行期和前端静态关联函数三处同一根因的宿主头键规范化问题一并根治，并顺手补齐了静态关联函数体内 Self 二元运算宽度代换的一处下游遗漏。新增的 64 位和 32 位全矩阵回归与双端黄金差分在改动前先跑红复现，改完后全量 52 项回归、消毒器与双编译器差分、3000 次新种子模糊测试以及 5 刀撤回变异全部通过，补丁指标零净增。工作区已全部提交干净，任务日志、交接汇总与台账状态均已同步，可移交独立验收线核验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m58s · 测试耗时 9m39s · Token 309.4k（in 250.8k / out 58.6k / think 17.6k / cache 10.12M） · 2 轮
+- **相关产出**：提交 `0019702a` · [docs/log/tasks/T-20261215-d487-mono-isize-headkey.md](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [docs/handoff/T-20261215-d487-mono-isize-headkey.md](../../../handoff/T-20261215-d487-mono-isize-headkey.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -71,9 +77,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-d487-mono-isize-headkey · D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 9m5s（Agent 9m5s + 测试 0s）
-- **累计 Token 与费用**：agy 600.1k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 30m42s（Agent 21m3s + 测试 9m39s）
+- **累计 Token 与费用**：agy 909.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [详细流水](runs/T-20261215-d487-mono-isize-headkey.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 按 2026-12-16 决策 Q1 选 A 扩大本单范围，除 type_subst.ts 与 mono.ts（10 处头键 + L1776 零形参内建标量 effectiveSelfTy）外，同批根治了 compiler/runtime/jrt.ts 方法/算符表宿主头键与 compiler/src/verify/decl_check/call_sig.ts 静态关联函数头键规范化。
+  - 下游复核静态关联函数 trait Mk { fn mk(v: Self) -> Self } 时发现 compiler/src/backend/c99/emit_expr.ts L870-874 漏代换 instBinop 中的 Self（生成 __jn_add_Self），已顺手统一经 ctx.substType 根治并通过撤回变异 M5 验证。
+  - Linux aarch64 宿主无 32 位原生工具链，本单 32 位已由 E49 T22 targetPtrBytes: 4 单态化与 C99 代码生成验证，真 32 位原生编链运行按交接单留待 Windows 宿主补测。
 <!-- ORCH:END:human_summary -->
