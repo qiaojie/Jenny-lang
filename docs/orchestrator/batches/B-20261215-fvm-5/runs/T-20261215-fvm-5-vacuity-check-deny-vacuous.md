@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-fvm-5
-- 工作分支：orch/T-20261215-fvm-5-vacuity-check-deny-vacuous；最新提交：7f1817cb
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 20m51s（Agent 20m51s + 测试 0s）；消耗：agy 809.1k · claude 2.08M ($2.09)
+- 工作分支：orch/T-20261215-fvm-5-vacuity-check-deny-vacuous；最新提交：0399a62b
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 42m32s（Agent 38m34s + 测试 3m58s）；消耗：agy 1.41M · claude 2.08M ($2.09)
 
 ## 状态迁移
 
@@ -18,10 +18,20 @@
 | 2026-12-15 18:20:55 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-15 18:24:04 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4f74abe5 并推送 |
 | 2026-12-15 18:29:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-15 18:51:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5ddb7d6a |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 2m54s · regress --only E8,E19,E37,E38,E43,E51,E52 1m3s · regress --catalog 0s；合计 3m57s
+- verify：通过 @1c7edde1（第 1 次，237.6s；regress 7/7（--only E8,E19,E37,E38,E43,E51,E52））
+
+## 任务告知与需留意事项
+
+- 已按用户决策 Q1（选 A）增量支持顶层 -> never 返回类型并在真实 Z3 套件跑通正反例，非顶层返回位三层失败关闭，全程未触碰 vir_lower.ts 与 call_graph.ts。
+- RC5 发散豁免在循环出口不可达基础上叠加循环体起始可达（reach(bodyBlock)=sat）作为解释性收紧；无循环调用方直接调用 contracts 档已证毕 ensures false 被调方按 RC5 字面不豁免（已在 E52 锁定）。
+- TCB 归因采用方案（a）机械依赖判定（检查 unverified_ensures assume 前后可达变量由 sat 变为 unsat），避免未阻断路径的 TCB 条目误挂归因。
+- 零目标但带 ensures 的函数按需探测 Z3，缺少 Z3 时仅将该函数记为 vacuityStatus=inconclusive，不把报告升级为 solver_error 或退出码 2。
+- 本单无需更新台账（docs/ledger 零改动），同会话空洞检测在 Int 与 BitVec 双档实测额外开销为 0–3 ms/函数。
 
 ## 流程摩擦
 
