@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-fvm-5
-- 工作分支：orch/T-20261215-fvm-5-vacuity-check-deny-vacuous；最新提交：0399a62b
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 42m32s（Agent 38m34s + 测试 3m58s）；消耗：agy 1.41M · claude 2.08M ($2.09)
+- 工作分支：orch/T-20261215-fvm-5-vacuity-check-deny-vacuous；最新提交：ccc7f431
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 43m17s（Agent 38m34s + 测试 4m43s）；消耗：agy 1.41M · claude 2.08M ($2.09)
 
 ## 状态迁移
 
@@ -19,11 +19,16 @@
 | 2026-12-15 18:24:04 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4f74abe5 并推送 |
 | 2026-12-15 18:29:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-15 18:51:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5ddb7d6a |
+| 2026-12-15 18:52:04 +09:00 | PREFLIGHT | ACCEPTING | preflight 与定向回归（--only E8,E19,E37,E38,E43,E51,E52）全绿，已推送 orch/T-20261215-fvm-5-vacuity-check-deny-vacuous |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m54s · regress --only E8,E19,E37,E38,E43,E51,E52 1m3s · regress --catalog 0s；合计 3m57s
 - verify：通过 @1c7edde1（第 1 次，237.6s；regress 7/7（--only E8,E19,E37,E38,E43,E51,E52））
+- 预检分步耗时：preflight 6s · regress --only E8,E19,E37,E38,E43,E51,E52 39s · regress --catalog 0s；合计 45s
+- regress_only：生效：定向回归 --only E8,E19,E37,E38,E43,E51,E52
+- preflight：退出码 0；regress 7/7（--only E8,E19,E37,E38,E43,E51,E52）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
