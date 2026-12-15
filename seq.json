@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 490,
+    "D": 491,
     "T": 24,
     "G": 65,
     "AF": 8,
@@ -1484,6 +1484,15 @@
       ],
       "task": "T-20261215-d487-mono-isize-headkey",
       "at": "2026-12-15T15:57:51.967Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D491"
+      ],
+      "task": "T-20261216-d491-c99-const-recv-method",
+      "at": "2026-12-15T16:48:25.099Z",
+      "note": "C99 emit_call.ts 2b 静态类型头分支拦截模块常量/关联常量/无载变体值接收者，且 L842 未过滤 isSelf 实例方法导致 PI.to_degrees() 报 MISSING_SELF_RECV（阻塞 S1-1 std.math）"
     }
   ]
 }
