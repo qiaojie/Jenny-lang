@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
+| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261215-fvm-5-vacuity-check-deny-vacuous | 完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持：FVM-5 交接单 §2.2 第 2  | 高 | 已处理 | [issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) | — |
+| P02 | T-20261215-fvm-5-vacuity-check-deny-vacuous | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1#3 第 2 点把循环体空洞查询的触发条件写得和上位 v2.1 组件 1 | 低 | 待处理 | [issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](issues/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -72,6 +73,12 @@
 - **做了什么**：已按你的 Q1 拍板（选 A）更新并提交了 FVM-5 第 0 步设计卡，把支持顶层 never 返回的最小改动、防扩散拦截防线和端到端 Z3 用例完整落进了设计方案，同时保持不碰并行批会动到的核心降级文件、做到物理零冲突。设计卡里的待裁定项现已清零，仅留两项常规工程口径请独立核对线顺带确认，现交由第 0 步核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m4s · 测试耗时 0s · Token 70.7k（in 45.1k / out 25.6k / think 2.2k / cache 2.74M） · 2 轮
 - **相关产出**：提交 `4f74abe5` · [docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-15 18:29:31 +09:00）
+
+- **做了什么**：这一步只审实施方写的“怎么做”方案，没有改代码。方案找准了所有要动的地方（循环剪切后 6 个停机点里哪 2 个算真正返回、复用同一个 Z3 会话做额外查询、发散循环豁免的判定算法），结构干净，没有另起一套状态表，预计也不影响 jenny check 的任何诊断，所以放行进入编码。附了几条补充要求：一是按已拍板设计，循环体空洞检查只对带 ensures 或出口不变式的函数做，交接单这里写宽了，以设计文档为准；二是没有验证目标的函数不能因为新增的空洞检查而在没装 Z3 的机器上变成报错；三是 TCB 归因只能写成“可能相关”，不能说成已经证明有依赖。另外，方案在发散豁免上多加了一条“循环体确实能进入”的守卫，这是对设计文字的合理细化，已列为告知项，请您知悉。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m25s · 测试耗时 0s · Token 2.08M（in 44 / out 33.6k / think 25.5k / cache 1.91M） · $2.09 · 25 轮
+- **相关产出**：提交 `7f1817cb` · [docs/handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -79,9 +86,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-5-vacuity-check-deny-vacuous · FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 15m26s（Agent 15m26s + 测试 0s）
-- **累计 Token 与费用**：agy 809.1k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 20m51s（Agent 20m51s + 测试 0s）
+- **累计 Token 与费用**：agy 809.1k · claude 2.08M ($2.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [详细流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1#3 第 2 点把循环体空洞查询的触发条件写得和上位 v2.1 组件 1D#2 / FVH-Q2 拍板行不一致（漏了“含后置/出口不变式”前提），实施方据此设计了无后置目标函数的入口可达守卫并列为确认项；验收线按交接单自带的“以上位已拍板正文为准”条款裁定后放行，没有停单。
 <!-- ORCH:END:human_summary -->
