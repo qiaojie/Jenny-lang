@@ -331,7 +331,12 @@ function execRun(c: Case, prechecked?: FrontendResult): ExecVerdict {
   let ld;
   try {
     const r = prechecked ?? checkFile(join(compilerDir, c.file), c.vnext);
-    const asts = r.current.segs.map((s) => ({ file: s.ast.span.file, ast: s.ast, fenceKind: s.segment.fenceKind }));
+    const asts = r.current.segs.map((s) => ({
+      file: s.ast.span.file,
+      ast: s.ast,
+      fenceKind: s.segment.fenceKind,
+      ...(s.wovenCore !== undefined ? { coreAst: s.wovenCore } : {}),
+    }));
     // 同目录同茎的配对文件并入同一 VM（与 `jenny run` 的装载一致，台账 D65）：蓝图里声明的错误类型等只在 .jni 里
     const sib = siblingPath(join(compilerDir, c.file));
     if (sib !== null && existsSync(sib)) {

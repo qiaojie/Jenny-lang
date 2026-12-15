@@ -277,6 +277,8 @@ export function collectSystematicConstParityPrograms(): SystematicParityProgram[
   for (const name of readdirSync(corpusDir).sort()) {
     if (!/^E0355-P\d+\.jn$/.test(name)) continue;
     const raw = readFileSync(join(corpusDir, name), "utf8");
+    // S3-Spin-4 起 E0355 亦覆盖 @spin for / @spin fn 正例（不含 const fn / const {}），跳过非 const_fn 语料
+    if (!raw.includes("const fn") && !raw.includes("const {")) continue;
     out.push(buildSystematicParityProgram(name.replace(/\.jn$/, ""), raw));
   }
   out.push(buildSystematicParityProgram("const_fn_tests_case1", CONST_FN_TEST1_SRC));
