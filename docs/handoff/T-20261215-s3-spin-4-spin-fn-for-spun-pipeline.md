@@ -124,3 +124,12 @@
    - 任务日志 `docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md` 逐项标明“根本解决 / 临时补丁”，如实填写提交态实测数字；
    - 同步 `docs/design/specs/proposal/spin_metaprogramming_proposal.md` 卷首状态行与 `docs/design/specs/proposal/README.md` `P-30` 行（标注 `S3-Spin-4` 自检通过、待独立验收，`P-30 v2` 全部 4 切片齐备）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡）
+
+- **选择：** A（允许普通函数内使用常量区间 @spin for（推荐，即设计卡现方案））；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-15 18:34:56 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md`
