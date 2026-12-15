@@ -14,7 +14,7 @@
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
-| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
+| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -40,6 +40,7 @@
 | P14 | T-20261215-s1-1-math-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-pfret | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 | P15 | T-20261215-s1-1-math-mod | library/std/math/mod.jni 磁盘字节与 merge-base(217392c6) 不一致（可能存在上次 SIGKILL 残留的脱敏 .jn | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 | P16 | T-20261215-s1-1-math-mod | FC-3 入口硬拦截：目标蓝图与基准字节不一致：进入打包编码环读取 originalJniBuf 前检测到工作树 library/std/math/mod.jn | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
+| P17 | T-20261215-s1-1-math-mod | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求用 std_test --holdout 验收点调用扩展方法，但该工具的留出静态检 | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -258,6 +259,18 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=2/2，std_test_cmd=0(5s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
 - **相关产出**：提交 `a4b56fb5`
+
+#### 步骤 12：独立验收（PASS_WITH_NOTES）（2026-12-16 03:09:28 +09:00）
+
+- **做了什么**：这一步检查的是数学库的对外门面，也就是让各种数字类型能直接用“点”调用数学函数的那层转发代码。我用独立算出的标准答案逐项核对，又故意改坏 19 处，全部能被测试抓到，所以通过。过程中发现一个早就存在的编译器问题：参考执行器会把单精度浮点的扩展方法误当成双精度来跑，末位结果可能有细微差别；正式的 C 后端是对的，和这次的代码无关，已登记为 D492，建议在标准库升为正式版之前修好。另外本机没有 32 位编译工具，32 位原生运行还需要换机器补测。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 21m12s · 测试耗时 10s · Token 5.49M（in 60 / out 58.0k / think 8.6k / cache 5.18M） · $4.21 · 49 轮
+- **相关产出**：提交 `de3e1ab5` · [docs/tests/2026-12-15_s1_1_math_mod_acceptance.md](../../../tests/2026-12-15_s1_1_math_mod_acceptance.md) · [docs/tests/2026-12-15_s1_1_math_mod_acceptance_probes/alias_width.jn](../../../tests/2026-12-15_s1_1_math_mod_acceptance_probes/alias_width.jn)（共 13 个探针文件） · [docs/handoff/T-20261215-s1-1-math-mod.md](../../../handoff/T-20261215-s1-1-math-mod.md)
+
+#### 步骤 13：合入本地 std/s1-1-cmp-math 并关闭（2026-12-16 03:09:30 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 std/s1-1-cmp-math（b5d1fec3，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b5d1fec3`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -321,10 +334,19 @@
 
 #### T-20261215-s1-1-math-mod · 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 4m11s（Agent 3m47s + 测试 24s）
-- **累计 Token 与费用**：agy 245.4k
+- **结论**：已完成并合入 origin/std/s1-1-cmp-math。
+- **总耗时拆解**：总 25m33s（Agent 24m59s + 测试 35s）
+- **累计 Token 与费用**：agy 245.4k · claude 5.49M ($4.21)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-mod.md) · [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [详细流水](runs/T-20261215-s1-1-math-mod.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 7 项）**：
+  - 新登记 D492（基线既有，非本单引入）：jrt 把 f32 接收者的扩展 Trait 方法一律派发到 f64 的 impl，C99 正确；建议在 std.math 升 Production 前修复。
+  - 交接单“12 种标量点调用在 jrt + C99 全绿”未完全满足：受 D492 影响，f32 在 jrt 上只在容差内成立，逐位一致只由 C99 验证（f32_dispatch.jn：jrt 2/6，C99 6/6）。
+  - 32 位原生 C99 未跑（宿主 linux/arm64 无 32 位工具链），只核对了 32 位静态检查、jrt 与 C99 代码生成；32 位 jrt 留出 23/24，失败的 H05 是已登记的 D488；升 Production 前须以 --c99-bits32 on 复验。
+  - D483 追加状态轨迹：std_test 留出静态检查不识别 std 扩展 Trait 的点调用（误报 E0339），基线同样复现，把探针放进自带 Tapestry.toml 的独立包可绕开。
+  - 蓝图测试覆盖面有限：19 刀变异中有 10 刀（M4、M6～M13、M16）在双后端蓝图测试下全部存活，只有本单留出探针能杀。
+  - Q1、Q2 上报的 SPEC_FRICTION 实为编译器缺陷 D487 与 D491（均已根治验收），冻结蓝图没有缺陷，不需要规范裁定。
+  - docs/plan/todo.md 的“批次 S1”待办还包含 std.hash、std.rand 等未完成模块，不是本单专属，未勾选。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求用 std_test --holdout 验收点调用扩展方法，但该工具的留出静态检查不识别 std 扩展 Trait 点调用，单文件探针报 2610 条错误；改放进自带 Tapestry.toml 的独立探针包后才跑通（缺陷已追加到 D483）。
 <!-- ORCH:END:human_summary -->
