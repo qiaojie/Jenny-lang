@@ -814,7 +814,14 @@ pub fn main() -> i64 {
       { entryMode: { kind: "main" }, gcPolicy: "cyclic", auditAlloc: true },
     );
     for (const h of cg.headers) {
-      assert.equal(h.content.includes("__jn_spin"), false, `公共头文件 ${h.filename} 绝不得导出 .spun 实例原型`);
+      assert.equal(h.content.includes("jn_spin"), false, `公共头文件 ${h.filename} 绝不得导出 .spun 实例原型`);
+    }
+    const spunDefs = cg.units
+      .flatMap((u) => u.content.split("\n"))
+      .filter((line) => line.includes("jn_spin") && line.includes("(") && !line.trimStart().startsWith("/*") && !line.trimStart().startsWith("//") && !line.includes(";"));
+    assert.ok(spunDefs.length >= 2, `双模块应各自生成至少 1 份 .spun 实例定义，实得 ${spunDefs.length}`);
+    for (const defLine of spunDefs) {
+      assert.ok(defLine.trimStart().startsWith("static "), `.spun 实例定义须为 static 内部链接，实得：${defLine}`);
     }
     const built = buildC99Binary(cg, {});
     try {
