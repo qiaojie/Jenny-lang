@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
+| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -69,6 +69,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md](decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md)
+
+#### 步骤 3：编码与自检（2026-12-15 16:17:40 +09:00）
+
+- **做了什么**：本轮已按已拍板的 P-06 v2.2 与 Q1=A 裁定完成 P06-2 全栈落地，包括 StringBuf 收缩冻结（关闭 G-62）、FmtWrite/Display/仅公开字段的 Debug、@std_fmt_sink 流式下沉，以及 f"..." 与 f`...` 插值字面量在参考执行与 C99 双后端的实现。自检阶段共跑出并根治了泛型形参擦除漏报与控制流分支内视图临时提前释放等 6 处真问题，最终主控验证 50 项回归全绿、影响面扫描零意外、3000 轮新种子模糊测试零健全性缺陷且 5 刀撤回变异全部击杀。G-62 台账与 P-06 提案状态均已同步为待独立验收，工作区干净可进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h44m · 测试耗时 21m52s · Token 4.74M（in 4.29M / out 456.8k / think 156.5k / cache 132.41M） · 2 轮
+- **相关产出**：提交 `4b8619c8` · [docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [docs/handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,11 +82,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-p06-2-stringbuf-fmt-interp-literals · P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 10m27s（Agent 10m27s + 测试 0s）
-- **累计 Token 与费用**：agy 607.4k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h16m（Agent 1h55m + 测试 21m52s）
+- **累计 Token 与费用**：agy 5.35M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [详细流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 已按用户决策 Q1=A 以 P-06 v2.2 为全部 8 处唯一口径并在 compiler/src/fv/{vir_lower,call_graph}.ts 补齐 6 行最小失败关闭；tests/c99/core_tests.ts C12 中既有 f32(1.1).to_string() 断言同步更新为 binary32 最短往返值 "1.1"。
+  - docs/ledger/spec_gap_ledger.md 中 G-62 已更新为待验收并追加状态轨迹，P-06 提案卷首与 proposal/README.md 已同步标注 P06-2 自检通过待独立验收。
+  - impact-predict 补登记了 3 份 P-06 落地前历史探针的预期变化（p29b_spun_write_all_equiv.jn 因内建 FmtError/FmtWrite/Display 落地报 E0317，b2.jn 与 n07_fstring_not_yet.jn 因插值语法落地转通过），impact_scan 预测外变化为 0。
+  - 在 jrt.ts/js/gen.ts 与 c99/emit_expr.ts 统一修复了控制流壳（if/match/catch/??）臂产出视图时保留 Temp_stmt 至外层语句末释放，连带根治了 jrt 中 if 臂内 String.from_str().as_str() 的同源 UAF。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §1 红线 / 要求物理 0 重叠严禁触碰 compiler/src/fv/** / 实测 compiler/src/fv/vir_lower.ts:362 对 Core.Expr 有无 default 的穷尽 switch，新增 InterpStringExpr 节点必然导致 tsc(E19) 编译失败 / 已按协作规范在第 0 步停单报 NEED_HUMAN 请用户裁定放行 6 行补齐或暂停等待并行批合入
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2–§4 编写口径 / 要求以 P-06 v2.2 为权威上位依据但正文摘要多处偏离 / 实核发现在浮点格式、FmtError 变体、Display 方法名、StringBuf 布局与 API、truncate、into_string 回退、Debug 摘要及 error 输出共 8 处与已拍板 P-06 v2.2 矛盾 / 已按 AGENTS.md 铁律 1 逐项举证并在第 0 步停单报 NEED_HUMAN 请用户统一确认口径

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-p06-2
-- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：714e4ed3
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 10m27s（Agent 10m27s + 测试 0s）；消耗：agy 607.4k
+- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：1a3bff52
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h16m（Agent 1h55m + 测试 21m52s）；消耗：agy 5.35M
 
 ## 状态迁移
 
@@ -16,10 +16,19 @@
 | 2026-12-15 13:59:31 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals 与独立 worktree，先做第 0 步 |
 | 2026-12-15 14:10:01 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md |
 | 2026-12-15 14:11:08 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-15 16:17:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4b8619c8 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 2m54s · regress 9m4s · regress --catalog 0s；合计 11m58s
+- verify：通过 @901c9ef3（第 3 次，718.5s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 已按用户决策 Q1=A 以 P-06 v2.2 为全部 8 处唯一口径并在 compiler/src/fv/{vir_lower,call_graph}.ts 补齐 6 行最小失败关闭；tests/c99/core_tests.ts C12 中既有 f32(1.1).to_string() 断言同步更新为 binary32 最短往返值 "1.1"。
+- docs/ledger/spec_gap_ledger.md 中 G-62 已更新为待验收并追加状态轨迹，P-06 提案卷首与 proposal/README.md 已同步标注 P06-2 自检通过待独立验收。
+- impact-predict 补登记了 3 份 P-06 落地前历史探针的预期变化（p29b_spun_write_all_equiv.jn 因内建 FmtError/FmtWrite/Display 落地报 E0317，b2.jn 与 n07_fstring_not_yet.jn 因插值语法落地转通过），impact_scan 预测外变化为 0。
+- 在 jrt.ts/js/gen.ts 与 c99/emit_expr.ts 统一修复了控制流壳（if/match/catch/??）臂产出视图时保留 Temp_stmt 至外层语句末释放，连带根治了 jrt 中 if 臂内 String.from_str().as_str() 的同源 UAF。
 
 ## 流程摩擦
 
