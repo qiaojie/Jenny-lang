@@ -23,6 +23,18 @@
       "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-15T07:27:49.902Z"
+    },
+    {
+      "seed": 783879003,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T08:10:10.448Z"
+    },
+    {
+      "seed": 783879004,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T08:10:33.170Z"
     }
   ]
 }
