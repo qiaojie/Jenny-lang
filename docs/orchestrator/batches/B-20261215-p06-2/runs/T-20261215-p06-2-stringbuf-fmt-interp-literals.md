@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-p06-2
-- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：f50d748b
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h20m（Agent 2h32m + 测试 47m57s）；消耗：agy 5.79M · claude 28.12M ($11.48)
+- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：94a8fa00
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h31m（Agent 2h35m + 测试 56m1s）；消耗：agy 5.86M · claude 28.12M ($11.48)
 
 ## 状态迁移
 
@@ -22,11 +22,12 @@
 | 2026-12-15 17:02:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 469146ac |
 | 2026-12-15 17:09:09 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
 | 2026-12-15 17:21:26 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：首轮的问题是 flow.ts 剥掉了外层调用预约，造成健全性缺陷，这个根因已根本修复。本轮只缺两条已落地逻辑的测试锁：sink 两阶段放行，以及 checkAssign 的预约检查。返工清单已写明用例形态和变红要求，实施线照做即可，不需要改代码或改规范。） |
+| 2026-12-15 17:32:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 391c3799 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m51s · regress 6m12s · regress --catalog 0s；合计 8m3s
-- verify：通过 @4be704c2（第 1 次，483.5s；regress 52/52）
+- 自检分步耗时：preflight 1m52s · regress 6m12s · regress --catalog 0s；合计 8m4s
+- verify：通过 @204e27d5（第 1 次，484.2s；regress 52/52）
 - 预检分步耗时：preflight 6s · regress 6m8s · regress --catalog 0s；合计 6m14s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -45,6 +46,8 @@
 - 在 jrt.ts/js/gen.ts 与 c99/emit_expr.ts 统一修复了控制流壳（if/match/catch/??）臂产出视图时保留 Temp_stmt 至外层语句末释放，连带根治了 jrt 中 if 臂内 String.from_str().as_str() 的同源 UAF。
 - mut 实参 + 槽内 own 移交按既有调用预约规则（D102）报 E0201_USE_AFTER_OWN，故在 E0106/ 目录补 3 条 E0106 反例（E0106-N108/N109/N110）并按真实诊断码于 E0201/ 补 E0201-N89.jn，T6 同步覆盖 @std_fmt_sink 槽内 mut（E0106）与 own（E0201）。
 - impact-predict 已按返工要求补列入 sound/s01、sound/s02（expected_new_reject）与 sound/s03、neg/lex_n9.jn（expected_other_change），impact_scan 预测外变化为 0；G-62 详情卡已追加返工自检轨迹，保持待验收。
+- 按 RW-4 更新 docs/ledger/compiler.md 中 D480 总览状态为待验收并在状态轨迹追加“→ **已修，待独立验收**”（仅改 D480，未碰其他条目），并在任务日志写明上轮 checkAssign 改动顺手根本修复了基线既有健全性缺陷 D480。
+- 导出副本撤回变异实测 V2（关闭 call.ts#isStdFmtSinkInterp）与 V4（撤回 bind.ts#checkAssign 外层 callReserve 检查）均以退出码 1 立即击杀；impact-predict 补列 s04 及 rework/r01..r04 后 impact_scan 预测外变化为 0。
 
 ## 流程摩擦
 
