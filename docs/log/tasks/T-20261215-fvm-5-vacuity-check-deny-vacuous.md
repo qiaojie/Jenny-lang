@@ -1,10 +1,11 @@
 # 任务日志：T-20261215-fvm-5-vacuity-check-deny-vacuous（FVM-5）
 
 - **任务 ID**：`T-20261215-fvm-5-vacuity-check-deny-vacuous`（`FVM-5`）
-- **当前状态**：⏸️ 第 0 步设计卡已落盘，因 `-> never` 与文件边界冲突触发 `NEED_HUMAN` 待用户裁定
-- **所属批次**：`B-20261215-fvm-5`（形式化验证 Phase 2 首单前置小单；与 `B-20261215-s3-spin-4` 并行）
+- **当前状态**：📋 第 0 步设计卡已完成（Q1 拍板选 A，待第 0 步独立核对）
+- **所属批次**：`B-20261215-fvm-5`（形式化验证 Phase 2 首单前置小单；与 `B-20261215-s3-spin-4` 并行，物理 0 文件重叠）
 - **工作分支**：`orch/T-20261215-fvm-5-vacuity-check-deny-vacuous`
-- **基准 `HEAD`**：`0faec0573`（对照基准：`develop` @ `2b829d49a`；前置 `FVM-4` `ebe945c67` 与加固细化方案 `v2.1` `1a70ef875` 均已合入）
+- **基准 `HEAD`**：`e15e600b5`（含用户 Q1 拍板提交，基于 `0faec0573`；对照基准：`develop` @ `2b829d49a`；前置 `FVM-4` `ebe945c67` 与加固细化方案 `v2.1` `1a70ef875` 均已合入）
+- **用户决策记录**：[`Q1`（范围变更，选 A）](../../orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md)——2026-12-15 用户拍板批准本单增量改动 `compiler/src/fv/adt.ts`（约 25 行），端到端支持顶层 `-> never` 返回类型并在 `E52` 跑真实 `.jn` 用例（仍严禁触碰 `vir_lower.ts` 与 `call_graph.ts`，与 `B-20261215-s3-spin-4` 保持物理 0 文件重叠）。
 - **执行方**：`agy-code`（实施线，第 0 步）
 - **交接单**：[`docs/handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md`](../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
 - **权威上位依据**：
@@ -34,7 +35,7 @@
 - **`p13` / `p14` / `-> never` 现行行为实测**（只读临时探针 `jenny check` + `jenny verify --json`）：
   - `p13_f4_contradictory_requires.jn`：`status = "verified"`, `exitCode = 0`, 1 个 `fn_ensures` 目标证毕（无空洞告警）；
   - `p14_f4_diverging_contracts.jn`：`status = "verified"`, `exitCode = 0`, 3 个目标（`fn_ensures`、`loop_inv_base`、`loop_inv_inductive`）全证毕（无空洞告警）；
-  - `fn diverge_no_ensures() -> never { while true invariant true {} }` 与 `fn diverge_with_ensures(x: i64) -> never ensures false { while true invariant true {} }`：`jenny check` 均为 **0 诊断通过**，但 `jenny verify` 均在 `compiler/src/fv/adt.ts:1080-1084`（由 `vir_lower.ts:2475` 调用 `lowerTypeToVir`）失败关闭返回 `status = "unsupported"`, `exitCode = 1`, `code = "FV_UNSUPPORTED_CONSTRUCT"`, `message = "FVM-3a 暂不支持类型 \`never\`..."`（详见 [§7 待用户裁定项](#待用户裁定项)）。
+  - `fn diverge_no_ensures() -> never { while true invariant true {} }` 与 `fn diverge_with_ensures(x: i64) -> never ensures false { while true invariant true {} }`：`jenny check` 均为 **0 诊断通过**，但现行 `jenny verify` 均在 `compiler/src/fv/adt.ts:1080-1084`（由 `vir_lower.ts:2475` 调用 `lowerTypeToVir`）失败关闭返回 `status = "unsupported"`, `exitCode = 1`, `code = "FV_UNSUPPORTED_CONSTRUCT"`, `message = "FVM-3a 暂不支持类型 \`never\`..."`——已由用户决策 `Q1` 选 A 拍板批准在本单增量改动 `adt.ts` 支持顶层 `-> never` 返回类型。
 
 ### 1.2 全仓触点检索清单（逐文件结论，可供验收线同口径复核）
 
@@ -50,14 +51,14 @@
 | 命中文件 / 目录 | 现状规模 / 关键行号 | 处置 | 理由 |
 | :--- | :--- | :---: | :--- |
 | `compiler/src/fv/types.ts` | 198 行（`VerifyOptions` L32–44、`FunctionVerifyReport` L155–167、`VerificationStatus` L170–176、`VerificationReport` L179–198） | **改** | 新增 `FvWarningCode`、`FvVacuityExemptReason`、`FvWarning`、`VacuityStatus`；`VerifyOptions` 增 `denyVacuous?: boolean`；`FunctionVerifyReport` 向后兼容扩展 `warnings`/`vacuityStatus`/`vacuityElapsedMs`；`VerificationReport` 扩展 `warningCount`/`vacuousCount`/`warnings`/`denyVacuous`/`vacuousDeniedCount`（严守 `FVH-Q7 = b`，零 `R15` 改动） |
-| `compiler/src/fv/vir.ts` | 739 行（`VirType` L118–131、`VirCfgTerm` L723–726、`VirCfg` L734–739） | **改** | `VirCfgTerm` `"halt"` 增 `readonly isFnNormalReturn?: boolean`；新增 `VirLoopMeta` 并在 `VirCfg` 增 `entryAfterRequiresOpCount: number` 与 `loops: readonly VirLoopMeta[]`；若用户裁定选项 A 放开 `adt.ts`，`VirType` 增 `{ readonly kind: "never" }` |
-| `compiler/src/fv/loop_cut.ts` | 892 行（6 处 `halt`：L491/L745/L754/L767/L785/L883；`cutLoop` L286–498；`cutForRange` L504–642；`cutLoopsToCfg` L850–892） | **改** | ① 仅在 L767（非内联 `return`）与 L883（非 `never` 函数的隐式尾退出）置 `isFnNormalReturn: true`，L491/L745/L754/L785 严禁置位；② 计算 `entryAfterRequiresOpCount`（基于 Phase 0–3 精确入口前缀，0 改动 `vir_lower.ts`）；③ 在 `cutLoop` 收集每个循环的 `VirLoopMeta`（`bodyBlockId`、`exitMergeBlockId`、`hasUserInvariant`、`isConstBound`、`span`） |
+| `compiler/src/fv/vir.ts` | 739 行（`VirType` L118–131、`VirCfgTerm` L723–726、`VirCfg` L734–739） | **改** | ① `VirType` 新增 `{ readonly kind: "never" }`（按 Q1=A 拍板支持顶层 `-> never` 返回类型）；② `VirCfgTerm` `"halt"` 增 `readonly isFnNormalReturn?: boolean`；③ 新增 `VirLoopMeta` 并在 `VirCfg` 增 `entryAfterRequiresOpCount: number` 与 `loops: readonly VirLoopMeta[]` |
+| `compiler/src/fv/adt.ts` | 1,478 行（`mangleVirTypeKey` L526、`lowerTypeToVir` L824/L840、复合类型门禁 L920/L1024/L1044/L1089/L1101/L1110/L1131、`virTypeEquals` L1215、`defaultDummyExpr` L1255） | **改（Q1=A 拍板批准）** | ① `lowerTypeToVir` 识别 `never -> { kind: "never" }`；② 在 struct 字段、enum 变体元组/记录载荷、`TypeNullable`、`TypeTuple`、`TypeSlice`、`TypeArray` 显式拒绝 `never` 报 `FV_UNSUPPORTED_CONSTRUCT`；③ 在 `mangleVirTypeKey`、`virTypeEquals`、`defaultDummyExpr` 补齐 `"never"` 分支（与 `B-20261215-s3-spin-4` 物理 0 文件重叠，不触发全量回归） |
+| `compiler/src/fv/loop_cut.ts` | 892 行（6 处 `halt`：L491/L745/L754/L767/L785/L883；`cutLoop` L286–498；`cutForRange` L504–642；`cutLoopsToCfg` L850–892） | **改** | ① 仅在 L767（非内联 `return`）与 L883（`fn.retTy.kind !== "never"` 的隐式尾退出）置 `isFnNormalReturn: true`，L491/L745/L754/L785 严禁置位；② 计算 `entryAfterRequiresOpCount`（基于 Phase 0–3 精确入口前缀，0 改动 `vir_lower.ts`）；③ 在 `cutLoop` 收集每个循环的 `VirLoopMeta`（`bodyBlockId`、`exitMergeBlockId`、`hasUserInvariant`、`isConstBound`、`span`） |
 | `compiler/src/fv/vcgen.ts` | 483 行（`PassiveVcProgram` L51–61、`generatePassiveVc` L227–483） | **改** | `PassiveVcProgram` 增 `entryPostRequiresReachVar: string`、`normalReturnReachVars: readonly string[]`、`blockStartReachVars: ReadonlyMap<string, string>`、`cfg: VirCfg`（供 `vacuity.ts` 做 `RC5` CFG 图判定）；顶层 `axioms` 与 `goals` 发射逻辑零变化，保现有 SMT 快照 100% 稳定 |
-| `compiler/src/fv/smt_emit.ts` | 668 行（`sortOfType` L58–88、`emitSmtScript` L582–653） | **改（最小）** | 若用户裁定选项 A 新增 `VirType "never"`，在 `sortOfType` 补 `case "never"` 防御性失败关闭分支；其余无需改（全部空洞查询均作用于既有 `Bool` SSA 可达变量，天然双档兼容） |
+| `compiler/src/fv/smt_emit.ts` | 668 行（`sortOfType` L58–88、`emitSmtScript` L582–653） | **改（最小）** | 在 `sortOfType` 补 `case "never"` 防御性内部断言（`never` 仅允作顶层函数返回类型，经 `index.ts#validateNeverReturnOnly` 拦截后绝不进入 SMT 声明）；其余无需改（全部空洞查询均作用于既有 `Bool` SSA 可达变量，天然双档兼容） |
 | `compiler/src/fv/solver_proc.ts` | 428 行（`Z3IncrementalSession` L180–409、`solveEmittedScript` L412–428） | **改** | 导出 `Z3IncrementalSession`（或会话回调包装器）并新增 `querySat(assertionLine)`（复用同一 Z3 增量栈、`(push 1)`/`(pop 1)`、返回 `sat`/`unsat`/`unknown`/`timeout`，`sat` 不调 `(get-model)`，看门狗超时 `kill()` 自动重启重发前导）；保留 `solveEmittedScript` 100% 向后兼容 |
 | `compiler/src/fv/vacuity.ts` | 新增独立叶子模块 | **新增** | 单一真值源实现组件 1D：`runVacuityCheckOnSession()`（查询 ①/②、`RC5` 检查、TCB 归因、循环体查询）、纯函数 `checkRc5DivergenceExemption(cfg, divergingLoopExitBlockIds)` 与 `isBlockingVacuityWarning(w)`；仅依赖 `./{types,vir,vcgen,solver_proc}.ts`，0 模块级可变状态（`E37`/`E43` 合规） |
-| `compiler/src/fv/index.ts` | 770 行（`parseVerifyArgs` L57–191、`verifyProgram` L299–685、`formatVerificationReportText` L691–753） | **改** | ① `parseVerifyArgs` 与用法提示新增 `--deny-vacuous`；② 在同一 `Z3IncrementalSession` 上对全目标证毕函数衔接调用 `runVacuityCheckOnSession`；③ 汇总函数/顶层 `warnings`、`vacuityStatus` 与 `--deny-vacuous` 退出码 `1` 门控；④ 文本报告渲染空洞告警、`RC5` 豁免原因、TCB 归因与 `inconclusive` 提示 |
-| `compiler/src/fv/adt.ts` | 1,478 行（`mangleVirTypeKey` L526、`lowerTypeToVir` L824、`virTypeEquals` L1215、`defaultVirValue` L1255） | **待用户裁定** | 现行不支持 `never` 类型（L1080 报 `FV_UNSUPPORTED_CONSTRUCT`）；未列在交接单 §1 允许修改清单但与 `B-20261215-s3-spin-4` 物理 0 重叠。见 [§7 待用户裁定项](#待用户裁定项) |
+| `compiler/src/fv/index.ts` | 770 行（`parseVerifyArgs` L57–191、`verifyProgram` L299–685、`formatVerificationReportText` L691–753） | **改** | ① `parseVerifyArgs` 与用法提示新增 `--deny-vacuous`；② `lowerPlannedTarget` 产出 `vir` 后先执行 `validateNeverReturnOnly(vir)`（形参/局部变量/`havoc`/`inline_scope.retTy`/表达式含 `never` 一律失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`）；③ 在同一 `Z3IncrementalSession` 上对全目标证毕函数衔接调用 `runVacuityCheckOnSession`；④ 汇总函数/顶层 `warnings`、`vacuityStatus` 与 `--deny-vacuous` 退出码 `1` 门控；⑤ 文本报告渲染空洞告警、`RC5` 豁免原因、TCB 归因与 `inconclusive` 提示 |
 | `compiler/src/fv/vir_lower.ts`、`compiler/src/fv/call_graph.ts` | 2,963 行 / 795 行 | **严禁触碰** | 严格遵守交接单 §1 红线（与并行批 `B-20261215-s3-spin-4` 物理 0 文件重叠） |
 | `compiler/src/fv/{builtins_model,counterexample,tcb,views,vir_call,vir_ctx,vir_pat}.ts` | 7 个文件共 4,689 行 | **不改** | 不消费 `VirCfgTerm` / `VirCfg` / 空洞字段，也无 `VirType` 无 `default` 穷尽 `switch` |
 | `compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts` | 1,267 行 / 3,988 行 | **改** | 补齐交接单 §4 #2 要求的 `E51` 单元矩阵与 `E52` 真 Z3 正反例矩阵（含 `Int`/`BitVec` 及 64/32 位对照） |
@@ -186,15 +187,16 @@
 
 - **改什么**：
   1. `compiler/src/fv/types.ts`：新增报告层空洞警告类型、状态枚举、`VerifyOptions.denyVacuous` 与报告汇总字段；
-  2. `compiler/src/fv/vir.ts`：`VirCfgTerm` `"halt"` 增 `isFnNormalReturn?: boolean`，`VirCfg` 增 `entryAfterRequiresOpCount` 与 `loops: readonly VirLoopMeta[]`（若用户裁定选项 A，增 `VirType "never"`）；
-  3. `compiler/src/fv/loop_cut.ts`：6 处 `halt` 精确打标、入口前缀边界切分、循环元数据与编译期常量界判定；
-  4. `compiler/src/fv/vcgen.ts`：产出 `entryPostRequiresReachVar`、`normalReturnReachVars`、`blockStartReachVars` 与 `cfg` 引用；
-  5. `compiler/src/fv/solver_proc.ts`：导出 `Z3IncrementalSession` 并增 `querySat` 增量可达查询（保留看门狗与重启恢复）；
-  6. `compiler/src/fv/vacuity.ts`（新叶子模块）：两步空洞查询、`RC5` 发散豁免图判定、TCB 归因、循环体查询与 `--deny-vacuous` 阻断判定；
-  7. `compiler/src/fv/index.ts`：`--deny-vacuous` 参数解析、同一会话衔接空洞检测、退出码 `1` 门控与文本/JSON 输出（若用户裁定选项 A，附入口 `validateNeverReturnOnly` 失败关闭校验）；
-  8. `compiler/src/fv/smt_emit.ts` & `compiler/src/fv/adt.ts`（仅当用户裁定选项 A 时改动，支持 `-> never` 顶层返回类型并对其余位置失败关闭）；
-  9. `compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts`：补齐 `E51`/`E52` 全矩阵与 5 刀撤回变异锁；
-  10. `docs/design/tools/fv_hardening_and_contract_audit_design.md`：仅更新 §3 `FVM-5` 行进度注记。
+  2. `compiler/src/fv/vir.ts`：`VirType` 增 `{ readonly kind: "never" }`（Q1=A），`VirCfgTerm` `"halt"` 增 `isFnNormalReturn?: boolean`，`VirCfg` 增 `entryAfterRequiresOpCount` 与 `loops: readonly VirLoopMeta[]`；
+  3. `compiler/src/fv/adt.ts`（Q1=A 拍板批准，约 25 行）：`lowerTypeToVir` 识别 `never`、拒绝任何复合类型（struct/enum/option/tuple/slice/array）内嵌 `never`，并在 `mangleVirTypeKey`/`virTypeEquals`/`defaultDummyExpr` 补 `"never"` 分支；
+  4. `compiler/src/fv/loop_cut.ts`：6 处 `halt` 精确打标、入口前缀边界切分、循环元数据与编译期常量界判定；
+  5. `compiler/src/fv/vcgen.ts`：产出 `entryPostRequiresReachVar`、`normalReturnReachVars`、`blockStartReachVars` 与 `cfg` 引用；
+  6. `compiler/src/fv/smt_emit.ts`：`sortOfType` 补 `case "never"` 防御性内部断言；
+  7. `compiler/src/fv/solver_proc.ts`：导出 `Z3IncrementalSession` 并增 `querySat` 增量可达查询（保留看门狗与重启恢复）；
+  8. `compiler/src/fv/vacuity.ts`（新叶子模块）：两步空洞查询、`RC5` 发散豁免图判定、TCB 归因、循环体查询与 `--deny-vacuous` 阻断判定；
+  9. `compiler/src/fv/index.ts`：`--deny-vacuous` 参数解析、`validateNeverReturnOnly(vir)` 入口失败关闭校验、同一会话衔接空洞检测、退出码 `1` 门控与文本/JSON 输出；
+  10. `compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts`：补齐 `E51`/`E52` 全矩阵（含真实 `.jn` `-> never` 端到端 Z3 正反例）与 5 刀撤回变异锁；
+  11. `docs/design/tools/fv_hardening_and_contract_audit_design.md`：仅更新 §3 `FVM-5` 行进度注记。
 - **不改什么**：
   - 严禁触碰 `compiler/src/fv/vir_lower.ts`、`compiler/src/fv/call_graph.ts`、`compiler/src/{frontend,syntax,grammar,diagnostics,attributes,core,resolve,verify,sema,module,backend}/**`、`compiler/src/{jenny,jenny_cli,check_file,state_reset}.ts`、`compiler/tools/**`、`docs/design/specs/**`、`docs/ledger/**`、`library/**`、`runtime/**`、`formal/**`、`docs/design/archive/**`、全局 `docs/tests/fuzz_seeds.json` 及 `fv_hardening_and_contract_audit_design.md` 附录 A～D。
 
@@ -213,7 +215,7 @@
 | **`FC-7`** | `FV_VACUOUS_LOOP_BODY` 绝不误报无用户 `invariant` 循环或常量界循环，且绝不纳入 `--deny-vacuous` 阻断集 | `loop_cut.ts` + `vacuity.ts#isBlockingVacuityWarning` | 仅 `hasUserInvariant && !isConstBound` 且在可达块内才查；`isBlockingVacuityWarning` 仅认 `FV_VACUOUS_REQUIRES` 与非豁免 `FV_VACUOUS_NO_RETURN` |
 | **`FC-8`** | TCB 归因仅关联注入假设或状态扰动的 `unverified_ensures`/`trusted_stmt`，不混淆 `assumes_termination` | `vacuity.ts` | 过滤 `fn.tcbEntries` 仅保留 `unverified_ensures` / `trusted_stmt`（非空时挂入 `warning.tcbAttribution`） |
 | **`FC-9`** | 无效 CLI 选项或 `--deny-vacuous` 误写附值（如 `--deny-vacuous=foo`）失败关闭 | `index.ts#parseVerifyArgs` | 仅接受精确标志 `--deny-vacuous`，未知形式走 `parseError` 返回退出码 `1` |
-| **`FC-10`** | （若采纳选项 A）`never` 仅允许作为函数顶层返回类型，其余位置一律失败关闭 | `adt.ts` + `index.ts#validateNeverReturnOnly` + `smt_emit.ts` | 复合类型（struct/enum/option/tuple/slice/array）在 `adt.ts` 报 `FV_UNSUPPORTED_CONSTRUCT`；形参/局部变量/被调返回值/表达式含 `never` 在 `index.ts` 报 `FV_UNSUPPORTED_CONSTRUCT`；`smt_emit.ts` `sortOfType` 遇 `never` 抛内部断言 |
+| **`FC-10`** | （Q1=A 必做）`never` 仅允许作为函数顶层返回类型，其余位置一律失败关闭 | `adt.ts` + `index.ts#validateNeverReturnOnly` + `smt_emit.ts` | 复合类型（struct/enum/option/tuple/slice/array）在 `adt.ts` 报 `FV_UNSUPPORTED_CONSTRUCT`；形参/局部变量/`havoc`/`inline_scope.retTy`/表达式/契约含 `never` 在 `index.ts#validateNeverReturnOnly` 报 `FV_UNSUPPORTED_CONSTRUCT`（并把 `calleeOutcomes` 标为 `unsupported`）；`smt_emit.ts#sortOfType` 遇 `never` 抛内部断言 |
 
 ---
 
@@ -228,7 +230,7 @@
 - **`E52`（真实 Z3 健全性套件，`compiler/tests/fv/z3_soundness_tests.ts`，含 `Int` 与 `BitVec` 双档及 64/32 位对照）**：
   1. `FV_VACUOUS_REQUIRES`：`p13`（`Int` 档）及 `BitVec` 档永假 `requires`（默认退出码 `0` + 报 `FV_VACUOUS_REQUIRES`，`--deny-vacuous` 退出码 `1`）；`pub fn` 入口矛盾 `struct invariant` 触发 `FV_VACUOUS_REQUIRES`；
   2. `FV_VACUOUS_NO_RETURN`（非豁免）：调用 `@trusted` 永假 `ensures` 被调方（首句调用与循环前后调用三变体，附 TCB 归因）、无 TCB 必然不可达分支无返回、带不可达早退返回分支的 `while true`（默认退出码 `0`，`--deny-vacuous` 退出码 `1`）；
-  3. `RC5` 发散豁免：`p14`（`"contracts"` 显式无退出服务循环，标 `exemptReason: "explicit_divergence_contracts"`，`--deny-vacuous` 退出码 `0`）；返回类型 `-> never` 豁免查询 ②（具体载体按 [§7 待用户裁定项](#待用户裁定项) 结论落实）；
+  3. `RC5` 发散豁免：`p14`（`"contracts"` 显式无退出服务循环，标 `exemptReason: "explicit_divergence_contracts"`，`--deny-vacuous` 退出码 `0`）；按 Q1=A 拍板，端到端 `.jn` `-> never` 返回类型函数验证（正常 `requires` 豁免查询 ②、`--deny-vacuous` 退出码 `0`；永假 `requires` 仍报 `FV_VACUOUS_REQUIRES`、`--deny-vacuous` 退出码 `1`；非顶层返回位如 `never` 形参/调用 `-> never` 被调方/复合类型内嵌 `never` 严格报 `FV_UNSUPPORTED_CONSTRUCT` 闭环 `FC-10`）；
   4. `FV_VACUOUS_LOOP_BODY`：用户 `invariant` 意外蕴含 `!cond` 的非常量界 `while` / `for` 循环报 `FV_VACUOUS_LOOP_BODY` 且 `--deny-vacuous` 退出码仍为 `0`；无用户 `invariant` 循环与 `for i in 0..0` 常量界循环零警告；
   5. 合法正常函数零误报：`binary_search`、`std.slice.ops` 6 函数（64/32 位）、`BitVec` 函数与有界内联函数均 `warnings === []`、`vacuityStatus === "checked"`、`--deny-vacuous` 退出码 `0`；
   6. 未证毕跳过与 `inconclusive` 态：含 `falsified` 目标的函数 `vacuityStatus === "skipped"`；极低 `--rlimit` 或模拟超时触发 `vacuityStatus === "inconclusive"`。
@@ -257,18 +259,9 @@
 
 ## 7. 待用户裁定项
 
-1. **`-> never` 返回类型在现行 `fv/adt.ts` 尚不支持，与交接单 §1 文件边界红线及 §4 #2.3 `E52` 验收要求存在冲突（`SCOPE_CHANGE`）**：
-   - **现状与实测证据（`HEAD = 0faec0573`）**：
-     - 交接单 §2.2 #2 与 §4 #2.3 要求“返回类型 `-> never` 函数豁免查询 ②”并在真实 Z3 套件 `E52` 中验证；
-     - 实测在现行 `develop` 上，`fn diverge_with_ensures(x: i64) -> never ensures false { while true invariant true {} }` 通过 `jenny check`（0 诊断），但 `jenny verify` 在 `compiler/src/fv/adt.ts:1080-1084`（由 `vir_lower.ts:2475` 调用 `lowerTypeToVir`）报错 `FV_UNSUPPORTED_CONSTRUCT`（`FVM-3a 暂不支持类型 \`never\``，退出码 `1`）；
-     - 同时，`compiler/src/fv/vir.ts` 的 `VirType` 尚无 `"never"` 分支（`formal_verifier_mvp_design.md §1.2` `Tier V-Core-MVP` 未列 `never`），且 `compiler/src/fv/adt.ts` 未列在交接单 §1“仅允许新增/修改”的 7 文件清单（`compiler/src/fv/{types,vir,loop_cut,vcgen,smt_emit,solver_proc,index}.ts`）内；
-     - 核查同拍并行批次交接单 `docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md` L24–26 与 `batch.json` `regress_affecting_paths`：`S3-Spin-4` **不会触碰 `compiler/src/fv/adt.ts`**（其仅在需要时触碰 `vir_lower.ts` / `call_graph.ts`），且 `adt.ts` 不触发全量回归回退。
-   - **选项 A（推荐）：放开本单允许最小改动 `compiler/src/fv/adt.ts`（约 25 行），端到端支持 `-> never` 作为函数顶层返回类型**
-     - 做法：`vir.ts` 的 `VirType` 增 `{ readonly kind: "never" }`；`adt.ts` 在 `lowerTypeToVir` 识别 `never`、拒绝任何复合类型内嵌 `never` 并补齐 3 处 `VirType` 穷尽分支；`index.ts` 新增 `validateNeverReturnOnly` 拒绝形参/局部变量/被调返回值/表达式含 `never`（`FV_UNSUPPORTED_CONSTRUCT`）；`smt_emit.ts` `sortOfType` 补防御性分支；**完全不改 `vir_lower.ts` 与 `call_graph.ts`，与 `S3-Spin-4` 仍为物理 0 文件重叠**。`E52` 可跑真实的端到端 `.jn` `fn f() -> never` Z3 用例（同时覆盖 `requires` 矛盾报 `FV_VACUOUS_REQUIRES` 与正常 `requires` 豁免查询 ②）。
-     - 代价：将 `compiler/src/fv/adt.ts` 加入本单允许改动清单，并向 `Tier V-Core-MVP` 增量放开顶层 `-> never` 返回类型（其余位置严格失败关闭）。
-   - **选项 B：严守交接单 §1 原 7 文件清单不碰 `adt.ts`，`-> never` 查询 ② 豁免在 `E52` 改以合成 `VirFn` + 真实 Z3 验证**
-     - 做法：不改 `adt.ts` 与 `VirType`，`vacuity.ts` 接收 `isNeverReturn: boolean`（`index.ts` 按 `target.entry.implFn?.ret` 判定并透传），在 `E52` 用合成 `VirFn` + 真 Z3 验证 `-> never` 豁免逻辑；端到端 `.jn` `-> never` 降级在后续单补齐。
-     - 代价：端到端 `jenny verify foo.jn` 对真实 `-> never` 函数仍报 `FV_UNSUPPORTED_CONSTRUCT`，缩小了交接单 §4 #2.3 的端到端覆盖语义。
+无。
+
+> **已拍板裁定记录（Q1，2026-12-15）**：针对 `-> never` 返回类型与 `compiler/src/fv/adt.ts` 文件边界冲突，用户已在[决策单 Q1](../../orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md) 明确拍板选 **A**（允许本单增量改动 `compiler/src/fv/adt.ts` 约 25 行，端到端支持顶层 `-> never` 返回类型并在 `E52` 跑真实 `.jn` 用例，仍严禁触碰 `vir_lower.ts` 与 `call_graph.ts`，与 `B-20261215-s3-spin-4` 保持物理 0 文件重叠）。上述结论已全部落入本设计卡 §1.2、§3、§4（`FC-10`）与 §5。
 
 ---
 
@@ -283,8 +276,8 @@
 
 ## 9. 需留意事项（告知）
 
+- **用户决策 Q1（范围变更，选 A）**：已批准本单增量改动 `compiler/src/fv/adt.ts`（约 25 行）端到端支持顶层 `-> never` 返回类型并在 `E52` 跑真实 `.jn` 用例（其余位置含形参/局部/复合类型/被调返回值均由 `adt.ts` 与 `index.ts#validateNeverReturnOnly` 严格失败关闭）；仍严禁触碰 `vir_lower.ts` 与 `call_graph.ts`，与 `B-20261215-s3-spin-4` 保持物理 0 文件重叠且不触发全量回归。
 - 本单按交接单 §1 红线不触碰静态检查器与 `jrt`；若后续实施期需自跑 fuzz，种子须取自批次独立区间 `docs/orchestrator/batches/B-20261215-fvm-5/fuzz_seeds.json`（`[1055767000, 1055768000]`），不改全局 `docs/tests/fuzz_seeds.json`。
-- 实测发现现行 `compiler/src/fv/adt.ts` 尚未支持 `never` 类型，与交接单 §1 文件红线及 §4 #2.3 `-> never` 真实 Z3 验收要求存在冲突，已列为 §7 待用户裁定项停单请示。
 
 ---
 
