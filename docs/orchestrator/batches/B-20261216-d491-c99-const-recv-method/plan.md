@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d491-c99-const-recv-method | D491：根治 C99 emit_call.ts 静态类型头分支劫持常量/无载变体值接收者与实参二次求值漏洞 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d491-c99-const-recv-method | [交接单](../../../handoff/T-20261216-d491-c99-const-recv-method.md) · [流水](runs/T-20261216-d491-c99-const-recv-method.md) |
+| T-20261216-d491-c99-const-recv-method | D491：根治 C99 emit_call.ts 静态类型头分支劫持常量/无载变体值接收者与实参二次求值漏洞 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d491-c99-const-recv-method | [交接单](../../../handoff/T-20261216-d491-c99-const-recv-method.md) · [流水](runs/T-20261216-d491-c99-const-recv-method.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -64,6 +64,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 5f8a528a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d491-c99-const-recv-method。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `05e1e8a8`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-16 02:41:08 +09:00）
+
+- **做了什么**：以前用常量（比如 PI）或不带数据的枚举值直接调用方法，生成 C 代码时会被误当成类型名，导致编译失败；带副作用的参数还有被算两遍的隐患。这次在入口处把“值”和“类型”分清，两个问题都从根上解决了。我另写了 13 组没公开过的测试，新版全过、旧版全不过；拿卡住的 std.math 数学库实测，旧版报错、新版通过。可以合入，数学库那一单随后就能继续；真正的 32 位机器运行还需要你在 Windows 上补测。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m23s · 测试耗时 1m30s · Token 4.04M（in 52 / out 36.9k / think 6.3k / cache 3.80M） · $3.14 · 38 轮
+- **相关产出**：提交 `4cce99d7` · [docs/tests/2026-12-15_d491_c99_const_recv_method_acceptance.md](../../../tests/2026-12-15_d491_c99_const_recv_method_acceptance.md) · [docs/tests/2026-12-15_d491_c99_const_recv_method_acceptance_probes/README.md](../../../tests/2026-12-15_d491_c99_const_recv_method_acceptance_probes/README.md)（共 31 个探针文件） · [docs/handoff/T-20261216-d491-c99-const-recv-method.md](../../../handoff/T-20261216-d491-c99-const-recv-method.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-16 02:41:10 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（be7549c6，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `be7549c6`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -71,11 +83,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d491-c99-const-recv-method · D491：根治 C99 emit_call.ts 静态类型头分支劫持常量/无载变体值接收者与实参二次求值漏洞
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 25m24s（Agent 15m41s + 测试 9m43s）
-- **累计 Token 与费用**：agy 632.0k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 39m17s（Agent 28m5s + 测试 11m13s）
+- **累计 Token 与费用**：agy 632.0k · claude 4.04M ($3.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d491-c99-const-recv-method.md) · [交接单](../../../handoff/T-20261216-d491-c99-const-recv-method.md) · [详细流水](runs/T-20261216-d491-c99-const-recv-method.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 本单未改动前端检查器与 jrt，不涉及新种子 fuzz 登记；D491 合入 develop 后即可解除标准库批次 B-20261215-s1-1 第 4 单 T-20261215-s1-1-math-mod 的阻塞。
   - 当前 Linux aarch64 宿主无 32 位原生 C 工具链，32 位覆盖已通过 targetPtrBytes: 4 单态化与 C99 代码生成验证，真 32 位原生编链运行按交接单由用户在 Windows 宿主补测。
+  - std.math（T-20261215-s1-1-math-mod）的 C99 阻塞已实测解除：同一份库代码 std_test preflight 待验树 PASS（C99 蓝图 2/2，带 ASan/UBSan），基线报 MISSING_SELF_RECV；该单需先合入本单再继续。
+  - 未定型蓝图契约 AST 的兜底只覆盖模块常量；若以后有流程把未定型契约交给 C99，关联常量和无载变体作接收者仍可能在编译期报错（不会生成错误代码），现有流程走不到，未登记台账。
+  - 验收自加的 5 刀单点变异中有 4 刀存活，均为冗余防线：静态过滤与惰性实参在入口判据存在时不触发，模块常量与 const 泛型参数兜底在 4286 次静态头判定中命中 0 次，判为非漏测。
+  - E49 T23 第 9 项名为“未挂 e.ty 时的兜底”，但其契约实际已定型，锁住的是契约里的常量接收者，没有锁住兜底分支。
+  - 32 位只核对到 C99 代码生成，真 32 位原生编译运行由用户在 Windows 宿主补测。
 <!-- ORCH:END:human_summary -->
