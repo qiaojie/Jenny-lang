@@ -3849,6 +3849,126 @@ fn rb3_match_tail(c: bool) -> i64
     }
   });
 
+  test("FVM-4 健全性锁：分支 spec_wf 负例（if else / ?? 回退臂 / match 臂体未守卫除零必报 spec_wf 证伪）", () => {
+    const rBranchWf = runVerify({
+      "branch_wf_negative.jn": `
+@verify("contracts")
+fn if_else_wf(c: bool, d: i64) -> i64
+    ensures if c { true } else { 100 / d == 100 / d }
+{
+    return 0
+}
+
+@verify("contracts")
+fn coalesce_wf(o: i64?, d: i64) -> i64
+    ensures (o ?? (100 / d)) == (o ?? (100 / d))
+{
+    return 0
+}
+
+@verify("contracts")
+fn match_wf(o: i64?) -> i64
+    ensures match o {
+        some(v) -> 100 / v == 100 / v
+        null -> true
+    }
+{
+    return 0
+}
+`,
+    }, "branch_wf_negative.jn");
+    assert.equal(rBranchWf.status, 1, "if else / ?? 回退臂 / match 臂体未守卫除零必须证伪");
+    for (const name of ["if_else_wf", "coalesce_wf", "match_wf"]) {
+      const f = getFns(rBranchWf.report).find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(
+        f?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"),
+        `${name} 必报 spec_wf 证伪`,
+      );
+    }
+  });
+
+  test("FVM-4 健全性锁 RC2 除法位宽：x = i64.MIN 时 invariant x / -1 > 0 双档证毕、< 0 双档证伪", () => {
+    const rMinDiv = runVerify({
+      "rc2_min_div_neg1.jn": `
+@verify("contracts")
+fn min_div_pos(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 > 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_neg_false(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 < 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_pos_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val _m: i64 = n & 1
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 > 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_neg_false_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val _m: i64 = n & 1
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 < 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+`,
+    }, "rc2_min_div_neg1.jn");
+    assert.equal(rMinDiv.status, 1, "min_div_neg_false 与 min_div_neg_false_bv 必须证伪");
+    const fPosInt = getFns(rMinDiv.report).find((x) => x.name === "min_div_pos");
+    const fNegInt = getFns(rMinDiv.report).find((x) => x.name === "min_div_neg_false");
+    const fPosBv = getFns(rMinDiv.report).find((x) => x.name === "min_div_pos_bv");
+    const fNegBv = getFns(rMinDiv.report).find((x) => x.name === "min_div_neg_false_bv");
+    assert.equal(fPosInt?.encoding, "int");
+    assert.equal(fPosInt?.status, "verified", "Int 档 i64.MIN / -1 > 0 必证毕");
+    assert.equal(fNegInt?.encoding, "int");
+    assert.equal(fNegInt?.status, "falsified", "Int 档 i64.MIN / -1 < 0 必证伪");
+    assert.equal(fPosBv?.encoding, "bitvec");
+    assert.equal(fPosBv?.status, "verified", "BitVec 档 i64.MIN / -1 > 0 必证毕（65 位零回绕）");
+    assert.equal(fNegBv?.encoding, "bitvec");
+    assert.equal(fNegBv?.status, "falsified", "BitVec 档 i64.MIN / -1 < 0 必证伪（不得在 64 位回绕假通过）");
+  });
+
   console.log(
     `\n[FVM-2/3a/3b/4 Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );
