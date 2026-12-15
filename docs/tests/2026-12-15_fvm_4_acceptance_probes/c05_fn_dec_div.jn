@@ -1,0 +1,24 @@
+@verify("full")
+fn rec_bad(n: i64) -> i64
+    requires n >= 0 && n <= 100
+    decreases 100 / n
+{
+    if n == 0 {
+        return 0
+    }
+    if n >= 100 {
+        return 0
+    }
+    return rec_bad(n + 1)
+}
+
+@verify("full")
+fn rec_ok(n: i64) -> i64
+    requires n >= 0 && n <= 100
+    decreases 100 - n
+{
+    if n >= 100 {
+        return 0
+    }
+    return rec_ok(n + 1)
+}

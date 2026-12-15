@@ -527,6 +527,8 @@ export function mangleVirTypeKey(ty: VirType): string {
   switch (ty.kind) {
     case "int":
       return `${ty.signed ? "i" : "u"}${ty.bits}`;
+    case "math_int":
+      return `math_i${ty.bvBits}`;
     case "bool":
       return "bool";
     case "char":
@@ -1214,6 +1216,8 @@ export function virTypeEquals(a: VirType, b: VirType): boolean {
   switch (a.kind) {
     case "int":
       return sameIntType(a, b as VirIntType);
+    case "math_int":
+      return a.bvBits === (b as Extract<VirType, { kind: "math_int" }>).bvBits;
     case "bool":
     case "char":
     case "unit":
@@ -1255,6 +1259,8 @@ export function defaultDummyExpr(ty: VirType, defs: ReadonlyMap<string, VirAdtDe
       return { kind: "bool_lit", value: false };
     case "int":
       return { kind: "int_lit", value: 0n, ty };
+    case "math_int":
+      return { kind: "math_int", value: 0n };
     case "char":
       return { kind: "char_lit", value: 0 };
     case "option": {

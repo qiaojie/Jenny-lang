@@ -1,5 +1,6 @@
 # Jenny 形式化验证器（`P-41` Phase 1 MVP）工程架构与详细设计
 
+- **状态（2026-12-15 实施完成）**：Phase 1 MVP 五切片（`FVM-1`～`FVM-4`）全部实施完成（`FVM-1`～`FVM-3b` 已验收，`FVM-4` 实施单 `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout` 自检通过，待独立验收）；注：§3.2 的 `GoalKind` / `VirType` 枚举由 `fv_hardening v2.1` 组件 1B 扩充（`spec_wf`，内部 `math_int`）。
 - **状态**：✅ **已整案拍板定稿（`v2.1`，2026-12-12：完成两轮独立评审与定点复核，用户整案拍板 `MVP-Q1`～`Q10` 并同步修清[附录 C](#附录-c第二轮定点复核claude-acceptance2026-12-12) `MC1`～`MC5`；尚未进入实施切片，现行规范卷与编译器暂不改动）**
 - **定位**：承载 [`P-41 v2.1`](../specs/proposal/user_formal_verification_proposal.md) **Phase 1 MVP（无量词核心自动验证）**的形式化验证器（`compiler/src/fv/`，统一简称 `fv/` 或“形式化验证器”，以区别于现有 L0 检查 `compiler/src/verify/` 与编排器 `verify` RPC）工程架构、验证 IR（VIR）规约、视图别名描述符、循环消解、被动化 SSA/VCGen、SMT-LIB2 编码与 Z3 驱动详细设计，作为 `v0.3` 穿插开发线 `FVM-1` / `FVM-2` / `FVM-3a` / `FVM-3b` / `FVM-4` 五切片的直接实施依据。
 - **同级工具链设计**：[`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)（编译器元定理 `formal/` 线）、[`compiler_query_and_audit_design.md`](./compiler_query_and_audit_design.md)（`jenny query` 安全/性能审计与无 Span 缓存）、[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)

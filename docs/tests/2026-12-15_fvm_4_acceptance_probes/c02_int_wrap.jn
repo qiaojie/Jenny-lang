@@ -1,0 +1,61 @@
+@verify("contracts")
+fn wrap_ok(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var x: i64 = 100
+    var i: i64 = 0
+    while i < n
+        invariant (x + 200).as<i8>() == 44
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return x
+}
+
+@verify("contracts")
+fn wrap_bad(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var x: i64 = 100
+    var i: i64 = 0
+    while i < n
+        invariant (x + 200).as<i8>() == 45
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return x
+}
+
+@verify("contracts")
+fn wrap_ok_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var x: i64 = 100
+    var i: i64 = 0
+    val _m: i64 = n & 1
+    while i < n
+        invariant (x + 200).as<i8>() == 44
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return x
+}
+
+@verify("contracts")
+fn wrap_bad_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var x: i64 = 100
+    var i: i64 = 0
+    val _m: i64 = n & 1
+    while i < n
+        invariant (x + 200).as<i8>() == 45
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return x
+}

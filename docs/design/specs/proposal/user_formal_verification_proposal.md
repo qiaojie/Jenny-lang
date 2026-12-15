@@ -1,6 +1,7 @@
 # P-41：用户级渐进形式化验证（规约扩展、SMT/Lean 双轨验证器与 `@refines` 等价证明）提案
 
 - **编号**：P-41
+- **状态（2026-12-15 实施完成）**：Phase 1 MVP 全部切片（`FVM-1`～`FVM-4`）实施完成；收官切片 `FVM-4`（规约两类分层 `spec_wf`/动态位宽 `mathOnly` 根治 `D479`、`Fm2`/`Fm6`、`RB3` 锁、`E51`+`E52` 常驻门禁与 Skill 刷新）实施单 `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout` 自检通过，待独立验收（Phase 2/3 待后续版本排期）。 → **本单部分已验收（报告 2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md）**
 - **状态（2026-12-13 实施完成）**：Phase 1 MVP 首个切片 `FVM-1`（循环 `invariant`/`decreases`、函数 `decreases`、`@verify`/`@trusted`、`E08xx` 码族与 `E0801` 纯度检查、`E43` 第 9 条与 `src/fv/` 懒加载占位）实施单 `T-20261212-fvm-1-frontend-attrs-guards-d466` 自检通过，待独立验收（`FVM-2`～`FVM-4` 求解核与 Phase 2/3 待后续切片实施）。 → **本单部分已验收（报告 2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md）** → **本单部分已验收（报告 2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md）** → **本单部分已验收（报告 2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md）** → **本单部分已验收（报告 2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance_rework.md）**
 - **状态**：✅ **已整案拍板定稿（`v2.1`，2026-12-12：完成两轮独立评审与定点复核，用户整案拍板 `P41-Q1`～`Q13` 并同步修清[附录 C](#附录-c第二轮定点复核claude-acceptance2026-12-12) `PC1`～`PC5`；尚未进入实施切片，现行规范卷与编译器暂不改动）**
 - **级别**：A 级语言变更（新增规约层上下文关键字与语法产生式、新增验证属性与 `E08xx`/`W08xx` 诊断码族、新增可选验证子命令 `jenny verify` 与独立形式化验证管线 `compiler/src/fv/`，以及构建期运行期检查档位 `P41-Q13`；**不新增运行期存储域或运行期引用构造器**，不适用构造器四张微矩阵）

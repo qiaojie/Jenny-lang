@@ -81,6 +81,7 @@ import {
   type FnLowerCtx,
   type LocalVarEntry,
   type LowerOps,
+  type LoweredSpecExpr,
   ROOT_TREE_NONE,
   applyCoercions,
   buildSignatureParamSubst,
@@ -91,12 +92,18 @@ import {
   exprResultType,
   freshTmp,
   getExprRoot,
+  isInSpec,
+  isMathSpec,
   isizeType,
   lookupLocal,
   makeGoal,
+  makeImpliesVir,
   makeRangeGoalExpr,
+  pushSpecWfCond,
   registerUfDecl,
+  rejectMathExprForFixedWidth,
   setExprRoot,
+  withSpecWfScope,
 } from "./vir_ctx.ts";
 import {
   buildNestedStructUpdate,
@@ -125,8 +132,11 @@ import {
   type VirStmt,
   type VirStructType,
   type VirType,
+  inferMathBitWidth,
   intTypeBounds,
   intTypeLabel,
+  isMathExpr,
+  validateMathExprTree,
   virExprTy,
 } from "./vir.ts";
 import {
@@ -218,17 +228,12 @@ function resolveIntBinopType(e: Extract<Expr, { kind: "BinaryExpr" }>, ctx: FnLo
 interface CollectedStructInv {
   readonly structName: string;
   readonly expr: VirExpr;
+  readonly wf: VirExpr | null;
   readonly span: SourceSpan;
 }
 
 function makeImpliesExpr(cond: VirExpr, body: VirExpr): VirExpr {
-  return {
-    kind: "binary",
-    op: "||",
-    left: { kind: "unary", op: "!", operand: cond, ty: { kind: "bool" } },
-    right: body,
-    ty: { kind: "bool" },
-  };
+  return makeImpliesVir(cond, body);
 }
 
 function collectStructInvariantPreds(
@@ -243,8 +248,8 @@ function collectStructInvariantPreds(
       if (inst !== undefined && inst.info.invariants.length > 0) {
         const selfSubst = new Map<string, VirExpr>([["self", val]]);
         for (const inv of inst.info.invariants) {
-          const expr = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, null, null);
-          out.push({ structName: inst.info.name, expr, span: inv.span });
+          const lowered = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, "runtime_contract", null, null);
+          out.push({ structName: inst.info.name, expr: lowered.expr, wf: lowered.wf, span: inv.span });
         }
       }
       const ids = structAdtIds(ty.id);
@@ -289,6 +294,7 @@ function collectStructInvariantPreds(
       return collectStructInvariantPreds(innerVal, ty.inner, ctx).map((p) => ({
         structName: p.structName,
         expr: makeImpliesExpr(isSome, p.expr),
+        wf: p.wf !== null ? makeImpliesExpr(isSome, p.wf) : null,
         span: p.span,
       }));
     }
@@ -312,6 +318,7 @@ function collectStructInvariantPreds(
             out.push({
               structName: inv.structName,
               expr: makeImpliesExpr(isV, inv.expr),
+              wf: inv.wf !== null ? makeImpliesExpr(isV, inv.wf) : null,
               span: inv.span,
             });
           }
@@ -333,24 +340,44 @@ function emitStructInvariantsForValue(
   assumeAfter: boolean,
   out: VirStmt[],
   ctx: FnLowerCtx,
+  specWfOnly = false,
 ): void {
   const preds = collectStructInvariantPreds(val, ty, ctx);
   for (let i = 0; i < preds.length; i += 1) {
     const p = preds[i]!;
     if (mode === "assume") {
-      out.push({ kind: "assume", expr: p.expr, span });
+      const guarded: VirExpr =
+        p.wf !== null
+          ? { kind: "binary", op: "&&", left: p.wf, right: p.expr, ty: { kind: "bool" } }
+          : p.expr;
+      out.push({ kind: "assume", expr: guarded, span });
     } else {
-      out.push({
-        kind: "assert",
-        goal: makeGoal(
-          ctx,
-          "struct_invariant",
-          span,
-          `${labelPrefix} [${p.structName} invariant #${i + 1}]`,
-          p.expr,
-          assumeAfter,
-        ),
-      });
+      if (p.wf !== null) {
+        out.push({
+          kind: "assert",
+          goal: makeGoal(
+            ctx,
+            "spec_wf",
+            span,
+            `${labelPrefix} 良构性 spec_wf [${p.structName} invariant #${i + 1}]`,
+            p.wf,
+            true,
+          ),
+        });
+      }
+      if (!specWfOnly) {
+        out.push({
+          kind: "assert",
+          goal: makeGoal(
+            ctx,
+            "struct_invariant",
+            span,
+            `${labelPrefix} [${p.structName} invariant #${i + 1}]`,
+            p.expr,
+            assumeAfter,
+          ),
+        });
+      }
     }
   }
 }
@@ -610,7 +637,11 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
 
     case "TupleExpr": {
       if (e.items.length === 0) return { kind: "bool_lit", value: true };
-      const vals = e.items.map((it) => lowerExpr(it, out, ctx));
+      const vals = e.items.map((it) => {
+        const v = lowerExpr(it, out, ctx);
+        rejectMathExprForFixedWidth(v, "元组元素", it.span);
+        return v;
+      });
       const itemTys = vals.map(virExprTy);
       const tupTy = registerTupleAdt(itemTys, ctx.adtState);
       const ids = tupleAdtIds(itemTys);
@@ -635,7 +666,9 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
           throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `数组构造结果非定长数组类型 (${resTy.kind})`, e.span);
         }
         if (e.init.kind === "FillInit") {
-          const fillVal = coerceExprToType(lowerExpr(e.init.value, out, ctx), resTy.elem, e.init.value.span, ctx);
+          const fillRaw = lowerExpr(e.init.value, out, ctx);
+          rejectMathExprForFixedWidth(fillRaw, "数组填充初始化值", e.init.value.span);
+          const fillVal = coerceExprToType(fillRaw, resTy.elem, e.init.value.span, ctx);
           return { kind: "array_const", value: fillVal, elemTy: resTy.elem, ty: resTy };
         }
         if (e.init.kind === "PosInits") {
@@ -648,7 +681,9 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
           };
           for (let i = 0; i < e.init.items.length; i += 1) {
             const it = e.init.items[i]!;
-            const elemVal = coerceExprToType(lowerExpr(it, out, ctx), resTy.elem, it.span, ctx);
+            const elemRaw = lowerExpr(it, out, ctx);
+            rejectMathExprForFixedWidth(elemRaw, "数组初始化元素", it.span);
+            const elemVal = coerceExprToType(elemRaw, resTy.elem, it.span, ctx);
             cur = {
               kind: "array_store",
               array: cur,
@@ -681,6 +716,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
             throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `结构体 \`${sTy.displayName ?? sTy.id}\` 不存在字段 \`${fi.name}\``, fi.span);
           }
           const v = lowerExpr(fi.value, out, ctx);
+          rejectMathExprForFixedWidth(v, `结构体字段 ${fi.name}`, fi.span);
           provided.set(fi.name, coerceExprToType(v, fSpec.ty, fi.span));
         }
 
@@ -699,6 +735,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
               );
             }
             const dv = lowerExpr(mergedField.defaultExpr, out, ctx);
+            rejectMathExprForFixedWidth(dv, `结构体默认字段 ${fSpec.name}`, mergedField.span);
             args.push(coerceExprToType(dv, fSpec.ty, mergedField.span));
           }
         }
@@ -712,33 +749,54 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
           ty: sTy,
         };
 
-        // 构造位点发射 struct_invariant 目标（仅针对该结构体自身 invariant；字段已在其各自构造点检毕）
-        if (
-          !ctx.inSpecExpr &&
-          ctx.level !== "panic_free" &&
-          inst !== undefined &&
-          inst.info.invariants.length > 0
-        ) {
-          const tmp = freshTmp(ctx, `ctor_${inst.info.name}`);
-          out.push({ kind: "decl", name: tmp, ty: sTy, init: ctorExpr, span: e.span });
-          const tmpRef: VirExpr = { kind: "var", name: tmp, ty: sTy };
-          const selfSubst = new Map<string, VirExpr>([["self", tmpRef]]);
-          for (let i = 0; i < inst.info.invariants.length; i += 1) {
-            const inv = inst.info.invariants[i]!;
-            const invExpr = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, null, null);
-            out.push({
-              kind: "assert",
-              goal: makeGoal(
-                ctx,
-                "struct_invariant",
-                e.span,
-                `结构体构造不变式 (${inst.info.name} #${i + 1})`,
-                invExpr,
-                true,
-              ),
-            });
+        // 构造位点发射不变式校验：非规约上下文全三档均检 spec_wf，contracts/full 续检 struct_invariant；
+        // Class I（runtime_contract）规约内构造同步将 wf(inv) ∧ inv 汇入当前短路 wf 帧（Class II 擦除规约不并入）
+        if (inst !== undefined && inst.info.invariants.length > 0) {
+          if (!isInSpec(ctx)) {
+            const tmp = freshTmp(ctx, `ctor_${inst.info.name}`);
+            out.push({ kind: "decl", name: tmp, ty: sTy, init: ctorExpr, span: e.span });
+            const tmpRef: VirExpr = { kind: "var", name: tmp, ty: sTy };
+            const selfSubst = new Map<string, VirExpr>([["self", tmpRef]]);
+            for (let i = 0; i < inst.info.invariants.length; i += 1) {
+              const inv = inst.info.invariants[i]!;
+              const loweredInv = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, "runtime_contract", null, null);
+              if (loweredInv.wf !== null) {
+                out.push({
+                  kind: "assert",
+                  goal: makeGoal(
+                    ctx,
+                    "spec_wf",
+                    e.span,
+                    `结构体构造不变式良构性 spec_wf (${inst.info.name} #${i + 1})`,
+                    loweredInv.wf,
+                    true,
+                  ),
+                });
+              }
+              if (ctx.level !== "panic_free") {
+                out.push({
+                  kind: "assert",
+                  goal: makeGoal(
+                    ctx,
+                    "struct_invariant",
+                    e.span,
+                    `结构体构造不变式 (${inst.info.name} #${i + 1})`,
+                    loweredInv.expr,
+                    true,
+                  ),
+                });
+              }
+            }
+            return tmpRef;
           }
-          return tmpRef;
+          if (ctx.specMode === "runtime_contract") {
+            const selfSubst = new Map<string, VirExpr>([["self", ctorExpr]]);
+            for (const inv of inst.info.invariants) {
+              const loweredInv = lowerSpecExprWithSubst(inv.expr, selfSubst, null, false, null, ctx, "runtime_contract", null, null);
+              if (loweredInv.wf !== null) pushSpecWfCond(ctx, loweredInv.wf);
+              pushSpecWfCond(ctx, loweredInv.expr);
+            }
+          }
         }
         return ctorExpr;
       }
@@ -759,6 +817,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
             throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `枚举记录变体 \`${vName}\` 不存在字段 \`${fi.name}\``, fi.span);
           }
           const v = lowerExpr(fi.value, out, ctx);
+          rejectMathExprForFixedWidth(v, `枚举变体 ${vName} 字段 ${fi.name}`, fi.span);
           provided.set(fi.name, coerceExprToType(v, variant.payload[fIdx]!, fi.span));
         }
         const args: VirExpr[] = [];
@@ -800,6 +859,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         return { kind: "unary", op: "!", operand, ty: { kind: "bool" } };
       }
       if (e.op === "~") {
+        rejectMathExprForFixedWidth(operand, "按位取反 `~`", e.operand.span);
         ctx.usesBitwise = true;
         if (!isVirIntType(ty)) {
           throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "按位取反 `~` 仅支持整数类型", e.span);
@@ -809,16 +869,21 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       if (!isVirIntType(ty) || !ty.signed) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "一元负 `-` 仅支持有符号整数", e.span);
       }
-      const typedOp = coerceExprToType(operand, ty, e.span);
-      if (!ctx.inSpecExpr) {
-        const [minV] = intTypeBounds(ty);
-        const notMin: VirExpr = {
-          kind: "binary",
-          op: "!=",
-          left: typedOp,
-          right: { kind: "int_lit", value: minV, ty },
-          ty: { kind: "bool" },
-        };
+      const typedOp = coerceExprToType(operand, ty, e.span, ctx);
+      if (isMathSpec(ctx)) {
+        return { kind: "unary", op: "-", operand: typedOp, ty, mathOnly: true };
+      }
+      const [minV] = intTypeBounds(ty);
+      const notMin: VirExpr = {
+        kind: "binary",
+        op: "!=",
+        left: typedOp,
+        right: { kind: "int_lit", value: minV, ty },
+        ty: { kind: "bool" },
+      };
+      if (ctx.specMode === "runtime_contract") {
+        pushSpecWfCond(ctx, notMin);
+      } else {
         out.push({
           kind: "assert",
           goal: makeGoal(ctx, "arith_overflow", e.span, `一元负溢出: -x != ${intTypeLabel(ty)}.MIN`, notMin),
@@ -852,10 +917,15 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持独立区间运算符 \`${e.op}\``, e.span);
       }
       if (e.op === "&&" || e.op === "||") {
-        if (ctx.inSpecExpr) {
+        if (isInSpec(ctx)) {
           const l = lowerExpr(e.left, out, ctx);
-          const r = lowerExpr(e.right, out, ctx);
-          return { kind: "binary", op: e.op, left: l, right: r, ty: { kind: "bool" } };
+          const rScoped = withSpecWfScope(ctx, () => lowerExpr(e.right, out, ctx));
+          if (rScoped.wf !== null) {
+            const guard: VirExpr =
+              e.op === "&&" ? l : { kind: "unary", op: "!", operand: l, ty: { kind: "bool" } };
+            pushSpecWfCond(ctx, makeImpliesVir(guard, rScoped.wf));
+          }
+          return { kind: "binary", op: e.op, left: l, right: rScoped.value, ty: { kind: "bool" } };
         }
         const lv = lowerExpr(e.left, out, ctx);
         const rhsStmts: VirStmt[] = [];
@@ -966,6 +1036,14 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         if (lTy.kind === "char" && rTy.kind === "char") {
           return { kind: "binary", op: e.op, left: l, right: r, ty: { kind: "bool" } };
         }
+        // 数学整数通道比较：任一侧为 mathOnly 时保留精确无截断数学语义（不套固定位宽 cast）
+        if (isMathExpr(l) || isMathExpr(r)) {
+          const isMathNum = (t: VirType): boolean => isVirIntType(t) || t.kind === "math_int" || t.kind === "char";
+          if (!isMathNum(lTy) || !isMathNum(rTy)) {
+            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `数学整数比较 \`${e.op}\` 仅支持整数类型`, e.span);
+          }
+          return { kind: "binary", op: e.op, left: l, right: r, ty: { kind: "bool" }, mathOnly: true };
+        }
         if (e.op === "==" || e.op === "!=") {
           if (
             virTypeContainsView(lTy) ||
@@ -1035,6 +1113,8 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       }
 
       if (e.op === "<<" || e.op === ">>") {
+        rejectMathExprForFixedWidth(lRaw, `移位运算 \`${e.op}\` 左操作数`, e.left.span);
+        rejectMathExprForFixedWidth(rRaw, `移位运算 \`${e.op}\` 右操作数`, e.right.span);
         ctx.usesBitwise = true;
         const resTy = exprResultType(e, ctx);
         if (!isVirIntType(resTy)) {
@@ -1045,24 +1125,26 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
         if (!isVirIntType(rTy)) {
           throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "移位量必须为整数类型", e.span);
         }
-        if (!ctx.inSpecExpr) {
-          const geZero: VirExpr = {
-            kind: "binary",
-            op: "<=",
-            left: { kind: "int_lit", value: 0n, ty: rTy },
-            right: rRaw,
-            ty: { kind: "bool" },
-          };
-          const ltBits: VirExpr = {
-            kind: "binary",
-            op: "<",
-            left: rRaw,
-            right: { kind: "int_lit", value: BigInt(resTy.bits), ty: rTy },
-            ty: { kind: "bool" },
-          };
-          const boundsExpr: VirExpr = rTy.signed
-            ? { kind: "binary", op: "&&", left: geZero, right: ltBits, ty: { kind: "bool" } }
-            : ltBits;
+        const geZero: VirExpr = {
+          kind: "binary",
+          op: "<=",
+          left: { kind: "int_lit", value: 0n, ty: rTy },
+          right: rRaw,
+          ty: { kind: "bool" },
+        };
+        const ltBits: VirExpr = {
+          kind: "binary",
+          op: "<",
+          left: rRaw,
+          right: { kind: "int_lit", value: BigInt(resTy.bits), ty: rTy },
+          ty: { kind: "bool" },
+        };
+        const boundsExpr: VirExpr = rTy.signed
+          ? { kind: "binary", op: "&&", left: geZero, right: ltBits, ty: { kind: "bool" } }
+          : ltBits;
+        if (isInSpec(ctx)) {
+          pushSpecWfCond(ctx, boundsExpr);
+        } else {
           out.push({
             kind: "assert",
             goal: makeGoal(ctx, "shift_bounds", e.span, `移位越界检查: 0 <= rhs < ${resTy.bits}`, boundsExpr),
@@ -1072,6 +1154,8 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       }
 
       if (e.op === "&" || e.op === "|" || e.op === "^") {
+        rejectMathExprForFixedWidth(lRaw, `位运算 \`${e.op}\` 左操作数`, e.left.span);
+        rejectMathExprForFixedWidth(rRaw, `位运算 \`${e.op}\` 右操作数`, e.right.span);
         ctx.usesBitwise = true;
         const resTy = resolveIntBinopType(e, ctx);
         const l = coerceExprToType(lRaw, resTy, e.span);
@@ -1081,15 +1165,27 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
 
       if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%") {
         const resTy = resolveIntBinopType(e, ctx);
-        const l = coerceExprToType(lRaw, resTy, e.span);
-        const r = coerceExprToType(rRaw, resTy, e.span);
-        if (!ctx.inSpecExpr) {
+        const l = coerceExprToType(lRaw, resTy, e.span, ctx);
+        const r = coerceExprToType(rRaw, resTy, e.span, ctx);
+        // Class II（math_erased）：无界数学整数通道，仅保留除零/模零非溢出 spec_wf
+        if (isMathSpec(ctx)) {
+          if (e.op === "/" || e.op === "%") {
+            const nonZero: VirExpr = {
+              kind: "binary",
+              op: "!=",
+              left: r,
+              right: { kind: "math_int", value: 0n },
+              ty: { kind: "bool" },
+              mathOnly: true,
+            };
+            pushSpecWfCond(ctx, nonZero);
+          }
+          return { kind: "binary", op: e.op, left: l, right: r, ty: resTy, mathOnly: true };
+        }
+        // Class I（runtime_contract）：运行期跨边界契约，收集完整有界算术溢出与除零/MIN 溢出至 spec_wf
+        if (ctx.specMode === "runtime_contract") {
           if (e.op === "+" || e.op === "-" || e.op === "*") {
-            const labelOp = e.op === "+" ? "加法溢出" : e.op === "-" ? "减法溢出" : "乘法溢出";
-            out.push({
-              kind: "assert",
-              goal: makeGoal(ctx, "arith_overflow", e.span, `${labelOp} (${intTypeLabel(resTy)})`, makeRangeGoalExpr(e.op, l, r, resTy)),
-            });
+            pushSpecWfCond(ctx, makeRangeGoalExpr(e.op, l, r, resTy));
           } else {
             const nonZero: VirExpr = {
               kind: "binary",
@@ -1098,10 +1194,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
               right: { kind: "int_lit", value: 0n, ty: resTy },
               ty: { kind: "bool" },
             };
-            out.push({
-              kind: "assert",
-              goal: makeGoal(ctx, "div_by_zero", e.span, `除零检查 (${e.op})`, nonZero),
-            });
+            pushSpecWfCond(ctx, nonZero);
             if (resTy.signed) {
               const [minV] = intTypeBounds(resTy);
               const notMinNeg1: VirExpr = {
@@ -1116,17 +1209,54 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
                 },
                 ty: { kind: "bool" },
               };
-              out.push({
-                kind: "assert",
-                goal: makeGoal(
-                  ctx,
-                  "arith_overflow",
-                  e.span,
-                  `有符号${e.op === "/" ? "除法" : "取余"}溢出 (${intTypeLabel(resTy)}.MIN ${e.op} -1)`,
-                  notMinNeg1,
-                ),
-              });
+              pushSpecWfCond(ctx, notMinNeg1);
             }
+          }
+          return { kind: "binary", op: e.op, left: l, right: r, ty: resTy };
+        }
+        // 普通函数体（specMode === "none"）：按既有路径发射故障目标
+        if (e.op === "+" || e.op === "-" || e.op === "*") {
+          const labelOp = e.op === "+" ? "加法溢出" : e.op === "-" ? "减法溢出" : "乘法溢出";
+          out.push({
+            kind: "assert",
+            goal: makeGoal(ctx, "arith_overflow", e.span, `${labelOp} (${intTypeLabel(resTy)})`, makeRangeGoalExpr(e.op, l, r, resTy)),
+          });
+        } else {
+          const nonZero: VirExpr = {
+            kind: "binary",
+            op: "!=",
+            left: r,
+            right: { kind: "int_lit", value: 0n, ty: resTy },
+            ty: { kind: "bool" },
+          };
+          out.push({
+            kind: "assert",
+            goal: makeGoal(ctx, "div_by_zero", e.span, `除零检查 (${e.op})`, nonZero),
+          });
+          if (resTy.signed) {
+            const [minV] = intTypeBounds(resTy);
+            const notMinNeg1: VirExpr = {
+              kind: "unary",
+              op: "!",
+              operand: {
+                kind: "binary",
+                op: "&&",
+                left: { kind: "binary", op: "==", left: l, right: { kind: "int_lit", value: minV, ty: resTy }, ty: { kind: "bool" } },
+                right: { kind: "binary", op: "==", left: r, right: { kind: "int_lit", value: -1n, ty: resTy }, ty: { kind: "bool" } },
+                ty: { kind: "bool" },
+              },
+              ty: { kind: "bool" },
+            };
+            out.push({
+              kind: "assert",
+              goal: makeGoal(
+                ctx,
+                "arith_overflow",
+                e.span,
+                `有符号${e.op === "/" ? "除法" : "取余"}溢出 (${intTypeLabel(resTy)}.MIN ${e.op} -1)`,
+                notMinNeg1,
+              ),
+            });
           }
         }
         return { kind: "binary", op: e.op, left: l, right: r, ty: resTy };
@@ -1142,6 +1272,16 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       const operand = lowerExpr(e.target, out, ctx);
       const fromTy = virExprTy(operand);
       const toTy = lowerTypeToVir(e.toType, ctx.adtState, e.span, effectiveSelfType(ctx));
+      if (isMathExpr(operand)) {
+        if (!isVirIntType(toTy)) {
+          throw new FvLowerError(
+            "FV_UNSUPPORTED_CONSTRUCT",
+            `规约数学整数表达式的 \`.as<U>()\` 仅支持转至固定位宽整数类型（不支持 ${toTy.kind}）`,
+            e.span,
+          );
+        }
+        return { kind: "int_wrap", operand, ty: toTy };
+      }
       if ((!isVirIntType(fromTy) && fromTy.kind !== "char") || !isVirIntType(toTy)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "FVM-3a 的 `.as<U>()` 仅支持整数/char 至整数的显式转型", e.span);
       }
@@ -1156,20 +1296,29 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
 
     case "IfExpr": {
       const ty = exprResultType(e, ctx);
-      if (ctx.inSpecExpr) {
+      if (isInSpec(ctx)) {
         if (e.elseBranch === null || e.then.stmts.length > 0 || e.then.tail === null) {
           throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 if 必须含完整纯表达式分支", e.span);
         }
         const cond = lowerExpr(e.cond, out, ctx);
-        const thenVal = coerceExprToType(lowerExpr(e.then.tail, out, ctx), ty, e.then.span, ctx);
-        let elseVal: VirExpr;
-        if (e.elseBranch.kind === "Block") {
-          if (e.elseBranch.stmts.length > 0 || e.elseBranch.tail === null) {
-            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 if else 块必须为纯表达式", e.elseBranch.span);
+        const thenScoped = withSpecWfScope(ctx, () => lowerExpr(e.then.tail!, out, ctx));
+        const thenVal = coerceExprToType(thenScoped.value, ty, e.then.span, ctx);
+        if (thenScoped.wf !== null) {
+          pushSpecWfCond(ctx, makeImpliesVir(cond, thenScoped.wf));
+        }
+        const elseBranch = e.elseBranch;
+        const elseScoped = withSpecWfScope(ctx, () => {
+          if (elseBranch.kind === "Block") {
+            if (elseBranch.stmts.length > 0 || elseBranch.tail === null) {
+              throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 if else 块必须为纯表达式", elseBranch.span);
+            }
+            return lowerExpr(elseBranch.tail, out, ctx);
           }
-          elseVal = coerceExprToType(lowerExpr(e.elseBranch.tail, out, ctx), ty, e.elseBranch.span, ctx);
-        } else {
-          elseVal = coerceExprToType(lowerExpr(e.elseBranch, out, ctx), ty, e.elseBranch.span, ctx);
+          return lowerExpr(elseBranch, out, ctx);
+        });
+        const elseVal = coerceExprToType(elseScoped.value, ty, elseBranch.span, ctx);
+        if (elseScoped.wf !== null) {
+          pushSpecWfCond(ctx, makeImpliesVir({ kind: "unary", op: "!", operand: cond, ty: { kind: "bool" } }, elseScoped.wf));
         }
         const iteExpr: VirExpr = { kind: "ite", cond, thenExpr: thenVal, elseExpr: elseVal, ty };
         if (virTypeContainsView(ty)) {
@@ -1228,7 +1377,9 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
       };
       for (let i = 0; i < e.items.length; i += 1) {
         const it = e.items[i]!;
-        const elemVal = coerceExprToType(lowerExpr(it, out, ctx), resTy.elem, it.span, ctx);
+        const elemRaw = lowerExpr(it, out, ctx);
+        rejectMathExprForFixedWidth(elemRaw, "数组字面量元素", it.span);
+        const elemVal = coerceExprToType(elemRaw, resTy.elem, it.span, ctx);
         cur = {
           kind: "array_store",
           array: cur,
@@ -1271,12 +1422,14 @@ function lowerSpecExprWithSubst(
   inEnsures: boolean,
   resultVarName: string | null,
   ctx: FnLowerCtx,
+  specMode: "runtime_contract" | "math_erased",
   shadowedParamsAtReturn: ReadonlySet<string> | null = null,
   specSelfType: TypeExpr | null = null,
   resultVarTy: VirType | null = null,
   assumeOut?: VirStmt[],
-): VirExpr {
-  const prevSpec = ctx.inSpecExpr;
+): LoweredSpecExpr {
+  const prevSpecMode = ctx.specMode;
+  const prevSpecWfStack = ctx.specWfStack;
   const prevEns = ctx.inEnsures;
   const prevAllowRes = ctx.allowResult;
   const prevResVar = ctx.resultVarName;
@@ -1288,7 +1441,8 @@ function lowerSpecExprWithSubst(
   const prevSpecAssumes = ctx.specElemAssumes;
 
   const localAssumes: VirExpr[] = [];
-  ctx.inSpecExpr = true;
+  ctx.specMode = specMode;
+  ctx.specWfStack = [];
   ctx.inEnsures = inEnsures;
   ctx.allowResult = inEnsures && resultVarName !== null;
   ctx.resultVarName = resultVarName;
@@ -1301,18 +1455,30 @@ function lowerSpecExprWithSubst(
 
   try {
     const dummyOut: VirStmt[] = [];
-    const res = lowerExpr(expr, dummyOut, ctx);
+    const scoped = withSpecWfScope(ctx, () => lowerExpr(expr, dummyOut, ctx));
     if (dummyOut.length > 0) {
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中不允许包含控制流或副作用", expr.span);
+    }
+    const forbidBitwise = specMode === "math_erased";
+    const checkRes = validateMathExprTree(scoped.value, forbidBitwise);
+    if (!checkRes.ok) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", checkRes.reason, expr.span);
+    }
+    if (scoped.wf !== null) {
+      const checkWf = validateMathExprTree(scoped.wf, forbidBitwise);
+      if (!checkWf.ok) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", checkWf.reason, expr.span);
+      }
     }
     if (assumeOut !== undefined) {
       for (const a of localAssumes) {
         assumeOut.push({ kind: "assume", expr: a, span: expr.span });
       }
     }
-    return res;
+    return { expr: scoped.value, wf: scoped.wf };
   } finally {
-    ctx.inSpecExpr = prevSpec;
+    ctx.specMode = prevSpecMode;
+    ctx.specWfStack = prevSpecWfStack;
     ctx.inEnsures = prevEns;
     ctx.allowResult = prevAllowRes;
     ctx.resultVarName = prevResVar;
@@ -1998,19 +2164,27 @@ function lowerWhileStmt(st: WhileStmt, out: VirStmt[], ctx: FnLowerCtx): void {
   const condStmts: VirStmt[] = [];
   const cond = lowerExpr(st.cond, condStmts, ctx);
 
-  const invariants = (st.invariants ?? []).map((inv, idx) => ({
-    expr: lowerSpecExprWithSubst(inv, null, null, false, null, ctx),
-    span: inv.span,
-    label: `循环不变式 #${idx + 1}`,
-  }));
+  const invariants = (st.invariants ?? []).map((inv, idx) => {
+    const lowered = lowerSpecExprWithSubst(inv, null, null, false, null, ctx, "math_erased");
+    return {
+      expr: lowered.expr,
+      wf: lowered.wf,
+      span: inv.span,
+      label: `循环不变式 #${idx + 1}`,
+    };
+  });
 
   const decreases =
     st.decreases !== undefined && st.decreases.length > 0
-      ? st.decreases.map((dec, idx) => ({
-          expr: lowerSpecExprWithSubst(dec, null, null, false, null, ctx),
-          span: dec.span,
-          label: `循环停机度量 #${idx + 1}`,
-        }))
+      ? st.decreases.map((dec, idx) => {
+          const lowered = lowerSpecExprWithSubst(dec, null, null, false, null, ctx, "math_erased");
+          return {
+            expr: lowered.expr,
+            wf: lowered.wf,
+            span: dec.span,
+            label: `循环停机度量 #${idx + 1}`,
+          };
+        })
       : null;
 
   const body: VirStmt[] = [];
@@ -2062,23 +2236,31 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
 
   ctx.scopes.push(new Map());
   let itemLoc: LocalVarEntry;
-  let invariants: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[];
-  let decreases: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[] | null;
+  let invariants: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[];
+  let decreases: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[] | null;
   const body: VirStmt[] = [];
   try {
     itemLoc = declareLocal(ctx, st.item, itemTyRaw, false);
-    invariants = (st.invariants ?? []).map((inv, idx) => ({
-      expr: lowerSpecExprWithSubst(inv, null, null, false, null, ctx),
-      span: inv.span,
-      label: `循环不变式 #${idx + 1}`,
-    }));
+    invariants = (st.invariants ?? []).map((inv, idx) => {
+      const lowered = lowerSpecExprWithSubst(inv, null, null, false, null, ctx, "math_erased");
+      return {
+        expr: lowered.expr,
+        wf: lowered.wf,
+        span: inv.span,
+        label: `循环不变式 #${idx + 1}`,
+      };
+    });
     decreases =
       st.decreases !== undefined && st.decreases.length > 0
-        ? st.decreases.map((dec, idx) => ({
-            expr: lowerSpecExprWithSubst(dec, null, null, false, null, ctx),
-            span: dec.span,
-            label: `循环停机度量 #${idx + 1}`,
-          }))
+        ? st.decreases.map((dec, idx) => {
+            const lowered = lowerSpecExprWithSubst(dec, null, null, false, null, ctx, "math_erased");
+            return {
+              expr: lowered.expr,
+              wf: lowered.wf,
+              span: dec.span,
+              label: `循环停机度量 #${idx + 1}`,
+            };
+          })
         : null;
     lowerBlock(st.body, body, ctx);
   } finally {
@@ -2101,9 +2283,10 @@ function lowerForStmt(st: ForStmt, out: VirStmt[], ctx: FnLowerCtx): void {
   });
 }
 
-/** 出口检验：pub fn 全部含 S 输出的 struct_invariant + 函数 ensures（保留 D474 遮蔽防线） */
+/** 出口检验：全三档均发射 pub 输出不变式与 ensures 的 spec_wf，contracts/full 续检 struct_invariant 与 ensures（保留 D474 防线） */
 function emitFnExitChecks(retVal: VirExpr | null, span: SourceSpan, out: VirStmt[], ctx: FnLowerCtx): void {
-  if (ctx.level !== "contracts" && ctx.level !== "full") return;
+  const specWfOnly = ctx.level === "panic_free";
+  if (!ctx.fnEntry.isPubInvariantBoundary && ctx.rawEnsures.length === 0) return;
 
   let resVar: string | null = null;
   if (retVal !== null && ctx.retTy.kind !== "unit") {
@@ -2120,7 +2303,7 @@ function emitFnExitChecks(retVal: VirExpr | null, span: SourceSpan, out: VirStmt
     }
   }
 
-  // 1. pub fn 全 S 型输出（mut self、非接收者 mut s: S、返回值 -> S / (S, ...) / S?）struct_invariant
+  // 1. pub fn 全 S 型输出（mut self、非接收者 mut s: S、返回值 -> S / (S, ...) / S?）spec_wf + struct_invariant
   if (ctx.fnEntry.isPubInvariantBoundary) {
     for (const p of ctx.paramEntries) {
       if (!p.mutable) continue;
@@ -2133,6 +2316,7 @@ function emitFnExitChecks(retVal: VirExpr | null, span: SourceSpan, out: VirStmt
         false,
         out,
         ctx,
+        specWfOnly,
       );
     }
     if (resVar !== null) {
@@ -2145,21 +2329,49 @@ function emitFnExitChecks(retVal: VirExpr | null, span: SourceSpan, out: VirStmt
         false,
         out,
         ctx,
+        specWfOnly,
       );
     }
   }
 
-  // 2. 函数 ensures（保留 D474 遮蔽失败关闭防线，路径局部刷新 S6 specElemAssumes）
+  // 2. 函数 ensures（保留 D474 遮蔽失败关闭防线，三档检 spec_wf，contracts/full 续检 fn_ensures）
   if (ctx.rawEnsures.length === 0) return;
   const paramSubst = buildSignatureParamSubst(ctx);
   const shadowedSet = collectShadowedParamsAtReturn(ctx);
   for (let i = 0; i < ctx.rawEnsures.length; i += 1) {
     const ens = ctx.rawEnsures[i]!;
-    const ensExpr = lowerSpecExprWithSubst(ens.expr, paramSubst, null, true, resVar, ctx, shadowedSet, null, null, out);
-    out.push({
-      kind: "assert",
-      goal: makeGoal(ctx, "fn_ensures", ens.span, `函数后置条件 ensures #${i + 1} (${ctx.fnEntry.displayName})`, ensExpr, false),
-    });
+    const lowered = lowerSpecExprWithSubst(
+      ens.expr,
+      paramSubst,
+      null,
+      true,
+      resVar,
+      ctx,
+      "runtime_contract",
+      shadowedSet,
+      null,
+      null,
+      out,
+    );
+    if (lowered.wf !== null) {
+      out.push({
+        kind: "assert",
+        goal: makeGoal(
+          ctx,
+          "spec_wf",
+          ens.span,
+          `后置条件良构性 spec_wf: ensures #${i + 1} (${ctx.fnEntry.displayName})`,
+          lowered.wf,
+          true,
+        ),
+      });
+    }
+    if (!specWfOnly) {
+      out.push({
+        kind: "assert",
+        goal: makeGoal(ctx, "fn_ensures", ens.span, `函数后置条件 ensures #${i + 1} (${ctx.fnEntry.displayName})`, lowered.expr, true),
+      });
+    }
   }
 }
 
@@ -2302,7 +2514,7 @@ export function lowerPlannedTarget(
     }[] = [];
 
     const rawDecreases = implFn.decreases !== undefined && implFn.decreases.length > 0 ? implFn.decreases : null;
-    const fnDecEntryVars: string[] = [];
+    const fnDecEntryVars: { readonly name: string; readonly ty: VirType }[] = [];
 
     const ops: LowerOps = {
       lowerExpr,
@@ -2359,7 +2571,8 @@ export function lowerPlannedTarget(
       goalSeq: 0,
       tmpSeq: 0,
       usesBitwise: false,
-      inSpecExpr: false,
+      specMode: "none",
+      specWfStack: [],
       inEnsures: false,
       allowResult: false,
       resultVarName: null,
@@ -2501,35 +2714,79 @@ export function lowerPlannedTarget(
       }
     }
 
-    // 3. 降级并注入入口 requires 假设（路径局部刷新 S6 specElemAssumes）
+    // 3. 降级并按声明序检查入口 requires 良构性 spec_wf 后再 assume(wf(R_k) ∧ R_k)（根治 D479）
     const loweredRequires: VirContractItem[] = [];
     for (let i = 0; i < rawRequires.length; i += 1) {
       const req = rawRequires[i]!;
-      const expr = lowerSpecExprWithSubst(req.expr, null, null, false, null, ctx, null, null, null, bodyOut);
-      loweredRequires.push({ expr, span: req.span, label: `requires #${i + 1}` });
-      bodyOut.push({ kind: "assume", expr, span: req.span });
+      const lowered = lowerSpecExprWithSubst(
+        req.expr,
+        null,
+        null,
+        false,
+        null,
+        ctx,
+        "runtime_contract",
+        null,
+        null,
+        null,
+        bodyOut,
+      );
+      if (lowered.wf !== null) {
+        bodyOut.push({
+          kind: "assert",
+          goal: makeGoal(ctx, "spec_wf", req.span, `入口前置良构性 spec_wf: requires #${i + 1}`, lowered.wf, true),
+        });
+      }
+      loweredRequires.push({ expr: lowered.expr, span: req.span, label: `requires #${i + 1}` });
+      bodyOut.push({ kind: "assume", expr: lowered.expr, span: req.span });
     }
 
-    // 4. 函数 decreases 入口快照与 full 档非负检查
+    // 4. 函数 decreases 入口快照与 full 档 spec_wf / 非负检查（Class II math_erased + math_int 快照）
     let loweredDecreases: VirContractItem[] | null = null;
     if (rawDecreases !== null) {
       const decItems: VirContractItem[] = [];
       for (let i = 0; i < rawDecreases.length; i += 1) {
         const dRaw = rawDecreases[i]!;
-        const expr = lowerSpecExprWithSubst(dRaw, null, null, false, null, ctx, null, null, null, bodyOut);
-        const dTy = virExprTy(expr);
-        if (!isVirIntType(dTy)) {
+        const lowered = lowerSpecExprWithSubst(
+          dRaw,
+          null,
+          null,
+          false,
+          null,
+          ctx,
+          "math_erased",
+          null,
+          null,
+          null,
+          bodyOut,
+        );
+        const dTy = virExprTy(lowered.expr);
+        if (!isVirIntType(dTy) && dTy.kind !== "math_int") {
           throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "函数 decreases 度量必须为整数类型", dRaw.span);
         }
+        let entryTy: VirType = dTy;
+        if (isMathExpr(lowered.expr)) {
+          const wRes = inferMathBitWidth(lowered.expr);
+          if (!wRes.ok) {
+            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", wRes.reason, dRaw.span);
+          }
+          entryTy = { kind: "math_int", bvBits: wRes.bits };
+        }
+        if (level === "full" && lowered.wf !== null) {
+          bodyOut.push({
+            kind: "assert",
+            goal: makeGoal(ctx, "spec_wf", dRaw.span, `函数入口停机度量良构性 spec_wf #${i + 1}`, lowered.wf, true),
+          });
+        }
         const entryVar = `$fn_dec0_${i}`;
-        fnDecEntryVars.push(entryVar);
-        bodyOut.push({ kind: "decl", name: entryVar, ty: dTy, init: expr, span: dRaw.span });
+        fnDecEntryVars.push({ name: entryVar, ty: entryTy });
+        bodyOut.push({ kind: "decl", name: entryVar, ty: entryTy, init: lowered.expr, span: dRaw.span });
         if (level === "full") {
           const nonneg: VirExpr = {
             kind: "binary",
             op: "<=",
             left: { kind: "math_int", value: 0n },
-            right: { kind: "var", name: entryVar, ty: dTy },
+            right: { kind: "var", name: entryVar, ty: entryTy },
             ty: { kind: "bool" },
             mathOnly: true,
           };
@@ -2538,7 +2795,7 @@ export function lowerPlannedTarget(
             goal: makeGoal(ctx, "decreases_nonneg", dRaw.span, `函数入口停机度量非负 #${i + 1}`, nonneg),
           });
         }
-        decItems.push({ expr, span: dRaw.span, label: `decreases #${i + 1}` });
+        decItems.push({ expr: lowered.expr, span: dRaw.span, label: `decreases #${i + 1}` });
       }
       loweredDecreases = decItems;
     }
@@ -2555,15 +2812,16 @@ export function lowerPlannedTarget(
     try {
       for (let i = 0; i < rawEnsures.length; i += 1) {
         const ens = rawEnsures[i]!;
-        const expr = lowerSpecExprWithSubst(
+        const lowered = lowerSpecExprWithSubst(
           ens.expr,
           sigParamSubst,
           null,
           true,
           retTy.kind === "unit" ? null : "$result_proto",
           ctx,
+          "runtime_contract",
         );
-        loweredEnsures.push({ expr, span: ens.span, label: `ensures #${i + 1}` });
+        loweredEnsures.push({ expr: lowered.expr, span: ens.span, label: `ensures #${i + 1}` });
       }
     } finally {
       if (addedProtoRoot) viewVarRoots.delete("$result_proto");

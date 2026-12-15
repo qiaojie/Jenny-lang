@@ -1,0 +1,29 @@
+```jenny_decl
+module pm
+
+pub fn need(a: i64, b: i64) -> i64
+    requires a + b > 0
+
+pub fn lemma(x: i64)
+    ensures x + 1 > x
+
+@verify("contracts")
+pub fn half(d: i64) -> i64
+    requires d != 0
+    ensures result == 100 / d
+
+@verify("panic_free")
+pub fn pair_bad() -> i64
+
+@verify("panic_free")
+pub fn pair_ok() -> i64
+
+@verify("contracts")
+pub fn pair_half_bad(d: i64) -> i64
+    requires d >= 0 && d <= 100
+
+@verify("contracts")
+pub fn pair_half_ok(d: i64) -> i64
+    requires d >= 1 && d <= 100
+    ensures result >= 1
+```

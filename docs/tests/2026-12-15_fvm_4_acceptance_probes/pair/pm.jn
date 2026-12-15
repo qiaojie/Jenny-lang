@@ -1,0 +1,30 @@
+module pm
+
+pub fn need(a: i64, b: i64) -> i64 {
+    return 1
+}
+
+pub fn lemma(x: i64) {
+}
+
+pub fn half(d: i64) -> i64 {
+    return 100 / d
+}
+
+pub fn pair_bad() -> i64 {
+    val _m: i64 = 3 & 1
+    return need(9223372036854775807, 1)
+}
+
+pub fn pair_ok() -> i64 {
+    val _m: i64 = 3 & 1
+    return need(9223372036854775806, 1)
+}
+
+pub fn pair_half_bad(d: i64) -> i64 {
+    return half(d)
+}
+
+pub fn pair_half_ok(d: i64) -> i64 {
+    return half(d)
+}

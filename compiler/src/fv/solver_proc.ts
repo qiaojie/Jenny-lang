@@ -2,7 +2,7 @@
 // fv/solver_proc —— Z3 自动探测、版本校验、增量 push/pop 会话与看门狗（FVM-2；§5.3）
 //
 // 核心防线：
-//   1. 零入库四级探测：--z3-bin -> JENNY_SMT_BIN -> <repo>/.jenny-cache/tools/z3(.exe) -> PATH z3；
+//   1. 零入库五级探测：--z3-bin -> JENNY_SMT_BIN -> <repo>/.jenny-cache/tools/z3(.exe) -> ~/.local/bin/z3(.exe) -> PATH z3；
 //   2. 启动前运行 `z3 --version` 校验 >= 4.12.0，缺失或过低失败关闭（退出码 2）并附安装提示；
 //   3. 固定 `z3 -in -smt2` + :random-seed 0 + :timeout + :rlimit + 逐目标 (push 1)/(pop 1)；
 //   4. Node 侧墙钟看门狗（perGoalMs + 2000ms）：超时立即 kill("SIGKILL") 并重启干净进程，
@@ -13,6 +13,7 @@
 
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EmittedSmtScript } from "./smt_emit.ts";
@@ -82,11 +83,12 @@ export function isZ3VersionSupported(major: number, minor: number): boolean {
   return major > MIN_Z3_MAJOR || (major === MIN_Z3_MAJOR && minor >= MIN_Z3_MINOR);
 }
 
-/** 四级探测 Z3 并校验最低版本 >= 4.12.0 */
+/** 五级探测 Z3 并校验最低版本 >= 4.12.0（含 ~/.local/bin/z3，对齐 tools/setup_z3.sh） */
 export function probeZ3(opts: { readonly z3Bin?: string; readonly repoRoot?: string } = {}): Z3ProbeResult {
   const root = opts.repoRoot ?? defaultRepoRoot();
   const exeName = process.platform === "win32" ? "z3.exe" : "z3";
   const cacheCandidate = join(root, ".jenny-cache", "tools", exeName);
+  const homeLocalCandidate = join(homedir(), ".local", "bin", exeName);
 
   const candidates: { readonly path: string; readonly explicit: boolean }[] = [];
   if (opts.z3Bin !== undefined && opts.z3Bin.trim() !== "") {
@@ -98,6 +100,9 @@ export function probeZ3(opts: { readonly z3Bin?: string; readonly repoRoot?: str
     }
     if (existsSync(cacheCandidate)) {
       candidates.push({ path: cacheCandidate, explicit: false });
+    }
+    if (existsSync(homeLocalCandidate)) {
+      candidates.push({ path: homeLocalCandidate, explicit: false });
     }
     candidates.push({ path: exeName, explicit: false });
   }

@@ -4,8 +4,9 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts              跑清单 §1 的 E1–E48，逐项打印摘要
+// 运行：node tools/regress.ts              跑清单 §1 的 E1–E52，逐项打印摘要
 //       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
+//       node tools/regress.ts --require-z3  若无 Z3 则将 E52 判失败（退出码 1）
 //       node tools/regress.ts --full        全量 + spec_corpus --cross-check
 //                                           （进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑复验）
 //       node tools/regress.ts --full --fast 全量 + spec_corpus --cross-check --fast
@@ -43,6 +44,7 @@ function read(path: string): string {
 
 interface Run {
   readonly ok: boolean;
+  readonly skipped?: boolean;
   readonly summary: string;
 }
 
@@ -89,6 +91,18 @@ function lastLine(out: string): string {
 async function simple(args: readonly string[]): Promise<Run> {
   const r = await node(args);
   return { ok: r.code === 0, summary: lastLine(r.out) };
+}
+
+async function runFvZ3(requireZ3: boolean): Promise<Run> {
+  const r = await node(["tests/fv/run_tests.ts", "--z3-only"]);
+  const summary = lastLine(r.out);
+  if (r.code === 0 && summary.startsWith("SKIPPED(no z3)")) {
+    if (requireZ3) {
+      return { ok: false, summary: `FAIL(--require-z3): ${summary}` };
+    }
+    return { ok: false, skipped: true, summary };
+  }
+  return { ok: r.code === 0, summary };
 }
 
 function seedFiles(dir: string): string[] {
@@ -216,6 +230,8 @@ const items: readonly [string, string, () => Promise<Run>][] = [
   ["E48", "libjenny_rt v1 全同步域与 GC/黄金流 C 单测", () => simple(["tests/c99_rt/run_tests.ts"])],
   ["E49", "C99-0 物理 ABI 布局、调用约定、清理计划与单态化单测", () => simple(["tests/lower/c99_abi_lower_tests.ts"])],
   ["E50", "C99-3 双后端（jrt ↔ C99）黄金差分、物理裁剪与公理回归门禁", () => simple(["tools/c99_diff.ts"])],
+  ["E51", "形式化验证核纯 Node 单元与 SMT-LIB2 快照单测", () => simple(["tests/fv/run_tests.ts", "--unit-only"])],
+  ["E52", "形式化验证核 Z3 实跑健全性与变异套件", () => runFvZ3(false)],
 ];
 
 // ---------------------------------------------------------------------------
@@ -299,10 +315,11 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E50，默认并发 + 共享检查束，E38 独占收尾）
+  node tools/regress.ts                  全量门禁（E1–E52，默认并发 + 共享检查束，E38 独占收尾）
   node tools/regress.ts --jobs=N         指定并发数（默认按运行时 CPU 与空闲内存自动检测，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --no-bundle      禁用共享全语料检查束，逐项独立运行 E23/E31/E32/E33/E34/E36
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
+  node tools/regress.ts --require-z3     宿主无 Z3 时将 E52 判失败并退出 1（默认显式标 ⏭️ SKIPPED(no z3) 且不计入通过分子）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑档）
   node tools/regress.ts --full --fast    全量 + spec_corpus --cross-check --fast（进程内 2 遍 + CLI 壳 16 条抽检；常规单次验收档）
   node tools/regress.ts --catalog        覆盖校验（用例 ID ↔ 清单 §3/§4）
@@ -342,6 +359,7 @@ async function main(): Promise<void> {
   let wantFull = false;
   let wantFast = false;
   let wantNoBundle = false;
+  let wantRequireZ3 = false;
   let onlyIds: Set<string> | null = null;
   let jobsArg: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
@@ -351,6 +369,7 @@ async function main(): Promise<void> {
     else if (a === "--with-cli") usageError("`--with-cli` 已于 2026-12-06 退役，用 `--full`");
     else if (a === "--fast") wantFast = true;
     else if (a === "--no-bundle") wantNoBundle = true;
+    else if (a === "--require-z3") wantRequireZ3 = true;
     else if (a === "--help" || a === "-h") {
       console.log(REGRESS_USAGE);
       process.exit(0);
@@ -417,6 +436,7 @@ async function main(): Promise<void> {
   const plan = scheduleRegressIds(taskIds, jobs);
   const results: { row: string; ok: boolean }[] = new Array(selected.length);
   let failed = 0;
+  let skipped = 0;
   const tStart = performance.now();
 
   let bundleOut: { ok: boolean; payload: BundleJsonPayload | null; err: string } | null = null;
@@ -425,10 +445,12 @@ async function main(): Promise<void> {
   const runItemAt = async (idx: number): Promise<void> => {
     const [id, name, run] = selected[idx]!;
     const t0 = performance.now();
-    const r = id === "E13" ? await seed(jobs) : await run();
+    const r = id === "E13" ? await seed(jobs) : id === "E52" ? await runFvZ3(wantRequireZ3) : await run();
     const secs = (performance.now() - t0) / 1000;
-    if (!r.ok) failed += 1;
-    results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |` };
+    if (r.skipped) skipped += 1;
+    else if (!r.ok) failed += 1;
+    const icon = r.ok ? "✅" : r.skipped ? "⏭️" : "❌";
+    results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${icon} | ${secs.toFixed(1)}s | ${r.summary} |` };
   };
 
   const runTask = async (taskId: string): Promise<void> => {
@@ -465,7 +487,7 @@ async function main(): Promise<void> {
     else process.env["JENNY_PARENT_JOBS"] = prevParentJobs;
   }
 
-  // 回填共享检查束成员结果（严格保持 E1–E48 原表格行序）
+  // 回填共享检查束成员结果（严格保持 E1–E52 原表格行序）
   if (useBundle) {
     const bOut = bundleOut as { ok: boolean; payload: BundleJsonPayload | null; err: string } | null;
     for (const id of bundledIds) {
@@ -522,12 +544,15 @@ async function main(): Promise<void> {
     rows.push(`| E16x | 语料交叉校验（--full${xcheckFlag}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
   }
   const totalSecs = (performance.now() - tStart) / 1000;
+  const skippedNote = skipped > 0 ? `（${skipped} 项 SKIPPED(no z3)）` : "";
   console.log(rows.join("\n"));
   if (onlyIds !== null) {
-    console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`);
+    console.log(
+      `\n部分运行：${selected.length - failed - skipped} / ${selected.length} 项通过${skippedNote}，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`,
+    );
   } else {
     console.log(
-      `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
+      `\n${items.length - failed - skipped} / ${items.length} 项通过${skippedNote}${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
         `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`,
     );
   }

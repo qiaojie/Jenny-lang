@@ -26,7 +26,7 @@
   - **车道 D（标准库 Wave 2A · 已解锁，可同步人工冻结）**：批次 **S1** 人工冻结 `.jni` → `frozen_jni` 盲写 `.jn`（先 S1-1 `std.cmp` + 泛型 `std.math/{int,float,mod}`，再 S1-2 `std.hash`/`std.rand`/`std.time(Duration)`，再 S1-3 `std.codec`）；`S2a std.collections` 底座亦已解锁；
   - **紧随接力**：**`P06-3`**（人工冻结 `library/std/fmt/mod.jni` + 盲写 `std.fmt` + Skill 刷新）→ **`S3-Spin-4`**（`@spin fn<T>`/`@spin for`/`.spun/` + `R19` 收口）→ `P-16 v2` → `P-29b`（形式化线可按需插队前置小单 **`FVM-5`** 空洞契约检测）；
   - **随时插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）；按 `REF-Q3 = B` 复评 `Ref-5` 是否立项。
-- [ ] **穿插开发线：用户级形式化验证器 Phase 1 MVP（`FVM-1`～`FVM-4`，已整案拍板 `2c7d7315`；4/5 已合入，收官单已起草）**（规范见 [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)，工程架构见 [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)）：
+- [x] **穿插开发线：用户级形式化验证器 Phase 1 MVP（`FVM-1`～`FVM-4`，已整案拍板 `2c7d7315`；4/5 已合入，收官单已起草）**（规范见 [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)，工程架构见 [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)）： ✅ 2026-12-15 · 已验收（报告 `2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md`；收官单 `FVM-4` 验收后 `FVM-1`～`FVM-4` 全部已验收）
   - **`FVM-1`**：✅ 已验收合入（`186857289`）；
   - **`FVM-2`**：✅ 已验收合入（`c936579ef` / `a569bf444`）；
   - **`FVM-3a`**：✅ 已验收合入（`ae7590af0` / `27de9e9db`）；

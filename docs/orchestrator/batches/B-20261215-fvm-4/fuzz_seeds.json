@@ -5,5 +5,18 @@
     278148000,
     278149000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 278148000,
+      "task_id": "T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T06:01:10.239Z"
+    },
+    {
+      "seed": 278148001,
+      "task_id": "T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T07:02:59.986Z"
+    }
+  ]
 }

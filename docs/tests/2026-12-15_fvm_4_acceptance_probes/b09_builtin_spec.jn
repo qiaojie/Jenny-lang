@@ -1,0 +1,21 @@
+@verify("contracts")
+fn len_idx(s: []i64, i: isize) -> i64
+    requires i < s.len() && s[i] > 0
+{
+    return 1
+}
+
+@verify("contracts")
+fn len_idx_ok(s: []i64, i: isize) -> i64
+    requires i >= 0 && i < s.len() && s[i] > 0
+    ensures result == s[i]
+{
+    return s[i]
+}
+
+@verify("contracts")
+fn slice_spec(s: []i64, lo: isize, hi: isize) -> i64
+    requires s[lo..hi].len() > 0
+{
+    return 1
+}

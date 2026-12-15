@@ -1,0 +1,33 @@
+@verify("contracts")
+fn inv_ok(n: i64) -> i64
+    requires n >= 1 && n <= 100
+{
+    var x: i64 = 1
+    var i: i64 = 0
+    while i < n
+        invariant x >= 1
+        invariant 10 / x >= 0
+        invariant 0 <= i && i <= n
+    {
+        x = 1
+        i += 1
+    }
+    return 10 / x
+}
+
+@verify("contracts")
+fn inv_bad(n: i64) -> i64
+    requires n >= 1 && n <= 100
+{
+    var x: i64 = 1
+    var i: i64 = 0
+    while i < n
+        invariant 10 / x >= 0
+        invariant x >= 1
+        invariant 0 <= i && i <= n
+    {
+        x = 1
+        i += 1
+    }
+    return 10 / x
+}

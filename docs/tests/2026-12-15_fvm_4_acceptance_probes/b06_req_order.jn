@@ -1,0 +1,15 @@
+@verify("contracts")
+fn ok_order(d: i64) -> i64
+    requires d > 0
+    requires 100 / d >= 0
+{
+    return 1
+}
+
+@verify("contracts")
+fn bad_order(d: i64) -> i64
+    requires 100 / d >= 0
+    requires d > 0
+{
+    return 1
+}

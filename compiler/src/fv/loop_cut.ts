@@ -29,6 +29,8 @@ import {
   type VirStmt,
   type VirType,
   buildViewBoundsExpr,
+  inferMathBitWidth,
+  isMathExpr,
   virExprTy,
 } from "./vir.ts";
 
@@ -238,17 +240,47 @@ interface CutLoopSpec {
   readonly span: SourceSpan;
   readonly condStmts: readonly VirStmt[];
   readonly cond: VirExpr;
-  /** 自动隐含不变式（如 for 区间范围，入口/havoc 均假设并在归纳步保持，不以用户 invariant 报错） */
+  /** 自动隐含不变式（如 for 区间范围，入口 Base / Havoc assume / Latch 归纳步均自检，闭环 Fm6） */
   readonly implicitInvariants: readonly VirExpr[];
-  /** 用户显式 invariant（分别发射 loop_inv_base 与 loop_inv_inductive） */
-  readonly userInvariants: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[];
-  /** 停机度量列表（full 档强制校验 nonneg + strict；非 full 档跳过） */
-  readonly decreases: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[] | null;
+  /** 用户显式 invariant（分别在 Base / Havoc / Latch 发射 spec_wf 与 loop_inv_base / loop_inv_inductive） */
+  readonly userInvariants: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[];
+  /** 停机度量列表（full 档在 bodyBlock 门控 wf0_i + 0 <= d0_i，latchBlock 检 wf(D_next) + strict，Fm2 删冗余 0 <= D_next） */
+  readonly decreases: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[] | null;
   /** 强制纳入 Havoc 的额外变量（如 for 的循环变量 i 与闭区间完成标志 done） */
   readonly extraModifies: ReadonlyMap<string, VirType>;
   readonly body: readonly VirStmt[];
   /** 可选步进语句（仅 for 循环存在：continue 与 body 末尾均先执行步进，再进收尾检验块，封堵 S10） */
   readonly stepStmts: readonly VirStmt[];
+}
+
+function emitFm6ImplicitChecks(
+  spec: CutLoopSpec,
+  sortedModKeys: readonly string[],
+  modifies: ReadonlyMap<string, VirType>,
+  phase: "base" | "inductive",
+  ctx: CutCtx,
+): void {
+  const kind: GoalKind = phase === "base" ? "loop_inv_base" : "loop_inv_inductive";
+  const prefix = phase === "base" ? "隐式循环不变式基例 (Fm6)" : "隐式循环不变式归纳步 (Fm6)";
+  for (let i = 0; i < spec.implicitInvariants.length; i += 1) {
+    emitOp(ctx, {
+      kind: "assert",
+      goal: makeLoopGoal(ctx, kind, spec.span, `${prefix}: 区间不变式 #${i + 1}`, spec.implicitInvariants[i]!, true),
+    });
+  }
+  for (const name of sortedModKeys) {
+    const vTree = ctx.fn.viewVarRoots.get(name);
+    if (vTree !== undefined && vTree.kind !== "none") {
+      const ty = modifies.get(name)!;
+      const bounds = buildViewBoundsExpr({ kind: "var", name, ty }, ty, vTree, ctx.rootMap, ctx.fn.targetBits);
+      if (bounds !== null) {
+        emitOp(ctx, {
+          kind: "assert",
+          goal: makeLoopGoal(ctx, kind, spec.span, `${prefix}: 视图边界 (${name})`, bounds, true),
+        });
+      }
+    }
+  }
 }
 
 function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
@@ -260,10 +292,18 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
   collectModifies(spec.condStmts, outerSnapshot, modifies, new Set());
   collectModifies(spec.body, outerSnapshot, modifies, new Set());
   collectModifies(spec.stepStmts, outerSnapshot, modifies, new Set());
+  const sortedModKeys = [...modifies.keys()].sort();
 
-  // 2. Step 1 (Base)：入口发射所有用户 invariant 基例检查
+  // 2. Step 1 (Base)：Fm6 隐式不变式自检 + 按序发射用户 invariant 的 spec_wf 与 loop_inv_base
+  emitFm6ImplicitChecks(spec, sortedModKeys, modifies, "base", ctx);
   for (let i = 0; i < spec.userInvariants.length; i += 1) {
     const inv = spec.userInvariants[i]!;
+    if (inv.wf !== undefined && inv.wf !== null) {
+      emitOp(ctx, {
+        kind: "assert",
+        goal: makeLoopGoal(ctx, "spec_wf", inv.span, `循环不变式基例良构性 spec_wf: ${inv.label}`, inv.wf, true),
+      });
+    }
     emitOp(ctx, {
       kind: "assert",
       goal: makeLoopGoal(ctx, "loop_inv_base", inv.span, `循环不变式基例: ${inv.label}`, inv.expr, true),
@@ -271,7 +311,6 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
   }
 
   // 3. Step 2 (Havoc)：对 W 中全部变量赋予新符号值（vcgen/smt_emit 重注入整型值域，封堵 S6）
-  const sortedModKeys = [...modifies.keys()].sort();
   for (const name of sortedModKeys) {
     const ty = modifies.get(name)!;
     emitOp(ctx, { kind: "havoc", target: name, ty, span: spec.span });
@@ -287,26 +326,54 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
       }
     }
   }
-  // 重注入全部隐含不变式与用户不变式假设
+  // 重注入全部隐含不变式
   for (const imp of spec.implicitInvariants) {
     emitOp(ctx, { kind: "assume", expr: imp, span: spec.span });
   }
+  // D479 / FB1 #2：Havoc 切面按序先在前序 I_1..I_{k-1} 下检 spec_wf(I_k)，再 assume(I_k)
   for (const inv of spec.userInvariants) {
+    if (inv.wf !== undefined && inv.wf !== null) {
+      emitOp(ctx, {
+        kind: "assert",
+        goal: makeLoopGoal(ctx, "spec_wf", inv.span, `循环不变式 Havoc 切面良构性 spec_wf: ${inv.label}`, inv.wf, true),
+      });
+    }
     emitOp(ctx, { kind: "assume", expr: inv.expr, span: inv.span });
   }
 
-  // F1 修复（cs03）：在 Step 2 假设注入后、Step 3a condStmts 求值前采样 d0_i := dec.expr，
-  // 防止循环条件内带 mut 副作用调用偷改度量变量；非负断言仍严格留在 bodyBlock 内
+  // Step 2b（F1 + FB1 #2）：在 Step 2 假设注入后、Step 3a condStmts 求值前同步采样 wf0_i 与 d0_i，
+  // 防止循环条件内带 mut 副作用调用偷改度量变量；wf0_i 与非负断言均严格留在 bodyBlock 内门控执行
   const checkDecreases = ctx.fn.level === "full" && spec.decreases !== null && spec.decreases.length > 0;
-  const decOldVars: { readonly name: string; readonly ty: VirType; readonly span: SourceSpan; readonly label: string }[] = [];
+  const decOldVars: {
+    readonly name: string;
+    readonly ty: VirType;
+    readonly wfVar: string | null;
+    readonly span: SourceSpan;
+    readonly label: string;
+  }[] = [];
   if (checkDecreases && spec.decreases !== null) {
     for (let i = 0; i < spec.decreases.length; i += 1) {
       const dec = spec.decreases[i]!;
-      const dTy = virExprTy(dec.expr);
+      let wfVar: string | null = null;
+      if (dec.wf !== undefined && dec.wf !== null) {
+        wfVar = freshTmp(ctx, `wf0_${i}`);
+        ctx.varTypes.set(wfVar, { kind: "bool" });
+        emitOp(ctx, { kind: "assign", target: wfVar, ty: { kind: "bool" }, value: dec.wf, span: dec.span });
+      }
+      let dTy: VirType;
+      if (isMathExpr(dec.expr)) {
+        const wRes = inferMathBitWidth(dec.expr);
+        if (!wRes.ok) {
+          throw new Error(`内部错误：${wRes.reason}`);
+        }
+        dTy = { kind: "math_int", bvBits: wRes.bits };
+      } else {
+        dTy = virExprTy(dec.expr);
+      }
       const dVar = freshTmp(ctx, `d0_${i}`);
       ctx.varTypes.set(dVar, dTy);
       emitOp(ctx, { kind: "assign", target: dVar, ty: dTy, value: dec.expr, span: dec.span });
-      decOldVars.push({ name: dVar, ty: dTy, span: dec.span, label: dec.label });
+      decOldVars.push({ name: dVar, ty: dTy, wfVar, span: dec.span, label: dec.label });
     }
   }
 
@@ -325,11 +392,24 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
     elseTarget: exitEdgeBlock.id,
   });
 
-  // 5. Step 3b (Inductive Step)：进入循环体分支
+  // 5. Step 3b (Inductive Step)：进入循环体分支（仅在此处门控断言 wf0_i 与 0 <= d0_i）
   ctx.curBlock = bodyBlock;
 
   if (checkDecreases) {
     for (const d of decOldVars) {
+      if (d.wfVar !== null) {
+        emitOp(ctx, {
+          kind: "assert",
+          goal: makeLoopGoal(
+            ctx,
+            "spec_wf",
+            d.span,
+            `循环入口停机度量良构性 spec_wf: ${d.label}`,
+            { kind: "var", name: d.wfVar, ty: { kind: "bool" } },
+            true,
+          ),
+        });
+      }
       const nonneg: VirExpr = {
         kind: "binary",
         op: "<=",
@@ -368,9 +448,16 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
     }
   }
 
-  // 收尾检验块：检验用户不变式归纳步与停机度量非负/严格递减，然后 halt 终止归纳路径
+  // 收尾检验块：Fm6 隐式自检 + 用户不变式 spec_wf/归纳步 + Fm2（删冗余 0 <= D_next，保留 wf(D_next) 与严格递减），然后 halt
   ctx.curBlock = latchBlock;
+  emitFm6ImplicitChecks(spec, sortedModKeys, modifies, "inductive", ctx);
   for (const inv of spec.userInvariants) {
+    if (inv.wf !== undefined && inv.wf !== null) {
+      emitOp(ctx, {
+        kind: "assert",
+        goal: makeLoopGoal(ctx, "spec_wf", inv.span, `循环不变式归纳步良构性 spec_wf: ${inv.label}`, inv.wf, true),
+      });
+    }
     emitOp(ctx, {
       kind: "assert",
       goal: makeLoopGoal(ctx, "loop_inv_inductive", inv.span, `循环不变式归纳步: ${inv.label}`, inv.expr, true),
@@ -380,19 +467,13 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
     const dCurExprs: VirExpr[] = [];
     for (let i = 0; i < spec.decreases.length; i += 1) {
       const dec = spec.decreases[i]!;
+      if (dec.wf !== undefined && dec.wf !== null) {
+        emitOp(ctx, {
+          kind: "assert",
+          goal: makeLoopGoal(ctx, "spec_wf", dec.span, `循环收尾停机度量良构性 spec_wf: ${dec.label}`, dec.wf, true),
+        });
+      }
       dCurExprs.push(dec.expr);
-      const nonneg: VirExpr = {
-        kind: "binary",
-        op: "<=",
-        left: { kind: "math_int", value: 0n },
-        right: dec.expr,
-        ty: { kind: "bool" },
-        mathOnly: true,
-      };
-      emitOp(ctx, {
-        kind: "assert",
-        goal: makeLoopGoal(ctx, "decreases_nonneg", dec.span, `循环收尾停机度量非负: ${dec.label}`, nonneg, true),
-      });
     }
     const dOldExprs: VirExpr[] = decOldVars.map((v) => ({ kind: "var", name: v.name, ty: v.ty }));
     emitOp(ctx, {

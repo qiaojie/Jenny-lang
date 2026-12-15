@@ -1,0 +1,17 @@
+@verify("panic_free")
+struct Ratio {
+    d: i64
+    invariant 100 / self.d >= 0
+}
+
+@verify("panic_free")
+pub fn make_bad(d: i64) -> Ratio {
+    return Ratio { d: d }
+}
+
+@verify("panic_free")
+pub fn make_ok(d: i64) -> Ratio
+    requires d > 0
+{
+    return Ratio { d: d }
+}
