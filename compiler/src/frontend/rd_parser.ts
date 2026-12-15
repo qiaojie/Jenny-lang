@@ -1600,7 +1600,7 @@ export class Parser {
       contracts,
       ...(decreases !== undefined && decreases.length > 0 ? { decreases } : {}),
       body,
-      span: mergeSpans(attrs[0]?.span ?? spinStart ?? fnTok.span, end),
+      span: mergeSpans(spinStart ?? fnTok.span, end),
     };
   }
 
