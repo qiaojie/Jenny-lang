@@ -746,7 +746,7 @@ export function checkModuleReport(
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
     ...(effects !== undefined ? { effects } : {}),
-    wovenCore: activeCore,
+    ...(entryWeave.didWeave ? { wovenCore: activeCore } : {}),
     ...(wovenDepCores.size > 0 ? { wovenDepCores } : {}),
     ...(spunFiles.length > 0 ? { spunFiles } : {}),
     ...(allSpunSourcesByPath.size > 0 ? { spunSourcesByPath: allSpunSourcesByPath } : {}),

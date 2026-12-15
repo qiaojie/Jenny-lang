@@ -693,6 +693,12 @@ export class JsGen {
     // 名字解析的结果（模块限定路径的解析：`aj.mk(1)` 的 `mk` 是哪个模块的哪个声明）同时交给下面就地跑的检查器，否则经别名的跨模块调用定不了型
     const testSegs = new Set(inputs.filter((i) => i.fenceKind === "jenny_test").map((i) => i.ast));
     const stamped = stampInputs(inputs.map((i) => i.ast), pkg, testSegs);
+    // 若存在编织替换后的 coreAst，同步为原 Surface AST 的 coreOf 写类型身份，确保驱动 collectDecls/driverTypeName 读到一致 declKey
+    if (surfaceInputs.some((i) => i.coreAst !== undefined)) {
+      const surfCores = surfaceInputs.map((i) => coreOf(i.ast));
+      const surfTestSegs = new Set(surfaceInputs.filter((i) => i.fenceKind === "jenny_test").map((i) => coreOf(i.ast)));
+      stampInputs(surfCores, pkg, surfTestSegs);
+    }
     this.pkgRootId = inputs[0]?.ast.pkgId;
     // 第一个输入的模块键：无 `module` 头的输入（配对蓝图）与它同模块
     const modHead = inputs[0] !== undefined ? modKeyIn(inputs[0].ast, "<main>") : "<main>";
