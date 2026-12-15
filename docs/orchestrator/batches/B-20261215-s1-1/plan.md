@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
-| T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
+| T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
 | T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
@@ -29,6 +29,8 @@
 | P03 | T-20261215-s1-1-cmp-mod | 编码器上报 CONTRACT_CONFLICT，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-p | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
 | P04 | T-20261215-s1-1-cmp-mod | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test --holdout 留出静态检查（checkHoldoutStatic）对 | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
 | P05 | T-20261215-s1-1-cmp-mod | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run --fn 在 jrt 后端不显示也不校验函数返回值（返回非 0 仍记 p | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
+| P06 | T-20261215-s1-1-math-int | 【流程摩擦·claude-acceptance·独立验收与对齐基准】The std_test --holdout static check (checkHold | 低 | 已处理 | [issues/T-20261215-s1-1-math-int.md](issues/T-20261215-s1-1-math-int.md) | — |
+| P07 | T-20261215-s1-1-math-int | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run shares a single 1,000,000-step budge | 低 | 已处理 | [issues/T-20261215-s1-1-math-int.md](issues/T-20261215-s1-1-math-int.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -134,6 +136,18 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=3/3，std_test_cmd=0(3s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9s
 - **相关产出**：提交 `a960f6c0`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-15 21:14:03 +09:00）
+
+- **做了什么**：这次验收的是 AI 盲写的整数数学函数库，共 13 个函数（欧几里得除余、最大公约数、中点、幂、2 的幂等），冻结蓝图一个字节都没被改。我写了 34 组独立留出测试，其中 i8/u8 全组合穷举，并覆盖全部 10 种整数位宽的极值。新的 64 位 C 后端和参考解释器都全部通过；把代码故意改坏 19 处，测试全部抓到，所以判通过。附带查出 3 个编译器老问题，基线就有，与本单代码无关，已登记 D484～D486。其中 D486 导致 lcm(0, x) 等两种输入暂时不能在编译期求值，运行期不受影响。另外 32 位原生 C 编译因本机没有工具链没跑，升正式版前要补测。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 33m22s · 测试耗时 7s · Token 18.61M（in 234 / out 120.1k / think 31.6k / cache 18.23M） · $8.10 · 119 轮
+- **相关产出**：提交 `17104443` · [docs/tests/2026-12-15_s1_1_math_int_acceptance.md](../../../tests/2026-12-15_s1_1_math_int_acceptance.md) · [docs/tests/2026-12-15_s1_1_math_int_acceptance_probes/ctfe_fault_math_int.jn](../../../tests/2026-12-15_s1_1_math_int_acceptance_probes/ctfe_fault_math_int.jn)（共 7 个探针文件） · [docs/handoff/T-20261215-s1-1-math-int.md](../../../handoff/T-20261215-s1-1-math-int.md)
+
+#### 步骤 4：合入本地 std/s1-1-cmp-math 并关闭（2026-12-15 21:14:06 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 std/s1-1-cmp-math（1f7a6437，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `1f7a6437`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -160,12 +174,23 @@
 
 #### T-20261215-s1-1-math-int · 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 4m10s（Agent 4m1s + 测试 9s）
-- **累计 Token 与费用**：agy 171.7k
+- **结论**：已完成并合入 origin/std/s1-1-cmp-math。
+- **总耗时拆解**：总 37m39s（Agent 37m23s + 测试 16s）
+- **累计 Token 与费用**：agy 171.7k · claude 18.61M ($8.10)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-int.md) · [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [详细流水](runs/T-20261215-s1-1-math-int.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 8 项）**：
+  - New ledger entry D484 (Minor, pre-existing in baseline): in generic code, using a literal conversion like zero - (1).as<T>() directly as an arithmetic operand is falsely rejected with E0345. This was the root cause of the coder's only compile self-heal. Recorded as friction AF8.
+  - New ledger entry D485 (Minor, pre-existing in baseline): if a generic function calls a type-set generic function for the first time inside a loop and calls it again outside the loop, the jrt backend reports __map_T_T undefined (unrunnable). C99 is correct. std_test will then report a dual-backend divergence for a correct implementation.
+  - New ledger entry D486 (Minor, pre-existing in baseline): ConstEval cannot compare a non-null T? value with a scalar. As a result, lcm(0, x) and next_power_of_two_signed(n <= 0) cannot be evaluated at compile time; they work at runtime. Gap probes G1/G2 currently expect E0355 and should be switched to positive cases once fixed.
+  - A new symptom of the same D483 root cause was appended to its status trail: in the holdout static check, f(...) == null reports E0312, and passing the result straight to a generic function reports E0345.
+  - The O(1) complexity requirement has no mechanical gate: mutant M20 (ilog2 rewritten as a shift loop) survived every test gate, and the O(1) property currently rests on code review only. Locking it would need benchmarks/std_probes/math_int_scale.jni or a max_steps budget.
+  - 32-bit native C99 was not run: the host is linux/arm64 with no toolchain, and --c99-bits32 on fails closed. 32-bit was verified on jrt only (34/34). Per R-Std-6, this must be re-verified before promotion to Production.
+  - Mutant M11 (gcd_signed missing the y == -1 guard) survives the blueprint tests and is killed only by this task's holdout probes, which means the blueprint test coverage has a gap there.
+  - The handoff and the frozen blueprint differ in parameter names and in the --unchecked wording; the blueprint governs and the implementation follows it. The current toolchain has no mode that erases requires, so a /tmp simulation (E1) confirmed that the unconditional guards in ilog2(0) and clamp still fault on both backends.
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The std_test --holdout static check (checkHoldoutStatic) disagrees with jenny check/run (E0312/E0345, D483 family), and the gate output has no line numbers. The acceptance line had to write a script replicating checkHoldoutStatic to locate the lines, then rewrite the probe to use explicit type arguments.
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run shares a single 1,000,000-step budget across a whole .jni file, while std_test gives each test its own 1,000,000 steps, and std_test has no 32-bit jrt option. To run 32-bit jrt on the exhaustive holdout, the acceptance line had to split it into one file per test and run each with --target-bits=32.
 
 #### T-20261215-s1-1-math-float · 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p）
 
