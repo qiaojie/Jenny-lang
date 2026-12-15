@@ -88,6 +88,23 @@
 
 ---
 
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方 / 分支 / 实现提交**：`agy-code` / `orch/T-20261215-d487-mono-isize-headkey` / `57d826b6c`
+- **范围裁定**：按 2026-12-16 决策单 [`T-20261215-d487-mono-isize-headkey_Q1.md`](../orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md) 选 A，同批根治 `compiler/src/sema/type_subst.ts`、`compiler/src/backend/lower/mono.ts`（10 处头键 + L1776 零形参内建标量 `effectiveSelfTy`）、`compiler/runtime/jrt.ts`（方法/算符表 `this.normHead` 规范化）、`compiler/src/verify/decl_check/call_sig.ts`（静态关联函数 `normHead(host, pb)` 规范化）及下游复核发现的 `compiler/src/backend/c99/emit_expr.ts`（L870–874 `instBinop` 经 `ctx.substType` 代换 `Self`）；全部 5 项均为**根本**解决，0 补丁、0 临时措施。
+- **新增回归**：`E49` T22 [`compiler/tests/c99/d487_mono_isize_headkey_tests.ts`](../../compiler/tests/c99/d487_mono_isize_headkey_tests.ts)（7 项 64+32 位双档与双端全矩阵，全正例内置 `prepareCheckedCoreProgram` 零诊断前置校验）+ `E50` [`compiler/tools/c99_diff.ts`](../../compiler/tools/c99_diff.ts) `G5:D487-isize-usize-headkey`。
+- **提交态实测（提交 `57d826b6c`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过**（耗时 `578.9s`，已由主控入账）：`regress` **52/52**、`regress --catalog` **一致**、`impact_scan` **0 预期外差异**、`patch_census` **7 项 0 净增**（`S=108 F=45 T=7 R=214 W=173 K=39 G=13`）；
+  - `E49` T22 独立套件：**7 / 7 通过**（G2 先红 6/7 失败）；`E50` D487 Clang+ASan/UBSan/LSan 与 GCC：**均 1 / 1 通过**（G2 先红 1/1 失败）；
+  - 导出副本撤回变异：**5 / 5 击杀（100%）**（M1 `monoHeadKey` / M2 `mono:1776` / M3 `jrt.normHead` / M4 `call_sig.normHead` / M5 `emit_expr.substType` 均同时击杀 `E49` 与 `E50`）；
+  - 本批次新种子 `fuzz`（种子 `226118000`，已登记至批次 `fuzz_seeds.json`）：2044 变异体，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
+  - `docs/ledger/compiler.md`：`D487` 短状态已更新为 `待验收` 并追加状态轨迹；`node compiler/tools/docs_audit.ts` 退出码 `0`。
+- **任务日志**：[`docs/log/tasks/T-20261215-d487-mono-isize-headkey.md`](../log/tasks/T-20261215-d487-mono-isize-headkey.md)
+
+
+---
+
 ## 人工决策记录（Q1：开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根）
 
 - **选择：** A（（推荐）扩大本单范围，同批根治 type_subst.ts + mono.ts（含 L1776）+ jrt.ts + decl_check/call_sig.ts，完整交付交接单全部 E49/E50 用例）；动作：resume（→ IMPLEMENTING）
