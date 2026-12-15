@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
+| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -125,6 +125,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m16s
 - **相关产出**：提交 `21a06862`
+
+#### 步骤 12：独立返工复核（PASS_WITH_NOTES）（2026-12-15 17:43:31 +09:00）
+
+- **做了什么**：这一轮实施方只补了测试，没改编译器代码。上次发现两处关键逻辑没有测试保护，现在都补上了：我把这两处逻辑故意删掉后，新加的测试都会立刻报错。没有发现新的安全问题。字符串构建器的内存尺寸缺口（G-62）和顺带修好的老漏洞（D480）都已正式关闭，本单可以合入。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m49s · 测试耗时 1m35s · Token 2.63M（in 44 / out 16.5k / think 2.9k / cache 2.56M） · $1.30 · 23 轮
+- **相关产出**：提交 `7be9ac12` · [docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/README.md](../../../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/README.md) · [docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r05_block_compound_index_assign.jn](../../../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r05_block_compound_index_assign.jn) · [docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md](../../../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md) · [docs/handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
+
+#### 步骤 13：合入本地 develop 并关闭（2026-12-15 17:43:34 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（5002f82f，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `5002f82f`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -132,11 +144,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-p06-2-stringbuf-fmt-interp-literals · P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h37m（Agent 2h35m + 测试 1h2m）
-- **累计 Token 与费用**：agy 5.86M · claude 28.12M ($11.48)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 3h42m（Agent 2h38m + 测试 1h3m）
+- **累计 Token 与费用**：agy 5.86M · claude 30.75M ($12.78)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [详细流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 已按用户决策 Q1=A 以 P-06 v2.2 为全部 8 处唯一口径并在 compiler/src/fv/{vir_lower,call_graph}.ts 补齐 6 行最小失败关闭；tests/c99/core_tests.ts C12 中既有 f32(1.1).to_string() 断言同步更新为 binary32 最短往返值 "1.1"。
   - docs/ledger/spec_gap_ledger.md 中 G-62 已更新为待验收并追加状态轨迹，P-06 提案卷首与 proposal/README.md 已同步标注 P06-2 自检通过待独立验收。
   - impact-predict 补登记了 3 份 P-06 落地前历史探针的预期变化（p29b_spun_write_all_equiv.jn 因内建 FmtError/FmtWrite/Display 落地报 E0317，b2.jn 与 n07_fstring_not_yet.jn 因插值语法落地转通过），impact_scan 预测外变化为 0。
@@ -145,6 +157,11 @@
   - impact-predict 已按返工要求补列入 sound/s01、sound/s02（expected_new_reject）与 sound/s03、neg/lex_n9.jn（expected_other_change），impact_scan 预测外变化为 0；G-62 详情卡已追加返工自检轨迹，保持待验收。
   - 按 RW-4 更新 docs/ledger/compiler.md 中 D480 总览状态为待验收并在状态轨迹追加“→ **已修，待独立验收**”（仅改 D480，未碰其他条目），并在任务日志写明上轮 checkAssign 改动顺手根本修复了基线既有健全性缺陷 D480。
   - 导出副本撤回变异实测 V2（关闭 call.ts#isStdFmtSinkInterp）与 V4（撤回 bind.ts#checkAssign 外层 callReserve 检查）均以退出码 1 立即击杀；impact-predict 补列 s04 及 rework/r01..r04 后 impact_scan 预测外变化为 0。
+  - D480 是基线既有缺陷，不计入 soundness_defects：调用实参里的块对同一调用已借出的位置赋值时，检查器漏检。本单已根本修复，并由 E0106-N112～N116 锁住，随本单关闭；复合赋值和下标赋值两种变体已用留出探针 r05 实测修复，但没有单独的门禁语料。
+  - 门禁盲区：fuzz 不生成插值串，也不生成实参块内赋值，这两条路径目前只靠 spec_corpus 和 T6 锁住。
+  - 32 位 C99 未实测：本机缺 32 位 C 头文件，主控 E48 的 32 位档同样跳过。
+  - 两处既有保守口径，不属于本单问题：字段不敏感（mut hd.sb 与读 hd.n 同调用报 E0106）；数组长度位写插值串报 E0344，不报 E0105。
+  - 实施方在返工 2 中改写了 D480 总览行的末列处置文字，内容延续、状态轨迹完整；提醒后续只改短状态。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §1 红线 / 要求物理 0 重叠严禁触碰 compiler/src/fv/** / 实测 compiler/src/fv/vir_lower.ts:362 对 Core.Expr 有无 default 的穷尽 switch，新增 InterpStringExpr 节点必然导致 tsc(E19) 编译失败 / 已按协作规范在第 0 步停单报 NEED_HUMAN 请用户裁定放行 6 行补齐或暂停等待并行批合入
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2–§4 编写口径 / 要求以 P-06 v2.2 为权威上位依据但正文摘要多处偏离 / 实核发现在浮点格式、FmtError 变体、Display 方法名、StringBuf 布局与 API、truncate、into_string 回退、Debug 摘要及 error 输出共 8 处与已拍板 P-06 v2.2 矛盾 / 已按 AGENTS.md 铁律 1 逐项举证并在第 0 步停单报 NEED_HUMAN 请用户统一确认口径

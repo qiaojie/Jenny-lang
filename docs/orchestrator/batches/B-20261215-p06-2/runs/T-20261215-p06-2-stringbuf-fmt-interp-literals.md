@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-p06-2
-- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：21a06862
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h37m（Agent 2h35m + 测试 1h2m）；消耗：agy 5.86M · claude 28.12M ($11.48)
+- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：7be9ac12
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h42m（Agent 2h38m + 测试 1h3m）；消耗：agy 5.86M · claude 30.75M ($12.78)
 
 ## 状态迁移
 
@@ -24,6 +24,7 @@
 | 2026-12-15 17:21:26 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：首轮的问题是 flow.ts 剥掉了外层调用预约，造成健全性缺陷，这个根因已根本修复。本轮只缺两条已落地逻辑的测试锁：sink 两阶段放行，以及 checkAssign 的预约检查。返工清单已写明用例形态和变红要求，实施线照做即可，不需要改代码或改规范。） |
 | 2026-12-15 17:32:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 391c3799 |
 | 2026-12-15 17:39:04 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
+| 2026-12-15 17:43:34 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（5002f82f，未推送） |
 
 ## 主控实测
 
@@ -31,13 +32,13 @@
 - verify：通过 @204e27d5（第 1 次，484.2s；regress 52/52）
 - 预检分步耗时：preflight 6s · regress 6m10s · regress --catalog 0s；合计 6m16s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 57s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 23s · fuzz --gc-fault 13s；合计 1m34s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 57s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 25s · fuzz --gc-fault 11s；合计 1m35s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173（+2） | 39 | 13 |
 - impact_scan：可比 6175 个，预测外 0 处
-- fuzz：种子 783879003，健全性缺陷 0/0
-- fuzz_gc_fault：种子 783879004，健全性缺陷 0/0
-- regress --full --fast：52/52（全量复用 PREFLIGHT 在 dd674473 上的实测；E16x --full --fast 本次实跑通过）
+- fuzz：种子 783879005，健全性缺陷 0/0
+- fuzz_gc_fault：种子 783879006，健全性缺陷 0/0
+- regress --full --fast：52/52（全量复用 PREFLIGHT 在 21a06862 上的实测；E16x --full --fast 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -49,6 +50,11 @@
 - impact-predict 已按返工要求补列入 sound/s01、sound/s02（expected_new_reject）与 sound/s03、neg/lex_n9.jn（expected_other_change），impact_scan 预测外变化为 0；G-62 详情卡已追加返工自检轨迹，保持待验收。
 - 按 RW-4 更新 docs/ledger/compiler.md 中 D480 总览状态为待验收并在状态轨迹追加“→ **已修，待独立验收**”（仅改 D480，未碰其他条目），并在任务日志写明上轮 checkAssign 改动顺手根本修复了基线既有健全性缺陷 D480。
 - 导出副本撤回变异实测 V2（关闭 call.ts#isStdFmtSinkInterp）与 V4（撤回 bind.ts#checkAssign 外层 callReserve 检查）均以退出码 1 立即击杀；impact-predict 补列 s04 及 rework/r01..r04 后 impact_scan 预测外变化为 0。
+- D480 是基线既有缺陷，不计入 soundness_defects：调用实参里的块对同一调用已借出的位置赋值时，检查器漏检。本单已根本修复，并由 E0106-N112～N116 锁住，随本单关闭；复合赋值和下标赋值两种变体已用留出探针 r05 实测修复，但没有单独的门禁语料。
+- 门禁盲区：fuzz 不生成插值串，也不生成实参块内赋值，这两条路径目前只靠 spec_corpus 和 T6 锁住。
+- 32 位 C99 未实测：本机缺 32 位 C 头文件，主控 E48 的 32 位档同样跳过。
+- 两处既有保守口径，不属于本单问题：字段不敏感（mut hd.sb 与读 hd.n 同调用报 E0106）；数组长度位写插值串报 E0344，不报 E0105。
+- 实施方在返工 2 中改写了 D480 总览行的末列处置文字，内容延续、状态轨迹完整；提醒后续只改短状态。
 
 ## 流程摩擦
 
