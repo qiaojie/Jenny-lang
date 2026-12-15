@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
-| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
+| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
 | T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
@@ -31,6 +31,8 @@
 | P05 | T-20261215-s1-1-cmp-mod | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run --fn 在 jrt 后端不显示也不校验函数返回值（返回非 0 仍记 p | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
 | P06 | T-20261215-s1-1-math-int | 【流程摩擦·claude-acceptance·独立验收与对齐基准】The std_test --holdout static check (checkHold | 低 | 已处理 | [issues/T-20261215-s1-1-math-int.md](issues/T-20261215-s1-1-math-int.md) | — |
 | P07 | T-20261215-s1-1-math-int | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run shares a single 1,000,000-step budge | 低 | 已处理 | [issues/T-20261215-s1-1-math-int.md](issues/T-20261215-s1-1-math-int.md) | — |
+| P08 | T-20261215-s1-1-math-float | claude 撞上额度上限（You've hit your weekly limit · resets 11pm (Asia/Tokyo)），自动等待至 202 | 低 | 已处理 | [issues/T-20261215-s1-1-math-float.md](issues/T-20261215-s1-1-math-float.md) | — |
+| P09 | T-20261215-s1-1-math-float | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test --holdout 的留出静态检查（checkHoldoutStatic） | 低 | 已处理 | [issues/T-20261215-s1-1-math-float.md](issues/T-20261215-s1-1-math-float.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -162,6 +164,23 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(3s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9s
 - **相关产出**：提交 `707f0875`
+
+#### 步骤 3：独立验收与对齐基准（额度上限，自动等待）（2026-12-15 21:23:43 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your weekly limit · resets 11pm (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-15 23:05:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 4：独立验收（PASS_WITH_NOTES）（2026-12-15 23:24:34 +09:00）
+
+- **做了什么**：这一单是盲写浮点小工具库（插值、角度换算、符号、中点、近似相等、高精度 e^x-1 和 ln(1+x)），实现正确，判定通过附注。我拿 181 个高精度参考值逐点比对，误差最大只有 1 个最小精度单位（1 ulp）；故意改坏实现的 17 种写法全部被测出来，其中 4 种精度退化只有我新写的探针能抓到，原蓝图测试抓不到。附注有三条：本机没有 32 位 C 工具链，32 位原生没跑；编码器唯一一次编译失败是编译器已登记的老缺陷 D484，已连续两单拖慢编码器；验收工具在浮点探针上又暴露两种误拒，其中一种会让工具直接崩溃，已追加到 D483。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 22m52s · 测试耗时 7s · Token 11.18M（in 140 / out 77.9k / think 19.0k / cache 10.88M） · $5.50 · 70 轮
+- **相关产出**：提交 `d32fc5d2` · [docs/tests/2026-12-15_s1_1_math_float_acceptance.md](../../../tests/2026-12-15_s1_1_math_float_acceptance.md) · [docs/tests/2026-12-15_s1_1_math_float_acceptance_probes/ctfe_fault_math_float.jn](../../../tests/2026-12-15_s1_1_math_float_acceptance_probes/ctfe_fault_math_float.jn)（共 6 个探针文件） · [docs/handoff/T-20261215-s1-1-math-float.md](../../../handoff/T-20261215-s1-1-math-float.md)
+
+#### 步骤 5：合入本地 std/s1-1-cmp-math 并关闭（2026-12-15 23:24:37 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 std/s1-1-cmp-math（f54f8f5e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f54f8f5e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -208,12 +227,20 @@
 
 #### T-20261215-s1-1-math-float · 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 5m59s（Agent 5m49s + 测试 9s）
-- **累计 Token 与费用**：agy 211.5k
+- **结论**：已完成并合入 origin/std/s1-1-cmp-math。
+- **总耗时拆解**：总 28m57s（Agent 28m41s + 测试 16s）
+- **累计 Token 与费用**：agy 211.5k · claude 13.34M ($6.97)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-float.md) · [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [详细流水](runs/T-20261215-s1-1-math-float.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 6 项）**：
+  - 台账只追加了状态轨迹，没有新领号：D483 补两种新形态（浮点字面量传给导入的泛型函数报 E0313；对导入常量取负让 std_test 留出静态检查抛 TyCoverageError 崩溃），D484 补 T: Float 形态，AF8 记同根第二次复发；全部在 merge-base 基线上 1:1 复现。
+  - D484 已连续两单（math-int、math-float）让 std_factory 编码器多花 1 轮编译自愈，建议提高排期，或先在 SKILL.md 补一句“泛型体内先把 (k).as<T>() 绑定到 val 再运算”。
+  - 32 位原生 C99 没跑（宿主 linux/arm64 缺 32 位头文件，--c99-bits32 on 失败关闭）；32 位只在 jrt 上验证过，按 R-Std-6，升 Production 前要在有 32 位工具链的宿主上复验。
+  - 蓝图测试覆盖面偏窄：expm1/ln_1p 的 4 种精度退化变异（M8/M9/M10/M18）在蓝图测试下全部存活，只有本单留出探针能杀。
+  - 4 刀存活变异都是等价变异（M7 NaN 判断、M12 lerp 单调夹取、M13 中点次正规分支、M19 ln_1p 的 x<-1 判断）；其中 M12 只影响外推 t>1，蓝图没有约定外推行为。
+  - 交接单与冻结蓝图有文字出入：signum(NaN) 的返回口径、approx_eq 遇无穷大时的口径（只在 eps=+inf 时有分歧）；验收以蓝图为准，实现与蓝图一致。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test --holdout 的留出静态检查（checkHoldoutStatic）不接受浮点字面量直接作导入泛型函数的实参，对导入常量取负还会让工具进程崩溃，而同一份探针用 jenny check / jenny run 都能通过；验收线只好把整份探针改成经具体宽度包装函数调用，并把 -PI 改写成 0.0 - PI，才跑进 C2（缺陷已追加到 D483）。
 
 #### T-20261215-s1-1-math-mod · 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收）
 
