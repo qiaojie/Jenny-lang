@@ -14,6 +14,7 @@ import {
   type TypeParam,
   moduleKeyOf,
   NON_CHILD_KEYS,
+  STD_PKG_ID,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { declKeyOfDecl, identName, nomName } from "../../sema/type_names.ts";
@@ -361,10 +362,17 @@ export function checkTraitImpl(
       continue;
     }
     if (mem.kind !== "FnDecl") continue;
-    // P-24/R8：Type 自身方法兜底按实体级目标匹配（`impl<T> W<T>` 的方法覆盖 `impl A for W<i32>`）
+    const isBuiltinDefault =
+      mem.attrs?.some(
+        (a) =>
+          a.name === "builtin" &&
+          a.args.some((arg) => arg.kind === "ident" && arg.text === "builtin_default"),
+      ) === true;
+    // P-24/R8：Type 自身方法兜底按实体级目标匹配（`impl<T> W<T>` 的方法覆盖 `impl A for W<i32>`）；
+    // P-06 v2.2：@builtin(builtin_default) 成员禁止由固有同名方法覆盖（由 E0317 重叠检验统一拦截，不叠报 E0511）
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name)
-      ?? inherentProviderFor(idx, mem.name, d.forType!) ?? undefined;
-    if (cand === undefined && (delegated || mem.body !== null)) continue; // delegate 合成 / trait 默认体兜底：不强制覆盖
+      ?? (isBuiltinDefault ? undefined : inherentProviderFor(idx, mem.name, d.forType!) ?? undefined);
+    if (cand === undefined && (delegated || mem.body !== null || isBuiltinDefault)) continue; // delegate 合成 / trait 默认体 / @builtin(builtin_default) 兜底：不强制覆盖
     if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!, idx)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);
       continue;
@@ -527,6 +535,10 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       if (d.attrs.some((a) => a.name === "operator")) {
         diag(dc, E0112, `\`@operator\` 只允许标注在 \`impl\` 或 \`trait\` 成员函数上，禁止标注在自由函数 \`${d.name}\` 上`, d.span);
       }
+      const sinkAttr = d.attrs.find((a) => a.name === "std_fmt_sink");
+      if (sinkAttr !== undefined && dc.in.file.pkgId !== STD_PKG_ID) {
+        diag(dc, E0112, `属性 \`@std_fmt_sink\` 仅限标准库包（\`ownerPkg === "<std>"\`）顶层自由函数声明使用，用户代码禁止使用（R16）`, sinkAttr.span);
+      }
       visitFn(dc, d);
       if (d.isConst === true) checkConstPurity(dc, d, "const_fn");
     } else if (d.kind === "StructDecl") {
@@ -621,7 +633,11 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
                 nomName(ft) === "literal" ||
                 BUILTIN_HOSTS.has(nomName(ft)) ||
                 NOMINAL_BUILTIN_TYPES.has(nomName(ft))));
-          if (isBuiltinTarget) {
+          const isErrBuiltinTarget =
+            (trName === "Display" || trName === "Debug") &&
+            ft.kind === "TypeName" &&
+            (nomName(ft) === "AnyError" || dc.in.idx.errors.has(nomName(ft)));
+          if (isBuiltinTarget && !isErrBuiltinTarget) {
             diag(dc, E0513, `孤儿 impl：内建 trait \`${trName}\` 与内建目标类型 \`${showType(dc, ft)}\` 均非当前包定义（next/01 §1.4）`, d.span);
           }
         }
@@ -658,8 +674,22 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           );
         }
       }
-      // S1-7：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写）；命中即 E0218
+      // S1-7 + P-06 v2.2：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写），并禁止手写 `impl Display` / `impl Debug`；命中即 E0218
       const ownerDecl = selfT.kind === "TypeName" ? dc.in.idx.enums.get(nomName(selfT)) : undefined;
+      if (d.forType !== null) {
+        const trNameErr = nomName(d.target);
+        const isErrTarget =
+          (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") ||
+          (selfT.kind === "TypeName" && nomName(selfT) === "AnyError");
+        if (isErrTarget && (trNameErr === "Display" || trNameErr === "Debug")) {
+          diag(
+            dc,
+            E0218,
+            `错误类型 \`${showType(dc, selfT)}\` 由编译器自动合成 \`${trNameErr}\` 实现，禁止手写 \`impl ${trNameErr}\`（R04 §1.1）`,
+            d.span,
+          );
+        }
+      }
       if (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") {
         for (const m of d.members) {
           if (m.kind === "FnDecl" && (SYNTH_ERROR_METHODS as readonly string[]).includes(m.name)) {
@@ -760,6 +790,10 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       const implConstParams = extractConstParams(dc, d.typeParams);
       for (const m of d.members) {
         if (m.kind === "FnDecl") {
+          const sinkAttr = m.attrs.find((a) => a.name === "std_fmt_sink");
+          if (sinkAttr !== undefined) {
+            diag(dc, E0112, `属性 \`@std_fmt_sink\` 仅限标准库顶层自由函数声明使用，禁止标注在 \`impl\` 方法 \`${m.name}\` 上（R16）`, sinkAttr.span);
+          }
           const implTraitMember = d.forType !== null ? traitMemberOf(dc.in.idx.traits.get(nomName(d.target)), m) : null;
           validateOperatorMethod(dc, m, ownerName, selfT, seenOperators, implKey, implTraitMember);
           if (operatorOf(m, implTraitMember) === "==") {
@@ -804,6 +838,10 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           diag(dc, E0228, `\`drop\` 成员非法：${dropIllegalReason(m, "trait")}`, m.span);
         }
         if (m.kind === "FnDecl") {
+          const sinkAttr = m.attrs.find((a) => a.name === "std_fmt_sink");
+          if (sinkAttr !== undefined) {
+            diag(dc, E0112, `属性 \`@std_fmt_sink\` 仅限标准库顶层自由函数声明使用，禁止标注在 \`trait\` 方法 \`${m.name}\` 上（R16）`, sinkAttr.span);
+          }
           validateOperatorMethod(dc, m, "Self", null, null);
           visitFn(dc, m, m.params.some((p) => p.isSelf) ? selfTy : null, trBounds, trSets, trConstParams);
           if (m.isConst === true) {

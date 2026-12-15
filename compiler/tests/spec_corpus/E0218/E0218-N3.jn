@@ -1,0 +1,13 @@
+// case: E0218-N3
+// spec: reference/04_errors_and_effects.md §2.3 (P-06 v2.2 §3.3.2)
+// expect: E0218
+// mode: run
+// milestone: M2
+
+error MyErr { Boom = "boom" }
+
+impl Display for MyErr {
+  pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    return out.write_str("custom")
+  }
+}

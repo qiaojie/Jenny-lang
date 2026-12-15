@@ -1753,6 +1753,8 @@ export function rebindTraitContractExpr(
       case "NullExpr":
       case "ErrorExpr":
         return withMeta(e);
+      case "InterpStringExpr":
+        return withMeta({ ...e, slots: e.slots.map((s) => rwExpr(s, active)) });
       case "IdentExpr": {
         const nextName = e.declKey === undefined ? (active.get(e.name) ?? e.name) : e.name;
         const base = nextName !== e.name ? { ...e, name: nextName } : e;

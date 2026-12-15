@@ -51,10 +51,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（154 条产生式无一遗漏；2026-12-14 P-06 v2.2 P06-1 增 RawStringLit；此前 153：P-23b v1.2） ---------
-test("覆盖表条目 = 154 条产生式全集（A.8 八条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（155 条产生式无一遗漏；2026-12-15 P-06 v2.2 P06-2 增 InterpStringExpr；此前 154：P06-1 RawStringLit） ---------
+test("覆盖表条目 = 155 条产生式全集（A.8 八条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 154);
+  assert.equal(all.size, 155);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -614,6 +614,39 @@ test("P06-1 同行多语句交互：多行反引号串后同行无 `;` 报 E0105
   const ok = M("fn f() -> i64 {\n  val a: literal = `\n    hi\n  `\n  val b: i64 = 1\n  return b\n}");
   const ro = parse(ok, "<p06-semi-ok>.jn");
   assert.deepEqual(ro.diagnostics, [], fmtDiags(ro.diagnostics));
+});
+
+test("P06-2 插值解析、AST 往返恒等与非表达式位拒收（E0105）", () => {
+  const src = M(
+    `fn show(x: i32, s: str) -> String {\n` +
+      `  val a: str = f"static {{ok}}"\n` +
+      `  val b: String = f"x={x + 1}, s={s}"\n` +
+      `  val c: String = f"nest={f"in={x}"}"\n` +
+      `  val d: String = f\`\n` +
+      `    line1 {x}\n` +
+      `    C:\\path\\{s}\n` +
+      `  \`\n` +
+      `  return d\n` +
+      `}`,
+  );
+  const first = parse(src, "<p06-2-rt-1>.jn");
+  assert.deepEqual(first.diagnostics, [], fmtDiags(first.diagnostics));
+  const printed = printModule(first.ast);
+  const second = parse(printed, "<p06-2-rt-2>.jn");
+  assert.deepEqual(second.diagnostics, [], `插值打印回读报错：\n${printed}\n${fmtDiags(second.diagnostics)}`);
+  assert.ok(astEquivalent(first.ast, second.ast), `插值往返后 AST 不等价：\n${printed}`);
+
+  // 非表达式位拒收 f"..." / f`...`
+  const badCases: readonly (readonly [string, string])[] = [
+    ["import c", M(`import c f"libfoo.so" as foo`)],
+    ["ErrorVariant", M(`error E {\n  Bad = f"msg"\n}`)],
+    ["BlueprintTest", M(`test f"case" {\n  val x = 1\n}`)],
+    ["empty slot", M(`fn bad() -> String { return f"{}" }`)],
+  ];
+  for (const [label, code] of badCases) {
+    const r = parse(code, `<p06-2-bad-${label}>.jn`);
+    assert.ok(r.diagnostics.length > 0, `${label} 应拒收插值字面量并报诊断`);
+  }
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

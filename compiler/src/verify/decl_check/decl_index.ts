@@ -100,6 +100,7 @@ export interface DeclIndex {
   readonly implConsts: Map<string, { entity: ImplEntity; decl: ConstDecl }[]>; // member → impl 常量提供者（P-24 §7 宿主实参路径）
   readonly assocCands: Map<string, { entity: ImplEntity; binding: AssocTypeBinding }[]>; // "${bucket}.${assocName}" → impl 关联类型绑定
   readonly explicitEq: Set<string>;
+  readonly explicitDebug: Set<string>;
   readonly rawTypeAliases: Map<string, TypeAliasDecl>;
   readonly typeAliases: Map<string, TypeAliasDecl>; // ValueTypeAlias
   readonly typeSets: Map<string, readonly TypeExpr[]>; // TypeSetAlias（含内建 Int/UInt/Float/Numeric）：成员存完整类型（台账 D189，`W<i64> | i64` 的实例成员不丢实参）
@@ -159,6 +160,7 @@ export function buildIndex(
   const impls = new Map<string, Set<string>>();
   const customDrops = new Set<string>();
   const explicitEq = new Set<string>();
+  const explicitDebug = new Set<string>();
   const rawTypeAliases = new Map<string, TypeAliasDecl>();
   const typeAliases = new Map<string, TypeAliasDecl>();
   const typeSets = new Map<string, readonly TypeExpr[]>(
@@ -235,6 +237,7 @@ export function buildIndex(
     implConsts: new Map(),
     assocCands: new Map(),
     explicitEq,
+    explicitDebug,
     rawTypeAliases,
     typeAliases,
     typeSets,
@@ -265,7 +268,7 @@ export function buildIndex(
     const d = BASE_BUILTIN_INDEX.decls.structs[sName];
     if (d) idx.structs.set(sName, d as unknown as StructDecl);
   }
-  for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone"] as const) {
+  for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone", "FmtWrite", "Display", "Debug"] as const) {
     const d = BASE_BUILTIN_INDEX.decls.traits[tName];
     if (d) idx.traits.set(tName, d as unknown as TraitDecl);
   }
@@ -387,6 +390,7 @@ export function buildIndex(
         const key = nomName(d.target);
         if (!idx.impls.has(key)) idx.impls.set(key, new Set());
         idx.impls.get(key)!.add(owner);
+        if (key === "Debug") idx.explicitDebug.add(owner);
       }
     }
   }

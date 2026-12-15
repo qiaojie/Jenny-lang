@@ -239,6 +239,12 @@
 
 `{ ptr: *const u8, len: 62bit, tag: 2bit = 0b00 }`（32 位为 30bit `len`）；`literal` 可隐式零成本退化为 `str`，`String` 经 `.as_str()` 零成本取 `str` 借用视图（不隐式退化）；`IsView(str)` 为真，溯源与逃逸规则见 [`R09`](./09_views_and_origin.md)。只读文本参数的规范写法一律是 `str`。
 
+### 3.4 `StringBuf`（$3P$ 预置 RC 头的可变 UTF-8 字符串构建器）
+
+- **物理布局与标记特征**：$3P$ 值类型 `{ data: raw(mut) u8, len_and_flags: usize, cap: isize }`（64 位 24B / 对齐 8B，32 位 12B / 对齐 4B；`len_and_flags` 位编码 `[ is_ascii : 1 (bit W-1) | 0 : 1 | byte_len : W-2 ]` 与 `String`/`str` 同构），满足 `UniqueMove ∧ NeedsDrop ∧ ¬IsView ∧ Boxable ∧ Send ∧ Sync ∧ ¬ArenaStorable ∧ ¬FfiSafe`；底层非空缓冲区按 `8 + cap` 字节（`align = 8`）分配，`data` 指向 `raw_block + 8` 预置 8B `String` 头空间；`cap == 0` 指向静态空串不分配堆块；
+- **`is_ascii` 增量维护**：初始为 `1`，`push_str`/`push_char` 增量按位与维护，`clear()` 与 `truncate(0)` 重置为 `1`，其余 `truncate(new_len)` 单向保守保留原位（绝不重扫字节）；
+- **零拷贝视图与强制尺寸对齐冻结**：`as_str(self) -> str` 与 `as_bytes(self) -> []u8` 标 `ret_view = "selfPlace"`，存活期冻结 `self`（修改或消费报 `E0202`）；`into_string(own self) -> String` 在 `len == 0` 时释放旧块返回静态空串，在 `len > 0 && cap == len` 时 $O(1)$ 原地写头 `{ rc = 1, hash_cache = 0 }` 冻结为 `0b01` RC `String`，在 `len > 0 && cap > len` 时强制收缩至精确 `8 + byte_len` 字节（`__jn_try_realloc`，失败回退精确分配拷贝并释放旧块，与 [`RT-Vol.1 §2.2–§2.3`](../runtime/01_allocator_and_string_rt.md) `__jn_str_release` 释放尺寸 100% 闭合）；`StringBuf.hash` 与同字节序列的 `String`/`str`/`literal` 产出完全相等的 32 位非零全雪崩哈希。
+
 ---
 
 ## 4. `struct`：字段默认值、内存布局与三态接收者

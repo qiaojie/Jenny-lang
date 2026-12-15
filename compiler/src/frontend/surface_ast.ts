@@ -172,6 +172,7 @@ export interface ErrorUnion extends Node {
 
 export type Expr =
   | LiteralExpr
+  | InterpStringExpr
   | IdentExpr
   | SelfExpr
   | ResultExpr
@@ -208,6 +209,12 @@ export interface LiteralExpr extends Node {
   readonly kind: "LiteralExpr";
   readonly litKind: "int" | "float" | "string" | "char" | "bool";
   readonly value: string; // 源码原文（raw），供 Printer 往返
+}
+/** 双形态插值字符串表达式 `f"..."` / `` f`...` ``（P-06 v2.2 §3.1.2，仅限 PrimaryExpr） */
+export interface InterpStringExpr extends Node {
+  readonly kind: "InterpStringExpr";
+  readonly parts: readonly string[];
+  readonly slots: readonly Expr[];
 }
 export interface IdentExpr extends Node {
   readonly kind: "IdentExpr";

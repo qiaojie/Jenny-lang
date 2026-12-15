@@ -159,8 +159,15 @@ export function enumerateImplProviders<TEnt extends ImplProviderEntityBase>(
       const tr = lookupTrait(ent);
       if (tr !== undefined) {
         for (const tm of tr.members) {
-          if (tm.kind !== "FnDecl" || tm.body === null || ownFns.has(tm.name)) continue;
-          if (input.inherentCover !== undefined && input.inherentCover(ent, tm.name) !== null) continue;
+          const isBuiltinDef =
+            tm.kind === "FnDecl" &&
+            tm.attrs?.some(
+              (a) =>
+                a.name === "builtin" &&
+                a.args.some((arg) => arg.kind === "ident" && arg.text === "builtin_default"),
+            ) === true;
+          if (tm.kind !== "FnDecl" || (tm.body === null && !isBuiltinDef) || ownFns.has(tm.name)) continue;
+          if (!isBuiltinDef && input.inherentCover !== undefined && input.inherentCover(ent, tm.name) !== null) continue;
           provs.push({ entity: ent, fn: tm, viaDefault: true, op: opOfProv(ent, tm, true) });
         }
       }

@@ -204,6 +204,8 @@ function exprMayFailOrCall(e: Expr): boolean {
     case "TypeQueryExpr":
     case "ClosureExpr":
       return false;
+    case "InterpStringExpr":
+      return e.slots.length > 0;
     case "PropagateExpr":
     case "DivergeExpr":
     case "CallExpr":
@@ -832,6 +834,10 @@ class CleanupBuilder {
       case "NullExpr":
       case "TypeQueryExpr":
       case "ErrorExpr":
+        return;
+
+      case "InterpStringExpr":
+        for (const slot of e.slots) this.walkExpr(slot);
         return;
 
       case "OldExpr":

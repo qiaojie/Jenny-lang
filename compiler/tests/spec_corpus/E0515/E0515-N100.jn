@@ -1,0 +1,11 @@
+// case: E0515-N100
+// spec: reference/01_types_and_literals.md §1.5 (P-06 v2.2 §3.3.2 & §3.4.3)
+// expect: E0515
+// mode: run
+// milestone: M2
+
+struct Plain { pub x: i32 }
+
+fn bad(p: Plain) -> String {
+  return f"p={p}"
+}

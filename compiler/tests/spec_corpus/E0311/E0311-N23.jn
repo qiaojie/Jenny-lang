@@ -1,0 +1,9 @@
+// case: E0311-N23
+// spec: reference/01_types_and_literals.md §1.5 (P-06 v2.2 §3.4.3)
+// expect: E0311
+// mode: run
+// milestone: M2
+
+fn bad(x: i32) {
+  val s = f"v={x}"
+}

@@ -10,6 +10,7 @@ import type { ArenaRefType } from "../../core/arena_access.ts";
 import {
   lastTypeArgs,
   splitPkgModKey,
+  stdFmtSinkKindOf,
   stdMemIntrinsicOf,
   type CallArg,
   type CallExpr,
@@ -17,6 +18,7 @@ import {
   type EnumDecl,
   type Expr,
   type FnDecl,
+  type InterpStringExpr,
   type TypeExpr,
   type TypeName,
 } from "../../core/ast.ts";
@@ -67,9 +69,12 @@ import {
   emitNullableNullExpr,
   emitNullableUnwrapExpr,
   emitResultErrExpr,
+  emitResultIsOkExpr,
   emitResultOkExpr,
   ensureCloneFn,
+  ensureDisplayFn,
   ensureDropFn,
+  ensureFmtDispatchHelpers,
   traitVTableStructName,
   tryFindMonoOperator,
 } from "./emit_decl.ts";
@@ -729,6 +734,10 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
     const fnKey = unameOfKey(e.callee.declKey);
     const fnDecl = ctx.fns.get(fnKey);
     if (fnDecl !== undefined) {
+      const sinkKind = stdFmtSinkKindOf(fnDecl);
+      if (sinkKind !== null && e.args.length === 2 && e.args[1]!.value.kind === "InterpStringExpr") {
+        return emitStdFmtSinkInterpCall(ctx, sinkKind, e.args[0]!, e.args[1]!.value, requireResTy(), e.span, arenaCallScoped);
+      }
       const typeArgs = (e.inst?.call?.dictArgs ?? e.typeArgs ?? []).map((t) => ctx.substType(t));
       const mono = findMonoFreeFn(ctx, fnDecl, typeArgs, e.span);
       const resTy = hintResTy ?? monoReturnTypeOf(ctx, mono);
@@ -747,6 +756,10 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       const fnKey = unameOfKey(e.callee.declKey);
       const fnDecl = ctx.fns.get(fnKey);
       if (fnDecl !== undefined) {
+        const sinkKind = stdFmtSinkKindOf(fnDecl);
+        if (sinkKind !== null && e.args.length === 2 && e.args[1]!.value.kind === "InterpStringExpr") {
+          return emitStdFmtSinkInterpCall(ctx, sinkKind, e.args[0]!, e.args[1]!.value, requireResTy(), e.span, arenaCallScoped);
+        }
         const typeArgs = (e.inst?.call?.dictArgs ?? e.typeArgs ?? []).map((t) => ctx.substType(t));
         const mono = findMonoFreeFn(ctx, fnDecl, typeArgs, e.span);
         const resTy = hintResTy ?? monoReturnTypeOf(ctx, mono);
@@ -889,7 +902,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         return ownTempVal(ctx, r, resTy, "ba");
       }
     }
-    if (recvTy.kind === "TypeRef" && recvTy.ctor === "arena") {
+    if (recvTy.kind === "TypeRef" && recvTy.ctor === "arena" && fieldName !== "fmt_debug") {
       const resTy = requireResTy();
       const dArgs = e.args.map((a) => {
         const v = emitSingleCallArg(ctx, a, a.mode, arenaCallScoped);
@@ -901,7 +914,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         return ownTempVal(ctx, r, resTy, "aref");
       }
     }
-    if (recvTy.kind === "TypeRef" && recvTy.ctor === "handle") {
+    if (recvTy.kind === "TypeRef" && recvTy.ctor === "handle" && fieldName !== "fmt_debug") {
       const resTy = requireResTy();
       const dArgs = e.args.map((a) => {
         const v = emitSingleCallArg(ctx, a, a.mode, arenaCallScoped);
@@ -913,7 +926,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         return ownTempVal(ctx, r, resTy, "hndm");
       }
     }
-    if (recvTy.kind === "TypeRef" && recvTy.ctor === "gc") {
+    if (recvTy.kind === "TypeRef" && recvTy.ctor === "gc" && fieldName !== "fmt_debug") {
       if (recvTy.params.includes("weak") || ["weak", "downgrade", "clone", "eq", "hash"].includes(fieldName)) {
         const resTy = requireResTy();
         const dArgs = e.args.map((a) => {
@@ -1018,10 +1031,10 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       return ownTempVal(ctx, callStr, resTy, "dyn");
     }
 
-    // 2c-ii. 接收者自动解引用（heap / gc / borrow / arena @safe 直访；handle / gc(weak) 不解引用）
+    // 2c-ii. 接收者自动解引用（heap / gc / borrow / arena @safe 直访；handle / gc(weak) 不解引用；fmt_debug 对 gc/borrow/arena 不解引用）
     let effRecv = recvVal;
     let directGcPtrForGuard: string | null = null;
-    if (recvTy.kind === "TypeRef" && (recvTy.ctor === "heap" || (recvTy.ctor === "gc" && !recvTy.params.includes("weak")))) {
+    if (recvTy.kind === "TypeRef" && (recvTy.ctor === "heap" || (recvTy.ctor === "gc" && !recvTy.params.includes("weak") && fieldName !== "fmt_debug"))) {
       const innerTy = ctx.substType(recvTy.inner);
       const innerDesc = ctx.lowerLayout(innerTy);
       const p = ctx.nextTmp("__hrec_");
@@ -1029,14 +1042,14 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       if (recvTy.ctor === "gc") directGcPtrForGuard = `(void*)${p}`;
       effRecv = { expr: `(*${p})`, ty: innerTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
       recvTy = innerTy;
-    } else if (recvTy.kind === "TypeRef" && recvTy.ctor === "borrow") {
+    } else if (recvTy.kind === "TypeRef" && recvTy.ctor === "borrow" && fieldName !== "fmt_debug") {
       const innerTy = ctx.substType(recvTy.inner);
       const innerDesc = ctx.lowerLayout(innerTy);
       const p = ctx.nextTmp("__brec_");
       ctx.emitLine(`${innerDesc.cTypeName}* ${p} = (${innerDesc.cTypeName}*)((${recvVal.expr}).ptr);`);
       effRecv = { expr: `(*${p})`, ty: innerTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
       recvTy = innerTy;
-    } else if (recvTy.kind === "TypeRef" && recvTy.ctor === "arena") {
+    } else if (recvTy.kind === "TypeRef" && recvTy.ctor === "arena" && fieldName !== "fmt_debug") {
       const aTmp = ctx.nextTmp("__arec_");
       const aDesc = ctx.lowerLayout(recvTy);
       ctx.emitLine(`${aDesc.cTypeName} ${aTmp} = ${recvVal.expr};`);
@@ -1108,8 +1121,9 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
     };
     const isOwnSelfBuiltin =
       recvTy.kind === "TypeName" &&
-      (fieldName === "into_parent" || fieldName === "to_any_error") &&
-      (nomName(recvTy) === "AnyError" || ctx.errors.has(nomName(recvTy)) || ctx.errorCodeSetByOwner.has(nomName(recvTy)));
+      (((fieldName === "into_parent" || fieldName === "to_any_error") &&
+        (nomName(recvTy) === "AnyError" || ctx.errors.has(nomName(recvTy)) || ctx.errorCodeSetByOwner.has(nomName(recvTy)))) ||
+        (nomName(recvTy) === "StringBuf" && fieldName === "into_string"));
     if (isOwnSelfBuiltin) {
       if (effRecv.tempAliveFlag !== null) ctx.emitLine(`${effRecv.tempAliveFlag} = false;`);
       if (effRecv.sourceLocalAliveFlag !== null) ctx.emitLine(`${effRecv.sourceLocalAliveFlag} = false;`);
@@ -1169,6 +1183,57 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
   // 路径 6：任意闭包 / 函数值表达式调用 `(get_cb())(x)`
   const calleeVal = ctx.emitOps.emitExpr(ctx, e.callee);
   return emitIndirectFnCall(ctx, calleeVal, e.args, requireResTy(), e.span, e, arenaCallScoped);
+}
+
+/** P-06 v2.2 §3.1.2 #5：@std_fmt_sink("write" | "writeln") 两阶段流式块值降级（先左到右全求值槽、再借 out 流式写出，0 中间 String，返回 void ! FmtError） */
+function emitStdFmtSinkInterpCall(
+  ctx: C99CodegenCtx,
+  sinkKind: "write" | "writeln",
+  outArg: CallArg,
+  interp: InterpStringExpr,
+  resTy: TypeExpr,
+  span: SourceSpan,
+  arenaCallScoped: boolean,
+): EmittedVal {
+  const { fmtResC, fmtResDesc } = ensureFmtDispatchHelpers(ctx);
+  // ① 第一阶段：按左到右先求值全部插值槽（具名位置借用，右值进语句临时栈帧，LIFO 清理）
+  const evalSlots: { readonly tmpVar: string; readonly ty: TypeExpr; readonly dispFn: string }[] = [];
+  for (const slot of interp.slots) {
+    const sv = ctx.emitOps.emitExpr(ctx, slot);
+    const sTy = ctx.substType(sv.ty);
+    const sDesc = ctx.lowerLayout(sTy);
+    const dispFn = ensureDisplayFn(ctx, sTy);
+    const sTmp = ctx.nextTmp("__fslot_");
+    ctx.emitLine(`${sDesc.cTypeName} ${sTmp} = ${sv.expr};`);
+    evalSlots.push({ tmpVar: sTmp, ty: sTy, dispFn });
+  }
+  // ② 第二阶段：取得 out: mut dyn FmtWrite 并顺序流式写出
+  const outDynTy: TypeExpr = {
+    kind: "TypeDyn",
+    mode: "mut",
+    target: { kind: "TypeName", path: ["FmtWrite"], segArgs: [[]], span },
+    span,
+  };
+  const outVal = emitSingleCallArg(ctx, outArg, outArg.mode, arenaCallScoped, outDynTy);
+  const outVar = ctx.nextTmp("__fsout_");
+  const resVar = ctx.nextTmp("__fsres_");
+  ctx.emitLine(`jn_dyn_t ${outVar} = ${outVal.expr};`);
+  ctx.emitLine(`${fmtResC} ${resVar} = ${emitResultOkExpr(null, fmtResDesc)};`);
+  for (let i = 0; i < interp.parts.length; i++) {
+    const part = interp.parts[i]!;
+    if (part.length > 0) {
+      const litExpr = ctx.staticStringExpr(part);
+      ctx.emitLine(`if (${emitResultIsOkExpr(resVar)}) { ${resVar} = __jn_fmt_write_str(&${outVar}, ${litExpr}); }`);
+    }
+    if (i < evalSlots.length) {
+      const es = evalSlots[i]!;
+      ctx.emitLine(`if (${emitResultIsOkExpr(resVar)}) { ${resVar} = ${es.dispFn}(&${es.tmpVar}, &${outVar}); }`);
+    }
+  }
+  if (sinkKind === "writeln") {
+    ctx.emitLine(`if (${emitResultIsOkExpr(resVar)}) { ${resVar} = __jn_fmt_write_cstr(&${outVar}, "\\n", 1u); }`);
+  }
+  return ownTempVal(ctx, resVar, resTy, "fsink");
 }
 
 function findTraitMethodDecl(ctx: C99CodegenCtx, traitKey: string, methodName: string): FnDecl | null {

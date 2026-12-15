@@ -1,0 +1,11 @@
+// case: E0218-N6
+// spec: reference/04_errors_and_effects.md §2.3 (P-06 v2.2 §3.3.3)
+// expect: E0218
+// mode: run
+// milestone: M2
+
+impl Debug for AnyError {
+  pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    return out.write_str("any")
+  }
+}

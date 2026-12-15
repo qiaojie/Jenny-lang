@@ -36,6 +36,7 @@ export interface TokenSpec {
 /** Pratt nud 钩子（前缀/原子位置）；注册键为 token.value，字面量/标识符用
  *  NUD_LITERAL / NUD_IDENT 哨兵键（定义在本契约模块以避免运行期循环依赖） */
 export const NUD_LITERAL = "<literal>";
+export const NUD_INTERP = "<interp>";
 export const NUD_IDENT = "<ident>";
 export type NudHandler = (p: Parser, tok: Token) => Expr;
 /** Pratt led 钩子（中缀/后缀位置）；bp 由骨架按 §1.5 表查得后传入 */

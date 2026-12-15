@@ -1,0 +1,42 @@
+// case: E0515-P51
+// spec: reference/03_views_and_borrowing.md §1.2 (P-06 v2.2 §3.3.3)
+// expect: -
+// mode: run
+// milestone: M2
+
+struct SecretConn {
+  pub host: String,
+  arena: BumpArena,
+}
+
+struct Node {
+  pub val_n: i32,
+  pub next: heap? Node,
+}
+
+pub enum PubChoice { A(i32), B { x: bool } }
+enum PrivChoice { Secret(i32), Empty }
+
+fn need_dbg<T: Debug>(x: T, mut out: StringBuf) -> void ! FmtError {
+  return x.fmt_debug(out)
+}
+
+fn need_disp<T: Display>(x: T) -> String {
+  return x.to_string()
+}
+
+fn need_all_sb<T: Eq + Ord + Hash + Clone + Default + FmtWrite + Display + Debug>(x: T) -> u32 {
+  return x.hash()
+}
+
+fn ok_traits(c: SecretConn, n: Node, pc: PubChoice, pr: PrivChoice) -> void ! FmtError {
+  var sb: StringBuf = StringBuf.new()
+  need_dbg(c, mut sb)?
+  need_dbg(n, mut sb)?
+  need_dbg(pc, mut sb)?
+  need_dbg(pr, mut sb)?
+  val s: String = need_disp(sb)
+  val _h: u32 = need_all_sb(sb)
+  val _len: isize = s.len()
+  return
+}

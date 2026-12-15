@@ -1,0 +1,12 @@
+// case: E0119-N6
+// spec: reference/01_types_and_literals.md §1.5 (P-06 v2.2 §3.4.2)
+// expect: E0119
+// mode: run
+// milestone: M2
+
+fn bad(x: i32) -> String {
+  return f`
+    ok {x}
+  short
+    `
+}

@@ -169,6 +169,7 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   ArgList: nodes(["CallExpr", (n) => nonEmpty(n.args)]),
   Arg: nodes(["CallArg"]),
   PrimaryExpr: UNION,
+  InterpStringExpr: nodes(["InterpStringExpr"]),
   ConstBlockExpr: nodes(["ConstBlockExpr"]),
   TypeQueryExpr: nodes(["TypeQueryExpr"]),
   Literal: nodes(["LiteralExpr"]),

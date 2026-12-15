@@ -554,6 +554,8 @@ function exprMayHitSafepoint(u: UnitRootCtx, e: Expr): boolean {
     case "ConstBlockExpr":
     case "ErrorExpr":
       return false;
+    case "InterpStringExpr":
+      return e.slots.length > 0;
   }
 }
 
@@ -1190,6 +1192,10 @@ function walkExprRoots(
     case "NullExpr":
     case "TypeQueryExpr":
     case "ErrorExpr":
+      break;
+    case "InterpStringExpr":
+      for (const slot of e.slots) walkExprRoots(u, slot);
+      if (e.slots.length > 0) u.safepoints.push({ reason: "call", astNode: e, span: e.span, detail: "interp" });
       break;
   }
 }

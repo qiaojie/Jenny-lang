@@ -1,0 +1,15 @@
+// case: E0207-P42
+// spec: reference/03_views_and_borrowing.md §3.3 (P-06 v2.2 §3.4.3)
+// expect: -
+// mode: run
+// milestone: M2
+
+fn take_str(s: str) -> isize {
+  return s.len()
+}
+
+fn ok_interp_uses(x: i32) -> isize {
+  val owned: String = f"owned={x}"
+  val n1: isize = take_str(f"temp={x}")
+  return owned.len() + n1
+}

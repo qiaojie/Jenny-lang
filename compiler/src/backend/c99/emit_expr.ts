@@ -101,7 +101,10 @@ import {
   emitResultExtractOkExpr,
   emitResultIsOkExpr,
   emitResultOkExpr,
+  ensureDisplayFn,
+  ensureDropFn,
   ensureEqFn,
+  ensureFmtDispatchHelpers,
   ensureOrdFn,
   tryFindMonoOperator,
 } from "./emit_decl.ts";
@@ -239,6 +242,8 @@ function emitExprRaw(
   switch (e.kind) {
     case "LiteralExpr":
       return emitLiteralExpr(ctx, e, expectedTy);
+    case "InterpStringExpr":
+      return emitInterpStringExpr(ctx, e, expectedTy);
     case "IdentExpr":
       return emitIdentExpr(ctx, e, expectedTy);
     case "SelfExpr":
@@ -366,6 +371,67 @@ function emitLiteralExpr(ctx: C99CodegenCtx, e: Extract<Expr, { kind: "LiteralEx
   const clean = e.value.replace(/_/g, "").replace(/f(?:32|64)$/, "");
   const suf = desc.cTypeName === "float" ? "f" : "";
   return { expr: `((${desc.cTypeName})${clean}${suf})`, ty, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+}
+
+/** P-06 v2.2 §3.1.2 #3：插值字符串发射（0 槽退化为静态 literal；≥1 槽写 StringBuf，FmtError 转 FORMAT_ERROR_IN_MEMORY） */
+function emitInterpStringExpr(
+  ctx: C99CodegenCtx,
+  e: Extract<Expr, { kind: "InterpStringExpr" }>,
+  expectedTy?: TypeExpr,
+): EmittedVal {
+  const ty = exprTypeOf(ctx, e, expectedTy);
+  const tn = ty.kind === "TypeName" ? nomName(ty) : "";
+  if (e.slots.length === 0) {
+    const text = e.parts[0] ?? "";
+    const litExpr = ctx.staticStringExpr(text);
+    if (tn === "String") {
+      return ownTempVal(ctx, `__jn_str_from_view(${litExpr})`, ty, "slit");
+    }
+    return { expr: litExpr, ty, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+  }
+  const { fmtResC } = ensureFmtDispatchHelpers(ctx);
+  // ① 第一阶段：按左到右先求值全部插值槽（具名位置借用，右值进语句临时栈帧）
+  const evalSlots: { readonly tmpVar: string; readonly dispFn: string; readonly span: SourceSpan }[] = [];
+  for (const slot of e.slots) {
+    const sv = emitExpr(ctx, slot);
+    const sTy = ctx.substType(sv.ty);
+    const sDesc = ctx.lowerLayout(sTy);
+    const dispFn = ensureDisplayFn(ctx, sTy);
+    const sTmp = ctx.nextTmp("__islot_");
+    ctx.emitLine(`${sDesc.cTypeName} ${sTmp} = ${sv.expr};`);
+    evalSlots.push({ tmpVar: sTmp, dispFn, span: slot.span });
+  }
+  // ② 第二阶段：构造 StringBuf 并顺序写出
+  const sbTy: TypeExpr = { kind: "TypeName", path: ["StringBuf"], segArgs: [[]], span: e.span };
+  const sbOwned = ownTempVal(ctx, "__jn_strbuf_new()", sbTy, "isb");
+  const sbVar = sbOwned.expr;
+  const outVar = ctx.nextTmp("__iout_");
+  ctx.emitLine(`jn_dyn_t ${outVar} = { &${sbVar}, &__jn_strbuf_fmtwrite_vt.hdr };`);
+  for (let i = 0; i < e.parts.length; i++) {
+    const part = e.parts[i]!;
+    if (part.length > 0) {
+      const litExpr = ctx.staticStringExpr(part);
+      ctx.emitLine(`__jn_strbuf_push_str(&${sbVar}, ${litExpr});`);
+    }
+    if (i < evalSlots.length) {
+      const es = evalSlots[i]!;
+      const rTmp = ctx.nextTmp("__ires_");
+      ctx.emitLine(`${fmtResC} ${rTmp} = ${es.dispFn}(&${es.tmpVar}, &${outVar});`);
+      ctx.emitLine(`if (!${emitResultIsOkExpr(rTmp)}) {`);
+      ctx.emitLine(`  __jn_fault_recoverable(JN_FAULT_FORMAT_ERROR_IN_MEMORY, "Display.fmt_display returned FmtError in interpolation", ${ctx.siteLit(es.span)});`);
+      ctx.emitLine(`}`);
+    }
+  }
+  if (tn === "str") {
+    // Temp_stmt：StringBuf 保持 stmt temp 至语句末释放，返回 0 拷贝借用视图 str
+    return { expr: `__jn_strbuf_as_str(&${sbVar})`, ty, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+  }
+  // 默认 String：解除 StringBuf 清理旗标并执行收缩冻结（关 G-62）
+  if (sbOwned.tempAliveFlag !== null) {
+    ctx.emitLine(`${sbOwned.tempAliveFlag} = false;`);
+  }
+  const strTy: TypeExpr = { kind: "TypeName", path: ["String"], segArgs: [[]], span: e.span };
+  return ownTempVal(ctx, `__jn_strbuf_into_string(${sbVar})`, strTy, "istr");
 }
 
 export function emitIdentExpr(ctx: C99CodegenCtx, e: IdentExpr, expectedTy?: TypeExpr): EmittedVal {

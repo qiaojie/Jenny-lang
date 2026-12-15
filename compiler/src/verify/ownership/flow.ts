@@ -15,7 +15,7 @@ import { autoDeref, containsGuard, hasUnknown, isExclusiveViewCore, isView, peel
 import { collectMovedOutLocalArenas, emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind } from "../arena/index.ts";
 import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type FlowImpl, type FnDropFacts, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, bindingStorage, deferredIn, err, errGcView, gcCrossesEdge, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
 import { calleeKey, r4LocalsOf, isFromArenaTrivialObj, originSet, loanSet, guardSources, mayCarryGuard, noteAwaitWithGuards, tailGuards, guardFlowOut, hostLockTokens } from "./origin.ts";
-import { noteStmtHook, checkFrozen, exclusivePlace, withCallReserve } from "./freeze.ts";
+import { noteStmtHook, checkFrozen, exclusivePlace, withCallReserve, withoutTopCallReserve, reserveConflict } from "./freeze.ts";
 import { consumeInit, evalProducedValue, checkReturnArmTail, checkReturn, checkYield, noteMoved, copyPlace, ownPlace, alreadyMoved, checkPlaceWritable } from "./move.ts";
 import { checkArg, evalSiblings, checkCall } from "./call.ts";
 import { checkBind, checkAssign } from "./bind.ts";
@@ -194,6 +194,9 @@ function buildIntraModuleCallGraph(ctx: OwnershipFlowCtx, fns: readonly BcFn[]):
           return;
         case "seq":
           for (const x of e.exprs) walkExpr(x);
+          return;
+        case "interp":
+          for (const s of e.slots) walkExpr(s);
           return;
         case "struct":
         case "alloc":
@@ -1055,6 +1058,17 @@ export function checkExpr(ctx: OwnershipFlowCtx, fs: FlowState, e: BcExpr, dest:
   switch (e.kind) {
     case "literal":
     case "opaque":
+      break;
+    case "interp":
+      // P-06 v2.2 §3.1.2 #3 / #5：插值槽从左到右按只读借用求值（永不隐式移交 UniqueMove）；
+      // 先对外层调用预约做槽结果（PlaceRoot / Origin）冲突检验，拦截 fmt.write(mut sb, f"{sb}" / f"{sb.as_str()}" / f"{fmt.debug(sb)}") 报 E0106；
+      // 随后按两阶段语义剥离本层预约检查槽内表达式，使 fmt.write(mut sb, f"len={sb.len()}") 合法通过
+      for (const slot of e.slots) {
+        if (reserveConflict(ctx, slot, "read", slot.span)) continue;
+        withoutTopCallReserve(ctx, () => {
+          checkExpr(ctx, fs, slot, "value");
+        });
+      }
       break;
     case "ident":
     case "self": {

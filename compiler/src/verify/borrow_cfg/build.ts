@@ -733,6 +733,19 @@ function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
       return { kind: "literal", lit: e.litKind, span: e.span };
+    case "InterpStringExpr": {
+      const isTempStr =
+        e.slots.length > 0 &&
+        e.ty !== undefined &&
+        e.ty.kind === "TypeName" &&
+        nomName(e.ty) === "str";
+      return {
+        kind: "interp",
+        slots: e.slots.map((s) => buildBcExpr(bctx, s)),
+        isTempStr,
+        span: e.span,
+      };
+    }
     case "NullExpr":
       return { kind: "literal", lit: "null", span: e.span };
     case "ResultExpr":

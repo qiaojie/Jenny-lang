@@ -5,5 +5,12 @@
     783879000,
     783880000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 783879000,
+      "task_id": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-15T06:30:00Z"
+    }
+  ]
 }

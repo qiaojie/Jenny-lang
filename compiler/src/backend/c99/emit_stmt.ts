@@ -3686,7 +3686,8 @@ function emitPrintValueLines(ctx: C99CodegenCtx, varName: string, rawTy: TypeExp
     if (n === "char") return [`  printf("'%u'\\n", (unsigned)(${varName}));`];
     if (["i8", "i16", "i32", "i64", "isize"].includes(n)) return [`  printf("%lld\\n", (long long)(${varName}));`];
     if (["u8", "u16", "u32", "u64", "usize"].includes(n)) return [`  printf("%llu\\n", (unsigned long long)(${varName}));`];
-    if (n === "f32" || n === "f64") return [`  { jn_str_t __fs = __jn_str_to_string_f64((double)(${varName})); __jn_print_str(__fs, true); __jn_str_release(__fs); }`];
+    if (n === "f32") return [`  { jn_str_t __fs = __jn_str_to_string_f32((float)(${varName})); __jn_print_str(__fs, true); __jn_str_release(__fs); }`];
+    if (n === "f64") return [`  { jn_str_t __fs = __jn_str_to_string_f64((double)(${varName})); __jn_print_str(__fs, true); __jn_str_release(__fs); }`];
     if (n === "String" || n === "str" || n === "literal") {
       return [`  __jn_print_str(${varName}, true);`];
     }

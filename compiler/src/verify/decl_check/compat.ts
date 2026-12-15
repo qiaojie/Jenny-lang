@@ -86,7 +86,11 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
       ? liftIn(compatCo(dc, want.ok, act.ok), want)
       : lift(compatCo(dc, want.ok, act), { kind: "ResultLift", to: want });
     }
-    if (act.kind === "TypeResult") return null;
+    if (act.kind === "TypeResult") {
+      return want.kind === "TypeDyn" && nomName(want.target) === "Debug"
+        ? [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }]
+        : null;
+    }
     if (want.kind === "TypeNullable") {
       return act.kind === "TypeNullable"
       ? liftIn(compatCo(dc, want.inner, act.inner), want)
@@ -149,6 +153,9 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
   if (act.kind === "TypeRef") {
     // 句柄 / guard 不会脱壳成裸值（`val g: i64 = h.get()?` 是 E0345）；其余引用构造器 `heap T → T` 归 E0216
       if (act.ctor === "handle" || act.ctor === "borrow") {
+        if (want.kind === "TypeDyn" && nomName(want.target) === "Debug") {
+          return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
+        }
         if (unknownTypeName(dc, want)) { skip("compat/ref", unkCat(dc, want, act), `${act.ctor}→${showType(dc, want)}`); return OK; }
       return null;
     }

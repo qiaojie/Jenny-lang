@@ -36,6 +36,7 @@ import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
+import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
   evalSpinGenericCond,
   isBuiltinDeferredHost,
@@ -592,6 +593,11 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     },
   };
 
+  // P-06 v2.2：预装内建 Trait 声明（FmtWrite / Display / Debug 等）供 recordVTable 收集方法槽
+  for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone", "FmtWrite", "Display", "Debug"] as const) {
+    const bd = BASE_BUILTIN_INDEX.decls.traits[tName];
+    if (bd !== undefined) ctx.traits.set(tName, bd as unknown as TraitDecl);
+  }
   // D464（设计卡 FC-16）：先从 input.traits 预置配对 .jni 蓝图 Trait（保留契约），再合并 input.files
   if (input.traits !== undefined) {
     for (const [k, td] of input.traits) {
@@ -1304,6 +1310,115 @@ function recordDerivedTrait(
   }
 }
 
+const SYNTH_SPAN = { file: "<mono>", startLine: 0, startCol: 0, endLine: 0, endCol: 0 } as const;
+const STRBUF_TYPE_EXPR: TypeExpr = { kind: "TypeName", path: ["StringBuf"], segArgs: [[]], span: SYNTH_SPAN };
+const FMT_WRITE_TARGET: TypeName = { kind: "TypeName", path: ["FmtWrite"], segArgs: [[]], span: SYNTH_SPAN };
+
+/** 递归入队目标类型及其结构子分量上用户手写的 Display / Debug / FmtWrite impl 方法（用于插值、to_string 与自动合成 Debug） */
+function enqueueFmtTraitImpls(
+  ctx: MonoCtx,
+  rawTy: TypeExpr,
+  traitName: "Display" | "Debug" | "FmtWrite",
+  depth: number,
+  chain: readonly string[],
+  seen: Set<string>,
+): void {
+  const input = ctx.input;
+  const ty = input.typeAliases !== undefined && input.typeAliases.size > 0
+    ? expandAliasWithMap(rawTy, input.typeAliases)
+    : rawTy;
+  let tk: string;
+  try {
+    tk = `${traitName}|${serializeConcreteKey(ty, input.query, input.typeAliases)}`;
+  } catch {
+    return;
+  }
+  if (seen.has(tk)) return;
+  seen.add(tk);
+  recordTypeInstance(ctx, ty, new Set());
+  const owner = implTargetHeadKey(ty);
+  const hit = pickMatchingImpl(
+    ctx,
+    (ctx.traitImpls.get(traitName) ?? []).filter((x) => x.targetKey === owner || x.targetKey === "*"),
+    ty,
+    true,
+  );
+  if (hit !== null && hit !== undefined) {
+    const implEnv = bindImplTypeParams(ctx, hit.impl, ty, [], (x) => x);
+    for (const m of hit.impl.members) {
+      if (m.kind === "FnDecl" && m.body !== null && m.typeParams.length === 0) {
+        enqueueFn(ctx, m, [], depth + 1, chain, {
+          kind: "method",
+          ownerTypeKey: owner,
+          traitKey: traitName,
+          selfType: ty,
+          extraEnv: implEnv,
+          implDecl: hit.impl,
+        });
+      }
+    }
+    return;
+  }
+  if (traitName !== "Debug") return;
+  if (ty.kind === "TypeRef") {
+    if (ty.ctor === "heap") enqueueFmtTraitImpls(ctx, ty.inner, "Debug", depth, chain, seen);
+    return;
+  }
+  if (ty.kind === "TypeSlice" || ty.kind === "TypeArray") {
+    enqueueFmtTraitImpls(ctx, ty.elem, "Debug", depth, chain, seen);
+    return;
+  }
+  if (ty.kind === "TypeNullable") {
+    enqueueFmtTraitImpls(ctx, ty.inner, "Debug", depth, chain, seen);
+    return;
+  }
+  if (ty.kind === "TypeResult") {
+    enqueueFmtTraitImpls(ctx, ty.ok, "Debug", depth, chain, seen);
+    return;
+  }
+  if (ty.kind === "TypeTuple") {
+    for (const it of ty.items) enqueueFmtTraitImpls(ctx, it, "Debug", depth, chain, seen);
+    return;
+  }
+  if (ty.kind === "TypeName") {
+    const n = nomName(ty);
+    const targs = lastTypeArgs(ty);
+    if (n === "Vec" || n === "InlineBuf" || n === "SlotPut" || n === "Range" || n === "RangeInclusive") {
+      if (targs[0] !== undefined) enqueueFmtTraitImpls(ctx, targs[0], "Debug", depth, chain, seen);
+      return;
+    }
+    const st = input.query.structs.get(n);
+    if (st !== undefined && !(st.attrs?.some((a) => a.name === "builtin") ?? false)) {
+      const fenv = new Map<string, TypeExpr>();
+      st.typeParams.forEach((tp, idx) => {
+        if (targs[idx] !== undefined) fenv.set(tp.name, targs[idx]!);
+      });
+      for (const m of st.members) {
+        if (m.kind === "FieldDecl" && m.vis === "pub") {
+          const ft = substWithEnv(m.type, fenv, ty, input.query, st.typeParams, null);
+          enqueueFmtTraitImpls(ctx, ft, "Debug", depth, chain, seen);
+        }
+      }
+      return;
+    }
+    const en = input.query.enums.get(n);
+    if (en !== undefined && en.vis === "pub") {
+      const eenv = new Map<string, TypeExpr>();
+      en.typeParams.forEach((tp, idx) => {
+        if (targs[idx] !== undefined) eenv.set(tp.name, targs[idx]!);
+      });
+      for (const v of en.variants) {
+        for (const pt of v.tuplePayload ?? []) {
+          enqueueFmtTraitImpls(ctx, substWithEnv(pt, eenv, ty, input.query, en.typeParams, null), "Debug", depth, chain, seen);
+        }
+        for (const rf of v.recordPayload ?? []) {
+          enqueueFmtTraitImpls(ctx, substWithEnv(rf.type, eenv, ty, input.query, en.typeParams, null), "Debug", depth, chain, seen);
+        }
+      }
+    }
+  }
+}
+
 function recordVTable(ctx: MonoCtx, concreteRaw: TypeExpr, traitTarget: TypeName, depth: number, chain: readonly string[]): void {
   const input = ctx.input;
   let concrete = input.typeAliases !== undefined && input.typeAliases.size > 0
@@ -1410,6 +1525,14 @@ function recordVTable(ctx: MonoCtx, concreteRaw: TypeExpr, traitTarget: TypeName
     concreteType: concrete,
     implDecl: matchingImpl,
   });
+  if (traitKey === "Display") {
+    recordVTable(ctx, STRBUF_TYPE_EXPR, FMT_WRITE_TARGET, depth + 1, chain);
+    enqueueFmtTraitImpls(ctx, concrete, "Display", depth, chain, new Set());
+  } else if (traitKey === "Debug") {
+    enqueueFmtTraitImpls(ctx, concrete, "Debug", depth, chain, new Set());
+  } else if (traitKey === "FmtWrite") {
+    enqueueFmtTraitImpls(ctx, concrete, "FmtWrite", depth, chain, new Set());
+  }
 }
 
 /** 阶段 2：收集根入口种子（main / pub 导出 / 蓝图测试与断言 / 显式种子） */
@@ -1610,6 +1733,7 @@ function resolveCallAndOp(
     const recvConcreteRaw = recvRaw !== null ? subTy(recvRaw) : null;
     const isRefOwnBuiltin = (r: TypeExpr, mn: string): boolean => {
       if (r.kind !== "TypeRef") return false;
+      if (mn === "fmt_debug") return r.ctor !== "heap";
       if (r.ctor === "arena") return ["get", "get_mut", "get_opt", "set", "len", "at", "eq", "clone"].includes(mn);
       if (r.ctor === "handle") return ["get", "get_mut", "weak", "is_borrowed", "eq", "clone"].includes(mn);
       if (r.ctor === "gc") return ["weak", "downgrade", "upgrade", "is_alive", "eq", "hash", "clone"].includes(mn);
@@ -1662,6 +1786,16 @@ function resolveCallAndOp(
       if (mName === "cmp") recordDerivedTrait(ctx, "Ord", recvConcrete);
       if (mName === "clone") recordDerivedTrait(ctx, "Clone", recvConcrete);
       if (mName === "default") recordDerivedTrait(ctx, "Default", recvConcrete);
+      if (mName === "to_string") {
+        recordVTable(ctx, STRBUF_TYPE_EXPR, FMT_WRITE_TARGET, item.depth, item.chain);
+        enqueueFmtTraitImpls(ctx, recvConcrete, "Display", item.depth, item.chain, new Set());
+      } else if (mName === "fmt_display") {
+        enqueueFmtTraitImpls(ctx, recvConcrete, "Display", item.depth, item.chain, new Set());
+      } else if (mName === "fmt_debug") {
+        enqueueFmtTraitImpls(ctx, recvConcrete, "Debug", item.depth, item.chain, new Set());
+      } else if (mName === "write_char") {
+        enqueueFmtTraitImpls(ctx, recvConcrete, "FmtWrite", item.depth, item.chain, new Set());
+      }
     } else if (mName === "default" && resolvedStaticHead !== null) {
       // 关闭 D442：类型集泛型体内 `T.default()` 经 subTy 展开为具体类型后须同步登记派生 Default
       recordDerivedTrait(ctx, "Default", effectiveSelfTy ?? resolvedStaticHead);
@@ -1883,9 +2017,13 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
     if (c.kind === "ToDyn" || c.kind === "ToHeapDyn") {
       let eraseConcrete = subTy(c.eraseTy);
       // ToHeapDyn 与 gc/heap/borrow/arena → dyn 的 eraseTy 保留外层引用包装；虚表描述的是载荷的具体对象类型 T
+      // P-06 v2.2：擦除到 dyn Debug 时，gc/borrow/arena 必须保留外层引用形态以输出不透明摘要（不解引用），仅 heap T 透明下钻至 T
+      const isDebugErase = nomName(c.trait) === "Debug";
       if (
         eraseConcrete.kind === "TypeRef" &&
-        (eraseConcrete.ctor === "heap" || eraseConcrete.ctor === "gc" || eraseConcrete.ctor === "borrow" || eraseConcrete.ctor === "arena")
+        (isDebugErase
+          ? eraseConcrete.ctor === "heap"
+          : (eraseConcrete.ctor === "heap" || eraseConcrete.ctor === "gc" || eraseConcrete.ctor === "borrow" || eraseConcrete.ctor === "arena"))
       ) {
         eraseConcrete = eraseConcrete.inner;
       }
@@ -1900,6 +2038,19 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
     case "NullExpr":
     case "ErrorExpr":
       return;
+
+    case "InterpStringExpr": {
+      if (e.slots.length > 0) {
+        recordVTable(ctx, STRBUF_TYPE_EXPR, FMT_WRITE_TARGET, item.depth, item.chain);
+        for (const slot of e.slots) {
+          scanExpr(ctx, slot, item);
+          if (slot.ty !== undefined) {
+            enqueueFmtTraitImpls(ctx, subTy(slot.ty), "Display", item.depth, item.chain, new Set());
+          }
+        }
+      }
+      return;
+    }
 
     case "IdentExpr": {
       if (e.name === "jenny_rt_thread_enter") ctx.usage.hasThreadEnter = true;

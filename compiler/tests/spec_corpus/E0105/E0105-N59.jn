@@ -1,0 +1,9 @@
+// case: E0105-N59
+// spec: reference/01_types_and_literals.md §1.5 (P-06 v2.2 §3.4.1)
+// expect: E0105
+// mode: run
+// milestone: M2
+
+fn bad() -> String {
+  return f"empty {}"
+}

@@ -754,6 +754,11 @@ function inferExprType(
       }
       return null;
     }
+    case "InterpStringExpr":
+      return {
+        kind: "concrete",
+        typeName: e.slots.length === 0 ? "literal" : (e.ty?.kind === "TypeName" && e.ty.path[0] === "str" ? "str" : "String"),
+      };
     case "CallExpr": {
       const cal = e.callee;
       if (cal.kind === "IdentExpr") {
@@ -942,6 +947,29 @@ function scanExpr(
     }
   };
   switch (x.kind) {
+    case "InterpStringExpr": {
+      for (const slot of x.slots) {
+        const slotTy = inferExprType(slot, ctx, all, pkg, env, typeParams);
+        if (slotTy !== null) {
+          if (slotTy.kind === "concrete") {
+            const resolvedName = ctx.typeAliases.get(slotTy.typeName) ?? slotTy.typeName;
+            const recvForMatch = resolvedName !== slotTy.typeName ? { ...slotTy, typeName: resolvedName } : slotTy;
+            for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.fmt_display`) ?? [], recvForMatch, all)) {
+              addFullEdge(node, target, slot.span);
+              recordGenericCall(node, target, [], slot.span, ctx, all, pkg, env, typeParams, slotTy, undefined);
+            }
+          } else if (slotTy.kind === "dyn") {
+            addDynCallEffects(slotTy.traitName, slot.span, ctx, pkg, site);
+          } else if (slotTy.kind === "typeParam") {
+            if (!node.boundCalls.some((b) => b.tpName === slotTy.tpName && b.method === "fmt_display")) {
+              node.boundCalls.push({ tpName: slotTy.tpName, method: "fmt_display", span: slot.span });
+            }
+          }
+        }
+        scanExpr(node, ctx, all, pkg, slot, masked, env, typeParams);
+      }
+      return;
+    }
     case "CallExpr": {
       const cal = x.callee;
       if (cal.kind === "IdentExpr") {

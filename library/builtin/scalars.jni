@@ -772,6 +772,8 @@ impl Ord for i8 { pub fn cmp(self, other: i8) -> Ordering }
 impl Hash for i8 { pub fn hash(self) -> u32 }
 impl Default for i8 { pub fn default() -> i8 }
 impl Clone for i8 { pub fn clone(self) -> i8 }
+impl Display for i8 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for i8 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl i16 {
   pub fn to_string(self) -> String
@@ -856,6 +858,8 @@ impl Ord for i16 { pub fn cmp(self, other: i16) -> Ordering }
 impl Hash for i16 { pub fn hash(self) -> u32 }
 impl Default for i16 { pub fn default() -> i16 }
 impl Clone for i16 { pub fn clone(self) -> i16 }
+impl Display for i16 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for i16 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl i32 {
   pub fn to_string(self) -> String
@@ -940,6 +944,8 @@ impl Ord for i32 { pub fn cmp(self, other: i32) -> Ordering }
 impl Hash for i32 { pub fn hash(self) -> u32 }
 impl Default for i32 { pub fn default() -> i32 }
 impl Clone for i32 { pub fn clone(self) -> i32 }
+impl Display for i32 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for i32 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl i64 {
   pub fn to_string(self) -> String
@@ -1024,6 +1030,8 @@ impl Ord for i64 { pub fn cmp(self, other: i64) -> Ordering }
 impl Hash for i64 { pub fn hash(self) -> u32 }
 impl Default for i64 { pub fn default() -> i64 }
 impl Clone for i64 { pub fn clone(self) -> i64 }
+impl Display for i64 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for i64 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl u8 {
   pub fn to_string(self) -> String
@@ -1099,6 +1107,8 @@ impl Ord for u8 { pub fn cmp(self, other: u8) -> Ordering }
 impl Hash for u8 { pub fn hash(self) -> u32 }
 impl Default for u8 { pub fn default() -> u8 }
 impl Clone for u8 { pub fn clone(self) -> u8 }
+impl Display for u8 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for u8 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl u16 {
   pub fn to_string(self) -> String
@@ -1179,6 +1189,8 @@ impl Ord for u16 { pub fn cmp(self, other: u16) -> Ordering }
 impl Hash for u16 { pub fn hash(self) -> u32 }
 impl Default for u16 { pub fn default() -> u16 }
 impl Clone for u16 { pub fn clone(self) -> u16 }
+impl Display for u16 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for u16 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl u32 {
   pub fn to_string(self) -> String
@@ -1259,6 +1271,8 @@ impl Ord for u32 { pub fn cmp(self, other: u32) -> Ordering }
 impl Hash for u32 { pub fn hash(self) -> u32 }
 impl Default for u32 { pub fn default() -> u32 }
 impl Clone for u32 { pub fn clone(self) -> u32 }
+impl Display for u32 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for u32 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl u64 {
   pub fn to_string(self) -> String
@@ -1339,6 +1353,8 @@ impl Ord for u64 { pub fn cmp(self, other: u64) -> Ordering }
 impl Hash for u64 { pub fn hash(self) -> u32 }
 impl Default for u64 { pub fn default() -> u64 }
 impl Clone for u64 { pub fn clone(self) -> u64 }
+impl Display for u64 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for u64 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl f32 {
   pub fn to_string(self) -> String
@@ -1402,6 +1418,8 @@ impl f32 {
 
 impl Default for f32 { pub fn default() -> f32 }
 impl Clone for f32 { pub fn clone(self) -> f32 }
+impl Display for f32 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for f32 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl f64 {
   pub fn to_string(self) -> String
@@ -1465,6 +1483,8 @@ impl f64 {
 
 impl Default for f64 { pub fn default() -> f64 }
 impl Clone for f64 { pub fn clone(self) -> f64 }
+impl Display for f64 { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for f64 { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl bool {
   pub fn to_string(self) -> String
@@ -1481,6 +1501,8 @@ impl Ord for bool { pub fn cmp(self, other: bool) -> Ordering }
 impl Hash for bool { pub fn hash(self) -> u32 }
 impl Default for bool { pub fn default() -> bool }
 impl Clone for bool { pub fn clone(self) -> bool }
+impl Display for bool { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for bool { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 impl char {
   pub fn to_string(self) -> String
@@ -1503,6 +1525,8 @@ impl Ord for char { pub fn cmp(self, other: char) -> Ordering }
 impl Hash for char { pub fn hash(self) -> u32 }
 impl Default for char { pub fn default() -> char }
 impl Clone for char { pub fn clone(self) -> char }
+impl Display for char { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }
+impl Debug for char { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 // 5. 核心类型构造器关联声明（非 pub）
 @builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields")
@@ -1535,6 +1559,7 @@ impl<T> Slice<T> {
 impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
 impl<T: Ord> Ord for Slice<T> { pub fn cmp(self, other: []T) -> Ordering }
 impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u32 }
+impl<T: Debug> Debug for Slice<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(type_ctor, syntax = "mut []T", ownership = "View", layout = "fields")
 struct MutSlice<T> {
@@ -1581,6 +1606,8 @@ impl<T> MutSlice<T> {
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
 
+impl<T: Debug> Debug for MutSlice<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
+
 @builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")
 struct Array<T, const N: isize> {}
 
@@ -1622,6 +1649,7 @@ impl<T: Ord, const N: isize> Ord for Array<T, N> { pub fn cmp(self, other: [N]T)
 impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u32 }
 impl<T: Default, const N: isize> Default for Array<T, N> { pub fn default() -> [N]T }
 impl<T: Clone, const N: isize> Clone for Array<T, N> { pub fn clone(self) -> [N]T }
+impl<T: Debug, const N: isize> Debug for Array<T, N> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)")
 struct Nullable<T> {}
@@ -1636,6 +1664,7 @@ impl<T: Eq> Eq for Nullable<T> { pub fn eq(self, other: T?) -> bool }
 impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u32 }
 impl<T> Default for Nullable<T> { pub fn default() -> T? }
 impl<T: Clone> Clone for Nullable<T> { pub fn clone(self) -> T? }
+impl<T: Debug> Debug for Nullable<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(type_ctor, syntax = "(T0, T1, ...)", ownership = "Structural", layout = "fields")
 struct Tuple<...T> {
@@ -1648,6 +1677,7 @@ struct HeapBox<T> {
 }
 
 impl<T: Clone> Clone for HeapBox<T> { pub fn clone(self) -> heap T }
+impl<T: Debug> Debug for HeapBox<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 // 6. 公开区间结构体与内建类型查询算符
 @builtin(builtin_struct, ownership = "Structural", layout = "fields")
@@ -1668,6 +1698,7 @@ impl<T: Int> Range<T> {
 impl<T: Eq> Eq for Range<T> { pub fn eq(self, other: Range<T>) -> bool }
 impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u32 }
 impl<T: Clone> Clone for Range<T> { pub fn clone(self) -> Range<T> }
+impl<T: Debug> Debug for Range<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct RangeInclusive<T: Ord> {
@@ -1687,6 +1718,7 @@ impl<T: Int> RangeInclusive<T> {
 impl<T: Eq> Eq for RangeInclusive<T> { pub fn eq(self, other: RangeInclusive<T>) -> bool }
 impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u32 }
 impl<T: Clone> Clone for RangeInclusive<T> { pub fn clone(self) -> RangeInclusive<T> }
+impl<T: Debug> Debug for RangeInclusive<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(type_query, query = "sizeof")
 pub fn sizeof<T>() -> usize

@@ -50,6 +50,7 @@ export type CLayoutKind =
   | "ptr"
   | "slice"
   | "str"
+  | "strbuf"
   | "vec"
   | "inline_buf"
   | "bump_arena"
@@ -180,6 +181,7 @@ const BUILTIN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "BoundsError",
   "CastError",
   "StrError",
+  "FmtError",
   "ArenaError",
   "HandleError",
 ]);
@@ -860,6 +862,22 @@ function lowerBuiltinNominalLayout(
       cTypeName: "jn_str_t",
       logicalSize: 2 * P,
       cSize: 2 * P,
+      align: P,
+      isZst: false,
+      needsAlignAttr: P >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (declName === "StringBuf") {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "strbuf",
+      cTypeName: "jn_strbuf_t",
+      logicalSize: 3 * P,
+      cSize: 3 * P,
       align: P,
       isZst: false,
       needsAlignAttr: P >= 8,

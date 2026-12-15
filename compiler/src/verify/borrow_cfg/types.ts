@@ -375,7 +375,7 @@ export function storageClass(
         if (absBs.includes("SharedValue")) return "shared";
         return "unique";
       }
-      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "ArenaError") return "trivial";
+      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "ArenaError" || ty.name === "FmtError") return "trivial";
       if (ty.name === HANDLE_OWN || ty.name === GUARD_READ || ty.name === GUARD_MUT) return "unique";
       if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name) || ty.name === GC_WEAK || isRawSentinel(ty.name)) return "trivial";
       if (isStrongGcSentinel(ty.name)) return "shared";
@@ -386,7 +386,7 @@ export function storageClass(
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
-      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "InlineBuf" || ty.name === "AnyError" || ty.name === "BumpArena") return "unique";
+      if (ty.name === "Vec" || ty.name === "StringBuf" || ty.name === "SlotBuf" || ty.name === "InlineBuf" || ty.name === "AnyError" || ty.name === "BumpArena") return "unique";
       if (seen.has(ty.name)) return "trivial";
       const st = model.structs.get(ty.name);
       if (st !== undefined) {
@@ -500,7 +500,7 @@ export function hasUnknown(
       if (typeParams.has(ty.name)) return true;
       // FFI-1：raw T / raw(mut) T 恒为 TrivialCopy ∧ ¬IsView，哪怕内层为泛型形参 T 也不属未知
       if (isRawSentinel(ty.name)) return false;
-      if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") {
+      if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "StringBuf" || ty.name === "FmtError" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
       if (ty.name === "InlineBuf") {
@@ -689,7 +689,7 @@ export function isView(
       if (isRefSentinel(ty.name)) return false; // 句柄与 guard 是值，不是视图（载荷是视图已在类型层报 E0203）
       // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
       if (ty.name === "dyn" || ty.name === "mutdyn") return true;
-      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") return false;
+      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "StringBuf" || ty.name === "FmtError" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") return false;
       // FFI-1（P-39 §4）：内建 Phantom<T> 约束 T: NonView，自身不是视图
       if (ty.name === "Phantom" && !model.structs.has("Phantom")) return false;
       if (ty.name === "InlineBuf") {

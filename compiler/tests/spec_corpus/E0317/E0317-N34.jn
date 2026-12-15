@@ -1,0 +1,19 @@
+// case: E0317-N34
+// spec: reference/03_views_and_borrowing.md §1.2 (P-06 v2.2 §3.3.1)
+// expect: E0317
+// mode: run
+// milestone: M2
+
+struct S { pub x: i32 }
+
+impl S {
+  pub fn to_string(self) -> String {
+    return String.from_str("s")
+  }
+}
+
+impl Display for S {
+  pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    return out.write_str("s")
+  }
+}

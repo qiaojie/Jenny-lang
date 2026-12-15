@@ -85,6 +85,7 @@ impl<T> ArenaRef<T> {
 
 impl<T> Eq for ArenaRef<T> { pub fn eq(self, other: arena T) -> bool }
 impl<T> Clone for ArenaRef<T> { pub fn clone(self) -> arena T }
+impl<T> Debug for ArenaRef<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "arena(mut) T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")
 struct ArenaMutRef<T> {
@@ -103,6 +104,7 @@ impl<T> ArenaMutRef<T> {
 
 impl<T> Eq for ArenaMutRef<T> { pub fn eq(self, other: arena(mut) T) -> bool }
 impl<T> Clone for ArenaMutRef<T> { pub fn clone(self) -> arena(mut) T }
+impl<T> Debug for ArenaMutRef<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "arena str", ownership = "TrivialCopy", layout = "fields", stage = "vnext")
 struct ArenaStr {
@@ -123,6 +125,7 @@ impl ArenaStr {
 
 impl Eq for ArenaStr { pub fn eq(self, other: arena str) -> bool }
 impl Clone for ArenaStr { pub fn clone(self) -> arena str }
+impl Debug for ArenaStr { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "arena []T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")
 struct ArenaSlice<T> {
@@ -145,6 +148,7 @@ impl<T> ArenaSlice<T> {
 
 impl<T> Eq for ArenaSlice<T> { pub fn eq(self, other: arena []T) -> bool }
 impl<T> Clone for ArenaSlice<T> { pub fn clone(self) -> arena []T }
+impl<T> Debug for ArenaSlice<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 
 @builtin(ref_ctor, syntax = "arena(mut) []T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")
 struct ArenaMutSlice<T> {
@@ -168,4 +172,5 @@ impl<T> ArenaMutSlice<T> {
 
 impl<T> Eq for ArenaMutSlice<T> { pub fn eq(self, other: arena(mut) []T) -> bool }
 impl<T> Clone for ArenaMutSlice<T> { pub fn clone(self) -> arena(mut) []T }
+impl<T> Debug for ArenaMutSlice<T> { pub fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }
 ```

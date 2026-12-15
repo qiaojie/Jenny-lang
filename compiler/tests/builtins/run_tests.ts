@@ -769,8 +769,8 @@ pub fn entry() -> isize {
   assert.equal((v as { v: bigint }).v, 40n);
 });
 
-// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、17 变体 .name()、Eq/Hash 与 match 穷尽检查（2026-12-04 P-38 Q16 / P38-2：增 ExclusiveViolation；2026-11-27 S2.4-0：增 GcCycleLeakDetected；2026-11-26 G-37：两项长度故障并入 BadLength）
-test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、18 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
+// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、19 变体 .name()、Eq/Hash 与 match 穷尽检查（2026-12-15 P-06 v2.2 P06-2：增 FormatErrorInMemory；2026-12-04 P-38 Q16 / P38-2：增 ExclusiveViolation；2026-11-27 S2.4-0：增 GcCycleLeakDetected；2026-11-26 G-37：两项长度故障并入 BadLength）
+test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、19 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
   const src = `
 fn describe_fault(code: FaultCode) -> str {
   return code.name()
@@ -796,6 +796,7 @@ fn check_fault_code() -> isize {
   val n6: str = FaultCode.GcCycleLeakDetected.name()
   val n7: str = FaultCode.ExclusiveViolation.name()
   val n8: str = FaultCode.FfiBoundaryFault.name()
+  val n9: str = FaultCode.FormatErrorInMemory.name()
   if n1 != "DIVIDE_BY_ZERO" { return -5 }
   if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
   if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
@@ -804,6 +805,7 @@ fn check_fault_code() -> isize {
   if n6 != "GC_CYCLE_LEAK_DETECTED" { return -10 }
   if n7 != "EXCLUSIVE_VIOLATION" { return -11 }
   if n8 != "FFI_BOUNDARY_FAULT" { return -12 }
+  if n9 != "FORMAT_ERROR_IN_MEMORY" { return -13 }
 
   val tag: isize = match c1 {
     FaultCode.IntegerOverflow -> 0
@@ -824,6 +826,7 @@ fn check_fault_code() -> isize {
     FaultCode.GcCycleLeakDetected -> 15
     FaultCode.ExclusiveViolation -> 16
     FaultCode.FfiBoundaryFault -> 17
+    FaultCode.FormatErrorInMemory -> 18
   }
   return tag + 100
 }
@@ -1274,6 +1277,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     bool: `assert(mk_def<bool>() == false)`,
     char: `assert(mk_def<char>() == char.MIN)`,
     String: `assert(mk_def<String>().len() == 0)`,
+    StringBuf: `val dsb: StringBuf = mk_def<StringBuf>(); assert(dsb.len() == 0 && dsb.is_empty())`,
     str: `assert(mk_def<str>().len() == 0)`,
     literal: `assert(mk_def<literal>().len() == 0)`,
     Vec: `val dv: Vec<i64> = mk_def<Vec<i64>>(); assert(dv.len() == 0)`,
@@ -1303,6 +1307,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     bool: `assert(do_clone<bool>(true) == true)`,
     char: `assert(do_clone<char>('a') == 'a')`,
     String: `val x_s: String = String.from_str("hi"); val x_s2: String = do_clone<String>(x_s); assert(x_s == x_s2)`,
+    StringBuf: `var x_sb: StringBuf = StringBuf.from_str("hi"); val x_sb2: StringBuf = do_clone<StringBuf>(x_sb); x_sb.push_str("!"); assert(x_sb2.as_str() == "hi")`,
     literal: `val x_l: literal = "lit"; assert(do_clone<literal>(x_l) == "lit")`,
     Vec: `var x_v: Vec<i64> = Vec.new(); x_v.push(7); val x_v2: Vec<i64> = do_clone<Vec<i64>>(x_v); x_v[0] = 99; assert(x_v2[0] == 7)`,
     InlineBuf: `var x_ib: InlineBuf<i64, 4> = InlineBuf.new(); x_ib.push(7); val x_ib2: InlineBuf<i64, 4> = do_clone<InlineBuf<i64, 4>>(x_ib); x_ib[0] = 99; assert(x_ib2[0] == 7)`,
@@ -1320,6 +1325,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     StrError: `val x_se: StrError = StrError.InvalidUtf8Boundary; val x_se2: StrError = do_clone<StrError>(x_se); assert(x_se2 is StrError.InvalidUtf8Boundary)`,
     HandleError: `val x_he: HandleError = HandleError.Invalid; val x_he2: HandleError = do_clone<HandleError>(x_he); assert(x_he2 is HandleError.Invalid)`,
     ArenaError: `val x_ae: ArenaError = ArenaError.Invalid; val x_ae2: ArenaError = do_clone<ArenaError>(x_ae); assert(x_ae2 is ArenaError.Invalid)`,
+    FmtError: `val x_fe: FmtError = FmtError.CapacityExceeded; val x_fe2: FmtError = do_clone<FmtError>(x_fe); assert(x_fe2 is FmtError.CapacityExceeded)`,
     "handle T": `val x_wh: handle Node = null; assert(do_clone<handle Node>(x_wh) == null)`,
     Phantom: `val x_ph: Phantom<i64> = Phantom {}; assert(do_clone<Phantom<i64>>(x_ph) == x_ph)`,
   };
@@ -1579,13 +1585,14 @@ test("P32-1 T29（9A 来源别名消息锁定）：E0515 与 E0339 诊断消息�
 // T30：S2.3-1d 单一真值源防漂移锁定（FaultCode 变体数 / ArenaError 变体清单由 builtins.gen.ts 驱动）
 // ============================================================================
 test("S2.3-1d T30：FaultCode 变体布局与 gen.ts 内建错误表全部由 builtins.gen.ts 驱动，ArenaError.Borrowed 端到端可用", () => {
-  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-12-11 FFI-1 新增 FfiBoundaryFault，共 18 项）
-  assert.equal(FAULT_CODE_VARIANTS.length, 18);
+  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-12-15 P06-2 新增 FormatErrorInMemory，共 19 项）
+  assert.equal(FAULT_CODE_VARIANTS.length, 19);
   assert.ok(FAULT_CODE_VARIANTS.includes("BadLength"));
   assert.ok(FAULT_CODE_VARIANTS.includes("ArenaStaleAccess"));
   assert.ok(FAULT_CODE_VARIANTS.includes("GcCycleLeakDetected"));
   assert.ok(FAULT_CODE_VARIANTS.includes("ExclusiveViolation"));
   assert.ok(FAULT_CODE_VARIANTS.includes("FfiBoundaryFault"));
+  assert.ok(FAULT_CODE_VARIANTS.includes("FormatErrorInMemory"));
   const ae = BUILTIN_ERRORS_ALL.find((e) => e.name === "ArenaError");
   assert.ok(ae !== undefined);
   assert.deepEqual([...ae.variants], ["Invalid", "Borrowed"]);

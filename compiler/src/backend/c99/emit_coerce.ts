@@ -301,18 +301,23 @@ export function applyCoercions(
           break;
         }
         if (cur.ty.kind === "TypeDyn") break;
+        const isDebugTrait = nomName(c.trait) === "Debug";
         const eraseTy =
           rawErase.kind === "TypeRef" &&
-          (rawErase.ctor === "heap" || rawErase.ctor === "gc" || rawErase.ctor === "borrow" || rawErase.ctor === "arena")
+          (isDebugTrait
+            ? rawErase.ctor === "heap"
+            : (rawErase.ctor === "heap" || rawErase.ctor === "gc" || rawErase.ctor === "borrow" || rawErase.ctor === "arena"))
             ? ctx.substType(rawErase.inner)
             : rawErase;
         const vt = findVTable(ctx, nomName(c.trait), eraseTy, span);
         let ptr: string;
-        if (cur.ty.kind === "TypeRef" && (cur.ty.ctor === "heap" || (cur.ty.ctor === "gc" && !cur.ty.params.includes("weak")))) {
+        if (cur.ty.kind === "TypeRef" && cur.ty.ctor === "heap") {
           ptr = `(void*)(${cur.expr})`;
-        } else if (cur.ty.kind === "TypeRef" && cur.ty.ctor === "borrow") {
+        } else if (!isDebugTrait && cur.ty.kind === "TypeRef" && cur.ty.ctor === "gc" && !cur.ty.params.includes("weak")) {
+          ptr = `(void*)(${cur.expr})`;
+        } else if (!isDebugTrait && cur.ty.kind === "TypeRef" && cur.ty.ctor === "borrow") {
           ptr = `(${cur.expr}).ptr`;
-        } else if (cur.ty.kind === "TypeRef" && cur.ty.ctor === "arena") {
+        } else if (!isDebugTrait && cur.ty.kind === "TypeRef" && cur.ty.ctor === "arena") {
           ptr = `(${cur.expr}).obj`;
         } else {
           ptr = materializePtr(ctx, cur, c.mut);

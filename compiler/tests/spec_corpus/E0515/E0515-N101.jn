@@ -1,0 +1,16 @@
+// case: E0515-N101
+// spec: reference/03_views_and_borrowing.md §1.2 (P-06 v2.2 §3.3.3)
+// expect: E0515
+// mode: run
+// milestone: M2
+
+struct PubArena { pub a: BumpArena }
+
+fn need_dbg<T: Debug>(x: T, mut sb: StringBuf) -> void ! FmtError {
+  return x.fmt_debug(sb)
+}
+
+fn bad(p: PubArena) -> void ! FmtError {
+  var sb: StringBuf = StringBuf.new()
+  return need_dbg(p, mut sb)
+}

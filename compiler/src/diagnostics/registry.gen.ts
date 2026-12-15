@@ -243,6 +243,7 @@ export const PANIC_NAMES: readonly string[] = [
   "GC_CYCLE_LEAK_DETECTED",
   "EXCLUSIVE_VIOLATION",
   "FFI_BOUNDARY_FAULT",
+  "FORMAT_ERROR_IN_MEMORY",
   "MATCH_NO_ARM_HIT",
   "GUARD_ELSE_NOT_DIVERGING",
 ];
@@ -267,4 +268,5 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   GC_CYCLE_LEAK_DETECTED: "轻微",
   EXCLUSIVE_VIOLATION: "可恢复",
   FFI_BOUNDARY_FAULT: "致命",
+  FORMAT_ERROR_IN_MEMORY: "可恢复",
 };

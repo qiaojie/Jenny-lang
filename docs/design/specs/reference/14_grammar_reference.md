@@ -143,13 +143,17 @@
    - **单行态**（归一化后不含 `\n`）：不做空白裁剪，原样保留全部字节；
    - **多行态**（归一化后按 `\n` 切分为 $[L_0, L_1, \dots, L_m]$，$m \ge 1$）：① 首行 $L_0$ 仅含水平空白（`0x20` / `0x09`）时丢弃 $L_0$，含非空白时保留且不剥缩进；② 强制要求末行 $L_m$ 仅含水平空白（闭合 `` ` `` 独占一行），确立基准前缀 $P_{\text{base}} = L_m$ 并丢弃 $L_m$，末行含非空白字符报 `E0119_MULTILINE_STRING_INDENT`；③ 正文行 $L_1 \dots L_{m-1}$ 中仅含水平空白的行归一为空串 `""`，其余非空正文行须以 $P_{\text{base}}$ 为精确字节前缀并剥离前 $|P_{\text{base}}|$ 字节（缩进不足或 Space/Tab 混用不一致报 `E0119_MULTILINE_STRING_INDENT`）；④ 剥离完成后还原双反引号并按 `\n` 重连；
    - `.jni` 蓝图三反引号围栏内若出现 `>= 3` 个连续反引号独占行会按 CommonMark 提前闭合围栏，须将外层代码围栏加长至 4+ 反引号；
-6. **`literal` 是内建类型名而非字面量类别**，词法层无对应处理。
+6. **双形态插值字符串表达式**（`InterpStringExpr`，`f"..."` 与 `` f`...` ``，仅限值表达式 `PrimaryExpr` 位，**严禁进入 `Literal`、模式、`import`、属性实参、`ErrorVariant`、`BlueprintTest` 与 `const` 初值**，违者报 `E0105`）：
+   - 标识符 `f` 与紧随 `"` 或 `` ` `` 之间零空白间隔时触发（`f "..."` / `f("...")` 仍为普通标识符 `f`；不新增保留字）；
+   - 双写 `{{` / `}}` 转义为字面 `{` / `}`；单 `{` 进入嵌套插值槽，槽内禁止物理换行（`\n`/`\r`）与注释（`//`/`/* ... */`），空槽 `{}` / 孤立 `}` / 未闭合 `{` 一律报 `E0105`；
+   - 多行 `` f`...` `` 执行四步确定性管线（词法切分 → 换行归一化 → 槽作非空白原子占位符执行闭合 `` ` `` 独占行与 $P_{\text{base}}$ 精确前缀剥离，违者报 `E0119` → 静态文本段反转义）；
+7. **`literal` 是内建类型名而非字面量类别**，词法层无对应处理。
 
 ---
 
 ## 附录 A：完整 ISO EBNF
 
-> 本围栏为全语言 154 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
+> 本围栏为全语言 155 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -339,12 +343,14 @@ PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名�
                 | "." , "await" ;                        (* deferred，见 C01 §1 *)
 ArgList         = Arg , { "," , Arg } ;
 Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三态 f(mut x) / f(own x)，R08 §2.1；实参中的 own 按本修饰符解析，UnaryExpr 的前缀 own 只用于值位置 *)
-PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
+PrimaryExpr     = Literal | InterpStringExpr | Ident | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
                 | TypeQueryExpr
                 | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr | ConstBlockExpr
                 | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
                 | ArrayLit ;
+InterpStringExpr = ( 'f"' , { InterpTextChar | "{{" | "}}" | "{" , Expr , "}" } , '"' )
+                 | ( "f`" , { InterpRawChar | "``" | "{{" | "}}" | "{" , Expr , "}" } , "`" ) ;   (* 仅限 PrimaryExpr，禁入 Literal / Pattern / AttrArg / Const；槽内禁换行与注释，R01 §2.3 *)
 ConstBlockExpr  = "const" , Block ;   (* 内联编译期求值块，取代已退役 @spin expr，见 R19 §3 *)
 TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;
 Literal         = IntLit | FloatLit | StringLit | RawStringLit | CharLit | "true" | "false" ;

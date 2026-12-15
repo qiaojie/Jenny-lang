@@ -2762,6 +2762,30 @@ export function collectIter(
         continue;
       }
 
+      if (e.kind === "InterpStringExpr") {
+        retHintDep = true;
+        const h0 = curHint !== null ? (expandTypeAlias(dc, curHint) ?? curHint) : null;
+        const h1 = h0?.kind === "TypeResult" ? (expandTypeAlias(dc, h0.ok) ?? h0.ok) : h0;
+        const h2 = h1?.kind === "TypeNullable" ? (expandTypeAlias(dc, h1.inner) ?? h1.inner) : h1;
+        if (e.slots.length === 0) {
+          if (curConstrainedOnly) {
+            retVal = h2 !== null && literalCompat(dc, h2, "string") ? h2 : null;
+          } else {
+            retVal = h2 !== null && h2.kind === "TypeName" && STR_NAMES.has(nomName(h2)) ? h2 : nameTy("literal", e.span);
+          }
+          mode = "return";
+          continue;
+        }
+        const innerN = h2 !== null && h2.kind === "TypeName" ? nomName(h2) : null;
+        if (curConstrainedOnly) {
+          retVal = innerN === "str" || innerN === "String" ? h2 : null;
+        } else {
+          retVal = innerN === "str" ? nameTy("str", e.span) : nameTy("String", e.span);
+        }
+        mode = "return";
+        continue;
+      }
+
       if (e.kind === "NullExpr") {
         retVal = inferVar(freshNullVar(s, e));
         retHintDep = false;
@@ -3280,6 +3304,7 @@ export function solveInferExpr(
     // 快速路径：非容器/非壳/非字面量的常规表达式已可由 synthLeaf 直接定型时立即返回
     if (
       e.kind !== "LiteralExpr" &&
+      e.kind !== "InterpStringExpr" &&
       e.kind !== "NullExpr" &&
       e.kind !== "TupleExpr" &&
       e.kind !== "ArrayLitExpr" &&

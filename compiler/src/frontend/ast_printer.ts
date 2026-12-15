@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { NON_CHILD_KEYS } from "../core/ast.ts";
+import { encodeInterpStaticPart } from "../core/string_lit.ts";
 import { tableBp } from "../syntax/feature.ts";
 import type {
   Attribute,
@@ -286,6 +287,18 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
     case "LiteralExpr":
       s = e.value;
       break;
+    case "InterpStringExpr": {
+      let out = 'f"';
+      for (let i = 0; i < e.parts.length; i += 1) {
+        out += encodeInterpStaticPart(e.parts[i]!);
+        if (i < e.slots.length) {
+          out += `{${printExpr(e.slots[i]!, 0, ind)}}`;
+        }
+      }
+      out += '"';
+      s = out;
+      break;
+    }
     case "IdentExpr":
       s = e.name;
       break;

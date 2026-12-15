@@ -208,6 +208,7 @@ function nonViewBorrowOf(ctx: OwnershipCtx, e: BcExpr, name: string, viaNonView 
       return e.arms.some((arm) => arm.some(walkSt));
     }
     case "literal":
+    case "interp":
     case "opaque":
       return false;
     default:
@@ -427,7 +428,7 @@ function buildReserveEntry(ctx: OwnershipCtx, e: BcExpr, mode: "mut" | "read" | 
         if (cur.callee.kind === "field") collectImmediate(cur.callee.target);
         for (const a of cur.args) {
           const at = tyOf(ctx, a.expr);
-          if (at === null || isViewTy(ctx, at) || a.mode === "mut") collectImmediate(a.expr);
+          if (at === null || isViewTy(ctx, at) || a.mode === "mut" || toDyn(ctx, a.expr) !== null) collectImmediate(a.expr);
         }
         return;
       }
@@ -441,6 +442,14 @@ function buildReserveEntry(ctx: OwnershipCtx, e: BcExpr, mode: "mut" | "read" | 
       }
       if (cur.kind === "seq") {
         for (const x of cur.exprs) collectImmediate(x);
+        return;
+      }
+      if (cur.kind === "interp") {
+        for (const s of cur.slots) {
+          if (rootPath(ctx, s) !== null || !provenNonViewExpr(ctx, s)) {
+            collectImmediate(s);
+          }
+        }
         return;
       }
       if (!provenNonViewExpr(ctx, cur)) {
@@ -552,6 +561,18 @@ export function reserveAdd(ctx: OwnershipCtx, e: BcExpr, want: "mut" | "read" | 
   const res = ctx.state.callReserve;
   if (res === null) return;
   res.entries.push(buildReserveEntry(ctx, e, want));
+}
+
+/** P-06 v2.2 §3.1.2 #5：插值槽在 Phase 1 求值（已完成槽结果与外层预约的别名核查后），临时剥离本层调用预约以放行 sb.len() 等瞬时只读调用 */
+export function withoutTopCallReserve<T>(ctx: OwnershipCtx, fn: () => T): T {
+  const prev = ctx.state.callReserve;
+  if (prev === null) return fn();
+  ctx.state.callReserve = prev.parent;
+  try {
+    return fn();
+  } finally {
+    ctx.state.callReserve = prev;
+  }
 }
 
 

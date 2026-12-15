@@ -479,6 +479,9 @@ export function analyzeForBodyFlow(stmt: ForStmt): ForBodyFlowAnalysis {
       case "AwaitExpr":
         walkExpr(e.inner);
         return;
+      case "InterpStringExpr":
+        for (const slot of e.slots) walkExpr(slot);
+        return;
       case "ConstBlockExpr":
       case "SpinExpr":
       case "LiteralExpr":

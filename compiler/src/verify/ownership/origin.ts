@@ -360,6 +360,8 @@ function borrowsParamStorage(ctx: OwnershipCtx, e: BcExpr, name: string, moved =
           : st.kind === "return" && st.value !== null ? borrowsParamStorage(ctx, st.value, name, false)
           : st.kind === "assign" ? borrowsParamStorage(ctx, st.value, name, false)
           : false));
+    case "interp":
+      return false;
     default:
       return true;
   }
@@ -743,6 +745,10 @@ function originOfCore(ctx: OwnershipCtx, e: BcExpr, out: Set<string>, host: bool
   switch (e.kind) {
     case "literal":
       if (e.lit === "string") out.add("static");
+      return;
+    case "interp":
+      if (e.slots.length === 0) out.add("static");
+      else if (e.isTempStr) out.add("temp");
       return;
     case "ident":
     case "self": {
@@ -1297,6 +1303,7 @@ export function guardSources(ctx: OwnershipCtx, e: BcExpr): GuardSrc[] {
   const typed = (): GuardSrc[] => (containsGuard(ctx.in.model, effTyOf(ctx, e)) ? [GUARD_OTHER] : []);
   switch (e.kind) {
     case "literal":
+    case "interp":
     case "opaque":
     case "loop":
       return typed();

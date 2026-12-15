@@ -368,6 +368,10 @@ export const sigOf = (
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
     // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
     if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") {
+      if (c.name === "fmt_debug") {
+        const outTy: TypeExpr = { kind: "TypeDyn", mode: "mut", target: { kind: "TypeName", path: ["FmtWrite"], segArgs: [[]], span: e.span }, span: e.span };
+        return { params: [outTy], paramModes: ["mut"], ret: wrapBuiltinRet({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr, "FmtError", e.span), callee: { kind: "builtin", recvMode: null, label: "fmt_debug" } };
+      }
       const hs = handleMethodSig(bt0, c.name, e.span);
       return hs !== null
         ? { ...hs, callee: { kind: "builtin", recvMode: null, ...(c.name === "get_mut" ? { impure: true } : {}), label: `handle.${c.name}` } }
@@ -640,6 +644,23 @@ export const sigOf = (
       }
       if (c.name === "clone" && satisfiesTrait(dc, bt0, "Clone", dc.state.ctx.typeParams)) {
         return { params: [], paramModes: [], ret: bt0, callee: { kind: "builtin", recvMode: null, label: "clone" } };
+      }
+      if (c.name === "fmt_display" && satisfiesTrait(dc, bt0, "Display", dc.state.ctx.typeParams)) {
+        const outTy: TypeExpr = { kind: "TypeDyn", mode: "mut", target: { kind: "TypeName", path: ["FmtWrite"], segArgs: [[]], span: e.span }, span: e.span };
+        return { params: [outTy], paramModes: ["mut"], ret: wrapBuiltinRet({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr, "FmtError", e.span), callee: { kind: "builtin", recvMode: null, label: "fmt_display" } };
+      }
+      if (c.name === "to_string" && satisfiesTrait(dc, bt0, "Display", dc.state.ctx.typeParams)) {
+        return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["String"], segArgs: [[]], span: e.span } as TypeExpr, callee: { kind: "builtin", recvMode: null, label: "to_string" } };
+      }
+      if (c.name === "fmt_debug" && satisfiesTrait(dc, bt0, "Debug", dc.state.ctx.typeParams)) {
+        const outTy: TypeExpr = { kind: "TypeDyn", mode: "mut", target: { kind: "TypeName", path: ["FmtWrite"], segArgs: [[]], span: e.span }, span: e.span };
+        return { params: [outTy], paramModes: ["mut"], ret: wrapBuiltinRet({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr, "FmtError", e.span), callee: { kind: "builtin", recvMode: null, label: "fmt_debug" } };
+      }
+      if (c.name === "write_str" && satisfiesTrait(dc, bt0, "FmtWrite", dc.state.ctx.typeParams)) {
+        return { params: [{ kind: "TypeName", path: ["str"], segArgs: [[]], span: e.span } as TypeExpr], paramModes: [null], ret: wrapBuiltinRet({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr, "FmtError", e.span), callee: { kind: "builtin", recvMode: "mut", label: "write_str" } };
+      }
+      if (c.name === "write_char" && satisfiesTrait(dc, bt0, "FmtWrite", dc.state.ctx.typeParams)) {
+        return { params: [{ kind: "TypeName", path: ["char"], segArgs: [[]], span: e.span } as TypeExpr], paramModes: [null], ret: wrapBuiltinRet({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr, "FmtError", e.span), callee: { kind: "builtin", recvMode: "mut", label: "write_char" } };
       }
       // S2.1b-3 复验 B5 + D299：fn 类型字段被调（`w.hf(n)` / 窄化后的 `h.f(n)`）经唯一入口取非空函数签名
       const fieldFn = resolveCalleeFnValue(dc, c, env);
@@ -1100,6 +1121,9 @@ export const isTraitValueMethodAllowed = (dc: DeclCheckCtx, recv: TypeExpr, meth
   if (methodName === "eq") return satisfiesTrait(dc, recv, "Eq", dc.state.ctx.typeParams);
   if (methodName === "cmp") return satisfiesTrait(dc, recv, "Ord", dc.state.ctx.typeParams);
   if (methodName === "clone") return satisfiesTrait(dc, recv, "Clone", dc.state.ctx.typeParams);
+  if (methodName === "fmt_display" || methodName === "to_string") return satisfiesTrait(dc, recv, "Display", dc.state.ctx.typeParams);
+  if (methodName === "fmt_debug") return satisfiesTrait(dc, recv, "Debug", dc.state.ctx.typeParams);
+  if (methodName === "write_str" || methodName === "write_char") return satisfiesTrait(dc, recv, "FmtWrite", dc.state.ctx.typeParams);
   return false;
 };
 

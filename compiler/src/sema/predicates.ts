@@ -197,7 +197,7 @@ const LOCAL_CHANNEL_ENDS = new Set(["LocalSender", "LocalReceiver", "LocalChanne
 /** 第 14 行：跨域端点，Send ⇔ Send(T) ∧ Send(E) */
 const CHANNEL_ENDS = new Set(["Sender", "Receiver", "CompletionSender", "CompletionFuture", "Channel"]);
 /** 第 15 行路由句柄与第 16 行同步原语：Send ∧ Sync */
-const SEND_SYNC_BUILTINS = new Set(["SyncContext", "WorkPool", "Atomic", "WaitGroup"]);
+const SEND_SYNC_BUILTINS = new Set(["SyncContext", "WorkPool", "Atomic", "WaitGroup", "StringBuf"]);
 /** resolver 认识但特性未放开的延迟域属主名（next/02–06 各卷的域属主与同步原语）；类型位出现即 E0109 域 */
 export const DEFERRED_HOSTS: ReadonlySet<string> = new Set([
   "FiberScope", "Fiber", "ThreadLocal", "FiberLocal",
@@ -215,7 +215,7 @@ export function isBuiltinDeferredHost(t: TypeName): boolean {
 /** resolver 认识但特性未放开的延迟域内建错误名（next/02–05 各卷）；类型位置（`! HandleError`、`err(HandleError)`）出现不报未声明，特性回归时进 next/10 */
 export const DEFERRED_ERRORS: ReadonlySet<string> = new Set(["ChannelError", "SyncError", "TaskError"]);
 /** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
-const BUILTIN_ERRORS = new Set(["BoundsError", "CastError", "StrError", "HandleError", "ArenaError", ...DEFERRED_ERRORS]); // HandleError(S2.2-1) / ArenaError(S2.3-1a) 放开
+const BUILTIN_ERRORS = new Set(["BoundsError", "CastError", "StrError", "FmtError", "HandleError", "ArenaError", ...DEFERRED_ERRORS]); // HandleError(S2.2-1) / ArenaError(S2.3-1a) / FmtError(P06-2) 放开
 /** 域槽描述符：槽内值不属槽本身成员，按类型实参归纳（E0713 由载荷检查另行承担） */
 const SLOT_TYPES = new Set(["FiberLocal", "ThreadLocal"]);
 

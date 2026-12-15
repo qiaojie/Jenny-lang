@@ -20,7 +20,7 @@
 // ============================================================================
 
 import { KEYWORDS, OPERATOR_LEVELS } from "../grammar/jenny_grammar.spec.ts";
-import { encodeJennyStringLit } from "../core/string_lit.ts";
+import { decodeInterpQuotedText, decodeInterpRawText, encodeJennyStringLit } from "../core/string_lit.ts";
 import { E0119, FIX_E0119 } from "./forbid.ts";
 import { makeSpan, type SourceSpan } from "./span.ts";
 
@@ -34,6 +34,10 @@ export type TokenKind =
   | "int"
   | "float"
   | "string"
+  | "interp_single" // 0 槽插值串 f"..." / f`...`（与 string 分离以天然禁入 Literal/Pattern/AttrArg/Import）
+  | "interp_start" // 含槽插值串首静态段 f"T0{
+  | "interp_mid" // 含槽插值串中间静态段 }Tk{
+  | "interp_end" // 含槽插值串尾静态段 }Tm" / }Tm`
   | "char"
   | "op" // §1.5 算符表中的符号 token
   | "punct" // 结构符号：() [] {} , : :: -> => ... @
@@ -145,6 +149,7 @@ class Scanner {
   private col = 1;
   private sawNewline = false; // 自上一 token 以来是否遇过换行
   private sawRemovedBrand = false; // 刚丢弃一个已移除的 `'ident` 品牌记号，标记到下一个产出 token
+  private inInterpSlot = 0; // 当前嵌套插值槽深度（>0 时严禁裸换行与注释，P-06 v2.2 §3.1.2 #2）
   readonly tokens: Token[] = [];
   readonly diagnostics: LexDiagnostic[] = [];
 
@@ -331,7 +336,374 @@ class Scanner {
     const start = this.pos;
     while (this.pos < this.src.length && isIdentPart(this.peek())) this.advance();
     const word = this.src.slice(start, this.pos);
+    // P-06 v2.2 §3.1.2 #1：零新增保留字——仅当 `f` 紧贴 `"` 或 `` ` ``（零空白）时触发插值串
+    if (word === "f" && (this.peek() === '"' || this.peek() === "`")) {
+      this.scanInterpString(this.peek() === "`", sl, sc);
+      return;
+    }
     this.push(KEYWORD_SET.has(word) ? "keyword" : "ident", word, this.spanFrom(sl, sc));
+  }
+
+  /**
+   * 扫描插值槽 `{ ... }` 内部标准 Jenny 记号流（P-06 v2.2 §3.1.2 #2）：
+   * - 初始 braceDepth = 1，内部结构体构造/块的 `{`/`}` 配对增减，归零遇闭合 `}` 退出；
+   * - 严格禁止槽内出现物理换行（`\n`/`\r`）或注释（`//`、`/* ... *\/`），违者立即报 E0105（设计卡 FC-1）；
+   * - 支持任意嵌套普通串、反引号串及内层插值串 `f"..."` / `` f`...` ``。
+   */
+  private scanInterpSlot(openLine: number, openCol: number): { readonly tokens: Token[]; readonly closed: boolean; readonly closeLine: number; readonly closeCol: number } {
+    const savedTokens = this.tokens.splice(0, this.tokens.length);
+    const prevSawNewline = this.sawNewline;
+    this.sawNewline = false;
+    this.inInterpSlot += 1;
+    let braceDepth = 1;
+    let closed = false;
+    let closeLine = openLine;
+    let closeCol = openCol;
+    let reportedNewline = false;
+
+    try {
+      while (this.pos < this.src.length) {
+        const c = this.peek();
+        if (c === " " || c === "\t") {
+          this.advance();
+          continue;
+        }
+        if (c === "\n" || c === "\r") {
+          if (!reportedNewline) {
+            this.error("插值槽 `{...}` 内禁止物理换行（复杂多行表达式请先提取为局部绑定）", makeSpan(this.file, this.line, this.col, this.line, this.col));
+            reportedNewline = true;
+          }
+          if (c === "\r" && this.peek(1) === "\n") {
+            this.advance();
+            this.advance();
+          } else if (c === "\r") {
+            this.advance();
+            this.line += 1;
+            this.col = 1;
+          } else {
+            this.advance();
+          }
+          this.sawNewline = false;
+          continue;
+        }
+        if (c === "/" && this.peek(1) === "/") {
+          const cs = this.line;
+          const cc = this.col;
+          this.error("插值槽 `{...}` 内禁止注释", makeSpan(this.file, cs, cc, cs, cc + 1));
+          this.skipLineComment();
+          continue;
+        }
+        if (c === "/" && this.peek(1) === "*") {
+          const cs = this.line;
+          const cc = this.col;
+          this.error("插值槽 `{...}` 内禁止注释", makeSpan(this.file, cs, cc, cs, cc + 1));
+          this.skipBlockComment();
+          continue;
+        }
+        if (c === "{") {
+          braceDepth += 1;
+          const sl = this.line;
+          const sc = this.col;
+          this.advance();
+          this.push("punct", "{", this.spanFrom(sl, sc));
+          continue;
+        }
+        if (c === "}") {
+          braceDepth -= 1;
+          if (braceDepth === 0) {
+            closeLine = this.line;
+            closeCol = this.col;
+            this.advance(); // 消费闭合 `}`
+            closed = true;
+            break;
+          }
+          const sl = this.line;
+          const sc = this.col;
+          this.advance();
+          this.push("punct", "}", this.spanFrom(sl, sc));
+          continue;
+        }
+        if (isDigit(c)) {
+          this.scanNumber();
+          continue;
+        }
+        if (isIdentStart(c)) {
+          this.scanIdentOrKeyword();
+          continue;
+        }
+        if (c === '"') {
+          this.scanString();
+          continue;
+        }
+        if (c === "`") {
+          this.scanRawString();
+          continue;
+        }
+        if (c === "'") {
+          if (this.atRemovedBrand()) this.rejectRemovedBrand();
+          else this.scanChar();
+          continue;
+        }
+        if (this.scanSymbol()) continue;
+        const sl = this.line;
+        const sc = this.col;
+        this.advance();
+        this.error(`无法识别的字符 ${JSON.stringify(c)}`, this.spanFrom(sl, sc));
+      }
+      const slotTokens = this.tokens.splice(0, this.tokens.length);
+      if (!closed) {
+        this.error("未闭合的插值槽 `{`（缺少配对的 `}`）", makeSpan(this.file, openLine, openCol, this.line, Math.max(1, this.col - 1)));
+      } else if (slotTokens.length === 0) {
+        this.error("插值槽 `{}` 不能为空", makeSpan(this.file, openLine, openCol, closeLine, closeCol));
+      }
+      return { tokens: slotTokens, closed, closeLine, closeCol };
+    } finally {
+      this.inInterpSlot -= 1;
+      this.tokens.splice(0, this.tokens.length, ...savedTokens);
+      this.sawNewline = prevSawNewline;
+    }
+  }
+
+  /**
+   * 双形态插值字符串表达式 `f"..."` / `` f`...` ``（P-06 v2.2 §3.1.2 #2 四步确定性管线）：
+   * 1) 词法切分（双写 `{{`/`}}` 留作静态文本，单 `{` 调 scanInterpSlot 嵌套扫描，孤立 `}` 报 E0105）；
+   * 2) 换行归一化（`\r\n` 与独立 `\r` -> `\n`）；
+   * 3) 多行 `` f`...` `` 首末行定界与 $P_{\text{base}}$ 精确字节前缀剥离（每个槽视作非空白原子占位符，违者报 E0119）；
+   * 4) 静态文本段单遍反转义（`f"..."` 解码 `\` 转义与 `{{`/`}}`；`` f`...` `` 解码 ```` `` ```` 与 `{{`/`}}`）。
+   */
+  private scanInterpString(isRaw: boolean, sl: number, sc: number): void {
+    const leadingNewline = this.sawNewline;
+    this.advance(); // 消费开启 `"` 或 `` ` ``
+
+    type SlotSeg = {
+      readonly kind: "slot";
+      readonly tokens: readonly Token[];
+      readonly openLine: number;
+      readonly openCol: number;
+      readonly closeLine: number;
+      readonly closeCol: number;
+    };
+    type InterpLine = {
+      readonly physLine: number;
+      readonly segs: (string | SlotSeg)[];
+    };
+
+    const lines: InterpLine[] = [{ physLine: sl, segs: [""] }];
+    let curLine = lines[0]!;
+    const appendText = (s: string): void => {
+      const lastIdx = curLine.segs.length - 1;
+      curLine.segs[lastIdx] = (curLine.segs[lastIdx] as string) + s;
+    };
+
+    let closed = false;
+    let closeLine = sl;
+    let closeCol = sc;
+
+    while (this.pos < this.src.length) {
+      const c = this.peek();
+      if (!isRaw) {
+        if (c === '"') {
+          closeLine = this.line;
+          closeCol = this.col;
+          this.advance();
+          closed = true;
+          break;
+        }
+        if (c === "\n" || c === "\r") {
+          break; // 双引号插值串禁止裸换行 -> 按未闭合处理
+        }
+        if (c === "\\") {
+          const escStart = this.pos;
+          this.scanEscape(sl, sc);
+          appendText(this.src.slice(escStart, this.pos));
+          continue;
+        }
+      } else {
+        if (c === "`") {
+          if (this.peek(1) === "`") {
+            this.advance();
+            this.advance();
+            appendText("``");
+            continue;
+          }
+          closeLine = this.line;
+          closeCol = this.col;
+          this.advance();
+          closed = true;
+          break;
+        }
+        if (c === "\r" || c === "\n") {
+          if (this.inInterpSlot > 0) {
+            this.error("插值槽 `{...}` 内禁止物理换行（内层反引号串亦不得跨行）", makeSpan(this.file, this.line, this.col, this.line, this.col));
+          }
+          if (c === "\r") {
+            if (this.peek(1) === "\n") {
+              this.advance();
+              this.advance();
+            } else {
+              this.advance();
+              this.line += 1;
+              this.col = 1;
+            }
+          } else {
+            this.advance();
+          }
+          curLine = { physLine: this.line, segs: [""] };
+          lines.push(curLine);
+          continue;
+        }
+      }
+      if (c === "{") {
+        if (this.peek(1) === "{") {
+          this.advance();
+          this.advance();
+          appendText("{{");
+          continue;
+        }
+        const openLine = this.line;
+        const openCol = this.col;
+        this.advance(); // 消费 `{`
+        const slot = this.scanInterpSlot(openLine, openCol);
+        curLine.segs.push({
+          kind: "slot",
+          tokens: slot.tokens,
+          openLine,
+          openCol,
+          closeLine: slot.closeLine,
+          closeCol: slot.closeCol,
+        });
+        curLine.segs.push("");
+        if (!slot.closed) {
+          break; // EOF 内未闭合槽直接中止外层扫描
+        }
+        continue;
+      }
+      if (c === "}") {
+        if (this.peek(1) === "}") {
+          this.advance();
+          this.advance();
+          appendText("}}");
+          continue;
+        }
+        const rl = this.line;
+        const rc = this.col;
+        this.advance();
+        this.error("插值字符串中出现未转义的 `}`（字面 `}` 请双写为 `}}`）", makeSpan(this.file, rl, rc, rl, rc));
+        appendText("}}");
+        continue;
+      }
+      appendText(this.advance());
+    }
+
+    if (!closed) {
+      const span = this.spanFrom(sl, sc);
+      this.error(isRaw ? "未闭合的反引号插值字符串字面量" : "未闭合的插值字符串字面量", span);
+      this.sawNewline = leadingNewline;
+      this.push("interp_single", "", span, isRaw ? true : undefined);
+      return;
+    }
+
+    const fullSpan = makeSpan(this.file, sl, sc, closeLine, closeCol);
+    const isHorizWs = (s: string): boolean => /^[ \t]*$/.test(s);
+    const isBlankLine = (ln: InterpLine): boolean =>
+      ln.segs.length === 1 && typeof ln.segs[0] === "string" && isHorizWs(ln.segs[0]);
+
+    // 第 3 步：多行 f`...` 缩进剥离（每个插值槽视作非空白原子占位符，FC-3）
+    let keptLines: InterpLine[] = lines;
+    if (isRaw && lines.length > 1) {
+      const lastLine = lines[lines.length - 1]!;
+      if (!isBlankLine(lastLine)) {
+        this.error(
+          "多行反引号插值字符串的闭合反引号必须独占一行以确定公共缩进基准列",
+          makeSpan(this.file, closeLine, closeCol, closeLine, closeCol),
+          E0119,
+          FIX_E0119,
+        );
+        this.sawNewline = leadingNewline;
+        this.push("interp_single", "", fullSpan, true);
+        return;
+      }
+      const pBase = lastLine.segs[0] as string;
+      keptLines = [];
+      const firstLine = lines[0]!;
+      if (!isBlankLine(firstLine)) {
+        keptLines.push(firstLine);
+      }
+      for (let i = 1; i < lines.length - 1; i += 1) {
+        const ln = lines[i]!;
+        if (isBlankLine(ln)) {
+          keptLines.push({ physLine: ln.physLine, segs: [""] });
+          continue;
+        }
+        const head = ln.segs[0] as string;
+        if (!head.startsWith(pBase)) {
+          const leadWsLen = head.match(/^[ \t]*/)?.[0].length ?? 0;
+          const firstNonWsCol = leadWsLen + 1;
+          const reason =
+            leadWsLen < pBase.length
+              ? `缩进不足（第 ${ln.physLine} 行前导空白仅 ${leadWsLen} 字节，少于闭合反引号基准 ${pBase.length} 字节）`
+              : `前导空白前缀与闭合反引号不一致（第 ${ln.physLine} 行存在 Space/Tab 混用）`;
+          this.error(
+            `多行反引号字符串缩进违例：${reason}`,
+            makeSpan(this.file, ln.physLine, 1, ln.physLine, firstNonWsCol),
+            E0119,
+            FIX_E0119,
+          );
+          keptLines.push(ln);
+          continue;
+        }
+        keptLines.push({
+          physLine: ln.physLine,
+          segs: [head.slice(pBase.length), ...ln.segs.slice(1)],
+        });
+      }
+    }
+
+    // 第 4 步：合并逻辑行并在静态文本段上单遍反转义
+    const rawParts: string[] = [""];
+    const slots: SlotSeg[] = [];
+    for (let li = 0; li < keptLines.length; li += 1) {
+      if (li > 0) {
+        rawParts[rawParts.length - 1] += "\n";
+      }
+      const ln = keptLines[li]!;
+      for (const seg of ln.segs) {
+        if (typeof seg === "string") {
+          rawParts[rawParts.length - 1] += seg;
+        } else {
+          slots.push(seg);
+          rawParts.push("");
+        }
+      }
+    }
+    const decodedParts = rawParts.map((p) => (isRaw ? decodeInterpRawText(p) : decodeInterpQuotedText(p)));
+
+    this.sawNewline = leadingNewline;
+    if (slots.length === 0) {
+      this.push("interp_single", decodedParts[0]!, fullSpan, isRaw ? true : undefined);
+      return;
+    }
+
+    const firstSlot = slots[0]!;
+    this.push(
+      "interp_start",
+      decodedParts[0]!,
+      makeSpan(this.file, sl, sc, firstSlot.openLine, firstSlot.openCol),
+      isRaw ? true : undefined,
+    );
+    for (let i = 0; i < slots.length; i += 1) {
+      const slot = slots[i]!;
+      for (const t of slot.tokens) {
+        this.tokens.push({ ...t, newlineBefore: false });
+      }
+      const nextText = decodedParts[i + 1]!;
+      const isLast = i === slots.length - 1;
+      const partSpan = isLast
+        ? makeSpan(this.file, slot.closeLine, slot.closeCol, closeLine, closeCol)
+        : makeSpan(this.file, slot.closeLine, slot.closeCol, slots[i + 1]!.openLine, slots[i + 1]!.openCol);
+      this.sawNewline = false;
+      this.push(isLast ? "interp_end" : "interp_mid", nextText, partSpan, isRaw ? true : undefined);
+    }
   }
 
   private scanEscape(sl: number, sc: number): void {
@@ -421,6 +793,9 @@ class Scanner {
         break;
       }
       if (c === "\r") {
+        if (this.inInterpSlot > 0) {
+          this.error("插值槽 `{...}` 内禁止物理换行（内层反引号串亦不得跨行）", makeSpan(this.file, this.line, this.col, this.line, this.col));
+        }
         if (this.peek(1) === "\n") {
           this.advance(); // \r
           this.advance(); // \n（推进 line += 1, col = 1）
@@ -434,6 +809,9 @@ class Scanner {
         continue;
       }
       if (c === "\n") {
+        if (this.inInterpSlot > 0) {
+          this.error("插值槽 `{...}` 内禁止物理换行（内层反引号串亦不得跨行）", makeSpan(this.file, this.line, this.col, this.line, this.col));
+        }
         this.advance();
         cur = { rawText: "", physLine: this.line };
         lines.push(cur);
@@ -594,6 +972,7 @@ class Scanner {
 function applyAsi(raw: readonly Token[], file: string): Token[] {
   const out: Token[] = [];
   let depth = 0; // 规则②：未闭合 ( ) [ ] 深度（<...> 词法不可区分，见文件头注释）
+  let interpDepth = 0; // 插值槽内部永不注入 ASI 分号
   for (const t of raw) {
     const prev = out[out.length - 1];
     if (
@@ -603,6 +982,7 @@ function applyAsi(raw: readonly Token[], file: string): Token[] {
       prev.kind !== "eof" &&
       t.kind !== "eof" && // 文件末尾不注入
       depth === 0 &&
+      interpDepth === 0 &&
       !LINE_END_CONTINUE.has(prev.value) && // 规则①
       !LINE_START_CONTINUE.has(t.value) // 规则③
     ) {
@@ -614,7 +994,9 @@ function applyAsi(raw: readonly Token[], file: string): Token[] {
         asi: true,
       });
     }
-    if (t.value === "(" || t.value === "[") depth += 1;
+    if (t.kind === "interp_start") interpDepth += 1;
+    else if (t.kind === "interp_end") interpDepth = Math.max(0, interpDepth - 1);
+    else if (t.value === "(" || t.value === "[") depth += 1;
     else if (t.value === ")" || t.value === "]") depth = Math.max(0, depth - 1);
     out.push(t);
   }

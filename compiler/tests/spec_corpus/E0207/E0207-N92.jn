@@ -1,0 +1,10 @@
+// case: E0207-N92
+// spec: reference/03_views_and_borrowing.md §3.3 (P-06 v2.2 §3.4.3)
+// expect: E0207
+// mode: run
+// milestone: M2
+
+fn bad(x: i32) -> isize {
+  val s: str = f"v={x}"
+  return s.len()
+}

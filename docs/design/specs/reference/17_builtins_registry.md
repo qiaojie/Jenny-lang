@@ -46,12 +46,16 @@
 | `FfiSafe` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | `marker.jni` | `marker_trait` | `—` | `—` | 全位模式合法的 C ABI 互操作自动标记（超特征 `: TrivialCopy`，排除 `bool`/`char`/`enum`/`Phantom<T>`，覆盖 12 数值标量+`isize`/`usize`、`raw`/`raw(mut)`/`raw?`/`raw(mut)?`（内层 `FfiSafe ∨ void`）、`[N]U`）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `R03 §1.1`, `R03 §4.1`, `C02 Part B` |
 | `Phantom<T>` | `现行` | 阶段 1 (`FFI-1` / `P-39`) | `marker.jni` | `builtin_struct` | `Structural(T)` | `fields` | 零尺寸静态类型标记（`sizeof == 0`、`alignof == 1`，`T: NonView`）；全谓词透明穿透 `T`（`IsView = false`、`FfiSafe = false`，`TreeOnly`/`DomainBound`/`MayContainStrongGc`/`NeedsDrop`/`ArenaStorable`/`Send`/`Sync`/`DropEff` 均按 `T` 判定）；提供 `Eq`/`Hash`（空结构体自动合成）与条件 `Clone`（`T: Clone`），不提供 `Default`；禁止用户固有 `impl`（`E0513`） | `R02 §9`, `R03 §4.1`, `R06 §3` |
 | `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `R02 §9`, `R03 §1.2` |
-| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建运行期故障码枚举（与 `R15 §4` 18 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`；2026-11-27 `S2.4-0` / `P-04 Q5` 增 `GcCycleLeakDetected`；2026-12-04 `P-38` Q16 / `P38-2` 增 `ExclusiveViolation`；2026-12-11 `FFI-1` / `P-02` 增 `FfiBoundaryFault`） | `R04 §6.5`, `R15 §4` |
+| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建运行期故障码枚举（与 `R15 §4` 19 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`；2026-11-27 `S2.4-0` / `P-04 Q5` 增 `GcCycleLeakDetected`；2026-12-04 `P-38` Q16 / `P38-2` 增 `ExclusiveViolation`；2026-12-11 `FFI-1` / `P-02` 增 `FfiBoundaryFault`；2026-12-15 `P-06 v2.2` `P06-2` 增 `FormatErrorInMemory`） | `R04 §6.5`, `R15 §4` |
 | `Eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
 | `Ord` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
 | `Hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
 | `Default` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
 | `Clone` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
+| `FmtError` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建格式化汇聚错误（`CapacityExceeded` / `SinkFailed`，无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `R03 §1.2`, `R04 §2.3` |
+| `FmtWrite` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `builtin_trait` | `—` | `—` | 流式 UTF-8 格式化输出汇聚特征（`write_str` + `@builtin(builtin_default)` `write_char`） | `R03 §1.2` |
+| `Display` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `builtin_trait` | `—` | `—` | 面向业务/协议文本的显式格式化特征（`fmt_display` + `@builtin(builtin_default)` `to_string`；不对用户名义类型自动合成） | `R03 §1.2` |
+| `Debug` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `builtin_trait` | `—` | `—` | 结构化自省调试特征（`fmt_debug`；对用户 `struct` 余归纳 `pub`-only 自动合成、隐藏非 `pub` 字段追加 `, ..`，非公开 `enum` 隐藏载荷） | `R03 §1.2` |
 | `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `R02 §2` |
 | `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `R02 §1.3` |
 | `AnyError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `error_root` | `UniqueMove ∧ NeedsDrop` | `fields: { code: u64, payload: i64 } (16B)` | 万用错误擦除根类型（可能持有 `parent` 链或堆载荷，依 `R04 §2.3` 严禁按位拷贝，移交须 `own`）；禁止具名构造（`E0315`）与用户固有 `impl`（`E0513`） | `R04 §1`, `R04 §2.3` |
@@ -90,6 +94,7 @@
 | `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: raw u8, len_and_tag: usize } (2P)` | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `R02 §3.2`, `R05 §7.3` |
 | `str` | `现行` | 阶段 1 (MVP) | `string.jni` | `view` | `View` | `fields: { data: raw u8, len_and_tag: usize } (2P)` | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `R02 §3.3`, `R09` |
 | `literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `literal_str` | `TrivialCopy` | `fields: { data: raw u8, len_and_tag: usize } (2P)` | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `R02 §3.1` |
+| `StringBuf` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { data: raw(mut) u8, len_and_flags: usize, cap: isize } (3P)` | 预置 8B RC 头的可变 UTF-8 字符串构建器（`3P`：`UniqueMove ∧ NeedsDrop ∧ Send ∧ Sync ∧ ¬ArenaStorable`）；禁止 `StringBuf { ... }` 构造（`E0315`）与用户固有 `impl`（`E0513`）；`into_string` 在 `cap > len > 0` 时强制收缩至精确 `8 + byte_len` 字节 | `R02 §3.4`, `R05 §7.3` |
 | `Vec<T>` | `现行` | 阶段 1 (MVP) | `vec.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { data: raw(mut) T, len: isize, cap: isize } (3P)` | 禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`R03 §1.2`） | `R02 §2`, `R05 §7.1` |
 | `SlotPut<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `builtin_enum` | `Structural(T)` | `enum` | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `R05 §7.2` |
 | `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { buf: raw(mut) T, len: isize, cap: isize } (3P)` | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `R05 §7.2` |
@@ -121,6 +126,7 @@
 <!-- BUILTIN_ERRORS_START -->
 | 错误名 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 变体列表 (`variantKey`) | 高 32 位类型哈希键 (`typeKey`) | 低 32 位变体哈希键 (`variantKey`) | 定义处 |
 | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- |
+| `FmtError` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `CapacityExceeded`, `SinkFailed` | `"builtin.FmtError"` | 各变体名原串 | `R03 §1.2`, `R04 §2.3` |
 | `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfBounds` | `"builtin.BoundsError"` | `"OutOfBounds"` | `R02 §2` |
 | `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfRange` | `"builtin.CastError"` | `"OutOfRange"` | `R02 §1.3` |
 | `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `InvalidUtf8`, `InvalidUtf8Boundary`, `OutOfBounds`, `DynamicLiteralPoolDisabled` | `"builtin.StrError"` | 各变体名原串 | `R02 §3.2`, `R05 §7.3` |
@@ -196,6 +202,11 @@
 | `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R02 §9`, `R03 §1.2` |
 | `Default` *(trait)* | `default` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `—` | `R03 §1.2` |
 | `Clone` *(trait)* | `clone` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `—` | `R03 §1.2` |
+| `FmtWrite` *(trait)* | `write_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `—` | `(mut self, s: str)` | `void ! FmtError` | `—` | `—` | `—` | `R03 §1.2` |
+| `FmtWrite` *(trait)* | `write_char` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `—` | `(mut self, c: char)` | `void ! FmtError` | `—` | `—` | `—` *(`@builtin(builtin_default)`：4B 栈槽编码 UTF-8 并委托 `self.write_str` 原样透传 `FmtError`)* | `R03 §1.2` |
+| `Display` *(trait)* | `fmt_display` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `—` | `(self, out: mut dyn FmtWrite)` | `void ! FmtError` | `—` | `—` | `—` | `R03 §1.2` |
+| `Display` *(trait)* | `to_string` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(`@builtin(builtin_default)`：写入 `StringBuf` 并冻结返回 `String`；遇 `err(FmtError)` 触发可恢复故障 `FORMAT_ERROR_IN_MEMORY`)* | `R03 §1.2` |
+| `Debug` *(trait)* | `fmt_debug` | `现行` | 阶段 1 (`P-06` `P06-2`) | `marker.jni` | `—` | `(self, out: mut dyn FmtWrite)` | `void ! FmtError` | `—` | `—` | `—` | `R03 §1.2` |
 | `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `R04 §1.1` |
 | `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R04 §1.1` |
 | `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R04 §1.1` |
@@ -749,6 +760,24 @@
 | `literal` | `contains` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `bool` | `—` | `—` | `—` | `R02 §3.1`, `R05 §7.3` |
 | `literal` | `find` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `isize?` | `—` | `—` | `—` | `R02 §3.1`, `R05 §7.3` |
 | `literal` | `as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | `string.jni` | `—` | `(self)` | `raw u8` | `—` | `—` | `—` 取静态只读字节首地址 `raw u8`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
+| `StringBuf` | `new` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `()` | `StringBuf` | `—` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `with_capacity` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(cap: isize)` | `StringBuf` | `—` | `—` | `ensures result.len() == 0 && result.cap() >= cap` *(负容量或超上限恒触发可恢复故障 `BAD_LENGTH`，不写 `requires`)* | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `from_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(s: str)` | `StringBuf` | `—` | `—` | `ensures result.len() == s.len()` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `len` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `cap` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= self.len()` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `is_empty` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `as_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() == self.len()` `O(1)` 借出只读 UTF-8 视图 `str`（`selfPlace` 冻结宿主） | `R02 §3.4`, `R09 §3.1` |
+| `StringBuf` | `as_bytes` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfPlace` | `—` | `ensures result.len() == self.len()` `O(1)` 借出只读字节切片视图 `[]u8`（`selfPlace` 冻结宿主） | `R02 §3.4`, `R09 §3.1` |
+| `StringBuf` | `byte_at` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` 越界恒触发 `INDEX_OUT_OF_BOUNDS` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `is_char_boundary` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `reserve` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(mut self, additional: isize)` | `void` | `—` | `—` | `ensures self.cap() >= old(self.len()) + additional` *(负增量或溢出恒触发可恢复故障 `BAD_LENGTH`，不写 `requires`)* | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `shrink_to_fit` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(mut self)` | `void` | `—` | `—` | `ensures self.cap() >= self.len() && self.len() == old(self.len())` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `clear` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `truncate` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(mut self, new_len: isize)` | `void ! StrError` | `—` | `—` | `—` 负长度报 `BAD_LENGTH`；非 UTF-8 码点边界返 `err(StrError.InvalidUtf8Boundary)` 且原缓冲不变 | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `push_str` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(mut self, s: str)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + s.len()` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `push_char` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(mut self, c: char)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + c.len_utf8()` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `to_string` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `R02 §3.4`, `R05 §7.3` |
+| `StringBuf` | `into_string` | `现行` | 阶段 1 (`P-06` `P06-2`) | `string.jni` | `—` | `(own self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` `len == 0` 释放旧块返静态空串；`cap == len` 原地冻结；`cap > len` 强制收缩至精确 `8 + byte_len` | `R02 §3.4`, `RT-Vol.1 §2.3` |
 | `Vec<T>` | `new` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `()` | `Vec<T>` | `—` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `R05 §7.1` |
 | `Vec<T>` | `with_capacity` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(cap: isize)` | `Vec<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `R05 §7.1` |
 | `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(mut self, own item: T)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `R05 §7.1` |

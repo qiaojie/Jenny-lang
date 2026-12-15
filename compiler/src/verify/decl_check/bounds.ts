@@ -245,11 +245,18 @@ export const checkErasureLeaf = (dc: DeclCheckCtx, want: TypeExpr, leaf: Expr, a
   const dynPass = eraseTy.kind === "TypeDyn"
     || (eraseTy.kind === "TypeName" && (nomName(eraseTy) === "dyn" || nomName(eraseTy) === "mutdyn"));
   const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(dc, nomName(eraseTy)) && !dc.state.ctx.typeParams.has(nomName(eraseTy))));
-  if (!dynPass && !unknown && traitImplFor(dc, traitName0, eraseTy) === null) {
+  const hasTraitImpl =
+    traitImplFor(dc, traitName0, eraseTy) !== null ||
+    satisfiesTrait(dc, eraseTy, traitName0, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets) ||
+    (traitName0 === "Debug" && act !== eraseTy && satisfiesTrait(dc, act, "Debug", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets));
+  if (!dynPass && !unknown && !hasTraitImpl) {
     // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
     const byPattern = traitImplMatch(dc.in.idx, traitName0, eraseTy, null);
+    const bi = checkBuiltinTraitImplBounds(dc, eraseTy, traitName0, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets);
       if (byPattern !== null) {
         diag(dc, E0515, `\`${showType(dc, eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(dc, byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? `${wrapCtor} ` : ""}dyn ${traitName0}\``, leaf.span);
+      } else if (bi.hasImpl && !bi.satisfied && bi.failedArg && bi.failedBound) {
+        diag(dc, E0515, `\`${showType(dc, eraseTy)}\` 的类型实参 \`${showType(dc, bi.failedArg)}\` 不满足 \`${bi.failedBound}\` 约束，不能擦除为 \`${wantU.kind === "TypeRef" ? `${wrapCtor} ` : ""}dyn ${traitName0}\``, leaf.span);
       } else {
         diag(dc, E0512, `\`${showType(dc, eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? `${wrapCtor} ` : ""}dyn ${traitName0}\``, leaf.span);
     }
@@ -305,6 +312,7 @@ export const checkBuiltinTraitImplBounds = (
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
   depth = 0,
+  visiting: ReadonlySet<string> = new Set(),
 ): { readonly hasImpl: boolean; readonly satisfied: boolean; readonly failedArg?: TypeExpr; readonly failedBound?: string } => {
   const t = expandTypeAlias(dc, t0) ?? t0;
   const h = builtinHostKeyAndArgs(t as unknown as import("../../frontend/surface_ast.ts").TypeExpr);
@@ -318,7 +326,7 @@ export const checkBuiltinTraitImplBounds = (
     if (i >= h.args.length) continue;
     const arg = h.args[i]! as unknown as TypeExpr;
     for (const b of reqBounds) {
-      if (!satisfiesTrait(dc, arg, b, tpBounds, tpSets, depth + 1)) {
+      if (!satisfiesTrait(dc, arg, b, tpBounds, tpSets, depth + 1, visiting)) {
         return { hasImpl: true, satisfied: false, failedArg: arg, failedBound: b };
       }
     }
@@ -597,8 +605,9 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
   depth = 0,
+  visiting: ReadonlySet<string> = new Set(),
 ): boolean => {
-  if (depth > 8) return true;
+  if (traitName === "Debug" ? depth > 64 : depth > 8) return true;
   const t = expandTypeAlias(dc, t0) ?? t0;
   // P-33 + D231 + D255：全部内建自动标记（含裸形参、Self、抽象关联类型投影及复合包装）统一走 predicates.ts 单源谓词
   if (AUTO_MARKER_TRAITS.has(traitName)) {
@@ -638,6 +647,11 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
         }
         return false;
       }
+      // P-06 v2.2：所有错误类型（含内建错误与用户 error）与 AnyError 自动满足 Display / Debug；void 满足 Debug（供 void ! E）
+      if ((traitName === "Display" || traitName === "Debug") && (dc.in.idx.errors.has(n) || n === "AnyError")) {
+        return true;
+      }
+      if (traitName === "Debug" && n === "void") return true;
       // P-31：内建类型（标量、字符串族、容器、内建枚举、内建错误等）统一查 BASE_BUILTIN_INDEX.traitImpls；
       // 同时允许用户为内建类型编写本地 trait 的 impl（走 traitImplFor）
       const stCheck = dc.in.idx.structs.get(n);
@@ -649,7 +663,7 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
           SCALARS.has(n) ||
           BASE_BUILTIN_INDEX.traitImpls[n] !== undefined);
       if (isBuiltinNamed) {
-        const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth);
+        const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth, visiting);
         if (bi.hasImpl) return bi.satisfied;
         return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
       }
@@ -690,6 +704,21 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             );
           });
         }
+        if (traitName === "Debug") {
+          if (dc.in.idx.explicitDebug.has(n)) return false;
+          const ck = `Debug|${keyOf(t)}`;
+          if (visiting.has(ck)) return true;
+          const nextVisiting = new Set(visiting);
+          nextVisiting.add(ck);
+          const args = t.segArgs[t.segArgs.length - 1] ?? [];
+          const pubFields = stDecl.members.filter(
+            (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl" && m.vis === "pub",
+          );
+          const projLookup = assocTraitLookup(dc.in.idx);
+          return pubFields.every((f) =>
+            satisfiesTrait(dc, substTypeParams(f.type, stDecl.typeParams, args, projLookup), "Debug", tpBounds, tpSets, depth + 1, nextVisiting),
+          );
+        }
         return false;
       }
       const enDecl = dc.in.idx.onlyEnums.get(n);
@@ -723,20 +752,52 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             );
           });
         }
+        if (traitName === "Debug") {
+          if (dc.in.idx.explicitDebug.has(n)) return false;
+          if (enDecl.vis !== "pub") return true;
+          const ck = `Debug|${keyOf(t)}`;
+          if (visiting.has(ck)) return true;
+          const nextVisiting = new Set(visiting);
+          nextVisiting.add(ck);
+          const args = t.segArgs[t.segArgs.length - 1] ?? [];
+          const payloads = enDecl.variants.flatMap((v) => [
+            ...(v.tuplePayload ?? []),
+            ...(v.recordPayload ?? []).map((f) => f.type),
+          ]);
+          const projLookup = assocTraitLookup(dc.in.idx);
+          return payloads.every((pt) =>
+            satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args, projLookup), "Debug", tpBounds, tpSets, depth + 1, nextVisiting),
+          );
+        }
         return false;
       }
       return true;
     }
-    case "TypeRef":
+    case "TypeRef": {
+      if (traitName === "Debug") {
+        if (t.ctor === "heap") return satisfiesTrait(dc, t.inner, "Debug", tpBounds, tpSets, depth + 1, visiting);
+        return true;
+      }
+      const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth, visiting);
+      if (bi.hasImpl) return bi.satisfied;
+      return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
+    }
     case "TypeSlice":
     case "TypeArray":
     case "TypeNullable":
     case "TypeResult": {
-      const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth);
+      const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth, visiting);
       if (bi.hasImpl) return bi.satisfied;
       return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
     }
-    // next/01 §1.2 第 2 条（P-29 附录 E #1/#3，原 T12 已转正、D153 已关）：匿名元组 `(T0, T1, ...)`（个数 >= 2，无上限）按分量归纳满足 Eq/Ord/Hash/Default/Clone
+    case "TypeFn":
+      return traitName === "Debug";
+    case "TypeDyn":
+      if (traitName === "Debug") return true;
+      if (traitName === "Display" && nomName(t.target) === "Display") return true;
+      if (traitName === "FmtWrite" && nomName(t.target) === "FmtWrite") return true;
+      return false;
+    // next/01 §1.2 第 2 条（P-29 附录 E #1/#3，原 T12 已转正、D153 已关）：匿名元组 `(T0, T1, ...)`（个数 >= 2，无上限）按分量归纳满足 Eq/Ord/Hash/Default/Clone/Debug
     case "TypeTuple":
       if (t.items.length < 2) return false;
       if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, tpSets, depth + 1));
@@ -756,6 +817,7 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
       }
       if (traitName === "Default") return t.items.every((i) => satisfiesTrait(dc, i, "Default", tpBounds, tpSets, depth + 1));
       if (traitName === "Clone") return t.items.every((i) => satisfiesTrait(dc, i, "Clone", tpBounds, tpSets, depth + 1));
+      if (traitName === "Debug") return t.items.every((i) => satisfiesTrait(dc, i, "Debug", tpBounds, tpSets, depth + 1, visiting));
       return false;
     default:
       return false;

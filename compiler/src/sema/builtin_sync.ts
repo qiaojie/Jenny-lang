@@ -131,6 +131,8 @@ export interface BuiltinMethodEntry {
   readonly isIter: boolean;
   /** P-30 S3-Spin-3：`const fn` 编译期纯确定性内建方法（`R17` 表 4 `形态` 列 = `const`） */
   readonly isConst?: boolean;
+  /** P-06 v2.2：`@builtin(builtin_default)` 内建 trait 默认方法 */
+  readonly hasBuiltinDefault?: boolean;
 }
 
 export interface ParsedBuiltinRegistry {
@@ -313,7 +315,7 @@ function parseTypeParamsCell(raw: string): {
   return { typeParams, bounds };
 }
 
-const BUILTIN_TRAIT_HOSTS = new Set(["Eq", "Ord", "Hash", "Default", "Clone"]);
+const BUILTIN_TRAIT_HOSTS = new Set(["Eq", "Ord", "Hash", "Default", "Clone", "FmtWrite", "Display", "Debug"]);
 
 function parseParamsCell(
   raw: string,
@@ -1018,6 +1020,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly isTargetAlias?: boolean;",
     "  readonly isIter: boolean;",
     "  readonly isConst?: boolean;",
+    "  readonly hasBuiltinDefault?: boolean;",
     "}",
     "",
     `export const BUILTIN_TYPES: readonly GenBuiltinType[] = ${JSON.stringify(
@@ -1792,6 +1795,10 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     const opAttr = fn.attrs.find((a) => a.name === "operator");
     const isOperator = opAttr !== undefined;
     const isBuiltinOp = bKind === "builtin_op";
+    const isBuiltinDefault = bKind === "builtin_default";
+    if (isBuiltinDefault && !isTraitDecl) {
+      violations.push(`${fileName}: @builtin(builtin_default) 仅允许用于内建 TraitDecl 成员，禁止用于 ${fnLabel}`);
+    }
 
     // P-31 #19：内建 @operator 函数必须省略函数名，按 (host, op, arity) 唯一性检查
     if (opAttr) {
@@ -2037,6 +2044,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
         isTargetAlias: false,
         isIter: fn.isIter,
         ...(fn.isConst === true ? { isConst: true } : {}),
+        ...(isBuiltinDefault ? { hasBuiltinDefault: true } : {}),
       });
     }
   };

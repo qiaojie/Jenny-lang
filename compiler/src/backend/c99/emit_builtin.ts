@@ -23,9 +23,14 @@ import {
   emitResultErrExpr,
   emitResultOkExpr,
   ensureCloneFn,
+  ensureDebugFn,
   ensureDefaultFn,
+  ensureDisplayFn,
+  ensureDisplayToStringFn,
   ensureDropFn,
   ensureEqFn,
+  ensureFmtDispatchHelpers,
+  ensureFmtWriteCharFn,
   ensureHashFn,
   ensureOrdFn,
   lookupErrorVariantMeta,
@@ -668,7 +673,11 @@ export function tryEmitBuiltinFreeCall(
           const s = ctx.nextTmp("__pr_");
           ctx.emitLine(`jn_str_t ${s} = __jn_str_to_string_u64((uint64_t)(${a0.expr}));`);
           ctx.emitLine(`__jn_print_str(${s}, ${nl}); __jn_str_release(${s});`);
-        } else if (isFloatTypeName(an)) {
+        } else if (an === "f32") {
+          const s = ctx.nextTmp("__pr_");
+          ctx.emitLine(`jn_str_t ${s} = __jn_str_to_string_f32((float)(${a0.expr}));`);
+          ctx.emitLine(`__jn_print_str(${s}, ${nl}); __jn_str_release(${s});`);
+        } else if (an === "f64") {
           const s = ctx.nextTmp("__pr_");
           ctx.emitLine(`jn_str_t ${s} = __jn_str_to_string_f64((double)(${a0.expr}));`);
           ctx.emitLine(`__jn_print_str(${s}, ${nl}); __jn_str_release(${s});`);
@@ -810,6 +819,14 @@ export function tryEmitBuiltinStaticCall(
       return "/*void*/0";
     }
     throw new C99UnsupportedError("BUILTIN_LITERAL_METHOD", `literal.${methodName}`, "C99-2a", `未支持的 literal 静态方法：${methodName}`, span);
+  }
+
+  // StringBuf 静态构造
+  if (hostName === "StringBuf") {
+    if (methodName === "new") return `__jn_strbuf_new()`;
+    if (methodName === "with_capacity") return `__jn_strbuf_with_capacity((int64_t)(${args[0]!.expr}))`;
+    if (methodName === "from_str") return `__jn_strbuf_from_str(${args[0]!.expr})`;
+    throw new C99UnsupportedError("BUILTIN_STRBUF_METHOD", `StringBuf.${methodName}`, "C99-2a", `未支持的 StringBuf 静态方法：${methodName}`, span);
   }
 
   // String 静态构造
@@ -1545,9 +1562,114 @@ export function tryEmitBuiltinInstanceCall(
       ctx.emitLine(`jn_str_t ${out} = { (const uint8_t*)${f}, JN_STR_IS_ASCII_MASK | (uintptr_t)strlen(${f}) };`);
       return out;
     }
+
+    // 4k. StringBuf 实例方法（P-06 v2.2 §3.2 & RT-Vol.1 §2.3 关 G-62）
+    if (hostName === "StringBuf") {
+      const roPtr = (): string => {
+        if (recvPtrExpr !== null) return recvPtrExpr;
+        const tmp = ctx.nextTmp("__sb_");
+        ctx.emitLine(`jn_strbuf_t ${tmp} = ${recvExpr};`);
+        return `&${tmp}`;
+      };
+      if (methodName === "len") return `((jn_isize_t)__jn_strbuf_len(${roPtr()}))`;
+      if (methodName === "cap") return `((jn_isize_t)__jn_strbuf_cap(${roPtr()}))`;
+      if (methodName === "is_empty") return `__jn_strbuf_is_empty(${roPtr()})`;
+      if (methodName === "as_str") return `__jn_strbuf_as_str(${roPtr()})`;
+      if (methodName === "as_bytes") {
+        const p = roPtr();
+        const l = ctx.nextTmp("__sbl_");
+        ctx.emitLine(`size_t ${l} = (size_t)__jn_strbuf_len(${p});`);
+        return `((jn_slice_t){ ${l} == 0u ? (void*)1u : (void*)(${p})->data, (jn_usize_t)${l} })`;
+      }
+      if (methodName === "byte_at") {
+        return `__jn_strbuf_byte_at(${roPtr()}, (int64_t)(${args[0]!.expr}), ${site})`;
+      }
+      if (methodName === "is_char_boundary") {
+        return `__jn_strbuf_is_char_boundary(${roPtr()}, (int64_t)(${args[0]!.expr}))`;
+      }
+      if (methodName === "reserve") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.reserve 需要 mut 接收者", span);
+        ctx.emitLine(`__jn_strbuf_reserve((${recvPtrExpr}), (int64_t)(${args[0]!.expr}));`);
+        return "/*void*/0";
+      }
+      if (methodName === "shrink_to_fit") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.shrink_to_fit 需要 mut 接收者", span);
+        ctx.emitLine(`__jn_strbuf_shrink_to_fit((${recvPtrExpr}));`);
+        return "/*void*/0";
+      }
+      if (methodName === "clear") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.clear 需要 mut 接收者", span);
+        ctx.emitLine(`__jn_strbuf_clear((${recvPtrExpr}));`);
+        return "/*void*/0";
+      }
+      if (methodName === "truncate") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.truncate 需要 mut 接收者", span);
+        const rDesc = ctx.lowerLayout(resTy);
+        const errMeta = lookupErrorVariantMeta(ctx, "StrError", "InvalidUtf8Boundary");
+        const out = ctx.nextTmp("__sbtr_");
+        ctx.emitLine(`${rDesc.cTypeName} ${out} = __jn_strbuf_truncate((${recvPtrExpr}), (int64_t)(${args[0]!.expr})) ? ${emitResultOkExpr(null, rDesc)} : ${emitResultErrExpr(`((jn_error_t){ 0x${errMeta.code.toString(16)}ULL, 0LL })`, rDesc)};`);
+        return out;
+      }
+      if (methodName === "push_str") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.push_str 需要 mut 接收者", span);
+        ctx.emitLine(`__jn_strbuf_push_str((${recvPtrExpr}), ${args[0]!.expr});`);
+        return "/*void*/0";
+      }
+      if (methodName === "push_char") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.push_char 需要 mut 接收者", span);
+        ctx.emitLine(`__jn_strbuf_push_char((${recvPtrExpr}), (uint32_t)(${args[0]!.expr}));`);
+        return "/*void*/0";
+      }
+      if (methodName === "to_string") {
+        return `__jn_strbuf_to_string(${roPtr()})`;
+      }
+      if (methodName === "into_string") {
+        return `__jn_strbuf_into_string(${recvExpr})`;
+      }
+      if (methodName === "write_str") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.write_str 需要 mut 接收者", span);
+        const { fmtResDesc } = ensureFmtDispatchHelpers(ctx);
+        ctx.emitLine(`__jn_strbuf_push_str((${recvPtrExpr}), ${args[0]!.expr});`);
+        return emitResultOkExpr(null, fmtResDesc);
+      }
+      if (methodName === "write_char") {
+        if (recvPtrExpr === null) throw new C99CodegenError("STRBUF_MUT_NO_ADDR", "StringBuf.write_char 需要 mut 接收者", span);
+        const { fmtResDesc } = ensureFmtDispatchHelpers(ctx);
+        ctx.emitLine(`__jn_strbuf_push_char((${recvPtrExpr}), (uint32_t)(${args[0]!.expr}));`);
+        return emitResultOkExpr(null, fmtResDesc);
+      }
+    }
   }
 
-  // 5. 通用标准合成 trait 方法（eq / cmp / hash / clone）
+  // 5. 通用标准合成 trait 方法（eq / cmp / hash / clone / fmt_display / to_string / fmt_debug / write_char）
+  if (methodName === "fmt_display" && args.length === 1) {
+    const fn = ensureDisplayFn(ctx, recvTy);
+    const desc = ctx.lowerLayout(recvTy);
+    const a = ctx.nextTmp("__fda_");
+    const o = ctx.nextTmp("__fdo_");
+    ctx.emitLine(`${desc.cTypeName} ${a} = ${recvExpr}; jn_dyn_t ${o} = ${args[0]!.expr};`);
+    return `${fn}(&${a}, &${o})`;
+  }
+  if (methodName === "to_string" && args.length === 0) {
+    const fn = ensureDisplayToStringFn(ctx, recvTy);
+    const desc = ctx.lowerLayout(recvTy);
+    const a = ctx.nextTmp("__tsa_");
+    ctx.emitLine(`${desc.cTypeName} ${a} = ${recvExpr};`);
+    return `${fn}(&${a})`;
+  }
+  if (methodName === "fmt_debug" && args.length === 1) {
+    const fn = ensureDebugFn(ctx, recvTy);
+    const desc = ctx.lowerLayout(recvTy);
+    const a = ctx.nextTmp("__fga_");
+    const o = ctx.nextTmp("__fgo_");
+    ctx.emitLine(`${desc.cTypeName} ${a} = ${recvExpr}; jn_dyn_t ${o} = ${args[0]!.expr};`);
+    return `${fn}(&${a}, &${o})`;
+  }
+  if (methodName === "write_char" && args.length === 1) {
+    if (recvPtrExpr === null) throw new C99CodegenError("FMTWRITE_MUT_NO_ADDR", "FmtWrite.write_char 需要 mut 接收者", span);
+    const fn = ensureFmtWriteCharFn(ctx, recvTy);
+    return `${fn}((${recvPtrExpr}), (uint32_t)(${args[0]!.expr}))`;
+  }
   if (methodName === "eq" && args.length === 1) {
     const fn = ensureEqFn(ctx, recvTy);
     const desc = ctx.lowerLayout(recvTy);
@@ -2065,7 +2187,7 @@ function emitFloatMethod(
       return `((uint8_t)(${ia} < ${ib} ? 0u : (${ia} > ${ib} ? 2u : 1u)))`;
     }
     case "to_string":
-      return `__jn_str_to_string_f64((double)(${recvExpr}))`;
+      return is32 ? `__jn_str_to_string_f32((float)(${recvExpr}))` : `__jn_str_to_string_f64((double)(${recvExpr}))`;
     default:
       return null;
   }

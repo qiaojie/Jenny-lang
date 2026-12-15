@@ -36,7 +36,8 @@ typedef enum jn_fault_code {
     JN_FAULT_GC_CYCLE_LEAK_DETECTED      = 15,
     JN_FAULT_EXCLUSIVE_VIOLATION         = 16, /* 仅 jrt 预言机发射，C99 不发射 */
     JN_FAULT_FFI_BOUNDARY_FAULT          = 17, /* FFI 边界防火墙（FFI-4 启用发射） */
-    JN_FAULT_COUNT                       = 18
+    JN_FAULT_FORMAT_ERROR_IN_MEMORY      = 18, /* P-06 v2.2：内存格式化入口收到 FmtError */
+    JN_FAULT_COUNT                       = 19
 } jn_fault_code_t;
 
 typedef enum jn_fault_level {
@@ -219,6 +220,36 @@ uint32_t __jn_str_hash(jn_str_t view);
 
 bool     __jn_str_eq(jn_str_t a, jn_str_t b);
 jn_str_t __jn_str_concat(jn_str_t a, jn_str_t b);
+jn_str_t __jn_str_to_string_f32(float v);
+
+/* P-06 v2.2 §3.2 & RT-Vol.1 §2.3（关 G-62）：StringBuf（3P）可变 UTF-8 缓冲与收缩冻结 */
+typedef struct jn_strbuf {
+    uint8_t*  data;
+    uintptr_t len_and_flags; /* [is_ascii:1 | 0:1 | byte_len:(W-2)] */
+    intptr_t  cap;
+} jn_strbuf_t;
+
+_Static_assert(sizeof(jn_strbuf_t) == 3 * sizeof(void*), "jn_strbuf_t must be 3P bytes");
+
+jn_strbuf_t __jn_strbuf_new(void);
+jn_strbuf_t __jn_strbuf_with_capacity(int64_t cap);
+jn_strbuf_t __jn_strbuf_from_str(jn_str_t s);
+int64_t     __jn_strbuf_len(const jn_strbuf_t* sb);
+int64_t     __jn_strbuf_cap(const jn_strbuf_t* sb);
+bool        __jn_strbuf_is_empty(const jn_strbuf_t* sb);
+jn_str_t    __jn_strbuf_as_str(const jn_strbuf_t* sb);
+uint8_t     __jn_strbuf_byte_at(const jn_strbuf_t* sb, int64_t idx, const char* site);
+bool        __jn_strbuf_is_char_boundary(const jn_strbuf_t* sb, int64_t idx);
+void        __jn_strbuf_reserve(jn_strbuf_t* sb, int64_t additional);
+void        __jn_strbuf_shrink_to_fit(jn_strbuf_t* sb);
+void        __jn_strbuf_clear(jn_strbuf_t* sb);
+bool        __jn_strbuf_truncate(jn_strbuf_t* sb, int64_t new_len);
+void        __jn_strbuf_push_str(jn_strbuf_t* sb, jn_str_t s);
+void        __jn_strbuf_push_char(jn_strbuf_t* sb, uint32_t cp);
+jn_str_t    __jn_strbuf_to_string(const jn_strbuf_t* sb);
+jn_str_t    __jn_strbuf_into_string(jn_strbuf_t sb);
+jn_strbuf_t __jn_strbuf_clone(const jn_strbuf_t* sb);
+void        __jn_strbuf_drop(jn_strbuf_t* sb);
 
 /* RFC 3629 严格 UTF-8 校验、WHATWG 最大非法前缀替换与码点边界校验 */
 bool     __jn_utf8_validate(const uint8_t* ptr, size_t len, bool* out_is_ascii);

@@ -86,6 +86,7 @@ const RUNTIME_RELEASE_FREE_BUILTINS: ReadonlySet<string> = new Set([
   "BoundsError",
   "CastError",
   "StrError",
+  "FmtError",
   "ArenaError",
   "HandleError",
   "ChannelError",
@@ -96,6 +97,7 @@ const RUNTIME_RELEASE_FREE_BUILTINS: ReadonlySet<string> = new Set([
 /** 自身持有需运行期释放资源的内建名集 */
 const RUNTIME_RELEASE_OWNED_BUILTINS: ReadonlySet<string> = new Set([
   "String",
+  "StringBuf",
   "Vec",
   "SlotBuf",
   "InlineBuf",
@@ -363,7 +365,7 @@ function errorDeclHasNodePayload(d: ErrorDecl): boolean {
     for (const pt of pts) {
       if (pt.kind === "TypeName") {
         const n = pt.path[pt.path.length - 1] ?? "";
-        if (n === "String" || n === "AnyError" || n === d.name) return true;
+        if (n === "String" || n === "StringBuf" || n === "AnyError" || n === d.name) return true;
       }
       if (pt.kind === "TypeRef" && pt.ctor === "heap") return true;
     }

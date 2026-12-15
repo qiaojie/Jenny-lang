@@ -466,6 +466,7 @@ export function peelLastGcEdge(ctx: GcGuardCtx, e: Expr): PeeledGcEdge | null {
       case "ConstructExpr":
       case "NewExpr":
       case "LiteralExpr":
+      case "InterpStringExpr":
       case "NullExpr":
       case "ArrayLitExpr":
       case "TupleExpr":
@@ -849,6 +850,8 @@ export function typeMayHaveUserEqOrOrd(
         SCALARS.has(n) ||
         n === "str" ||
         n === "String" ||
+        n === "StringBuf" ||
+        n === "FmtError" ||
         n === "literal" ||
         n === "void" ||
         n === "never" ||
@@ -1770,6 +1773,9 @@ function walkExprGuards(b: GuardBodyCtx, e: Expr, inBoxedNewClosure = false): vo
     case "NullExpr":
     case "TypeQueryExpr":
     case "ErrorExpr":
+      break;
+    case "InterpStringExpr":
+      for (const slot of e.slots) walkExprGuards(b, slot);
       break;
   }
 }
