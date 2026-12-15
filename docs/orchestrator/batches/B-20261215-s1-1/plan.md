@@ -1,0 +1,62 @@
+# 批次 `B-20261215-s1-1` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
+| T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
+| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
+| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+*当前无问题登记。*
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+*当前无人工决策记录。*
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：按 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) Wave 2A / Batch S1-1，在独立隔离分支 **`std/s1-1-cmp-math`**（冻结蓝图提交 `fb4fb703`）上串行执行 **`std_factory` + `blueprint_mode: "frozen"`** 四单盲写与独立验收：
+  1. `std.cmp`（`library/std/cmp/mod.jn`）：`Reverse<T>` + `min`/`max`/`clamp` + `*_by`/`*_by_key`（单次键求值）+ `pub const fn then_ordering` + 惰性 `then_with`；
+  2. `std.math.int`（`library/std/math/int.jn`）：13 个全 `pub const fn` 泛型整数原语（`SignedInt`/`UnsignedInt`/`Int`），基于 `scalars.jni` 内建 $O(1)$ 位运算与 `checked_*`/`unsigned_abs`；
+  3. `std.math.float`（`library/std/math/float.jn`）：与 `scalars.jni` 零重复的 8 个 `<T: Float>` 增量原语（6 个 `pub const fn` + 高精度近零稳定 `expm1`/`ln_1p`）；
+  4. `std.math`（`library/std/math/mod.jn`）：4 组点调用扩展 Trait（`IntMathExt`、`SignedMathExt`、`UnsignedMathExt`、`FloatMathExt`）全标量薄转发 + 22 数学常量门面验收。
+- **隔离分支机制（保护 `develop` `E50` 常绿）**：本批 `base_branch` 为 `origin/std/s1-1-cmp-math`、`auto_merge_develop: true`（仅合入本地 `std/s1-1-cmp-math`，绝不触碰 `develop` 且绝不推送）。每单验收通过后自动合入本地 `std/s1-1-cmp-math`，供后续单（尤其是第 4 单 `math/mod.jn`）直接继承前置 `.jn`；全批 4 单验收完成后，由人工一次将 `std/s1-1-cmp-math` 合入 `develop`（`.jni` 与 `.jn` 成对落地，`E50` 全程保持绿灯）。
+- **编译期 `const fn` 独立验收重点**：因无 `.jn` 蓝图不可在 `.jni` 中运行 `const` 自调用，前 3 单独立验收线必须在外部 `--holdout` 探针中显式覆盖顶层 `const` 与内联 `const { ... }` 编译期求值对等性（`jrt` + `C99` 64/32 位）。
+- **开跑前置**：推送 `std/s1-1-cmp-math` 到远端后，在远程开发机检出该分支并启动：
+  `git fetch origin && git checkout -B std/s1-1-cmp-math origin/std/s1-1-cmp-math && node tools/orchestrator.ts run B-20261215-s1-1`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未产生执行日志。*
+<!-- ORCH:END:human_log -->
