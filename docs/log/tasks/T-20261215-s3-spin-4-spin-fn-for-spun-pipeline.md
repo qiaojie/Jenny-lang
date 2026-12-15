@@ -6,8 +6,8 @@
 - **执行方**：`agy-code`（实施线）
 - **独立验收方**：`claude-acceptance`
 - **工作分支**：`orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`（对照基准 `develop` @ `2b829d49a`）
-- **基线 `HEAD` 短哈希**：`991be5081`（第 0 步基准）；实施验证态 `HEAD`：`b273fd965`
-- **当前阶段**：🔧 返工轮（首轮独立验收退回，正在按结构方案重构重绑身份与单源打印器并修复 S1–S4 / F1–F10）
+- **基线 `HEAD` 短哈希**：`991be5081`（第 0 步基准）；首轮验证态 `HEAD`：`b273fd965`；返工验证态 `HEAD`：`6b0548fd7`
+- **当前阶段**：🔎 返工完成，自检通过，待独立验收
 - **交接单**：[`docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **权威上位依据**：
   - [`P-30 v2`](../../design/specs/proposal/spin_metaprogramming_proposal.md)（§3.4～§3.8、§4、§6 `S3-Spin-4`、附录 E 拍板 2A/5A/6A/8A/9A、附录 F.1/F.2/F.4/F.6、附录 J/K）
@@ -441,13 +441,50 @@
 
 ---
 
+## 16. 返工轮实施记录与提交态验证实测（验证态 `HEAD` = `6b0548fd7`）
+
+### 16.1 返工轮改动与根治性质（全部为根本解决，0 平行打印器、0 临时补丁）
+1. **S1 + S2 + F8（对象身份重绑，根本解决）**：删除 `bindTemplateCallSpanFallback` 与全部按 `span`/行号/名字匹配的路径；调用方（`callerRebinds`）与模板内嵌套调用点（`instRebinds`）统一改为 `Map<object, RebindTarget>`，共用单一 `rebindAstByNodeIdentity`；失败实例登记 `failedSymbols` 后过滤重绑条目，消除 `h27` 级联 `E0347 __jn_spin$...`。
+2. **F1 + F2 + F5 + F6 + F7 + F9（AST-to-AST 单源打印，根本解决）**：彻底删除 `spin_weaver.ts` 全部平行 `printSpun*` 打印函数（文件由 2850 行瘦身至约 1230 行），全部实例交 `frontend/ast_printer.ts` 的 `printTopDecl` 单源打印（**0 个不可复用节点**）；在 `ast_printer.ts` 补齐两项通用基础修复——① 插值槽 `{...}` 内 `inline=true` 单行打印（`h29`），② `FieldExpr`/`OptChainExpr`/`PropagateExpr` 遇裸 `PropagateExpr` 子节点自动补括号防 `?.`/`??` 词法粘连（`h28`）。代换阶段写入 `__jn_mod$` 绝对限定、闭包捕获简写 α-重命名（`h31`）、值位/类型位 `T.xxx` 与多 trait `extractBounds` 消歧（`h18`/`h19`）、依赖 `T` 局部绑定与 `own` 节点豁免（`h24`）、`canonicalConstExprKey` 先求值规范化（F9 `g<M>` ≡ `g<3>`）；放弃手算 `curLine`，改用 `pairAstNodes` 前序同步对齐最终展开 AST 与回读 `.spun` AST，精确生成嵌套语句级行号回指表（`h30` 模板行 6/6 命中）。
+3. **S3 + S4（失败关闭与全形态遍历，根本解决）**：`.spun` 回读仅对错误级诊断中止且必产错误级诊断；`discoverSpinSitesInRoot` 遍历 `CallExpr.callee` 全部形态（`h14`/`h15`）；`sema/check.ts` 编织后增 `findUnwovenSpinSites` 失败关闭断言，无错误级诊断时若非模板体仍指向带体 `isSpin` 模板直接报 `E0355`。
+4. **F3 + F4 + 重复收口 + F10（根本解决）**：`decl_rules.ts:checkSpinTemplateBodyMin` 改调单源 `stmtCheck` 延续完整环境并经 `collectSkippedStmtBindings` 将被跳过语句引入的全部绑定与窄化目标标为依赖（`h20`–`h23`）；`checkSpinTemplatePrivateRefs` 扩展覆盖本模块私有/`pkg` 固有方法、关联函数与关联常量（`h25`/`h26`）；合并 `check.ts` 与 `unprovable.ts` 重复的 `usesOuterGeneric` 为 `type_utils.ts:typeUsesOuterGeneric`；订正 `R19 §5.4` `E0356` 主位置条文及 `backend/c99/context.ts`（`§6.4→§5.3`）、`decl_rules.ts`/`resolver.ts`/`spin_meta`/`spin_prune.ts`/`spin_weaver.ts`/`codes.ts` 全部错指条款号。
+5. **参考执行管线同步透传 `wovenCores`（根本解决，顺手修复 E23 缺口）**：`backend/js/corpus.ts:checkerVerdict` 改调 `checkModuleReport` 返回 `wovenCores`，透传至 `ref_exec_lib.ts`、`ref_exec.ts`、`corpus_bundle_lib.ts` 与 `fuzz.ts`，使 `E23` / `E24` 对含 `@spin fn` 正例语料执行真实的 `.spun` 编织体（消除新增 `E0355-P7` 触发的 1 例 `illtyped` 假性类型缺陷）。
+6. **测试、语料与双后端差分补强**：`spin_template_tests.ts` 扩至 18 项（Test 8 断言 `related` 具体行号、Test 12 改为合法 `N.as<i64>()`、新增 Test 15–18 覆盖 MA1/MA4/MA7/F9/F2）；`c99_diff.ts` `G8:spin_template` 加入 S1/S2 形态；新增 6 份单分支 `spec_corpus` 语料（`E0355-P6..P8`、`E0201-N91..N92`、`E0344-N28`）。
+
+### 16.2 返工轮提交记录
+
+| 短哈希 | 提交说明 |
+| :--- | :--- |
+| `85d98fab1` | `[agy-code] refactor(spin): 重构 AST-to-AST 单源打印与对象身份重绑，根治 S1-S4 与 F1-F10 返工项` |
+| `6b0548fd7` | `[agy-code] fix(spin+tools): 用单源 extractBounds 通过 E40 并向 ref_exec/fuzz/bundle 透传 wovenCore 以通过 E23` |
+| *(末次文档提交)* | 补齐返工轮任务日志实测与交接单 `## 完成情况汇总（返工）`（仅中性文档，不改代码） |
+
+### 16.3 返工轮提交态验证实测（全部在 `6b0548fd7` 实跑）
+1. **主控自检 `node tools/orchestrator.ts verify`（耗时 1902.3s，已入账）**：
+   - **Preflight**：`PASS`（`6 impact_scan` 预期外变化 **0**；`8 patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，较基准七列全 **`+0`**；`9 formal_check` SKIP）；
+   - **`regress`**：**`52 / 52` PASS**（含 `E16` 3588 例 `run 3566/3566`、`E19` tsc 0 错误、`E23` 差分健全性缺陷 0/0、`E24` fuzz 健全性缺陷 0/0、`E40` 约束展开唯一入口守卫 0 违规、`E50` C99 clang+GCC 64/32 位全过含扩展后 `G8:spin_template`、`E51` 30/30、`E52` 75/75）；
+   - **`regress --catalog`**：**一致**。
+2. **42 格独立验收留出探针（`node docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/run_probes.mjs`）**：**`合计 42：符合 42，不符 0`**（`h01`–`h31`、`p01`–`p11` 全绿，含 `h30` 模板行 期望 6 实得 6）。
+3. **`E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check` 与 `.spun/` 零残留核验**：
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**PASS**（`3588 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0，耗时 490.2 秒`）；
+   - 仓库 `.spun/` 残留目录：**0**。
+4. **专项撤回变异自证（在 `/tmp` 导出副本上实测）**：
+   - **MA1**（撤回局部名 α-重命名）：**KILLED**（`spin_template_tests.ts` `rc=1`）；
+   - **MA4**（撤回 `unprovable.ts` 函数作值点 `E0344`）：**KILLED**（`spin_template_tests.ts` `rc=1` 且 `spec_corpus --only E0344` `rc=1`）；
+   - **MA7**（撤回 `template_decl_order` 排序）：**KILLED**（`spin_template_tests.ts` `rc=1`）；
+   - 附：`meta_spin.ts` 332 份语料正例蜕变实测由首轮 `296/332` 升至 `323/332`（再补 `new stack [n]` 与多 trait 关联类型消歧后剩余差异均属 `decreases`/普通泛型转发等合理拒收）。
+5. **台账与提案**：无需更新台账；`P-30 v2` 与 `proposal/README.md` 已保持 `🔎 自检通过，待独立验收`。
+
+---
+
 ## 需留意事项（告知）
 
-- **用户裁定 Q1 = A 落盘**：普通（非 `@spin`）函数内允许常量区间 `@spin for $k in lo..hi` / `lo..=hi` 展开，已写入 `R19` 权威正文与正反例覆盖；同时按 `step0_notes #10` 订正第 0 步设计卡 §8 第 5 条关于 `p19` 宿主的笔误。
-- **规范/提案旧编号与报码措辞订正**：同批将 `P-30 §3.4.3` 的旧编号 `E0111` 订正为现行 `E0316`（跨层遮蔽），并将 `P-30` F.6 #5 附录 K 指出的“之前报 `E0109`”订正为“此前解析期报 `E0105`”。
+- **用户裁定 Q1 = A 落盘**：普通（非 `@spin`）函数内允许常量区间 `@spin for $k in lo..hi` / `lo..=hi` 展开，已写入 `R19` 权威正文与正反例覆盖；同时订正第 0 步设计卡 §8 第 5 条关于 `p19` 宿主的笔误。
+- **规范/提案旧编号与报码措辞订正**：同批将 `P-30 §3.4.3` 的旧编号 `E0111` 订正为现行 `E0316`，将 `P-30` F.6 #5 附录 K 指出的“之前报 `E0109`”订正为“此前解析期报 `E0105`”；返工轮订正 `R19 §5.4` `E0356` 主位置条文及编译器内错指的 `R19` 节号（`@spin for` → `§5.2`、`backend/c99/context.ts` `§6.4` → `§5.3`）。
+- **参考执行工具同步透传 `wovenCores`**：新增 `E0355-P6..P8` `@spin fn` 正例语料暴露 `corpus.ts`/`ref_exec_lib.ts`/`corpus_bundle_lib.ts`/`fuzz.ts` 此前向 `jrt` 传未编织 Surface AST，返工轮已同源补齐 `wovenCores` 透传，使 `E23` 与 `E24` 均可真正运行 `.spun` 编织体。
 - **历史探针预期变化**：`docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn` 因 `@spin error` 正式支持而由原 `E0105` 转为合法解析后的未声明名 `E0347`（已列入 `impact-predict`，`impact_scan` 预期外变化为 `0`）。
 - **并行批 `B-20261215-fvm-5` 零重叠边界**：`compiler/src/fv/` 仅改 `fv/call_graph.ts`（+3 行）与 `fv/vir_lower.ts`（+8/-2 行）最小失败关闭分支，其余 `fv/` 文件与 `compiler/tests/fv/` 物理 0 触碰。
-- **`E16X_FULL_TRIGGERS` 交叉核验**：因本单触及 `check_file.ts`、`jenny_cli.ts`、`spec_corpus.ts`，已按实施 SOP §5 额外执行 `spec_corpus.ts --cross-check` 与仓库 `.spun/` 零残留核验。
+- **`E16X_FULL_TRIGGERS` 交叉核验**：因本单触及 `check_file.ts`、`jenny_cli.ts`、`spec_corpus.ts`、`corpus_bundle_lib.ts`，已在最终验证态 `6b0548fd7` 额外实跑 `spec_corpus.ts --cross-check`（3588×5 + CLI 抽检 16 差异 0）与仓库 `.spun/` 零残留核验。
 
 ---
 

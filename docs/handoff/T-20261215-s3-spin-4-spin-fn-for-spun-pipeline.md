@@ -175,3 +175,26 @@
   - **S4：** `tpl(x)(y)` 的模板调用没被发现，实例体不检查。
 - **其他必改：** F1～F10 与 4 处漏测，逐条见报告 §2.2、§3，返工清单见报告 §6（共 11 项）。
 - **返工要求：** 先在任务日志写一节简短结构方案（重绑身份与打印器收口），再编码；完成后在本文末尾追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与验证态代码 `HEAD`**：`agy-code`，`6b0548fd7`（工作分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`）
+- **11 项返工清单逐项收口（全部为根本解决，0 平行打印器、0 临时补丁）**：
+  1. **S1 + S2 + F8**：重绑全面改为 AST 节点对象身份（`Map<object, RebindTarget>`），调用方与嵌套实例共用唯一 `rebindAstByNodeIdentity`，彻底删除 `bindTemplateCallSpanFallback` 及一切按 span/行/名字匹配的路径；失败实例进入 `failedSymbols` 过滤重绑，消除 `h27` 级联 `E0347 __jn_spin$...`；
+  2. **S3 + S4**：`.spun` 词法/语法回读仅对错误级诊断中止且必产错误级诊断；`discoverSpinSitesInRoot` 遍历 `CallExpr.callee` 全部形态；`sema/check.ts` 编织后增 `findUnwovenSpinSites` 失败关闭断言；
+  3. **F1**：删除 `spin_weaver.ts` 全部平行 `printSpun*` 打印函数，改为 AST-to-AST 展开并统一交 `frontend/ast_printer.ts` 的 `printTopDecl` 单源打印（0 个不可复用节点）；`ast_printer.ts` 补齐插值槽单行打印（`h29`）及 `PropagateExpr` 紧邻 `.`/`?.`/`?` 防词法粘连括号（`h28`）；
+  4. **F2**：值位 `T.mk()` / `T.MAX` 与类型位关联类型投影 `T.Item`（含多 trait `extractBounds` 消歧，过 `E40`）随实参精确代换；
+  5. **F3**：`checkSpinTemplateBodyMin` 改调单源 `stmtCheck` 延续解构、`guard` 窄化与 `AnnotatedStmt` 完整环境，被跳过语句引入的一切绑定与窄化目标全入 `depNames`；
+  6. **F4**：`checkSpinTemplatePrivateRefs` 扩展覆盖本模块私有/`pkg` 固有方法、关联函数与关联常量报 `E0521`；
+  7. **F5 / F6 / F7 / F9**：`W0203` 豁免扩展至所有依赖 `T` 的局部绑定与 `own` 节点；α-重命名覆盖闭包简写捕获清单；放弃手算 `curLine`，改用 `pairAstNodes` 前序对齐展开 AST 与回读 `.spun` AST 精确到嵌套语句行（`h30` 行号 6/6 命中）；`canonicalConstExprKey` 先求值再规范化常量实参（`g<M>` ≡ `g<3>` 单实例无 JSON）；
+  8. **F10 & 重复收口**：合并 `check.ts` / `unprovable.ts` 重复的 `usesOuterGeneric` 至 `type_utils.ts`；订正 `R19 §5.4` `E0356` 主位置条文及编译器内错指的 `R19` 节号；同步向 `corpus.ts`/`ref_exec_lib.ts`/`corpus_bundle_lib.ts`/`fuzz.ts` 透传 `wovenCores` 保证 `E23`/`E24` 执行 `.spun` 编织体；
+  9. **测试与语料补齐**：`spin_template_tests.ts` 扩至 18 项（含 MA1/MA4/MA7/F9/F2、Test 8 精确 `related` 行号、Test 12 合法 `N.as<i64>()`）；`c99_diff.ts` `G8:spin_template` 纳入 S1/S2 形态；新增 6 份单分支 `spec_corpus` 语料（`E0355-P6..P8`、`E0201-N91..N92`、`E0344-N28`）。
+- **返工态提交态实测（`HEAD` = `6b0548fd7`）**：
+  - `node tools/orchestrator.ts verify`：**PASS**（耗时 1902.3s，已入账；`preflight` 通过，`impact_scan` 预期外变化 **0**，`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13` 较基准七列全 **`+0`**，`regress` **`52 / 52` PASS**，`regress --catalog` **一致**）；
+  - 42 格验收留出探针（`run_probes.mjs`）：**`合计 42：符合 42，不符 0`**；
+  - `E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check`：**PASS**（`3588 条 × 5 遍 + CLI 抽检 16 条差异 0`，耗时 490.2s）；仓库 `.spun/` 残留目录 **0**；
+  - 撤回变异 MA1 / MA4 / MA7（导出副本 `/tmp` 实测）：**3 / 3 KILLED**；
+  - 台账无需更新；详细结构方案、实施记录与实测数据见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) §15–§16。
