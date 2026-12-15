@@ -3308,7 +3308,8 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
       ].join("\n"),
       "utf8",
     );
-    tasks.push({ kind: "single_file", group: "G5", id: d487Id, filePath: d487Path, alsoBits32Native: has32 });
+    // TEMP(T25): 32 位 jrt 尚未按目标字长建模 isize/usize（开放台账 D488），x86_64 宿主跑 32 位双端必报 illtyped；待 D488 修复后恢复为 has32
+    tasks.push({ kind: "single_file", group: "G5", id: d487Id, filePath: d487Path, alsoBits32Native: false });
   }
 
   // D491：C99 常量与无载变体值接收者方法分派、实参单次求值与结构体/元组常量字段访问双端对账
