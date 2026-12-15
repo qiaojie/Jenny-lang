@@ -27,6 +27,7 @@ import { runStdBugfix2Tests } from "../c99/std_bugfix_2_tests.ts";
 import { runP39InlineBufTests } from "../c99/p39_inline_buf_tests.ts";
 import { runP23bP392IterFnTests } from "../c99/p23b_p39_2_iter_fn_tests.ts";
 import { runP062FmtInterpTests } from "../c99/p06_2_fmt_interp_tests.ts";
+import { runD487MonoIsizeHeadkeyTests } from "../c99/d487_mono_isize_headkey_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1759,6 +1760,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T21 P06-2 StringBuf 收缩冻结 / FmtWrite·Display·pub-only Debug / @std_fmt_sink / 插值双端回归套件（6 项全绿）", () => {
     const summary = runP062FmtInterpTests(true);
     assert.equal(summary.failed, 0, `p06_2_fmt_interp_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T22：D487 isize/usize 宿主头键按 ptrBytes 规范化（64+32 位双档与双端全矩阵，7 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T22 D487 isize/usize 宿主头键规范化（64+32 位单态化/C99/jrt 全矩阵，7 项全绿）", () => {
+    const summary = runD487MonoIsizeHeadkeyTests(true);
+    assert.equal(summary.failed, 0, `d487_mono_isize_headkey_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

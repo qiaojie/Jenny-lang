@@ -535,6 +535,10 @@ interface MonoCtx {
   readonly usage: MonoUsageState;
 }
 
+function monoHeadKey(ctx: MonoCtx, t: TypeExpr): string {
+  return implTargetHeadKey(t, ctx.implMatchOpts.targetPtrBytes ?? 8);
+}
+
 /** 阶段 1：建立模块声明索引、用户 @operator 索引并构造显式 MonoCtx */
 function buildMonoDeclIndex(input: MonoInput): MonoCtx {
   const headKey = input.files[0] !== undefined ? modKeyIn(input.files[0], "<main>") : "<main>";
@@ -649,7 +653,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
           resolvedTarget.path.length === 1 &&
           (resolvedTarget.segArgs[0]?.length ?? 0) === 0 &&
           tpNames.has(resolvedTarget.path[0]!);
-        const ownerKey = isBlanket ? "*" : implTargetHeadKey(resolvedTarget);
+        const ownerKey = isBlanket ? "*" : monoHeadKey(ctx, resolvedTarget);
         if (host === "inherent") {
           for (const m of it.members) {
             if (m.kind === "FnDecl" && m.isSpin !== true) {
@@ -688,7 +692,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
   };
   for (const { decl: it } of ctx.impls) {
     const resolvedTarget = input.typeAliases !== undefined ? resolveImplTargetType(it, input.typeAliases) : (it.forType ?? it.target);
-    const ownerKey = implTargetHeadKey(resolvedTarget);
+    const ownerKey = monoHeadKey(ctx, resolvedTarget);
     const traitKey = it.forType !== null ? nomName(it.target) : null;
     for (const m of it.members) {
       if (m.kind === "FnDecl" && m.body === null) {
@@ -699,7 +703,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
   }
   for (const { decl: it } of ctx.impls) {
     const resolvedTarget = input.typeAliases !== undefined ? resolveImplTargetType(it, input.typeAliases) : (it.forType ?? it.target);
-    const ownerKey = implTargetHeadKey(resolvedTarget);
+    const ownerKey = monoHeadKey(ctx, resolvedTarget);
     const traitKey = it.forType !== null ? nomName(it.target) : null;
     const trDecl = traitKey !== null ? ctx.traits.get(traitKey) : undefined;
     const overridden = new Set<string>();
@@ -1137,7 +1141,7 @@ function resolveAndEnqueueOperator(
       cur = input.query.resolveType(cur);
     }
   }
-  const ownerKey = implTargetHeadKey(cur);
+  const ownerKey = monoHeadKey(ctx, cur);
   let concreteSelfKey: string;
   try {
     concreteSelfKey = serializeConcreteKey(cur, input.query, input.typeAliases);
@@ -1337,7 +1341,7 @@ function enqueueFmtTraitImpls(
   if (seen.has(tk)) return;
   seen.add(tk);
   recordTypeInstance(ctx, ty, new Set());
-  const owner = implTargetHeadKey(ty);
+  const owner = monoHeadKey(ctx, ty);
   const hit = pickMatchingImpl(
     ctx,
     (ctx.traitImpls.get(traitName) ?? []).filter((x) => x.targetKey === owner || x.targetKey === "*"),
@@ -1466,7 +1470,7 @@ function recordVTable(ctx: MonoCtx, concreteRaw: TypeExpr, traitTarget: TypeName
   const allTraitMethods: { readonly traitKey: string; readonly fn: FnDecl }[] = [];
   collectTraitMethods(traitKey, new Set(), allTraitMethods);
 
-  const concreteOwner = implTargetHeadKey(concrete);
+  const concreteOwner = monoHeadKey(ctx, concrete);
   const matchingImpl = pickMatchingImpl(
     ctx,
     (ctx.traitImpls.get(traitKey) ?? []).filter((x) => x.targetKey === concreteOwner || x.targetKey === "*"),
@@ -1763,18 +1767,25 @@ function resolveCallAndOp(
           )
         : null;
     const ownerKey = recvConcrete !== null
-      ? implTargetHeadKey(recvConcrete)
+      ? monoHeadKey(ctx, recvConcrete)
       : resolvedStaticHead !== null
-        ? implTargetHeadKey(resolvedStaticHead)
+        ? monoHeadKey(ctx, resolvedStaticHead)
         : null;
 
-    // 对静态关联函数调用（如 `Cnt.new()` / `A.mk()` / `m.AliasS.mk()` / `BoxI.mk(5)`），使用展开后的具体目标类型作为 selfType，
-    // 确保单态化函数表与发射端 tryFindMonoMethod 键一致
+    // 对静态关联函数调用（如 `Cnt.new()` / `A.mk()` / `m.AliasS.mk()` / `BoxI.mk(5)` / `isize.mk(10)`），使用展开后的具体目标类型作为 selfType，
+    // 确保单态化函数表与发射端 tryFindMonoMethod 键一致，且内建具体标量上的 Self 签名可正确代换
+    const isConcreteBuiltinStaticHost =
+      ownerKey !== null &&
+      (BASE_BUILTIN_INDEX.decls.structs[ownerKey]?.typeParams.length === 0 ||
+        BASE_BUILTIN_INDEX.decls.enums[ownerKey]?.typeParams.length === 0);
     const effectiveSelfTy: TypeExpr | null = recvConcrete !== null
       ? recvConcrete
       : resolvedStaticHead !== null &&
           ownerKey !== null &&
-          (input.query.structs.has(ownerKey) || input.query.enums.has(ownerKey) || ctx.errorDecls.has(ownerKey))
+          (input.query.structs.has(ownerKey) ||
+            input.query.enums.has(ownerKey) ||
+            ctx.errorDecls.has(ownerKey) ||
+            isConcreteBuiltinStaticHost)
         ? resolvedStaticHead
         : null;
     if (ownerKey !== null && ctx.errorDecls.has(ownerKey)) {
@@ -1856,7 +1867,7 @@ function resolveCallAndOp(
       // 设计卡 FC-10（P-38）：mut []T 未命中专属方法时单向回退查找 impl [Trait for] []T 只读切片方法
       if (!foundDirect && effectiveSelfTy !== null && effectiveSelfTy.kind === "TypeSlice" && effectiveSelfTy.mutable) {
         const roSliceTy: TypeExpr = { kind: "TypeSlice", elem: effectiveSelfTy.elem, span: effectiveSelfTy.span };
-        tryEnqueueForOwner(implTargetHeadKey(roSliceTy), roSliceTy);
+        tryEnqueueForOwner(monoHeadKey(ctx, roSliceTy), roSliceTy);
       }
     }
   }
@@ -2403,7 +2414,7 @@ function scanStmt(ctx: MonoCtx, s: Stmt, item: WorkItem): void {
           const iterItem: WorkItem = {
             kind: resolved.implDecl !== null ? "method" : "fn",
             decl: resolved.fn,
-            ownerTypeKey: resolved.implDecl !== null ? implTargetHeadKey(resolved.implDecl.forType ?? resolved.implDecl.target) : null,
+            ownerTypeKey: resolved.implDecl !== null ? monoHeadKey(ctx, resolved.implDecl.forType ?? resolved.implDecl.target) : null,
             traitKey: null,
             selfType: selfTy,
             implDecl: resolved.implDecl,

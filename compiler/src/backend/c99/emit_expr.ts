@@ -870,8 +870,8 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr, expectedTy?: TypeExpr
 
   // 7. 数值算术 / 位运算 / 移位（支持 e.inst?.binop 指定运算宽及类型集泛型形参代换；R04 §5.3 算术溢出检查恒开）
   let instBinop = e.inst?.binop;
-  if (instBinop !== undefined && ctx.activeFn?.typeEnv.has(instBinop)) {
-    const subB = ctx.substType(ctx.activeFn.typeEnv.get(instBinop)!);
+  if (instBinop !== undefined) {
+    const subB = ctx.substType({ kind: "TypeName", path: [instBinop], segArgs: [[]], span: e.span });
     if (subB.kind === "TypeName") instBinop = nomName(subB);
   }
   const opTypeName = instBinop ?? (isIntTypeName(lName) || isFloatTypeName(lName) ? lName : rName);

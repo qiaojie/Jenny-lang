@@ -145,6 +145,10 @@
 | [**D479**](#d479) | `fv` 规约表达式跳过良定义性检查且 `vir_call.ts` 按调用方编码档位（`Int` vs `BitVec`）重译被调方契约：`BitVec` 档被调方证毕的回绕契约（`x == MAX ⟹ x + 1 < 0`）被 `Int` 档调用方 `assume` 为无界整数假前提，在 **TCB = 0** 下直接证出 `ensures false`（反方向 `p05` 与 `requires` 方向 `p07` 同理，单函数内亦静默放行 `ensures x / 0 == x / 0` `p02`） | `T-20261214-fv-hardening-and-audit-review` 独立红队评审 `FB1`（`claude-acceptance` 在 `develop @ 5986b05e1` 实测复现，探针 `p02`–`p05`/`p07`） | `compiler/src/fv/{vir_lower,vir_call,loop_cut,smt_emit}.ts` | 🔴 Major | 已验收 | `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`（`FVM-4`）经组件 1B + `RC2`/`RC3` 根治，自检通过，待独立验收 |
 | [**D480**](#d480) | 调用实参内的块式表达式（`if` / `match` 臂块）对同一调用中已被兄弟实参借出视图或 `mut` 预约的位置**赋值**（`g2(v.as_mut_slice(), if c { v = Vec.new(); 1 } else { 0 })`、`hd.v = …`、`hd = Hd { … }`）零诊断放行：赋值语句不查外层调用预约，被调方经旧视图写入已释放缓冲（C99 ASan heap-use-after-free，`jrt` `EXCLUSIVE_VIOLATION`） | `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工复核留出探针（[报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)，`sound/s04_block_assign_in_arg.jn`），merge-base `498ef641` 基线 1:1 复现 | `compiler/src/verify/ownership/bind.ts`（`checkAssign` 未对 `callReserve` 链做冲突检查） | 🔴 Major | 已验收 | 本单返工提交 `4be704c20` 在 `checkAssign` 增加外层调用预约冲突检查已顺手修复，返工 2 提交 `204e27d59` 已补齐 `E0106-N112`～`N116` 5 条反例锁并击杀撤回变异 V4，待独立验收 |
 | [**D481**](#d481) | `jenny verify` 跨模块调用一律失败关闭：同包 `import pkg.mod.{f}` 成员导入调用 `f()` 与 `import pkg.mod` 后模块限定调用 `mod.f()` 均报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数 `f` 的模块索引记录”，调用方整函数 `unsupported`（即使以目录为目标、被调模块同批纳入验证）；与 `formal_verifier_mvp_design.md` §1.2 `Tier V-Core-MVP`“模块内与跨模块纯函数/方法调用”口径不符 | `T-20261215-fvm-5-vacuity-check-deny-vacuous` 独立验收留出探针（[报告](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md)，`pkg/src/main.jn`），merge-base `2b829d49` 基线 1:1 复现 | `compiler/src/fv/vir_call.ts`（`lowerCallExpr` 按 `resolved.fn` 对象查 `callPlan.fnByDecl`）+ `compiler/src/fv/call_graph.ts`（`fnByDecl` 建表） | ⚪ 能力缺口 | 开放 | 待排期（Phase 2 `std` 验证前） |
+| [**D487**](#d487) | 单态化收集器 `backend/lower/mono.ts` 对 `impl` 索引与查找全部直接调用无字长参数的 `implTargetHeadKey(t)`，未按 `ptrBytes` 将透明目标别名 `isize`/`usize` 规范化为底层定宽整型（`i32`/`i64` 与 `u32`/`u64`），导致经 `isize`/`usize` 调用定义在 `i64`/`i32`/`u64`/`u32` 上的扩展 Trait 方法、用户 `@operator`、`Display`/`Debug`、`dyn` 虚表或静态关联函数时全部被宿主头键预过滤漏收集，C99 后端报 `BUILTIN_METHOD_UNSUPPORTED` 等编译失败（阻塞 `std.math` 批次 S1-1 `T-20261215-s1-1-math-mod`） | `B-20261215-s1-1` `T-20261215-s1-1-math-mod` Q1 核查（`library/std/math/mod.jni:244` `isize { 16 }.is_power_of_two()` 在 C99-2a 报 `BUILTIN_METHOD_UNSUPPORTED (i64.is_power_of_two)`） | `compiler/src/sema/type_subst.ts`（`implTargetHeadKey`）+ `compiler/src/backend/lower/mono.ts`（10 处头键索引/查找点） | 🟡 Minor | 已验收 | `B-20261215-d487-mono-isize-headkey`（`T-20261215-d487-mono-isize-headkey`，提交 `57d826b6c` 自检通过，待独立验收） |
+| [**D488**](#d488) | `jrt` 参考执行不按目标字长建模 `isize`/`usize`（`RuntimeOptions` 无 `targetPtrBytes`，`normHead` 与整数宽度固定按 64 位）：`run --target-bits=32` 下 `isize` 实参传入 `i32` 形参报 illtyped、经 `isize` 调用 `impl … for i32` 报“未定义的方法”、`isize { 2147483647 } + isize { 1 }` 不报溢出；`D487` 后 `jrt` 方法表按固定 64 位并桶，仅 32 位合法的“同一 Trait 同时 `impl … for isize` 与 `impl … for i64`”程序在 32 位 `jrt` 下由通过变为误分派 | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f1_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)）；前三项 merge-base `80ee7103` 基线 1:1 复现，误分派一项为本单使其显现 | `compiler/runtime/jrt.ts`（`normHead` / `intInfo` / 运行期整数宽度）+ `compiler/src/backend/js/{run,gen}.ts`（目标字长未下传运行时、字典头固定 `isize→i64`） | 🟡 Minor | 开放 | 待排期（32 位 `jrt` 建模；当前 32 位覆盖以 C99 单态化 / 代码生成为准） |
+| [**D489**](#d489) | C99 后端：`dyn Trait` 擦除时，若 Trait 含签名提及 `Self` 的方法（返回 `Self` / `Self?`，或静态关联函数 `fn mk(v: Self) -> Self`），即使只经 `dyn` 调用不涉 `Self` 的方法，也编译失败关闭 `LAYOUT_UNRESOLVED`“无法解析类型 `Self` 的物理布局”；`check` 与 `jrt` 均通过 | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f2_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线以 `u64` / `i64` 1:1 复现（与 `isize` 无关） | `compiler/src/backend/lower/mono.ts`（`recordVTable` 方法槽收集）+ `backend/c99` 虚表布局 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；需先按 `R03` 确认含 `Self` 方法的 `dyn` 兼容口径） |
+| [**D490**](#d490) | 标量构造表达式直接擦除进栈 `dyn` 绑定（`val d: dyn E = u64 { 64 }`）检查器零诊断放行，`jrt` 随后经 `d` 调用报 `[UAF] 位置 <临时> 的存储已释放`，C99（含 ASan/UBSan/LSan）正常；同形的结构体构造 `val d: dyn E = P { v: 64 }` 检查器报 `E0207` | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f3_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线 1:1 复现（与 `isize` 无关） | `compiler/src/verify/ownership`（栈 `dyn` 擦除临时判定）或 `compiler/src/backend/js/gen.ts`（标量构造擦除落语句临时） | 🟡 Minor | 开放 | 待排期（基线既有；需按 `P-25 §3` 判定标量构造是否按字面量取静态头，再定检查器补 `E0207` 还是 `jrt` 去临时） |
 
 ## 条目详情
 
@@ -1980,6 +1984,68 @@
 - **修法 / 关闭条件**：定位跨模块调用的被调 `FnDecl` 身份失配根因，让 `fnByDecl` 以决议符号身份（而非解析实例对象）命中被导入模块函数；补 `E52` 跨模块成员导入、模块限定、`@trusted` 被调方 TCB 归因与 `@verify` 被调方契约复用正反例后关闭。
 - **状态轨迹**：
   - 开放（2026-12-15 `claude-acceptance` 于 `T-20261215-fvm-5-vacuity-check-deny-vacuous` 验收登记；基线既有、与本单根因独立，不阻塞本单）
+
+### D487
+
+> **单态化收集器 `mono.ts` 宿主头键 `implTargetHeadKey` 未按字长规范化 `isize`/`usize`，导致 C99 后端丢失底层定宽整型 `impl` 实例（阻塞 `std.math` 批次 S1-1）**
+
+- **来源**：`B-20261215-s1-1` 任务 [`T-20261215-s1-1-math-mod`](../handoff/T-20261215-s1-1-math-mod.md) Q1（编码器上报 `SPEC_FRICTION` 实测核查）；经 `node tools/ledger_seq.ts alloc D 1 --task T-20261215-d487-mono-isize-headkey` 领号
+- **归属**：`compiler/src/sema/type_subst.ts`（`implTargetHeadKey` L486）+ `compiler/src/backend/lower/mono.ts`（L651/L690/L701/L1139/L1339/L1468/L1765/L1767/L1858/L2405 宿主头键索引与预过滤）
+- **运行违例**：否（C99 代码生成阶段失败关闭报 `BUILTIN_METHOD_UNSUPPORTED` / 缺失实例；`jrt` 正常通过）
+- **现象**：对 `i64`/`i32`/`u64`/`u32` 定义扩展 Trait `impl`（例如 `impl SignedMathExt for i64` 与 `impl SignedMathExt for i32`）后，调用点以透明目标别名 `isize`（或 `usize`）作为接收者（如 `isize { 16 }.is_power_of_two()`）且此前未在 `i64`（32 位下 `i32`）上直接调用过同一方法时：
+  1. `mono.ts` 登记 `impl` 时 `targetKey = implTargetHeadKey(i64) = "i64"`，扫描调用点时 `ownerKey = implTargetHeadKey(isize) = "isize"`；
+  2. `x.targetKey === candOwnerKey` 预过滤把所有 `i64`（/ `i32`）候选滤空，导致已支持 `targetPtrBytes` 的 `pickMatchingImpl` 根本未执行，该方法未进入 `ctx.mono.fns`；
+  3. C99 代码生成 `emit_call.ts#tryFindMonoMethod` 经 `serializeTypeKey(isize)` 规范化为 `"i64"` 去查 `ctx.mono.fns` 未命中，跌落内建方法表报 `[BUILTIN_METHOD_UNSUPPORTED] C99-2a 暂不支持 i64.is_power_of_two`。
+  4. 同一头键失配同时波及 `mono.ts` 中的固有/Trait 方法调用、静态关联函数（L1776 `structs.has(ownerKey)`）、用户 `@operator`（L690/L701/L1139）、`Display`/`Debug`/`FmtWrite`（L1339）、`dyn` 虚表（L1468）及 `iter` 展开（L2405）；反方向（`impl Trait for isize` 经 `i64` 调用）同理。
+- **复现**：在 `std/s1-1-cmp-math` / `orch/T-20261215-s1-1-math-mod` 运行 `node tools/std_test.ts library/std/math/mod --stage preflight --c99 --english-only on`，或构造独立程序声明 `trait Ext { fn f(self) -> bool }`、`impl Ext for i64 { pub fn f(self) -> bool { return self > 0 } }` 并在 `main` 中仅调用 `isize { 16 }.f()`，C99 后端失败（`jrt` 通过）。
+- **修法 / 关闭条件**：在单一真值定义处 `sema/type_subst.ts#implTargetHeadKey` 支持可选 `targetPtrBytes?: 4 | 8`（复用同文件 `canonScalarForMatch` 将 `isize→i32/i64`、`usize→u32/u64`），并在 `mono.ts` 全部宿主头键索引与查找入口统一按 `ctx.implMatchOpts.targetPtrBytes ?? 8` 传入；补齐 `E49`（64 位与 32 位单态化单测，覆盖实例方法、静态关联函数、用户 `@operator`、`dyn` 虚表、双向别名及 `usize`）与 `E50`（`jrt ↔ C99` 原生双端差分）正例，且撤回变异被击杀后关闭。
+- **状态轨迹**：
+  - 开放 / 已排单（2026-12-15 `agy-design` 登记并起草修复批 `B-20261215-d487-mono-isize-headkey` / `T-20261215-d487-mono-isize-headkey`）
+  - → **已修，待独立验收**（2026-12-16 `agy-code`，提交 `57d826b6c`，依决策 Q1 选 A 同批根治 `type_subst.ts`、`mono.ts`（10 处头键 + L1776 内建标量 `effectiveSelfTy`）、`compiler/runtime/jrt.ts`、`verify/decl_check/call_sig.ts` 与 `backend/c99/emit_expr.ts`；`E49` T22 7/7、`E50` D487 Clang+ASan/GCC 1/1、`regress` 52/52、撤回变异 5/5 击杀、fuzz 种子 `226118000` 零健全性缺陷）
+  - → **已验收（根本，报告 2026-12-15_d487_mono_isize_headkey_acceptance.md）**（2026-12-16 `claude-acceptance`，待验提交 `49d2d48d`：留出探针 10/10 通过〔基线 0/10〕，撤回变异 6/6 击杀，主控 `regress --full --fast` 52/52；范围外新登记 `D488`～`D490`）
+
+### D488
+
+> **`jrt` 参考执行不按目标字长建模 `isize`/`usize`（32 位目标下按固定 64 位运行）**
+
+- **来源**：`T-20261215-d487-mono-isize-headkey` 独立验收（`claude-acceptance`，2026-12-16，报告 [`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)，探针 [`defect/`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/defect/) 下 `f1_*.jn`）；经 `node tools/ledger_seq.ts alloc D 3 --task T-20261215-d487-mono-isize-headkey` 领号
+- **归属**：`compiler/runtime/jrt.ts`（`normHead` 固定 `isize→i64`/`usize→u64`、`intInfo` 中 `isize` 固定 64 位、`RuntimeOptions` 无目标字长）+ `compiler/src/backend/js/run.ts`（`targetPtrBytes` 未下传 `Runtime`）+ `compiler/src/backend/js/gen.ts`（字典头 `isize→i64` 固定归一）
+- **运行违例**：`jrt` 在 32 位目标下对合法程序误报 illtyped 或静默按 64 位计算（不报 `isize` 溢出）；C99 后端不受影响
+- **现象**（`node compiler/src/jenny.ts run <f> --fn main --target-bits=32`）：
+  1. `f1_jrt32_isize_to_i32_param.jn`：`fn f(x: i32)` 以 `isize` 实参调用，32 位 `check` 零诊断，`jrt` 报 `illtyped：整数 isize 不能隐式进入 i32`（基线同）；
+  2. `f1_jrt32_isize_on_i32_impl.jn`：`impl E32 for i32` 经 `isize` 调用，`jrt` 报 `未定义的方法 int.e`（基线同）；
+  3. `f1_jrt32_isize_overflow.jn`：`isize { 2147483647 } + isize { 1 }`，`jrt` 通过且返回 2147483648，未按 32 位 `isize` 报溢出（基线同）；
+  4. `f1_jrt32_isize_i64_dual_impl.jn`：同一 Trait 同时 `impl Ov for isize` 与 `impl Ov for i64`（64 位报 `E0317`，32 位合法），基线 `jrt` 恰好按声明名分桶而通过；`D487` 修复把 `jrt` 方法 / 算符表统一经固定 64 位 `normHead` 归一后，两份 `impl` 并入 `i64` 桶，`i64` 接收者误分派到 `isize` 实现，断言失败。
+- **复现**：`bash docs/tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/defect/run_defects.sh <仓库根>`
+- **修法 / 关闭条件**：`Runtime` 接收目标字长（经 `run.ts` / 包 `targetConfig` 下传），`normHead`、整数宽度与 `gen.ts` 字典头归一统一复用按字长的单一规范化口径（与 `impl_pat.ts#normHead(n, ptrBytes)`、`type_subst.ts#canonScalarForMatch` 同口径）；补 32 位 `jrt` 正反例（上述 4 例）后关闭。若决定 `jrt` 只支持 64 位语义，则改为 `run --target-bits=32` 明确拒绝或告警，并在规范 / CLI 说明写明。
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261215-d487-mono-isize-headkey` 验收登记；第 1～3 项 merge-base `80ee7103` 基线 1:1 复现，第 4 项为本单 `jrt.ts` 归一使其显现，根因同为 `jrt` 无目标字长建模）
+
+### D489
+
+> **C99 后端：`dyn Trait` 擦除含 `Self` 签名方法的 Trait 时 `LAYOUT_UNRESOLVED`**
+
+- **来源**：`T-20261215-d487-mono-isize-headkey` 独立验收（`claude-acceptance`，2026-12-16，报告 [`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)，探针 `defect/f2_c99_dyn_trait_self_ret.jn`、`defect/f2_c99_dyn_trait_self_static.jn`）
+- **归属**：`compiler/src/backend/lower/mono.ts`（`recordVTable` 对 Trait 全部方法建槽，未跳过或未代换含 `Self` 的签名）+ `backend/c99` 虚表与布局
+- **运行违例**：否（C99 失败关闭；`jrt` 通过）
+- **现象**：`trait T2 { fn pw(self) -> bool  fn nx(self) -> Self? }` + `impl T2 for u64` 后 `val du: dyn T2 = x` 并只调 `pw`；或 `trait Mk { fn mk(v: Self) -> Self  fn vv(self) -> i64 }` + `impl Mk for i64` 后 `val da: dyn Mk = a; da.vv()`；`check` 零诊断、`jrt` 通过，`run --backend=c99` 报 `[LAYOUT_UNRESOLVED] 无法解析类型 Self 的物理布局`。merge-base 基线以 `u64` / `i64` 1:1 复现，与 `isize` 无关。
+- **复现**：`node compiler/src/jenny.ts run --backend=c99 docs/tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/defect/f2_c99_dyn_trait_self_ret.jn --fn main`
+- **修法 / 关闭条件**：先按 `R03` 确认含 `Self` 签名方法的 Trait 能否作 `dyn`（不能则检查器应拒并给诊断；能则虚表构建跳过不可经 `dyn` 调用的方法或按具体类型代换 `Self`）；补 C99 正 / 反例后关闭。
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261215-d487-mono-isize-headkey` 验收登记；merge-base `80ee7103` 基线 1:1 复现）
+
+### D490
+
+> **标量构造表达式擦除进栈 `dyn` 绑定：检查器放行、`jrt` 报 `UAF <临时>`**
+
+- **来源**：`T-20261215-d487-mono-isize-headkey` 独立验收（`claude-acceptance`，2026-12-16，报告 [`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)，探针 `defect/f3_dyn_from_scalar_ctor_jrt_uaf.jn`，对照 `defect/f3_dyn_from_struct_ctor_e0207_ref.jn`）
+- **归属**：`compiler/src/verify/ownership`（栈 `dyn` 擦除来源的临时判定）或 `compiler/src/backend/js/gen.ts`（标量构造擦除落语句级临时）
+- **运行违例**：`jrt` 报 `UAF`（C99 含 ASan/UBSan/LSan 运行正常），检查器与参考执行口径不一致
+- **现象**：`val du: dyn E = u64 { 64 }` 后 `via_dyn(du)`：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`；同形 `val du: dyn E = P { v: 64 }`（结构体）检查器报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`。先绑定 `val x: u64 = 64` 再擦除则双端正常。merge-base 基线 1:1 复现，与 `isize` 无关。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/defect/f3_dyn_from_scalar_ctor_jrt_uaf.jn --fn main`
+- **修法 / 关闭条件**：按 `P-25 §3`（字面量在绑定位取静态头、非字面量右值临时语句结束后失效）判定标量构造 `T { v }` 属哪一类：属字面量则 `gen.ts` 不落语句临时；属临时则检查器补报 `E0207`；补正 / 反例后关闭。
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261215-d487-mono-isize-headkey` 验收登记；merge-base `80ee7103` 基线 1:1 复现）
 
 ## 临时措施
 
