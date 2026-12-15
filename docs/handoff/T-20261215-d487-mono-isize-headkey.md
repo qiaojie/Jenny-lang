@@ -111,3 +111,15 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-16 00:08:42 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance` / 2026-12-16；待验提交 `49d2d48d`（实现 `57d826b6c`），merge-base `80ee7103`
+- **报告**：[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)；留出探针 [`2026-12-15_d487_mono_isize_headkey_acceptance_probes/`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/README.md)
+- **实测摘要**：主控 `regress --full --fast` 52/52、`--catalog` 一致、`patch_census` 0 净增、`impact_scan` 预测外 0、新种子 fuzz `226118001` / `226118002`（`--gc-fault`）健全性缺陷 0；五维留出探针 H01～H10 待验树 10/10，基线 0/10（64 位 `jrt` ↔ C99 实跑 `live=0`，32 位单态化 / C99 生成实例断言）；撤回变异 6/6 击杀（含验收自加 M6“字长写死 8”，被 32 位断言抓到）。
+- **修法性质**：`type_subst.ts`、`mono.ts`（10 处头键 + L1776）、`jrt.ts`、`call_sig.ts`、`emit_expr.ts` 均判为**根本**；0 补丁、0 临时措施。
+- **台账**：`D487` → 已验收（根本）；范围外新登记 `D488`（32 位 `jrt` 不按目标字长建模 `isize`/`usize`；本单使一个只在 32 位合法的双 `impl` 程序在 32 位 `jrt` 下误分派）、`D489`（C99 `dyn` 擦除含 `Self` 签名方法的 Trait 报 `LAYOUT_UNRESOLVED`）、`D490`（`u64 { 64 }` 直接擦除进栈 `dyn`：检查器放行、`jrt` 报 UAF），均不计入本单健全性缺陷。
+- **留给后续**：真 32 位原生编链运行仍由用户在 Windows 宿主补测；`emit_expr.ts` 是 Q1 所列 4 个文件之外的第 5 个改动文件（下游复核所需，已核实是根本修复）。

@@ -1,0 +1,4 @@
+module d487h4.s1
+pub trait Tag { fn tag(self) -> i64 }
+impl Tag for i64 { pub fn tag(self) -> i64 { return 100 } }
+impl Tag for i32 { pub fn tag(self) -> i64 { return 101 } }

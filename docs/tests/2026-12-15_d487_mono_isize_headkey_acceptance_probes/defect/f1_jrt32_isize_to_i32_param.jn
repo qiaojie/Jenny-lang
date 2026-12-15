@@ -1,0 +1,6 @@
+fn f(x: i32) -> i32 { return x + 1 }
+fn main() -> i64 {
+  val a: isize = isize { 1 }
+  val b: i32 = f(a)
+  return b.as<i64>()
+}

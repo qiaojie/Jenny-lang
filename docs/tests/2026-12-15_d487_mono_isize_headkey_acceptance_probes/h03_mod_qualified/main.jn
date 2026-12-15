@@ -1,0 +1,9 @@
+module d487h3.main
+import d487h3.m
+fn main() -> i64 {
+  val a: m.Sz = m.Sz.mk(isize { 1 })
+  val b: m.Us = m.Us.mk(usize { 2 })
+  val da: dyn m.Vv = a
+  val db: dyn m.Vv = b
+  return a.vv() + db.vv() + da.vv() + b.as<i64>()
+}

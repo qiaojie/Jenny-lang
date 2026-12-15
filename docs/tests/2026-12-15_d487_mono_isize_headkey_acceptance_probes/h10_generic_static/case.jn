@@ -1,0 +1,8 @@
+trait Pk: NonView { fn pick<U: NonView>(v: Self, u: U) -> Self }
+impl Pk for i64 { pub fn pick<U: NonView>(v: Self, u: U) -> Self { return v + 1 } }
+impl Pk for i32 { pub fn pick<U: NonView>(v: Self, u: U) -> Self { return v + 2 } }
+fn main() -> i64 {
+  val a: isize = isize.pick(isize { 10 }, true)
+  val b: i64 = i64.pick(20, 5)
+  return a.as<i64>() * 100 + b
+}

@@ -1,0 +1,27 @@
+```jenny_decl
+module case
+pub trait Pw: NonView {
+  fn is_pw(self) -> bool
+  fn nxt(self) -> Self?
+}
+impl Pw for i64 {
+  pub fn is_pw(self) -> bool
+  pub fn nxt(self) -> Self?
+}
+impl Pw for i32 {
+  pub fn is_pw(self) -> bool
+  pub fn nxt(self) -> Self?
+}
+pub fn main() -> i64
+```
+
+```jenny_test
+test "isize ext via paired blueprint" {
+  val a: isize = isize { 16 }
+  assert(a.is_pw())
+  val n: isize = isize { 17 }.nxt() ?? isize { 0 }
+  val t: isize = isize { 32 }
+  assert(n == t)
+  assert(main() == 1032)
+}
+```

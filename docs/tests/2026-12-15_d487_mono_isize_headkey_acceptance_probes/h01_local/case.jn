@@ -1,0 +1,60 @@
+trait MathExt: NonView {
+  fn is_power_of_two(self) -> bool
+  fn next_power_of_two(self) -> Self?
+  fn has_next(self) -> bool {
+    val n: Self? = self.next_power_of_two()
+    return n != null
+  }
+}
+impl MathExt for i64 {
+  pub fn is_power_of_two(self) -> bool { return self > 0 && (self & (self - 1)) == 0 }
+  pub fn next_power_of_two(self) -> Self? {
+    if self <= 0 { return 1 }
+    var p: i64 = 1
+    while p < self { p = p + p }
+    return p
+  }
+}
+impl MathExt for i32 {
+  pub fn is_power_of_two(self) -> bool { return self > 0 && (self & (self - 1)) == 0 }
+  pub fn next_power_of_two(self) -> Self? {
+    if self <= 0 { return 1 }
+    var p: i32 = 1
+    while p < self { p = p + p }
+    return p
+  }
+}
+impl MathExt for u64 {
+  pub fn is_power_of_two(self) -> bool { return self != 0 && (self & (self - 1)) == 0 }
+  pub fn next_power_of_two(self) -> Self? {
+    var p: u64 = 1
+    while p < self { p = p + p }
+    return p
+  }
+}
+impl MathExt for u32 {
+  pub fn is_power_of_two(self) -> bool { return self != 0 && (self & (self - 1)) == 0 }
+  pub fn next_power_of_two(self) -> Self? {
+    var p: u32 = 1
+    while p < self { p = p + p }
+    return p
+  }
+}
+trait Pw2 { fn pw2(self) -> bool }
+impl Pw2 for u64 { pub fn pw2(self) -> bool { return self != 0 && (self & (self - 1)) == 0 } }
+impl Pw2 for u32 { pub fn pw2(self) -> bool { return self != 0 && (self & (self - 1)) == 0 } }
+fn via_dyn(d: dyn Pw2) -> bool { return d.pw2() }
+fn main() -> i64 {
+  var r: i64 = 0
+  val b: bool = isize { 16 }.is_power_of_two()
+  if b { r = r + 1000 }
+  val n: isize = isize { 17 }.next_power_of_two() ?? isize { 0 }
+  val t32: isize = isize { 32 }
+  if n == t32 { r = r + 100 }
+  val hn: bool = usize { 5 }.has_next()
+  if hn { r = r + 100000 }
+  val u64v: usize = usize { 64 }
+  val du: dyn Pw2 = u64v
+  if via_dyn(du) { r = r + 10000 }
+  return r + n.as<i64>()
+}

@@ -1,0 +1,10 @@
+trait Ov { fn ov(self) -> i64 }
+impl Ov for isize { pub fn ov(self) -> i64 { return 1 } }
+impl Ov for i64 { pub fn ov(self) -> i64 { return 2 } }
+fn main() -> i64 {
+  val a: isize = isize { 0 }
+  val b: i64 = 0
+  assert(a.ov() == 1)
+  assert(b.ov() == 2)
+  return a.ov() * 10 + b.ov()
+}

@@ -1,0 +1,7 @@
+trait E32 { fn e(self) -> i64 }
+impl E32 for i32 { pub fn e(self) -> i64 { return 32 } }
+fn main() -> i64 {
+  val a: isize = isize { 0 }
+  assert(a.e() == 32)
+  return a.e()
+}
