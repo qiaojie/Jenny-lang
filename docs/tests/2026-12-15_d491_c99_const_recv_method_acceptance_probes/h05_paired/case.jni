@@ -1,0 +1,23 @@
+# h05
+
+```jenny_decl
+pub const PI: f64 = 3.5
+pub struct Lim { pub hi: i64 }
+impl Lim {
+  pub const TOP: Lim = Lim { hi: 10 }
+  pub fn cap(self) -> i64
+}
+pub enum Mode { Fast, Safe }
+impl Mode { pub fn code(self) -> i64 }
+pub trait FExt { fn half(self) -> f64 }
+impl FExt for f64 { pub fn half(self) -> f64 }
+pub fn chk(x: i64) -> i64
+  requires PI.half() > 1.0
+  requires f64.MAX.half() > 1.0
+  requires Mode.Fast.code() == 10
+  requires x <= Lim.TOP.cap()
+  requires x <= Lim.TOP.hi
+  ensures result == x + Lim.TOP.hi
+pub fn main() -> i64
+  ensures result == 25
+```

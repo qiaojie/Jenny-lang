@@ -1,0 +1,19 @@
+# h09
+
+```jenny_decl
+pub struct Fast { pub v: i64 }
+pub struct TOP { pub v: i64 }
+pub struct Lim { pub hi: i64 }
+impl Lim {
+  pub const TOP: Lim = Lim { hi: 10 }
+  pub fn cap(self) -> i64
+}
+pub enum Mode { Fast, Safe }
+impl Mode { pub fn code(self) -> i64 }
+pub fn chk(x: i64) -> i64
+  requires Mode.Fast.code() == 10
+  requires x <= Lim.TOP.cap()
+  ensures result == x + Lim.TOP.hi
+pub fn main() -> i64
+  ensures result == 15
+```

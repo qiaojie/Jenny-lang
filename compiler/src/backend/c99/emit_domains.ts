@@ -471,16 +471,18 @@ export function emitHandleErrToJnErrorExpr(ctx: C99CodegenCtx, errVar: string): 
   return `((jn_error_t){ ((${errVar}) == JN_HANDLE_ERR_BORROWED ? ${borCode} : ${invCode}), 0LL })`;
 }
 
-/** BumpArena.new() / BumpArena.new(cap) / BumpArena.with_capacity(cap) */
+/** BumpArena.new() / BumpArena.new(cap) / BumpArena.with_capacity(cap)（惰性求值实参，未命中零发射） */
 export function tryEmitBumpArenaStaticCall(
   ctx: C99CodegenCtx,
   methodName: string,
-  args: readonly { readonly expr: string; readonly ty: TypeExpr }[],
+  argCount: number,
+  emitArgs: () => readonly { readonly expr: string; readonly ty: TypeExpr }[],
   span: SourceSpan,
 ): string | null {
   const site = ctx.siteLit(span);
   if (methodName === "new" || methodName === "with_capacity") {
-    const capExpr = args.length > 0 ? `(int64_t)(${args[0]!.expr})` : `0LL`;
+    const args = emitArgs();
+    const capExpr = argCount > 0 ? `(int64_t)(${args[0]!.expr})` : `0LL`;
     return `__jn_arena_new(${capExpr}, ${site})`;
   }
   return null;

@@ -1,0 +1,11 @@
+pub struct Fast { pub v: i64 }
+pub struct TOP { pub v: i64 }
+pub struct Lim { pub hi: i64 }
+impl Lim {
+  pub fn cap(self) -> i64 { return self.hi }
+}
+pub enum Mode { Fast, Safe }
+impl Mode { pub fn code(self) -> i64 { return match self { Mode.Fast -> 10
+ Mode.Safe -> 20 } } }
+pub fn chk(x: i64) -> i64 { return x + Lim.TOP.hi }
+pub fn main() -> i64 { return chk(5) }

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261216-d491-c99-const-recv-method",
+  "seed_range": [
+    673304000,
+    673305000
+  ],
+  "allocations": [
+    {
+      "seed": 673304000,
+      "task_id": "T-20261216-d491-c99-const-recv-method",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T17:28:12.386Z"
+    }
+  ]
+}
