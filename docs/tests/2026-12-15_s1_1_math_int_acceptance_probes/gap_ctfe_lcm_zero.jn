@@ -1,0 +1,12 @@
+// G1 (acceptance line, T-20261215-s1-1-math-int): known ConstEval gap, currently EXPECTED to fail
+// `check` with E0355 "binary `==` does not support this compile-time operand".
+// `lcm(0, 5)` returns some(0); the frozen blueprint `ensures (a != 0 && b != 0) || result == 0`
+// then compares a non-null `u64?` with a scalar, which ConstEval does not support. At runtime the
+// same call returns 0 and passes. Spec R19 §3.2 allows nullable `T?` values in const evaluation.
+import std.math.{lcm}
+
+const K_LCM_ZERO: u64 = lcm(u64 { 0 }, u64 { 5 }) ?? 1
+
+pub fn g1() -> i64 {
+  return K_LCM_ZERO.as<i64>()
+}

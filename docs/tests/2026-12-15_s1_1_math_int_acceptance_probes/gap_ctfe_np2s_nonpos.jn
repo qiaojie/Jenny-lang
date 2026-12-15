@@ -1,0 +1,11 @@
+// G2 (acceptance line, T-20261215-s1-1-math-int): known ConstEval gap, currently EXPECTED to fail
+// `check` with E0355 "binary `==` does not support this compile-time operand".
+// `next_power_of_two_signed(-3)` returns some(1); the frozen blueprint `ensures n > 0 || result == 1`
+// then compares a non-null `i64?` with a scalar inside ConstEval. At runtime it returns 1 and passes.
+import std.math.{next_power_of_two_signed}
+
+const K_NP2S_NEG: i64 = next_power_of_two_signed(i64 { -3 }) ?? 0
+
+pub fn g2() -> i64 {
+  return K_NP2S_NEG
+}

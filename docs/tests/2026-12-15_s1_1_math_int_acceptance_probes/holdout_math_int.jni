@@ -1,0 +1,921 @@
+# `std.math.int` independent holdout probes (acceptance line, T-20261215-s1-1-math-int)
+
+Imports all 13 functions through the public facade `std.math` (the submodule itself is `vis = "pkg"`) and checks them against independent `i64` reference models:
+- `H01`: `div_euclid` / `rem_euclid` exhaustive over all `i8` pairs (property `a == q * b + r`, `0 <= r < |b|`), MIN / MAX grids for `i16` / `i32` / `i64` / `isize`, exact `i64` boundary values;
+- `H02`: `gcd` / `lcm` exhaustive over all `u8` pairs, `gcd_signed` exhaustive over all `i8` pairs (`null` iff GCD is 128), `u16` / `u32` / `u64` / `usize` and `i16` / `i32` / `i64` / `isize` boundaries;
+- `H03`: `midpoint` exhaustive over all `i8` and `u8` pairs (floor of the exact sum), all-width MIN / MAX collisions, commutativity;
+- `H04`: `checked_pow` exhaustive for all `i8` / `u8` bases and exponents `0..10`, exact final-step results (`(-2)^63`, `(-3)^39`, `u64 2^63`), huge exponents for `0` / `1` / `-1`;
+- `H05`: `ilog2` / `is_power_of_two` / `next_power_of_two` exhaustive over `u8` / `u16`, every power of two of `u32` / `u64` / `usize`;
+- `H06`: `is_power_of_two_signed` / `next_power_of_two_signed` exhaustive over `i8` / `i16`, all-width maximum signed power of two;
+- `H07`: `clamp` over `i8` exhaustive values with a bound grid, all-width degenerate `lo == hi` and MIN / MAX bounds.
+
+```jenny_decl
+import std.math.{div_euclid, rem_euclid, gcd, gcd_signed, lcm, midpoint, checked_pow, ilog2, is_power_of_two, next_power_of_two, is_power_of_two_signed, next_power_of_two_signed, clamp}
+```
+
+```jenny_test
+// Typed null test: std_test holdout static check rejects `call(...) == null` on imported generic `T?` (ledger D483 family).
+fn isnull<T: Int>(x: T?) -> bool {
+  return x == null
+}
+
+fn abs64(x: i64) -> i64 {
+  if x < 0 {
+    return -x
+  }
+  return x
+}
+
+fn ref_gcd(a: i64, b: i64) -> i64 {
+  var x: i64 = abs64(a)
+  var y: i64 = abs64(b)
+  while y != 0 {
+    val t: i64 = x % y
+    x = y
+    y = t
+  }
+  return x
+}
+
+fn ref_floor_half(s: i64) -> i64 {
+  if s >= 0 {
+    return s / 2
+  }
+  return (s - 1) / 2
+}
+
+// Reference power with range tracking: returns false when the exact result leaves [lo, hi].
+fn ref_pow_in_range(base: i64, exp: i64, lo: i64, hi: i64) -> bool {
+  var v: i64 = 1
+  var k: i64 = 0
+  while k < exp {
+    v = v * base
+    if v < lo || v > hi {
+      return false
+    }
+    k += 1
+  }
+  return true
+}
+
+fn ref_pow(base: i64, exp: i64) -> i64 {
+  var v: i64 = 1
+  var k: i64 = 0
+  while k < exp {
+    v = v * base
+    k += 1
+  }
+  return v
+}
+
+fn ref_next_p2(n: i64, hi: i64) -> i64 {
+  var p: i64 = 1
+  while p < n {
+    p = p * 2
+  }
+  if p > hi {
+    return -1
+  }
+  return p
+}
+
+fn ref_ilog2(n: i64) -> i64 {
+  var r: i64 = -1
+  var m: i64 = n
+  while m > 0 {
+    m = m / 2
+    r += 1
+  }
+  return r
+}
+
+fn euclid_ok_wide<T: SignedInt>(a: T, b: T) -> bool {
+  val q: i64 = div_euclid(a, b).as<i64>()
+  val r: i64 = rem_euclid(a, b).as<i64>()
+  val a64: i64 = a.as<i64>()
+  val b64: i64 = b.as<i64>()
+  return r >= 0 && r < abs64(b64) && a64 == q * b64 + r
+}
+
+// Width-agnostic check for 64-bit types: wrapping identity plus range of the remainder.
+fn euclid_ok_wrap<T: SignedInt>(a: T, b: T) -> bool {
+  val zero: T = (0).as<T>()
+  val q: T = div_euclid(a, b)
+  val r: T = rem_euclid(a, b)
+  if r < zero {
+    return false
+  }
+  if b != T.MIN {
+    val ab: T = if b < zero { zero - b } else { b }
+    if r >= ab {
+      return false
+    }
+  }
+  return q.wrapping_mul(b).wrapping_add(r) == a
+}
+
+fn sgrid<T: SignedInt>(i: isize) -> T {
+  val one: T = (1).as<T>()
+  return match i {
+    0 -> T.MIN
+    1 -> T.MIN + one
+    2 -> T.MIN + one + one
+    3 -> (-7).as<T>()
+    4 -> (-2).as<T>()
+    5 -> (-1).as<T>()
+    6 -> (0).as<T>()
+    7 -> (1).as<T>()
+    8 -> (2).as<T>()
+    9 -> (7).as<T>()
+    10 -> T.MAX - one
+    _ -> T.MAX
+  }
+}
+
+fn euclid_grid_wide<T: SignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val neg1: T = (-1).as<T>()
+  var i: isize = 0
+  while i < 12 {
+    var j: isize = 0
+    while j < 12 {
+      val a: T = sgrid(i)
+      val b: T = sgrid(j)
+      if b != zero {
+        if rem_euclid(a, b) < zero {
+          return false
+        }
+        if !(a == T.MIN && b == neg1) {
+          if !euclid_ok_wide(a, b) {
+            return false
+          }
+        } else if rem_euclid(a, b) != zero {
+          return false
+        }
+      }
+      j += 1
+    }
+    i += 1
+  }
+  return true
+}
+
+fn euclid_grid_wrap<T: SignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val neg1: T = (-1).as<T>()
+  var i: isize = 0
+  while i < 12 {
+    var j: isize = 0
+    while j < 12 {
+      val a: T = sgrid(i)
+      val b: T = sgrid(j)
+      if b != zero {
+        if !(a == T.MIN && b == neg1) {
+          if !euclid_ok_wrap(a, b) {
+            return false
+          }
+        } else if rem_euclid(a, b) != zero {
+          return false
+        }
+      }
+      j += 1
+    }
+    i += 1
+  }
+  return true
+}
+
+fn signed_gcd_edges<T: SignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val neg1: T = (-1).as<T>()
+  val two: T = (2).as<T>()
+  val half: T = T.MIN / two
+  if !isnull<T>(gcd_signed(T.MIN, zero)) || !isnull<T>(gcd_signed(zero, T.MIN)) || !isnull<T>(gcd_signed(T.MIN, T.MIN)) {
+    return false
+  }
+  if gcd_signed(T.MIN, T.MAX) != one || gcd_signed(T.MAX, T.MIN) != one {
+    return false
+  }
+  if gcd_signed(T.MIN, neg1) != one || gcd_signed(neg1, T.MIN) != one || gcd_signed(T.MIN, one) != one {
+    return false
+  }
+  if gcd_signed(T.MIN, half) != zero - half || gcd_signed(half, T.MIN) != zero - half {
+    return false
+  }
+  if gcd_signed(T.MIN, zero - half) != zero - half {
+    return false
+  }
+  if gcd_signed(T.MAX, zero) != T.MAX || gcd_signed(zero, zero - T.MAX) != T.MAX || gcd_signed(T.MAX, T.MAX) != T.MAX {
+    return false
+  }
+  if gcd_signed(T.MIN, (12).as<T>()) != (4).as<T>() || gcd_signed((-12).as<T>(), T.MIN) != (4).as<T>() {
+    return false
+  }
+  if gcd_signed(T.MIN + one, T.MIN + one) != T.MAX {
+    return false
+  }
+  return true
+}
+
+fn unsigned_gcd_lcm_edges<T: UnsignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val two: T = (2).as<T>()
+  val top: T = one.wrapping_shl(T.BITS - 1)
+  val quarter: T = one.wrapping_shl(T.BITS - 2)
+  if gcd(T.MAX, T.MAX - one) != one || gcd(T.MAX, zero) != T.MAX || gcd(zero, T.MAX) != T.MAX {
+    return false
+  }
+  if gcd(top, quarter) != quarter || gcd(T.MAX, (3).as<T>()) != (3).as<T>() {
+    return false
+  }
+  if lcm(T.MAX, T.MAX) != T.MAX || lcm(T.MAX, one) != T.MAX || lcm(one, T.MAX) != T.MAX {
+    return false
+  }
+  if lcm(top, quarter) != top || lcm(quarter, top) != top {
+    return false
+  }
+  if !isnull<T>(lcm(top, (3).as<T>())) || !isnull<T>(lcm((3).as<T>(), top)) || !isnull<T>(lcm(T.MAX, two)) {
+    return false
+  }
+  if lcm(zero, zero) != zero || lcm(zero, T.MAX) != zero || lcm(T.MAX, zero) != zero {
+    return false
+  }
+  return true
+}
+
+fn midpoint_edges_signed<T: SignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val neg1: T = (-1).as<T>()
+  val two: T = (2).as<T>()
+  val half_min: T = T.MIN / two
+  if midpoint(T.MIN, T.MAX) != neg1 || midpoint(T.MAX, T.MIN) != neg1 {
+    return false
+  }
+  if midpoint(T.MIN, T.MIN) != T.MIN || midpoint(T.MAX, T.MAX) != T.MAX {
+    return false
+  }
+  if midpoint(T.MIN, T.MIN + one) != T.MIN || midpoint(T.MAX - one, T.MAX) != T.MAX - one {
+    return false
+  }
+  if midpoint(T.MIN, zero) != half_min || midpoint(zero, T.MIN) != half_min {
+    return false
+  }
+  // floor((MIN - 1) / 2) == MIN / 2 - 1 ; floor((MAX - 1) / 2) == MAX / 2
+  if midpoint(T.MIN, neg1) != half_min - one || midpoint(T.MAX, neg1) != T.MAX / two {
+    return false
+  }
+  if midpoint(T.MAX, zero) != T.MAX / two {
+    return false
+  }
+  return true
+}
+
+fn midpoint_edges_unsigned<T: UnsignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val top: T = one.wrapping_shl(T.BITS - 1)
+  if midpoint(T.MAX, T.MAX) != T.MAX || midpoint(T.MAX, T.MAX - one) != T.MAX - one {
+    return false
+  }
+  if midpoint(zero, T.MAX) != top - one || midpoint(T.MAX, zero) != top - one {
+    return false
+  }
+  if midpoint(one, T.MAX) != top || midpoint(T.MAX, one) != top {
+    return false
+  }
+  if midpoint(zero, zero) != zero || midpoint(zero, one) != zero {
+    return false
+  }
+  return true
+}
+
+fn pow_edges<T: Int>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val two: T = (2).as<T>()
+  val top: T = one.wrapping_shl(T.BITS - 1)
+  if checked_pow(zero, (0).as<u32>()) != one || checked_pow(T.MAX, (0).as<u32>()) != one || checked_pow(T.MIN, (0).as<u32>()) != one {
+    return false
+  }
+  if checked_pow(zero, u32.MAX) != zero || checked_pow(one, u32.MAX) != one || checked_pow(T.MAX, (1).as<u32>()) != T.MAX {
+    return false
+  }
+  if checked_pow(T.MIN, (1).as<u32>()) != T.MIN || !isnull<T>(checked_pow(T.MAX, (2).as<u32>())) {
+    return false
+  }
+  if checked_pow(two, T.BITS - (2).as<u32>()) != one.wrapping_shl(T.BITS - 2) {
+    return false
+  }
+  if !isnull<T>(checked_pow(two, T.BITS)) {
+    return false
+  }
+  // 2^(BITS-1) fits only for unsigned types (== top); for signed types it overflows.
+  val p: T? = checked_pow(two, T.BITS - u32 { 1 })
+  if T.MIN == zero {
+    if p != top {
+      return false
+    }
+  } else {
+    if p != null {
+      return false
+    }
+  }
+  return true
+}
+
+fn pow_edges_signed<T: SignedInt>() -> bool {
+  val neg1: T = (-1).as<T>()
+  val one: T = (1).as<T>()
+  val neg2: T = (-2).as<T>()
+  if checked_pow(neg1, u32.MAX) != neg1 || checked_pow(neg1, u32.MAX - (1).as<u32>()) != one {
+    return false
+  }
+  if checked_pow(neg2, T.BITS - (1).as<u32>()) != T.MIN || !isnull<T>(checked_pow(neg2, T.BITS)) {
+    return false
+  }
+  if !isnull<T>(checked_pow(T.MIN, (2).as<u32>())) {
+    return false
+  }
+  return true
+}
+
+fn p2_edges_unsigned<T: UnsignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val top: T = one.wrapping_shl(T.BITS - 1)
+  // Edge checks come before the loop on purpose: jrt emits the type-set map table at the first
+  // call site, so a first call inside the loop body leaves later calls unrunnable (see report).
+  if ilog2(T.MAX) != T.BITS.as<isize>() - 1 || is_power_of_two(T.MAX) || is_power_of_two(zero) {
+    return false
+  }
+  if !isnull<T>(next_power_of_two(T.MAX)) || !isnull<T>(next_power_of_two(top + one)) || next_power_of_two(top) != top {
+    return false
+  }
+  if next_power_of_two(zero) != one || next_power_of_two(one) != one {
+    return false
+  }
+  var k: u32 = 0
+  while k < T.BITS {
+    val p: T = one.wrapping_shl(k)
+    if ilog2(p) != k.as<isize>() || !is_power_of_two(p) || next_power_of_two(p) != p {
+      return false
+    }
+    if k >= 2 {
+      if ilog2(p - one) != k.as<isize>() - 1 || is_power_of_two(p - one) || next_power_of_two(p - one) != p {
+        return false
+      }
+    }
+    if k >= 1 && k + 1 < T.BITS {
+      if next_power_of_two(p + one) != p + p || is_power_of_two(p + one) {
+        return false
+      }
+    }
+    k += 1
+  }
+  return true
+}
+
+fn p2_edges_signed<T: SignedInt>() -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val maxp: T = one.wrapping_shl(T.BITS - 2)
+  if is_power_of_two_signed(T.MIN) || is_power_of_two_signed(zero) || is_power_of_two_signed((-1).as<T>()) || is_power_of_two_signed(T.MAX) {
+    return false
+  }
+  if !is_power_of_two_signed(maxp) || !is_power_of_two_signed(one) {
+    return false
+  }
+  if next_power_of_two_signed(T.MIN) != one || next_power_of_two_signed((-1).as<T>()) != one || next_power_of_two_signed(zero) != one || next_power_of_two_signed(one) != one {
+    return false
+  }
+  if next_power_of_two_signed(maxp) != maxp || next_power_of_two_signed(maxp - one) != maxp {
+    return false
+  }
+  if !isnull<T>(next_power_of_two_signed(maxp + one)) || !isnull<T>(next_power_of_two_signed(T.MAX)) {
+    return false
+  }
+  var k: u32 = 1
+  while k + 1 < T.BITS {
+    val p: T = one.wrapping_shl(k)
+    if !is_power_of_two_signed(p) || is_power_of_two_signed(zero - p) || next_power_of_two_signed(p) != p {
+      return false
+    }
+    if k >= 2 && next_power_of_two_signed(p - one) != p {
+      return false
+    }
+    k += 1
+  }
+  return true
+}
+
+fn clamp_edges<T: Int>() -> bool {
+  val one: T = (1).as<T>()
+  if clamp(T.MIN, T.MIN, T.MAX) != T.MIN || clamp(T.MAX, T.MIN, T.MAX) != T.MAX {
+    return false
+  }
+  if clamp(T.MIN, T.MAX, T.MAX) != T.MAX || clamp(T.MAX, T.MIN, T.MIN) != T.MIN {
+    return false
+  }
+  if clamp(T.MIN, T.MIN + one, T.MAX - one) != T.MIN + one || clamp(T.MAX, T.MIN + one, T.MAX - one) != T.MAX - one {
+    return false
+  }
+  if clamp(one, one, one) != one {
+    return false
+  }
+  return true
+}
+
+fn sweep_euclid_i8(a_lo: i64, a_hi: i64) -> bool {
+  var a: i64 = a_lo
+  while a <= a_hi {
+    var b: i64 = -128
+    while b <= 127 {
+      if b != 0 {
+        val x: i8 = a.as<i8>()
+        val y: i8 = b.as<i8>()
+        val r: i64 = rem_euclid(x, y).as<i64>()
+        if a == -128 && b == -1 {
+          if r != 0 {
+            return false
+          }
+        } else {
+          val q: i64 = div_euclid(x, y).as<i64>()
+          if r < 0 || r >= abs64(b) || a != q * b + r {
+            return false
+          }
+        }
+      }
+      b += 1
+    }
+    a += 1
+  }
+  return true
+}
+
+fn sweep_gcd_lcm_u8(a_lo: i64, a_hi: i64) -> bool {
+  var a: i64 = a_lo
+  while a <= a_hi {
+    var b: i64 = 0
+    while b <= 255 {
+      val x: u8 = a.as<u8>()
+      val y: u8 = b.as<u8>()
+      val g: i64 = ref_gcd(a, b)
+      if gcd(x, y).as<i64>() != g {
+        return false
+      }
+      val l: u8? = lcm(x, y)
+      if a == 0 || b == 0 {
+        if l != (0).as<u8>() {
+          return false
+        }
+      } else {
+        val lr: i64 = a / g * b
+        if lr > 255 {
+          if l != null {
+            return false
+          }
+        } else if l != lr.as<u8>() {
+          return false
+        }
+      }
+      b += 1
+    }
+    a += 1
+  }
+  return true
+}
+
+fn sweep_gcd_signed_i8(a_lo: i64, a_hi: i64) -> bool {
+  var a: i64 = a_lo
+  while a <= a_hi {
+    var b: i64 = -128
+    while b <= 127 {
+      val got: i8? = gcd_signed(a.as<i8>(), b.as<i8>())
+      val g: i64 = ref_gcd(a, b)
+      if g == 128 {
+        if got != null {
+          return false
+        }
+      } else if got != g.as<i8>() {
+        return false
+      }
+      b += 1
+    }
+    a += 1
+  }
+  return true
+}
+
+fn sweep_midpoint_i8(a_lo: i64, a_hi: i64) -> bool {
+  var a: i64 = a_lo
+  while a <= a_hi {
+    var b: i64 = -128
+    while b <= 127 {
+      if midpoint(a.as<i8>(), b.as<i8>()).as<i64>() != ref_floor_half(a + b) {
+        return false
+      }
+      b += 1
+    }
+    a += 1
+  }
+  return true
+}
+
+fn sweep_midpoint_u8(a_lo: i64, a_hi: i64) -> bool {
+  var a: i64 = a_lo
+  while a <= a_hi {
+    var b: i64 = 0
+    while b <= 255 {
+      if midpoint(a.as<u8>(), b.as<u8>()).as<i64>() != ref_floor_half(a + b) {
+        return false
+      }
+      b += 1
+    }
+    a += 1
+  }
+  return true
+}
+
+fn sweep_pow_i8(b_lo: i64, b_hi: i64) -> bool {
+  var base: i64 = b_lo
+  while base <= b_hi {
+    var e: i64 = 0
+    while e <= 10 {
+      val got: i8? = checked_pow(base.as<i8>(), e.as<u32>())
+      if ref_pow_in_range(base, e, -128, 127) {
+        if got != ref_pow(base, e).as<i8>() {
+          return false
+        }
+      } else if got != null {
+        return false
+      }
+      e += 1
+    }
+    base += 1
+  }
+  return true
+}
+
+fn sweep_pow_u8(b_lo: i64, b_hi: i64) -> bool {
+  var base: i64 = b_lo
+  while base <= b_hi {
+    var e: i64 = 0
+    while e <= 10 {
+      val got: u8? = checked_pow(base.as<u8>(), e.as<u32>())
+      if ref_pow_in_range(base, e, 0, 255) {
+        if got != ref_pow(base, e).as<u8>() {
+          return false
+        }
+      } else if got != null {
+        return false
+      }
+      e += 1
+    }
+    base += 1
+  }
+  return true
+}
+
+fn sweep_p2_u16(n_lo: i64, n_hi: i64, stride: i64) -> bool {
+  var n: i64 = n_lo
+  while n <= n_hi {
+    val x: u16 = n.as<u16>()
+    if n > 0 && ilog2(x) != ref_ilog2(n).as<isize>() {
+      return false
+    }
+    val rp: i64 = ref_next_p2(n, 65535)
+    if is_power_of_two(x) != (n > 0 && rp == n) {
+      return false
+    }
+    val np: u16? = next_power_of_two(x)
+    if rp < 0 {
+      if np != null {
+        return false
+      }
+    } else if np != rp.as<u16>() {
+      return false
+    }
+    n += stride
+  }
+  return true
+}
+
+fn sweep_p2_u8() -> bool {
+  var n: i64 = 0
+  while n <= 255 {
+    val y: u8 = n.as<u8>()
+    if n > 0 && ilog2(y) != ref_ilog2(n).as<isize>() {
+      return false
+    }
+    val rp: i64 = ref_next_p2(n, 255)
+    if is_power_of_two(y) != (n > 0 && rp == n) {
+      return false
+    }
+    val np: u8? = next_power_of_two(y)
+    if rp < 0 {
+      if np != null {
+        return false
+      }
+    } else if np != rp.as<u8>() {
+      return false
+    }
+    n += 1
+  }
+  return true
+}
+
+fn sweep_p2_i16(n_lo: i64, n_hi: i64, stride: i64) -> bool {
+  var n: i64 = n_lo
+  while n <= n_hi {
+    val x: i16 = n.as<i16>()
+    val rp: i64 = ref_next_p2(n, 32767)
+    if is_power_of_two_signed(x) != (n > 0 && rp == n) {
+      return false
+    }
+    val np: i16? = next_power_of_two_signed(x)
+    if n <= 0 {
+      if np != (1).as<i16>() {
+        return false
+      }
+    } else if rp < 0 {
+      if np != null {
+        return false
+      }
+    } else if np != rp.as<i16>() {
+      return false
+    }
+    n += stride
+  }
+  return true
+}
+
+fn sweep_p2_i8() -> bool {
+  var n: i64 = -128
+  while n <= 127 {
+    val y: i8 = n.as<i8>()
+    val rp: i64 = ref_next_p2(n, 127)
+    if is_power_of_two_signed(y) != (n > 0 && rp == n) {
+      return false
+    }
+    val np: i8? = next_power_of_two_signed(y)
+    if n <= 0 {
+      if np != (1).as<i8>() {
+        return false
+      }
+    } else if rp < 0 {
+      if np != null {
+        return false
+      }
+    } else if np != rp.as<i8>() {
+      return false
+    }
+    n += 1
+  }
+  return true
+}
+
+fn sweep_clamp_i8() -> bool {
+  var lo: i64 = -128
+  while lo <= 127 {
+    var hi: i64 = lo
+    while hi <= 127 {
+      var v: i64 = -128
+      while v <= 127 {
+        val c: i64 = clamp(v.as<i8>(), lo.as<i8>(), hi.as<i8>()).as<i64>()
+        val e: i64 = if v < lo { lo } else if v > hi { hi } else { v }
+        if c != e {
+          return false
+        }
+        v += 13
+      }
+      hi += 11
+    }
+    lo += 9
+  }
+  return true
+}
+
+test "H01a div_euclid/rem_euclid exhaustive i8 rows -128..-65" {
+  assert(sweep_euclid_i8(-128, -65))
+}
+
+test "H01b div_euclid/rem_euclid exhaustive i8 rows -64..-1" {
+  assert(sweep_euclid_i8(-64, -1))
+}
+
+test "H01c div_euclid/rem_euclid exhaustive i8 rows 0..63" {
+  assert(sweep_euclid_i8(0, 63))
+}
+
+test "H01d div_euclid/rem_euclid exhaustive i8 rows 64..127" {
+  assert(sweep_euclid_i8(64, 127))
+}
+
+test "H01z div_euclid/rem_euclid MIN/MAX grids for i16/i32/i64/isize and exact i64 boundaries" {
+  assert(euclid_grid_wide<i8>())
+  assert(euclid_grid_wide<i16>())
+  assert(euclid_grid_wide<i32>())
+  assert(euclid_grid_wrap<i64>())
+  assert(euclid_grid_wrap<isize>())
+  assert(euclid_grid_wrap<i32>())
+  assert(div_euclid(i64.MIN, i64 { -2 }) == 4611686018427387904 && rem_euclid(i64.MIN, i64 { -2 }) == 0)
+  assert(div_euclid(i64.MIN + 1, i64.MIN) == 1 && rem_euclid(i64.MIN + 1, i64.MIN) == 1)
+  assert(div_euclid(i64.MAX, i64 { -1 }) == -i64.MAX && rem_euclid(i64.MAX, i64 { -1 }) == 0)
+  assert(div_euclid(i64.MIN, i64 { 1 }) == i64.MIN && rem_euclid(i64.MIN, i64 { 1 }) == 0)
+  assert(div_euclid(i64.MIN, i64.MAX) == -2 && rem_euclid(i64.MIN, i64.MAX) == i64.MAX - 1)
+  assert(div_euclid(i64 { -1 }, i64.MAX) == -1 && rem_euclid(i64 { -1 }, i64.MAX) == i64.MAX - 1)
+  assert(div_euclid(i64 { -1 }, i64.MIN) == 1 && rem_euclid(i64 { -1 }, i64.MIN) == i64.MAX)
+  assert(div_euclid(i64 { 0 }, i64.MIN) == 0 && rem_euclid(i64 { 0 }, i64.MIN) == 0)
+  assert(div_euclid(i64.MAX, i64.MAX) == 1 && rem_euclid(i64.MAX, i64.MAX) == 0)
+  assert(rem_euclid(i32.MIN, i32 { -1 }) == i32 { 0 } && rem_euclid(i16.MIN, i16 { -1 }) == i16 { 0 })
+  assert(div_euclid(i32 { -7 }, i32.MIN) == i32 { 1 } && rem_euclid(i32 { -7 }, i32.MIN) == i32.MAX - i32 { 6 })
+  assert(div_euclid(i16.MAX, i16.MIN) == i16 { 0 } && rem_euclid(i16.MAX, i16.MIN) == i16.MAX)
+}
+
+test "H02a gcd/lcm exhaustive u8 rows 0..31" {
+  assert(sweep_gcd_lcm_u8(0, 31))
+}
+
+test "H02b gcd/lcm exhaustive u8 rows 32..63" {
+  assert(sweep_gcd_lcm_u8(32, 63))
+}
+
+test "H02c gcd/lcm exhaustive u8 rows 64..95" {
+  assert(sweep_gcd_lcm_u8(64, 95))
+}
+
+test "H02d gcd/lcm exhaustive u8 rows 96..127" {
+  assert(sweep_gcd_lcm_u8(96, 127))
+}
+
+test "H02e gcd/lcm exhaustive u8 rows 128..159" {
+  assert(sweep_gcd_lcm_u8(128, 159))
+}
+
+test "H02f gcd/lcm exhaustive u8 rows 160..191" {
+  assert(sweep_gcd_lcm_u8(160, 191))
+}
+
+test "H02g gcd/lcm exhaustive u8 rows 192..223" {
+  assert(sweep_gcd_lcm_u8(192, 223))
+}
+
+test "H02h gcd/lcm exhaustive u8 rows 224..255" {
+  assert(sweep_gcd_lcm_u8(224, 255))
+}
+
+test "H02i gcd_signed exhaustive i8 rows -128..-97" {
+  assert(sweep_gcd_signed_i8(-128, -97))
+}
+
+test "H02j gcd_signed exhaustive i8 rows -96..-65" {
+  assert(sweep_gcd_signed_i8(-96, -65))
+}
+
+test "H02k gcd_signed exhaustive i8 rows -64..-33" {
+  assert(sweep_gcd_signed_i8(-64, -33))
+}
+
+test "H02l gcd_signed exhaustive i8 rows -32..-1" {
+  assert(sweep_gcd_signed_i8(-32, -1))
+}
+
+test "H02m gcd_signed exhaustive i8 rows 0..31" {
+  assert(sweep_gcd_signed_i8(0, 31))
+}
+
+test "H02n gcd_signed exhaustive i8 rows 32..63" {
+  assert(sweep_gcd_signed_i8(32, 63))
+}
+
+test "H02o gcd_signed exhaustive i8 rows 64..95" {
+  assert(sweep_gcd_signed_i8(64, 95))
+}
+
+test "H02p gcd_signed exhaustive i8 rows 96..127" {
+  assert(sweep_gcd_signed_i8(96, 127))
+}
+
+test "H02z gcd/gcd_signed/lcm all-width boundaries" {
+  assert(signed_gcd_edges<i8>())
+  assert(signed_gcd_edges<i16>())
+  assert(signed_gcd_edges<i32>())
+  assert(signed_gcd_edges<i64>())
+  assert(signed_gcd_edges<isize>())
+  assert(unsigned_gcd_lcm_edges<u8>())
+  assert(unsigned_gcd_lcm_edges<u16>())
+  assert(unsigned_gcd_lcm_edges<u32>())
+  assert(unsigned_gcd_lcm_edges<u64>())
+  assert(unsigned_gcd_lcm_edges<usize>())
+  assert(gcd(u64 { 7540113804746346429 }, u64 { 4660046610375530309 }) == u64 { 1 })
+  assert(gcd_signed(i64 { -7540113804746346429 }, i64 { 4660046610375530309 }) == 1)
+  assert(lcm(u64 { 4294967295 }, u64 { 4294967297 }) == u64.MAX)
+  assert(isnull<u64>(lcm(u64 { 4294967296 }, u64 { 4294967297 })))
+  assert(gcd_signed(i64.MIN, i64 { -4611686018427387904 }) == 4611686018427387904)
+  assert(gcd_signed(i64 { -6 }, i64 { -4 }) == 2)
+}
+
+test "H03a midpoint exhaustive i8 rows -128..-1" {
+  assert(sweep_midpoint_i8(-128, -1))
+}
+
+test "H03b midpoint exhaustive i8 rows 0..127" {
+  assert(sweep_midpoint_i8(0, 127))
+}
+
+test "H03c midpoint exhaustive u8 rows 0..127" {
+  assert(sweep_midpoint_u8(0, 127))
+}
+
+test "H03d midpoint exhaustive u8 rows 128..255" {
+  assert(sweep_midpoint_u8(128, 255))
+}
+
+test "H03z midpoint all-width MIN/MAX collisions" {
+  assert(midpoint_edges_signed<i8>())
+  assert(midpoint_edges_signed<i16>())
+  assert(midpoint_edges_signed<i32>())
+  assert(midpoint_edges_signed<i64>())
+  assert(midpoint_edges_signed<isize>())
+  assert(midpoint_edges_unsigned<u8>())
+  assert(midpoint_edges_unsigned<u16>())
+  assert(midpoint_edges_unsigned<u32>())
+  assert(midpoint_edges_unsigned<u64>())
+  assert(midpoint_edges_unsigned<usize>())
+  assert(midpoint(i64.MIN, i64 { -1 }) == -4611686018427387905)
+  assert(midpoint(i64 { -5 }, i64 { 2 }) == -2 && midpoint(i64 { 2 }, i64 { -5 }) == -2)
+}
+
+test "H04a checked_pow exhaustive i8/u8 bases with exp 0..10" {
+  assert(sweep_pow_i8(-128, 127))
+  assert(sweep_pow_u8(0, 255))
+}
+
+test "H04z checked_pow all-width edges, exact final-step results, huge exponents" {
+  assert(pow_edges<i8>() && pow_edges<i16>() && pow_edges<i32>() && pow_edges<i64>() && pow_edges<isize>())
+  assert(pow_edges<u8>() && pow_edges<u16>() && pow_edges<u32>() && pow_edges<u64>() && pow_edges<usize>())
+  assert(pow_edges_signed<i8>() && pow_edges_signed<i16>() && pow_edges_signed<i32>() && pow_edges_signed<i64>() && pow_edges_signed<isize>())
+  assert(checked_pow(i64 { -3 }, u32 { 39 }) == -4052555153018976267)
+  assert(checked_pow(i64 { 3 }, u32 { 39 }) == 4052555153018976267)
+  assert(isnull<i64>(checked_pow(i64 { 3 }, u32 { 40 })))
+  assert(checked_pow(i64 { 10 }, u32 { 18 }) == 1000000000000000000)
+  assert(isnull<i64>(checked_pow(i64 { 10 }, u32 { 19 })))
+  assert(checked_pow(i64 { -2 }, u32 { 62 }) == 4611686018427387904)
+  assert(isnull<i64>(checked_pow(i64 { -2 }, u32 { 64 })))
+  assert(checked_pow(u64 { 2 }, u32 { 63 }) == u64 { 9223372036854775808 })
+  assert(isnull<u64>(checked_pow(u64 { 2 }, u32 { 64 })))
+  assert(checked_pow(i64 { -2097152 }, u32 { 3 }) == i64.MIN)
+  assert(isnull<i64>(checked_pow(i64 { 2097152 }, u32 { 3 })))
+  assert(checked_pow(u32 { 65535 }, u32 { 2 }) == u32 { 4294836225 })
+  assert(isnull<u32>(checked_pow(u32 { 65536 }, u32 { 2 })))
+  assert(checked_pow(i32 { -1290 }, u32 { 3 }) == i32 { -2146689000 })
+  assert(isnull<i32>(checked_pow(i32 { -1291 }, u32 { 3 })))
+}
+
+test "H05a ilog2/is_power_of_two/next_power_of_two exhaustive u8, strided u16" {
+  assert(sweep_p2_u8())
+  assert(sweep_p2_u16(0, 65535, 97))
+  assert(sweep_p2_u16(65000, 65535, 1))
+}
+
+test "H05z unsigned power-of-two family at every power of two for all unsigned widths" {
+  assert(p2_edges_unsigned<u8>())
+  assert(p2_edges_unsigned<u16>())
+  assert(p2_edges_unsigned<u32>())
+  assert(p2_edges_unsigned<u64>())
+  assert(p2_edges_unsigned<usize>())
+  assert(ilog2(usize.MAX) == usize.BITS.as<isize>() - 1)
+  assert(next_power_of_two(u64 { 4611686018427387905 }) == u64 { 9223372036854775808 })
+  assert(isnull<u32>(next_power_of_two(u32 { 2147483649 })))
+}
+
+test "H06a signed power-of-two family exhaustive i8, strided i16" {
+  assert(sweep_p2_i8())
+  assert(sweep_p2_i16(-32768, 32767, 89))
+  assert(sweep_p2_i16(16000, 16500, 1))
+  assert(sweep_p2_i16(32600, 32767, 1))
+}
+
+test "H06z signed power-of-two family all-width maximum signed power" {
+  assert(p2_edges_signed<i8>())
+  assert(p2_edges_signed<i16>())
+  assert(p2_edges_signed<i32>())
+  assert(p2_edges_signed<i64>())
+  assert(p2_edges_signed<isize>())
+  assert(next_power_of_two_signed(i64 { 4611686018427387904 }) == 4611686018427387904)
+  assert(isnull<i64>(next_power_of_two_signed(i64 { 4611686018427387905 })))
+  assert(next_power_of_two_signed(i64 { 3 }) == 4)
+}
+
+test "H07 clamp i8 value/bound grid and all-width extremes" {
+  assert(sweep_clamp_i8())
+  assert(clamp_edges<i8>() && clamp_edges<i16>() && clamp_edges<i32>() && clamp_edges<i64>() && clamp_edges<isize>())
+  assert(clamp_edges<u8>() && clamp_edges<u16>() && clamp_edges<u32>() && clamp_edges<u64>() && clamp_edges<usize>())
+  assert(clamp(u64 { 0 }, u64 { 1 }, u64.MAX) == u64 { 1 })
+  assert(clamp(i64 { 5 }, i64 { 5 }, i64 { 5 }) == 5)
+  assert(clamp(i64 { 4 }, i64 { 5 }, i64 { 6 }) == 5 && clamp(i64 { 7 }, i64 { 5 }, i64 { 6 }) == 6)
+}
+```

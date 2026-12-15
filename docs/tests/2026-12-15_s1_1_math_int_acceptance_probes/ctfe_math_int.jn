@@ -1,0 +1,125 @@
+// H08 (acceptance line, T-20261215-s1-1-math-int): compile-time evaluation of all 13
+// `pub const fn` in `std.math.int` (imported through the public facade `std.math`) must agree
+// with the runtime result. Compile-time positions: top-level `const`, fixed array length `[N]T`,
+// inline `const { ... }`, and a local `const fn` that loops over the library calls.
+import std.math.{div_euclid, rem_euclid, gcd, gcd_signed, lcm, midpoint, checked_pow, ilog2, is_power_of_two, next_power_of_two, is_power_of_two_signed, next_power_of_two_signed, clamp}
+
+const K_DIV: i64 = div_euclid(i64 { -7 }, i64.MIN)
+const K_REM: i64 = rem_euclid(i64 { -7 }, i64.MIN)
+const K_REM_M1: i64 = rem_euclid(i64.MIN, i64 { -1 })
+const K_DIV_MM: i64 = div_euclid(i64.MIN, i64.MIN)
+const K_GCD: u64 = gcd(u64 { 7540113804746346429 }, u64 { 4660046610375530309 })
+const K_GCDS: i64 = gcd_signed(i64.MIN, i64 { 12 }) ?? -1
+const K_GCDS_NULL: i64 = gcd_signed(i64.MIN, i64 { 0 }) ?? -1
+const K_LCM: u64 = lcm(u64.MAX, u64.MAX) ?? 0
+const K_LCM_NULL: u8 = lcm(u8 { 16 }, u8 { 17 }) ?? 7
+const K_MID: i64 = midpoint(i64.MIN, i64.MAX)
+const K_MID_U: u64 = midpoint(u64 { 1 }, u64.MAX)
+const K_POW: i64 = checked_pow(i64 { -2 }, u32 { 63 }) ?? 0
+const K_POW_NULL: i64 = checked_pow(i64 { 2 }, u32 { 63 }) ?? 5
+const K_ILOG: isize = ilog2(u64.MAX)
+const K_ISP: bool = is_power_of_two(u32 { 2147483648 })
+const K_NP: u64 = next_power_of_two(u64 { 4611686018427387905 }) ?? 0
+const K_NP_NULL: u8 = next_power_of_two(u8 { 129 }) ?? 3
+const K_ISPS: bool = is_power_of_two_signed(i64.MIN)
+const K_NPS: i64 = next_power_of_two_signed(i64 { 4611686018427387904 }) ?? 0
+const K_NPS_NULL: i64 = next_power_of_two_signed(i64.MAX) ?? 9
+const K_CLAMP: i32 = clamp(i32 { -10 }, i32 { -5 }, i32 { 5 })
+const N_LEN: isize = ilog2(u8 { 8 }) + 1
+
+// Folds a deterministic sweep over every function into one number at compile time.
+const fn fold(seed: i64) -> i64 {
+  var acc: i64 = seed
+  var a: i64 = -9
+  while a <= 9 {
+    var b: i64 = -9
+    while b <= 9 {
+      if b != 0 {
+        acc = (acc * 31 + div_euclid(a, b) * 7 + rem_euclid(a, b)) % 1000000007
+      }
+      acc = (acc * 31 + midpoint(a, b) + clamp(a, -3, 4)) % 1000000007
+      acc = (acc * 31 + (gcd_signed(a, b) ?? -1)) % 1000000007
+      acc = (acc * 31 + ((checked_pow(a, (b + 9).as<u32>()) ?? 77) % 1000003)) % 1000000007
+      val ua: u16 = (a + 9).as<u16>()
+      val ub: u16 = (b + 9).as<u16>()
+      // lcm with a zero operand and next_power_of_two_signed(n <= 0) are kept out of the
+      // compile-time sweep: ConstEval cannot evaluate their blueprint `ensures` (`T?` == scalar),
+      // see gap_ctfe_lcm_zero.jn / gap_ctfe_np2s_nonpos.jn and the acceptance report.
+      acc = (acc * 31 + gcd(ua, ub).as<i64>() + (lcm(ua + 1, ub + 1) ?? 0).as<i64>()) % 1000000007
+      acc = (acc * 31 + (next_power_of_two(ua) ?? 0).as<i64>()) % 1000000007
+      if a > 0 {
+        acc = (acc * 31 + (next_power_of_two_signed(a) ?? 0)) % 1000000007
+      }
+      if is_power_of_two(ua) && !is_power_of_two_signed(a) {
+        acc = (acc + 1) % 1000000007
+      }
+      if ua > 0 {
+        acc = (acc * 31 + ilog2(ua).as<i64>()) % 1000000007
+      }
+      b += 1
+    }
+    a += 1
+  }
+  return acc
+}
+
+const FOLD_CT: i64 = fold(17)
+
+fn fold_rt(seed: i64) -> i64 {
+  return fold(seed)
+}
+
+fn parity_code() -> isize {
+  val arr: [N_LEN]u8 = [4]u8 { fill: 1 }
+  if arr.len() != 4 {
+    return 1
+  }
+  if K_DIV != 1 || K_REM != i64.MAX - 6 || K_REM_M1 != 0 || K_DIV_MM != 1 {
+    return 2
+  }
+  val m7: i64 = -7
+  if K_DIV != div_euclid(m7, i64.MIN) || K_REM != rem_euclid(m7, i64.MIN) {
+    return 3
+  }
+  if K_GCD != 1 || K_GCDS != 4 || K_GCDS_NULL != -1 || K_LCM != u64.MAX || K_LCM_NULL != 7 {
+    return 4
+  }
+  if K_MID != -1 || K_MID_U != 9223372036854775808 || K_POW != i64.MIN || K_POW_NULL != 5 {
+    return 5
+  }
+  if K_ILOG != 63 || !K_ISP || K_NP != 9223372036854775808 || K_NP_NULL != 3 {
+    return 6
+  }
+  if K_ISPS || K_NPS != 4611686018427387904 || K_NPS_NULL != 9 || K_CLAMP != -5 {
+    return 7
+  }
+  val c1: i64 = const { div_euclid(i64.MIN, i64 { 3 }) }
+  val c2: i64 = const { rem_euclid(i64.MIN, i64 { 3 }) }
+  val c3: i64 = const { checked_pow(i64 { -2097152 }, u32 { 3 }) ?? 0 }
+  val c4: isize = const { ilog2(u32 { 1 }) }
+  val c5: u8 = const { midpoint(u8 { 254 }, u8 { 255 }) }
+  val c6: i8 = const { gcd_signed(i8.MIN, i8 { -24 }) ?? 0 }
+  val c7: isize = const { next_power_of_two_signed(isize { 5 }) ?? 0 }
+  val c8: u8 = const { clamp(u8 { 200 }, u8 { 10 }, u8 { 100 }) }
+  if c1 != -3074457345618258603 || c2 != 1 || c3 != i64.MIN || c4 != 0 {
+    return 8
+  }
+  if c5 != 254 || c6 != 8 || c7 != 8 || c8 != 100 {
+    return 9
+  }
+  if FOLD_CT != fold_rt(17) {
+    return 10
+  }
+  return 0
+}
+
+// Returns 0 on parity; any mismatch indexes past the 1-element sentinel array and raises a
+// bounds fault, so both `jrt` (`run --fn`, which ignores the return value) and C99 fail loudly.
+pub fn h08_const_parity() -> i64 {
+  val sentinel: [1]i64 = [1]i64 { fill: 0 }
+  return sentinel[parity_code()]
+}
+
+pub fn h08_fold_value() -> i64 {
+  return FOLD_CT
+}
