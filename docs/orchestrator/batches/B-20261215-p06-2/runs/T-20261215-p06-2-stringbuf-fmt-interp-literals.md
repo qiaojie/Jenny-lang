@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-p06-2
-- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：1a3bff52
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h16m（Agent 1h55m + 测试 21m52s）；消耗：agy 5.35M
+- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：cd4115c2
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h25m（Agent 1h55m + 测试 30m30s）；消耗：agy 5.35M
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-15 14:10:01 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md |
 | 2026-12-15 14:11:08 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-15 16:17:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4b8619c8 |
+| 2026-12-15 16:26:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m54s · regress 9m4s · regress --catalog 0s；合计 11m58s
 - verify：通过 @901c9ef3（第 3 次，718.5s；regress 50/50）
+- 预检分步耗时：preflight 2m23s · regress 6m15s · regress --catalog 0s；合计 8m38s
+- preflight：退出码 0；regress 52/52；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
