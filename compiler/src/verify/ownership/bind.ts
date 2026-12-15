@@ -11,7 +11,7 @@ import { autoDeref, ARENA_MUT, HANDLE_OWN, HANDLE_WEAK, containsGuard, elemType,
 import { emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind, stampArenaGuardOrigin } from "../arena/index.ts";
 import { E0201, E0202, E0207, E0219, type DropStep, dedupGuardSrc, type EvalExpr, type OwnershipCtx, arenaEmit, bindingStorage, expandAliasOf, resolveCoreExprTy, err, errGcView, gcCrossesEdge, gcInvolves, bindingLoanSelf, bindingMatchesLoan, isViewTy, isDynTy, isMutDynTy, classify, placeType, lookup, rootPath, peelOwn, markMoved, noteDrop, reachTy, tyOf, warnGuard } from "./context.ts";
 import { arenaBorrowCall, r4LocalsOf, arenaDomainOfExpr, arenaDomainLocksOfExpr, isFromArenaTrivialObj, noteFenceStore, noteAssignGuard, absorbAssign, originSet, loanSet, exprHoldsExclusiveLoan, originOf, placeRootsOrTemp, hostLockTokens, guardSources, mayCarryGuard } from "./origin.ts";
-import { arenaDomainLockHit, frozenPlace, rejectSameRootValue, checkFrozen, reserveAdd, guardLockHit, withCallReserve } from "./freeze.ts";
+import { arenaDomainLockHit, frozenPlace, rejectSameRootValue, checkFrozen, reserveAdd, reserveConflict, guardLockHit, withCallReserve } from "./freeze.ts";
 import { consumeInit, checkPlaceWritable } from "./move.ts";
 import { checkArg, checkReceiver } from "./call.ts";
 
@@ -369,6 +369,12 @@ export function checkAssign(ctx: OwnershipCtx, evalExpr: EvalExpr, st: Extract<B
   }
   // 位置可写性唯一入口（core/02 §3.5、next/05 §4.1、P-38）：统一查根绑定可变性、只读 guard 与只读切片 `[]T`
   if (!checkPlaceWritable(ctx, { kind: "assign", stmt: st }, st.span)) return;
+  if (ctx.state.callReserve !== null) {
+    let lvExpr: BcExpr =
+      st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
+    for (const f of st.fields) lvExpr = { kind: "field", target: lvExpr, name: f, optional: false, span: st.span };
+    if (reserveConflict(ctx, lvExpr, "mut", st.span)) return;
+  }
   // C3.3 + P-38 规则 3 #4/#5：独占视图整绑定重赋（`cur = new_m` 或后代回写 `cur = t`）豁免目标自身冻结（借链代际随后递增）；
   // 但若目标绑定本身持有 arena 守卫且仍有派生视图存活（D304 / E0202-N106），覆写将提前释放 KR，须报 E0202
   const hasArenaGuardDerived =

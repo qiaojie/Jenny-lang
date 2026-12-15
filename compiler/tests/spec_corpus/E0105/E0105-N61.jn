@@ -1,0 +1,7 @@
+// case: E0105-N61
+// spec: reference/01_declarations_expressions_and_control_flow.md §2.3 (P-06 v2.2 §3.1.2)
+// expect: E0105
+// mode: run
+// milestone: M2
+
+pub const C: String = f"a{1}"

@@ -218,15 +218,23 @@ export type StdFmtSinkKind = "write" | "writeln";
 
 /**
  * 识别官方 `std` 包声明的 `@std_fmt_sink("write" | "writeln")` 函数（P-06 v2.2 §3.1.2 #5）：
- * 严格按声明身份（属性 + 所属包 `pkgId === STD_PKG_ID`）判定，与导入别名无关。
+ * 严格按声明身份（属性 + 所属包 `pkgId === STD_PKG_ID`）判定，同时支持从配对 `.jni` 蓝图读取属性，与导入别名无关。
  */
-export function stdFmtSinkKindOf(fn: FnDecl, pkgId?: string): StdFmtSinkKind | null {
-  const effPkg = pkgId ?? fn.pkgId;
+export function stdFmtSinkKindOf(
+  fn: FnDecl,
+  blueprint?: FnDecl | null,
+  pkgId?: string,
+): StdFmtSinkKind | null {
+  const effPkg = pkgId ?? fn.pkgId ?? blueprint?.pkgId;
   if (effPkg !== STD_PKG_ID) return null;
-  const attr = fn.attrs.find((a) => a.name === "std_fmt_sink");
-  if (attr === undefined || attr.args.length !== 1 || attr.args[0]?.kind !== "string") return null;
-  const val = decodeJennyStringLit(attr.args[0].text);
-  return val === "write" || val === "writeln" ? val : null;
+  for (const src of [fn, blueprint]) {
+    if (src === undefined || src === null) continue;
+    const attr = src.attrs.find((a) => a.name === "std_fmt_sink");
+    if (attr === undefined || attr.args.length !== 1 || attr.args[0]?.kind !== "string") continue;
+    const val = decodeJennyStringLit(attr.args[0].text);
+    if (val === "write" || val === "writeln") return val;
+  }
+  return null;
 }
 
 /** 类型身份键的唯一拼法：`<包级模块键>:<声明名>`。声明名只含字母数字下划线，不含 `:`，所以键可用 `splitDeclKey`（`lastIndexOf(":")`）无损拆开 */

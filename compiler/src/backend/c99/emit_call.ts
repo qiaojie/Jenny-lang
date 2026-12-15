@@ -734,7 +734,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
     const fnKey = unameOfKey(e.callee.declKey);
     const fnDecl = ctx.fns.get(fnKey);
     if (fnDecl !== undefined) {
-      const sinkKind = stdFmtSinkKindOf(fnDecl);
+      const sinkKind = stdFmtSinkKindOf(fnDecl, ctx.blueprintContracts.get(fnKey));
       if (sinkKind !== null && e.args.length === 2 && e.args[1]!.value.kind === "InterpStringExpr") {
         return emitStdFmtSinkInterpCall(ctx, sinkKind, e.args[0]!, e.args[1]!.value, requireResTy(), e.span, arenaCallScoped);
       }
@@ -756,7 +756,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       const fnKey = unameOfKey(e.callee.declKey);
       const fnDecl = ctx.fns.get(fnKey);
       if (fnDecl !== undefined) {
-        const sinkKind = stdFmtSinkKindOf(fnDecl);
+        const sinkKind = stdFmtSinkKindOf(fnDecl, ctx.blueprintContracts.get(fnKey));
         if (sinkKind !== null && e.args.length === 2 && e.args[1]!.value.kind === "InterpStringExpr") {
           return emitStdFmtSinkInterpCall(ctx, sinkKind, e.args[0]!, e.args[1]!.value, requireResTy(), e.span, arenaCallScoped);
         }

@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
@@ -7022,25 +7022,9 @@ export class JsGen {
     return out;
   }
 
-  private stdFmtSinkKindOf(d: FnDecl, blueprint?: FnDecl): "write" | "writeln" | null {
-    const check = (attrs: FnDecl["attrs"] | undefined): "write" | "writeln" | null => {
-      if (attrs === undefined) return null;
-      for (const a of attrs) {
-        if (a.name !== "std_fmt_sink") continue;
-        const first = a.args[0];
-        if (first !== undefined && first.kind === "string") {
-          const v = unquote(first.text);
-          if (v === "write" || v === "writeln") return v;
-        }
-      }
-      return null;
-    };
-    return check(d.attrs) ?? check(blueprint?.attrs);
-  }
-
   private emitGenericFnCall(f: FnInfo, e: Extract<Expr, { kind: "CallExpr" }>, st: string, want: TypeExpr | null = null): string {
     const blueprint = this.contracts.get(f.owner === null ? (f.key ?? f.decl.name) : `${f.owner}.${f.decl.name}`);
-    const sinkKind = this.stdFmtSinkKindOf(f.decl, blueprint);
+    const sinkKind = stdFmtSinkKindOf(f.decl, blueprint);
     if (sinkKind !== null && e.args.length === 2 && e.args[1]!.value.kind === "InterpStringExpr") {
       const interp = e.args[1]!.value;
       const slotMark = `$sm${this.tmpN++}`;

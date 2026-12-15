@@ -1,0 +1,18 @@
+// case: E0201-N89
+// spec: reference/08_ownership_and_borrowing.md §2 (P-06 v2.2 §3.1.2 #3 / #5)
+// expect: E0201
+// mode: run
+// milestone: M2
+
+fn eat(own sb: StringBuf) -> isize {
+  return sb.len()
+}
+
+fn write_like(mut sb: StringBuf, s: str) -> isize {
+  return sb.len() + s.len()
+}
+
+pub fn bad_mut_arg_then_slot_own() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return write_like(mut sb, f"{eat(own sb)}")
+}

@@ -149,13 +149,36 @@ function runDualFault(
   assert.equal(run.auditLiveAllocs, 0, `C99 ${fnName} 故障拆除应零活块泄漏：${run.stderr}`);
 }
 
-/** 构造带内存 mock `std.fmt`（STD_PKG_ID）的包图，供 `@std_fmt_sink` 静态与双后端测试复用 */
-function buildMockStdFmtPackage(appCode: string): {
+/** 构造带内存 mock `std.fmt`（STD_PKG_ID）的包图，供 `@std_fmt_sink` 静态与双后端测试复用；pairedBlueprint=true 时属性仅写在配对 `.jni` 蓝图上 */
+function buildMockStdFmtPackage(appCode: string, pairedBlueprint = false): {
   readonly pkg: LoadedPackage;
   readonly appMod: LoadedModule;
   readonly stdMod: LoadedModule;
+  readonly stdBpFile: ReturnType<typeof parseTokens>["file"] | null;
 } {
-  const stdFmtCode = `
+  const stdFmtJni = `
+module std.fmt
+
+@std_fmt_sink("write")
+pub fn write(out: mut dyn FmtWrite, s: str) -> void ! FmtError
+
+@std_fmt_sink("writeln")
+pub fn writeln(out: mut dyn FmtWrite, s: str) -> void ! FmtError
+`;
+  const stdFmtJn = pairedBlueprint
+    ? `
+module std.fmt
+
+pub fn write(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
+  return out.write_str(s)
+}
+
+pub fn writeln(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
+  out.write_str(s)?
+  return out.write_str("\\n")
+}
+`
+    : `
 module std.fmt
 
 @std_fmt_sink("write")
@@ -169,7 +192,7 @@ pub fn writeln(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
   return out.write_str("\\n")
 }
 `;
-  const parseMem = (src: string, filePath: string, pkgId: string): LoadedModule => {
+  const parseFileMem = (src: string, filePath: string, pkgId: string) => {
     const lx = lex(src, filePath);
     assert.deepEqual(lx.diagnostics, [], `lex 失败：${filePath}`);
     const pr = parseTokens(lx.tokens, filePath);
@@ -177,20 +200,33 @@ pub fn writeln(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
     const modPath = pr.file.module?.path.join(".") ?? "";
     const pkgModKey = pkgModKeyOf(pkgId, modPath);
     stampModuleIdentity(coreOf(pr.file), pkgId, pkgModKey);
-    return {
-      path: filePath,
-      module: modPath,
-      file: pr.file,
-      implFile: pr.file,
-      isBlueprint: false,
+    return { file: pr.file, modPath, pkgModKey };
+  };
+  const parseMem = (src: string, filePath: string, pkgId: string, bpSrc?: string, bpPath?: string): { mod: LoadedModule; bpFile: ReturnType<typeof parseTokens>["file"] | null } => {
+    const implParsed = parseFileMem(src, filePath, pkgId);
+    const bpParsed = bpSrc !== undefined && bpPath !== undefined ? parseFileMem(bpSrc, bpPath, pkgId) : null;
+    const mod: LoadedModule = {
+      path: bpParsed !== null ? bpPath! : filePath,
+      ...(bpParsed !== null ? { bpPath: bpPath!, implPath: filePath } : {}),
+      module: implParsed.modPath,
+      file: bpParsed !== null ? bpParsed.file : implParsed.file,
+      implFile: implParsed.file,
+      isBlueprint: bpParsed !== null,
       pkgDir: pkgId === STD_PKG_ID ? "/fake_std" : "/fake_app",
       pkgId,
-      pkgModKey,
+      pkgModKey: implParsed.pkgModKey,
       vis: "pub",
     };
+    return { mod, bpFile: bpParsed?.file ?? null };
   };
-  const stdMod = parseMem(stdFmtCode, "/fake_std/fmt/mod.jn", STD_PKG_ID);
-  const appMod = parseMem(appCode, "/fake_app/main.jn", "path:/fake_app");
+  const { mod: stdMod, bpFile: stdBpFile } = parseMem(
+    stdFmtJn,
+    "/fake_std/fmt/mod.jn",
+    STD_PKG_ID,
+    pairedBlueprint ? stdFmtJni : undefined,
+    pairedBlueprint ? "/fake_std/fmt/mod.jni" : undefined,
+  );
+  const { mod: appMod } = parseMem(appCode, "/fake_app/main.jn", "path:/fake_app");
   const mods = [appMod, stdMod];
   const byMod = new Map(mods.map((m) => [m.module, m]));
   const byKey = new Map(mods.map((m) => [m.pkgModKey, m]));
@@ -254,7 +290,7 @@ pub fn writeln(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
       ["/fake_std", "std"],
     ]),
   };
-  return { pkg, appMod, stdMod };
+  return { pkg, appMod, stdMod, stdBpFile };
 }
 
 export function runP062FmtInterpTests(quiet = false): P062TestSummary {
@@ -777,27 +813,120 @@ pub fn run_sink() -> i64 {
         assert.equal(cRun.auditLiveAllocs, 0, `C99 run_sink 活块泄漏：${cRun.stderr}`);
         assert.equal(cRun.stdout.trim(), "6");
 
-        // 2) 反例：3 种自借用槽必须全部报 E0106
-        const aliasCases: readonly (readonly [string, string])[] = [
+        // 2) 配对 .jni（仅在蓝图声明 @std_fmt_sink）+ .jn 实现 + 成员导入（import std.fmt.{write}）双后端流式降级验证
+        const pairedApp = `
+module app
+import std.fmt
+import std.fmt.{write}
+
+struct FailDisp { pub tag: i32 }
+impl Display for FailDisp {
+  pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    out.write_str("pre:")?
+    raise FmtError.SinkFailed
+  }
+}
+
+pub fn run_paired_sink() -> i64 {
+  var sb: StringBuf = StringBuf.new()
+  val r1: void ! FmtError = fmt.write(mut sb, f"x={1}")
+  if !(r1 is ok(_)) { return -1 }
+  val r2: void ! FmtError = write(mut sb, f",len={sb.len()}")
+  if !(r2 is ok(_)) { return -2 }
+  val r3: void ! FmtError = fmt.writeln(mut sb, f",end={sb.len()}")
+  if !(r3 is ok(_)) { return -3 }
+  if sb.as_str() != "x=1,len=3,end=9\\n" { return -4 }
+
+  // 若 C99 未从 .jni 读到 @std_fmt_sink，则会走内存插值并触发 FORMAT_ERROR_IN_MEMORY 而非返回 err(SinkFailed)
+  var sb2: StringBuf = StringBuf.new()
+  val fd: FailDisp = FailDisp { tag: 7 }
+  val r4: void ! FmtError = fmt.write(mut sb2, f"A:{fd}:Z")
+  if !(r4 is err(FmtError.SinkFailed)) { return -5 }
+  if sb2.as_str() != "A:pre:" { return -6 }
+  val r5: void ! FmtError = write(mut sb2, f"|{fd}")
+  if !(r5 is err(FmtError.SinkFailed)) { return -7 }
+  if sb2.as_str() != "A:pre:|pre:" { return -8 }
+  return 60
+}
+`;
+        const { pkg: pairedPkg, appMod: pairedAppMod, stdMod: pairedStdMod, stdBpFile } = buildMockStdFmtPackage(pairedApp, true);
+        assert.ok(stdBpFile !== null && pairedStdMod.implFile != null, "paired std.fmt 必须含 .jni 与 .jn");
+        const pAppRep = checkModuleReport(pairedAppMod.file, [], null, pairedPkg);
+        const pErrs = pAppRep.diagnostics.filter((d) => !d.code.startsWith("W"));
+        assert.deepEqual(pErrs, [], `配对 .jni/.jn @std_fmt_sink 检查失败：${pErrs.map((d) => `${d.code}: ${d.message}`).join("\n")}`);
+
+        const pStdBpCore = coreOf(stdBpFile);
+        const pStdJnCore = coreOf(pairedStdMod.implFile!);
+        const pAppCore = coreOf(pairedAppMod.file);
+        const pInputs = [
+          { file: pairedStdMod.bpPath!, ast: pStdBpCore },
+          { file: pairedStdMod.implPath!, ast: pStdJnCore },
+          { file: pairedAppMod.path, ast: pAppCore },
+        ];
+        const pLd = load(pInputs, undefined, pairedPkg);
+        const pFn = pLd.fns["run_paired_sink"];
+        assert.ok(pFn !== undefined, "jrt 未生成 run_paired_sink");
+        let pRv: unknown;
+        const pJrtOut = runOne(pLd, "run_paired_sink", () => {
+          pRv = pFn();
+          return pRv as never;
+        });
+        assert.equal(pJrtOut.kind, "pass", `jrt run_paired_sink 失败：${pJrtOut.detail}`);
+        assert.equal(unwrapJrtInt(pRv), 60n);
+
+        const pGen = generateC99Program(
+          {
+            files: [pStdJnCore, pAppCore],
+            blueprintFiles: [pStdBpCore],
+            entryBlueprintFiles: [],
+            entryFile: pairedAppMod.path,
+            targetPtrBytes: 8,
+          },
+          { entryMode: { kind: "fn", fnName: "run_paired_sink" }, auditAlloc: true },
+        );
+        const pBuild = buildC99Binary(pGen, {
+          outputPath: join(dir, `bin_paired_sink${exeExt}`),
+          cacheDir,
+        });
+        const pCRun = runC99Binary(pBuild.binaryPath, { auditAlloc: true });
+        assert.equal(pCRun.exitCode, 0, `C99 run_paired_sink 失败：${pCRun.stderr}`);
+        assert.equal(pCRun.auditLiveAllocs, 0, `C99 run_paired_sink 活块泄漏：${pCRun.stderr}`);
+        assert.equal(pCRun.stdout.trim(), "60");
+
+        // 3) 反例：3 种自借用槽 + 槽内 mut 宿主必须报 E0106；槽内 own 宿主报 E0201
+        const aliasCases: readonly (readonly [string, string, string])[] = [
           [
             "f\"{sb}\"",
+            "E0106",
             `module app\nimport std.fmt\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{sb}")\n}\n`,
           ],
           [
             "f\"{sb.as_str()}\"",
+            "E0106",
             `module app\nimport std.fmt\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{sb.as_str()}")\n}\n`,
           ],
           [
             "f\"{dbg_wrap(sb)}\"",
+            "E0106",
             `module app\nimport std.fmt\nstruct DbgWrap { pub v: dyn Debug }\nimpl Display for DbgWrap { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError { return self.v.fmt_debug(out) } }\nfn dbg_wrap(x: dyn Debug) -> DbgWrap { return DbgWrap { v: x } }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{dbg_wrap(sb)}")\n}\n`,
           ],
+          [
+            "f\"{bump(mut sb)}\" (槽内 mut 宿主)",
+            "E0106",
+            `module app\nimport std.fmt\nfn bump(mut sb: StringBuf) -> isize { sb.push_str("abc"); return sb.len() }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{bump(mut sb)}")\n}\n`,
+          ],
+          [
+            "f\"{eat(own sb)}\" (槽内 own 宿主)",
+            "E0201",
+            `module app\nimport std.fmt\nfn eat(own sb: StringBuf) -> isize { return sb.len() }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{eat(own sb)}")\n}\n`,
+          ],
         ];
-        for (const [label, src] of aliasCases) {
-          const { pkg: badPkg, appMod: badApp } = buildMockStdFmtPackage(src);
+        for (const [label, wantCode, src] of aliasCases) {
+          const { pkg: badPkg, appMod: badApp } = buildMockStdFmtPackage(src, true);
           const ds = checkModule(badApp.file, [], null, badPkg);
           assert.ok(
-            ds.some((d) => d.code.startsWith("E0106")),
-            `自借用槽 ${label} 应报 E0106，实得：${ds.map((d) => `${d.code}: ${d.message}`).join(" | ")}`,
+            ds.some((d) => d.code.startsWith(wantCode)),
+            `自借用/改写槽 ${label} 应报 ${wantCode}，实得：${ds.map((d) => `${d.code}: ${d.message}`).join(" | ")}`,
           );
         }
 

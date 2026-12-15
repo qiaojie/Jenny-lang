@@ -563,18 +563,6 @@ export function reserveAdd(ctx: OwnershipCtx, e: BcExpr, want: "mut" | "read" | 
   res.entries.push(buildReserveEntry(ctx, e, want));
 }
 
-/** P-06 v2.2 §3.1.2 #5：插值槽在 Phase 1 求值（已完成槽结果与外层预约的别名核查后），临时剥离本层调用预约以放行 sb.len() 等瞬时只读调用 */
-export function withoutTopCallReserve<T>(ctx: OwnershipCtx, fn: () => T): T {
-  const prev = ctx.state.callReserve;
-  if (prev === null) return fn();
-  ctx.state.callReserve = prev.parent;
-  try {
-    return fn();
-  } finally {
-    ctx.state.callReserve = prev;
-  }
-}
-
 
 /** 位置 `(b, fields)` 上的主柄位置锁：存活的 guard 绑定若经 `owner` 来源取自该路径，且 `fields` 是锁路径的前缀（含相等），返回 guard 名 */
 export function guardLockHit(ctx: OwnershipCtx, b: Binding, fields: readonly string[], forMut = false, viaIndex = false): string | null {

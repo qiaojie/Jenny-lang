@@ -300,13 +300,18 @@
 ```json impact-predict
 {
   "expected_new_reject": [
-    "docs/tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn"
+    "docs/tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s01_view_arg_then_slot_mut.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s02_slot_own_and_ro_view.jn"
   ],
   "expected_new_accept": [
     "docs/tests/2026-12-11_p06_p23b_review_probes/b2.jn",
     "docs/tests/2026-12-14_p06_1_backtick_raw_multiline_string_acceptance_probes/neg/n07_fstring_not_yet.jn"
   ],
-  "expected_other_change": []
+  "expected_other_change": [
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s03_pair_base_vs_interp.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/neg/lex_n9.jn"
+  ]
 }
 ```
 

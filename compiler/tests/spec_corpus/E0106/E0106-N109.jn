@@ -1,0 +1,20 @@
+// case: E0106-N109
+// spec: reference/08_ownership_and_borrowing.md §2 (P-06 v2.2 §3.1.2 #3 / #5)
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn clr(mut v: Vec<i64>) -> i64 {
+  v.clear()
+  return 0
+}
+
+fn take_ro_slice(out: []i64, s: str) -> i64 {
+  return out[0] + s.len().as<i64>()
+}
+
+pub fn bad_ro_view_arg_then_slot_mut() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  return take_ro_slice(v.as_slice(), f"{clr(mut v)}")
+}

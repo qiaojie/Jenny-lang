@@ -12,6 +12,7 @@ import {
   type BlueprintAssert,
   type BlueprintTestBlock,
   type ClosureExpr,
+  stdFmtSinkKindOf,
   type ConstDecl,
   type ContractClause,
   type EnumDecl,
@@ -705,8 +706,8 @@ export class C99CodegenCtx {
       const bmk = modKeyIn(bp, this.headKey);
       for (const it of bp.items) {
         if (it.kind === "FnDecl") {
-          // 关闭 D443（设计卡 FC-5）：自由函数仅按声明唯一身份键登记，严禁再写裸名键致跨模块串挂
-          if (it.contracts.length > 0) {
+          // 关闭 D443（设计卡 FC-5）：自由函数仅按声明唯一身份键登记，严禁再写裸名键致跨模块串挂；同时保留 .jni 上的 @std_fmt_sink 声明供双后端单源判定
+          if (it.contracts.length > 0 || stdFmtSinkKindOf(it, null, bp.pkgId) !== null) {
             const k = blueprintContractKey({ modKey: bmk, fnName: it.name });
             if (k !== null) this.blueprintContracts.set(k, it);
           }
