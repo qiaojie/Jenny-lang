@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
+| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 规范裁定：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/* | 待拍板 | — | [decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md](decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md) |
+| Q01 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 规范裁定：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/* | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md](decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -63,6 +63,12 @@
 - **做了什么**：这一步完成了 P06-2 的全链路触点扫描并写好第 0 步设计卡，没有动任何实现代码。扫描查出两处开工前必须你拍板的硬冲突：一是新增插值字符串表达式节点会让形式化验证模块里的穷尽分支编译不过，和“严禁触碰形式化验证目录”的并行红线直接打架；二是交接单里关于浮点输出格式、错误变体名、方法名、构建器布局和收缩回退等 8 处写法跟已经拍板的 P-06 提案正相反，其中两处还会直接撞坏现有基线和内存审计。建议拍板全部按已通过的 P-06 提案执行，并放行那 6 行极小的兜底改动后直接开跑实现，或者先暂停等形式化验证批合入再继续。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m27s · 测试耗时 0s · Token 607.4k（in 548.8k / out 58.6k / think 26.2k / cache 9.00M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-15 14:11:08 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md](decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -70,7 +76,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-p06-2-stringbuf-fmt-interp-literals · P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地
 
-- **结论**：当前等待你拍板（规范裁定：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 10m27s（Agent 10m27s + 测试 0s）
 - **累计 Token 与费用**：agy 607.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [详细流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)

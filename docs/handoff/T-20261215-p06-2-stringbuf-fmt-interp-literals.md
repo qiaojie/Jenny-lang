@@ -142,3 +142,12 @@
    - 将 [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 中 `G-62` 标为 `待验收`（写明落点提交/单号）；
    - 同步 `docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md` 卷首状态行与 `docs/design/specs/proposal/README.md` `P-06` 行（标注 `P06-2` 自检通过、待独立验收，`P06-3` 待后续切片）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*）
+
+- **选择：** A（（推荐）以已拍板 P-06 v2.2 为全部 8 处唯一口径，并放行 fv/ 6 行最小失败关闭补齐后直接开跑实现）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-15 14:11:08 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md`
