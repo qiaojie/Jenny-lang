@@ -37,7 +37,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 规范裁定：第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡 | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md) |
 | Q02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 运行异常：agy 调用超时（7200 秒（含宽限 30m 无操作）） | 已拍板 | 选 A：原会话续跑 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md) |
-| Q03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f） | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md) |
+| Q03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f） | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -137,6 +137,12 @@
 - **做了什么**：PREFLIGHT 失败不是 S3-Spin-4 的问题，而是刚刚合入主干的 D487 用例在当前 x86_64 机器上触发了 32 位参考执行。该用例之前是在不支持 32 位原生的 ARM 机器上验收通过的，如今在 x86_64 机器上一跑就撞上了已知开放缺陷 D488，纯主干分支也能一模一样复现。本单自身所有 51 项回归和全部模板双后端用例都是绿的，按纪律我没有擅自去改范围外的 D487 测试或修 D488，特停下来请您拍板是先修主干、授权本单顺手把该用例 32 位开关关掉，还是扩大范围一并修掉 D488。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m27s · 测试耗时 0s · Token 532.1k（in 523.7k / out 8.3k / think 5.2k / cache 4.56M） · 5 轮
 - **相关产出**：[docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 14：人工决策 Q3（选 A）（2026-12-16 02:22:44 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
