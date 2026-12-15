@@ -1,0 +1,27 @@
+const BIG: i64 = 40
+trait Tag { fn tag(self) -> i64 }
+impl Tag for i64 { pub fn tag(self) -> i64 { return self + 1 } }
+enum Mode { Fast, Safe }
+impl Mode {
+  pub fn code(self) -> i64 { return match self { Mode.Fast -> 10
+   Mode.Safe -> 20 } }
+  pub fn eat(own self) -> i64 { return self.code() + 1 }
+  pub fn flip(self) -> Mode { return match self { Mode.Fast -> Mode.Safe
+   Mode.Safe -> Mode.Fast } }
+}
+struct G { v: i64 }
+fn app(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+fn main() -> i64 {
+  var acc: i64 = 0
+  val m: i64 = match BIG.tag() { 41 -> 100
+   _ -> 0 }
+  acc = acc + m + Mode.Fast.eat() + Mode.Fast.flip().flip().flip().code()
+  var i: i64 = 0
+  while i < BIG.tag() { i = i + 1 }
+  acc = acc + i + BIG.tag().tag()
+  acc = acc + app(fn(x: i64) -> i64 { return x + BIG.tag() + Mode.Safe.code() }, 1000)
+  val g: gc G = new gc G { v: 5 }
+  acc = acc + g.v.tag() + G { v: BIG.tag() }.v
+  if BIG.eq(40) && Mode.Safe.code() > Mode.Fast.code() { acc = acc + 10000 }
+  return acc
+}

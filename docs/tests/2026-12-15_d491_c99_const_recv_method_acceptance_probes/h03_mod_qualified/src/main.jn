@@ -1,0 +1,12 @@
+import d491h3.lib
+import d491h3.lib.{FExt}
+fn main() -> i64 {
+  var acc: i64 = 0
+  if lib.TAU.half() == 3.125 { acc = acc + 1000 }
+  if lib.TAU.clamp(0.0, 2.0) == 2.0 { acc = acc + 2000 }
+  acc = acc + lib.Mode.Fast.code() + lib.Mode.Safe.code() + lib.Mode.Lvl(7).code()
+  acc = acc + lib.Pt.ORG.sum() + lib.Pt.ORG.x
+  if lib.LErr.Gone.message().len() > 0 { acc = acc + 10000 }
+  if lib.LErr.Code(3).message().len() > 0 { acc = acc + 20000 }
+  return acc
+}

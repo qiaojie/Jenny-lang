@@ -1,0 +1,2 @@
+import d491h13.dep
+fn main() -> i64 { return dep.chk(5) }

@@ -58,7 +58,7 @@ import {
   refineExpectedNominal,
   signedMaxMacro,
   signedMinMacro,
-  tryExtractStaticTypePath,
+  tryExtractStaticTypeHead,
   unsignedMaxMacro,
 } from "./emit_common.ts";
 import {
@@ -148,10 +148,9 @@ export function emitFieldExpr(
     }
   }
 
-  // 2. 类型名作为接收者的静态路径（经中立层 resolveStaticTypePathHead 展开类型别名，关闭 D407 / 设计卡 FC-3）
-  const staticPath = tryExtractStaticTypePath(e.target);
-  const isLocalShadowed = staticPath !== null && ctx.lookupLocal(staticPath[0]!) !== null;
-  if (staticPath !== null && !isLocalShadowed) {
+  // 2. 类型名作为接收者的静态路径（经单一入口 tryExtractStaticTypeHead 排除值基址，并经 resolveStaticTypePathHead 展开类型别名，关闭 D407 / D491 / 设计卡 FC-3）
+  const staticPath = tryExtractStaticTypeHead(ctx, e.target);
+  if (staticPath !== null) {
     const resTy = hintResTy ?? exprTypeOf(ctx, e, expectedTy);
     const headName = staticPath[staticPath.length - 1]!;
     const targetDeclKey = exprDeclKeyOf(e.target);
@@ -233,10 +232,7 @@ export function emitFieldExpr(
       resolvedHeadShort === "char" ||
       resolvedHeadShort === "FaultCode" ||
       resolvedHeadShort === "Ordering";
-    const isModuleConstHead =
-      (targetDeclKey !== undefined && ctx.constDecls.has(unameOfKey(targetDeclKey))) ||
-      ctx.constDecls.has(headName);
-    if (isKnownStaticTypeHead && !isModuleConstHead) {
+    if (isKnownStaticTypeHead) {
       throw new C99CodegenError(
         "UNKNOWN_STATIC_MEMBER",
         `类型 \`${resolvedHeadName}\` 不存在静态成员或无载荷变体 \`${e.name}\``,

@@ -1,0 +1,21 @@
+trait Mk { fn mk(v: Self) -> Self }
+trait Val {
+  fn val_of(self) -> i64
+}
+impl Mk for i64 { pub fn mk(v: Self) -> Self { return v + 1 } }
+impl Val for i64 { 
+  pub fn val_of(self) -> i64 { return self } }
+struct B { v: i64 }
+impl Mk for B { pub fn mk(v: B) -> B { return B { v: v.v + 2 } } }
+impl Default for B { pub fn default() -> B { return B { v: 400 } } }
+impl Val for B { 
+  pub fn val_of(self) -> i64 { return self.v } }
+
+fn viamk<T: Mk>(x: T) -> T { return T.mk(x) }
+fn viadef<T: Default>() -> T { return T.default() }
+fn viabits<const N: i64>(x: [N]i64) -> i64 { return N.val_of() + x[0] }
+fn main() -> i64 {
+  val d: B = viadef()
+  val i: i64 = viadef()
+  return B { v: 2 }.val_of() + viamk(6) + viamk(B { v: 7 }).v + d.v + i + viabits([1000, 0, 0])
+}

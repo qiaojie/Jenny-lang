@@ -1,0 +1,20 @@
+module lib
+pub const TAU: f64 = 6.25
+pub trait FExt { fn half(self) -> f64 }
+impl FExt for f64 { pub fn half(self) -> f64 { return self * 0.5 } }
+pub enum Mode { Fast, Safe, Lvl(i64) }
+impl Mode {
+  pub fn code(self) -> i64 {
+    return match self {
+      Mode.Fast -> 10
+      Mode.Safe -> 20
+      Mode.Lvl(n) -> n
+    }
+  }
+}
+pub struct Pt { pub x: i64, pub y: i64 }
+impl Pt {
+  pub const ORG: Pt = Pt { x: 3, y: 4 }
+  pub fn sum(self) -> i64 { return self.x + self.y }
+}
+pub error LErr { Gone, Code(i64) }
