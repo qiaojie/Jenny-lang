@@ -1,0 +1,1 @@
+const A: [2]literal = [f"a", "b"]

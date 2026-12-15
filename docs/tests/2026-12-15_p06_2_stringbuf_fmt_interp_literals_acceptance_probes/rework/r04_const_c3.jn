@@ -1,0 +1,2 @@
+struct S { pub a: i64 }
+impl S { const K: literal = f"k" }

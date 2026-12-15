@@ -206,3 +206,31 @@
   - `regress --catalog`：**一致**；
   - `docs_audit.ts`：**0 断链**。
 - **详细返工日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) §11。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收线与日期**：`claude-acceptance`，2026-12-15。验收对象 `49590246`，返工代码提交 `4be704c20`。
+- **报告**：[`docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)。留出探针在同名 `_probes/` 目录，本轮新增 `rework/`、`sink_mock/`、`sound/s04`。
+- **门禁**：
+  - 主控实测 `regress --full --fast` 52 / 52，`--catalog` 一致。
+  - `impact_scan` 预测外变化 0。
+  - 新种子 fuzz `783879003` / `783879004` 均 0 缺陷。
+- **首轮三项已根本解决，本单健全性缺陷为 0**：
+  - R1：`sound/s01`～`s03` 全部翻转为拒绝，与无插值写法同判。另写了 10 个槽内变体和 10 个 `@std_fmt_sink` 模拟用例，全部符合期望。
+  - R2：`const` 初值中的插值串统一报 `E0105`。
+  - R3：`core/ast.ts#stdFmtSinkKindOf` 成为单一入口，双后端配对 `.jni` 已实测通过。
+- **退回原因：漏测。** 4 刀撤回变异中有 2 刀存活，全部门禁仍绿：
+  - V2：`@std_fmt_sink` 第 0 实参改回普通 `mut` 预约（关掉 `isStdFmtSinkInterp`）。
+  - V4：去掉 `bind.ts#checkAssign` 新增的外层调用预约检查。这项检查顺手修好了一个基线既有的 UAF，本轮新登记为台账 `D480`，状态“开放”。
+- **返工清单**（详见报告 §6）：
+  - **RW-1**：在 T6 或 `spec_corpus` 补正例 `fmt.write(mut sb, f"n={count(sb)}")`（零诊断，最好双后端执行），并补普通函数对照 `h(mut sb, f"n={count(sb)}")`（报 `E0106`）。撤回两阶段放行后，这组用例必须变红。
+  - **RW-2**：在 `spec_corpus/E0106` 按“一个分支一个文件”补普通调用实参块内赋值反例：变量、字段、整体重绑、`match` 臂各一，外加插值槽单行块赋值一例（形态见探针 `sound/s04`、`rework/r03`）。撤回 `checkAssign` 预约检查后，这些用例必须变红。
+  - **RW-3**：在日志 `impact-predict` 补列本轮新探针。
+    - `expected_new_reject`：`sound/s04_block_assign_in_arg.jn`。
+    - `expected_other_change`：`rework/r01`、`r02`、`r03`、`r04_const_c3`、`r04_const_c5`。
+    - 以 `impact_scan` 实跑为准。
+  - **RW-4**：日志写明顺手修复 `D480` 的修法性质和锁死用例；在 `D480` 状态轨迹追加 `→ **已修，待独立验收**`。
+- 本轮结论为退回，验收线没有追加 `G-62` 台账、`P-06` 提案的验收状态，也没有勾选 `todo.md`。返工方完成后，在本文末追加 `## 完成情况汇总（返工 2）`。

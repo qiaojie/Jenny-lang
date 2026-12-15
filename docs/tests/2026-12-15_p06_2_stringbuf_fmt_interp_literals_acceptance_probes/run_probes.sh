@@ -3,6 +3,7 @@
 # 用法：在仓库根执行 bash docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/run_probes.sh
 # pos/：check 零诊断后逐个 pub fn 跑 jrt、jrt --target-bits=32、C99 64 位（--rt-audit=alloc）；名字含 fault/bad 的函数期望可恢复故障（退出码 1）
 # neg/：只打印诊断码分布；sound/：打印诊断码并跑 jrt（期望修复后 check 拒绝）
+# rework/（复核轮新增）：只打印诊断码分布，期望见 README
 set -u
 D="$(cd "$(dirname "$0")" && pwd)"
 J="node compiler/src/jenny.ts"
@@ -18,6 +19,7 @@ for f in "$D"/pos/*.jn; do
   done
 done
 for f in "$D"/neg/*.jn; do echo "neg/$(basename "$f") check:[$(codes "$f")]"; done
+for f in "$D"/rework/*.jn; do echo "rework/$(basename "$f") check:[$(codes "$f")]"; done
 for f in "$D"/sound/*.jn; do
   echo "sound/$(basename "$f") check:[$(codes "$f")]"
   for fn in $(fns "$f"); do echo "  $fn jrt(--unchecked): $($J run --unchecked --fn "$fn" "$f" 2>&1 | grep -m1 -E '✓|✗')"; done

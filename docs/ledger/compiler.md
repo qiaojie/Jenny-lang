@@ -143,6 +143,7 @@
 | [**D477**](#d477) | `trait` 默认体 `@operator("==")` 被无 `@operator("==")` 的固有同名 `fn eq` 遮蔽时，静态检查器（`decl_index.ts:640` `IT-4` `inherentCover` 过滤默认体）与 `jrt`/C99 运行期（调用默认体返回 `true`）存在三方分歧 | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（`claude-acceptance` 实测） | 规范（`R03 §1.5 IT-4`）+ `decl_index.ts` / `jrt` / C99 | 🟡 Minor | 待裁定 | 另案（既有三方分歧，交用户裁定；`FVM-3a` 在 `fv` 侧走保守失败关闭） |
 | [**D478**](#d478) | `sema/const_eval.ts#buildConstIntIndex` 独立维护第三份 `explicitEqTypes`（不识别 trait 默认体织入与带引号 `@operator("==")`），尚未收敛至 `sema/user_eq.ts` | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（R4） | `compiler/src/sema/const_eval.ts` + `compiler/tools/lower_import_guard.ts` | ⚪ 结构债 | 开放 | 待将 `src/sema/user_eq.ts` 纳入 `LOWER_ALLOWED_SEMA_FILES` / `NEUTRAL_SEMA_GUARDED_FILES` 后统一收敛 |
 | [**D479**](#d479) | `fv` 规约表达式跳过良定义性检查且 `vir_call.ts` 按调用方编码档位（`Int` vs `BitVec`）重译被调方契约：`BitVec` 档被调方证毕的回绕契约（`x == MAX ⟹ x + 1 < 0`）被 `Int` 档调用方 `assume` 为无界整数假前提，在 **TCB = 0** 下直接证出 `ensures false`（反方向 `p05` 与 `requires` 方向 `p07` 同理，单函数内亦静默放行 `ensures x / 0 == x / 0` `p02`） | `T-20261214-fv-hardening-and-audit-review` 独立红队评审 `FB1`（`claude-acceptance` 在 `develop @ 5986b05e1` 实测复现，探针 `p02`–`p05`/`p07`） | `compiler/src/fv/{vir_lower,vir_call,loop_cut,smt_emit}.ts` | 🔴 Major | 已验收 | `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`（`FVM-4`）经组件 1B + `RC2`/`RC3` 根治，自检通过，待独立验收 |
+| [**D480**](#d480) | 调用实参内的块式表达式（`if` / `match` 臂块）对同一调用中已被兄弟实参借出视图或 `mut` 预约的位置**赋值**（`g2(v.as_mut_slice(), if c { v = Vec.new(); 1 } else { 0 })`、`hd.v = …`、`hd = Hd { … }`）零诊断放行：赋值语句不查外层调用预约，被调方经旧视图写入已释放缓冲（C99 ASan heap-use-after-free，`jrt` `EXCLUSIVE_VIOLATION`） | `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工复核留出探针（[报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)，`sound/s04_block_assign_in_arg.jn`），merge-base `498ef641` 基线 1:1 复现 | `compiler/src/verify/ownership/bind.ts`（`checkAssign` 未对 `callReserve` 链做冲突检查） | 🔴 Major | 开放 | 本单返工提交 `4be704c20` 在 `checkAssign` 增加外层调用预约冲突检查已顺手修复，但无测试锁住（撤回后全部门禁仍绿）；待本单补锁后随本单验收关闭 |
 
 ## 条目详情
 
@@ -1951,6 +1952,18 @@
   - 开放 → **已拍板**（🔴 Major 健全性缺陷，2026-12-14 `agy-design` 据 `claude-acceptance` 红队评审 `FB1` 实测登记并记录用户 `FVH-Q1`/`FVH-Q6` 拍板结论，排入 Phase 1 收官单 `FVM-4` 必做）
   - → **待验收**（2026-12-15 `agy-code` 于 `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout` / `FVM-4` 根本解决：落地 `fv_hardening v2.1` 组件 1B + `RC2`/`RC3`——① `fv/types.ts` 新增 `GoalKind = "spec_wf"`（全三档强制），`vir_ctx.ts`/`vir_lower.ts`/`vir_pat.ts`/`views.ts` 建立 `specWfStack` 短路守卫收集，入口 `requires`、出口 `ensures`、构造/调用/出口 `struct invariant` 与调用点 `callee_requires`（含未证被调方 `RC3`）均先检 `spec_wf`，调用方 `callee.ensures`（已证与未证）对称注入 `assume(wf(E') ∧ E')`；② Class II 循环 `invariant`/`decreases` 与函数 `decreases` 走统一 `mathOnly` 通道并由 `vir.ts#inferMathBitWidth` + `smt_emit.ts#emitMathBv` 落地动态有符号补码位宽（上限 512 位，取代固定 130 位），`loop_cut.ts` 落地 Havoc 点按序 `spec_wf`、`bodyBlock` 门控 `wf0_i`、`Fm2` 删收尾非负与 `Fm6` 隐式不变式 Base/Latch 自检；③ 全套锁与 10 刀撤回变异入库 `E51`/`E52` 常驻门禁，自检通过，待独立验收）
   - → **已验收（根本，报告 2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md）**（2026-12-15 `claude-acceptance` 返工复核：实现首轮已核对正确，返工补齐分支 `spec_wf` 负例锁与 `RC2` `i64.MIN / -1` 除法位宽锁，首轮存活的 4 刀撤回变异全部被 `E52` 击杀）
+
+### D480
+
+> **调用实参内块式表达式对同调用已借出 / 已预约位置赋值不受检，致悬垂视图写入（健全性缺陷，基线既有）**
+
+- **来源**：[`T-20261215-p06-2-stringbuf-fmt-interp-literals`](../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) 返工复核留出探针 [`sound/s04_block_assign_in_arg.jn`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s04_block_assign_in_arg.jn)（[报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)）；经 `node tools/ledger_seq.ts alloc D 1 --task T-20261215-p06-2-stringbuf-fmt-interp-literals` 领号
+- **归属**：`compiler/src/verify/ownership/bind.ts`（`checkAssign`）
+- **运行违例**：是（merge-base `498ef641` 基线：`g2(v.as_mut_slice(), if c { v = Vec.new(); 1 } else { 0 })` 零诊断，C99 `--sanitize=asan` 报 heap-use-after-free，`jrt` 报 `EXCLUSIVE_VIOLATION`；`hd.v = Vec.new()`、`hd = Hd { … }`、`match` 臂块内赋值同样零诊断）
+- **现象**：调用实参左到右求值时，先求值的视图实参（`v.as_mut_slice()`）已进入本次调用的预约，后续实参中的块式表达式对同一位置赋值，旧缓冲被释放后被调方经视图写入。同形的 `mut` 实参 / `own` 移交在基线已报 `E0106` / `E0201`，只有赋值语句漏检。
+- **修法 / 关闭条件**：`checkAssign` 对左值位置查外层 `callReserve` 链冲突并报 `E0106`（本单返工 `4be704c20` 已落地，覆盖普通实参与插值槽两条路径）；在 `spec_corpus` `E0106` 目录补普通实参块内赋值（变量、字段、整体重绑、`match` 臂各一）与插值槽内赋值的反例，撤回变异须被击杀后关闭。
+- **状态轨迹**：
+  - 开放（2026-12-15 `claude-acceptance` 返工复核登记；本单返工已顺手修复，待补锁测试后随本单验收关闭）
 
 ## 临时措施
 

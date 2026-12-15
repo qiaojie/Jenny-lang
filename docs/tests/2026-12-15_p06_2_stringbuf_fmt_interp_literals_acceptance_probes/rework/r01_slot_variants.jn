@@ -1,0 +1,70 @@
+// R01（复核轮）：插值槽内经 if/match/嵌套插值/方法接收者/字段/第二槽对同调用已借视图宿主做 mut —— 期望全部 E0106；b_len_interp 与 b_len_plain 同判放行；ok_other 放行
+struct Hold { pub v: Vec<i64> }
+impl Hold {
+  fn bump(mut self) -> i64 {
+    var i: i64 = 0
+    while i < 100 {
+      self.v.push(i)
+      i = i + 1
+    }
+    return 7
+  }
+}
+fn grow(mut v: Vec<i64>) -> i64 {
+  var i: i64 = 0
+  while i < 100 {
+    v.push(i)
+    i = i + 1
+  }
+  return 7
+}
+fn g(out: mut []i64, s: str) -> i64 {
+  out[0] = 99
+  return s.len()
+}
+fn h(mut sb: StringBuf, s: str) -> isize { return s.len() + sb.len() }
+fn h2(mut sb: StringBuf, n: isize) -> isize { return n + sb.len() }
+pub fn a_block(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"{if c { grow(mut v) } else { 0 }}")
+}
+pub fn a_match(k: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"{match k { 0 -> grow(mut v)  _ -> 1 }}")
+}
+pub fn a_nested() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"<{f"{grow(mut v)}".len()}>")
+}
+pub fn a_method() -> i64 {
+  var hd = Hold { v: Vec.new() }
+  hd.v.push(1)
+  return g(hd.v.as_mut_slice(), f"{hd.bump()}")
+}
+pub fn a_field() -> i64 {
+  var hd = Hold { v: Vec.new() }
+  hd.v.push(1)
+  return g(hd.v.as_mut_slice(), f"{grow(mut hd.v)}")
+}
+pub fn a_second_slot() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"{1}-{grow(mut v)}")
+}
+pub fn b_len_interp() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h(mut sb, f"{sb.len()}")
+}
+pub fn b_len_plain() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h2(mut sb, sb.len())
+}
+pub fn ok_other() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: Vec<i64> = Vec.new()
+  return g(v.as_mut_slice(), f"{grow(mut w)}")
+}
