@@ -1,0 +1,11 @@
+module h35_jni_contract_swapped
+impl Box<i64> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 { return n }
+}
+impl Box<bool> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 { return 0 - n }
+}
+pub fn main() -> i64 {
+    val a: Box<i64> = Box<i64> { v: 5 }
+    return a.tag<i64>(0, 5)
+}

@@ -1,0 +1,6 @@
+module p19_same_name_modules.a
+pub @spin fn tag<T>(x: T) -> i64 { return 1 }
+pub @spin fn viaval<T>(x: T) -> i64 {
+    val f: fn(T) -> i64 = tag
+    return f(x)
+}

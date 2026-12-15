@@ -1,0 +1,11 @@
+pub struct Box<T> { v: T }
+impl Box<i64> {
+    pub fn pm(self) -> i64 { return 1 }
+}
+impl Box<bool> {
+    fn pm(self) -> i64 { return 2 }
+}
+pub @spin fn leak<U>(b: Box<bool>, u: U) -> i64 { return b.pm() }
+pub fn main() -> i64 {
+    return leak<i64>(Box<bool> { v: true }, 1)
+}

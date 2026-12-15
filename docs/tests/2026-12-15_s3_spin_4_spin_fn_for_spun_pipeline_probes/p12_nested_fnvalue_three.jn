@@ -1,0 +1,15 @@
+@spin fn sz<T>(x: T) -> i64 {
+    @spin if T is i8 { return 1 } else @spin if T is i32 { return 4 } else { return 8 }
+}
+@spin fn app<T>(x: T) -> i64 {
+    val f: fn(T) -> i64 = sz
+    val g: fn(i8) -> i64 = sz
+    val h: fn(i32) -> i64 = sz
+    return f(x) * 100 + g(0) * 10 + h(0)
+}
+pub fn main() -> i64 {
+    val a: i32 = 1
+    assert(app<i32>(a) == 414)
+    assert(app<i64>(3) == 814)
+    return 0
+}

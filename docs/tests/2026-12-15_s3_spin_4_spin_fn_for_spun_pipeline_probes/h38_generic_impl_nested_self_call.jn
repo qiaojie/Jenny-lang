@@ -1,0 +1,10 @@
+struct S<T> { v: T }
+impl<T> S<T> {
+    @spin fn one(self) -> i64 { @spin if T is i64 { return 1 } else { return 2 } }
+    @spin fn two<U>(self, u: U) -> i64 { return self.one() }
+}
+pub fn main() -> i64 {
+    val a: S<i64> = S<i64> { v: 1 }
+    assert(a.two(true) == 1)
+    return 0
+}

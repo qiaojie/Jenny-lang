@@ -1,0 +1,7 @@
+```jenny_decl
+module p21_def_site_names.a
+pub const K: i64 = 5
+pub struct Q { pub v: i64 }
+pub fn help() -> i64
+pub @spin fn t<T>(x: T) -> i64
+```

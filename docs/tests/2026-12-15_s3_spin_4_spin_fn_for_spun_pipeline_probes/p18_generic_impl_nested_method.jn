@@ -1,0 +1,14 @@
+struct S<T> { v: T }
+impl<T> S<T> {
+    @spin fn kind<U>(self, u: U) -> i64 {
+        @spin if T is i64 { @spin if U is bool { return 1 } else { return 2 } } else { return 3 }
+    }
+    @spin fn all<W>(self, w: W) -> i64 { return self.kind<bool>(true) * 100 + self.kind<i64>(1) * 10 + self.kind<T>(self.v) }
+}
+pub fn main() -> i64 {
+    val a: S<i64> = S<i64> { v: 1 }
+    val b: S<bool> = S<bool> { v: true }
+    assert(a.all(1) == 122)
+    assert(b.all(1) == 333)
+    return 0
+}

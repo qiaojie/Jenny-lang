@@ -1,0 +1,14 @@
+// 移动后使用：只在一个嵌套实例里错
+struct R { s: String }
+fn eat(own r: R) -> i64 { return 1 }
+@spin fn u<T>(own x: T) -> i64 {
+    @spin if T is R {
+        val a: i64 = eat(own x)
+        return a + eat(own x)
+    } else { return 0 }
+}
+@spin fn mid<T>(own x: T) -> i64 { return u<T>(own x) }
+pub fn main() -> i64 {
+    assert(mid<i64>(1) == 0)
+    return mid<R>(R { s: String.from_str("a") })
+}

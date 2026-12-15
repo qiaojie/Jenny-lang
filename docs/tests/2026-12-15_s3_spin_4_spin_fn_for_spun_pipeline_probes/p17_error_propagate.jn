@@ -1,0 +1,19 @@
+enum E { X(i64), Y }
+error Bad { A }
+@spin fn mayfail<T>(x: T, b: bool) -> i64 ! Bad {
+    if b { raise Bad.A }
+    @spin if T is i64 { return 1 } else { return 2 }
+}
+@spin fn two<T>(x: T) -> i64 ! Bad {
+    val a: i64 = mayfail<i64>(1, false)?
+    val b: i64 = mayfail<bool>(true, false)?
+    return a * 10 + b
+}
+pub fn main() -> i64 {
+    val r: i64 = match two<i64>(0) {
+        ok(v) -> v
+        err(e) -> 0 - 1
+    }
+    assert(r == 12)
+    return r
+}

@@ -1,0 +1,14 @@
+@spin fn w<const N: usize>() -> i64 { return N.as<i64>() }
+@spin fn sum<T>(x: T) -> i64 {
+    var s: i64 = 0
+    @spin for $i in 1..4 {
+        val g: fn() -> i64 = fn() -> i64 { return w<($i)>() }
+        s = s * 10 + g()
+    }
+    return s
+}
+pub fn main() -> i64 {
+    val r: i64 = sum<i64>(1)
+    assert(r == 123)
+    return r
+}

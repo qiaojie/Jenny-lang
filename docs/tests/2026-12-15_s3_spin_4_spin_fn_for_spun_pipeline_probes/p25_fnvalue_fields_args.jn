@@ -1,0 +1,14 @@
+// 作值点传参 + 数组元素 + 结构体字段
+struct Ops { f: fn(i64) -> i64, g: fn(bool) -> i64 }
+@spin fn k<T>(x: T) -> i64 { @spin if T is i64 { return 1 } else { return 2 } }
+fn ap(f: fn(bool) -> i64) -> i64 { return f(true) }
+@spin fn o<T>(x: T) -> i64 {
+    val p: Ops = Ops { f: k, g: k }
+    val ff: fn(i64) -> i64 = p.f
+    val gg: fn(bool) -> i64 = p.g
+    return ff(1) * 100 + gg(true) * 10 + ap(k)
+}
+pub fn main() -> i64 {
+    assert(o<i32>(1) == 122)
+    return 0
+}

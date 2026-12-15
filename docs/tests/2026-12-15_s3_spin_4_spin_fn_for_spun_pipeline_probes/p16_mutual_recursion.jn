@@ -1,0 +1,12 @@
+// 互递归 + 深度终止
+@spin fn ev<const N: usize>() -> bool {
+    @spin if N == 0 { return true } else { return od<(N - 1)>() }
+}
+@spin fn od<const N: usize>() -> bool {
+    @spin if N == 0 { return false } else { return ev<(N - 1)>() }
+}
+pub fn main() -> i64 {
+    assert(ev<6>())
+    assert(!ev<7>())
+    return 0
+}

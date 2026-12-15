@@ -1,0 +1,15 @@
+module p20_alpha_all_binders.a
+pub @spin fn t<T>(x: T, e: E) -> i64 {
+    var s: i64 = 0
+    for it in 0..3 { s = s + it.as<i64>() }
+    val aa: i64 = match e {
+        E.X(r) -> r
+        E.Y -> 0
+    }
+    val (p, q) = (aa, s)
+    val c: fn() -> i64 = fn[aa]() -> i64 {
+        val d: fn() -> i64 = fn[aa]() -> i64 { return aa * 2 }
+        return d() + aa
+    }
+    return (q * 100 + c()) * 100 + p
+}

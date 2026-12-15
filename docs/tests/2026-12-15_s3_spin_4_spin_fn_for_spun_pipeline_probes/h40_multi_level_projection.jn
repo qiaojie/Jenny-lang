@@ -1,0 +1,36 @@
+// 蜕变残留：多级投影同名关联类型
+trait A {
+    type Item: TrivialCopy
+    fn geta(self) -> Self.Item
+}
+trait B {
+    type Item: TrivialCopy
+    fn getb(self) -> Self.Item
+}
+trait O {
+    type It: B
+    fn it(self) -> Self.It
+}
+struct I { v: i64 }
+impl A for I {
+    type Item = bool
+    fn geta(self) -> bool { return true }
+}
+impl B for I {
+    type Item = i64
+    fn getb(self) -> i64 { return self.v }
+}
+struct W { i: I }
+impl O for W {
+    type It = I
+    fn it(self) -> I { return I { v: self.i.v } }
+}
+@spin fn f<T: O>(x: T) -> i64 {
+    val it: T.It = x.it()
+    val a: T.It.Item = it.getb()
+    return 1
+}
+pub fn main() -> i64 {
+    assert(f<W>(W { i: I { v: 3 } }) == 1)
+    return 0
+}

@@ -1,0 +1,7 @@
+module p21_def_site_names.a
+pub fn help() -> i64 { return 7 }
+pub @spin fn t<T>(x: T) -> i64 {
+    val z: Q = Q { v: K }
+    val h: fn() -> i64 = help
+    return z.v * 10 + h()
+}

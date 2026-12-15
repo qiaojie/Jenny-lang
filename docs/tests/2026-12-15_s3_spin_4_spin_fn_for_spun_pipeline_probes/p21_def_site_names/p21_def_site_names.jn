@@ -1,0 +1,11 @@
+module p21_def_site_names.p21_def_site_names
+import p21_def_site_names.a.{t}
+const K: i64 = 9
+struct Q { w: bool }
+fn help() -> i64 { return 1 }
+pub fn main() -> i64 {
+    val y: Q = Q { w: true }
+    assert(t<bool>(true) == 57)
+    assert(help() == 1 && K == 9 && y.w)
+    return 0
+}

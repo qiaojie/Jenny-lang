@@ -1,0 +1,13 @@
+trait Sh { fn s(self) -> i64 }
+struct A {}
+impl Sh for A { fn s(self) -> i64 { return 3 } }
+@spin fn viad<T: Sh>(x: T) -> i64 { return x.s() }
+struct S<T> { v: T }
+impl<T: Sh> S<T> {
+    @spin fn go<U>(self, u: U) -> i64 { return viad<T>(self.v) }
+}
+pub fn main() -> i64 {
+    val b: S<A> = S<A> { v: A {} }
+    assert(b.go(1) == 3)
+    return 0
+}

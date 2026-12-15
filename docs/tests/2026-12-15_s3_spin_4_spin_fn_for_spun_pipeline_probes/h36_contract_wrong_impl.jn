@@ -1,0 +1,15 @@
+// 契约错配：S<bool>.at 声明 requires i < 1，以 i = 2 调用必须故障
+struct L { id: i64 }
+struct S<T> { v: T }
+impl S<i64> {
+    pub @spin fn at<U>(self, u: U, a: []i64, i: isize) -> i64 requires i < 3 { return a[i] }
+}
+impl S<bool> {
+    pub @spin fn at<U>(self, u: U, a: []i64, i: isize) -> i64 requires i < 1 { return a[i] + 1000 }
+}
+pub fn main() -> i64 {
+    val arr: [3]i64 = [10, 20, 30]
+    val b: S<bool> = S<bool> { v: true }
+    val r: i64 = b.at<i64>(0, arr.as_slice(), 2)
+    return r
+}

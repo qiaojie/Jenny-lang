@@ -1,0 +1,10 @@
+struct S<T> { v: T }
+type SI = S<i64>
+impl<T> S<T> {
+    @spin fn mk<U>(own v: T, u: U) -> S<T> { return S<T> { v: own v } }
+}
+pub fn main() -> i64 {
+    val a: S<i64> = SI.mk(4, true)
+    assert(a.v == 4)
+    return 0
+}

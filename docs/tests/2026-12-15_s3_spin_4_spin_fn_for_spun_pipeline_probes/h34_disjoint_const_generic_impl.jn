@@ -1,0 +1,12 @@
+struct A<const N: usize> { v: i64 }
+impl A<1> {
+    @spin fn t(self) -> i64 { return 1 }
+}
+impl A<2> {
+    @spin fn t(self) -> i64 { return 2 }
+}
+pub fn main() -> i64 {
+    val b: A<2> = A<2> { v: 1 }
+    assert(b.t() == 2)
+    return 0
+}

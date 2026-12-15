@@ -1,0 +1,11 @@
+```jenny_decl
+module h35_jni_contract_swapped
+pub struct Box<T> { pub v: T }
+impl Box<i64> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 requires n > 100
+}
+impl Box<bool> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 requires n < 100
+}
+pub fn main() -> i64
+```

@@ -1,0 +1,8 @@
+// @spin error 嵌套可达
+@spin fn only<T>(x: T) -> i64 {
+    @spin if T is i64 { return 1 } else { @spin error("no") }
+}
+@spin fn z<T>(x: T) -> i64 { return only<T>(x) }
+pub fn main() -> i64 {
+    return z<i64>(1) + z<bool>(true)
+}

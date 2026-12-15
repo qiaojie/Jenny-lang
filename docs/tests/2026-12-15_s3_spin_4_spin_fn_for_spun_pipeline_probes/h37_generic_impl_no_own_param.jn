@@ -1,0 +1,12 @@
+struct S<T> { v: T }
+impl<T> S<T> {
+    @spin fn all(self) -> i64 {
+        @spin if T is i64 { return 1 } else { return 2 }
+    }
+}
+pub fn main() -> i64 {
+    val a: S<i64> = S<i64> { v: 1 }
+    val b: S<bool> = S<bool> { v: true }
+    assert(a.all() * 10 + b.all() == 12)
+    return 0
+}

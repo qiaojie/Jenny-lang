@@ -1,0 +1,12 @@
+struct P { v: i64 }
+impl P {
+    @spin fn add<const N: usize>(self) -> P { return P { v: self.v * 10 + N.as<i64>() } }
+    @spin fn tri<const N: usize>(self) -> i64 { return self.add<1>().add<2>().add<N>().v }
+}
+pub fn main() -> i64 {
+    val p: P = P { v: 0 }
+    assert(p.add<1>().add<2>().add<3>().v == 123)
+    assert(p.tri<4>() == 124)
+    assert(p.tri<5>() == 125)
+    return 0
+}

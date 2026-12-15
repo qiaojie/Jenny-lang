@@ -1,0 +1,5 @@
+```jenny_decl
+module p20_alpha_all_binders.a
+pub enum E { X(i64), Y }
+pub @spin fn t<T>(x: T, e: E) -> i64
+```

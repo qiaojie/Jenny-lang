@@ -1,0 +1,13 @@
+module p19_same_name_modules.p19_same_name_modules
+import p19_same_name_modules.a
+import p19_same_name_modules.b
+@spin fn tag<T>(x: T) -> i64 { return 3 }
+pub fn main() -> i64 {
+    assert(a.tag<i64>(1) * 100 + b.tag<i64>(1) * 10 + tag<i64>(1) == 123)
+    assert(a.viaval<i64>(1) * 10 + b.viaval<i64>(1) == 12)
+    val f: fn(i64) -> i64 = a.tag
+    val g: fn(i64) -> i64 = b.tag
+    val h: fn(i64) -> i64 = tag
+    assert(f(1) * 100 + g(1) * 10 + h(1) == 123)
+    return 0
+}

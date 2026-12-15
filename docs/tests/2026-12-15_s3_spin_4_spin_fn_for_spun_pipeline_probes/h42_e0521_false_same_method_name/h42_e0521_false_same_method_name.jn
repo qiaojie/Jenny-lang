@@ -1,0 +1,14 @@
+module h42_e0521_false_same_method_name
+fn secret() -> i64 { return 5 }
+impl A {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return 1 }
+}
+impl B {
+    @spin fn tag<U>(self, u: U) -> i64 { return secret() }
+}
+pub fn main() -> i64 {
+    val a: A = A { v: 1 }
+    val b: B = B { v: 1 }
+    assert(a.tag(1) * 10 + b.tag(1) == 15)
+    return 0
+}

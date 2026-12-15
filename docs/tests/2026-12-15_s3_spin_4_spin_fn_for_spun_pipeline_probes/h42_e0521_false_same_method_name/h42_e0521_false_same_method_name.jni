@@ -1,0 +1,9 @@
+```jenny_decl
+module h42_e0521_false_same_method_name
+pub struct A { pub v: i64 }
+pub struct B { pub v: i64 }
+impl A {
+    pub @spin fn tag<U>(self, u: U) -> i64
+}
+pub fn main() -> i64
+```

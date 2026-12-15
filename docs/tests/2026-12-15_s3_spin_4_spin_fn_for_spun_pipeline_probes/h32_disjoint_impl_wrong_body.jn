@@ -1,0 +1,13 @@
+struct Box<T> { v: T }
+impl Box<i64> {
+    @spin fn tag<U>(self, u: U) -> i64 { return 1 }
+}
+impl Box<bool> {
+    @spin fn tag<U>(self, u: U) -> i64 { return 2 }
+}
+pub fn main() -> i64 {
+    val b: Box<bool> = Box<bool> { v: true }
+    val r: i64 = b.tag<i64>(0)
+    assert(r == 2)
+    return r
+}
