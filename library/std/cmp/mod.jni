@@ -86,10 +86,6 @@ impl Ord for TaggedBox {
   }
 }
 
-fn make_box(key: i64, tag: i64, payload_val: i64) -> TaggedBox {
-  return TaggedBox { key: key, tag: tag, payload: new heap i64 { payload_val } }
-}
-
 fn cmp_box_by_key(a: TaggedBox, b: TaggedBox) -> Ordering {
   return a.key.cmp(b.key)
 }
@@ -148,53 +144,53 @@ test "min, max, and clamp with UniqueMove tie-breaking and zero leaks" {
   assert(clamp(15, 0, 10) == 10)
   assert(clamp(7, 7, 7) == 7)
 
-  val a1: TaggedBox = make_box(5, 1, 101)
-  val a2: TaggedBox = make_box(5, 2, 202)
+  val a1: TaggedBox = TaggedBox { key: 5, tag: 1, payload: new heap i64 { 101 } }
+  val a2: TaggedBox = TaggedBox { key: 5, tag: 2, payload: new heap i64 { 202 } }
   val m_eq: TaggedBox = min(own a1, own a2)
   assert(m_eq.tag == 1 && *m_eq.payload == 101)
 
-  val b1: TaggedBox = make_box(5, 1, 101)
-  val b2: TaggedBox = make_box(5, 2, 202)
+  val b1: TaggedBox = TaggedBox { key: 5, tag: 1, payload: new heap i64 { 101 } }
+  val b2: TaggedBox = TaggedBox { key: 5, tag: 2, payload: new heap i64 { 202 } }
   val x_eq: TaggedBox = max(own b1, own b2)
   assert(x_eq.tag == 2 && *x_eq.payload == 202)
 
-  val c1: TaggedBox = make_box(1, 10, 11)
-  val c2: TaggedBox = make_box(5, 20, 22)
-  val c3: TaggedBox = make_box(9, 30, 33)
+  val c1: TaggedBox = TaggedBox { key: 1, tag: 10, payload: new heap i64 { 11 } }
+  val c2: TaggedBox = TaggedBox { key: 5, tag: 20, payload: new heap i64 { 22 } }
+  val c3: TaggedBox = TaggedBox { key: 9, tag: 30, payload: new heap i64 { 33 } }
   val cl_lo: TaggedBox = clamp(own c1, own c2, own c3)
   assert(cl_lo.key == 5 && cl_lo.tag == 20)
 
-  val d1: TaggedBox = make_box(10, 10, 11)
-  val d2: TaggedBox = make_box(5, 20, 22)
-  val d3: TaggedBox = make_box(9, 30, 33)
+  val d1: TaggedBox = TaggedBox { key: 10, tag: 10, payload: new heap i64 { 11 } }
+  val d2: TaggedBox = TaggedBox { key: 5, tag: 20, payload: new heap i64 { 22 } }
+  val d3: TaggedBox = TaggedBox { key: 9, tag: 30, payload: new heap i64 { 33 } }
   val cl_hi: TaggedBox = clamp(own d1, own d2, own d3)
   assert(cl_hi.key == 9 && cl_hi.tag == 30)
 
-  val e1: TaggedBox = make_box(5, 10, 11)
-  val e2: TaggedBox = make_box(5, 20, 22)
-  val e3: TaggedBox = make_box(5, 30, 33)
+  val e1: TaggedBox = TaggedBox { key: 5, tag: 10, payload: new heap i64 { 11 } }
+  val e2: TaggedBox = TaggedBox { key: 5, tag: 20, payload: new heap i64 { 22 } }
+  val e3: TaggedBox = TaggedBox { key: 5, tag: 30, payload: new heap i64 { 33 } }
   val cl_eq: TaggedBox = clamp(own e1, own e2, own e3)
   assert(cl_eq.tag == 10 && *cl_eq.payload == 11)
 }
 
 test "min_by, max_by, min_by_key, max_by_key tie-breaking and single key evaluation" {
-  val a1: TaggedBox = make_box(4, 1, 11)
-  val a2: TaggedBox = make_box(4, 2, 22)
+  val a1: TaggedBox = TaggedBox { key: 4, tag: 1, payload: new heap i64 { 11 } }
+  val a2: TaggedBox = TaggedBox { key: 4, tag: 2, payload: new heap i64 { 22 } }
   val r_min_by: TaggedBox = min_by(own a1, own a2, cmp_box_by_key)
   assert(r_min_by.tag == 1)
 
-  val b1: TaggedBox = make_box(4, 1, 11)
-  val b2: TaggedBox = make_box(4, 2, 22)
+  val b1: TaggedBox = TaggedBox { key: 4, tag: 1, payload: new heap i64 { 11 } }
+  val b2: TaggedBox = TaggedBox { key: 4, tag: 2, payload: new heap i64 { 22 } }
   val r_max_by: TaggedBox = max_by(own b1, own b2, cmp_box_by_key)
   assert(r_max_by.tag == 2)
 
-  val c1: TaggedBox = make_box(8, 1, 11)
-  val c2: TaggedBox = make_box(8, 2, 22)
+  val c1: TaggedBox = TaggedBox { key: 8, tag: 1, payload: new heap i64 { 11 } }
+  val c2: TaggedBox = TaggedBox { key: 8, tag: 2, payload: new heap i64 { 22 } }
   val r_min_key: TaggedBox = min_by_key(own c1, own c2, box_key)
   assert(r_min_key.tag == 1)
 
-  val d1: TaggedBox = make_box(8, 1, 11)
-  val d2: TaggedBox = make_box(8, 2, 22)
+  val d1: TaggedBox = TaggedBox { key: 8, tag: 1, payload: new heap i64 { 11 } }
+  val d2: TaggedBox = TaggedBox { key: 8, tag: 2, payload: new heap i64 { 22 } }
   val r_max_key: TaggedBox = max_by_key(own d1, own d2, box_key)
   assert(r_max_key.tag == 2)
 
