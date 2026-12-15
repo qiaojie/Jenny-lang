@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
+| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单（T-20261215-fvm-4）的探针编号与 GoalKind 名称（cs01 | 低 | 待处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -61,6 +61,12 @@
 - **做了什么**：已完成 FVM-4 编码前的全量摸底与方案设计，明确了跨边界契约短路良定义检查、循环与递归数学整数动态位宽推导、循环五步切面收口，以及常驻门禁 E51/E52 接入和无 Z3 跳过防伪装机制。扫描中顺手查出基线在 BitVec 模式下保存循环与递归停机度量快照时存在位宽不匹配的隐藏隐患，已纳入本单用单一动态位宽规则一并根治，且核实了全部既有 59 条 Z3 用例零退化。所有规范与工程裁定均已拍板，没有需要打扰您裁决的未决项，已提交设计卡等待核对线确认后进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m37s · 测试耗时 0s · Token 561.0k（in 484.9k / out 76.1k / think 49.3k / cache 10.75M） · 1 轮
 - **相关产出**：提交 `e7db9c62` · [docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](../../../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-15 14:19:08 +09:00）
+
+- **做了什么**：这一步只审实施方的设计方案，没有改代码。方案和已拍板的加固设计 v2.1 一致：规约分两类处理（运行期求值的契约要先证明“自身不会越界、除零、溢出”，擦除的循环不变式走按需扩位的数学整数），调用未证函数时不再裸信它的承诺，另外删掉循环收尾那条冗余检查，并把形式化验证接进常驻回归（共 52 项）。我核对了代码触点、编排门禁怎么解析“N / M 项通过”、Z3 安装位置，没发现漏改的文件，也没发现平行状态表，所以放行。主要提醒一点：交接单里 cs01～cs04、p05、p06 这几个探针编号和设计文档原义对不上，我已要求实施方两套场景都锁上并改用不会混淆的名字。另外，合入后凡是没装 Z3 的机器跑全量回归只会得到 51 / 52，编排门禁会直接判不过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m50s · 测试耗时 0s · Token 5.59M（in 92 / out 36.3k / think 23.7k / cache 5.39M） · $3.11 · 48 轮
+- **相关产出**：提交 `72ac6308` · [docs/handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -68,9 +74,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout · FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 11m37s（Agent 11m37s + 测试 0s）
-- **累计 Token 与费用**：agy 561.0k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 17m27s（Agent 17m27s + 测试 0s）
+- **累计 Token 与费用**：agy 561.0k · claude 5.59M ($3.11)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [详细流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单（T-20261215-fvm-4）的探针编号与 GoalKind 名称（cs01～cs04、p05、p06、call_requires、loop_invariant_base/step）和已拍板上位设计 v2.1 及现行代码不一致，核对线只能按“现行代码与上位设计优先”自行裁断，写进 step0_notes 后放行；建议起草交接单时直接引用设计文档原编号，不要转述。
 <!-- ORCH:END:human_summary -->
