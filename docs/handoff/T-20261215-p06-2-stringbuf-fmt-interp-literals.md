@@ -234,3 +234,22 @@
     - 以 `impact_scan` 实跑为准。
   - **RW-4**：日志写明顺手修复 `D480` 的修法性质和锁死用例；在 `D480` 状态轨迹追加 `→ **已修，待独立验收**`。
 - 本轮结论为退回，验收线没有追加 `G-62` 台账、`P-06` 提案的验收状态，也没有勾选 `todo.md`。返工方完成后，在本文末追加 `## 完成情况汇总（返工 2）`。
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与分支**：`agy-code`（返工 2 轮）；分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`（基线 `develop`）
+- **返工 2 提交**：`204e27d59`（`[agy-code] test(ownership+c99): 补齐 @std_fmt_sink 两阶段放行与 D480 块内赋值 7 条锁死用例并更新 impact-predict`）
+- **返工清单闭环情况（RW-1～RW-4 全部闭环）**：
+  - **RW-1**：`compiler/tests/c99/p06_2_fmt_interp_tests.ts` T6 `run_paired_sink` 新增 `fmt.write(mut sb, f",n={count(sb)}")` 双后端（`jrt` + C99 `auditLiveAllocs === 0`）零诊断正例，并补普通函数对照反例 `h(mut sb, f"n={count(sb)}")`（T6 与 `E0106-N111.jn` 均报 `E0106`）；导出副本撤回变异 V2（关掉 `call.ts#isStdFmtSinkInterp`）实测退出码 `1` 立即击杀。
+  - **RW-2**：`compiler/tests/spec_corpus/E0106/` 按一个分支一个文件新增 5 条反例锁死 `D480`（`E0106-N112.jn` 变量赋值、`E0106-N113.jn` 字段赋值、`E0106-N114.jn` 整体重绑、`E0106-N115.jn` `match` 臂块内赋值、`E0106-N116.jn` 插值槽内单行块赋值）；导出副本撤回变异 V4（撤回 `bind.ts#checkAssign` 外层 `callReserve` 检查）实测退出码 `1` 立即击杀。
+  - **RW-3**：任务日志 `impact-predict` 已补列 `sound/s04_block_assign_in_arg.jn`（`expected_new_reject`）与 `rework/r01_slot_variants.jn`、`rework/r02_field_sibling_pair.jn`、`rework/r03_slot_block_assign.jn`、`rework/r04_const_c3.jn`、`rework/r04_const_c5.jn`（`expected_other_change`），`impact_scan` 实跑 0 处预测外变化。
+  - **RW-4**：任务日志 §12 已写明 `bind.ts#checkAssign` 顺手**根本解决** `D480` 及全部锁死用例；[`docs/ledger/compiler.md`](../ledger/compiler.md#d480) `D480` 总览状态已更新为 `待验收` 并在状态轨迹追加 `→ **已修，待独立验收**`。
+- **提交态实测结果（提交 `204e27d59`，`node tools/orchestrator.ts verify` 主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 处预测外变化；`patch_census` `S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`）；
+  - `regress`：**52 / 52 全部通过**；
+  - `regress --catalog`：**一致**；
+  - `docs_audit.ts`：**0 断链**。
+- **详细返工 2 日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) §12。

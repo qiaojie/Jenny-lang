@@ -515,3 +515,42 @@
 ### 11.6 没做 / 交接
 
 - 未触碰任何禁止修改范围（`library/std/**`、`compiler/tests/fv/**`、`compiler/tools/regress*.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/compiler.md`、全局 `docs/tests/fuzz_seeds.json`）；工作区干净待独立验收复验。
+
+---
+
+## 12. 返工 2 轮记录（🔎 自检通过，待独立验收）
+
+### 12.1 返工 2 清单（RW-1～RW-4）闭环与顺手修复 `D480` 定性
+
+| 编号 | 实施内容 | 性质 |
+| :-: | :--- | :-: |
+| **RW-1** | 锁死 `call.ts#isStdFmtSinkInterp` 两阶段放行：`compiler/tests/c99/p06_2_fmt_interp_tests.ts` T6 `run_paired_sink` 新增 `fn count(s: StringBuf) -> isize` 与双后端（`jrt` + C99 `auditLiveAllocs === 0`）正例 `fmt.write(mut sb, f",n={count(sb)}")`，同步新增普通非 sink 对照反例 `h(mut sb, f"n={count(sb)}")`（落入 T6 与独立语料 `E0106-N111.jn`，均报 `E0106`）。 | 补锁测试 |
+| **RW-2** | 锁死 `verify/ownership/bind.ts#checkAssign` 外层调用预约冲突检查（顺手修复台账 **`D480`**）：在 `compiler/tests/spec_corpus/E0106/` 按一个分支一个文件新增 5 条反例——`E0106-N112.jn`（普通实参 `if` 块内变量赋值）、`E0106-N113.jn`（字段赋值）、`E0106-N114.jn`（整体重绑）、`E0106-N115.jn`（`match` 臂块内赋值）与 `E0106-N116.jn`（插值槽内单行块赋值）。 | 补锁测试 |
+| **RW-3** | 在本日志 §5 `impact-predict` 补列复核轮新探针：`expected_new_reject` 补 `sound/s04_block_assign_in_arg.jn`；`expected_other_change` 补 `rework/r01_slot_variants.jn`、`rework/r02_field_sibling_pair.jn`、`rework/r03_slot_block_assign.jn`、`rework/r04_const_c3.jn`、`rework/r04_const_c5.jn`，经 `impact_scan` 实跑确认 0 处预测外变化。 | 预测对齐 |
+| **RW-4** | **顺手修复 `D480` 说明**：上轮返工提交 `4be704c20` 在 `verify/ownership/bind.ts#checkAssign` 中为左值位置补齐外层 `ctx.state.callReserve` 冲突检查（`reserveConflict(ctx, lvExpr, "mut", st.span)` → 报 `E0106`），从所有权预约检查唯一入口**根本解决**了基线既有的“调用实参内块式表达式对已预约位置赋值导致悬垂视图写入（C99 ASan heap-use-after-free / `jrt` `EXCLUSIVE_VIOLATION`）”健全性缺陷（`D480`，0 项临时补丁）；本轮已由 `E0106-N112`～`N116` 5 条语料锁死，并在 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d480) `D480` 总览行标为 `待验收`、详情卡状态轨迹追加 `→ **已修，待独立验收**`。 | 根本解决 + 台账同步 |
+
+### 12.2 提交与导出副本撤回变异自证
+
+- **测试与预测提交**：`204e27d59`（`[agy-code] test(ownership+c99): 补齐 @std_fmt_sink 两阶段放行与 D480 块内赋值 7 条锁死用例并更新 impact-predict`）
+- **导出副本（`git archive HEAD`）撤回变异实测**：
+  - **V2（关掉 `call.ts` 两处 `isStdFmtSinkInterp`）**：`node tests/c99/p06_2_fmt_interp_tests.ts` 退出码 `1`（**立即击杀**）；
+  - **V4（撤回 `bind.ts#checkAssign` 外层 `callReserve` 冲突检查）**：`node tools/spec_corpus.ts --only E0106-N112,E0106-N113,E0106-N114,E0106-N115,E0106-N116 --strict` 退出码 `1`（**立即击杀**）。
+
+### 12.3 提交态实测结果（提交 `204e27d59`）
+
+- **主控自检命令 `node tools/orchestrator.ts verify`（提交 `204e27d59`，耗时 `484.2s`，退出码 `0`，已由主控入账）**：
+  - `preflight`：通过（跳过第 2 项三件套闭环留待 `PREFLIGHT` 复核）；
+  - `impact_scan`（第 6 项）：**0 处预测外变化**；
+  - `patch_census`（第 8 项，当前树 vs `develop`）：`S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`（增量 `S:+0 F:+0 T:+0 R:+0 W:+2 K:+0 G:+0`）；
+  - `regress`：**52 / 52 全部通过**；
+  - `regress --catalog`：**一致**。
+- **`docs_audit.ts`**：**0 断链**。
+
+### 12.4 需留意事项（告知）
+
+1. **按 RW-4 更新 `docs/ledger/compiler.md` `D480`**：本轮按独立验收清单 RW-4 明确要求，将 `D480` 总览状态更新为 `待验收` 并在详情卡状态轨迹追加 `→ **已修，待独立验收**`（仅改 `D480` 条目，未动任何其他台账条目）。
+2. **`V2` 与 `V4` 两刀先前存活的撤回变异均已在导出副本实测击杀**（退出码均为 `1`）。
+
+### 12.5 流程摩擦（返工 2 轮）
+
+无。
