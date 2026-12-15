@@ -4,7 +4,7 @@
     "D": 486,
     "T": 24,
     "G": 65,
-    "AF": 7,
+    "AF": 8,
     "FM": 2
   },
   "allocations": [
@@ -1456,6 +1456,15 @@
       "task": "T-20261215-s1-1-math-int",
       "at": "2026-12-15T12:10:10.326Z",
       "note": "math-int acceptance: generic as<T> operand E0345, jrt __map_ block scope, ConstEval T? == scalar"
+    },
+    {
+      "prefix": "AF",
+      "ids": [
+        "AF8"
+      ],
+      "task": "T-20261215-s1-1-math-int",
+      "at": "2026-12-15T12:10:12.793Z",
+      "note": "coder E0345 heal from generic as<T> operand defect"
     }
   ]
 }
