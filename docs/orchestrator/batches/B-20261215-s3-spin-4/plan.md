@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 验收线退回（含健全性缺陷 4 个，自主返工）：S1+S2：重绑改用调用点自身的身份（调用方按 Core 节点对象身份；模板内按“实例 + 展开后调用点序号”或在 | 高 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 1.6s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
-| P05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）：本单（S3-Spin-4）返工轮已完成 | 中 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）：本单（S3-Spin-4）返工轮已完成 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -155,6 +155,12 @@
 - **做了什么**：对齐包含临时措施 T25 的最新 develop 主干后，在干净分支上重跑主控自检已一次性全绿通过：52 项全量回归、回归目录核对、影响面比对与补丁普查全部过关，零健全性缺陷。S3-Spin-4 返工轮的全部结构性重构、42 格留出探针、交叉核验与三刀撤回变异均已完成并写入日志与交接单末尾汇总，工作区干净，现具备直接进入独立验收的条件。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m28s · 测试耗时 16m48s · Token 37.3k（in 29.8k / out 7.5k / think 1.7k / cache 3.43M） · 6 轮
 - **相关产出**：提交 `86a9c518` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 17：主控预检（复用上一轮回归结果）（2026-12-16 02:53:21 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 58c1b7c2 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `db8436dd`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -162,8 +168,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 7h53m（Agent 3h55m + 测试 3h58m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 7h54m（Agent 3h55m + 测试 3h59m）
 - **累计 Token 与费用**：agy 6.55M · claude 11.02M ($8.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项（共 12 项）**：

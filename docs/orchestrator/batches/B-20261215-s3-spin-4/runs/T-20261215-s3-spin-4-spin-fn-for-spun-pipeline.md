@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：58c1b7c2
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 7h53m（Agent 3h55m + 测试 3h58m）；消耗：agy 6.55M · claude 11.02M ($8.49)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：db8436dd
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 7h54m（Agent 3h55m + 测试 3h59m）；消耗：agy 6.55M · claude 11.02M ($8.49)
 
 ## 状态迁移
 
@@ -28,13 +28,14 @@
 | 2026-12-16 02:22:44 +09:00 | BLOCKED_HUMAN | BLOCKED_HUMAN | 决策 Q3：选 A（保持暂停）；按推荐 |
 | 2026-12-16 02:34:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | retry：从最近干净状态回到 IMPLEMENTING（保留 sessionId 与现场） |
 | 2026-12-16 02:52:55 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 86a9c518 |
+| 2026-12-16 02:53:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 15s · regress 16m32s · regress --catalog 0s；合计 16m48s
 - verify：通过 @58c1b7c2（第 1 次，1008.1s；regress 52/52）
-- 预检分步耗时：preflight 9m11s · regress 16m43s；合计 25m54s
-- preflight：退出码 0；regress 51/52
+- 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
+- preflight：退出码 0；regress 52/52（复用 58c1b7c2）；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 7m42s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m29s · fuzz --gc-fault 39s；合计 9m55s
 - regress --full：52/52（全量复用 PREFLIGHT 在 54bda3da 上的实测；E16x --full 本次实跑通过）
