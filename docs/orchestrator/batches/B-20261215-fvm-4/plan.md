@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
+| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单（T-20261215-fvm-4）的探针编号与 GoalKind 名称（cs01 | 低 | 已处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
+| P02 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 种子 278148000 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
+| P03 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 验收线退回：E52 (`compiler/tests/fv/z3_soundness_tests.ts`): add three branch-wf negat | 高 | 待处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -79,6 +81,17 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 52cd6b0b 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `d5dc8c50`
+
+#### 步骤 5：主控 fuzz 缺陷基线分流（全部基线既有，不返工）（2026-12-15 15:01:39 +09:00）
+
+- **做了什么**：新种子 278148000 报出的 1 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 6：独立验收（REWORK）（2026-12-15 15:24:59 +09:00）
+
+- **做了什么**：This ticket makes the formal verifier check that contracts and loop invariants are well-defined themselves (no divide-by-zero, overflow, or out-of-bounds index inside them), which plugs the hole where an ill-formed contract could "prove" anything. I read the code and ran 20 holdout probe files of my own. The real implementation got every one right, and many of them were wrongly passed on the baseline. The problem is the test suite: when I deliberately broke four protections (if-else branch, `??` fallback, match arm, and the bit width that `i64.MIN / -1` needs), the resident gates all stayed green and nothing caught it. Per the rules that counts as missing tests. The fix is to add a few negative tests (my probe files can be copied over directly); no compiler code needs to change, so I'm sending it back to the implementation line automatically.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 23m18s · 测试耗时 2m46s · Token 14.21M（in 152 / out 61.8k / think 22.1k / cache 13.88M） · $6.18 · 79 轮
+- **相关产出**：提交 `4b232d2f` · [docs/tests/2026-12-15_fvm_4_acceptance_probes/README.md](../../../tests/2026-12-15_fvm_4_acceptance_probes/README.md)（共 26 个探针文件） · [docs/tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance.md](../../../tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance.md) · [docs/handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,9 +99,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout · FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 57m3s（Agent 48m59s + 测试 8m4s）
-- **累计 Token 与费用**：agy 2.15M · claude 5.59M ($3.11)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h23m（Agent 1h12m + 测试 10m50s）
+- **累计 Token 与费用**：agy 2.15M · claude 19.80M ($9.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [详细流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 - **需你留意的任务事项（共 3 项）**：
   - 顺手根治基线隐藏的 BitVec 档循环/函数 decreases 快照位宽失配问题（引入内部 VirMathIntType 承载 d0_i 与 $fn_dec0_i，含 32 位目标字长实跑锁）。

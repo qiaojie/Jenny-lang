@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-fvm-4
-- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：d5dc8c50
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 57m3s（Agent 48m59s + 测试 8m4s）；消耗：agy 2.15M · claude 5.59M ($3.11)
+- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：4b232d2f
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 1h23m（Agent 1h12m + 测试 10m50s）；消耗：agy 2.15M · claude 19.80M ($9.28)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-15 14:19:08 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-15 14:58:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a2f910b3 |
 | 2026-12-15 14:58:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout |
+| 2026-12-15 15:24:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -25,7 +26,12 @@
 - verify：通过 @52cd6b0b（第 1 次，478.2s；regress 52/52）
 - 预检分步耗时：preflight 6s · regress --catalog 0s；合计 6s
 - preflight：退出码 0；regress 52/52（复用 52cd6b0b）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 2m16s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 27s · fuzz 基线重放（待验侧） 1s · fuzz 基线重放（基线侧） 1s；合计 2m46s
+- regress --full：52/52（全量复用 PREFLIGHT 在 52cd6b0b 上的实测；E16x --full 本次实跑通过）
+- patch_census：| 合计 | 108 | 45 | 7 | 214 | 171 | 39 | 13 |
+- impact_scan：可比 6159 个，预测外 0 处
+- fuzz：种子 278148000，健全性缺陷 0/1（基线重放：基线既有 1 / 本单新引入 0 / 不稳定 0 / 重放失败 0）
 
 ## 任务告知与需留意事项
 
