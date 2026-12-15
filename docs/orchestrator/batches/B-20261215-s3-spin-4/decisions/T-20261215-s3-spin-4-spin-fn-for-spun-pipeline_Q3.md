@@ -9,7 +9,7 @@
 - 批次：B-20261215-s3-spin-4
 - 任务：T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline @ b6dbf72a
+- 分支与最新提交：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline @ f2c3e77c
 
 ## 2. 完整背景与具体现象
 
@@ -35,6 +35,6 @@
 
 ## 拍板记录
 
-- 选择：A（hold）
-- 说明：按推荐
-- 拍板人：human，2026-12-16 02:22:44 +09:00
+- 选择：retry（resume）
+- 说明：人工 retry
+- 拍板人：human，2026-12-16 02:34:33 +09:00

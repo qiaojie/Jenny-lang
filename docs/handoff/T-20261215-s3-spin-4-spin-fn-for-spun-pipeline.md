@@ -198,3 +198,12 @@
   - `E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check`：**PASS**（`3588 条 × 5 遍 + CLI 抽检 16 条差异 0`，耗时 490.2s）；仓库 `.spun/` 残留目录 **0**；
   - 撤回变异 MA1 / MA4 / MA7（导出副本 `/tmp` 实测）：**3 / 3 KILLED**；
   - 台账无需更新；详细结构方案、实施记录与实测数据见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) §15–§16。
+
+---
+
+## 人工决策记录（Q3：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f））
+
+- **选择：** retry；动作：resume（→ IMPLEMENTING）
+- **说明：** 人工 retry
+- **拍板人与时间：** human，2026-12-16 02:34:33 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md`
