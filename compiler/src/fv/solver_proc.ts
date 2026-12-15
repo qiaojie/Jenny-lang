@@ -50,6 +50,15 @@ export interface SolverRunOptions {
   readonly watchdogGraceMs?: number;
 }
 
+export type RawSatStatus = "sat" | "unsat" | "unknown" | "timeout";
+
+export interface RawSatQueryResult {
+  readonly status: RawSatStatus;
+  readonly elapsedMs: number;
+  readonly rlimitUsed?: number;
+  readonly reasonUnknown?: string;
+}
+
 export interface RawGoalSolveResult {
   readonly goalId: string;
   readonly status: GoalStatus;
@@ -177,7 +186,7 @@ export function probeZ3(opts: { readonly z3Bin?: string; readonly repoRoot?: str
 
 const END_MARKER = "__JN_FV_END__";
 
-class Z3IncrementalSession {
+export class Z3IncrementalSession {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private stdoutBuf = "";
   private stderrBuf = "";
@@ -373,6 +382,64 @@ class Z3IncrementalSession {
       }
       return {
         goalId,
+        status: "unknown",
+        elapsedMs: Date.now() - t0,
+        reasonUnknown: msg,
+      };
+    }
+  }
+
+  /** 增量栈单步可满足性查询（供 FVM-5 空洞检测复用当前会话，sat 不调用 get-model） */
+  async querySat(assertionLine: string): Promise<RawSatQueryResult> {
+    const t0 = Date.now();
+    try {
+      await this.ensureStarted();
+      const lines = await this.sendAndWait(
+        ["(push 1)", assertionLine, "(check-sat)", "(get-info :rlimit)"],
+        this.watchdogMs,
+      );
+      const nonEmpty = lines.map((l) => l.trim()).filter((l) => l.length > 0);
+      const verdictLine = nonEmpty[0] ?? "unknown";
+      const rlimitLine = nonEmpty.find((l) => l.startsWith("(:rlimit"));
+      let rlimitUsed: number | undefined;
+      if (rlimitLine !== undefined) {
+        const m = /\(:rlimit\s+(\d+)\)/.exec(rlimitLine);
+        if (m !== null) {
+          const cur = Number(m[1]);
+          rlimitUsed = Math.max(0, cur - this.lastCumulativeRlimit);
+          this.lastCumulativeRlimit = cur;
+        }
+      }
+
+      if (verdictLine === "sat" || verdictLine === "unsat") {
+        await this.sendAndWait(["(pop 1)"], this.watchdogMs);
+        return {
+          status: verdictLine,
+          elapsedMs: Date.now() - t0,
+          ...(rlimitUsed !== undefined ? { rlimitUsed } : {}),
+        };
+      }
+
+      const reasonLines = await this.sendAndWait(["(get-info :reason-unknown)", "(pop 1)"], this.watchdogMs);
+      const reasonText = reasonLines.join(" ").trim();
+      const isTimeout = reasonText.toLowerCase().includes("timeout");
+      return {
+        status: isTimeout ? "timeout" : "unknown",
+        elapsedMs: Date.now() - t0,
+        ...(rlimitUsed !== undefined ? { rlimitUsed } : {}),
+        reasonUnknown: reasonText || verdictLine,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.kill();
+      if (msg === "__WATCHDOG_TIMEOUT__") {
+        return {
+          status: "timeout",
+          elapsedMs: Date.now() - t0,
+          reasonUnknown: `watchdog timeout after ${this.watchdogMs}ms`,
+        };
+      }
+      return {
         status: "unknown",
         elapsedMs: Date.now() - t0,
         reasonUnknown: msg,

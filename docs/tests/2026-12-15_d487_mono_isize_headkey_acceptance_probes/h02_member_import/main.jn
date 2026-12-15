@@ -1,0 +1,9 @@
+module d487h2.main
+import d487h2.ext.{Bits}
+fn main() -> i64 {
+  val a: isize = isize { 1 }
+  val b: usize = usize { 2 }
+  val c: isize = isize.mk(isize { 10 })
+  val d: usize = usize.mk(usize { 20 })
+  return a.hi() + b.hi() + c.as<i64>() + d.as<i64>()
+}

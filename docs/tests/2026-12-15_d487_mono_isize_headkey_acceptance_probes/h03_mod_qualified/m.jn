@@ -1,0 +1,29 @@
+module d487h3.m
+pub type Sz = isize
+pub type Us = usize
+pub trait Mk: NonView { fn mk(v: Self) -> Self }
+pub trait Vv { fn vv(self) -> i64 }
+impl Mk for i64 {
+  pub fn mk(v: Self) -> Self { return v + 6 }
+}
+impl Vv for i64 {
+  pub fn vv(self) -> i64 { return self * 2 }
+}
+impl Mk for i32 {
+  pub fn mk(v: Self) -> Self { return v + 3 }
+}
+impl Vv for i32 {
+  pub fn vv(self) -> i64 { return self.as<i64>() * 3 }
+}
+impl Mk for u64 {
+  pub fn mk(v: Self) -> Self { return v + 60 }
+}
+impl Vv for u64 {
+  pub fn vv(self) -> i64 { return self.as<i64>() * 4 }
+}
+impl Mk for u32 {
+  pub fn mk(v: Self) -> Self { return v + 30 }
+}
+impl Vv for u32 {
+  pub fn vv(self) -> i64 { return self.as<i64>() * 5 }
+}

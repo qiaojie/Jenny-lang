@@ -1,0 +1,14 @@
+```jenny_decl
+module axioms
+
+pub fn bogus() -> void
+    ensures false
+
+pub fn fine(x: i64) -> i64
+    ensures result >= 0
+
+@verify("contracts")
+pub fn calc(x: i64) -> i64
+    requires x > 0 && x < 0
+    ensures result == 1
+```

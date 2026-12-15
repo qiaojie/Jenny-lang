@@ -21,11 +21,18 @@ import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { buildProgramTypeIndex } from "../../src/fv/adt.ts";
 import { CLOSED_BUILTIN_MODEL_KEYS, CLOSED_BUILTIN_MODEL_SET } from "../../src/fv/builtins_model.ts";
 import { decodeCounterexample, parseSExprs, parseZ3ModelMap } from "../../src/fv/counterexample.ts";
-import { formatVerificationReportText, parseVerifyArgs, verifyProgram } from "../../src/fv/index.ts";
+import { formatVerificationReportText, parseVerifyArgs, validateNeverReturnOnly, verifyProgram } from "../../src/fv/index.ts";
 import { cutLoopsToCfg } from "../../src/fv/loop_cut.ts";
 import { emitSmtScript, renderStandaloneGoalSmt } from "../../src/fv/smt_emit.ts";
 import { isZ3VersionSupported, parseZ3Version, probeZ3, solveEmittedScript } from "../../src/fv/solver_proc.ts";
+import {
+  PUB_EXIT_INVARIANT_LABEL_PREFIX,
+  checkRc5DivergenceExemption,
+  isBlockingVacuityWarning,
+  resolveTopVerificationStatus,
+} from "../../src/fv/vacuity.ts";
 import { generatePassiveVc } from "../../src/fv/vcgen.ts";
+import type { VirCfg, VirFn } from "../../src/fv/vir.ts";
 import { lowerProgramToVir, parseJennyIntLiteral } from "../../src/fv/vir_lower.ts";
 import { BUILTIN_METHODS_RAW } from "../../src/sema/builtins.gen.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
@@ -80,6 +87,7 @@ export async function runUnitTests(): Promise<{ readonly passed: number; readonl
       "--rlimit=12345",
       "--z3-bin=/opt/z3",
       "--tcb-report",
+      "--deny-vacuous",
       "--json",
     ]);
     assert.equal(ok.parseError, undefined);
@@ -92,10 +100,12 @@ export async function runUnitTests(): Promise<{ readonly passed: number; readonl
     assert.equal(ok.rlimit, 12345);
     assert.equal(ok.z3Bin, "/opt/z3");
     assert.equal(ok.tcbReport, true);
+    assert.equal(ok.denyVacuous, true);
     assert.equal(ok.json, true);
 
     assert.ok(parseVerifyArgs(["a.jn", "--target-bits=16"]).parseError !== undefined);
     assert.ok(parseVerifyArgs(["a.jn", "--level=bogus"]).parseError !== undefined);
+    assert.ok(parseVerifyArgs(["a.jn", "--deny-vacuous=1"]).parseError !== undefined);
     assert.ok(parseVerifyArgs(["a.jn", "--unknown-flag"]).parseError !== undefined);
     assert.equal(parseJennyIntLiteral("1_000_000"), 1000000n);
     assert.equal(parseJennyIntLiteral("0xff"), 255n);
@@ -1257,7 +1267,459 @@ fn caller_checks_wf_assume(x: i64) -> i64 {
     }
   });
 
-  console.log(`\n[FVM-2/3a/3b/4 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
+  // 25. FVM-5：顶层状态优先级表、阻断判定与文本报告渲染锁
+  await test("FVM-5 status 优先级表：falsified(1) > unsupported(1) > inconclusive(2) > vacuous(1) > verified(0) 与报告文本渲染", () => {
+    const dummySpan = { file: "demo.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 10 };
+    assert.equal(
+      isBlockingVacuityWarning({ code: "FV_VACUOUS_REQUIRES", span: dummySpan, message: "m" }),
+      true,
+    );
+    assert.equal(
+      isBlockingVacuityWarning({ code: "FV_VACUOUS_NO_RETURN", span: dummySpan, message: "m" }),
+      true,
+    );
+    assert.equal(
+      isBlockingVacuityWarning({
+        code: "FV_VACUOUS_NO_RETURN",
+        span: dummySpan,
+        message: "m",
+        exemptReason: "explicit_divergence_contracts",
+      }),
+      false,
+    );
+    assert.equal(
+      isBlockingVacuityWarning({ code: "FV_VACUOUS_LOOP_BODY", span: dummySpan, message: "m" }),
+      false,
+    );
+
+    assert.deepEqual(
+      resolveTopVerificationStatus({ hasFalsified: true, hasUnsupported: true, hasInconclusive: true, denyVacuous: true, vacuousDeniedCount: 2 }),
+      { status: "falsified", exitCode: 1 },
+    );
+    assert.deepEqual(
+      resolveTopVerificationStatus({ hasFalsified: false, hasUnsupported: true, hasInconclusive: true, denyVacuous: true, vacuousDeniedCount: 2 }),
+      { status: "unsupported", exitCode: 1 },
+    );
+    assert.deepEqual(
+      resolveTopVerificationStatus({ hasFalsified: false, hasUnsupported: false, hasInconclusive: true, denyVacuous: true, vacuousDeniedCount: 2 }),
+      { status: "inconclusive", exitCode: 2 },
+    );
+    assert.deepEqual(
+      resolveTopVerificationStatus({ hasFalsified: false, hasUnsupported: false, hasInconclusive: false, denyVacuous: true, vacuousDeniedCount: 1 }),
+      { status: "vacuous", exitCode: 1 },
+    );
+    assert.deepEqual(
+      resolveTopVerificationStatus({ hasFalsified: false, hasUnsupported: false, hasInconclusive: false, denyVacuous: false, vacuousDeniedCount: 3 }),
+      { status: "verified", exitCode: 0 },
+    );
+    assert.deepEqual(
+      resolveTopVerificationStatus({ hasFalsified: false, hasUnsupported: false, hasInconclusive: false, denyVacuous: true, vacuousDeniedCount: 0 }),
+      { status: "verified", exitCode: 0 },
+    );
+
+    const rendered = formatVerificationReportText(
+      {
+        schemaVersion: 1,
+        target: "demo.jn",
+        targetBits: 64,
+        z3Version: "Z3 version 5.4.1",
+        z3Path: "/usr/bin/z3",
+        status: "verified",
+        exitCode: 0,
+        verifiedCount: 2,
+        falsifiedCount: 0,
+        unknownCount: 0,
+        unsupportedCount: 0,
+        trustedCount: 0,
+        warningCount: 2,
+        vacuousCount: 1,
+        vacuousDeniedCount: 1,
+        elapsedMs: 12,
+        functions: [
+          {
+            fnKey: "<main>:f1",
+            moduleKey: "<main>",
+            name: "f1",
+            span: dummySpan,
+            level: "contracts",
+            encoding: "int",
+            status: "verified",
+            elapsedMs: 5,
+            goals: [],
+            errors: [],
+            vacuityStatus: "vacuous",
+            warnings: [
+              {
+                code: "FV_VACUOUS_NO_RETURN",
+                span: dummySpan,
+                message: "no return",
+                exemptReason: "explicit_divergence_contracts",
+                tcbAttribution: [{ kind: "unverified_ensures", fnKey: "<main>:f1", calleeFnKey: "<main>:bad", span: dummySpan, reason: "trusted" }],
+              },
+            ],
+          },
+          {
+            fnKey: "<main>:f2",
+            moduleKey: "<main>",
+            name: "f2",
+            span: dummySpan,
+            level: "contracts",
+            encoding: "int",
+            status: "verified",
+            elapsedMs: 5,
+            goals: [],
+            errors: [],
+            vacuityStatus: "inconclusive",
+            warnings: [],
+          },
+        ],
+        tcb_assumptions: [],
+        tcb: { total: 0, trustedFnCount: 0, trustedStmtCount: 0, unverifiedEnsuresCount: 0, assumesTerminationCount: 0, entries: [], inlinedHelpers: [] },
+        warnings: [],
+        errors: [],
+      },
+      false,
+    );
+    assert.ok(rendered.includes("警告 2"), "摘要行须含警告数量");
+    assert.ok(rendered.includes("FV_VACUOUS_NO_RETURN"), "须渲染空洞警告码");
+    assert.ok(rendered.includes("explicit_divergence_contracts"), "须渲染 RC5 豁免原因");
+    assert.ok(rendered.includes("TCB 归因"), "须渲染 TCB 归因明细");
+    assert.ok(rendered.includes("[空洞检测未决]"), "须渲染 inconclusive 提示");
+  });
+
+  // 26. FVM-5：isFnNormalReturn 正常返回锚点精确区分（显式 return / void 尾退出 vs latchBlock / break / continue / inline_scope）
+  await test("FVM-5 loop_cut：isFnNormalReturn 仅标记顶层正常返回，严禁混入 latchBlock / 内联 return / break/continue 兜底", () => {
+    const lowered = lowerSingleSnippet(`
+fn priv_helper(x: i64) -> i64 {
+    if x > 0 {
+        return x
+    }
+    return 0
+}
+@verify("contracts")
+fn with_loop_and_inline(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result >= 0
+{
+    var s: i64 = priv_helper(n)
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        i = i + 1
+    }
+    return s
+}
+@verify("contracts")
+fn void_tail(x: i64) -> void
+    requires x >= 0
+{
+    var _y: i64 = x
+}
+`);
+    const fLoop = lowered.items.find((it) => it.name === "with_loop_and_inline");
+    assert.ok(fLoop !== undefined && fLoop.outcome.kind === "vir");
+    const cfg = cutLoopsToCfg(fLoop.outcome.vir);
+    const latchBlocks = cfg.blocks.filter((b) => b.id.startsWith("loop_latch_"));
+    assert.equal(latchBlocks.length, 1);
+    assert.equal(latchBlocks[0]!.term.kind, "halt");
+    if (latchBlocks[0]!.term.kind === "halt") {
+      assert.notEqual(latchBlocks[0]!.term.isFnNormalReturn, true, "latchBlock halt 严禁标 isFnNormalReturn");
+    }
+    const normalRets = cfg.blocks.filter((b) => b.term.kind === "halt" && b.term.isFnNormalReturn === true);
+    assert.equal(normalRets.length, 1, "内联助手的 2 个 return 转为 goto，顶层仅应有 1 个正常返回锚点");
+
+    const fVoid = lowered.items.find((it) => it.name === "void_tail");
+    assert.ok(fVoid !== undefined && fVoid.outcome.kind === "vir");
+    const cfgVoid = cutLoopsToCfg(fVoid.outcome.vir);
+    const voidRets = cfgVoid.blocks.filter((b) => b.term.kind === "halt" && b.term.isFnNormalReturn === true);
+    assert.equal(voidRets.length, 1, "void 隐式尾退出必须标为 isFnNormalReturn=true");
+
+    // 合成含孤立 break/continue 与无显式 return 的 VirFn：仅顶层尾退出标 true，孤立 break/continue 不标
+    const dummySpan = { file: "syn.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+    const baseFn: VirFn = {
+      ...fVoid.outcome.vir,
+      requires: [],
+      ensures: [],
+      body: [
+        {
+          kind: "if",
+          cond: { kind: "bool_lit", value: true },
+          thenStmts: [{ kind: "break", span: dummySpan }],
+          elseStmts: [{ kind: "continue", span: dummySpan }],
+          span: dummySpan,
+        },
+      ],
+    };
+    const cfgSyn = cutLoopsToCfg(baseFn);
+    const synNormalRets = cfgSyn.blocks.filter((b) => b.term.kind === "halt" && b.term.isFnNormalReturn === true);
+    assert.equal(synNormalRets.length, 0, "循环外 break/continue 兜底 halt 严禁标 isFnNormalReturn");
+  });
+
+  // 27. FVM-5：入口前缀切分防线（切片/mut 快照/pub 不变式/带 spec_wf 与 localAssumes 的 requires + 首句 @trusted 不被吞入）
+  await test("FVM-5 loop_cut 入口前缀切分：覆盖全部 4 段前缀、不吞入函数体首句 @trusted assume 且未匹配时失败关闭", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("contracts")
+struct Pos {
+    v: i64,
+    invariant self.v > 0
+}
+@trusted("bad")
+fn bad_tcb() -> void
+    ensures false
+{
+}
+@verify("contracts")
+pub fn full_prefix(p: Pos, mut acc: i64, s: mut []i8) -> i64
+    requires s.len() > 0 && s[0] >= 0
+    requires acc + 1 > acc
+    ensures result >= 0
+{
+    bad_tcb()
+    return p.v
+}
+@verify("contracts")
+fn first_tcb_no_req(x: i64) -> i64
+    ensures result == 1
+{
+    bad_tcb()
+    return x
+}
+`);
+    const fFull = lowered.items.find((it) => it.name === "full_prefix");
+    assert.ok(fFull !== undefined && fFull.outcome.kind === "vir");
+    const cfgFull = cutLoopsToCfg(fFull.outcome.vir);
+    assert.equal(cfgFull.entryPrefixValid, true, "合法 4 段入口前缀必须切分成功");
+    const entryFull = cfgFull.blocks.find((b) => b.id === cfgFull.entry)!;
+    assert.ok(cfgFull.entryAfterRequiresOpCount > 0 && cfgFull.entryAfterRequiresOpCount < entryFull.ops.length);
+    const vcFull = generatePassiveVc(cfgFull);
+    assert.ok(vcFull.entryPostRequiresReachVar !== null);
+    assert.equal(vcFull.tcbAssumeTransitions.length, 1, "bad_tcb() 的 assume 必须登记到 tcbAssumeTransitions");
+
+    // 函数体首句 bad_tcb() 绝不能被吞入入口前缀
+    const fFirst = lowered.items.find((it) => it.name === "first_tcb_no_req");
+    assert.ok(fFirst !== undefined && fFirst.outcome.kind === "vir");
+    const cfgFirst = cutLoopsToCfg(fFirst.outcome.vir);
+    assert.equal(cfgFirst.entryPrefixValid, true);
+    assert.equal(cfgFirst.entryAfterRequiresOpCount, 0, "无 requires/pub 不变式时，首句 @trusted assume 绝不能被吞入前缀");
+
+    // 失败关闭：合成 requires 未在 body 匹配的 VirFn 必须置 entryPrefixValid=false 且 entryPostRequiresReachVar=null
+    const badFn: VirFn = {
+      ...fFirst.outcome.vir,
+      requires: [{ expr: { kind: "bool_lit", value: true }, span: fFirst.outcome.vir.span, label: "requires #1" }],
+      body: [{ kind: "return", value: { kind: "int_lit", value: 1n, ty: { kind: "int", signed: true, bits: 64 } }, span: fFirst.outcome.vir.span }],
+    };
+    const cfgBad = cutLoopsToCfg(badFn);
+    assert.equal(cfgBad.entryPrefixValid, false, "未匹配到全部 requires 时必须失败关闭");
+    const vcBad = generatePassiveVc(cfgBad);
+    assert.equal(vcBad.entryPostRequiresReachVar, null, "entryPrefixValid=false 时 entryPostRequiresReachVar 必为 null");
+  });
+
+  // 28. FVM-5：RC5 CFG 割集算法正反例与 isConstBound 判定矩阵
+  await test("FVM-5 vacuity：checkRc5DivergenceExemption 纯图判定正反例与 isConstBound 常量界识别", () => {
+    const dummySpan = { file: "rc5.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+    const mkCfg = (blocks: VirCfg["blocks"]): VirCfg => ({
+      fn: {
+        fnKey: "<m>:f",
+        moduleKey: "<m>",
+        name: "f",
+        span: dummySpan,
+        level: "contracts",
+        targetBits: 64,
+        params: [],
+        retTy: { kind: "int", signed: true, bits: 64 },
+        requires: [],
+        ensures: [],
+        decreases: null,
+        body: [],
+        tcbEntries: [],
+        inlineRecords: [],
+        adtDefs: [],
+        roots: [],
+        viewVarRoots: new Map(),
+        opaqueParams: [],
+        ufDecls: [],
+        usesBitwise: false,
+        sourceNames: new Map(),
+      },
+      entry: "entry_0",
+      blocks,
+      entryAfterRequiresOpCount: 0,
+      entryPrefixValid: true,
+      loops: [],
+    });
+
+    // 正例 1：单一发散循环截断所有返回路径
+    const cfgSingle = mkCfg([
+      { id: "entry_0", ops: [], term: { kind: "goto", target: "loop_exit_1" } },
+      { id: "loop_exit_1", ops: [], term: { kind: "goto", target: "ret_1" } },
+      { id: "ret_1", ops: [], term: { kind: "halt", isFnNormalReturn: true } },
+    ]);
+    assert.equal(checkRc5DivergenceExemption(cfgSingle, new Set(["loop_exit_1"])), true);
+    assert.equal(checkRc5DivergenceExemption(cfgSingle, new Set()), false, "空发散集合不得豁免");
+
+    // 正例 2：双分支各含发散循环
+    const cfgDual = mkCfg([
+      { id: "entry_0", ops: [], term: { kind: "branch", cond: { kind: "bool_lit", value: true }, thenTarget: "ex_a", elseTarget: "ex_b" } },
+      { id: "ex_a", ops: [], term: { kind: "goto", target: "ret_1" } },
+      { id: "ex_b", ops: [], term: { kind: "goto", target: "ret_1" } },
+      { id: "ret_1", ops: [], term: { kind: "halt", isFnNormalReturn: true } },
+    ]);
+    assert.equal(checkRc5DivergenceExemption(cfgDual, new Set(["ex_a", "ex_b"])), true);
+    assert.equal(checkRc5DivergenceExemption(cfgDual, new Set(["ex_a"])), false, "仅一侧发散不得豁免");
+
+    // 正例 3：exitMergeBlock 自身为隐式尾返回锚点且在 D 中
+    const cfgSelf = mkCfg([
+      { id: "entry_0", ops: [], term: { kind: "goto", target: "loop_exit_1" } },
+      { id: "loop_exit_1", ops: [], term: { kind: "halt", isFnNormalReturn: true } },
+    ]);
+    assert.equal(checkRc5DivergenceExemption(cfgSelf, new Set(["loop_exit_1"])), true);
+
+    // 反例 1：含早退正常返回分支绕过发散循环
+    const cfgEarly = mkCfg([
+      { id: "entry_0", ops: [], term: { kind: "branch", cond: { kind: "bool_lit", value: true }, thenTarget: "early_ret", elseTarget: "loop_exit_1" } },
+      { id: "early_ret", ops: [], term: { kind: "halt", isFnNormalReturn: true } },
+      { id: "loop_exit_1", ops: [], term: { kind: "goto", target: "ret_2" } },
+      { id: "ret_2", ops: [], term: { kind: "halt", isFnNormalReturn: true } },
+    ]);
+    assert.equal(checkRc5DivergenceExemption(cfgEarly, new Set(["loop_exit_1"])), false);
+
+    // 反例 2：0 个正常返回锚点绝不空真豁免
+    const cfgNoRet = mkCfg([
+      { id: "entry_0", ops: [], term: { kind: "goto", target: "loop_exit_1" } },
+      { id: "loop_exit_1", ops: [], term: { kind: "halt" } },
+    ]);
+    assert.equal(checkRc5DivergenceExemption(cfgNoRet, new Set(["loop_exit_1"])), false);
+
+    // isConstBound 实测检查
+    const loweredLoops = lowerSingleSnippet(`
+const K: i64 = 0
+@verify("contracts")
+fn loops(n: i64, s: []i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result == 0
+{
+    for i in 0..K
+        invariant 0 <= i
+    {
+    }
+    for j in 0..n
+        invariant 0 <= j
+    {
+    }
+    for k in 0..s.len()
+        invariant 0 <= k
+    {
+    }
+    while false
+        invariant true
+    {
+    }
+    var m: i64 = 0
+    while m < n
+        invariant 0 <= m && m <= n
+    {
+        m = m + 1
+    }
+    return 0
+}
+`);
+    const fl = loweredLoops.items[0]!;
+    assert.equal(fl.outcome.kind, "vir");
+    const cfgL = cutLoopsToCfg(fl.outcome.vir);
+    assert.equal(cfgL.loops.length, 5);
+    assert.deepEqual(
+      cfgL.loops.map((l) => l.isConstBound),
+      [true, false, false, true, false],
+      "0..K 与 while false 为常量界，0..n / 0..s.len() / while m < n 为非常量界",
+    );
+  });
+
+  // 29. FVM-5 跨文件耦合锁（vir_lower.ts pub fn 出口不变式标签前缀与 PUB_EXIT_INVARIANT_LABEL_PREFIX 对齐）
+  await test("FVM-5 跨文件锁：vir_lower.ts 产出的 pub fn 出口 struct_invariant 标签必以 PUB_EXIT_INVARIANT_LABEL_PREFIX 开头", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("contracts")
+struct Boxed {
+    v: i64,
+    invariant self.v >= 0
+}
+impl Boxed {
+    @verify("contracts")
+    pub fn bump(mut self) -> Boxed {
+        return Boxed { v: self.v }
+    }
+}
+`);
+    const fb = lowered.items.find((it) => it.name === "Boxed.bump");
+    assert.ok(fb !== undefined && fb.outcome.kind === "vir");
+    const vc = generatePassiveVc(cutLoopsToCfg(fb.outcome.vir));
+    const exitInvGoals = vc.goals.filter(
+      (g) => g.kind === "struct_invariant" && g.label.startsWith(PUB_EXIT_INVARIANT_LABEL_PREFIX),
+    );
+    assert.ok(exitInvGoals.length >= 2, "pub fn 出口 mut self 与返回值不变式目标标签必须以 PUB_EXIT_INVARIANT_LABEL_PREFIX 开头");
+  });
+
+  // 30. FVM-5 零目标路径无 Z3 不升格 solver_error & validateNeverReturnOnly 兜底扫描
+  await test("FVM-5 零目标路径无 Z3 记 vacuityStatus=inconclusive 不改 exitCode=0，且 validateNeverReturnOnly 兜底非返回位 never", async () => {
+    // 1) validateNeverReturnOnly 兜底测试
+    const loweredBad = lowerSingleSnippet(`
+@verify("contracts")
+fn bad_param(x: never) -> i64 {
+    return 0
+}
+`);
+    const fBad = loweredBad.items[0]!;
+    assert.equal(fBad.outcome.kind, "vir");
+    const diag = validateNeverReturnOnly(fBad.outcome.vir);
+    assert.ok(diag !== null && diag.code === "FV_UNSUPPORTED_CONSTRUCT", "validateNeverReturnOnly 必拦 never 形参");
+
+    // 2) 零目标路径（-> never 带 ensures 且无 invariant）在无 Z3 环境下仅记 vacuityStatus=inconclusive，整份报告仍 verified / exitCode=0
+    if (process.platform !== "win32") {
+      const dir = mkdtempSync(join(tmpdir(), "jenny_fvm5_noz3_"));
+      const emptyHome = mkdtempSync(join(tmpdir(), "jenny_fvm5_emptyhome_"));
+      const prevHome = process.env.HOME;
+      const prevPath = process.env.PATH;
+      const prevEnvBin = process.env.JENNY_SMT_BIN;
+      try {
+        const file = join(dir, "zero_goal_never.jn");
+        writeFileSync(
+          file,
+          `
+@verify("contracts")
+fn diverge_zero_goals(x: i64) -> never
+    requires x > 0
+    ensures false
+{
+    while true {
+    }
+}
+`,
+          "utf8",
+        );
+        process.env.HOME = emptyHome;
+        const origPathParts = (prevPath ?? "").split(":").filter((d) => d.length > 0 && !existsSync(join(d, "z3")));
+        process.env.PATH = origPathParts.join(":");
+        delete process.env.JENNY_SMT_BIN;
+
+        const rep = await verifyProgram({ target: file, denyVacuous: true });
+        assert.equal(rep.status, "verified", `无 Z3 零目标路径不得升格 solver_error，实测 ${JSON.stringify(rep)}`);
+        assert.equal(rep.exitCode, 0);
+        assert.equal(rep.functions.length, 1);
+        assert.equal(rep.functions[0]!.vacuityStatus, "inconclusive");
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+        if (prevPath === undefined) delete process.env.PATH;
+        else process.env.PATH = prevPath;
+        if (prevEnvBin === undefined) delete process.env.JENNY_SMT_BIN;
+        else process.env.JENNY_SMT_BIN = prevEnvBin;
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(emptyHome, { recursive: true, force: true });
+      }
+    }
+  });
+
+  console.log(`\n[FVM-2/3a/3b/4/5 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
   return { passed, failed };
 }
 
