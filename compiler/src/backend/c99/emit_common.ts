@@ -18,7 +18,7 @@ import {
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { isViewType, sharedValueType } from "../../sema/predicates.ts";
-import { nomName } from "../../sema/type_names.ts";
+import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   lowerParamAbi,
   lowerReturnAbi,
@@ -660,7 +660,6 @@ export function exprDeclKeyOf(e: Expr): string | undefined {
 
 export function tryExtractStaticTypePath(e: Expr): string[] | null {
   if (e.kind === "IdentExpr") {
-    // 若局部作用域存在同名变量，则不是静态类型头
     return [e.name];
   }
   if (e.kind === "FieldExpr") {
@@ -668,6 +667,34 @@ export function tryExtractStaticTypePath(e: Expr): string[] | null {
     return p !== null ? [...p, e.name] : null;
   }
   return null;
+}
+
+/**
+ * 静态类型头路径唯一判据（供 emit_call.ts 与 emit_agg.ts 共用，关闭 D491）：
+ * 若 `e` 表示静态类型头（非值接收者/基址），返回路径段数组；否则返回 `null`。
+ * 统一排除：
+ *   1. 前端类型检查器已定型为值表达式的节点（`e.ty !== undefined`：涵盖模块常量、关联常量、枚举/错误无载变体、局部/静态变量、const 泛型参数等）；
+ *   2. 未经函数体定型的 `.jni` 蓝图契约 AST 中：局部绑定遮蔽、const 泛型参数与模块常量头（`constDecls`）。
+ */
+export function tryExtractStaticTypeHead(ctx: C99CodegenCtx, e: Expr): string[] | null {
+  if (e.ty !== undefined) return null;
+  const path = tryExtractStaticTypePath(e);
+  if (path === null) return null;
+  if (ctx.lookupLocal(path[0]!) !== null) return null;
+  const constParam = ctx.activeFn?.typeEnv.get(path[0]!);
+  if (constParam !== undefined && constParam.kind === "TypeConstArg") return null;
+  const dk = exprDeclKeyOf(e);
+  const tail = path[path.length - 1]!;
+  const isModuleConst =
+    dk !== undefined
+      ? ctx.constDecls.has(unameOfKey(dk))
+      : (ctx.constDecls.has(tail) &&
+        !ctx.structs.has(tail) &&
+        !ctx.enums.has(tail) &&
+        !ctx.errors.has(tail) &&
+        !ctx.typeAliases.has(tail));
+  if (isModuleConst) return null;
+  return path;
 }
 
 /** 将 `a && b && c` 按原 AST 对象身份摊平为合取项列表（零浅拷贝） */
