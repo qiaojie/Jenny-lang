@@ -253,3 +253,31 @@
   - `regress --catalog`：**一致**；
   - `docs_audit.ts`：**0 断链**。
 - **详细返工 2 日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) §12。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期**：`claude-acceptance`，2026-12-15，第 2 轮返工复核；验收对象 `dad9c9d8`，返工 2 提交 `204e27d59`。
+- **报告**：[`docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md)。留出探针在同名 `_probes/` 目录，本轮新增 `rework/r05`。
+- **门禁**（主控实测）：
+  - `regress --full --fast` 52 / 52，`--catalog` 一致。
+  - `impact_scan` 预测外变化 0。
+  - 新种子 fuzz `783879005` / `783879006` 均为 0 缺陷。
+- **返工 2 闭环**：
+  - RW-1～RW-4 全部完成。
+  - 上轮存活的两刀撤回变异，本轮由验收线独立复做，均被精准击杀：
+    - V2（关掉 `@std_fmt_sink` 两阶段放行）：T6 新增的 `count(sb)` 正例变红。
+    - V4（关掉 `checkAssign` 外层预约检查）：`E0106-N112`～`N116` 共 5 条变红。
+  - 新探针 `r05` 覆盖复合赋值与下标赋值两种变体，均报 `E0106`，基线同样漏检。
+- **本单健全性缺陷**：0。
+- **台账与提案收尾**：
+  - `G-62` 与 `D480` 的状态轨迹追加“已验收（根本）”，总览状态改为“已验收”。
+  - `P-06` 提案状态行与提案总表追加“本单部分已验收”（`P06-3` 待后续切片）。
+  - `todo.md` 无本单专属待办，未改动。
+- **告知**：
+  - `D480` 为基线既有缺陷，由本单顺手根本修复并关闭。
+  - fuzz 不覆盖插值串与实参块内赋值形态。
+  - 32 位 C99 未实测。
+  - 字段不敏感与数组长度位 `E0344` 属既有保守口径。

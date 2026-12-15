@@ -27,3 +27,11 @@
 | `rework/r04_const_c1..c6.jn` | `const` 初值中的插值串：`.len()`、数组字面量、`impl` 关联常量、局部 `const`、数组长度位、`if` 表达式 | c1～c4、c6 报 `E0105`；c5 报 `E0344`（告知项） |
 | `sound/s04_block_assign_in_arg.jn` | `D480`：普通调用实参块内对已借出位置赋值，分变量 / 字段 / 整体重绑 / `match` 臂四种；另有 `own` 对照 | 4 × `E0106` + 1 × `E0201`；基线只报 `E0201`，4 处赋值零诊断（UAF） |
 | `sink_mock/run_sink_cases.sh` + `sink_cases.tsfrag` | 复用 `compiler/tests/c99/p06_2_fmt_interp_tests.ts` 的 `buildMockStdFmtPackage`，在 `/tmp` 镜像里跑 K1～K10 `@std_fmt_sink` 检查用例；K8 另跑 `jrt` 与 C99 64 位审计执行 | 输出逐条对照复核报告 §4.2；K3、K8 零诊断，其余拒绝；K8 执行结果为 8、`live=0` |
+
+## 第 2 轮复核新增（2026-12-15，验收对象 `dad9c9d8`）
+
+- **报告**：[`../2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md`](../2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md)
+
+| 文件 | 内容 | 当前期望 |
+| :--- | :--- | :--- |
+| `rework/r05_block_compound_index_assign.jn` | `D480` 的两种变体：实参块内复合赋值 `n += 1`、下标赋值 `v[0] = 5`；对照 `t_ok` 在块内给无关变量赋值 | 2 × `E0106`；`t_ok` 零诊断。基线三个函数全部零诊断 |
