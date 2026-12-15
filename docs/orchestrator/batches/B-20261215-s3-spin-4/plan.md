@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,8 @@
 | P01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡：设计卡 §8 把“普通（非 @spin | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 验收线退回（含健全性缺陷 4 个，自主返工）：S1+S2：重绑改用调用点自身的身份（调用方按 Core 节点对象身份；模板内按“实例 + 展开后调用点序号”或在 | 高 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
-| P04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 1.6s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 1.6s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）：本单（S3-Spin-4）返工轮已完成 | 中 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -36,6 +37,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 规范裁定：第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡 | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md) |
 | Q02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 运行异常：agy 调用超时（7200 秒（含宽限 30m 无操作）） | 已拍板 | 选 A：原会话续跑 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md) |
+| Q03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f） | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -129,6 +131,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 0；regress 51/52），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 25m54s
+
+#### 步骤 13：返工修改（第 1 轮）（待用户裁定）（2026-12-16 02:14:54 +09:00）
+
+- **做了什么**：PREFLIGHT 失败不是 S3-Spin-4 的问题，而是刚刚合入主干的 D487 用例在当前 x86_64 机器上触发了 32 位参考执行。该用例之前是在不支持 32 位原生的 ARM 机器上验收通过的，如今在 x86_64 机器上一跑就撞上了已知开放缺陷 D488，纯主干分支也能一模一样复现。本单自身所有 51 项回归和全部模板双后端用例都是绿的，按纪律我没有擅自去改范围外的 D487 测试或修 D488，特停下来请您拍板是先修主干、授权本单顺手把该用例 32 位开关关掉，还是扩大范围一并修掉 D488。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m27s · 测试耗时 0s · Token 532.1k（in 523.7k / out 8.3k / think 5.2k / cache 4.56M） · 5 轮
+- **相关产出**：[docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -136,9 +144,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 7h33m（Agent 3h51m + 测试 3h42m）
-- **累计 Token 与费用**：agy 5.98M · claude 11.02M ($8.49)
+- **结论**：当前等待你拍板（预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f））。
+- **总耗时拆解**：总 7h35m（Agent 3h53m + 测试 3h42m）
+- **累计 Token 与费用**：agy 6.51M · claude 11.02M ($8.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项（共 9 项）**：
   - 按 Q1 选 A 拍板在普通函数内开放常量区间 @spin for $k 展开，并按核对线意见订正了设计卡 §8 第 5 条关于 p19 宿主的描述。
