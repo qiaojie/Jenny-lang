@@ -1,0 +1,53 @@
+# 批次 `B-20261215-d487-mono-isize-headkey` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+*当前无问题登记。*
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+*当前无人工决策记录。*
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：解除标准库批次 `B-20261215-s1-1` 第 4 单 `T-20261215-s1-1-math-mod` 的 C99 阻塞（`D487`）。根因为 `compiler/src/backend/lower/mono.ts` 的 10 处宿主头键索引与预过滤未按 `ptrBytes` 将透明目标别名 `isize`/`usize` 规范化为 `i32`/`i64` 与 `u32`/`u64`，导致经 `isize`/`usize` 调用定义在定宽整型上的扩展 Trait 方法、静态关联函数、用户 `@operator`、`Display`/`Debug`、`dyn` 虚表或 `iter` 时被滤空、C99 后端报 `BUILTIN_METHOD_UNSUPPORTED`。
+- **修法**：在单一真值定义处 `compiler/src/sema/type_subst.ts#implTargetHeadKey` 支持可选 `targetPtrBytes?: 4 | 8`（直接复用同文件 `canonScalarForMatch`），并在 `compiler/src/backend/lower/mono.ts` 全部 10 处触点透传 `ctx.implMatchOpts.targetPtrBytes ?? 8`；补齐 `E49`（64/32 位双档单态化与 C99 代码生成）与 `E50`（`jrt ↔ C99` 黄金差分）正例并完成撤回变异击杀自证。
+- **验收并入后续**：本单验收合入本地 `develop` 并推送后，将 `develop` 同步（merge/rebase）到 `std/s1-1-cmp-math` 并推送 `origin/std/s1-1-cmp-math`，随后对已暂停的 `T-20261215-s1-1-math-mod` 运行 `node tools/orchestrator.ts retry T-20261215-s1-1-math-mod` 续跑即可。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未产生执行日志。*
+<!-- ORCH:END:human_log -->
