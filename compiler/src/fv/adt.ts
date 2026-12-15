@@ -535,6 +535,8 @@ export function mangleVirTypeKey(ty: VirType): string {
       return "char";
     case "unit":
       return "unit";
+    case "never":
+      return "never";
     case "option":
       return ty.id ?? `Opt_${mangleVirTypeKey(ty.inner)}`;
     case "tuple":
@@ -838,6 +840,7 @@ export function lowerTypeToVir(
         if (name === "bool") return { kind: "bool" };
         if (name === "char") return { kind: "char" };
         if (name === "void") return { kind: "unit" };
+        if (name === "never") return { kind: "never" };
         if (name === "isize") return { kind: "int", signed: true, bits: state.targetBits, isPlatform: true };
         if (name === "usize") return { kind: "int", signed: false, bits: state.targetBits, isPlatform: true };
         if (name === "Ordering") return registerOrderingAdt(state);
@@ -917,10 +920,10 @@ export function lowerTypeToVir(
                 ? substTypeParamsStatic(f.type, sInfo.typeParams, typeArgs)
                 : f.type;
             const fVir = lowerTypeToVir(instFieldTy, state, f.span, null);
-            if (fVir.kind === "unit") {
+            if (fVir.kind === "unit" || fVir.kind === "never") {
               throw new FvLowerError(
                 "FV_UNSUPPORTED_CONSTRUCT",
-                `结构体 \`${sInfo.name}\` 的 void 字段 \`${f.name}\` 暂不支持`,
+                `结构体 \`${sInfo.name}\` 的 ${fVir.kind === "never" ? "never" : "void"} 字段 \`${f.name}\` 暂不支持`,
                 span,
               );
             }
@@ -1021,6 +1024,13 @@ export function lowerTypeToVir(
                     ? substTypeParamsStatic(rawP, eInfo.typeParams, typeArgs)
                     : rawP;
                 const pVir = lowerTypeToVir(instP, state, rawP.span, null);
+                if (pVir.kind === "never") {
+                  throw new FvLowerError(
+                    "FV_UNSUPPORTED_CONSTRUCT",
+                    `Phase 1 暂不支持枚举 \`${eInfo.name}\` 变体 \`${v.name}\` 载荷含 never 类型`,
+                    span,
+                  );
+                }
                 if (virTypeContainsView(pVir) || virTypeContainsArray(pVir)) {
                   throw new FvLowerError(
                     "FV_UNSUPPORTED_CONSTRUCT",
@@ -1041,6 +1051,13 @@ export function lowerTypeToVir(
                     ? substTypeParamsStatic(f.type, eInfo.typeParams, typeArgs)
                     : f.type;
                 const pVir = lowerTypeToVir(instP, state, f.span, null);
+                if (pVir.kind === "never") {
+                  throw new FvLowerError(
+                    "FV_UNSUPPORTED_CONSTRUCT",
+                    `Phase 1 暂不支持枚举 \`${eInfo.name}\` 变体 \`${v.name}\` 字段 \`${f.name}\` 含 never 类型`,
+                    span,
+                  );
+                }
                 if (virTypeContainsView(pVir) || virTypeContainsArray(pVir)) {
                   throw new FvLowerError(
                     "FV_UNSUPPORTED_CONSTRUCT",
@@ -1086,8 +1103,12 @@ export function lowerTypeToVir(
 
     case "TypeNullable": {
       const inner = lowerTypeToVir(t.inner, state, span, selfType);
-      if (inner.kind === "unit") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持 void?", span);
+      if (inner.kind === "unit" || inner.kind === "never") {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          `Phase 1 暂不支持 ${inner.kind === "never" ? "never" : "void"}?`,
+          span,
+        );
       }
       if (virTypeContainsArray(inner)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持可空定长数组 [N]T?（仅支持形参/局部顶层定长数组）", span);
@@ -1098,6 +1119,9 @@ export function lowerTypeToVir(
     case "TypeTuple": {
       if (t.items.length === 0) return { kind: "unit" };
       const items = t.items.map((x) => lowerTypeToVir(x, state, span, selfType));
+      if (items.some((x) => x.kind === "never")) {
+        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持元组内嵌 never 类型", span);
+      }
       if (items.some(virTypeContainsArray)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持元组内嵌定长数组 [N]T（仅支持形参/局部顶层定长数组）", span);
       }
@@ -1107,8 +1131,12 @@ export function lowerTypeToVir(
     case "TypeSlice": {
       registerViewSliceAdt(state);
       const elem = lowerTypeToVir(t.elem, state, span, selfType);
-      if (elem.kind === "unit") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持 void 元素切片", span);
+      if (elem.kind === "unit" || elem.kind === "never") {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          `Phase 1 暂不支持 ${elem.kind === "never" ? "never" : "void"} 元素切片`,
+          span,
+        );
       }
       if (virTypeContainsView(elem)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持切片元素嵌套视图（如 [][]T / []mut []T）", span);
@@ -1128,8 +1156,12 @@ export function lowerTypeToVir(
 
     case "TypeArray": {
       const elem = lowerTypeToVir(t.elem, state, span, selfType);
-      if (elem.kind === "unit") {
-        throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持 void 元素定长数组", span);
+      if (elem.kind === "unit" || elem.kind === "never") {
+        throw new FvLowerError(
+          "FV_UNSUPPORTED_CONSTRUCT",
+          `Phase 1 暂不支持 ${elem.kind === "never" ? "never" : "void"} 元素定长数组`,
+          span,
+        );
       }
       if (virTypeContainsView(elem)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持定长数组元素嵌套视图（如 [N][]T）", span);
@@ -1221,6 +1253,7 @@ export function virTypeEquals(a: VirType, b: VirType): boolean {
     case "bool":
     case "char":
     case "unit":
+    case "never":
       return true;
     case "option":
       return virTypeEquals(a.inner, (b as VirOptionType).inner);
@@ -1256,6 +1289,7 @@ export function defaultDummyExpr(ty: VirType, defs: ReadonlyMap<string, VirAdtDe
   switch (ty.kind) {
     case "bool":
     case "unit":
+    case "never":
       return { kind: "bool_lit", value: false };
     case "int":
       return { kind: "int_lit", value: 0n, ty };

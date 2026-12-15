@@ -79,11 +79,21 @@ interface GoalLike {
   };
 }
 
+interface WarningLike {
+  readonly code: string;
+  readonly message: string;
+  readonly exemptReason?: string;
+  readonly tcbAttribution?: readonly { readonly kind: string; readonly calleeFnKey?: string; readonly reason: string }[];
+}
+
 interface FnLike {
   readonly name: string;
   readonly status: string;
   readonly encoding?: string;
   readonly elapsedMs?: number;
+  readonly vacuityStatus?: string;
+  readonly vacuityElapsedMs?: number;
+  readonly warnings?: readonly WarningLike[];
   readonly goals?: readonly GoalLike[];
 }
 
@@ -2474,19 +2484,15 @@ pub fn chunks_mut<T>(s: mut []T, chunk_size: isize, visit: fn(mut []T) -> void)
 `;
     const expectedPubFns = ["split_at", "reverse", "rotate_left", "rotate_right", "split_first_mut", "chunks_mut"];
     for (const bits of ["64", "32"] as const) {
-      const r = runVerify({ "ops_copy.jn": opsCopySrc }, "ops_copy.jn", [`--target-bits=${bits}`, "--tcb-report"]);
-      assert.equal(r.status, 0, `std.slice.ops 副本 ${bits}位应 100% 证毕: ${r.stdout}\n${r.stderr}`);
+      const r = runVerify({ "ops_copy.jn": opsCopySrc }, "ops_copy.jn", [`--target-bits=${bits}`, "--tcb-report", "--deny-vacuous"]);
+      assert.equal(r.status, 0, `std.slice.ops 副本 ${bits}位应 100% 证毕且 --deny-vacuous 零误报: ${r.stdout}\n${r.stderr}`);
       assert.equal(r.report?.status, "verified");
-      const fns = getFns(r.report) as readonly {
-        readonly name: string;
-        readonly status: string;
-        readonly elapsedMs?: number;
-        readonly goals?: readonly { readonly status: string }[];
-      }[];
+      const fns = getFns(r.report);
       assert.equal(fns.length, expectedPubFns.length, `${bits}位应验证 6 个公开函数`);
       for (const fnName of expectedPubFns) {
         const hit = fns.find((f) => f.name === fnName);
         assert.ok(hit !== undefined && hit.status === "verified", `${bits}位 ${fnName} 必证毕`);
+        assert.equal((hit.warnings ?? []).length, 0, `${bits}位 ${fnName} 必须 0 空洞告警`);
       }
       const tcb = r.report?.tcb as {
         readonly trustedStmtCount: number;
@@ -3969,8 +3975,599 @@ fn min_div_neg_false_bv(n: i64) -> i64
     assert.equal(fNegBv?.status, "falsified", "BitVec 档 i64.MIN / -1 < 0 必证伪（不得在 64 位回绕假通过）");
   });
 
+  // =========================================================================
+  // 九、FVM-5 组件 1D 两步契约与循环空洞检测、RC5 豁免与 --deny-vacuous
+  // =========================================================================
+
+  test("FVM-5 FV_VACUOUS_REQUIRES：p13（Int/BitVec 双档）与 pub fn 入口矛盾 struct invariant 均精准报空洞，--deny-vacuous 返回退出码 1", () => {
+    const p13Src = `
+@verify("contracts")
+fn impossible_int(x: i64) -> i64
+    requires x > 0 && x < 0
+    ensures result == 42 && result == 43
+{
+    return x
+}
+
+@verify("contracts")
+fn impossible_bv(x: i64) -> i64
+    requires x > 0 && x < 0
+    ensures false
+{
+    val _m: i64 = x & 1
+    return x
+}
+`;
+    const rDef = runVerify({ "p13.jn": p13Src }, "p13.jn");
+    assert.equal(rDef.status, 0, `默认未传 --deny-vacuous 退出码必须为 0，实测 ${rDef.status}`);
+    assert.equal(rDef.report?.status, "verified");
+    for (const [fnName, enc] of [["impossible_int", "int"], ["impossible_bv", "bitvec"]] as const) {
+      const f: FnLike | undefined = getFns(rDef.report).find((x) => x.name === fnName);
+      assert.ok(f !== undefined && f.status === "verified", `${fnName} 应证毕`);
+      assert.equal(f.encoding, enc);
+      assert.equal(f.vacuityStatus, "vacuous", `${fnName} 必须标 vacuityStatus=vacuous`);
+      const ws = f.warnings ?? [];
+      assert.ok(ws.some((w) => w.code === "FV_VACUOUS_REQUIRES"), `${fnName} 必报 FV_VACUOUS_REQUIRES`);
+      assert.ok(!ws.some((w) => w.code === "FV_VACUOUS_NO_RETURN"), `${fnName} 入口永假时必须跳过查询 ②`);
+    }
+
+    const rDeny = runVerify({ "p13.jn": p13Src }, "p13.jn", ["--deny-vacuous"]);
+    assert.equal(rDeny.status, 1, "--deny-vacuous 遇 FV_VACUOUS_REQUIRES 必须返回退出码 1");
+    assert.equal(rDeny.report?.status, "vacuous");
+    assert.equal(rDeny.report?.vacuousDeniedCount, 2);
+
+    // pub fn 入口矛盾 struct invariant 同样触发 FV_VACUOUS_REQUIRES
+    const contraStructSrc = `
+@verify("contracts")
+struct Contra {
+    v: i64,
+    invariant self.v > 0 && self.v < 0
+}
+impl Contra {
+    @verify("contracts")
+    pub fn read(self) -> i64
+        ensures result == 999
+    {
+        return self.v
+    }
+}
+`;
+    const rStDef = runVerify({ "contra_struct.jn": contraStructSrc }, "contra_struct.jn");
+    assert.equal(rStDef.status, 0);
+    const fRead = getFns(rStDef.report).find((x) => x.name === "Contra.read");
+    assert.equal(fRead?.vacuityStatus, "vacuous");
+    assert.ok((fRead?.warnings ?? []).some((w) => w.code === "FV_VACUOUS_REQUIRES"));
+    const rStDeny = runVerify({ "contra_struct.jn": contraStructSrc }, "contra_struct.jn", ["--deny-vacuous"]);
+    assert.equal(rStDeny.status, 1);
+    assert.equal(rStDeny.report?.status, "vacuous");
+  });
+
+  test("FVM-5 FV_VACUOUS_NO_RETURN（非豁免）：@trusted 首句/循环前后调用 TCB 机械归因、不可达早退分支、无循环调 ensures false 与 32 位对照", () => {
+    const src = `
+@trusted("harmless post")
+fn harmless(x: i64) -> i64
+    ensures result >= 0
+{
+    return 0
+}
+
+@trusted("bogus axiom")
+fn bogus_false() -> void
+    ensures false
+{
+}
+
+@verify("contracts")
+fn first_stmt_tcb(x: i64) -> i64
+    ensures result == 1
+{
+    bogus_false()
+    return x
+}
+
+@verify("contracts")
+fn mixed_tcb_attr(x: i64) -> i64
+    ensures result == 1
+{
+    val _h: i64 = harmless(x)
+    bogus_false()
+    return _h
+}
+
+// 依据组件 1D #3 “显式发散归因”解释性细化：循环体起始可达为 sat 才算活跃发散循环，
+// 循环前 @trusted assume(false) 使循环本身不可达，绝不误判为 RC5 显式发散豁免。
+@verify("contracts")
+fn tcb_before_normal_loop(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures false
+{
+    bogus_false()
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn normal_loop_then_tcb(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures false
+{
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        i = i + 1
+    }
+    bogus_false()
+    return i
+}
+
+@verify("contracts")
+fn dead_early_ret_with_loop(x: i64) -> i64
+    requires x >= 0
+    ensures false
+{
+    if x < 0 {
+        return 1
+    }
+    while true
+        invariant true
+    {
+    }
+    return 0
+}
+
+@verify("contracts")
+fn diverging_callee() -> i64
+    ensures false
+{
+    while true
+        invariant true
+    {
+    }
+    return 0
+}
+
+// 锁定符合 RC5 字面的已知行为：调用 contracts 档已证毕 ensures false 被调方、调用方自身无循环 -> 非豁免
+@verify("contracts")
+fn caller_no_loop_calls_diverging() -> i64
+    ensures result == 42
+{
+    val r: i64 = diverging_callee()
+    return r
+}
+`;
+    const rDef = runVerify({ "no_ret.jn": src }, "no_ret.jn");
+    assert.equal(rDef.status, 0, `默认未传 --deny-vacuous 退出码必须为 0：\n${rDef.stdout}\n${rDef.stderr}`);
+    const fns = getFns(rDef.report);
+
+    const fFirst = fns.find((x) => x.name === "first_stmt_tcb");
+    assert.ok(fFirst !== undefined && fFirst.vacuityStatus === "vacuous");
+    const wFirst = (fFirst.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.ok(wFirst !== undefined, "首句 @trusted 调用必须报 FV_VACUOUS_NO_RETURN 而非被前缀吞成 FV_VACUOUS_REQUIRES");
+    assert.equal(wFirst.exemptReason, undefined);
+    assert.ok(
+      (wFirst.tcbAttribution ?? []).some((t) => t.calleeFnKey?.endsWith(":bogus_false")),
+      "必须附带指向 bogus_false 的 TCB 归因",
+    );
+
+    const fMixed = fns.find((x) => x.name === "mixed_tcb_attr");
+    const wMixed = (fMixed?.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.ok(wMixed !== undefined);
+    assert.ok(
+      (wMixed.tcbAttribution ?? []).some((t) => t.calleeFnKey?.endsWith(":bogus_false")),
+      "机械依赖判据必须归因到 bogus_false",
+    );
+    assert.ok(
+      !(wMixed.tcbAttribution ?? []).some((t) => t.calleeFnKey?.endsWith(":harmless")),
+      "机械依赖判据绝不把无害的 harmless 误归入 tcbAttribution",
+    );
+
+    const fBefore = fns.find((x) => x.name === "tcb_before_normal_loop");
+    const wBefore = (fBefore?.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.ok(wBefore !== undefined && wBefore.exemptReason === undefined, "循环前 @trusted assume(false) 不得获 RC5 豁免");
+    assert.ok((wBefore.tcbAttribution ?? []).some((t) => t.calleeFnKey?.endsWith(":bogus_false")));
+
+    const fAfter = fns.find((x) => x.name === "normal_loop_then_tcb");
+    const wAfter = (fAfter?.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.ok(wAfter !== undefined && wAfter.exemptReason === undefined, "循环后 @trusted assume(false) 不得获 RC5 豁免");
+    assert.ok((wAfter.tcbAttribution ?? []).some((t) => t.calleeFnKey?.endsWith(":bogus_false")));
+
+    const fEarly = fns.find((x) => x.name === "dead_early_ret_with_loop");
+    const wEarly = (fEarly?.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.ok(wEarly !== undefined && wEarly.exemptReason === undefined, "含不可达早退返回分支不得获 RC5 豁免");
+
+    const fCallee = fns.find((x) => x.name === "diverging_callee");
+    const wCallee = (fCallee?.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.equal(wCallee?.exemptReason, "explicit_divergence_contracts");
+
+    const fCaller = fns.find((x) => x.name === "caller_no_loop_calls_diverging");
+    const wCaller = (fCaller?.warnings ?? []).find((w) => w.code === "FV_VACUOUS_NO_RETURN");
+    assert.ok(wCaller !== undefined && wCaller.exemptReason === undefined, "调用方自身无循环时不获 RC5 豁免");
+
+    const rDeny = runVerify({ "no_ret.jn": src }, "no_ret.jn", ["--deny-vacuous"]);
+    assert.equal(rDeny.status, 1, "--deny-vacuous 遇非豁免 FV_VACUOUS_NO_RETURN 必须退出 1");
+    assert.equal(rDeny.report?.status, "vacuous");
+
+    // 32 位对照锁
+    const r32 = runVerify({ "no_ret.jn": src }, "no_ret.jn", ["--target-bits=32", "--deny-vacuous"]);
+    assert.equal(r32.status, 1, "32 位档 --deny-vacuous 同样拦截非豁免 FV_VACUOUS_NO_RETURN");
+    assert.equal(r32.report?.status, "vacuous");
+  });
+
+  test("FVM-5 RC5 发散豁免与 -> never 端到端验证（Q1=A + FC-10 非顶层返回位失败关闭）", () => {
+    const okSrc = `
+@verify("contracts")
+fn serve_p14(n: i64) -> i64
+    ensures false
+{
+    var k: i64 = n
+    while true
+        invariant true
+    {
+        k = 0
+    }
+    return k
+}
+
+@verify("contracts")
+fn serve_dual_branch(flag: bool) -> i64
+    ensures false
+{
+    if flag {
+        while true
+            invariant true
+        {
+        }
+    } else {
+        while true
+            invariant true
+        {
+        }
+    }
+    return 0
+}
+
+@verify("contracts")
+fn serve_nested() -> i64
+    ensures false
+{
+    while true
+        invariant true
+    {
+        while true
+            invariant true
+        {
+        }
+    }
+    return 0
+}
+
+@verify("contracts")
+fn diverge_never_ok(x: i64) -> never
+    requires x > 0
+    ensures false
+{
+    while true
+        invariant true
+    {
+    }
+}
+`;
+    const rOk = runVerify({ "rc5_ok.jn": okSrc }, "rc5_ok.jn", ["--deny-vacuous"]);
+    assert.equal(rOk.status, 0, `RC5 豁免与 -> never 豁免在 --deny-vacuous 下必须退出 0：\n${rOk.stdout}\n${rOk.stderr}`);
+    assert.equal(rOk.report?.status, "verified");
+    const fns = getFns(rOk.report);
+    for (const name of ["serve_p14", "serve_dual_branch", "serve_nested"]) {
+      const f = fns.find((x) => x.name === name);
+      assert.ok(f !== undefined && f.status === "verified", `${name} 应证毕`);
+      const w = (f.warnings ?? []).find((x) => x.code === "FV_VACUOUS_NO_RETURN");
+      assert.equal(w?.exemptReason, "explicit_divergence_contracts", `${name} 必标 explicit_divergence_contracts`);
+    }
+    const fNever = fns.find((x) => x.name === "diverge_never_ok");
+    assert.ok(fNever !== undefined && fNever.status === "verified");
+    assert.equal(fNever.vacuityStatus, "checked", "-> never 且 requires 可满足时豁免查询 ② 并标 checked");
+    assert.equal((fNever.warnings ?? []).length, 0);
+
+    // -> never 零目标路径（无 invariant）且 requires 永假时仍必须捕获 FV_VACUOUS_REQUIRES
+    const neverVacReqSrc = `
+@verify("contracts")
+fn diverge_never_bad_req(x: i64) -> never
+    requires x > 0 && x < 0
+    ensures false
+{
+    while true {
+    }
+}
+`;
+    const rNeverBad = runVerify({ "never_bad_req.jn": neverVacReqSrc }, "never_bad_req.jn", ["--deny-vacuous"]);
+    assert.equal(rNeverBad.status, 1, "-> never 永假 requires 在 --deny-vacuous 下必须退出 1");
+    assert.equal(rNeverBad.report?.status, "vacuous");
+    const fNB = getFns(rNeverBad.report).find((x) => x.name === "diverge_never_bad_req");
+    assert.ok((fNB?.warnings ?? []).some((w) => w.code === "FV_VACUOUS_REQUIRES"));
+
+    // FC-10：非顶层返回位 never（形参、尾表达式调用 -> never、局部 val: never + return、never?、[]never、struct 字段）均须干净报 FV_UNSUPPORTED_CONSTRUCT
+    const fc10Cases: readonly [string, string][] = [
+      ["param_never", `@verify("contracts") fn f(x: never) -> i64 { return 0 }`],
+      [
+        "tail_expr_never",
+        `@verify("contracts") fn h() -> never { while true invariant true {} }\n@verify("contracts") fn f() -> never { h() }`,
+      ],
+      [
+        "local_ret_never",
+        `@verify("contracts") fn h() -> never { while true invariant true {} }\n@verify("contracts") fn f() -> never { val x: never = h(); return x }`,
+      ],
+      ["opt_never", `@verify("contracts") fn f(x: never?) -> i64 { return 0 }`],
+      ["slice_never", `@verify("contracts") fn f(s: []never) -> i64 { return 0 }`],
+      ["struct_never", `struct HN { a: never }\n@verify("contracts") fn f(s: HN) -> i64 { return 0 }`],
+    ];
+    for (const [label, code] of fc10Cases) {
+      const rFc = runVerify({ [`${label}.jn`]: code }, `${label}.jn`);
+      assert.equal(rFc.status, 1, `FC-10(${label}) 必须退出 1`);
+      assert.equal(rFc.report?.status, "unsupported", `FC-10(${label}) 必须干净报 unsupported 而非内部崩溃`);
+      const targetFn = getFns(rFc.report).find((x) => x.name === "f");
+      assert.equal(targetFn?.status, "unsupported", `FC-10(${label}) 函数 f 必为 unsupported`);
+    }
+  });
+
+  test("FVM-5 FV_VACUOUS_LOOP_BODY：带 ensures 非常量界循环告警且 --deny-vacuous 退出 0；无 invariant/常量界/无 ensures 跳过", () => {
+    const src = `
+@verify("contracts")
+fn bad_inv_while_int(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result == n
+{
+    var i: i64 = n
+    while i < n
+        invariant i == n
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn bad_inv_while_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result == n
+{
+    val _m: i64 = n & 1
+    var i: i64 = n
+    while i < n
+        invariant i == n
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn zero_iter_for_with_inv(n: i64) -> i64
+    requires n == 0
+    ensures result == 0
+{
+    var s: i64 = 0
+    for i in 0..n
+        invariant s == 0
+    {
+        s = s + 1
+    }
+    return s
+}
+
+@verify("contracts")
+fn const_empty_for_skipped() -> i64
+    ensures result == 0
+{
+    var s: i64 = 0
+    for i in 0..0
+        invariant s == 0
+    {
+        s = s + 1
+    }
+    return s
+}
+
+@verify("contracts")
+fn const_false_while_skipped() -> i64
+    ensures result == 0
+{
+    var s: i64 = 0
+    while false
+        invariant s == 0
+    {
+        s = s + 1
+    }
+    return s
+}
+
+@verify("contracts")
+fn no_user_inv_loop_skipped(n: i64) -> i64
+    requires n == 0
+    ensures result == 0
+{
+    val s: i64 = 0
+    for i in 0..n {
+        val _k: i64 = i
+    }
+    return s
+}
+
+@verify("contracts")
+fn no_ensures_loop_skipped(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var i: i64 = n
+    while i < n
+        invariant i == n
+    {
+        i = i + 1
+    }
+    return i
+}
+`;
+    const r = runVerify({ "loop_body.jn": src }, "loop_body.jn", ["--deny-vacuous"]);
+    assert.equal(r.status, 0, `仅含 FV_VACUOUS_LOOP_BODY 时 --deny-vacuous 退出码仍必须为 0：\n${r.stdout}\n${r.stderr}`);
+    assert.equal(r.report?.status, "verified");
+    const fns = getFns(r.report);
+
+    for (const name of ["bad_inv_while_int", "bad_inv_while_bv", "zero_iter_for_with_inv"]) {
+      const f = fns.find((x) => x.name === name);
+      assert.ok(f !== undefined && f.status === "verified");
+      assert.equal(f.vacuityStatus, "vacuous", `${name} 应标 vacuityStatus=vacuous`);
+      assert.ok((f.warnings ?? []).some((w) => w.code === "FV_VACUOUS_LOOP_BODY"), `${name} 必报 FV_VACUOUS_LOOP_BODY`);
+    }
+    assert.equal(fns.find((x) => x.name === "bad_inv_while_bv")?.encoding, "bitvec");
+
+    for (const name of ["const_empty_for_skipped", "const_false_while_skipped", "no_user_inv_loop_skipped"]) {
+      const f = fns.find((x) => x.name === name);
+      assert.ok(f !== undefined && f.status === "verified");
+      assert.equal(f.vacuityStatus, "checked", `${name} 应为 checked 且不发循环体噪音`);
+      assert.equal((f.warnings ?? []).length, 0, `${name} 必须 0 告警`);
+    }
+
+    const fNoEns = fns.find((x) => x.name === "no_ensures_loop_skipped");
+    assert.ok(fNoEns !== undefined && fNoEns.status === "verified");
+    assert.equal(fNoEns.vacuityStatus, "skipped", "无 ensures 的 contracts 函数必须跳过空洞检测");
+    assert.equal((fNoEns.warnings ?? []).length, 0);
+  });
+
+  test("FVM-5 合法正常函数、BitVec 与有界内联零误报（--deny-vacuous 全绿且 vacuityStatus=checked，64/32 双位宽）", () => {
+    const src = `
+fn helper_clamp(x: i64, hi: i64) -> i64 {
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+@verify("full")
+fn with_inline_and_loop(s: []i64, target: i64) -> isize
+    ensures result >= -1 && result < s.len()
+{
+    var lo: isize = 0
+    var hi: isize = s.len()
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= s.len()
+        decreases hi - lo
+    {
+        val mid: isize = lo + (hi - lo) / 2
+        val v: i64 = s[mid]
+        if v == target {
+            return mid
+        } else if v < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return -1
+}
+
+@verify("contracts")
+fn inline_caller(x: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures result >= 0 && result <= 50
+{
+    return helper_clamp(x, 50)
+}
+
+@verify("contracts")
+fn bv_mask_ok(x: u64) -> u64
+    ensures result <= 255
+{
+    return x & 255
+}
+
+@verify("full")
+fn slice_ops_reverse_like(s: mut []i64) -> void
+    ensures s.len() == old(s.len())
+{
+    val n: isize = s.len()
+    if n <= 1 {
+        return
+    }
+    var i: isize = 0
+    var j: isize = n - 1
+    while i < j
+        invariant 0 <= i && 0 <= j && j < n && i + j == n - 1
+        decreases j - i
+    {
+        s.swap(i, j)
+        i = i + 1
+        j = j - 1
+    }
+}
+`;
+    for (const bits of ["64", "32"] as const) {
+      const r = runVerify({ "clean.jn": src }, "clean.jn", [`--target-bits=${bits}`, "--deny-vacuous"]);
+      assert.equal(r.status, 0, `${bits}位合法正常函数 --deny-vacuous 必须退出 0：\n${r.stdout}\n${r.stderr}`);
+      assert.equal(r.report?.status, "verified");
+      for (const name of ["with_inline_and_loop", "inline_caller", "bv_mask_ok", "slice_ops_reverse_like"]) {
+        const f: FnLike | undefined = getFns(r.report).find((x) => x.name === name);
+        assert.ok(f !== undefined && f.status === "verified");
+        assert.equal(f.vacuityStatus, "checked", `${bits}位 ${name} 必须 vacuityStatus=checked`);
+        assert.equal((f.warnings ?? []).length, 0, `${bits}位 ${name} 必须 0 空洞告警`);
+      }
+    }
+  });
+
+  test("FVM-5 未证毕跳过（skipped）与极低预算触发 inconclusive 如实上浮", () => {
+    const falsSrc = `
+@verify("contracts")
+fn fails_ensures(x: i64) -> i64
+    requires x > 0 && x < 0
+    ensures result == 1
+{
+    val y: i64 = 10 / x
+    return y
+}
+
+@verify("contracts")
+fn real_fail(x: i64) -> i64
+    requires x >= 0
+    ensures result > 0
+{
+    return x
+}
+`;
+    const rFals = runVerify({ "fals.jn": falsSrc }, "fals.jn", ["--deny-vacuous"]);
+    assert.equal(rFals.status, 1);
+    assert.equal(rFals.report?.status, "falsified");
+    const fReal = getFns(rFals.report).find((x) => x.name === "real_fail");
+    assert.equal(fReal?.status, "falsified");
+    assert.equal(fReal?.vacuityStatus, "skipped", "含失败目标函数必须跳过空洞检测");
+    assert.equal((fReal?.warnings ?? []).length, 0);
+
+    // 极低 rlimit：BitVec 64 位乘法因数分解无 spec_wf 目标，ensures a == a 快速证毕，入口 requires 可满足性在 rlimit=500 下返回 unknown -> inconclusive
+    const nlSrc = `
+@verify("contracts")
+fn bv_factor_inconclusive(a: u64, b: u64) -> u64
+    requires a > 1 && b > 1
+    requires a.wrapping_mul(b) == 18446744073709551557
+    ensures a == a
+{
+    val _m: u64 = a & 1
+    return a
+}
+`;
+    const rInc = runVerify({ "nl_inc.jn": nlSrc }, "nl_inc.jn", ["--rlimit=500", "--deny-vacuous"]);
+    const fNl: FnLike | undefined = getFns(rInc.report).find((x) => x.name === "bv_factor_inconclusive");
+    assert.ok(fNl !== undefined && fNl.status === "verified", "恒真 ensures a == a 应在 rlimit=500 下证毕");
+    assert.equal(
+      fNl.vacuityStatus,
+      "inconclusive",
+      `64 位 BitVec 因数分解入口 requires 在 rlimit=500 下必须如实上浮 vacuityStatus=inconclusive，实测 ${JSON.stringify(fNl)}`,
+    );
+    assert.equal(rInc.status, 0, "vacuityStatus=inconclusive 不进 --deny-vacuous 阻断集，退出码应为 0");
+  });
+
   console.log(
-    `\n[FVM-2/3a/3b/4 Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
+    `\n[FVM-2/3a/3b/4/5 Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );
 
   return {

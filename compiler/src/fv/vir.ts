@@ -121,6 +121,7 @@ export type VirType =
   | { readonly kind: "bool" }
   | VirCharType
   | { readonly kind: "unit" }
+  | { readonly kind: "never" }
   | { readonly kind: "slice"; readonly elem: VirType; readonly mutable: boolean }
   | { readonly kind: "array"; readonly elem: VirType; readonly len: number }
   | { readonly kind: "array_storage"; readonly elem: VirType }
@@ -723,7 +724,7 @@ export type VirCfgOp =
 export type VirCfgTerm =
   | { readonly kind: "goto"; readonly target: string }
   | { readonly kind: "branch"; readonly cond: VirExpr; readonly thenTarget: string; readonly elseTarget: string }
-  | { readonly kind: "halt" };
+  | { readonly kind: "halt"; readonly isFnNormalReturn?: boolean };
 
 export interface VirCfgBlock {
   readonly id: string;
@@ -731,9 +732,24 @@ export interface VirCfgBlock {
   readonly term: VirCfgTerm;
 }
 
+/** 循环剪切元数据（供 FVM-5 RC5 发散豁免判定与 FV_VACUOUS_LOOP_BODY 循环体空洞检测使用） */
+export interface VirLoopMeta {
+  readonly span: SourceSpan;
+  readonly bodyBlockId: string;
+  readonly exitMergeBlockId: string;
+  readonly hasUserInvariant: boolean;
+  readonly isConstBound: boolean;
+}
+
 export interface VirCfg {
   readonly fn: VirFn;
   readonly entry: string;
   /** 拓扑有序（每个块的所有前驱均排在其前）的无环基本块列表 */
   readonly blocks: readonly VirCfgBlock[];
+  /** entry_0 中属于入口初始化/pub struct_invariant/requires 前缀的 op 数量 */
+  readonly entryAfterRequiresOpCount: number;
+  /** 入口前缀切分是否严格落在单一 entry 块且完整匹配全部 requires（失败关闭标记） */
+  readonly entryPrefixValid: boolean;
+  /** 剪切后各循环的关键块 ID 与属性元数据 */
+  readonly loops: readonly VirLoopMeta[];
 }
