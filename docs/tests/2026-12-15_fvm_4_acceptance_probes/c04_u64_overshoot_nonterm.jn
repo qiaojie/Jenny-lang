@@ -1,0 +1,30 @@
+@verify("full")
+fn ok_overshoot(n: u64) -> u64
+    requires n <= 1000
+{
+    var i: u64 = 0
+    while i < n
+        invariant i <= n + 1
+        decreases n - i
+    {
+        i += 2
+    }
+    return i
+}
+
+@verify("full")
+fn bad_neq(n: u64) -> u64
+    requires n <= 1000
+{
+    var i: u64 = 0
+    while i != n
+        invariant i <= n + 2
+        decreases n - i
+    {
+        if i + 2 > 2000 {
+            return i
+        }
+        i += 2
+    }
+    return i
+}

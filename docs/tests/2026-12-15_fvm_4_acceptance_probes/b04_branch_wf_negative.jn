@@ -1,0 +1,23 @@
+@verify("contracts")
+fn if_else_wf(c: bool, d: i64) -> i64
+    ensures if c { true } else { 100 / d == 100 / d }
+{
+    return 0
+}
+
+@verify("contracts")
+fn coalesce_wf(o: i64?, d: i64) -> i64
+    ensures (o ?? (100 / d)) == (o ?? (100 / d))
+{
+    return 0
+}
+
+@verify("contracts")
+fn match_wf(o: i64?) -> i64
+    ensures match o {
+        some(v) -> 100 / v == 100 / v
+        null -> true
+    }
+{
+    return 0
+}

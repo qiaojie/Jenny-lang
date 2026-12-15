@@ -176,3 +176,17 @@
 - **`node compiler/tools/docs_audit.ts`**：通过（核心文档 300 文件 0 失效链接）。
 - **导出副本撤回变异自证**：**10 / 10 刀全部击杀**（① 入口 `requires` `spec_wf`、② 未证被调方 `assume(wf ∧ E)`、③ Havoc `spec_wf`、④ `RC2` 动态乘法位宽、⑤ `Fm2` 收尾非负、⑥ `RB3` `block.tail`、⑦ `RC3` `callee_requires` `spec_wf`、⑧ 短路前件守卫、⑨ `Fm6` Base/Latch、⑩ `wf0_i` 移至循环头）。
 - **严格红线核查**：物理 0 触碰前端/检查器/运行时/`formal/`/`library/std/`/`R15`，`D474` 返回点形参遮蔽失败关闭防线原样保留。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方 / 日期**：`claude-acceptance`（2026-12-15），验收对象 `9877d88b`（merge-base `37f12f19`）
+- **报告**：[`2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance.md`](../tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance.md)；留出探针 [`2026-12-15_fvm_4_acceptance_probes/`](../tests/2026-12-15_fvm_4_acceptance_probes/README.md)
+- **摘要**：实现核对正确（本单健全性缺陷 0，修法根本），20 个五维留出探针文件结论全部正确；主控 `regress --full` 52/52、`impact_scan` 预测外 0。但 10 刀撤回变异中 4 刀在 `E51`+`E52` 下存活：规约 `if` else 分支 `wf`、`??` 回退臂 `wf`、`match` 臂体 `wf` 整段丢弃，以及 `mathOnly` `/` 位宽 `w_L + 1 → w_L`（`BitVec` 档把 `i64.MIN / -1 < 0` 证毕）。按验收 SOP §4 第 3 条判漏测。
+- **返工清单**：
+  1. `E52` 补三条分支 `wf` 负例锁（取探针 `b04_branch_wf_negative.jn`：`if` else 分支、`??` 回退臂、`match` 臂体中未守卫的 `100 / d`，本体恒真，必须报 `spec_wf` 证伪），并用对应撤回变异实测变红；
+  2. `E52` 补 `RC2` 除法位宽锁（取探针 `c13_min_div_neg1.jn`：`x = i64.MIN` 时 `invariant x / -1 > 0` 两档证毕、`< 0` 两档证伪），并用“`/` 位宽去掉 `+1`”变异实测变红；
+  3. 任务日志 §7.5 追加以上 4 刀实测；
+  4. `docs/design/specs/proposal/README.md` `P-41` 行恢复被整段改写删掉的既有“→ 本单部分已验收（报告 …）”轨迹，本单状态改为末尾追加；
+  5. （可选）`SKILL.md` 把 “`for` ranges auto-derive `decreases`” 改为 “`for` ranges need no explicit `decreases`”。
+- **台账**：`D479` 本轮不追加已验收轨迹；fuzz 种子 `278148000` 的类型缺陷为既有 `D364` 同根实例，已追加到 `D364` 状态轨迹，不计入本单。

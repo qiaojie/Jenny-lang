@@ -1,0 +1,38 @@
+@verify("contracts")
+fn m_bad(o: i64?) -> i64
+    ensures match o {
+        some(v) -> 10 / v != 1000
+        null -> true
+    }
+{
+    return 0
+}
+
+@verify("contracts")
+fn m_ok(o: i64?) -> i64
+    ensures match o {
+        some(v) if v > 0 -> 10 / v != 1000
+        some(v) -> v <= 0
+        null -> true
+    }
+{
+    return 0
+}
+
+@verify("contracts")
+fn coalesce_bad(o: i64?, d: i64) -> i64
+    ensures (o ?? (10 / d)) == (o ?? (10 / d))
+{
+    return 0
+}
+
+@verify("contracts")
+fn coalesce_ok(o: i64?, d: i64) -> i64
+    requires d == 0
+    ensures match o {
+        some(v) -> (o ?? (10 / d)) == v
+        null -> true
+    }
+{
+    return 0
+}

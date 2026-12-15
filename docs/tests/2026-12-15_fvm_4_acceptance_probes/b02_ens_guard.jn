@@ -1,0 +1,30 @@
+@verify("contracts")
+fn ens_or(x: i64, d: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures d == 0 || result / d == x / d
+{
+    return x
+}
+
+@verify("contracts")
+fn ens_or_bad(x: i64, d: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures d != 0 || result / d == x / d
+{
+    return x
+}
+
+@verify("contracts")
+fn ens_elseif(x: i64, d: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures if d > 0 { result / d >= 0 } else if d < 0 { result / d <= 0 } else { true }
+{
+    return x
+}
+
+@verify("contracts")
+fn ens_old(mut x: i64, d: i64)
+    requires x >= 1 && x <= 100 && d != 0
+    ensures x / d == old(x) / d
+{
+}

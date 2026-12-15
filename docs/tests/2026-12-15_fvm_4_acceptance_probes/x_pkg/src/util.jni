@@ -1,0 +1,14 @@
+```jenny_decl
+module util
+
+pub fn need(a: i64, b: i64) -> i64
+    requires a + b > 0
+
+pub fn lemma(x: i64)
+    ensures x + 1 > x
+
+@verify("contracts")
+pub fn half(d: i64) -> i64
+    requires d != 0
+    ensures result == 100 / d
+```

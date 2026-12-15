@@ -1,0 +1,31 @@
+@verify("full")
+fn sq32(n: usize) -> usize
+    requires n <= 60000
+{
+    val _m: usize = n & 1
+    var i: usize = 0
+    while i < n
+        invariant i <= n
+        invariant i * i <= n * n
+        decreases n - i
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("full")
+fn sq32_false(n: usize) -> usize
+    requires n <= 70000
+{
+    val _m: usize = n & 1
+    var i: usize = 0
+    while i < n
+        invariant i <= n
+        invariant n * n < 4000000000
+        decreases n - i
+    {
+        i += 1
+    }
+    return i
+}
