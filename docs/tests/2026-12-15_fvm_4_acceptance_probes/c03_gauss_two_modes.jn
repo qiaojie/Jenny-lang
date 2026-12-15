@@ -1,0 +1,49 @@
+@verify("contracts")
+fn gauss_int(n: u64) -> u64
+    requires n <= 100000
+{
+    var acc: u64 = 0
+    var i: u64 = 0
+    while i < n
+        invariant i <= n
+        invariant 2 * acc == i * (i + 1)
+    {
+        i += 1
+        acc += i
+    }
+    return acc
+}
+
+@verify("contracts")
+fn gauss_bv(n: u64) -> u64
+    requires n <= 100000
+{
+    val _m: u64 = n & 1
+    var acc: u64 = 0
+    var i: u64 = 0
+    while i < n
+        invariant i <= n
+        invariant 2 * acc == i * (i + 1)
+    {
+        i += 1
+        acc += i
+    }
+    return acc
+}
+
+@verify("contracts")
+fn gauss_bv_false(n: u64) -> u64
+    requires n <= 100000
+{
+    val _m: u64 = n & 1
+    var acc: u64 = 0
+    var i: u64 = 0
+    while i < n
+        invariant i <= n
+        invariant 2 * acc == i * (i + 1) + 1
+    {
+        i += 1
+        acc += i
+    }
+    return acc
+}

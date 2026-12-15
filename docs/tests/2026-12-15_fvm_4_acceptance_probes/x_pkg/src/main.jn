@@ -1,0 +1,44 @@
+import xpkg.util
+
+fn need(a: i64, b: i64) -> i64
+    requires a - b > 0
+{
+    return 2
+}
+
+@verify("panic_free")
+fn qualified_bad() -> i64 {
+    return util.need(9223372036854775807, 1)
+}
+
+@verify("panic_free")
+fn local_same_name_ok() -> i64 {
+    return need(9223372036854775807, 1)
+}
+
+@verify("panic_free")
+fn qualified_ok() -> i64 {
+    return util.need(5, 1)
+}
+
+@verify("contracts")
+fn half_ok(d: i64) -> i64
+    requires d >= 1 && d <= 100
+    ensures result >= 1
+{
+    return util.half(d)
+}
+
+@verify("contracts")
+fn half_req_bad(d: i64) -> i64
+    requires d >= 0 && d <= 100
+{
+    return util.half(d)
+}
+
+@verify("panic_free")
+fn lemma_cross(x: i64) -> i64 {
+    util.lemma(x)
+    val _m: i64 = x & 1
+    return x + 1
+}

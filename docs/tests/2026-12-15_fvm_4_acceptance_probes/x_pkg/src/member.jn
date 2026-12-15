@@ -1,0 +1,25 @@
+import xpkg.util.{need, lemma, half}
+
+@verify("panic_free")
+fn member_bad() -> i64 {
+    return need(9223372036854775807, 1)
+}
+
+@verify("panic_free")
+fn member_ok() -> i64 {
+    return need(9223372036854775806, 1)
+}
+
+@verify("contracts")
+fn member_half_bad(d: i64) -> i64
+    requires d >= 0 && d <= 100
+{
+    return half(d)
+}
+
+@verify("panic_free")
+fn member_lemma(x: i64) -> i64 {
+    lemma(x)
+    val _m: i64 = x & 1
+    return x + 1
+}

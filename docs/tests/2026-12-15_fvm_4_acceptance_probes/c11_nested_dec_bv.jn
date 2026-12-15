@@ -1,0 +1,23 @@
+@verify("full")
+fn nested(n: u64, m: u64) -> u64
+    requires n <= 100 && m <= 100
+{
+    val _b: u64 = n & 1
+    var c: u64 = 0
+    var i: u64 = 0
+    while i < n
+        invariant i <= n && c <= i * 100
+        decreases n - i
+    {
+        var j: u64 = 0
+        while j < m
+            invariant j <= m && c <= i * 100 + j
+            decreases m - j
+        {
+            j += 1
+            c += 1
+        }
+        i += 1
+    }
+    return c
+}

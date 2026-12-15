@@ -13,31 +13,17 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { probeZ3 } from "../../src/fv/solver_proc.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = resolve(here, "..", "..");
 const repoRoot = resolve(compilerDir, "..");
 const jennyEntry = join(compilerDir, "src", "jenny.ts");
-
-function detectZ3ForTests(): { readonly bin: string; readonly version: string } | null {
-  const candidates: string[] = [];
-  if (process.env.JENNY_SMT_BIN) candidates.push(process.env.JENNY_SMT_BIN);
-  candidates.push(join(repoRoot, ".jenny-cache", "tools", process.platform === "win32" ? "z3.exe" : "z3"));
-  candidates.push("z3");
-  for (const c of candidates) {
-    if (c !== "z3" && !existsSync(c)) continue;
-    const r = spawnSync(c, ["--version"], { encoding: "utf8" });
-    if (r.status === 0 && typeof r.stdout === "string" && r.stdout.includes("Z3 version")) {
-      return { bin: c, version: r.stdout.trim() };
-    }
-  }
-  return null;
-}
 
 interface CliRunResult {
   readonly status: number;
@@ -130,8 +116,8 @@ export interface Z3SuiteSummary {
 }
 
 export function runZ3SoundnessTests(): Z3SuiteSummary {
-  const z3 = detectZ3ForTests();
-  if (z3 === null) {
+  const probed = probeZ3({ repoRoot });
+  if (!probed.ok) {
     console.log("SKIPPED(no z3): 宿主机未安装 z3，跳过真实 Z3 健全性套件。");
     return {
       skipped: true,
@@ -141,6 +127,7 @@ export function runZ3SoundnessTests(): Z3SuiteSummary {
       nonlinearStats: { totalGoals: 0, verified: 0, falsified: 0, unknown: 0, elapsedMs: 0 },
     };
   }
+  const z3 = { bin: probed.binPath, version: probed.versionString };
 
   let passed = 0;
   let failed = 0;
@@ -3213,8 +3200,777 @@ pub fn bv_slice_mut_sub_ov(s: mut []i32, st: isize, cnt: isize, x: u32) -> isize
     }
   });
 
+  // ==========================================================================
+  // FVM-4 真实 Z3 健全性锁（D479 / 组件 1B / RC2 / RC3 / Fm2 / Fm6 / RB3 / p01-p12 / cs01-cs04）
+  // ==========================================================================
+
+  test("FVM-4 健全性锁 cs01/cs02（设计原义：同值 if 条件除零 + 分支局部取余不泄漏至分支外）", () => {
+    const rCs01 = runVerify({
+      "fvm4_cs01.jn": `
+@verify("contracts")
+fn cs01_if_same_val_cond_div_zero(x: i64) -> i64 {
+    val y: i64 = if x / 0 == 1 { 5 } else { 5 }
+    return y
+}
+`,
+    }, "fvm4_cs01.jn");
+    assert.equal(rCs01.status, 1, "cs01：if 条件中除零必须被 div_by_zero 证伪");
+    assert.ok(findGoal(rCs01.report, "div_by_zero", "falsified") !== undefined, "cs01 必报 div_by_zero");
+
+    const rCs02 = runVerify({
+      "fvm4_cs02.jn": `
+@verify("contracts")
+fn cs02_branch_local_mod_no_leak(p: u64) -> u64
+    ensures p <= 7
+{
+    if p <= 7 {
+        val _t: u64 = (7 - p) % 4
+    }
+    return p
+}
+`,
+    }, "fvm4_cs02.jn");
+    assert.equal(rCs02.status, 1, "cs02：分支内局部取余约束绝不得泄漏到分支外");
+    assert.ok(findGoal(rCs02.report, "fn_ensures", "falsified") !== undefined, "cs02 必报 fn_ensures 证伪");
+  });
+
+  test("FVM-4 健全性锁 cs03 + Fm2：p10/p11 死循环必证伪，p08/p09/p12（过冲步进）正例证毕（撤回变异 ⑤ 杀手）", () => {
+    const rNeg = runVerify({
+      "fvm4_cs03_neg.jn": `
+@verify("full")
+fn bump(mut x: i64) -> bool
+    requires x < 100
+    ensures x == old(x) + 1 && result == true
+{
+    x = x + 1
+    return true
+}
+
+@verify("full")
+pub fn p10_spin_sc(flag: bool) {
+    var x: i64 = 5
+    while flag && bump(mut x)
+        invariant 0 <= x && x <= 10
+        decreases x
+    {
+        x = x - 1
+    }
+}
+
+@verify("full")
+pub fn p11_spin_lex() {
+    var x: i64 = 5
+    val k: i64 = 3
+    while bump(mut x)
+        invariant 0 <= x && x <= 10
+        decreases k, x
+    {
+        x = x - 1
+    }
+}
+`,
+    }, "fvm4_cs03_neg.jn");
+    assert.equal(rNeg.status, 1, `p10/p11 死循环必证伪: ${rNeg.stdout}`);
+    const negFns = getFns(rNeg.report);
+    for (const name of ["p10_spin_sc", "p11_spin_lex"]) {
+      const f = negFns.find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(f?.goals?.some((g) => g.kind === "decreases_strict" && g.status === "falsified"), `${name} 必报 decreases_strict`);
+    }
+
+    const rPos = runVerify({
+      "fvm4_cs03_pos.jn": `
+@verify("full")
+fn tick(mut c: i64) -> bool
+    requires c < 1000
+    ensures c == old(c) + 1 && result == true
+{
+    c = c + 1
+    return true
+}
+
+@verify("full")
+fn p08_skip_even(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+{
+    var c: i64 = 0
+    for i in 0..n
+        invariant 0 <= c && c <= i
+        decreases n - i
+    {
+        if i % 2 == 0 {
+            continue
+        }
+        c = c + 1
+    }
+    return c
+}
+
+@verify("full")
+fn p09_sc_loop(n: i64) -> i64
+    requires n >= 0 && n <= 100
+{
+    var i: i64 = 0
+    var c: i64 = 0
+    while i < n && tick(mut c)
+        invariant 0 <= i && i <= n && c == i
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return c
+}
+
+@verify("full")
+fn p12_step2_overshoot(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+{
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n + 1
+        decreases n - i
+    {
+        i = i + 2
+    }
+    return i
+}
+`,
+    }, "fvm4_cs03_pos.jn");
+    assert.equal(rPos.status, 0, `p08/p09/p12 正例必全证毕: ${rPos.stdout}\n${rPos.stderr}`);
+    assert.equal(rPos.report?.status, "verified");
+  });
+
+  test("FVM-4 健全性锁 D479 / cs04：p02(含 panic_free)/p03/p04/p05/p07 + d479_req_overflow（撤回变异 ① 杀手）", () => {
+    // p02：contracts 与 panic_free 两档均须报 spec_wf 证伪
+    const p02Src = `
+@verify("contracts")
+fn p02_contracts(x: i64) -> i64
+    ensures x / 0 == x / 0
+{
+    return x
+}
+
+@verify("panic_free")
+fn p02_panic_free(x: i64) -> i64
+    ensures x / 0 == x / 0
+{
+    return x
+}
+`;
+    const rP02 = runVerify({ "p02.jn": p02Src }, "p02.jn");
+    assert.equal(rP02.status, 1, "p02 两档 ensures 除零均必证伪");
+    for (const name of ["p02_contracts", "p02_panic_free"]) {
+      const f = getFns(rP02.report).find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(f?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"), `${name} 必报 spec_wf 证伪`);
+    }
+
+    // p03：flip_int 与 flip_bv 两档一致报 spec_wf 证伪，消除双档翻转
+    const rP03 = runVerify({
+      "p03.jn": `
+@verify("contracts")
+fn flip_int(x: i64)
+    ensures x + 1 > x
+{
+}
+
+@verify("contracts")
+fn flip_bv(x: i64)
+    ensures x + 1 > x
+{
+    val _m: i64 = x & 1
+}
+`,
+    }, "p03.jn");
+    assert.equal(rP03.status, 1);
+    for (const name of ["flip_int", "flip_bv"]) {
+      const f = getFns(rP03.report).find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(f?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"), `${name} 必报 spec_wf 证伪`);
+    }
+
+    // p04：BitVec 被调方回绕契约必在自身 spec_wf 证伪，绝不在 TCB = 0 下证出 ensures false
+    const rP04 = runVerify({
+      "p04.jn": `
+@verify("contracts")
+fn wrap_fact(x: i64)
+    requires x == 9223372036854775807
+    ensures x + 1 < 0
+{
+    val _m: i64 = x & 1
+}
+
+@verify("contracts")
+fn derive_false(x: i64)
+    requires x == 9223372036854775807
+    ensures false
+{
+    wrap_fact(x)
+}
+`,
+    }, "p04.jn", ["--tcb-report"]);
+    assert.equal(rP04.status, 1, "p04 必须整体失败（wrap_fact 溢出契约被 spec_wf 击杀）");
+    const wfFn = getFns(rP04.report).find((x) => x.name === "wrap_fact");
+    assert.equal(wfFn?.status, "falsified");
+    assert.ok(wfFn?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"), "wrap_fact 必报 spec_wf 证伪");
+    const p04Tcb = rP04.report?.tcb as { readonly unverifiedEnsuresCount: number };
+    assert.ok(p04Tcb.unverifiedEnsuresCount >= 1, "derive_false 调用已证伪被调方必记 unverified_ensures TCB（TCB > 0）");
+
+    // p05：Int 引理 ensures x + 1 > x 必在 spec_wf 证伪，BitVec 调用方记 TCB
+    const rP05 = runVerify({
+      "p05.jn": `
+@verify("contracts")
+fn lemma(x: i64)
+    ensures x + 1 > x
+{
+}
+
+@verify("panic_free")
+fn caller(x: i64) -> i64 {
+    lemma(x)
+    val _m: i64 = x & 1
+    return x + 1
+}
+`,
+    }, "p05.jn", ["--tcb-report"]);
+    assert.equal(rP05.status, 1, "p05 lemma 溢出 ensures 必被 spec_wf 证伪");
+    const lemmaFn = getFns(rP05.report).find((x) => x.name === "lemma");
+    assert.equal(lemmaFn?.status, "falsified");
+    assert.ok(lemmaFn?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"));
+
+    // p07：BitVec 被调方 requires x + 1 > x 与 Int 调用方传 MAX 均必报 spec_wf 证伪
+    const rP07 = runVerify({
+      "p07.jn": `
+@verify("contracts")
+fn callee_bv(x: i64) -> i64
+    requires x + 1 > x
+{
+    val _m: i64 = x & 1
+    return x + 1
+}
+
+@verify("contracts")
+fn caller_int(x: i64) -> i64
+    requires x == 9223372036854775807
+{
+    return callee_bv(x)
+}
+`,
+    }, "p07.jn");
+    assert.equal(rP07.status, 1, "p07 两侧均必报 spec_wf 证伪");
+    for (const name of ["callee_bv", "caller_int"]) {
+      const f = getFns(rP07.report).find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(f?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"), `${name} 必报 spec_wf 证伪`);
+    }
+
+    // d479_req_overflow（撤回变异 ① 杀手）：入口 requires a + b > 0 未守卫溢出必报 spec_wf 证伪
+    const rReqOv = runVerify({
+      "d479_req_overflow.jn": `
+@verify("contracts")
+fn d479_req_overflow(a: i64, b: i64) -> i64
+    requires a + b > 0
+{
+    return 0
+}
+`,
+    }, "d479_req_overflow.jn");
+    assert.equal(rReqOv.status, 1, "入口 requires a + b > 0 溢出必报 spec_wf 证伪");
+    assert.ok(findGoal(rReqOv.report, "spec_wf", "falsified") !== undefined);
+  });
+
+  test("FVM-4 健全性锁 d479_unverified_callee_wf & RC3（撤回变异 ② 与 ⑦ 杀手）", () => {
+    // 撤回变异 ② 杀手：未证 @trusted 被调方 ensures 经 assume(wf(E) ∧ E) 在 Int 与 BitVec 调用方结果严格一致
+    const rUnv = runVerify({
+      "d479_unverified_callee_wf.jn": `
+@trusted("unverified ensures")
+fn ext_inc_gt(x: i64)
+    ensures x + 1 > x
+{
+}
+
+@verify("contracts")
+fn int_caller_unv(x: i64) -> i64 {
+    ext_inc_gt(x)
+    return x + 1
+}
+
+@verify("contracts")
+fn bv_caller_unv(x: i64) -> i64 {
+    ext_inc_gt(x)
+    val _m: i64 = x & 1
+    return x + 1
+}
+
+@trusted("wrapping bitvec ensures")
+fn ext_wrap_lt0(x: i64)
+    ensures x + 1 < 0
+{
+    val _m: i64 = x & 1
+}
+
+@verify("contracts")
+fn bv_caller_wrap_consistent(x: i64) -> i64
+    requires x == 9223372036854775807
+    ensures result == 0
+{
+    ext_wrap_lt0(x)
+    val _m: i64 = x & 1
+    return 1
+}
+
+@verify("contracts")
+fn int_caller_wrap_consistent(x: i64) -> i64
+    requires x == 9223372036854775807
+    ensures result == 0
+{
+    ext_wrap_lt0(x)
+    return 1
+}
+`,
+    }, "d479_unverified_callee_wf.jn", ["--tcb-report"]);
+    assert.equal(rUnv.status, 0, `未证被调方 assume(wf(E) ∧ E) 下 Int 与 BitVec 调用方须完全一致: ${rUnv.stdout}\n${rUnv.stderr}`);
+    const unvFns = getFns(rUnv.report);
+    assert.equal(unvFns.find((f) => f.name === "int_caller_unv")?.encoding, "int");
+    assert.equal(unvFns.find((f) => f.name === "bv_caller_unv")?.encoding, "bitvec");
+    assert.equal(
+      unvFns.find((f) => f.name === "int_caller_unv")?.status,
+      unvFns.find((f) => f.name === "bv_caller_unv")?.status,
+      "ext_inc_gt 调用方 Int 与 BitVec 档结论必须一致",
+    );
+    assert.equal(
+      unvFns.find((f) => f.name === "int_caller_wrap_consistent")?.status,
+      unvFns.find((f) => f.name === "bv_caller_wrap_consistent")?.status,
+      "ext_wrap_lt0 调用方 Int 与 BitVec 档结论必须一致",
+    );
+    const unvTcb = rUnv.report?.tcb as { readonly unverifiedEnsuresCount: number };
+    assert.ok(unvTcb.unverifiedEnsuresCount >= 4, "全部未证被调方调用均须记 unverified_ensures TCB");
+
+    // 撤回变异 ⑦ 杀手（RC3）：调用未标 @verify 的外部/普通被调方，实参使其 requires a + b > 0 溢出时调用点必报 spec_wf 证伪
+    const rRc3 = runVerify({
+      "rc3_unverified_req.jn": `
+fn unverified_callee(a: i64, b: i64) -> i64
+    requires a + b > 0
+{
+    return 0
+}
+
+@verify("contracts")
+fn rc3_caller_int() -> i64 {
+    return unverified_callee(9223372036854775807, 1)
+}
+
+@verify("contracts")
+fn rc3_caller_bv(k: i64) -> i64 {
+    val _m: i64 = k & 1
+    return unverified_callee(9223372036854775807, 1)
+}
+`,
+    }, "rc3_unverified_req.jn");
+    assert.equal(rRc3.status, 1, "RC3：未证被调方溢出 requires 在调用点必证伪");
+    for (const name of ["rc3_caller_int", "rc3_caller_bv"]) {
+      const f = getFns(rRc3.report).find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(f?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"), `${name} 必报 spec_wf 证伪`);
+    }
+  });
+
+  test("FVM-4 健全性锁 Havoc spec_wf 与 decreases 退出态门控 wf0_i（撤回变异 ③ 与 ⑩ 杀手）", () => {
+    // 撤回变异 ③ 杀手：x = 1 入环、循环体置 x = 1，Base 与 Latch 均真，唯有 Havoc 切面 spec_wf 拦截 invariant 1 / x == 1 / x
+    const rHavoc = runVerify({
+      "havoc_spec_wf_kill.jn": `
+@verify("contracts")
+fn havoc_spec_wf_kill(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var x: i64 = 1
+    var i: i64 = 0
+    while i < n
+        invariant 1 / x == 1 / x
+    {
+        x = 1
+        i = i + 1
+    }
+    return x
+}
+`,
+    }, "havoc_spec_wf_kill.jn");
+    assert.equal(rHavoc.status, 1, "Havoc 切面必须在 assume(I) 前检查 spec_wf 并拦截 invariant 1 / x == 1 / x");
+    assert.ok(findGoal(rHavoc.report, "spec_wf", "falsified") !== undefined, "必报 spec_wf 证伪");
+
+    // 撤回变异 ⑩ 杀手：n == 0 或空切片退出态不进入 bodyBlock，wf0_i 仅在 bodyBlock 门控断言才零误报
+    const rExitGated = runVerify({
+      "dec_exit_gated.jn": `
+@verify("full")
+fn dec_exit_gated_div(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases (n - i) + (0 / n)
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("full")
+fn dec_exit_gated_idx(s: []i64) -> isize {
+    var i: isize = 0
+    while i < s.len()
+        invariant 0 <= i && i <= s.len()
+        decreases (s.len() - i) + (0 * s[0])
+    {
+        i = i + 1
+    }
+    return i
+}
+`,
+    }, "dec_exit_gated.jn");
+    assert.equal(rExitGated.status, 0, `退出态门控 wf0_i 正例必证毕: ${rExitGated.stdout}\n${rExitGated.stderr}`);
+    assert.equal(rExitGated.report?.status, "verified");
+  });
+
+  test("FVM-4 健全性锁 RC2 动态位宽 mathOnly（192 位三因子乘积、-i64.MIN、/与% 含除零、32 位 isize/usize 与自递归；撤回变异 ④ 杀手）", () => {
+    // 1. 64 位 BitVec 三因子乘积模 2^130 陷阱假等式必证伪（2^44 * 2^44 * 2^44 == 2^132 ≡ 0 mod 2^130）
+    const rMulTrap = runVerify({
+      "rc2_mul192_trap.jn": `
+@verify("contracts")
+fn bv_mul192_false_eq() -> i64 {
+    val a: i64 = 17592186044416
+    val b: i64 = 17592186044416
+    val c: i64 = 17592186044416
+    val _m: i64 = a & 1
+    var i: i64 = 0
+    while i < 1
+        invariant a * b * c == 0
+    {
+        i = i + 1
+    }
+    return i
+}
+`,
+    }, "rc2_mul192_trap.jn");
+    assert.equal(rMulTrap.status, 1, "RC2：192 位动态位宽下 (2^44)^3 == 0 必证伪（不得在 130 位回绕假通过）");
+    assert.equal(getFns(rMulTrap.report)[0]?.encoding, "bitvec");
+    assert.ok(findGoal(rMulTrap.report, "loop_inv_base", "falsified") !== undefined);
+
+    // 2. 双档一致正例：三因子乘积恒等、-i64.MIN > 0、向零截断 / 与 %（含 (-3)/2 == -1）、自递归 decreases
+    const rRc2Pos = runVerify({
+      "rc2_dual_pos.jn": `
+@verify("full")
+fn math_int_ok(a: i64, b: i64, c: i64, n: i64) -> i64
+    requires a >= 1 && a <= 100 && b >= 1 && b <= 100 && c >= 1 && c <= 100 && n >= 0 && n <= 10
+{
+    var i: i64 = 0
+    val min_v: i64 = -9223372036854775808
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant a * b * c == c * b * a && a * b * c > 0
+        invariant -min_v > 0
+        invariant (-3) / 2 == -1 && (-3) % 2 == -1
+        invariant i + (n - i) / 2 <= n
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("full")
+fn math_bv_ok(a: i64, b: i64, c: i64, n: i64) -> i64
+    requires a >= 1 && a <= 100 && b >= 1 && b <= 100 && c >= 1 && c <= 100 && n >= 0 && n <= 10
+{
+    val _m: i64 = a & 1
+    var i: i64 = 0
+    val min_v: i64 = -9223372036854775808
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant a * b * c == c * b * a && a * b * c > 0
+        invariant -min_v > 0
+        invariant (-3) / 2 == -1 && (-3) % 2 == -1
+        invariant i + (n - i) / 2 <= n
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("full")
+fn rec_bv_dec(lo: i64, hi: i64) -> i64
+    requires lo <= hi && lo >= -1000 && hi <= 1000
+    decreases hi - lo
+{
+    val _m: i64 = lo & 1
+    if lo == hi {
+        return lo
+    }
+    return rec_bv_dec(lo + 1, hi)
+}
+`,
+    }, "rc2_dual_pos.jn");
+    assert.equal(rRc2Pos.status, 0, `RC2 Int/BitVec 双档正例与自递归 decreases 必全证毕: ${rRc2Pos.stdout}\n${rRc2Pos.stderr}`);
+    const rc2PosFns = getFns(rRc2Pos.report);
+    assert.equal(rc2PosFns.find((f) => f.name === "math_int_ok")?.encoding, "int");
+    assert.equal(rc2PosFns.find((f) => f.name === "math_bv_ok")?.encoding, "bitvec");
+    assert.equal(rc2PosFns.find((f) => f.name === "rec_bv_dec")?.encoding, "bitvec");
+
+    // 3. BitVec 档一元 -i64.MIN < 0 假命题必证伪，且 BitVec 循环不变式除零必报 spec_wf 证伪
+    const rRc2Neg = runVerify({
+      "rc2_bv_neg.jn": `
+@verify("contracts")
+fn bv_neg_min_false() -> i64 {
+    val x: i64 = -9223372036854775808
+    val _m: i64 = x & 1
+    var i: i64 = 0
+    while i < 1
+        invariant -x < 0
+    {
+        i = i + 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn bv_inv_div_zero(z: i64) -> i64 {
+    val _m: i64 = z & 1
+    var i: i64 = 0
+    while i < 1
+        invariant i / z == 0
+    {
+        i = i + 1
+    }
+    return i
+}
+`,
+    }, "rc2_bv_neg.jn");
+    assert.equal(rRc2Neg.status, 1);
+    const fNegMin = getFns(rRc2Neg.report).find((f) => f.name === "bv_neg_min_false");
+    assert.equal(fNegMin?.encoding, "bitvec");
+    assert.equal(fNegMin?.status, "falsified");
+    const fDivZ = getFns(rRc2Neg.report).find((f) => f.name === "bv_inv_div_zero");
+    assert.equal(fDivZ?.encoding, "bitvec");
+    assert.equal(fDivZ?.status, "falsified");
+    assert.ok(fDivZ?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"), "BitVec 循环不变式除零必报 spec_wf 证伪");
+
+    // 4. RC2 32 位目标字长（--target-bits=32）：usize 33 位与 math_int d0_i sort 一致实跑锁
+    const rRc2Bits32 = runVerify({
+      "rc2_bits32.jn": `
+@verify("full")
+fn bv_math_bits32(lo: isize, hi: isize, u: usize) -> isize
+    requires lo >= -100 && lo <= hi && hi <= 100 && u >= 2147483648
+{
+    val _m: usize = u & 1
+    var i: isize = lo
+    while i < hi
+        invariant lo <= i && i <= hi
+        invariant u + 1 > 2147483648
+        decreases hi - i
+    {
+        i = i + 1
+    }
+    return i
+}
+`,
+    }, "rc2_bits32.jn", ["--target-bits=32"]);
+    assert.equal(rRc2Bits32.status, 0, `RC2 32位 BitVec mathOnly + d0_i 必证毕: ${rRc2Bits32.stdout}\n${rRc2Bits32.stderr}`);
+    assert.equal(getFns(rRc2Bits32.report)[0]?.encoding, "bitvec");
+  });
+
+  test("FVM-4 正例锁：短路 spec_wf（&& / || / if / ?? / match / 顺序 requires）零误报（撤回变异 ⑧ 杀手）", () => {
+    const rSc = runVerify({
+      "spec_wf_short_circuit_ok.jn": `
+enum Mode {
+    Safe(i64)
+    Zero
+}
+
+@verify("contracts")
+pub fn sc_guarded_specs(s: []i64, i: isize, a: i64, b: i64, opt: i64?, m: Mode) -> i64
+    requires i >= 0 && i < s.len() && s[i] >= 0
+    requires b == 0 || (a >= 0 && a / b >= 0)
+    requires (if b != 0 && a >= 0 { a / b } else { 0 }) >= 0
+    requires (opt ?? (if b != 0 && a >= 0 { a / b } else { 0 })) >= 0
+    requires match m {
+        Mode.Safe(d) if d != 0 && a >= 0 -> a / d >= 0
+        Mode.Safe(_) -> true
+        Mode.Zero -> true
+    }
+    ensures result == s[i]
+{
+    return s[i]
+}
+`,
+    }, "spec_wf_short_circuit_ok.jn");
+    assert.equal(rSc.status, 0, `短路守卫 spec_wf 正例必须零误报证毕: ${rSc.stdout}\n${rSc.stderr}`);
+    assert.equal(rSc.report?.status, "verified");
+  });
+
+  test("FVM-4 健全性锁 RB3（rw08）：语句级 @trusted 内 if/match 值分支块尾含 mut 调用必失败关闭（撤回变异 ⑥ 杀手）", () => {
+    const rRb3 = runVerify({
+      "rb3_rw08.jn": `
+fn g(mut y: i64) -> i64 {
+    y = 42
+    return 1
+}
+
+@verify("contracts")
+fn rb3_if_tail(c: bool) -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    var z: i64 = 0
+    @trusted("ext")
+    z = if c { g(mut x) } else { 0 }
+    return x
+}
+
+@verify("contracts")
+fn rb3_match_tail(c: bool) -> i64
+    ensures result == 0
+{
+    var x: i64 = 0
+    var z: i64 = 0
+    @trusted("ext")
+    z = match c {
+        true -> { g(mut x) }
+        false -> { 0 }
+    }
+    return x
+}
+`,
+    }, "rb3_rw08.jn");
+    assert.equal(rRb3.status, 1, "RB3：@trusted 内 if/match 分支块尾含 mut 调用必须失败关闭");
+    for (const name of ["rb3_if_tail", "rb3_match_tail"]) {
+      const f = getFns(rRb3.report).find((x) => x.name === name);
+      assert.equal(f?.status, "unsupported", `${name} 必报 unsupported`);
+    }
+  });
+
+  test("FVM-4 健全性锁：分支 spec_wf 负例（if else / ?? 回退臂 / match 臂体未守卫除零必报 spec_wf 证伪）", () => {
+    const rBranchWf = runVerify({
+      "branch_wf_negative.jn": `
+@verify("contracts")
+fn if_else_wf(c: bool, d: i64) -> i64
+    ensures if c { true } else { 100 / d == 100 / d }
+{
+    return 0
+}
+
+@verify("contracts")
+fn coalesce_wf(o: i64?, d: i64) -> i64
+    ensures (o ?? (100 / d)) == (o ?? (100 / d))
+{
+    return 0
+}
+
+@verify("contracts")
+fn match_wf(o: i64?) -> i64
+    ensures match o {
+        some(v) -> 100 / v == 100 / v
+        null -> true
+    }
+{
+    return 0
+}
+`,
+    }, "branch_wf_negative.jn");
+    assert.equal(rBranchWf.status, 1, "if else / ?? 回退臂 / match 臂体未守卫除零必须证伪");
+    for (const name of ["if_else_wf", "coalesce_wf", "match_wf"]) {
+      const f = getFns(rBranchWf.report).find((x) => x.name === name);
+      assert.equal(f?.status, "falsified", `${name} 必证伪`);
+      assert.ok(
+        f?.goals?.some((g) => g.kind === "spec_wf" && g.status === "falsified"),
+        `${name} 必报 spec_wf 证伪`,
+      );
+    }
+  });
+
+  test("FVM-4 健全性锁 RC2 除法位宽：x = i64.MIN 时 invariant x / -1 > 0 双档证毕、< 0 双档证伪", () => {
+    const rMinDiv = runVerify({
+      "rc2_min_div_neg1.jn": `
+@verify("contracts")
+fn min_div_pos(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 > 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_neg_false(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 < 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_pos_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val _m: i64 = n & 1
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 > 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_neg_false_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val _m: i64 = n & 1
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 < 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+`,
+    }, "rc2_min_div_neg1.jn");
+    assert.equal(rMinDiv.status, 1, "min_div_neg_false 与 min_div_neg_false_bv 必须证伪");
+    const fPosInt = getFns(rMinDiv.report).find((x) => x.name === "min_div_pos");
+    const fNegInt = getFns(rMinDiv.report).find((x) => x.name === "min_div_neg_false");
+    const fPosBv = getFns(rMinDiv.report).find((x) => x.name === "min_div_pos_bv");
+    const fNegBv = getFns(rMinDiv.report).find((x) => x.name === "min_div_neg_false_bv");
+    assert.equal(fPosInt?.encoding, "int");
+    assert.equal(fPosInt?.status, "verified", "Int 档 i64.MIN / -1 > 0 必证毕");
+    assert.equal(fNegInt?.encoding, "int");
+    assert.equal(fNegInt?.status, "falsified", "Int 档 i64.MIN / -1 < 0 必证伪");
+    assert.equal(fPosBv?.encoding, "bitvec");
+    assert.equal(fPosBv?.status, "verified", "BitVec 档 i64.MIN / -1 > 0 必证毕（65 位零回绕）");
+    assert.equal(fNegBv?.encoding, "bitvec");
+    assert.equal(fNegBv?.status, "falsified", "BitVec 档 i64.MIN / -1 < 0 必证伪（不得在 64 位回绕假通过）");
+  });
+
   console.log(
-    `\n[FVM-2/3a/3b Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
+    `\n[FVM-2/3a/3b/4 Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );
 
   return {

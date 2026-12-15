@@ -1,0 +1,16 @@
+@verify("full")
+fn for_sum(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+{
+    var acc: i64 = 0
+    for k in 0..n
+        invariant 0 <= acc && acc <= k * 1000
+        decreases n - k
+    {
+        if k % 2 == 0 {
+            continue
+        }
+        acc += k
+    }
+    return acc
+}

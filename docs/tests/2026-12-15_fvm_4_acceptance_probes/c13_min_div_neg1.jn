@@ -1,0 +1,61 @@
+@verify("contracts")
+fn min_div_pos(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 > 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_neg_false(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 < 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_pos_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val _m: i64 = n & 1
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 > 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}
+
+@verify("contracts")
+fn min_div_neg_false_bv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    val _m: i64 = n & 1
+    val x: i64 = -9223372036854775807 - 1
+    var i: i64 = 0
+    while i < n
+        invariant x / -1 < 0
+        invariant 0 <= i && i <= n
+    {
+        i += 1
+    }
+    return i
+}

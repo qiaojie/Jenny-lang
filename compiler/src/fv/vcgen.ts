@@ -83,6 +83,7 @@ function substExpr(expr: VirExpr, env: ReadonlyMap<string, string>): VirExpr {
         op: expr.op,
         operand: substExpr(expr.operand, env),
         ty: expr.ty,
+        ...(expr.mathOnly ? { mathOnly: true } : {}),
       };
     case "binary":
       return {

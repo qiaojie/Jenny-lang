@@ -1,0 +1,20 @@
+@verify("panic_free")
+fn sh(k: i64) -> i64
+    requires (1 << k) > 0
+{
+    return 1
+}
+
+@verify("panic_free")
+fn neg(x: i64) -> i64
+    requires -x > 0
+{
+    return 1
+}
+
+@verify("panic_free")
+fn neg_ok(x: i64) -> i64
+    requires x > -100 && -x > 0
+{
+    return 1
+}

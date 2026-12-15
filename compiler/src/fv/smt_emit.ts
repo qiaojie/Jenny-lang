@@ -16,18 +16,18 @@
 
 import type { SmtEncodingMode } from "./types.ts";
 import {
+  MATH_BV_MAX_WIDTH,
   VIEW_SLICE_ADT_ID,
   type VirAdtDef,
   type VirExpr,
   type VirIntType,
   type VirType,
+  inferMathBitWidth,
   intTypeBounds,
+  isMathExpr,
   virExprTy,
 } from "./vir.ts";
 import type { PassiveVcProgram, VcGoalQuery } from "./vcgen.ts";
-
-/** BitVec 模式下用于数学溢出检查与停机度量的无溢出有符号位宽（覆盖任意 i64/u64 乘积） */
-const MATH_BV_WIDTH = 130;
 
 export interface EmittedSmtGoal {
   readonly goal: VcGoalQuery;
@@ -62,6 +62,8 @@ function sortOfType(ty: VirType, mode: SmtEncodingMode, targetBits: 32 | 64): st
       return "Bool";
     case "int":
       return mode === "bitvec" ? `(_ BitVec ${ty.bits})` : "Int";
+    case "math_int":
+      return mode === "bitvec" ? `(_ BitVec ${ty.bvBits})` : "Int";
     case "char":
       return mode === "bitvec" ? "(_ BitVec 32)" : "Int";
     case "slice":
@@ -190,12 +192,12 @@ function emitIntExpr(e: VirExpr, targetBits: 32 | 64): string {
         case "*": return `(* ${l} ${r})`;
         case "/": {
           const ty = e.ty;
-          if (isIntType(ty) && !ty.signed) return `(div ${l} ${r})`;
+          if (!e.mathOnly && isIntType(ty) && !ty.signed) return `(div ${l} ${r})`;
           return `(jn_tdiv ${l} ${r})`;
         }
         case "%": {
           const ty = e.ty;
-          if (isIntType(ty) && !ty.signed) return `(mod ${l} ${r})`;
+          if (!e.mathOnly && isIntType(ty) && !ty.signed) return `(mod ${l} ${r})`;
           return `(jn_trem ${l} ${r})`;
         }
         case "==": return `(= ${l} ${r})`;
@@ -264,41 +266,84 @@ function emitIntExpr(e: VirExpr, targetBits: 32 | 64): string {
 }
 
 // ============================================================================
-// BitVec 模式表达式发射（含 130 位有符号数学溢出/停机扩展与 P-42 位级原语）
+// BitVec 模式表达式发射（含 RC2 动态有符号补码位宽数学扩展与 P-42 位级原语）
 // ============================================================================
 
-function extendToMathBv(e: VirExpr, targetBits: 32 | 64): string {
-  if (e.kind === "math_int") return bvConstSmt(e.value, MATH_BV_WIDTH);
-  if (e.kind === "int_lit") return bvConstSmt(e.value, MATH_BV_WIDTH);
-  if (e.kind === "char_lit") return bvConstSmt(BigInt(e.value), MATH_BV_WIDTH);
-  if (e.kind === "binary" && e.mathOnly) {
-    const l = extendToMathBv(e.left, targetBits);
-    const r = extendToMathBv(e.right, targetBits);
-    if (e.op === "+") return `(bvadd ${l} ${r})`;
-    if (e.op === "-") return `(bvsub ${l} ${r})`;
-    if (e.op === "*") return `(bvmul ${l} ${r})`;
+function requireMathWidth(e: VirExpr): number {
+  const res = inferMathBitWidth(e);
+  if (!res.ok) {
+    throw new Error(`内部错误：${res.reason}`);
   }
-  if (e.kind === "ite" && isMathExpr(e)) {
-    return `(ite ${emitBvExpr(e.cond, targetBits)} ${extendToMathBv(e.thenExpr, targetBits)} ${extendToMathBv(e.elseExpr, targetBits)})`;
-  }
-  const ty = virExprTy(e);
-  if (ty.kind === "char") {
-    return `((_ zero_extend ${MATH_BV_WIDTH - 32}) ${emitBvExpr(e, targetBits)})`;
-  }
-  if (!isIntType(ty)) {
-    throw new Error(`内部错误：extendToMathBv 收到非整型表达式 ${e.kind}`);
-  }
-  const inner = emitBvExpr(e, targetBits);
-  const diff = MATH_BV_WIDTH - ty.bits;
-  if (diff === 0) return inner;
-  return ty.signed ? `((_ sign_extend ${diff}) ${inner})` : `((_ zero_extend ${diff}) ${inner})`;
+  return res.bits;
 }
 
-function isMathExpr(e: VirExpr): boolean {
-  if (e.kind === "math_int") return true;
-  if (e.kind === "binary" && e.mathOnly === true) return true;
-  if (e.kind === "ite") return isMathExpr(e.thenExpr) || isMathExpr(e.elseExpr);
-  return false;
+function emitMathBv(e: VirExpr, width: number, targetBits: 32 | 64): string {
+  if (width > MATH_BV_MAX_WIDTH) {
+    throw new Error(`内部错误：emitMathBv 目标位宽 ${width} 超过上限 ${MATH_BV_MAX_WIDTH}`);
+  }
+  if (e.kind === "math_int" || e.kind === "int_lit") return bvConstSmt(e.value, width);
+  if (e.kind === "char_lit") return bvConstSmt(BigInt(e.value), width);
+  if (e.kind === "unary" && e.mathOnly) {
+    if (e.op === "-") {
+      return `(bvneg ${emitMathBv(e.operand, width, targetBits)})`;
+    }
+    throw new Error(`内部错误：emitMathBv 不支持一元运算符 ${e.op}`);
+  }
+  if (e.kind === "binary" && e.mathOnly) {
+    if (e.op === "+") {
+      return `(bvadd ${emitMathBv(e.left, width, targetBits)} ${emitMathBv(e.right, width, targetBits)})`;
+    }
+    if (e.op === "-") {
+      return `(bvsub ${emitMathBv(e.left, width, targetBits)} ${emitMathBv(e.right, width, targetBits)})`;
+    }
+    if (e.op === "*") {
+      return `(bvmul ${emitMathBv(e.left, width, targetBits)} ${emitMathBv(e.right, width, targetBits)})`;
+    }
+    if (e.op === "/" || e.op === "%") {
+      const wL = requireMathWidth(e.left);
+      const wR = requireMathWidth(e.right);
+      const opW = Math.max(width, wL + 1, wR);
+      if (opW > MATH_BV_MAX_WIDTH) {
+        throw new Error(`内部错误：mathOnly ${e.op} 运算位宽 ${opW} 超过上限 ${MATH_BV_MAX_WIDTH}`);
+      }
+      const l = emitMathBv(e.left, opW, targetBits);
+      const r = emitMathBv(e.right, opW, targetBits);
+      const smtOp = e.op === "/" ? "bvsdiv" : "bvsrem";
+      const res = `(${smtOp} ${l} ${r})`;
+      return opW === width ? res : `((_ extract ${width - 1} 0) ${res})`;
+    }
+    throw new Error(`内部错误：emitMathBv 不支持二元运算符 ${e.op}`);
+  }
+  if (e.kind === "ite" && isMathExpr(e)) {
+    return `(ite ${emitBvExpr(e.cond, targetBits)} ${emitMathBv(e.thenExpr, width, targetBits)} ${emitMathBv(e.elseExpr, width, targetBits)})`;
+  }
+  const ty = virExprTy(e);
+  if (ty.kind === "math_int") {
+    const inner = emitBvExpr(e, targetBits);
+    const diff = width - ty.bvBits;
+    if (diff < 0) {
+      throw new Error(`内部错误：emitMathBv 目标位宽 ${width} 小于 math_int 变量位宽 ${ty.bvBits}`);
+    }
+    return diff === 0 ? inner : `((_ sign_extend ${diff}) ${inner})`;
+  }
+  if (ty.kind === "char") {
+    const inner = emitBvExpr(e, targetBits);
+    const diff = width - 32;
+    if (diff < 0) {
+      throw new Error(`内部错误：emitMathBv 目标位宽 ${width} 小于 char 位宽 32`);
+    }
+    return diff === 0 ? inner : `((_ zero_extend ${diff}) ${inner})`;
+  }
+  if (!isIntType(ty)) {
+    throw new Error(`内部错误：emitMathBv 收到非整型表达式 ${e.kind}`);
+  }
+  const inner = emitBvExpr(e, targetBits);
+  const diff = width - ty.bits;
+  if (diff < 0) {
+    throw new Error(`内部错误：emitMathBv 目标位宽 ${width} 小于操作数位宽 ${ty.bits}`);
+  }
+  if (diff === 0) return inner;
+  return ty.signed ? `((_ sign_extend ${diff}) ${inner})` : `((_ zero_extend ${diff}) ${inner})`;
 }
 
 function alignShiftAmount(rhs: VirExpr, rhsTy: VirIntType, shiftWidth: number, targetBits: 32 | 64): string {
@@ -348,7 +393,7 @@ function emitBvExpr(e: VirExpr, targetBits: 32 | 64): string {
     case "int_lit":
       return bvConstSmt(e.value, e.ty.bits);
     case "math_int":
-      return bvConstSmt(e.value, MATH_BV_WIDTH);
+      return bvConstSmt(e.value, requireMathWidth(e));
     case "bool_lit":
       return e.value ? "true" : "false";
     case "char_lit":
@@ -358,6 +403,9 @@ function emitBvExpr(e: VirExpr, targetBits: 32 | 64): string {
     case "opaque_dummy":
       return `__jn_dummy_Elem_${sanitizeSortSuffix(e.name)}`;
     case "unary": {
+      if (e.mathOnly) {
+        return emitMathBv(e, requireMathWidth(e), targetBits);
+      }
       const op = emitBvExpr(e.operand, targetBits);
       if (e.op === "!") return `(not ${op})`;
       if (e.op === "-") return `(bvneg ${op})`;
@@ -369,21 +417,23 @@ function emitBvExpr(e: VirExpr, targetBits: 32 | 64): string {
       if (e.op === "||") return `(or ${emitBvExpr(e.left, targetBits)} ${emitBvExpr(e.right, targetBits)})`;
 
       if (e.mathOnly || isMathExpr(e.left) || isMathExpr(e.right)) {
-        const l = extendToMathBv(e.left, targetBits);
-        const r = extendToMathBv(e.right, targetBits);
-        switch (e.op) {
-          case "+": return `(bvadd ${l} ${r})`;
-          case "-": return `(bvsub ${l} ${r})`;
-          case "*": return `(bvmul ${l} ${r})`;
-          case "==": return `(= ${l} ${r})`;
-          case "!=": return `(not (= ${l} ${r}))`;
-          case "<": return `(bvslt ${l} ${r})`;
-          case "<=": return `(bvsle ${l} ${r})`;
-          case ">": return `(bvsgt ${l} ${r})`;
-          case ">=": return `(bvsge ${l} ${r})`;
-          default:
-            throw new Error(`内部错误：mathOnly 不支持运算符 ${e.op}`);
+        if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%") {
+          return emitMathBv(e, requireMathWidth(e), targetBits);
         }
+        if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
+          const commonW = Math.max(requireMathWidth(e.left), requireMathWidth(e.right));
+          const l = emitMathBv(e.left, commonW, targetBits);
+          const r = emitMathBv(e.right, commonW, targetBits);
+          switch (e.op) {
+            case "==": return `(= ${l} ${r})`;
+            case "!=": return `(not (= ${l} ${r}))`;
+            case "<": return `(bvslt ${l} ${r})`;
+            case "<=": return `(bvsle ${l} ${r})`;
+            case ">": return `(bvsgt ${l} ${r})`;
+            case ">=": return `(bvsge ${l} ${r})`;
+          }
+        }
+        throw new Error(`内部错误：mathOnly 不支持运算符 ${e.op}`);
       }
 
       if (e.op === "<<" || e.op === ">>") {
@@ -447,12 +497,13 @@ function emitBvExpr(e: VirExpr, targetBits: 32 | 64): string {
     }
     case "int_wrap": {
       const w = e.ty.bits;
-      const mathVal = extendToMathBv(e.operand, targetBits);
-      return `((_ extract ${w - 1} 0) ${mathVal})`;
+      const opW = Math.max(w, requireMathWidth(e.operand));
+      const mathVal = emitMathBv(e.operand, opW, targetBits);
+      return opW === w ? mathVal : `((_ extract ${w - 1} 0) ${mathVal})`;
     }
     case "ite": {
       if (isMathExpr(e)) {
-        return `(ite ${emitBvExpr(e.cond, targetBits)} ${extendToMathBv(e.thenExpr, targetBits)} ${extendToMathBv(e.elseExpr, targetBits)})`;
+        return emitMathBv(e, requireMathWidth(e), targetBits);
       }
       return `(ite ${emitBvExpr(e.cond, targetBits)} ${emitBvExpr(e.thenExpr, targetBits)} ${emitBvExpr(e.elseExpr, targetBits)})`;
     }

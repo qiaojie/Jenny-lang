@@ -29,9 +29,11 @@ import {
   coerceExprToType,
   freshTmp,
   getExprRoot,
+  isInSpec,
   isizeType,
   lookupLocal,
   makeGoal,
+  pushSpecWfCond,
   setExprRoot,
 } from "./vir_ctx.ts";
 import {
@@ -48,6 +50,7 @@ import {
   type VirStmt,
   type VirType,
   intTypeBounds,
+  isMathExpr,
   virExprTy,
 } from "./vir.ts";
 
@@ -405,7 +408,7 @@ export function emitSelectWithS6Range(
     index: absIndex,
     ty: elemTy,
   };
-  if (ctx.inSpecExpr) {
+  if (isInSpec(ctx)) {
     const rangeExpr = buildElemRangeConstraintExpr(selExpr, elemTy, ctx.adtState.defs);
     if (rangeExpr !== null && ctx.specElemAssumes !== null) {
       ctx.specElemAssumes.push(rangeExpr);
@@ -516,6 +519,10 @@ function makeIndexBoundsExpr(idx: VirExpr, len: VirExpr): VirExpr {
   return { kind: "binary", op: "&&", left: geZero, right: ltLen, ty: { kind: "bool" } };
 }
 
+function toFixedIsize(expr: VirExpr, isizeTy: VirIntType): VirExpr {
+  return isMathExpr(expr) ? { kind: "int_wrap", operand: expr, ty: isizeTy } : expr;
+}
+
 function addOffset(off: VirExpr, delta: VirExpr, ctx: FnLowerCtx): VirExpr {
   const isizeTy = isizeType(ctx);
   if (off.kind === "int_lit" && off.value === 0n) return delta;
@@ -537,37 +544,44 @@ export function lowerIndexExpr(e: IndexExpr, out: VirStmt[], ctx: FnLowerCtx): V
     }
     const loVal = coerceExprToType(ctx.ops.lowerExpr(e.index.left, out, ctx), isizeTy, e.index.left.span, ctx);
     const hiVal = coerceExprToType(ctx.ops.lowerExpr(e.index.right, out, ctx), isizeTy, e.index.right.span, ctx);
-    if (!ctx.inSpecExpr) {
-      const c1: VirExpr = { kind: "binary", op: "<=", left: { kind: "math_int", value: 0n }, right: loVal, ty: { kind: "bool" }, mathOnly: true };
-      const c2: VirExpr = { kind: "binary", op: "<=", left: loVal, right: hiVal, ty: { kind: "bool" }, mathOnly: true };
-      const c3: VirExpr = { kind: "binary", op: "<=", left: hiVal, right: seq.len, ty: { kind: "bool" }, mathOnly: true };
-      const bounds: VirExpr = {
-        kind: "binary",
-        op: "&&",
-        left: { kind: "binary", op: "&&", left: c1, right: c2, ty: { kind: "bool" } },
-        right: c3,
-        ty: { kind: "bool" },
-      };
+    const c1: VirExpr = { kind: "binary", op: "<=", left: { kind: "math_int", value: 0n }, right: loVal, ty: { kind: "bool" }, mathOnly: true };
+    const c2: VirExpr = { kind: "binary", op: "<=", left: loVal, right: hiVal, ty: { kind: "bool" }, mathOnly: true };
+    const c3: VirExpr = { kind: "binary", op: "<=", left: hiVal, right: seq.len, ty: { kind: "bool" }, mathOnly: true };
+    const bounds: VirExpr = {
+      kind: "binary",
+      op: "&&",
+      left: { kind: "binary", op: "&&", left: c1, right: c2, ty: { kind: "bool" } },
+      right: c3,
+      ty: { kind: "bool" },
+    };
+    if (isInSpec(ctx)) {
+      pushSpecWfCond(ctx, bounds);
+    } else {
       out.push({
         kind: "assert",
         goal: makeGoal(ctx, "slice_index_bounds", e.span, "区间切片边界检查: 0 <= lo <= hi <= len", bounds),
       });
     }
-    const newOff = addOffset(seq.off, loVal, ctx);
-    const newLen: VirExpr = { kind: "binary", op: "-", left: hiVal, right: loVal, ty: isizeTy };
+    const loFixed = toFixedIsize(loVal, isizeTy);
+    const hiFixed = toFixedIsize(hiVal, isizeTy);
+    const newOff = addOffset(seq.off, loFixed, ctx);
+    const newLen: VirExpr = { kind: "binary", op: "-", left: hiFixed, right: loFixed, ty: isizeTy };
     const roSliceTy: Extract<VirType, { kind: "slice" }> = { kind: "slice", elem: seq.elemTy, mutable: false };
     return makeViewSliceExpr(newOff, newLen, roSliceTy, seq.root, ctx);
   }
 
   // 2. 单点下标 v[i]
   const idxVal = coerceExprToType(ctx.ops.lowerExpr(e.index, out, ctx), isizeTy, e.index.span, ctx);
-  if (!ctx.inSpecExpr) {
+  const idxBounds = makeIndexBoundsExpr(idxVal, seq.len);
+  if (isInSpec(ctx)) {
+    pushSpecWfCond(ctx, idxBounds);
+  } else {
     out.push({
       kind: "assert",
-      goal: makeGoal(ctx, "index_bounds", e.span, "下标越界检查: 0 <= i < len", makeIndexBoundsExpr(idxVal, seq.len)),
+      goal: makeGoal(ctx, "index_bounds", e.span, "下标越界检查: 0 <= i < len", idxBounds),
     });
   }
-  const absIdx = addOffset(seq.off, idxVal, ctx);
+  const absIdx = addOffset(seq.off, toFixedIsize(idxVal, isizeTy), ctx);
   return emitSelectWithS6Range(seq.root, absIdx, seq.elemTy, e.span, out, ctx);
 }
 
@@ -672,61 +686,64 @@ export function lowerViewSliceOp(
   const startVal = coerceExprToType(ctx.ops.lowerExpr(startExpr, out, ctx), isizeTy, startExpr.span, ctx);
   const countVal = coerceExprToType(ctx.ops.lowerExpr(countExpr, out, ctx), isizeTy, countExpr.span, ctx);
 
-  if (!ctx.inSpecExpr) {
-    // 1. BAD_LENGTH：0 <= count
-    const badLenPred: VirExpr = {
-      kind: "binary",
-      op: "<=",
-      left: { kind: "math_int", value: 0n },
-      right: countVal,
-      ty: { kind: "bool" },
-      mathOnly: true,
-    };
+  // 1. BAD_LENGTH：0 <= count
+  const badLenPred: VirExpr = {
+    kind: "binary",
+    op: "<=",
+    left: { kind: "math_int", value: 0n },
+    right: countVal,
+    ty: { kind: "bool" },
+    mathOnly: true,
+  };
+  // 2. INDEX_OUT_OF_BOUNDS：0 <= start && start <= v.len && start + count <= v.len
+  const cStartGe0: VirExpr = {
+    kind: "binary",
+    op: "<=",
+    left: { kind: "math_int", value: 0n },
+    right: startVal,
+    ty: { kind: "bool" },
+    mathOnly: true,
+  };
+  const cStartLeLen: VirExpr = {
+    kind: "binary",
+    op: "<=",
+    left: startVal,
+    right: seq.len,
+    ty: { kind: "bool" },
+    mathOnly: true,
+  };
+  const sumStartCount: VirExpr = {
+    kind: "binary",
+    op: "+",
+    left: startVal,
+    right: countVal,
+    ty: isizeTy,
+    mathOnly: true,
+  };
+  const cEndLeLen: VirExpr = {
+    kind: "binary",
+    op: "<=",
+    left: sumStartCount,
+    right: seq.len,
+    ty: { kind: "bool" },
+    mathOnly: true,
+  };
+  const idxBoundsPred: VirExpr = {
+    kind: "binary",
+    op: "&&",
+    left: { kind: "binary", op: "&&", left: cStartGe0, right: cStartLeLen, ty: { kind: "bool" } },
+    right: cEndLeLen,
+    ty: { kind: "bool" },
+  };
+
+  if (isInSpec(ctx)) {
+    pushSpecWfCond(ctx, badLenPred);
+    pushSpecWfCond(ctx, idxBoundsPred);
+  } else {
     out.push({
       kind: "assert",
       goal: makeGoal(ctx, "slice_bad_length", span, "切片长度非负检查: 0 <= count (BAD_LENGTH)", badLenPred),
     });
-
-    // 2. INDEX_OUT_OF_BOUNDS：0 <= start && start <= v.len && start + count <= v.len
-    const cStartGe0: VirExpr = {
-      kind: "binary",
-      op: "<=",
-      left: { kind: "math_int", value: 0n },
-      right: startVal,
-      ty: { kind: "bool" },
-      mathOnly: true,
-    };
-    const cStartLeLen: VirExpr = {
-      kind: "binary",
-      op: "<=",
-      left: startVal,
-      right: seq.len,
-      ty: { kind: "bool" },
-      mathOnly: true,
-    };
-    const sumStartCount: VirExpr = {
-      kind: "binary",
-      op: "+",
-      left: startVal,
-      right: countVal,
-      ty: isizeTy,
-      mathOnly: true,
-    };
-    const cEndLeLen: VirExpr = {
-      kind: "binary",
-      op: "<=",
-      left: sumStartCount,
-      right: seq.len,
-      ty: { kind: "bool" },
-      mathOnly: true,
-    };
-    const idxBoundsPred: VirExpr = {
-      kind: "binary",
-      op: "&&",
-      left: { kind: "binary", op: "&&", left: cStartGe0, right: cStartLeLen, ty: { kind: "bool" } },
-      right: cEndLeLen,
-      ty: { kind: "bool" },
-    };
     out.push({
       kind: "assert",
       goal: makeGoal(
@@ -739,9 +756,11 @@ export function lowerViewSliceOp(
     });
   }
 
-  const newOff = addOffset(seq.off, startVal, ctx);
+  const startFixed = toFixedIsize(startVal, isizeTy);
+  const countFixed = toFixedIsize(countVal, isizeTy);
+  const newOff = addOffset(seq.off, startFixed, ctx);
   const resTy: Extract<VirType, { kind: "slice" }> = { kind: "slice", elem: seq.elemTy, mutable: resultMutable };
-  return makeViewSliceExpr(newOff, countVal, resTy, seq.root, ctx);
+  return makeViewSliceExpr(newOff, countFixed, resTy, seq.root, ctx);
 }
 
 /** 降级 v.split_at_mut(mid) -> (mut []T, mut []T) */
@@ -759,25 +778,23 @@ export function lowerViewSplitAtMut(
   const isizeTy = isizeType(ctx);
   const midVal = coerceExprToType(ctx.ops.lowerExpr(midExpr, out, ctx), isizeTy, midExpr.span, ctx);
 
-  if (!ctx.inSpecExpr) {
-    const cGe0: VirExpr = { kind: "binary", op: "<=", left: { kind: "math_int", value: 0n }, right: midVal, ty: { kind: "bool" }, mathOnly: true };
-    const cLeLen: VirExpr = { kind: "binary", op: "<=", left: midVal, right: seq.len, ty: { kind: "bool" }, mathOnly: true };
+  const cGe0: VirExpr = { kind: "binary", op: "<=", left: { kind: "math_int", value: 0n }, right: midVal, ty: { kind: "bool" }, mathOnly: true };
+  const cLeLen: VirExpr = { kind: "binary", op: "<=", left: midVal, right: seq.len, ty: { kind: "bool" }, mathOnly: true };
+  const splitBounds: VirExpr = { kind: "binary", op: "&&", left: cGe0, right: cLeLen, ty: { kind: "bool" } };
+  if (isInSpec(ctx)) {
+    pushSpecWfCond(ctx, splitBounds);
+  } else {
     out.push({
       kind: "assert",
-      goal: makeGoal(
-        ctx,
-        "slice_index_bounds",
-        span,
-        "split_at_mut 分割点越界检查: 0 <= mid <= len",
-        { kind: "binary", op: "&&", left: cGe0, right: cLeLen, ty: { kind: "bool" } },
-      ),
+      goal: makeGoal(ctx, "slice_index_bounds", span, "split_at_mut 分割点越界检查: 0 <= mid <= len", splitBounds),
     });
   }
 
+  const midFixed = toFixedIsize(midVal, isizeTy);
   const mutSliceTy: Extract<VirType, { kind: "slice" }> = { kind: "slice", elem: seq.elemTy, mutable: true };
-  const head = makeViewSliceExpr(seq.off, midVal, mutSliceTy, seq.root, ctx);
-  const tailOff = addOffset(seq.off, midVal, ctx);
-  const tailLen: VirExpr = { kind: "binary", op: "-", left: seq.len, right: midVal, ty: isizeTy };
+  const head = makeViewSliceExpr(seq.off, midFixed, mutSliceTy, seq.root, ctx);
+  const tailOff = addOffset(seq.off, midFixed, ctx);
+  const tailLen: VirExpr = { kind: "binary", op: "-", left: seq.len, right: midFixed, ty: isizeTy };
   const tail = makeViewSliceExpr(tailOff, tailLen, mutSliceTy, seq.root, ctx);
 
   const tupTy = registerTupleAdt([mutSliceTy, mutSliceTy], ctx.adtState);
@@ -801,6 +818,9 @@ export function lowerViewSwap(
   out: VirStmt[],
   ctx: FnLowerCtx,
 ): VirExpr {
+  if (isInSpec(ctx)) {
+    throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式内禁止调用有副作用的 swap", span);
+  }
   const seq = resolveSeqTarget(recvExpr, out, ctx);
   if (!seq.mutable) {
     throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "swap 要求独占可变切片 mut []T 或可变定长数组 [N]T", span);
@@ -846,9 +866,9 @@ export function lowerViewGetOpt(
   const optTy = registerOptionAdt(seq.elemTy, ctx.adtState);
   const ids = optionAdtIds(seq.elemTy);
   const inBounds = makeIndexBoundsExpr(iVal, seq.len);
-  const absIdx = addOffset(seq.off, iVal, ctx);
+  const absIdx = addOffset(seq.off, toFixedIsize(iVal, isizeTy), ctx);
 
-  if (ctx.inSpecExpr) {
+  if (isInSpec(ctx)) {
     const sel: VirExpr = { kind: "array_select", array: arrayStorageRef(ctx, seq.root), index: absIdx, ty: seq.elemTy };
     const rangeExpr = buildElemRangeConstraintExpr(sel, seq.elemTy, ctx.adtState.defs);
     if (rangeExpr !== null && ctx.specElemAssumes !== null) {

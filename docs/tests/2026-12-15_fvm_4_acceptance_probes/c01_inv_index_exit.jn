@@ -1,0 +1,35 @@
+@verify("contracts")
+fn idx_inv_bad(s: []i64) -> i64 {
+    var i: isize = 0
+    while i < s.len()
+        invariant 0 <= i && i <= s.len()
+        invariant s[i] == s[i]
+    {
+        i += 1
+    }
+    return 0
+}
+
+@verify("contracts")
+fn idx_inv_ok(s: []i64) -> i64 {
+    var i: isize = 0
+    while i < s.len()
+        invariant 0 <= i && i <= s.len()
+        invariant i == s.len() || s[i] == s[i]
+    {
+        i += 1
+    }
+    return 0
+}
+
+@verify("full")
+fn dec_idx_exit_ok(s: []i64) -> i64 {
+    var i: isize = 0
+    while i < s.len()
+        invariant 0 <= i && i <= s.len()
+        decreases s.len() - i + 0 * s[0]
+    {
+        i += 1
+    }
+    return 0
+}

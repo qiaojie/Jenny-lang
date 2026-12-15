@@ -40,7 +40,11 @@ import {
   exprResultType,
   freshTmp,
   getExprRoot,
+  isInSpec,
+  makeImpliesVir,
+  pushSpecWfCond,
   setExprRoot,
+  withSpecWfScope,
 } from "./vir_ctx.ts";
 import {
   type ViewRootTree,
@@ -449,7 +453,7 @@ export function lowerStandaloneIsTest(e: IsTestExpr, out: VirStmt[], ctx: FnLowe
   const targetVal = ctx.ops.lowerExpr(e.target, out, ctx);
   const targetTy = virExprTy(targetVal);
   const targetRoot = getExprRoot(ctx, targetVal);
-  if (ctx.inSpecExpr) {
+  if (isInSpec(ctx)) {
     return buildPatternPlan(targetVal, targetTy, e.pattern, ctx, targetRoot).cond;
   }
   const tmp = freshTmp(ctx, "is_scrut");
@@ -654,13 +658,13 @@ export function lowerGuardStmtPat(st: GuardStmt, out: VirStmt[], ctx: FnLowerCtx
 export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
   const resTy = exprResultType(e, ctx);
 
-  // 1. 规约上下文（ensures / requires / invariant）：降为纯嵌套 ite 表达式，零语句发射
-  if (ctx.inSpecExpr) {
+  // 1. 规约上下文（ensures / requires / invariant）：降为纯嵌套 ite 表达式，零语句发射，按臂可达前件守卫回并 wf
+  if (isInSpec(ctx)) {
     const scrutVal = ctx.ops.lowerExpr(e.scrutinee, out, ctx);
     const scrutTy = virExprTy(scrutVal);
     const scrutRoot = getExprRoot(ctx, scrutVal);
 
-    const lowerSpecArms = (idx: number): VirExpr => {
+    const lowerSpecArms = (idx: number, priorFailed: VirExpr): VirExpr => {
       if (idx >= e.arms.length) {
         return defaultDummyExpr(resTy, ctx.adtState.defs);
       }
@@ -683,29 +687,42 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
       ctx.substMap = mergedSubst;
       let guardCond: VirExpr = { kind: "bool_lit", value: true };
       let bodyVal: VirExpr;
+      let armCond: VirExpr;
       try {
+        const matchPrefix = andExpr(priorFailed, plan.cond);
         if (arm.guard !== null) {
-          guardCond = ctx.ops.lowerExpr(arm.guard, out, ctx);
-        }
-        if (arm.body.kind === "Block") {
-          if (arm.body.stmts.length > 0 || arm.body.tail === null) {
-            throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 match 分支块仅支持纯尾表达式", arm.body.span);
+          const gScoped = withSpecWfScope(ctx, () => ctx.ops.lowerExpr(arm.guard!, out, ctx));
+          guardCond = gScoped.value;
+          if (gScoped.wf !== null) {
+            pushSpecWfCond(ctx, makeImpliesVir(matchPrefix, gScoped.wf));
           }
-          bodyVal = ctx.ops.lowerExpr(arm.body.tail, out, ctx);
-        } else {
-          bodyVal = ctx.ops.lowerExpr(arm.body, out, ctx);
+        }
+        armCond = andExpr(plan.cond, guardCond);
+        const armReach = andExpr(priorFailed, armCond);
+        const bScoped = withSpecWfScope(ctx, () => {
+          if (arm.body.kind === "Block") {
+            if (arm.body.stmts.length > 0 || arm.body.tail === null) {
+              throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "规约表达式中的 match 分支块仅支持纯尾表达式", arm.body.span);
+            }
+            return ctx.ops.lowerExpr(arm.body.tail, out, ctx);
+          }
+          return ctx.ops.lowerExpr(arm.body, out, ctx);
+        });
+        bodyVal = bScoped.value;
+        if (bScoped.wf !== null) {
+          pushSpecWfCond(ctx, makeImpliesVir(armReach, bScoped.wf));
         }
       } finally {
         ctx.substMap = savedSubst;
       }
 
       const typedBody = coerceExprToType(bodyVal, resTy, arm.span, ctx);
-      const armCond = andExpr(plan.cond, guardCond);
 
       if (idx === e.arms.length - 1 && arm.guard === null) {
         return typedBody;
       }
-      const elseVal = lowerSpecArms(idx + 1);
+      const nextPriorFailed = andExpr(priorFailed, { kind: "unary", op: "!", operand: armCond, ty: { kind: "bool" } });
+      const elseVal = lowerSpecArms(idx + 1, nextPriorFailed);
       const iteRes: VirExpr = {
         kind: "ite",
         cond: armCond,
@@ -720,7 +737,7 @@ export function lowerMatchExpr(e: MatchExpr, out: VirStmt[], ctx: FnLowerCtx): V
       return iteRes;
     };
 
-    return lowerSpecArms(0);
+    return lowerSpecArms(0, { kind: "bool_lit", value: true });
   }
 
   // 2. 常规函数体：降为结构化 if/else 链（不注入盲目 assume(false)）
@@ -880,8 +897,13 @@ export function lowerNullCoalesce(e: BinaryExpr, out: VirStmt[], ctx: FnLowerCtx
   const ids = optionAdtIds(lhsTy.inner);
   const resTy = exprResultType(e, ctx);
 
-  if (ctx.inSpecExpr) {
-    const rhs = coerceExprToType(ctx.ops.lowerExpr(e.right, out, ctx), resTy, e.right.span, ctx);
+  if (isInSpec(ctx)) {
+    const rhsScoped = withSpecWfScope(ctx, () => ctx.ops.lowerExpr(e.right, out, ctx));
+    const rhs = coerceExprToType(rhsScoped.value, resTy, e.right.span, ctx);
+    if (rhsScoped.wf !== null) {
+      const isNone: VirExpr = { kind: "adt_is", adtId: ids.adtId, ctorName: ids.noneCtor, target: lhs };
+      pushSpecWfCond(ctx, makeImpliesVir(isNone, rhsScoped.wf));
+    }
     const rawSome: VirExpr = setExprRoot(
       ctx,
       { kind: "adt_field", adtId: ids.adtId, selectorName: ids.valSel, target: lhs, ty: lhsTy.inner },

@@ -43,7 +43,7 @@ export interface VerifyOptions {
   readonly parseError?: string;
 }
 
-/** 验证目标分类（对齐设计文档 §3.2 + 附录 D MC1） */
+/** 验证目标分类（对齐设计文档 §3.2 + 附录 D MC1 + fv_hardening v2.1 组件 1B） */
 export type GoalKind =
   | "arith_overflow"
   | "div_by_zero"
@@ -53,6 +53,7 @@ export type GoalKind =
   | "slice_bad_length"
   | "uncheck_bounds"
   | "builtin_precond"
+  | "spec_wf"
   | "callee_requires"
   | "loop_inv_base"
   | "loop_inv_inductive"
