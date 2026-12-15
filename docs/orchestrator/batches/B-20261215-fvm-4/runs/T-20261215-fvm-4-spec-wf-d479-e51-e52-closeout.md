@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-fvm-4
-- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：72ac6308
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 17m27s（Agent 17m27s + 测试 0s）；消耗：agy 561.0k · claude 5.59M ($3.11)
+- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：4c55a347
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 56m57s（Agent 48m59s + 测试 7m58s）；消耗：agy 2.15M · claude 5.59M ($3.11)
 
 ## 状态迁移
 
@@ -16,10 +16,18 @@
 | 2026-12-15 14:01:31 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout 与独立 worktree，先做第 0 步 |
 | 2026-12-15 14:13:16 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 e7db9c62 并推送 |
 | 2026-12-15 14:19:08 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-15 14:58:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a2f910b3 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 1m51s · regress 6m7s · regress --catalog 0s；合计 7m58s
+- verify：通过 @52cd6b0b（第 1 次，478.2s；regress 52/52）
+
+## 任务告知与需留意事项
+
+- 顺手根治基线隐藏的 BitVec 档循环/函数 decreases 快照位宽失配问题（引入内部 VirMathIntType 承载 d0_i 与 $fn_dec0_i，含 32 位目标字长实跑锁）。
+- 接入 spec_wf/Fm2/Fm6 后 std.slice.ops 副本实证 6 个公开函数的目标数微调为 (7, 11, 6, 7, 7, 5)，64/32 位均在 7–22ms 内全数证毕。
+- 本单触及 compiler/tools/regress.ts（命中 E16X_FULL_TRIGGERS），自检已补跑 spec_corpus --cross-check 5 遍 + 16 条 CLI 抽检 0 差异；独立验收将按规则升档跑 regress --full。
 
 ## 流程摩擦
 
