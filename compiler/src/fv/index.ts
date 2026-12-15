@@ -15,37 +15,48 @@ import { emitSmtScript } from "./smt_emit.ts";
 import {
   DEFAULT_RLIMIT,
   DEFAULT_TIMEOUT_MS,
+  Z3IncrementalSession,
   probeZ3,
-  solveEmittedScript,
 } from "./solver_proc.ts";
 import { buildTcbSummary, formatTcbReportLines } from "./tcb.ts";
 import type {
   FunctionVerifyReport,
   FunctionVerifyStatus,
   FvDiagnostic,
+  FvWarning,
   GoalReport,
   InlineRecord,
   StructVerifyReport,
   StructVerifyStatus,
   TcbEntry,
   TcbSummary,
+  VacuityStatus,
   VerificationReport,
   VerificationStatus,
   VerifyLevel,
   VerifyOptions,
 } from "./types.ts";
+import {
+  isBlockingVacuityWarning,
+  resolveTopVerificationStatus,
+  runVacuityCheckOnSession,
+  shouldRunVacuityCheck,
+} from "./vacuity.ts";
 import { generatePassiveVc } from "./vcgen.ts";
+import type { VirExpr, VirFn, VirStmt, VirType } from "./vir.ts";
 import type { CalleeVerifyOutcome } from "./vir_ctx.ts";
 import { analyzeProgramForVerify, lowerPlannedTarget } from "./vir_lower.ts";
 
 export type {
   FunctionVerifyReport,
   FvDiagnostic,
+  FvWarning,
   GoalReport,
   InlineRecord,
   StructVerifyReport,
   TcbEntry,
   TcbSummary,
+  VacuityStatus,
   VerificationReport,
   VerifyLevel,
   VerifyOptions,
@@ -64,6 +75,7 @@ export function parseVerifyArgs(args: readonly string[]): VerifyOptions {
   let rlimit: number | undefined;
   let z3Bin: string | undefined;
   let tcbReport = false;
+  let denyVacuous = false;
   let json = false;
   let parseError: string | undefined;
 
@@ -73,6 +85,8 @@ export function parseVerifyArgs(args: readonly string[]): VerifyOptions {
       all = true;
     } else if (a === "--tcb-report") {
       tcbReport = true;
+    } else if (a === "--deny-vacuous") {
+      denyVacuous = true;
     } else if (a === "--json") {
       json = true;
     } else if (a === "--fn") {
@@ -185,9 +199,250 @@ export function parseVerifyArgs(args: readonly string[]): VerifyOptions {
     ...(rlimit !== undefined ? { rlimit } : {}),
     ...(z3Bin !== undefined ? { z3Bin } : {}),
     ...(tcbReport ? { tcbReport } : {}),
+    ...(denyVacuous ? { denyVacuous } : {}),
     ...(json ? { json } : {}),
     ...(parseError !== undefined ? { parseError } : {}),
   };
+}
+
+// ============================================================================
+// 设计卡 FC-10（Q1=A）：校验 never 仅出现在顶层函数返回类型，其余位置一律失败关闭
+// ============================================================================
+
+function virTypeContainsNever(ty: VirType): boolean {
+  switch (ty.kind) {
+    case "never":
+      return true;
+    case "slice":
+    case "array":
+    case "array_storage":
+      return virTypeContainsNever(ty.elem);
+    case "option":
+      return virTypeContainsNever(ty.inner);
+    case "tuple":
+      return ty.items.some(virTypeContainsNever);
+    case "struct":
+      return ty.fields.some((f) => virTypeContainsNever(f.ty));
+    case "enum":
+      return ty.variants.some((v) => v.payload.some(virTypeContainsNever));
+    default:
+      return false;
+  }
+}
+
+function virExprContainsNever(e: VirExpr): boolean {
+  switch (e.kind) {
+    case "int_lit":
+    case "math_int":
+    case "bool_lit":
+    case "char_lit":
+      return false;
+    case "var":
+    case "opaque_dummy":
+      return virTypeContainsNever(e.ty);
+    case "unary":
+    case "int_wrap":
+      return virTypeContainsNever(e.ty) || virExprContainsNever(e.operand);
+    case "binary":
+      return virTypeContainsNever(e.ty) || virExprContainsNever(e.left) || virExprContainsNever(e.right);
+    case "cast":
+      return (
+        virTypeContainsNever(e.ty) ||
+        virTypeContainsNever(e.fromTy) ||
+        virTypeContainsNever(e.toTy) ||
+        virExprContainsNever(e.operand)
+      );
+    case "ite":
+      return (
+        virTypeContainsNever(e.ty) ||
+        virExprContainsNever(e.cond) ||
+        virExprContainsNever(e.thenExpr) ||
+        virExprContainsNever(e.elseExpr)
+      );
+    case "adt_ctor":
+      return virTypeContainsNever(e.ty) || e.args.some(virExprContainsNever);
+    case "adt_field":
+      return virTypeContainsNever(e.ty) || virExprContainsNever(e.target);
+    case "adt_is":
+      return virExprContainsNever(e.target);
+    case "array_select":
+      return virTypeContainsNever(e.ty) || virExprContainsNever(e.array) || virExprContainsNever(e.index);
+    case "array_store":
+      return (
+        virTypeContainsNever(e.ty) ||
+        virExprContainsNever(e.array) ||
+        virExprContainsNever(e.index) ||
+        virExprContainsNever(e.value)
+      );
+    case "array_const":
+      return virTypeContainsNever(e.ty) || virTypeContainsNever(e.elemTy) || virExprContainsNever(e.value);
+    case "uf_call":
+      return (
+        virTypeContainsNever(e.ty) ||
+        e.argTys.some(virTypeContainsNever) ||
+        e.args.some(virExprContainsNever)
+      );
+    case "bit_op":
+      return virTypeContainsNever(e.ty) || e.args.some(virExprContainsNever);
+  }
+}
+
+function validateStmtsNoNever(
+  stmts: readonly VirStmt[],
+  fnIsNeverRet: boolean,
+  inInlineScope: boolean,
+): { readonly reason: string; readonly span: VirFn["span"] } | null {
+  for (const st of stmts) {
+    switch (st.kind) {
+      case "decl":
+        if (virTypeContainsNever(st.ty) || virExprContainsNever(st.init)) {
+          return { reason: `局部声明 \`${st.name}\` 含 never 类型`, span: st.span };
+        }
+        break;
+      case "assign":
+        if (virExprContainsNever(st.value)) {
+          return { reason: `赋值目标 \`${st.target}\` 右值含 never 类型`, span: st.span };
+        }
+        break;
+      case "havoc":
+        for (const t of st.targets) {
+          if (virTypeContainsNever(t.ty)) {
+            return { reason: `调用返回值或 havoc 变量 \`${t.name}\` 含 never 类型`, span: st.span };
+          }
+        }
+        break;
+      case "assert":
+        if (virExprContainsNever(st.goal.expr)) {
+          return { reason: `断言目标 \`${st.goal.label}\` 含 never 类型`, span: st.goal.span };
+        }
+        break;
+      case "assume":
+        if (virExprContainsNever(st.expr)) {
+          return { reason: "路径 assume 表达式含 never 类型", span: st.span };
+        }
+        break;
+      case "if": {
+        if (virExprContainsNever(st.cond)) {
+          return { reason: "if 条件表达式含 never 类型", span: st.span };
+        }
+        const tBad = validateStmtsNoNever(st.thenStmts, fnIsNeverRet, inInlineScope);
+        if (tBad !== null) return tBad;
+        const eBad = validateStmtsNoNever(st.elseStmts, fnIsNeverRet, inInlineScope);
+        if (eBad !== null) return eBad;
+        break;
+      }
+      case "block": {
+        const bBad = validateStmtsNoNever(st.stmts, fnIsNeverRet, inInlineScope);
+        if (bBad !== null) return bBad;
+        break;
+      }
+      case "inline_scope": {
+        if (st.retTy !== null && virTypeContainsNever(st.retTy)) {
+          return { reason: "有界内联被调函数返回类型含 never", span: st.span };
+        }
+        const iBad = validateStmtsNoNever(st.body, fnIsNeverRet, true);
+        if (iBad !== null) return iBad;
+        break;
+      }
+      case "while": {
+        const cBad = validateStmtsNoNever(st.condStmts, fnIsNeverRet, inInlineScope);
+        if (cBad !== null) return cBad;
+        if (virExprContainsNever(st.cond)) {
+          return { reason: "while 条件表达式含 never 类型", span: st.span };
+        }
+        for (const inv of st.invariants) {
+          if (virExprContainsNever(inv.expr) || (inv.wf !== undefined && inv.wf !== null && virExprContainsNever(inv.wf))) {
+            return { reason: "循环 invariant 含 never 类型", span: inv.span };
+          }
+        }
+        for (const dec of st.decreases ?? []) {
+          if (virExprContainsNever(dec.expr) || (dec.wf !== undefined && dec.wf !== null && virExprContainsNever(dec.wf))) {
+            return { reason: "循环 decreases 含 never 类型", span: dec.span };
+          }
+        }
+        const bBad = validateStmtsNoNever(st.body, fnIsNeverRet, inInlineScope);
+        if (bBad !== null) return bBad;
+        break;
+      }
+      case "for_range": {
+        if (virTypeContainsNever(st.itemTy)) {
+          return { reason: "for 循环变量类型含 never", span: st.span };
+        }
+        const lBad = validateStmtsNoNever(st.loStmts, fnIsNeverRet, inInlineScope);
+        if (lBad !== null) return lBad;
+        const hBad = validateStmtsNoNever(st.hiStmts, fnIsNeverRet, inInlineScope);
+        if (hBad !== null) return hBad;
+        if (virExprContainsNever(st.lo) || virExprContainsNever(st.hi)) {
+          return { reason: "for 区间端点含 never 类型", span: st.span };
+        }
+        for (const inv of st.invariants) {
+          if (virExprContainsNever(inv.expr) || (inv.wf !== undefined && inv.wf !== null && virExprContainsNever(inv.wf))) {
+            return { reason: "for 循环 invariant 含 never 类型", span: inv.span };
+          }
+        }
+        for (const dec of st.decreases ?? []) {
+          if (virExprContainsNever(dec.expr) || (dec.wf !== undefined && dec.wf !== null && virExprContainsNever(dec.wf))) {
+            return { reason: "for 循环 decreases 含 never 类型", span: dec.span };
+          }
+        }
+        const bBad = validateStmtsNoNever(st.body, fnIsNeverRet, inInlineScope);
+        if (bBad !== null) return bBad;
+        break;
+      }
+      case "return":
+        if (!inInlineScope && fnIsNeverRet && st.value !== null) {
+          return { reason: "-> never 函数体中存在带值 return/尾表达式", span: st.span };
+        }
+        if (st.value !== null && virExprContainsNever(st.value)) {
+          return { reason: "return 表达式含 never 类型", span: st.span };
+        }
+        break;
+      case "break":
+      case "continue":
+        break;
+    }
+  }
+  return null;
+}
+
+export function validateNeverReturnOnly(fn: VirFn): FvDiagnostic | null {
+  const fail = (reason: string, span: VirFn["span"]): FvDiagnostic => ({
+    code: "FV_UNSUPPORTED_CONSTRUCT",
+    message: `Phase 1 仅支持 \`never\` 作为函数顶层返回类型（${reason}）`,
+    span,
+    fnKey: fn.fnKey,
+  });
+
+  for (const p of fn.params) {
+    if (virTypeContainsNever(p.ty)) return fail(`形参 \`${p.name}\` 含 never 类型`, p.span);
+  }
+  for (const r of fn.roots) {
+    if (virTypeContainsNever(r.elem)) return fail(`底层存储根 \`${r.root}\` 元素含 never 类型`, fn.span);
+  }
+  for (const uf of fn.ufDecls) {
+    if (virTypeContainsNever(uf.retTy) || uf.argTys.some(virTypeContainsNever)) {
+      return fail(`未解释函数 \`${uf.name}\` 签名含 never 类型`, fn.span);
+    }
+  }
+  for (const def of fn.adtDefs) {
+    for (const ctor of def.ctors) {
+      for (const f of ctor.fields) {
+        if (virTypeContainsNever(f.ty)) return fail(`ADT \`${def.displayName}\` 字段 \`${f.fieldName}\` 含 never 类型`, fn.span);
+      }
+    }
+  }
+  for (const req of fn.requires) {
+    if (virExprContainsNever(req.expr)) return fail("requires 子句含 never 类型", req.span);
+  }
+  for (const ens of fn.ensures) {
+    if (virExprContainsNever(ens.expr)) return fail("ensures 子句含 never 类型", ens.span);
+  }
+  for (const dec of fn.decreases ?? []) {
+    if (virExprContainsNever(dec.expr)) return fail("decreases 子句含 never 类型", dec.span);
+  }
+  const bodyBad = validateStmtsNoNever(fn.body, fn.retTy.kind === "never", false);
+  if (bodyBad !== null) return fail(bodyBad.reason, bodyBad.span);
+  return null;
 }
 
 function collectTargetEntries(targetPath: string): readonly string[] {
@@ -258,6 +513,7 @@ function makeReport(params: {
   readonly tcbEntries: readonly TcbEntry[];
   readonly inlineRecords: readonly InlineRecord[];
   readonly structs?: readonly StructVerifyReport[];
+  readonly denyVacuous?: boolean;
   readonly errors: readonly FvDiagnostic[];
 }): VerificationReport {
   let verifiedCount = 0;
@@ -265,12 +521,20 @@ function makeReport(params: {
   let unknownCount = 0;
   let unsupportedCount = 0;
   let trustedCount = 0;
+  let vacuousCount = 0;
+  let vacuousDeniedCount = 0;
+  const allWarnings: FvWarning[] = [];
   for (const fn of params.functions) {
     if (fn.status === "verified") verifiedCount += 1;
     else if (fn.status === "falsified") falsifiedCount += 1;
     else if (fn.status === "inconclusive") unknownCount += 1;
     else if (fn.status === "unsupported") unsupportedCount += 1;
     else if (fn.status === "trusted") trustedCount += 1;
+    if (fn.vacuityStatus === "vacuous") vacuousCount += 1;
+    for (const w of fn.warnings ?? []) {
+      allWarnings.push(w);
+      if (isBlockingVacuityWarning(w)) vacuousDeniedCount += 1;
+    }
   }
   const tcb = buildTcbSummary(params.tcbEntries, params.inlineRecords);
   return {
@@ -286,11 +550,16 @@ function makeReport(params: {
     unknownCount,
     unsupportedCount,
     trustedCount,
+    warningCount: allWarnings.length,
+    vacuousCount,
+    vacuousDeniedCount,
+    ...(params.denyVacuous ? { denyVacuous: true } : {}),
     elapsedMs: params.elapsedMs,
     functions: params.functions,
     tcb_assumptions: params.tcbEntries,
     tcb,
     ...(params.structs !== undefined && params.structs.length > 0 ? { structs: params.structs } : {}),
+    warnings: allWarnings,
     errors: params.errors,
   };
 }
@@ -335,7 +604,7 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
         {
           code: "FV_INVALID_ARGS",
           message:
-            "用法：jenny verify <file-or-dir> [--level=panic_free|contracts|full] [--all] [--fn <name>] [--target-bits=32|64] [--timeout-ms=<n>] [--rlimit=<n>] [--z3-bin=<path>] [--tcb-report] [--json]",
+            "用法：jenny verify <file-or-dir> [--level=panic_free|contracts|full] [--all] [--fn <name>] [--target-bits=32|64] [--timeout-ms=<n>] [--rlimit=<n>] [--z3-bin=<path>] [--tcb-report] [--deny-vacuous] [--json]",
         },
       ],
     });
@@ -477,6 +746,8 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
           elapsedMs: 0,
           goals: [],
           errors: [],
+          warnings: [],
+          vacuityStatus: "skipped",
         });
         continue;
       }
@@ -494,19 +765,66 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
           elapsedMs: 0,
           goals: [],
           errors: [item.outcome.diag],
+          warnings: [],
+          vacuityStatus: "skipped",
         });
         continue;
       }
 
       const vir = item.outcome.vir;
+      // 设计卡 FC-10（Q1=A）：拦截非顶层返回位的 never，确保绝不在后续通道触发内部断言
+      const neverErr = validateNeverReturnOnly(vir);
+      if (neverErr !== null) {
+        calleeOutcomes.set(item.fnKey, { status: "unsupported", level: item.level });
+        fnReports.push({
+          fnKey: item.fnKey,
+          moduleKey: item.moduleKey,
+          name: item.name,
+          span: item.span,
+          level: item.level,
+          encoding: "int",
+          status: "unsupported",
+          elapsedMs: 0,
+          goals: [],
+          errors: [neverErr],
+          warnings: [],
+          vacuityStatus: "skipped",
+        });
+        continue;
+      }
+
       allTcb.push(...vir.tcbEntries);
       allInlines.push(...vir.inlineRecords);
 
       const cfg = cutLoopsToCfg(vir);
       const vc = generatePassiveVc(cfg);
       const smt = emitSmtScript(vc);
+      const needsVacuity = shouldRunVacuityCheck(vc);
 
       if (smt.goals.length === 0) {
+        let vacStatus: VacuityStatus = "skipped";
+        let vacWarnings: readonly FvWarning[] = [];
+        let vacElapsedMs: number | undefined;
+        // 零目标路径（如无 invariant 的 -> never 带 ensures）：按需探测 Z3；无 Z3 时仅记 inconclusive，绝不把整份报告判 solver_error
+        if (needsVacuity) {
+          const z3Check = ensureZ3();
+          if (!z3Check.ok) {
+            vacStatus = "inconclusive";
+          } else {
+            const session = new Z3IncrementalSession(
+              { z3Bin: z3Check.bin, timeoutMs, rlimit },
+              smt.preambleLines,
+            );
+            try {
+              const vacRes = await runVacuityCheckOnSession(vc, session);
+              vacStatus = vacRes.vacuityStatus;
+              vacWarnings = vacRes.warnings;
+              vacElapsedMs = vacRes.elapsedMs;
+            } finally {
+              session.close();
+            }
+          }
+        }
         calleeOutcomes.set(item.fnKey, { status: "verified", level: item.level });
         fnReports.push({
           fnKey: item.fnKey,
@@ -519,6 +837,9 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
           elapsedMs: Date.now() - fnT0,
           goals: [],
           errors: [],
+          warnings: vacWarnings,
+          vacuityStatus: vacStatus,
+          ...(vacElapsedMs !== undefined ? { vacuityElapsedMs: vacElapsedMs } : {}),
           ...(vir.inlineRecords.length > 0 ? { inlinedHelpers: vir.inlineRecords } : {}),
         });
         continue;
@@ -538,15 +859,33 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
           tcbEntries: allTcb,
           inlineRecords: allInlines,
           structs: structReports,
+          ...(opts.denyVacuous ? { denyVacuous: true } : {}),
           errors: [...allTopErrors, z3Check.err],
         });
       }
 
-      const rawResults = await solveEmittedScript(smt, {
-        z3Bin: z3Check.bin,
-        timeoutMs,
-        rlimit,
-      });
+      const session = new Z3IncrementalSession(
+        { z3Bin: z3Check.bin, timeoutMs, rlimit },
+        smt.preambleLines,
+      );
+      const rawResults = [];
+      let vacStatus: VacuityStatus = "skipped";
+      let vacWarnings: readonly FvWarning[] = [];
+      let vacElapsedMs: number | undefined;
+      try {
+        for (const g of smt.goals) {
+          rawResults.push(await session.queryGoal(g.goal.id, g.assertionLine));
+        }
+        const allGoalsVerified = rawResults.every((r) => r.status === "verified");
+        if (allGoalsVerified && needsVacuity) {
+          const vacRes = await runVacuityCheckOnSession(vc, session);
+          vacStatus = vacRes.vacuityStatus;
+          vacWarnings = vacRes.warnings;
+          vacElapsedMs = vacRes.elapsedMs;
+        }
+      } finally {
+        session.close();
+      }
 
       const goalReports: GoalReport[] = [];
       let hasFalsified = false;
@@ -613,6 +952,9 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
         elapsedMs: Date.now() - fnT0,
         goals: goalReports,
         errors: [],
+        warnings: vacWarnings,
+        vacuityStatus: vacStatus,
+        ...(vacElapsedMs !== undefined ? { vacuityElapsedMs: vacElapsedMs } : {}),
         ...(vir.inlineRecords.length > 0 ? { inlinedHelpers: vir.inlineRecords } : {}),
       });
     }
@@ -647,26 +989,23 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
     }
   }
 
-  // 4. 汇总顶层状态与退出码（0 全证毕；1 证伪/静态错/不支持；2 Z3 缺失/超时/unknown）
+  // 4. 汇总顶层状态与退出码（优先级：falsified(1) > unsupported(1) > inconclusive(2) > vacuous(1) > verified(0)）
   const hasUnsupported = allTopErrors.length > 0 || fnReports.some((f) => f.status === "unsupported");
   const hasFalsified = fnReports.some((f) => f.status === "falsified");
   const hasInconclusive = fnReports.some((f) => f.status === "inconclusive");
-
-  let status: VerificationStatus;
-  let exitCode: 0 | 1 | 2;
-  if (hasFalsified) {
-    status = "falsified";
-    exitCode = 1;
-  } else if (hasUnsupported) {
-    status = "unsupported";
-    exitCode = 1;
-  } else if (hasInconclusive) {
-    status = "inconclusive";
-    exitCode = 2;
-  } else {
-    status = "verified";
-    exitCode = 0;
+  let vacuousDeniedCount = 0;
+  for (const f of fnReports) {
+    for (const w of f.warnings ?? []) {
+      if (isBlockingVacuityWarning(w)) vacuousDeniedCount += 1;
+    }
   }
+  const { status, exitCode } = resolveTopVerificationStatus({
+    hasFalsified,
+    hasUnsupported,
+    hasInconclusive,
+    denyVacuous: opts.denyVacuous ?? false,
+    vacuousDeniedCount,
+  });
 
   return makeReport({
     target: opts.target,
@@ -680,6 +1019,7 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
     tcbEntries: allTcb,
     inlineRecords: allInlines,
     structs: structReports,
+    ...(opts.denyVacuous ? { denyVacuous: true } : {}),
     errors: allTopErrors,
   });
 }
@@ -690,8 +1030,10 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
 
 export function formatVerificationReportText(report: VerificationReport, showTcbReport: boolean): string {
   const lines: string[] = [];
+  const warnCount = report.warningCount ?? (report.warnings?.length ?? 0);
+  const warnPart = warnCount > 0 ? `，警告 ${warnCount}` : "";
   lines.push(
-    `jenny verify (${report.targetBits}-bit${report.z3Version !== null ? `, ${report.z3Version}` : ""})：状态=${report.status}，通过 ${report.verifiedCount}，证伪 ${report.falsifiedCount}，未决 ${report.unknownCount}，不支持 ${report.unsupportedCount}，信任 ${report.trustedCount}（${report.elapsedMs}ms）`,
+    `jenny verify (${report.targetBits}-bit${report.z3Version !== null ? `, ${report.z3Version}` : ""})：状态=${report.status}，通过 ${report.verifiedCount}，证伪 ${report.falsifiedCount}，未决 ${report.unknownCount}，不支持 ${report.unsupportedCount}，信任 ${report.trustedCount}${warnPart}（${report.elapsedMs}ms）`,
   );
 
   for (const err of report.errors) {
@@ -711,7 +1053,21 @@ export function formatVerificationReportText(report: VerificationReport, showTcb
 
   for (const fn of report.functions) {
     if (fn.status === "verified") {
-      lines.push(`  ✓ ${fn.fnKey} [${fn.level}/${fn.encoding}] (${fn.goals.length} 目标，${fn.elapsedMs}ms)`);
+      const vacTag = fn.vacuityStatus === "inconclusive" ? " [空洞检测未决]" : "";
+      lines.push(`  ✓ ${fn.fnKey} [${fn.level}/${fn.encoding}] (${fn.goals.length} 目标，${fn.elapsedMs}ms)${vacTag}`);
+      for (const w of fn.warnings ?? []) {
+        const loc = `${w.span.file}:${w.span.startLine}:${w.span.startCol}`;
+        const exemptPart = w.exemptReason !== undefined ? ` [豁免: ${w.exemptReason}]` : "";
+        lines.push(`    ⚠ [${w.code}] ${loc}${exemptPart} — ${w.message}`);
+        if (w.tcbAttribution !== undefined && w.tcbAttribution.length > 0) {
+          for (const t of w.tcbAttribution) {
+            const calleePart = t.calleeFnKey !== undefined ? ` -> ${t.calleeFnKey}` : "";
+            lines.push(
+              `        TCB 归因：[${t.kind}] ${t.fnKey}${calleePart} (${t.span.file}:${t.span.startLine}:${t.span.startCol}) — "${t.reason}"`,
+            );
+          }
+        }
+      }
       continue;
     }
     if (fn.status === "trusted") {

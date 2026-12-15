@@ -1,0 +1,21 @@
+trait UExt: NonView {
+  fn half(self) -> Self?
+  fn dbl(self) -> Self
+}
+impl UExt for u64 {
+  pub fn half(self) -> Self? { if self == 0 { return null } return self / 2 }
+  pub fn dbl(self) -> Self { return self + self }
+}
+impl UExt for u32 {
+  pub fn half(self) -> Self? { if self == 0 { return null } return self / 2 }
+  pub fn dbl(self) -> Self { return self + self }
+}
+fn main() -> i64 {
+  val arr: [6]i64 = [6]i64 { fill: 1 }
+  val s: []i64 = arr[0..6]
+  val n: usize = s.len().as<usize>()
+  val h: usize = n.half() ?? usize { 0 }
+  val z: usize = usize { 0 }.half() ?? usize { 99 }
+  val k: u64 = 21
+  return h.dbl().as<i64>() * 1000 + z.as<i64>() + k.dbl().as<i64>() * 100000
+}

@@ -15,7 +15,7 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
-import type { GoalKind } from "./types.ts";
+import type { GoalKind, TcbEntry } from "./types.ts";
 import {
   type VirCfg,
   type VirExpr,
@@ -48,8 +48,16 @@ export interface VcGoalQuery {
   readonly visibleVars: ReadonlyMap<string, string>;
 }
 
+/** unverified_ensures 注入的 assume 前后可达变量对（供 FVM-5 TCB 机械依赖归因判定 sat -> unsat） */
+export interface TcbAssumeTransition {
+  readonly tcb: TcbEntry;
+  readonly beforeReachVar: string;
+  readonly afterReachVar: string;
+}
+
 export interface PassiveVcProgram {
   readonly fn: VirFn;
+  readonly cfg: VirCfg;
   readonly vars: readonly SsaVarDecl[];
   readonly varMap: ReadonlyMap<string, SsaVarDecl>;
   /** 顶层路径/赋值/phi 等式与守卫公理（不含待证目标的否定） */
@@ -58,6 +66,14 @@ export interface PassiveVcProgram {
   readonly goals: readonly VcGoalQuery[];
   /** 函数入参：源码参数名 -> 入口 SSA 变量名 */
   readonly inputVars: ReadonlyMap<string, string>;
+  /** 入口 requires 与 pub struct_invariant 假设完成后的可达布尔变量（切分失败关闭时为 null） */
+  readonly entryPostRequiresReachVar: string | null;
+  /** 全部顶层正常返回锚点（isFnNormalReturn === true）块尾的可达布尔变量列表 */
+  readonly normalReturnReachVars: readonly string[];
+  /** 每个基本块进入时（执行 block.ops 之前）的起始可达布尔变量映射 */
+  readonly blockStartReachVars: ReadonlyMap<string, string>;
+  /** 全部 unverified_ensures 注入 assume 的前后可达转移记录 */
+  readonly tcbAssumeTransitions: readonly TcbAssumeTransition[];
 }
 
 interface IncomingEdge {
@@ -233,6 +249,18 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
   const inputVars = new Map<string, string>();
   const varTypes = new Map<string, VirType>();
   const versionMap = new Map<string, number>();
+  const blockStartReachVars = new Map<string, string>();
+  const normalReturnReachVars: string[] = [];
+  const tcbAssumeTransitions: TcbAssumeTransition[] = [];
+  let entryPostRequiresReachVar: string | null = null;
+
+  const unverifiedTcbBySpan = new Map<SourceSpan, TcbEntry[]>();
+  for (const t of fn.tcbEntries) {
+    if (t.kind !== "unverified_ensures") continue;
+    const list = unverifiedTcbBySpan.get(t.span);
+    if (list !== undefined) list.push(t);
+    else unverifiedTcbBySpan.set(t.span, [t]);
+  }
 
   const allocSsa = (
     baseName: string,
@@ -364,8 +392,15 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
       }
     }
 
+    // 记录基本块起始可达变量（在 block.ops 之前，保证循环体与循环退出块不受块内后续语句污染）
+    blockStartReachVars.set(block.id, curReach);
+    if (block.id === cfg.entry && cfg.entryPrefixValid && cfg.entryAfterRequiresOpCount === 0) {
+      entryPostRequiresReachVar = curReach;
+    }
+
     // 3. 顺次被动化基本块内操作
-    for (const op of block.ops) {
+    for (let opIdx = 0; opIdx < block.ops.length; opIdx += 1) {
+      const op = block.ops[opIdx]!;
       switch (op.kind) {
         case "assign": {
           varTypes.set(op.target, op.ty);
@@ -394,6 +429,7 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
           break;
         }
         case "assume": {
+          const prevReach = curReach;
           const cond = substExpr(op.expr, env);
           const nextReach = allocSsa(`reach_${block.id}_a`, { kind: "bool" }, null, false, null, false);
           axioms.push({
@@ -404,6 +440,12 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
             ty: { kind: "bool" },
           });
           curReach = nextReach;
+          const tcbHits = unverifiedTcbBySpan.get(op.span);
+          if (tcbHits !== undefined) {
+            for (const tcb of tcbHits) {
+              tcbAssumeTransitions.push({ tcb, beforeReachVar: prevReach, afterReachVar: nextReach });
+            }
+          }
           break;
         }
         case "assert": {
@@ -432,6 +474,13 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
           break;
         }
       }
+      if (block.id === cfg.entry && cfg.entryPrefixValid && opIdx + 1 === cfg.entryAfterRequiresOpCount) {
+        entryPostRequiresReachVar = curReach;
+      }
+    }
+
+    if (block.term.kind === "halt" && block.term.isFnNormalReturn === true) {
+      normalReturnReachVars.push(curReach);
     }
 
     // 4. 派发出边路径条件与环境快照
@@ -474,10 +523,15 @@ export function generatePassiveVc(cfg: VirCfg): PassiveVcProgram {
 
   return {
     fn,
+    cfg,
     vars,
     varMap,
     axioms,
     goals: indexed.map((x) => x.g),
     inputVars,
+    entryPostRequiresReachVar,
+    normalReturnReachVars,
+    blockStartReachVars,
+    tcbAssumeTransitions,
   };
 }

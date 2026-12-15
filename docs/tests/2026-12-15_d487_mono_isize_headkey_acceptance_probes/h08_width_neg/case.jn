@@ -1,0 +1,9 @@
+trait Only64 { fn o(self) -> i64 }
+impl Only64 for i64 { pub fn o(self) -> i64 { return 64 } }
+trait OnlyMk { fn mk(v: Self) -> Self }
+impl OnlyMk for i64 { pub fn mk(v: Self) -> Self { return v } }
+fn main() -> i64 {
+  val a: isize = isize { 0 }
+  val b: isize = isize.mk(isize { 1 })
+  return a.o() + b.as<i64>()
+}

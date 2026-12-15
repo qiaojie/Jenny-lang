@@ -25,6 +25,7 @@ import {
   type VirFn,
   type VirGoal,
   type VirIntType,
+  type VirLoopMeta,
   type VirRootStorage,
   type VirStmt,
   type VirType,
@@ -67,6 +68,7 @@ interface CutCtx {
   curBlock: MutableBlock;
   readonly loopStack: LoopTargets[];
   readonly inlineRetStack: InlineRetTarget[];
+  readonly loops: VirLoopMeta[];
 }
 
 function newBlock(ctx: CutCtx, prefix: string): MutableBlock {
@@ -236,6 +238,46 @@ function makeImplies(a: VirExpr, b: VirExpr): VirExpr {
 // 通用四步循环剪切核心（供 while 与去糖后 for 共用）
 // ============================================================================
 
+/** 判断语句列表是否无状态/控制流副作用（仅允许纯 assert，供编译期常量循环界判定使用） */
+function isSideEffectFreeStmts(stmts: readonly VirStmt[]): boolean {
+  for (const st of stmts) {
+    if (st.kind !== "assert") return false;
+  }
+  return true;
+}
+
+/** 判断 VIR 表达式是否完全由编译期字面量与纯算子构成（不含 var / array / uf_call / opaque_dummy） */
+function isPureConstVirExpr(e: VirExpr): boolean {
+  switch (e.kind) {
+    case "int_lit":
+    case "math_int":
+    case "bool_lit":
+    case "char_lit":
+      return true;
+    case "var":
+    case "array_select":
+    case "array_store":
+    case "array_const":
+    case "uf_call":
+    case "opaque_dummy":
+      return false;
+    case "unary":
+    case "cast":
+    case "int_wrap":
+      return isPureConstVirExpr(e.operand);
+    case "binary":
+      return isPureConstVirExpr(e.left) && isPureConstVirExpr(e.right);
+    case "ite":
+      return isPureConstVirExpr(e.cond) && isPureConstVirExpr(e.thenExpr) && isPureConstVirExpr(e.elseExpr);
+    case "adt_ctor":
+    case "bit_op":
+      return e.args.every(isPureConstVirExpr);
+    case "adt_field":
+    case "adt_is":
+      return isPureConstVirExpr(e.target);
+  }
+}
+
 interface CutLoopSpec {
   readonly span: SourceSpan;
   readonly condStmts: readonly VirStmt[];
@@ -251,6 +293,8 @@ interface CutLoopSpec {
   readonly body: readonly VirStmt[];
   /** 可选步进语句（仅 for 循环存在：continue 与 body 末尾均先执行步进，再进收尾检验块，封堵 S10） */
   readonly stepStmts: readonly VirStmt[];
+  /** 循环界/条件是否为编译期常量（供 FVM-5 FV_VACUOUS_LOOP_BODY 跳过 0..0 / while false 噪音） */
+  readonly isConstBound: boolean;
 }
 
 function emitFm6ImplicitChecks(
@@ -384,6 +428,14 @@ function cutLoop(spec: CutLoopSpec, ctx: CutCtx): void {
   const bodyBlock = newBlock(ctx, "loop_body");
   const exitEdgeBlock = newBlock(ctx, "loop_exit_cond");
   const exitMergeBlock = newBlock(ctx, "loop_exit");
+
+  ctx.loops.push({
+    span: spec.span,
+    bodyBlockId: bodyBlock.id,
+    exitMergeBlockId: exitMergeBlock.id,
+    hasUserInvariant: spec.userInvariants.length > 0,
+    isConstBound: spec.isConstBound,
+  });
 
   terminate(ctx.curBlock, {
     kind: "branch",
@@ -555,6 +607,11 @@ function cutForRange(st: Extract<VirStmt, { kind: "for_range" }>, ctx: CutCtx): 
         span: st.span,
       },
     ];
+    const isConstBound =
+      isSideEffectFreeStmts(st.loStmts) &&
+      isSideEffectFreeStmts(st.hiStmts) &&
+      isPureConstVirExpr(st.lo) &&
+      isPureConstVirExpr(st.hi);
     const extraMod = new Map<string, VirType>([[st.itemName, ty]]);
     cutLoop(
       {
@@ -567,6 +624,7 @@ function cutForRange(st: Extract<VirStmt, { kind: "for_range" }>, ctx: CutCtx): 
         extraModifies: extraMod,
         body: st.body,
         stepStmts,
+        isConstBound,
       },
       ctx,
     );
@@ -620,6 +678,11 @@ function cutForRange(st: Extract<VirStmt, { kind: "for_range" }>, ctx: CutCtx): 
       span: st.span,
     },
   ];
+  const isConstBound =
+    isSideEffectFreeStmts(st.loStmts) &&
+    isSideEffectFreeStmts(st.hiStmts) &&
+    isPureConstVirExpr(st.lo) &&
+    isPureConstVirExpr(st.hi);
   const extraMod = new Map<string, VirType>([
     [st.itemName, ty],
     [doneVar, boolTy],
@@ -636,6 +699,7 @@ function cutForRange(st: Extract<VirStmt, { kind: "for_range" }>, ctx: CutCtx): 
       extraModifies: extraMod,
       body: st.body,
       stepStmts,
+      isConstBound,
     },
     ctx,
   );
@@ -728,6 +792,7 @@ function cutStmts(stmts: readonly VirStmt[], ctx: CutCtx): void {
             extraModifies: new Map(),
             body: st.body,
             stepStmts: [],
+            isConstBound: isSideEffectFreeStmts(st.condStmts) && isPureConstVirExpr(st.cond),
           },
           ctx,
         );
@@ -764,7 +829,7 @@ function cutStmts(stmts: readonly VirStmt[], ctx: CutCtx): void {
           }
           terminate(ctx.curBlock, { kind: "goto", target: topInline.exitBlock });
         } else {
-          terminate(ctx.curBlock, { kind: "halt" });
+          terminate(ctx.curBlock, { kind: "halt", isFnNormalReturn: true });
         }
         break;
       }
@@ -847,6 +912,72 @@ function topoSortBlocks(entryId: string, blocks: readonly MutableBlock[]): reado
 // 公共入口：VirFn -> 无环 VirCfg
 // ============================================================================
 
+/**
+ * 精确切分 VirFn.body 开头属于“入口初始化 + pub fn 入口 struct_invariant 假设 + requires 前置”的直线前缀长度
+ * （对应 vir_lower.ts:2656–2743 四段顺序发射；绝不吞入函数体首句 @trusted/被调方 assume）。
+ */
+function computeEntryPrefixLen(fn: VirFn): { readonly ok: boolean; readonly count: number } {
+  const initDeclNames = new Set<string>();
+  const paramSpans = new Set<SourceSpan>();
+  for (const p of fn.params) {
+    paramSpans.add(p.span);
+    if (p.ty.kind === "slice") {
+      initDeclNames.add(p.name);
+      initDeclNames.add(`$old_elems_${p.name}`);
+    }
+    if (p.oldName !== null) {
+      initDeclNames.add(p.oldName);
+    }
+  }
+
+  let idx = 0;
+  // Phase 0 & 1：切片描述符初始化与 mut 参数 old$ 快照 decl
+  while (idx < fn.body.length) {
+    const st = fn.body[idx]!;
+    if (st.kind === "decl" && initDeclNames.has(st.name)) {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+
+  // Phase 2：pub fn 入口 struct_invariant assume（span 严格与某入参 p.span 引用同一）
+  while (idx < fn.body.length) {
+    const st = fn.body[idx]!;
+    if (st.kind === "assume" && paramSpans.has(st.span)) {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+
+  // Phase 3：按声明序匹配全部入口 requires（允许中间夹杂同条 requires 的 localAssumes 与 spec_wf assert）
+  if (fn.requires.length > 0) {
+    let reqIdx = 0;
+    while (idx < fn.body.length && reqIdx < fn.requires.length) {
+      const st = fn.body[idx]!;
+      if (st.kind === "assume") {
+        idx += 1;
+        if (st.expr === fn.requires[reqIdx]!.expr) {
+          reqIdx += 1;
+        }
+        continue;
+      }
+      if (st.kind === "assert" && st.goal.kind === "spec_wf") {
+        idx += 1;
+        continue;
+      }
+      // 未匹配完全部 requires 即遇其他语句：失败关闭（不在残缺前缀上运行查询 ①）
+      return { ok: false, count: 0 };
+    }
+    if (reqIdx !== fn.requires.length) {
+      return { ok: false, count: 0 };
+    }
+  }
+
+  return { ok: true, count: idx };
+}
+
 export function cutLoopsToCfg(fn: VirFn): VirCfg {
   const varTypes = new Map<string, VirType>();
   for (const p of fn.params) {
@@ -876,11 +1007,29 @@ export function cutLoopsToCfg(fn: VirFn): VirCfg {
     curBlock: entry,
     loopStack: [],
     inlineRetStack: [],
+    loops: [],
   };
 
-  cutStmts(fn.body, ctx);
+  const prefixRes = computeEntryPrefixLen(fn);
+  let entryPrefixValid = false;
+  let entryAfterRequiresOpCount = 0;
+  if (prefixRes.ok) {
+    cutStmts(fn.body.slice(0, prefixRes.count), ctx);
+    // 入口前缀切分防线：断言切完前缀后仍处于单一未终结 entry 块且未新建基本块
+    if (ctx.curBlock.id === entry.id && ctx.blocks.length === 1 && !isTerminated(entry)) {
+      entryPrefixValid = true;
+      entryAfterRequiresOpCount = entry.ops.length;
+    }
+    cutStmts(fn.body.slice(prefixRes.count), ctx);
+  } else {
+    cutStmts(fn.body, ctx);
+  }
+
   if (!isTerminated(ctx.curBlock)) {
-    terminate(ctx.curBlock, { kind: "halt" });
+    terminate(
+      ctx.curBlock,
+      fn.retTy.kind === "never" ? { kind: "halt" } : { kind: "halt", isFnNormalReturn: true },
+    );
   }
 
   const sorted = topoSortBlocks(entry.id, ctx.blocks);
@@ -888,5 +1037,8 @@ export function cutLoopsToCfg(fn: VirFn): VirCfg {
     fn,
     entry: entry.id,
     blocks: sorted,
+    entryAfterRequiresOpCount,
+    entryPrefixValid,
+    loops: ctx.loops,
   };
 }

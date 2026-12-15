@@ -1,0 +1,17 @@
+trait Step: NonView {
+  fn step(self) -> Self
+  fn score(self) -> i64
+}
+impl Step for i64 { pub fn step(self) -> Self { return self + 1 } pub fn score(self) -> i64 { return self } }
+impl Step for i32 { pub fn step(self) -> Self { return self + 2 } pub fn score(self) -> i64 { return self.as<i64>() } }
+impl Step for u64 { pub fn step(self) -> Self { return self + 3 } pub fn score(self) -> i64 { return self.as<i64>() } }
+impl Step for u32 { pub fn step(self) -> Self { return self + 4 } pub fn score(self) -> i64 { return self.as<i64>() } }
+fn twice<T: Step>(x: T) -> i64 { return x.step().step().score() }
+struct Holder<T: Step> { v: T }
+impl<T: Step> Holder<T> {
+  pub fn go(self) -> i64 { return self.v.step().score() }
+}
+fn main() -> i64 {
+  val h: Holder<usize> = Holder { v: usize { 10 } }
+  return twice(isize { 5 }) * 1000 + twice(usize { 7 }) + h.go() * 1000000
+}

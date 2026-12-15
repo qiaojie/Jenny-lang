@@ -1,0 +1,14 @@
+module axioms
+
+@trusted("bogus axiom")
+pub fn bogus() -> void {
+}
+
+@trusted("harmless")
+pub fn fine(x: i64) -> i64 {
+    return 0
+}
+
+pub fn calc(x: i64) -> i64 {
+    return x
+}

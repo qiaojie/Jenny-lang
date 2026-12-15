@@ -1,0 +1,21 @@
+@verify("contracts")
+fn die(x: i64) -> never
+    ensures false
+{
+    while true
+        invariant true
+    {
+    }
+}
+
+// H26 语句位调用 -> never 被调方
+@verify("contracts")
+fn h26_stmt_call(x: i64) -> i64
+    ensures result == 1
+{
+    if x < 0 {
+        die(x)
+    }
+    return 1
+}
+

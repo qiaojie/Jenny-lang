@@ -5,5 +5,12 @@
     1055767000,
     1055768000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 1055767000,
+      "task_id": "T-20261215-fvm-5-vacuity-check-deny-vacuous",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T09:52:48.501Z"
+    }
+  ]
 }

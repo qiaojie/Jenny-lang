@@ -60,6 +60,8 @@ function sortOfType(ty: VirType, mode: SmtEncodingMode, targetBits: 32 | 64): st
     case "bool":
     case "unit":
       return "Bool";
+    case "never":
+      throw new Error("内部错误：never 仅允许作为顶层函数返回类型，不应声明 SMT 变量");
     case "int":
       return mode === "bitvec" ? `(_ BitVec ${ty.bits})` : "Int";
     case "math_int":
