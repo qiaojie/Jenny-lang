@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
+| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §1 红线 / 要求物理 0 重叠严禁触碰 compiler/src/fv/** / 实测 comp | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 | P02 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2–§4 编写口径 / 要求以 P-06 v2.2 为权威上位依据但正文摘要多处偏离 / 实核发现 | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 | P03 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*：P06-2 第 0 步全链路触点扫描已 | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
-| P04 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 验收线退回（含健全性缺陷 1 个，自主返工）：R1（健全性，必修）：修正 verify/ownership/flow.ts case "interp" 与 fr | 高 | 待处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
+| P04 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 验收线退回（含健全性缺陷 1 个，自主返工）：R1（健全性，必修）：修正 verify/ownership/flow.ts case "interp" 与 fr | 高 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -100,6 +100,12 @@
 - **做了什么**：本轮返工已根治独立验收指出的全部三项问题：删掉了插值槽里整段剥离外层调用预约的逻辑，改用既有的两阶段只读预订仅放行流式汇聚里的瞬时只读调用，让槽内可变借用、移交和赋值都与普通写法严格同判，堵死了 UAF 健全性漏洞；同时将常量初值里写插值串统一改为解析期报 E0105 与规范对齐，并把流式汇聚属性判定收敛到唯一入口且补齐了参考执行与 C99 对配对蓝图文件属性和成员导入的读取。新增 6 条单分支反例语料与配对蓝图双后端单测后，主控自检 52 项回归全绿、影响面零意外，已补全返工汇总与台账轨迹待独立验收复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m36s · 测试耗时 8m3s · Token 441.8k（in 388.2k / out 53.5k / think 26.9k / cache 18.05M） · 3 轮
 - **相关产出**：提交 `469146ac` · [docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [docs/handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
+
+#### 步骤 8：主控预检与全量回归（2026-12-15 17:09:09 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m14s
+- **相关产出**：提交 `dd674473`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,8 +113,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-p06-2-stringbuf-fmt-interp-literals · P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h1m（Agent 2h21m + 测试 40m9s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h8m（Agent 2h21m + 测试 46m23s）
 - **累计 Token 与费用**：agy 5.79M · claude 17.09M ($6.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [详细流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
 - **需你留意的任务事项（共 6 项）**：

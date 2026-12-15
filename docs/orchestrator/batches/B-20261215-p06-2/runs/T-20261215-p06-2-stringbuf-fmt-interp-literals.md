@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-p06-2
-- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：4a65ca72
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h1m（Agent 2h21m + 测试 40m9s）；消耗：agy 5.79M · claude 17.09M ($6.79)
+- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：dd674473
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h8m（Agent 2h21m + 测试 46m23s）；消耗：agy 5.79M · claude 17.09M ($6.79)
 
 ## 状态迁移
 
@@ -20,14 +20,15 @@
 | 2026-12-15 16:26:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
 | 2026-12-15 16:43:08 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-15 17:02:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 469146ac |
+| 2026-12-15 17:09:09 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m51s · regress 6m12s · regress --catalog 0s；合计 8m3s
 - verify：通过 @4be704c2（第 1 次，483.5s；regress 52/52）
-- 预检分步耗时：preflight 2m23s · regress 6m15s · regress --catalog 0s；合计 8m38s
+- 预检分步耗时：preflight 6s · regress 6m8s · regress --catalog 0s；合计 6m14s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 57s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 25s · fuzz --gc-fault 12s；合计 1m35s
 - regress --full --fast：52/52（全量复用 PREFLIGHT 在 cd4115c2 上的实测；E16x --full --fast 本次实跑通过）
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173（+2） | 39 | 13 |
