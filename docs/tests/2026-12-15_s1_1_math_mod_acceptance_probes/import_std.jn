@@ -1,0 +1,23 @@
+// H11 (acceptance line): manifest-less single file with `import std`. Trait methods and module-qualified
+// `std.math.*` members must resolve through the root facade; `const` / `const { ... }` must accept the
+// re-exported `const fn`s and constants.
+import std
+
+const K_DIV: i64 = std.math.div_euclid(i64 { -7 }, i64 { 4 })
+const K_TAU: f64 = std.math.PI * 2.0
+const K_LCM: u64 = std.math.lcm(u64 { 12 }, u64 { 18 }) ?? 0
+const K_LERP: f64 = std.math.lerp(2.0, 10.0, 0.25)
+
+pub fn main() {
+  val a: i64 = -7
+  assert(a.div_euclid(4) == K_DIV && K_DIV == -2)
+  assert(a.rem_euclid(4) == const { std.math.rem_euclid(i64 { -7 }, i64 { 4 }) })
+  assert(K_TAU == std.math.TAU)
+  assert(K_LCM == 36 && K_LERP == 4.0)
+  assert((2.0).lerp(10.0, 0.25) == K_LERP)
+  val u: usize = 48
+  assert(u.gcd(18) == usize { 6 } && u.ilog2() == 5)
+  val s: isize = 17
+  assert(s.next_power_of_two() == isize { 32 } && isize { 16 }.is_power_of_two())
+  assert(std.math.PI.to_degrees().approx_eq(180.0, 1e-13))
+}

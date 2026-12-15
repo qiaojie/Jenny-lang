@@ -1,0 +1,50 @@
+// H13 (acceptance line): contract and arithmetic faults of the free functions must survive the forwarding
+// layer. Every `f*` entry MUST fault (debug and --release, jrt and C99); `ok_*` are non-faulting neighbours.
+import std.math
+
+fn i(x: i64) -> i64 {
+  return x
+}
+
+fn u(x: u64) -> u64 {
+  return x
+}
+
+fn d(x: f64) -> f64 {
+  return x
+}
+
+pub fn f1_ilog2_zero() -> i64 {
+  return u(0).ilog2().as<i64>()
+}
+
+pub fn f2_div_euclid_min_neg1() -> i64 {
+  return i(i64.MIN).div_euclid(i(-1))
+}
+
+pub fn f3_div_euclid_zero() -> i64 {
+  return i(7).div_euclid(i(0))
+}
+
+pub fn f4_rem_euclid_zero() -> i64 {
+  return i(-7).rem_euclid(i(0))
+}
+
+pub fn f5_clamp_inverted() -> i64 {
+  return i(3).clamp(i(5), i(-5))
+}
+
+pub fn f6_approx_eq_negative_eps() -> bool {
+  return d(1.0).approx_eq(d(1.0), d(-1.0))
+}
+
+pub fn f7_float_clamp_inverted() -> f64 {
+  return d(1.0).clamp(d(2.0), d(-2.0))
+}
+
+pub fn ok_neighbours() {
+  assert(u(1).ilog2() == 0)
+  assert(i(i64.MIN).rem_euclid(i(-1)) == 0)
+  assert(i(3).clamp(i(5), i(5)) == 5)
+  assert(d(1.0).approx_eq(d(1.0), d(0.0)))
+}

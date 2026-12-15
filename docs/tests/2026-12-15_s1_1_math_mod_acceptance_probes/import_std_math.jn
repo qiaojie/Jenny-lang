@@ -1,0 +1,48 @@
+// H12 (acceptance line): manifest-less single file with `import std.math`. All 21 re-exported free functions
+// are reached as `math.<name>` (the const ones at compile time), next to dot calls on the same operands.
+import std.math
+
+const C1: i64 = math.div_euclid(i64 { -7 }, i64.MIN)
+const C2: i64 = math.rem_euclid(i64.MIN, i64 { -1 })
+const C3: u64 = math.gcd(u64 { 48 }, u64 { 18 })
+const C4: i64 = math.gcd_signed(i64 { -48 }, i64 { 18 }) ?? -1
+const C5: u64 = math.lcm(u64 { 12 }, u64 { 18 }) ?? 0
+const C6: i64 = math.midpoint(i64.MIN, i64.MAX)
+const C7: i64 = math.checked_pow(i64 { -2 }, u32 { 63 }) ?? 0
+const C8: isize = math.ilog2(u64.MAX)
+const C9: bool = math.is_power_of_two(u32 { 64 })
+const C10: u64 = math.next_power_of_two(u64 { 65 }) ?? 0
+const C11: bool = math.is_power_of_two_signed(i64.MIN)
+const C12: i64 = math.next_power_of_two_signed(i64 { 65 }) ?? 0
+const C13: i32 = math.clamp(i32 { -10 }, i32 { -5 }, i32 { 5 })
+const C14: f64 = math.lerp(f64.MIN, f64.MAX, 0.5)
+const C15: f64 = math.to_radians(180.0)
+const C16: f64 = math.to_degrees(math.PI)
+const C17: f64 = math.signum(-0.0)
+const C18: f64 = math.midpoint_float(f64.MAX, f64.MAX)
+const C19: bool = math.approx_eq(math.SQRT_2 * math.FRAC_1_SQRT_2, 1.0, 1e-15)
+
+pub fn main() {
+  assert((i64 { -7 }).div_euclid(i64.MIN) == C1 && C1 == 1)
+  assert(i64.MIN.rem_euclid(-1) == C2 && C2 == 0)
+  assert((u64 { 48 }).gcd(18) == C3 && C3 == 6)
+  assert((i64 { -48 }).gcd_signed(18) == C4 && C4 == 6)
+  assert((u64 { 12 }).lcm(18) == C5 && C5 == 36)
+  assert(i64.MIN.midpoint(i64.MAX) == C6 && C6 == -1)
+  assert((i64 { -2 }).checked_pow(63) == C7 && C7 == i64.MIN)
+  assert(u64.MAX.ilog2() == C8 && C8 == 63)
+  assert((u32 { 64 }).is_power_of_two() == C9 && C9)
+  assert((u64 { 65 }).next_power_of_two() == C10 && C10 == 128)
+  assert(i64.MIN.is_power_of_two() == C11 && !C11)
+  assert((i64 { 65 }).next_power_of_two() == C12 && C12 == 128)
+  assert((i32 { -10 }).clamp(-5, 5) == C13 && C13 == -5)
+  assert(f64.MIN.lerp(f64.MAX, 0.5) == C14 && C14 == 0.0)
+  assert((180.0).to_radians() == C15 && C15 == math.PI)
+  assert(math.PI.to_degrees() == C16 && C16 == 180.0)
+  assert((-0.0).signum() == C17 && C17 == -1.0)
+  assert(f64.MAX.midpoint(f64.MAX) == C18 && C18 == f64.MAX)
+  assert(C19)
+  assert((1e-12).expm1() == math.expm1(1e-12) && (1e-12).ln_1p() == math.ln_1p(1e-12))
+  val x: i64 = -12
+  assert(const { math.gcd(u64 { 12 }, u64 { 18 }) } == x.unsigned_abs().gcd(18))
+}

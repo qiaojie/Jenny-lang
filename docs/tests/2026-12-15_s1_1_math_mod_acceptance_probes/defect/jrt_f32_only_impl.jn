@@ -1,0 +1,15 @@
+// Same root cause: with only an f32 impl, `jrt` reports "undefined method number.only32".
+trait Only {
+  fn only32(self) -> i64
+}
+
+impl Only for f32 {
+  fn only32(self) -> i64 {
+    return 32
+  }
+}
+
+pub fn main() {
+  val x: f32 = 1.5
+  assert(x.only32() == 32)
+}

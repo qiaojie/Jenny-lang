@@ -1,0 +1,357 @@
+module std.math
+
+impl IntMathExt for i8 {
+  pub fn midpoint(self, other: i8) -> i8 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> i8? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: i8, hi: i8) -> i8 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for i16 {
+  pub fn midpoint(self, other: i16) -> i16 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> i16? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: i16, hi: i16) -> i16 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for i32 {
+  pub fn midpoint(self, other: i32) -> i32 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> i32? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: i32, hi: i32) -> i32 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for i64 {
+  pub fn midpoint(self, other: i64) -> i64 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> i64? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: i64, hi: i64) -> i64 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for u8 {
+  pub fn midpoint(self, other: u8) -> u8 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> u8? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: u8, hi: u8) -> u8 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for u16 {
+  pub fn midpoint(self, other: u16) -> u16 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> u16? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: u16, hi: u16) -> u16 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for u32 {
+  pub fn midpoint(self, other: u32) -> u32 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> u32? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: u32, hi: u32) -> u32 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl IntMathExt for u64 {
+  pub fn midpoint(self, other: u64) -> u64 {
+    return midpoint(self, other)
+  }
+
+  pub fn checked_pow(self, exp: u32) -> u64? {
+    return checked_pow(self, exp)
+  }
+
+  pub fn clamp(self, lo: u64, hi: u64) -> u64 {
+    return clamp(self, lo, hi)
+  }
+}
+
+impl SignedMathExt for i8 {
+  pub fn div_euclid(self, rhs: i8) -> i8 {
+    return div_euclid(self, rhs)
+  }
+
+  pub fn rem_euclid(self, rhs: i8) -> i8 {
+    return rem_euclid(self, rhs)
+  }
+
+  pub fn gcd_signed(self, other: i8) -> i8? {
+    return gcd_signed(self, other)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two_signed(self)
+  }
+
+  pub fn next_power_of_two(self) -> i8? {
+    return next_power_of_two_signed(self)
+  }
+}
+
+impl SignedMathExt for i16 {
+  pub fn div_euclid(self, rhs: i16) -> i16 {
+    return div_euclid(self, rhs)
+  }
+
+  pub fn rem_euclid(self, rhs: i16) -> i16 {
+    return rem_euclid(self, rhs)
+  }
+
+  pub fn gcd_signed(self, other: i16) -> i16? {
+    return gcd_signed(self, other)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two_signed(self)
+  }
+
+  pub fn next_power_of_two(self) -> i16? {
+    return next_power_of_two_signed(self)
+  }
+}
+
+impl SignedMathExt for i32 {
+  pub fn div_euclid(self, rhs: i32) -> i32 {
+    return div_euclid(self, rhs)
+  }
+
+  pub fn rem_euclid(self, rhs: i32) -> i32 {
+    return rem_euclid(self, rhs)
+  }
+
+  pub fn gcd_signed(self, other: i32) -> i32? {
+    return gcd_signed(self, other)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two_signed(self)
+  }
+
+  pub fn next_power_of_two(self) -> i32? {
+    return next_power_of_two_signed(self)
+  }
+}
+
+impl SignedMathExt for i64 {
+  pub fn div_euclid(self, rhs: i64) -> i64 {
+    return div_euclid(self, rhs)
+  }
+
+  pub fn rem_euclid(self, rhs: i64) -> i64 {
+    return rem_euclid(self, rhs)
+  }
+
+  pub fn gcd_signed(self, other: i64) -> i64? {
+    return gcd_signed(self, other)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two_signed(self)
+  }
+
+  pub fn next_power_of_two(self) -> i64? {
+    return next_power_of_two_signed(self)
+  }
+}
+
+impl UnsignedMathExt for u8 {
+  pub fn gcd(self, other: u8) -> u8 {
+    return gcd(self, other)
+  }
+
+  pub fn lcm(self, other: u8) -> u8? {
+    return lcm(self, other)
+  }
+
+  pub fn ilog2(self) -> isize {
+    return ilog2(self)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two(self)
+  }
+
+  pub fn next_power_of_two(self) -> u8? {
+    return next_power_of_two(self)
+  }
+}
+
+impl UnsignedMathExt for u16 {
+  pub fn gcd(self, other: u16) -> u16 {
+    return gcd(self, other)
+  }
+
+  pub fn lcm(self, other: u16) -> u16? {
+    return lcm(self, other)
+  }
+
+  pub fn ilog2(self) -> isize {
+    return ilog2(self)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two(self)
+  }
+
+  pub fn next_power_of_two(self) -> u16? {
+    return next_power_of_two(self)
+  }
+}
+
+impl UnsignedMathExt for u32 {
+  pub fn gcd(self, other: u32) -> u32 {
+    return gcd(self, other)
+  }
+
+  pub fn lcm(self, other: u32) -> u32? {
+    return lcm(self, other)
+  }
+
+  pub fn ilog2(self) -> isize {
+    return ilog2(self)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two(self)
+  }
+
+  pub fn next_power_of_two(self) -> u32? {
+    return next_power_of_two(self)
+  }
+}
+
+impl UnsignedMathExt for u64 {
+  pub fn gcd(self, other: u64) -> u64 {
+    return gcd(self, other)
+  }
+
+  pub fn lcm(self, other: u64) -> u64? {
+    return lcm(self, other)
+  }
+
+  pub fn ilog2(self) -> isize {
+    return ilog2(self)
+  }
+
+  pub fn is_power_of_two(self) -> bool {
+    return is_power_of_two(self)
+  }
+
+  pub fn next_power_of_two(self) -> u64? {
+    return next_power_of_two(self)
+  }
+}
+
+impl FloatMathExt for f32 {
+  pub fn lerp(self, end: f32, t: f32) -> f32 {
+    return lerp(self, end, t)
+  }
+
+  pub fn to_radians(self) -> f32 {
+    return to_radians(self)
+  }
+
+  pub fn to_degrees(self) -> f32 {
+    return to_degrees(self)
+  }
+
+  pub fn signum(self) -> f32 {
+    return signum(self)
+  }
+
+  pub fn midpoint(self, other: f32) -> f32 {
+    return midpoint_float(self, other)
+  }
+
+  pub fn approx_eq(self, other: f32, eps: f32) -> bool {
+    return approx_eq(self, other, eps)
+  }
+
+  pub fn expm1(self) -> f32 {
+    return expm1(self)
+  }
+
+  pub fn ln_1p(self) -> f32 {
+    return ln_1p(self)
+  }
+}
+
+impl FloatMathExt for f64 {
+  pub fn lerp(self, end: f64, t: f64) -> f64 {
+    return lerp(self, end, t)
+  }
+
+  pub fn to_radians(self) -> f64 {
+    return to_radians(self)
+  }
+
+  pub fn to_degrees(self) -> f64 {
+    return to_degrees(self)
+  }
+
+  pub fn signum(self) -> f64 {
+    return signum(self)
+  }
+
+  pub fn midpoint(self, other: f64) -> f64 {
+    return midpoint_float(self, other)
+  }
+
+  pub fn approx_eq(self, other: f64, eps: f64) -> bool {
+    return approx_eq(self, other, eps)
+  }
+
+  pub fn expm1(self) -> f64 {
+    return expm1(self)
+  }
+
+  pub fn ln_1p(self) -> f64 {
+    return ln_1p(self)
+  }
+}
