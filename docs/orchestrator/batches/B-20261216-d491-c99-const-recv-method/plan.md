@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d491-c99-const-recv-method | D491：根治 C99 emit_call.ts 静态类型头分支劫持常量/无载变体值接收者与实参二次求值漏洞 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261216-d491-c99-const-recv-method | [交接单](../../../handoff/T-20261216-d491-c99-const-recv-method.md) · [流水](runs/T-20261216-d491-c99-const-recv-method.md) |
+| T-20261216-d491-c99-const-recv-method | D491：根治 C99 emit_call.ts 静态类型头分支劫持常量/无载变体值接收者与实参二次求值漏洞 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d491-c99-const-recv-method | [交接单](../../../handoff/T-20261216-d491-c99-const-recv-method.md) · [流水](runs/T-20261216-d491-c99-const-recv-method.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -58,6 +58,12 @@
 - **做了什么**：这次把 C99 后端里“把常量和无载荷枚举/错误变体误当成类型名去调静态函数”的根因彻底收口了，同时给方法查找补上了静态与实例的明确区分，并把静态内建调用改成确认命中后再求值实参，杜绝了落空回退时把带副作用的参数算两遍的问题。新增了覆盖常量、跨模块常量、关联常量、无载荷变体、副作用单次求值和常量结构体字段访问的 9 组双端测试及 32 位代码生成检查，先跑红复现问题，修复后主控全量回归 52/52 全绿、补丁指标 0 净增、4 刀撤回变异全部击杀。合并后即可解除标准库数学模块收尾的阻塞，可以进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m41s · 测试耗时 9m37s · Token 632.0k（in 547.4k / out 84.6k / think 32.7k / cache 9.51M） · 1 轮
 - **相关产出**：提交 `3cbfb062` · [docs/log/tasks/T-20261216-d491-c99-const-recv-method.md](../../../log/tasks/T-20261216-d491-c99-const-recv-method.md) · [docs/handoff/T-20261216-d491-c99-const-recv-method.md](../../../handoff/T-20261216-d491-c99-const-recv-method.md)
+
+#### 步骤 2：主控预检（复用上一轮回归结果）（2026-12-16 02:27:11 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 5f8a528a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d491-c99-const-recv-method。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+- **相关产出**：提交 `05e1e8a8`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,8 +71,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d491-c99-const-recv-method · D491：根治 C99 emit_call.ts 静态类型头分支劫持常量/无载变体值接收者与实参二次求值漏洞
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 25m18s（Agent 15m41s + 测试 9m37s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 25m24s（Agent 15m41s + 测试 9m43s）
 - **累计 Token 与费用**：agy 632.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d491-c99-const-recv-method.md) · [交接单](../../../handoff/T-20261216-d491-c99-const-recv-method.md) · [详细流水](runs/T-20261216-d491-c99-const-recv-method.md)
 - **需你留意的任务事项（共 2 项）**：
