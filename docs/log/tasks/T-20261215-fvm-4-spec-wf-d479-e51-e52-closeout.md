@@ -1,11 +1,12 @@
 # 任务日志：T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout（FVM-4）
 
 - **任务 ID**：`T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`（`FVM-4`）
-- **当前状态**：📐 第 0 步设计卡已落盘，待核对线确认后进入编码实施
+- **当前状态**：🔎 自检通过，待独立验收
 - **所属批次**：`B-20261215-fvm-4`（形式化验证 Phase 1 MVP 第 5 刀收官单；与 `B-20261215-p06-2` 物理 0 文件重叠并行）
 - **工作分支**：`orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`
 - **基准 `HEAD`**：`1ee7577ce`（对照基准：`develop` @ `37f12f193`，已确认 `develop` 为 `HEAD` 祖先，前置 `FVM-3b` `fcb5c18d3` 与加固细化方案 `v2.1` `1a70ef875` 均已合入）
-- **执行方**：`agy-code`（实施线，第 0 步）
+- **代码实现提交**：`52cd6b0bc`（`orchestrator.ts verify` 入账锚点）
+- **执行方**：`agy-code`（实施线，第 0 步 + 编码实施）
 - **交接单**：[`docs/handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md`](../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 - **权威上位依据**：
   - [`fv_hardening_and_contract_audit_design.md v2.1`](../../design/tools/fv_hardening_and_contract_audit_design.md)（已整案拍板 `FVH-Q1`～`FVH-Q8` 含 `FVH-Q7 = b`：重点 §1.2、§1.4、§2.1 组件 1B / `Fm2` / `Fm6`、§3 `FVM-4` 范围、§4 裁定表、附录 C/D `RC2` / `RC3`）
@@ -301,10 +302,97 @@ flowchart TD
 
 ---
 
+## 7. 编码实施记录（`plan → log → tests`，遵循全部 15 条第 0 步核对补充）
+
+### 7.1 G2 先写用例跑红实测（实现代码修改前）
+
+- **纯 Node 单元套件（`E51`）**：在 `compiler/tests/fv/unit_tests.ts` 新增 #20～#24 五组测试后实跑 `cd compiler && node tests/fv/run_tests.ts --unit-only`：**19 通过，5 失败**（5 组新测试全部精准跑红：#20 `spec_wf` 目标数为 0、#21 缺 192 位 BitVec、#22 缺 `Fm6` 隐式基例断言、#23 缺 `assume(wf(E) ∧ E)` 合取、#24 `probeZ3` 未探测 `~/.local/bin/z3`）。
+- **真实 Z3 健全性套件（`E52`）**：在 `compiler/tests/fv/z3_soundness_tests.ts` 新增 8 组测试后实跑 `cd compiler && node tests/fv/run_tests.ts --z3-only`：**62 通过，5 失败**（`cs03 + Fm2` `p12_step2_overshoot` 误报收尾非负、`D479/cs04` `p02` 放行除零、`d479_unverified_callee_wf & RC3` 跨档分裂、`Havoc spec_wf` 放行 `1 / x == 1 / x`、`RC2` `(2^44)^3 == 0` 在 130 位回绕假通过；其余 3 组为既有/回归正反例锁）。
+
+### 7.2 改动项与修法性质判定（0 临时补丁、0 `TEMP(`）
+
+| 交付项 | 核心改动文件 | 修法性质 | 说明 |
+| :--- | :--- | :---: | :--- |
+| 组件 1B Class I `spec_wf` 短路守卫 + 全三档强制 + 对称 `assume(wf ∧ P)` + `RC3` | `compiler/src/fv/{types,vir_ctx,views,vir_pat,vir_call,vir_lower}.ts` | **根本解决** | 新增 `GoalKind = "spec_wf"`（沿用 `callee_requires`/`loop_inv_base`/`loop_inv_inductive`）；`specWfStack` + `withSpecWfScope` 严守短路路径隔离且与 `specElemAssumes` 分离、`try/finally` 嵌套恢复；全三档（含 `panic_free`）检入口 `requires`、出口 `ensures`、构造/调用/出口 `struct invariant` 与调用点 `callee_requires`（含未证被调方 `RC3`）；调用方 `callee.ensures`（自递归/非自递归、已证/未证）与 `pub fn` 入口不变式统一 `assume(wf ∧ P)`；严格落实第 0 步补充，Class II 不并入结构体构造不变式 |
+| 组件 1B Class II `mathOnly` 动态位宽 `RC2` + `VirMathIntType` | `compiler/src/fv/{vir,adt,vir_ctx,views,builtins_model,vir_lower,loop_cut,vcgen,smt_emit,counterexample}.ts` | **根本解决** | `vir.ts` 单源导出 `MATH_BV_MAX_WIDTH = 512`、`isMathExpr`（`int_wrap` 返回 `false`）、`inferMathBitWidth`、`validateMathExprTree`；废除 `smt_emit.ts` 固定 `MATH_BV_WIDTH = 130`，落地动态有符号补码位宽（`+`/`-`/`*`/一元 `-`/`bvsdiv`/`bvsrem`/`ite`/比较/`int_wrap`），超 512 位或 `mathOnly` 含位运算/固定位宽消费点接 `isMathExpr` 全部报 `FV_UNSUPPORTED_CONSTRUCT`；新增内部 `VirMathIntType` 承载 `d0_i` 与 `$fn_dec0_i`，根治 `BitVec` 档 64/32 位 `assign` sort 失配 |
+| `loop_cut.ts` 五步切面融合 `F1` + `spec_wf` + `Fm2` + `Fm6` | `compiler/src/fv/loop_cut.ts` | **根本解决** | Base/Latch 发射 `Fm6` 隐式不变式与视图边界断言（标签前缀 `隐式循环不变式基例/归纳步 (Fm6)`）；Havoc 切面在 `assume(I_k)` 前按序检 `spec_wf`；Loop Head（`condStmts` 前）快照 `wf0_i` 与 `d0_i` 并仅在 `bodyBlock` 门控断言；`latchBlock` 删除冗余 `0 <= D_next`（`Fm2`），修复 `p12` 过冲步进假反例 |
+| `RB3`（`rw08`）+ `p01`–`p12` / `cs01`–`cs04` / `RC2` / `RC3` 回归锁 | `compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts` | **根本解决** | 全量自包含入库（零引用 `docs/tests/`），含 64/32 位双字长与 10 刀撤回变异全杀手 |
+| `E51` + `E52` 常驻门禁 + `~/.local/bin/z3` 探测 | `compiler/src/fv/solver_proc.ts`、`compiler/tests/fv/z3_soundness_tests.ts`、`compiler/tools/{regress,regress_schedule}.ts`、`docs/design/specs/tests/regression_catalog.md` | **根本解决** | `probeZ3` 增 `~/.local/bin/z3` 且 `z3_soundness_tests.ts` 删重复用；`regress.ts` 末尾追加 `E51`/`E52`（不改 `E1`–`E50`）、`SKIPPED(no z3)` 显式标 `⏭️` 且不计通过分子、`--require-z3` 退出 1；`regress_schedule.ts` 登记 `E52: 1` |
+| Skill 刷新 + 台账/提案/设计状态同步 | `.agents/skills/jenny-coding/SKILL.md`、`docs/ledger/compiler.md`、`docs/design/specs/proposal/{user_formal_verification_proposal,README}.md`、`docs/design/tools/formal_verifier_mvp_design.md` | **根本解决** | Skill 仅写 Phase 1 已支持语法（无 `Int`/`ghost`/`forall`/`==>`/`spec fn`）；`D479` 标 `待验收`；`P-41` 与 `formal_verifier_mvp_design.md` 同步状态行（注明 §3.2 由组件 1B 扩充 `spec_wf` / 内部 `math_int`） |
+
+### 7.3 失败关闭防线逐条落点核验（`FC-1`～`FC-12`，`文件:行号`）
+
+| 编号 | 代码落点（提交 `52cd6b0bc`） | 核验结论 |
+| :-: | :--- | :--- |
+| **FC-1** | `compiler/src/fv/vir_lower.ts:2721-2740` | 入口 `requires` 三档按序先发 `assert(spec_wf, lowered.wf, true)` 再 `assume(lowered.expr)` |
+| **FC-2** | `compiler/src/fv/vir_lower.ts:752-795`（构造点）、`vir_lower.ts:2285-2361`（`emitFnExitChecks`）、`vir_call.ts:690-709`（模块内 `pub` 调用点） | 全三档（含 `panic_free`）均发射 `spec_wf`，仅 `contracts`/`full` 续发 `struct_invariant`/`fn_ensures` |
+| **FC-3** | `compiler/src/fv/vir_call.ts:753-794` | 调用点 `callee_requires`（`RC3`）对全部被调方（已证/未证/`@trusted`）均按序发 `spec_wf` + `callee_requires` |
+| **FC-4** | `compiler/src/fv/vir_call.ts:960-978`（自递归）、`vir_call.ts:1010-1031`（非自递归）与 `vir_lower.ts:346-352`（`pub` 入口不变式 `assume`） | 统一注入 `assume(wf ∧ E)`，绝不裸假设未守卫契约 |
+| **FC-5** | `compiler/src/fv/vir_ctx.ts:208-233`、`vir_lower.ts:920-929`（`&&`/`||`）、`vir_lower.ts:1300-1325`（`if`）、`vir_pat.ts:688-722`（`match`）、`vir_pat.ts:899-907`（`??`） | 全量 `withSpecWfScope` 隔离并按精确可达前件蕴含回并，零泄漏 |
+| **FC-6** | `compiler/src/fv/loop_cut.ts:299-309`（Base）、`loop_cut.ts:333-342`（Havoc，先于 `assume`）、`loop_cut.ts:454-465`（Latch） | Base / Havoc / Latch 三处按序发射 `spec_wf` |
+| **FC-7** | `compiler/src/fv/loop_cut.ts:344-380`（Loop Head 快照 `wf0_i`/`d0_i`）、`loop_cut.ts:398-424`（`bodyBlock` 门控）、`loop_cut.ts:466-487`（`latchBlock` 删 `0 <= D_next` 保 `wf(D_next)` + `decreases_strict`）、`vir_lower.ts:2743-2796` 与 `vir_call.ts:797-847`（函数自递归） | 退出态零误报、过冲（`p12`）证毕、死循环必证伪、自递归对称闭环 |
+| **FC-8** | `compiler/src/fv/vir.ts:251,285-386,388-476`、`vir_lower.ts:1443-1452`、`smt_emit.ts:271-330` | 超 `MATH_BV_MAX_WIDTH = 512` 在降级期即报 `FV_UNSUPPORTED_CONSTRUCT`（`smt_emit` 另设防御断言） |
+| **FC-9** | `compiler/src/fv/vir_ctx.ts:236-243,435-445`、`vir_lower.ts:642,670,685,719,738,820,862,1116-1117,1157-1158,1274-1284,1381`、`builtins_model.ts:235,347,352,358,501`、`vir_call.ts:210`、`views.ts:523-525,563-582,732-734,768-770,842`、`vir.ts:409-421,455-457` | 位运算入 `mathOnly`、固定位宽消费点接 `isMathExpr`、非整型 `.as<T>()` 全报 `FV_UNSUPPORTED_CONSTRUCT`；受控索引与整型 `.as<U>()` 走 `int_wrap` |
+| **FC-10** | `compiler/src/fv/vir_ctx.ts:566-575`、`vir_lower.ts:464-472,2338` | `D474` 返回点形参遮蔽失败关闭防线 100% 原样保留 |
+| **FC-11** | `compiler/src/fv/loop_cut.ts:256-285,298,453` | `Fm6` 隐式区间与视图边界在 Base 与 Latch 发射内部自检断言 |
+| **FC-12** | `compiler/src/fv/solver_proc.ts:86-107`、`compiler/tests/fv/z3_soundness_tests.ts:121-132`、`compiler/tools/regress.ts:96-106,445-455,546-561`、`compiler/tools/regress_schedule.ts:11` | `probeZ3` 单源含 `~/.local/bin/z3`；无 Z3 时 `E52` 打 `⏭️` 且不计分子、`--require-z3` 退出 1 |
+
+### 7.4 `fv/` 内部无环导入图复核（`rg '^import' compiler/src/fv/` 实测）
+
+- **模块规模实测**：`wc -l compiler/src/fv/*.ts` 共 **17 个文件、14,117 行**（较基线 13,284 行净增 +833 行，0 新增文件）。
+- **无环分层核验**（`rg -n 'from "\./' compiler/src/fv/` 实测）：
+  - `types.ts` (L0)：无内部导入；
+  - `vir.ts` (L1)：仅 `import type` 自 `types.ts`（`isMathExpr` / `inferMathBitWidth` / `validateMathExprTree` 迁入后保持零向上边）；
+  - `adt.ts` (L2) → `{types, vir}`；`call_graph.ts` (L3) → `{types, adt}`；`tcb.ts` (L4) → `{types}`；
+  - `vir_ctx.ts` (L5) → `{types, vir, adt, call_graph(type)}`；`views.ts` (L5b) → `{vir, adt, vir_ctx}`；
+  - `builtins_model.ts` (L6a) → `{vir, adt, vir_ctx, views}`；`vir_pat.ts` (L6b) → `{vir, adt, vir_ctx, views}`；`vir_call.ts` (L6c) → `{vir, adt, call_graph, vir_ctx, views, builtins_model}`；
+  - `vir_lower.ts` (L7) → `{types, vir, adt, call_graph, vir_ctx, views, vir_pat, vir_call}`；
+  - `loop_cut.ts` (L8) → `{types, vir}`；`vcgen.ts` (L9) → `{types, vir}`；`smt_emit.ts` (L10) → `{types, vir, vcgen}`；`solver_proc.ts` (L11) → `{types, smt_emit}`；`counterexample.ts` (L12) → `{types, vir, vcgen}`；`index.ts` (L13) → 顶层编排。
+  - **结论**：严格有向无环图，0 值循环、0 类型循环、0 向上边。
+
+### 7.5 导出副本 10 刀撤回变异实测（`git archive 52cd6b0bc` 临时目录，零触碰工作区）
+
+| 刀 | 撤回内容 | 实跑套件 | 实测结果 |
+| :-: | :--- | :---: | :--- |
+| ① | 撤回 `vir_lower.ts` 入口 `requires` 的 `spec_wf` 断言 | `E52` | **KILLED**（退出码 1，`D479/cs04` 锁变红） |
+| ② | 撤回 `vir_call.ts` 未证被调方 `assume(wf(E) ∧ E)` 的 `wf(E)` 守卫 | `E51` | **KILLED**（退出码 1，`VIR 锁 #23` 变红） |
+| ③ | 撤回 `loop_cut.ts` Havoc 切面 `assume(I_k)` 前的 `spec_wf` 断言 | `E52` | **KILLED**（退出码 1，`Havoc spec_wf` 锁变红） |
+| ④ | 撤回 `vir.ts#inferMathBitWidth` 乘法动态位宽（截顶 130 位） | `E51` | **KILLED**（退出码 1，`RC2` 192 位快照锁 #21 变红） |
+| ⑤ | 撤回 `loop_cut.ts` `Fm2`（恢复 `latchBlock` `0 <= D_next`） | `E51` | **KILLED**（退出码 1，`loop_cut` 结构锁 #22 变红） |
+| ⑥ | 撤回 `vir_lower.ts#collectTrustedBlockWrites` 对 `block.tail` 检查 | `E52` | **KILLED**（退出码 1，`RB3 (rw08)` 锁变红） |
+| ⑦ | 撤回 `vir_call.ts` `RC3` `callee_requires` 的 `spec_wf` 断言 | `E52` | **KILLED**（退出码 1，`RC3` 锁变红） |
+| ⑧ | 撤回 `vir_lower.ts` `&&`/`||` 短路前件守卫（`wf(B)` 直接并入） | `E52` | **KILLED**（退出码 1，`短路 spec_wf 零误报正例锁` 变红：66/67） |
+| ⑨ | 撤回 `loop_cut.ts` `Fm6` 隐式不变式 Base 断言 | `E51` | **KILLED**（退出码 1，`loop_cut` 结构锁 #22 变红） |
+| ⑩ | 将 `loop_cut.ts` `wf0_i` 断言从 `bodyBlock` 移至循环头（`cond` 前） | `E52` | **KILLED**（退出码 1，`decreases 退出态门控 wf0_i` 锁变红） |
+
+**汇总**：**10 / 10 全部击杀（0 幸存）**。
+
+### 7.6 提交态全量门禁实测（锚点提交 `52cd6b0bc`）
+
+1. **`node tools/orchestrator.ts verify`**（已入账，耗时 **478.2s**，退出码 `0`）：
+   - `preflight`：通过（`impact_scan` 预测外变化 **0**；`patch_census` `S=108 F=45 T=7 R=214 W=171 K=39 G=13` 零增量；`formal/` 未触及跳过）；
+   - **`regress`**：**`52 / 52 项通过`**（含 `E19` `tsc 0 错误`、`E37` 9/9 一致、`E43` 158 文件 0 违规 / 自检 47/47、`E51` **24 / 24 通过**、`E52` **67 / 67 通过** [Z3 5.4.1，非线性乘除 5 目标：证毕 4、证伪 1、unknown 0；`std.slice.ops` 64/32 位全 6 公开函数证毕]）；
+   - **`regress --catalog`**：一致（出处 314 个 ID，清单 314 个 ID）。
+2. **`cd compiler && node tools/spec_corpus.ts --cross-check`**（因修改 `regress.ts` 命中 `E16X_FULL_TRIGGERS` 补跑，退出码 `0`）：
+   - **`3518 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0`**，耗时 **127.9 秒**（并发 2）。
+3. **`node compiler/tools/docs_audit.ts`**（退出码 `0`）：
+   - `AGENTS.md` 5.7 KB、`MEMORY.md` 19.1 KB、`MEMORY.md §1` 4.5 KB；核心文档失效链接 **0 个**（300 个文件）。
+4. **无 Z3 屏蔽子进程验证**（固化于 `E51` #24）：
+   - 在临时空 `HOME` + 剥离 z3 `PATH` + 清除 `JENNY_SMT_BIN`（且确认 `<repo>/.jenny-cache/tools/z3` 不存在）下实跑 `regress.ts --only E52`：显式打印 `⏭️` / `SKIPPED(no z3)` / `0 / 1 项通过`、退出码 `0`；传 `--require-z3` 时打印 `❌`、退出码 `1`。
+
+### 7.7 没做 / 交接给独立验收与后续版本
+
+- **不属本单范围（已严守边界红线）**：未触碰前端/检查器/运行时/`formal/`/`library/std/` 及 `R15` 诊断表；`D474` 返回点形参遮蔽失败关闭防线原样保留；Phase 2/3 语法（`Int`/`ghost`/`forall`/`exists`/`==>`/`spec fn`/`@refines`）推迟至后续版本。
+- **台账与提案同步**：`docs/ledger/compiler.md` `D479` 已标 `待验收`；`P-41` 提案卷首、总表 `README.md` 与 `formal_verifier_mvp_design.md` 状态行均已同步为“自检通过，待独立验收”。
+- **独立验收提醒**：本单触及 `compiler/tools/regress.ts`（`E16X_FULL_TRIGGERS`），独立验收将自动升档运行 `regress --full` 5 遍交叉校验，并复核 `D479` 留出探针与无 Z3 跳过路径。
+
+---
+
 ## 需留意事项（告知）
 
-1. **基线隐藏 sort 风险顺手根治（同源）**：第 0 步扫描发现现行 `loop_cut.ts:305-308` 与 `vir_lower.ts:2522-2524` 均将 `decreases` 快照变量 `d0_i` / `$fn_dec0_i` 声明为固定位宽 `virExprTy(dec.expr)`（如 `i64` → `(_ BitVec 64)`），在 `BitVec` 档遇到 `mathOnly` 度量（含既有 `for` 默认度量 `hi - i` 或 `RC2` 减法/乘积度量）会导致 `vcgen` `assign` 等式左右两侧 BitVec 位宽不一致。本单在 `vir.ts` 引入单一真值 `VirMathIntType` + `inferMathBitWidth` 同步从根上解决，不另留隐患。
-2. **既有 `z3_soundness_tests.ts` 兼容性核查结果**：全量检索 `compiler/tests/fv/` 全部既有 `requires`/`ensures`/`invariant`（含 `std.slice.ops` 副本与 `panic_free` 用例），确认所有正例契约均天然满足短路 `spec_wf`（例如 `bv_slice_ov` 的 `st > 0 && st <= s.len() && cnt > ISIZE_MAX - st` 已有 `st > 0` 短路保护，零误报）；唯一含无界减法 `requires self.hi - self.lo <= 1000` 的 `s8_pub_call.jn` 本身就是负例锁且仅断言 `falsified` + 含 `struct_invariant` 证伪，行为保持兼容。
+1. **基线隐藏 sort 风险顺手根治（同源）**：在 `vir.ts` 引入内部 `VirMathIntType` 承载循环 `d0_i` 与函数 `$fn_dec0_i`，同步根治了基线 `loop_cut.ts` / `vir_lower.ts` 在 `BitVec` 档将数学度量赋给固定位宽 `(_ BitVec 64)` 的潜在 Z3 sort 失配（已含 `--target-bits=32` `isize`/`usize` 实跑锁）。
+2. **`std.slice.ops` 目标数微调（纯增量良构性检查）**：接入 `spec_wf` + `Fm2` + `Fm6` 后，`std.slice.ops` 副本实证 6 个公开函数 64/32 位目标数由 `(6, 12, 6, 7, 6, 3)` 变为 `(7, 11, 6, 7, 7, 5)`（`reverse` 因 `Fm2` 删收尾冗余非负减 1，`chunks_mut`/`split_at`/`split_first_mut` 因 `spec_wf` 增 1–2），全部在 7–22ms 内 100% 证毕。
+3. **本批次 Fuzz 种子未消耗**：本单不触碰检查器与 `jrt`，未消耗 `docs/orchestrator/batches/B-20261215-fvm-4/fuzz_seeds.json` 号段（`allocations` 仍为空），未改动全局 `docs/tests/fuzz_seeds.json`。
 
 ## 流程摩擦
 

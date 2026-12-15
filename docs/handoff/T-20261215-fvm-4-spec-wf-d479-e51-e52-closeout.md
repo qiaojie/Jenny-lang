@@ -149,3 +149,30 @@
 - fv 内部的无环导入不受 E43 第 9 条机器检查（9a 只管出向白名单），G4 须在日志附 rg '^import' compiler/src/fv 的实测结论，确认 isMathExpr 和 inferMathBitWidth 迁到 vir.ts 后只有向下的边。
 - regression_catalog.md 里 E51/E52 的基线只写提交态实测数字，E52 须在有 Z3 的宿主上实测。formal_verifier_mvp_design.md 本单只允许改状态行，请在状态行注明“§3.2 的 GoalKind / VirType 枚举由 fv_hardening v2.1 组件 1B 扩充（spec_wf，内部 math_int）”，避免文档漂移。G4 日志按 FC-1～FC-12 逐条填 文件:行号。
 - Skill 刷新只写现行规范和编译器已支持的写法：不出现 Int 类型、ghost、forall/exists、==>、spec fn 等 Phase 2 未落地语法。三档语义按 formal_verifier_mvp_design.md §… 的 panic_free / contracts / full 表述，不自造。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方 / 日期**：`agy-code`（2026-12-15）
+- **核心提交**：`52cd6b0bc`（代码、测试、门禁接入、Skill 刷新、台账与提案状态同步，已由 `node tools/orchestrator.ts verify` 入账）
+- **任务日志**：[`docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md`](../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
+
+### 已交付核心内容（全部根本解决，0 临时补丁）
+1. **彻底根治 [`D479`](../ledger/compiler.md#d479)（组件 1B + `RC2` + `RC3`）**：
+   - Class I（运行期跨边界契约 `requires`/`ensures`/`struct invariant`）：`fv/types.ts` 新增 `GoalKind = "spec_wf"`（沿用 `callee_requires`/`loop_inv_base`/`loop_inv_inductive`），建立 `specWfStack` + `withSpecWfScope` 短路路径守卫（`&&`/`||`/`if`/`??`/`match` 与顺序 `requires`），全三档（含 `panic_free`）强制检验入口 `requires`、出口 `ensures`、构造/调用/出口 `struct invariant` 与调用点 `callee_requires`（含未证被调方 `RC3`）；调用方 `callee.ensures`（自递归/非自递归、已证/未证）与 `pub fn` 入口不变式对称注入 `assume(wf ∧ P)`。
+   - Class II（运行期擦除循环 `invariant`/`decreases` 与函数 `decreases`）：统一 `mathOnly` 数学整数通道，`vir.ts#inferMathBitWidth` + `smt_emit.ts#emitMathBv` 取代固定 130 位，落地精确有符号补码动态位宽（`+`/`-`/`*`/一元 `-`/`bvsdiv`/`bvsrem`，上限 `512` 位；超限、位运算入 `mathOnly` 或固定位宽消费点接 `isMathExpr` 一律 `FV_UNSUPPORTED_CONSTRUCT`）；引入内部 `VirMathIntType` 承载 `d0_i`/`$fn_dec0_i` 同步根治 64/32 位 `BitVec` sort 失配；Class II 不并入结构体构造不变式。
+2. **`Fm2`、`Fm6` 与全量回归锁入库**：
+   - `loop_cut.ts` 删去 `latchBlock` 冗余 `0 <= D_next`（`Fm2`，修复 `p12` 过冲误报），补齐 Base/Latch `Fm6` 隐式不变式与视图边界自检断言、Havoc 切面 `assume(I_k)` 前按序 `spec_wf` 以及 `bodyBlock` 门控 `wf0_i`。
+   - `compiler/tests/fv/` 全量自包含固化 `p01`–`p12`、`cs01`–`cs04`（设计原义）、`RB3`（`rw08`）、`RC2`（64/32 位）、`RC3`、`d479_req_overflow`、`d479_unverified_callee_wf`、`havoc_spec_wf_kill`、`dec_exit_gated`、`panic_free` `spec_wf` 与短路 `spec_wf` 零误报正例锁。
+3. **常驻门禁 `E51` + `E52`、Z3 探测加固与 Skill/台账/提案同步**：
+   - `solver_proc.ts#probeZ3` 增补 `~/.local/bin/z3` 探测且 `z3_soundness_tests.ts` 复用单源；`regress.ts` 末尾接入 `E51`（`--unit-only`）与 `E52`（`--z3-only`，无 Z3 显式标 `⏭️` 且不计通过分子、`--require-z3` 退出 1）；`regress_schedule.ts` 登记 `E52: 1`；`regression_catalog.md` 登记 `E51`/`E52` 实测基线。
+   - 刷新 `.agents/skills/jenny-coding/SKILL.md` `@verify` 实战节（仅写 Phase 1 已支持语法）；更新 `D479` 台账为 `待验收`；同步 `P-41` 提案卷首/总表与 `formal_verifier_mvp_design.md` 状态行（注明 §3.2 由组件 1B 扩充 `spec_wf` / 内部 `math_int`）。
+
+### 提交态实测摘要（锚点 `52cd6b0bc`）
+- **`node tools/orchestrator.ts verify`**：✅ 通过（478.2s，已入账）——`regress` **`52 / 52 项通过`**（`E51` 24/24，`E52` 67/67 [Z3 5.4.1，非线性 5 目标 4/1/0]，`E19` `tsc 0 错误`，`E37` 9/9，`E43` 158 文件 0 违规/47/47）、`--catalog` 一致（314/314）、`impact_scan` 0 预测外变化、`patch_census` 零增量。
+- **`cd compiler && node tools/spec_corpus.ts --cross-check`**：**3518 条 × 5 遍 + CLI 壳抽检 16 条差异 0**（127.9s）。
+- **`node compiler/tools/docs_audit.ts`**：通过（核心文档 300 文件 0 失效链接）。
+- **导出副本撤回变异自证**：**10 / 10 刀全部击杀**（① 入口 `requires` `spec_wf`、② 未证被调方 `assume(wf ∧ E)`、③ Havoc `spec_wf`、④ `RC2` 动态乘法位宽、⑤ `Fm2` 收尾非负、⑥ `RB3` `block.tail`、⑦ `RC3` `callee_requires` `spec_wf`、⑧ 短路前件守卫、⑨ `Fm6` Base/Latch、⑩ `wf0_i` 移至循环头）。
+- **严格红线核查**：物理 0 触碰前端/检查器/运行时/`formal/`/`library/std/`/`R15`，`D474` 返回点形参遮蔽失败关闭防线原样保留。
