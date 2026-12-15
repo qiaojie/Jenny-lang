@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-fvm-4
-- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：4b232d2f
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 1h23m（Agent 1h12m + 测试 10m50s）；消耗：agy 2.15M · claude 19.80M ($9.28)
+- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：728c8a55
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 1h58m（Agent 1h30m + 测试 27m38s）；消耗：agy 2.22M · claude 19.80M ($9.28)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-15 14:58:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a2f910b3 |
 | 2026-12-15 14:58:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout |
 | 2026-12-15 15:24:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-15 16:00:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 182f7bca |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m51s · regress 6m7s · regress --catalog 0s；合计 7m58s
-- verify：通过 @52cd6b0b（第 1 次，478.2s；regress 52/52）
+- 自检分步耗时：preflight 7s · regress 8m43s · regress --catalog 0s；合计 8m50s
+- verify：通过 @541ee6a8（第 2 次，530.5s；regress 52/52）
 - 预检分步耗时：preflight 6s · regress --catalog 0s；合计 6s
 - preflight：退出码 0；regress 52/52（复用 52cd6b0b）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -38,6 +39,7 @@
 - 顺手根治基线隐藏的 BitVec 档循环/函数 decreases 快照位宽失配问题（引入内部 VirMathIntType 承载 d0_i 与 $fn_dec0_i，含 32 位目标字长实跑锁）。
 - 接入 spec_wf/Fm2/Fm6 后 std.slice.ops 副本实证 6 个公开函数的目标数微调为 (7, 11, 6, 7, 7, 5)，64/32 位均在 7–22ms 内全数证毕。
 - 本单触及 compiler/tools/regress.ts（命中 E16X_FULL_TRIGGERS），自检已补跑 spec_corpus --cross-check 5 遍 + 16 条 CLI 抽检 0 差异；独立验收将按规则升档跑 regress --full。
+- 返工轮首次跑 orchestrator verify 时 E12 并发期曾出现一次瞬时异常退出，单跑 E12 32/32 通过且未改动代码重跑 verify 即 52/52 全绿入账。
 
 ## 流程摩擦
 
