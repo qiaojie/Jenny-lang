@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
+| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,7 @@
 | P01 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §1 红线 / 要求物理 0 重叠严禁触碰 compiler/src/fv/** / 实测 comp | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 | P02 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2–§4 编写口径 / 要求以 P-06 v2.2 为权威上位依据但正文摘要多处偏离 / 实核发现 | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 | P03 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*：P06-2 第 0 步全链路触点扫描已 | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
+| P04 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 验收线退回（含健全性缺陷 1 个，自主返工）：R1（健全性，必修）：修正 verify/ownership/flow.ts case "interp" 与 fr | 高 | 待处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -87,6 +88,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m38s
 - **相关产出**：提交 `cd4115c2`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-15 16:43:08 +09:00）
+
+- **做了什么**：这一单给 Jenny 加了 f"..." 插值字符串、StringBuf 构建器和 Display/Debug 格式化，大部分功能实测都对：浮点打印、调试输出、内存审计都没问题，规范里登记的那个 StringBuf 尺寸问题（G-62）也确实修好了。但我构造的对抗用例发现一个漏洞：插值串里如果改动或移走了同一次调用里另一个参数正在借用的变量，比如 g(v.as_mut_slice(), f"{grow(mut v)}")，编译器会放行，运行时就踩到已释放的内存。同样的写法去掉插值时编译器本来会报错。现有 52 项门禁和 fuzz 都没覆盖到这种写法，根因是一处范围清楚的局部问题，可以直接退回实施方修。顺带要求两件小事：const 里写插值串时报的错误码要和规范对齐；两个后端识别 std 格式化下沉入口的逻辑要合并成一份。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m4s · 测试耗时 1m35s · Token 17.09M（in 186 / out 69.0k / think 16.8k / cache 16.76M） · $6.79 · 95 轮
+- **相关产出**：提交 `25cc7039` · [docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance.md](../../../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance.md) · [docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/README.md](../../../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/README.md)（共 61 个探针文件） · [docs/handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,9 +101,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-p06-2-stringbuf-fmt-interp-literals · P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h25m（Agent 1h55m + 测试 30m30s）
-- **累计 Token 与费用**：agy 5.35M
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h42m（Agent 2h10m + 测试 32m5s）
+- **累计 Token 与费用**：agy 5.35M · claude 17.09M ($6.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [详细流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
 - **需你留意的任务事项（共 4 项）**：
   - 已按用户决策 Q1=A 以 P-06 v2.2 为全部 8 处唯一口径并在 compiler/src/fv/{vir_lower,call_graph}.ts 补齐 6 行最小失败关闭；tests/c99/core_tests.ts C12 中既有 f32(1.1).to_string() 断言同步更新为 binary32 最短往返值 "1.1"。

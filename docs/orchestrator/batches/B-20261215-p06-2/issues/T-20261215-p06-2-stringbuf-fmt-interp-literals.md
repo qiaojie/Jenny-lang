@@ -17,3 +17,8 @@
 - 发现于：STEP0_IMPL，2026-12-15 14:10:01 +09:00
 - 现象：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*：P06-2 第 0 步全链路触点扫描已完成并落盘设计卡（提交 4de5ad0c4），但在动工前查出两处硬冲突必须请负责人一次拍板：（1）物理边界冲突：交接单 §1 将 compiler/src/fv/** 列为同拍并行批 B-2026121
 
+## P4：验收返工
+
+- 发现于：ACCEPTING，2026-12-15 16:43:08 +09:00
+- 现象：验收线退回（含健全性缺陷 1 个，自主返工）：R1（健全性，必修）：修正 verify/ownership/flow.ts case "interp" 与 freeze.ts#withoutTopCallReserve 的配合。槽内的 mut 借用、own 移交和写操作仍须与外层调用已有预约做冲突检查并报 E0106（与同形无插值写法同判），只对瞬时只读、结果非视图的借用（如 sb.len()）保留 @std_fmt_sink 两阶段例外。探针 docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s01、s02（t_own、t_roview）须被拒绝，s03 的 t_bump 须与 base_bump 同判。现有正例（T6、E0311-P4、E0207-P41/P42、E0515-P51）保持通过。在 spec_corpus E0106 目录按一个分支一个文件补至少 3 个反例（视图实参 + 槽内 mut 重分配、mut 实参 + 槽内 own 移交、只读视图实参 + 槽内 mut），@std_fmt_sink 模拟夹具补一例槽内 mut 宿主。impact-predict 把 sound/s01、s02 列入 expected_new_reject，s03 列入 expected_other_change。；R2（规范一致）：const 初值写插值串（const C: literal = f"abc"、pub const C: String = f"a{1}"）改报 E0105，与 P-06 v2.2 §3.1.2 和 R01 §2.3 / R14 §1.6 一致，并在 E0105 目录补语料；如坚持 E0344，须先走规范修订请用户裁定。impact-predict 把探针 neg/lex_n9.jn 列入 expected_other_change。；R3（双后端单一真值源）：把 @std_fmt_sink 识别收敛为 core/ast.ts 的单一辅助函数，供 backend/js/gen.ts 与 backend/c99/emit_call.ts 共用；该函数同时判 pkgId === STD_PKG_ID 并能读到配对 .jni 蓝图属性。补一例 .jni 声明属性 + .jn 实现的模拟 std.fmt 夹具双后端单测。；返工完成后在交接单文末追加 ## 完成情况汇总（返工）。
+
