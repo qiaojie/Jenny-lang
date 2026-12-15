@@ -142,3 +142,21 @@
 - **说明：** 原会话续跑
 - **拍板人与时间：** human，2026-12-15 21:48:01 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与分支**：`agy-code`，工作分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`（验证态代码 `HEAD`：`b273fd965`）
+- **核心交付（全部为根本解决，0 临时补丁）**：
+  - **规范与四大真值源**：`R19` 专章收口（§1 转现行、新增 §4 完整涵盖 `@spin fn<T>` / `@spin for $k` / `@spin error("literal")` / `.spun/` 五步两阶段管线 / 拍板 8A & 9A / 附录 F.6 五项共享契约，收口 §5）；同步 `R05`、`R14`（`grammar-sync`，157 产生式）、`R15`（`diag-sync`，新增 `E0356`/`E0521`/`W0309`，共 166 码 / 132 已使用）、`R16`（`attr-sync`），以及 `P-30 v2` 卷首状态与 `proposal/README.md`；
+  - **编译器全栈与 10 项 `step0_notes` + Q1 = A**：统一 `@spin fn` 为 `FnDecl { isSpin?: true; spunOrigin?: SpunFnOrigin }` 并完成 `compiler/src/` 全量 221 处 `FnDecl` 遍历审计；新增 `sema/spin_weaver.ts`（零模块级可变状态，过 `E37`）落地五步单向纺纱管线、F.6 五项共享契约、三重硬上限、`CacheKey`（含 `gc_policy`/`spin.profile`）与 `.spun/` 落盘/内存双模式及三段式回指（文本 + `--ai-json`）；入口/依赖/补齐三遍及 `.jni` `jenny_test` 全链路接入纺纱并送入 `checkOwnership`/`inferEffects`/`jrt`/C99（`.spun` 恒为 `static` 内部链接，64/32 位双后端等价）；`compiler/src/fv/` 仅做 `call_graph.ts`（+3 行）与 `vir_lower.ts`（+8/-2 行）最小失败关闭，与 `B-20261215-fvm-5` 物理 0 重叠；
+  - **测试与语料**：新增 `compiler/tests/sema/spin_template_tests.ts`（14 项端到端矩阵测试）、30 份单分支 `spec_corpus` 语料（含 `E0356`/`E0521`/`W0309`/`E0519`/`E0355`/`E0344`/`E0316`/`E0207`/`E0201`/`E0114`/`E0105`/`W0203`）、迁移 `E0109-N18..N21`、新增 `c99_diff.ts` `G8:spin_template` 64/32 位差分。
+- **提交态验证实测（`HEAD` = `b273fd965`）**：
+  - `node tools/orchestrator.ts verify`：**PASS**（`preflight` 通过，`impact_scan` 预期外变化 **0**，`patch_census` 七列较 `develop` 全 **`+0`**，`regress` **`52 / 52` PASS**，`regress --catalog` **一致**）；
+  - 四大真值源校验（`grammar-check` / `diag-check` / `attr-check` / `builtin-check`）全绿，`docs_audit.ts` **0 断链**；
+  - 批次独立 Fuzz（`docs/orchestrator/batches/B-20261215-s3-spin-4/fuzz_seeds.json` 种子 `1003334000`，`--n 3000`）：变异体 2072，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
+  - 6 刀强制撤回变异（导出副本 `/tmp` 逐刀实测）：**6 / 6 KILLED**（M1 自由名限定、M2 跨模块字段 `E0519`、M3 深度 32 上限、M4 `@spin for` `break` 屏障、M5 定义处 `E0521`、M6 C99 `static` 内部链接）；
+  - `E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check`：**PASS**（`3582 条 × 5 遍 + CLI 壳抽检 16 条差异 0`，耗时 471.0s）；仓库 `.spun/` 残留目录 **0**。
+- **台账与详细日志**：无需更新台账；完整实施记录、`FnDecl` 全量审计表与验证明细见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)。
