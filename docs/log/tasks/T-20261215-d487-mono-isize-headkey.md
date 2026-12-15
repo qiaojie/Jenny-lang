@@ -99,12 +99,13 @@
 
 ### 4.1 主控提交态自检（`node tools/orchestrator.ts verify`）
 
-- 结论：**✅ 通过**（提交 `57d826b6`，耗时 `578.9s`，已由主控入账）：
+- 首次自检（提交 `57d826b6`，耗时 `578.9s`）：**✅ 通过**（`regress` 52/52、`--catalog` 一致、`impact_scan` `[PASS]`、`patch_census` `[PASS]`）；
+- 复核自检（提交 `d581e22a`，含已提交台账 `docs/ledger/compiler.md`，耗时 `382.0s`，已由主控入账）：**✅ 通过**：
   - `preflight`：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
   - `6 impact_scan`：`[PASS]` 按全空预测清单比对（0 预期外差异）；
   - `8 patch_census`：`[PASS]` 当前树合计 `S=108 F=45 T=7 R=214 W=173 K=39 G=13`；
   - `9 formal_check`：`[SKIP]` 未触及 `formal/`；
-  - `regress`：**52 / 52 全绿**（含 `E19`、`E37`、`E43`、`E49` 22/22、`E50` Clang + GCC 常驻档含 `G5:D487-isize-usize-headkey`）；
+  - `regress`：**52 / 52 全绿**（含 `E12`、`E19`、`E37`、`E43`、`E49` 22/22、`E50` Clang + GCC 常驻档含 `G5:D487-isize-usize-headkey`；上一轮预检中 `E12` 报 `Node.js v26.12.1` 经独立复现 4 次与本轮全量 `regress` 验证为偶发瞬时子进程异常）；
   - `regress --catalog`：**一致**。
 
 ### 4.2 补丁指标实测（`python3 docs/tests/patch_census.py compiler <develop 导出副本>/compiler`）
@@ -161,4 +162,4 @@
 
 ## 7. 流程摩擦
 
-- 无。
+- 编排提示词与 `tools/lib/neutral_paths.ts` 口径不一致：提示词要求在 `verify` 通过后“仅提交文档改动（含台账更新），`PREFLIGHT` 将秒级复用本次实测结果”，但 `neutral_paths.ts` L34 将 `docs/ledger/` 划为非回归中性路径，导致在 `verify` 之后提交 `docs/ledger/compiler.md` 使缓存失效并触发重跑全量 `regress`（且碰上 `E12` 偶发子进程失败）；本轮已在含 `docs/ledger/compiler.md` 的 `d581e22a` 上重跑 `verify` 通过（52/52），随后仅更新回归中性的任务日志与交接汇总以保证 `PREFLIGHT` 秒级复用。
