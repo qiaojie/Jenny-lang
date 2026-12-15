@@ -1,0 +1,89 @@
+// H10 (acceptance line, T-20261215-s1-1-math-mod): every `FloatMathExt for f32` method must be
+// bit-identical to the matching free function instantiated at f32, and extension-trait dispatch must
+// pick the f32 impl for f32 receivers. C99 passes all entries. `jrt` fails `x_*` entries because it
+// dispatches f32 receivers to the f64 impl (baseline defect, see the acceptance report); `ok_*` pass on both.
+import std.math.{lerp, to_radians, to_degrees, signum, midpoint_float, approx_eq, expm1, ln_1p, FloatMathExt}
+
+trait Width {
+  fn width(self) -> i64
+}
+
+impl Width for f32 {
+  fn width(self) -> i64 {
+    return 32
+  }
+}
+
+impl Width for f64 {
+  fn width(self) -> i64 {
+    return 64
+  }
+}
+
+fn nth(i: isize) -> f32 {
+  val v: [12]f32 = [-3.5, -0.75, -0.0, 0.1, 0.3, 0.7, 1.0, 7.25, 90.0, f32.MAX, f32.INFINITY, f32.NAN]
+  return v[i]
+}
+
+fn same(x: f32, y: f32) -> bool {
+  return (x.is_nan() && y.is_nan()) || x.to_bits() == y.to_bits()
+}
+
+pub fn ok_f64_width() {
+  val x: f64 = 1.5
+  assert(x.width() == 64)
+}
+
+pub fn ok_signum_midpoint_approx() {
+  var i: isize = 0
+  while i < 12 {
+    val x: f32 = nth(i)
+    assert(same(x.signum(), signum(x)))
+    var j: isize = 0
+    while j < 12 {
+      val y: f32 = nth(j)
+      assert(same(x.midpoint(y), midpoint_float(x, y)))
+      assert(x.approx_eq(y, f32 { 0.25 }) == approx_eq(x, y, f32 { 0.25 }))
+      j += 1
+    }
+    i += 1
+  }
+}
+
+pub fn x_f32_width() {
+  val x: f32 = 1.5
+  assert(x.width() == 32)
+}
+
+pub fn x_angle_bits() {
+  var i: isize = 0
+  while i < 12 {
+    val x: f32 = nth(i)
+    assert(same(x.to_radians(), to_radians(x)))
+    assert(same(x.to_degrees(), to_degrees(x)))
+    i += 1
+  }
+}
+
+pub fn x_expm1_ln1p_bits() {
+  var i: isize = 0
+  while i < 12 {
+    val x: f32 = nth(i)
+    assert(same(x.expm1(), expm1(x)))
+    assert(same(x.ln_1p(), ln_1p(x)))
+    i += 1
+  }
+}
+
+pub fn x_lerp_bits() {
+  val t: f32 = 0.3
+  var i: isize = 0
+  while i < 12 {
+    var j: isize = 0
+    while j < 12 {
+      assert(same(nth(i).lerp(nth(j), t), lerp(nth(i), nth(j), t)))
+      j += 1
+    }
+    i += 1
+  }
+}

@@ -155,6 +155,7 @@
 | [**D489**](#d489) | C99 后端：`dyn Trait` 擦除时，若 Trait 含签名提及 `Self` 的方法（返回 `Self` / `Self?`，或静态关联函数 `fn mk(v: Self) -> Self`），即使只经 `dyn` 调用不涉 `Self` 的方法，也编译失败关闭 `LAYOUT_UNRESOLVED`“无法解析类型 `Self` 的物理布局”；`check` 与 `jrt` 均通过 | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f2_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线以 `u64` / `i64` 1:1 复现（与 `isize` 无关） | `compiler/src/backend/lower/mono.ts`（`recordVTable` 方法槽收集）+ `backend/c99` 虚表布局 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；需先按 `R03` 确认含 `Self` 方法的 `dyn` 兼容口径） |
 | [**D490**](#d490) | 标量构造表达式直接擦除进栈 `dyn` 绑定（`val d: dyn E = u64 { 64 }`）检查器零诊断放行，`jrt` 随后经 `d` 调用报 `[UAF] 位置 <临时> 的存储已释放`，C99（含 ASan/UBSan/LSan）正常；同形的结构体构造 `val d: dyn E = P { v: 64 }` 检查器报 `E0207` | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f3_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线 1:1 复现（与 `isize` 无关） | `compiler/src/verify/ownership`（栈 `dyn` 擦除临时判定）或 `compiler/src/backend/js/gen.ts`（标量构造擦除落语句临时） | 🟡 Minor | 开放 | 待排期（基线既有；需按 `P-25 §3` 判定标量构造是否按字面量取静态头，再定检查器补 `E0207` 还是 `jrt` 去临时） |
 | [**D491**](#d491) | C99 后端 `emit_call.ts` `2b` 静态类型头分支拦截模块常量（`PI.to_degrees()` / `mod.PI.to_degrees()`）、关联常量（`f64.MAX.to_degrees()` / `S.K.m()`）与枚举/错误无载变体（`Ordering.Less.m()`）等非局部变量值接收者，且 L842 `tryFindMonoMethod` 未过滤 `isSelf` 实例方法直接传 `recv = null` 触发 `[MISSING_SELF_RECV]` 崩溃；同分支 L850–853 在未确认命中内建静态方法前即求值 `e.args`，落空回退 `2c` 会二次求值实参（阻塞 `std.math` 批次 S1-1 `T-20261215-s1-1-math-mod`） | `B-20261215-s1-1` `T-20261215-s1-1-math-mod` 合入 `D487` 后实测（`std/s1-1-cmp-math` 分支 `library/std/math/mod.jni:258` `PI.to_degrees().approx_eq(180.0, 1e-12)` 在 C99 报 `MISSING_SELF_RECV`） | `compiler/src/backend/c99/emit_call.ts`（L771–884 `2b` 静态/实例分流与实参求值时机）+ `compiler/src/backend/c99/emit_agg.ts`（L152–246 同类 `staticPath` 入口守卫复核） | 🟡 Minor | 已验收 | `B-20261216-d491-c99-const-recv-method`（`T-20261216-d491-c99-const-recv-method`，阻塞 `S1-1 std.math` 收尾） |
+| [**D492**](#d492) | `jrt` 把 `f32` 接收者的扩展 Trait 方法一律派发到 `f64` 的 `impl`：运行期 `f32` 与 `f64` 同为 JS `number`，`recvNode` 固定返回 `head: "f64"`，也不参考静态类型。同一 Trait 同时有 `impl … for f32` 与 `impl … for f64` 时静默执行 `f64` 版（`std.math` 的 `FloatMathExt for f32` 在 `jrt` 下从不执行，结果末位与 C99 / 自由函数不同）；只有 `impl … for f32` 时报 illtyped“未定义的方法 number.xxx”；`check` 零诊断，C99 正确 | `T-20261215-s1-1-math-mod` 独立验收留出探针 `f32_dispatch.jn`、`defect/*.jn`（[`2026-12-15_s1_1_math_mod_acceptance.md`](../tests/2026-12-15_s1_1_math_mod_acceptance.md)），merge-base `5d6d1469` 基线 1:1 复现 | `compiler/runtime/jrt.ts`（`recvNode` 对 `typeof base === "number"` 固定返回 `f64`）+ `compiler/src/backend/js/gen.ts`（方法调用未把接收者静态标量类型传给运行时分派） | 🟡 Minor | 开放 | 待排期（基线既有、C99 不受影响、非内存健全性；建议在 `std.math` 升 `Production` 前修） |
 
 ## 条目详情
 
@@ -2018,6 +2019,7 @@
   - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；验收线留出探针暂用 `Eq` 比较代替字段读取）
   - 2026-12-15 `claude-acceptance`（`T-20261215-s1-1-math-int` 验收）补记同根新形态：留出探针对导入的 `std` 泛型函数结果直接判空（`assert(lcm(u8 { 16 }, u8 { 17 }) == null)`）报 `E0312_LITERAL_TYPE_UNDETERMINED`“`null` 没有任何类型约束”，把该结果直接传给泛型辅助函数（`isnull(lcm(…))`，`fn isnull<T: Int>(x: T?)`）报 `E0345`“泛型实参无法推出”；先绑定 `val l: u8? = lcm(…)` 或显式写 `isnull<u8>(…)` 即通过，同一文件 `jenny run` 零诊断；merge-base `53dbae0b` 基线同样复现，仍开放（[报告](../tests/2026-12-15_s1_1_math_int_acceptance.md) §8）
   - 2026-12-15 `claude-acceptance`（`T-20261215-s1-1-math-float` 验收）补记两个同路径新形态：① 浮点字面量直接作导入 `std` 泛型 `<T: Float>` 函数实参（`approx_eq(1.0, 1.0, 0.0)`，连 `f64 { 1.0 }`、显式类型实参 `approx_eq<f64>(…)` 也一样）报 `E0313_LITERAL_OUT_OF_RANGE`“浮点字面量 `1.0` 不能定型为 `<opaque>`”；② 对导入常量取负（`val x: f64 = -PI`）让 `checkHoldoutStatic` 抛内部错误 `TyCoverageError`（“2 个值位置的表达式没有类型”，`std_test` 进程崩溃退出，报错位置还指向探针里不相关的行）。同一文件 `jenny check` 零诊断、`jenny run` 全部通过；两者都在 merge-base `96b0e25f` 基线副本上 1:1 复现（①用 `library/std/math/int` 作目标模块，不依赖 `float.jn`）。验收线以具体宽度包装函数（`lerp_64` 等）与 `0.0 - PI` 绕开，仍开放（[报告](../tests/2026-12-15_s1_1_math_float_acceptance.md) §4）
+  - 2026-12-16 `claude-acceptance`（`T-20261215-s1-1-math-mod` 验收）补记同路径新形态：留出探针对内建标量点调用 `std` 扩展 Trait 方法（`import std.math.{IntMathExt}` 或 `import std.math` / `import std` 后写 `a.midpoint(6)`）一律报 `E0339_UNKNOWN_MEMBER_OR_METHOD`“内建类型 `i64` 没有方法 `midpoint`”，点调用类留出探针整份进不了 C2；同一文件 `jenny check` 零诊断、`jenny run` 通过；merge-base `5d6d1469` 基线副本以 `library/std/cmp/mod` 作目标模块同样复现。绕法：把探针放进自带 `Tapestry.toml` 的独立包，`assembleProbeInputs` 会改用探针自己的包，即恢复正常。仍开放（[报告](../tests/2026-12-15_s1_1_math_mod_acceptance.md) §8）
 
 ### D484
 
@@ -2142,6 +2144,22 @@
   - 开放 / 已排单（2026-12-16 `agy-design` 登记并起草修复批 `B-20261216-d491-c99-const-recv-method` / `T-20261216-d491-c99-const-recv-method`）
   - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-d491-c99-const-recv-method` 提交 `fe75b1c11` 根治：`emit_common.ts#tryExtractStaticTypeHead` 统一入口收口 `emit_call.ts` / `emit_agg.ts` + `tryFindMonoMethod` 静态/实例区分 + `tryEmitBumpArenaStaticCall` / `tryEmitBuiltinStaticCall` 惰性实参求值；`E49` T23 9/9 与 `E50` D491 Clang+ASan/GCC 1/1 全绿，撤回变异 4/4 击杀，`patch_census` 0 净增）
   - → **已验收（根本，报告 2026-12-15_d491_c99_const_recv_method_acceptance.md）**
+
+### D492
+
+> **`jrt` 把 `f32` 接收者的扩展 Trait 方法派发到 `f64` 的 `impl`**
+
+- **来源**：`T-20261215-s1-1-math-mod` 独立验收（`claude-acceptance`，2026-12-16，报告 [`2026-12-15_s1_1_math_mod_acceptance.md`](../tests/2026-12-15_s1_1_math_mod_acceptance.md)）；经 `node tools/ledger_seq.ts alloc D 1 --task T-20261215-s1-1-math-mod` 领号
+- **归属**：`compiler/runtime/jrt.ts`（`recvNode`：`typeof base === "number"` 固定返回 `{ head: "f64" }`）+ `compiler/src/backend/js/gen.ts`（方法调用未把接收者的静态标量类型传给运行时分派）
+- **运行违例**：`jrt` 静默选错 `impl`（两种宽度都有实现时）或误报 illtyped（只有 `f32` 实现时）；`check` 零诊断，C99 正确；不涉及内存安全
+- **现象**（merge-base `5d6d1469` 基线副本与待验树结果相同）：
+  1. `defect/jrt_f32_ext_trait_dispatch.jn`：同一 Trait 有 `impl Wid for f32`（返回 32）与 `impl Wid for f64`（返回 64），局部绑定、形参、调用结果、字段、`f32 { … }` 构造、`.as<f32>()`、泛型 `T: Wid`、数组元素、算术表达式共 9 种 `f32` 接收者在 `jrt` 下全部得到 64；C99 全部得到 32；
+  2. `defect/jrt_f32_only_impl.jn`：只有 `impl Only for f32` 时，`jrt` 报 `illtyped：未定义的方法 number.only32`；C99 通过；
+  3. 对 `std.math` 的影响：`FloatMathExt for f32` 的 8 个方法在 `jrt` 下实际走 `f64` 版，`to_radians` / `to_degrees` / `expm1` / `ln_1p` / `lerp` 按双精度计算后再收窄，末位可能与自由函数和 C99 不同（探针 `ext_pkg/f32_dispatch.jn` 的 4 个 `x_*` 入口 `jrt` 失败、C99 通过）。撤回变异 `M15` / `M16`（只改坏 `f32` 的 `impl`）在 `jrt` 下全部存活，只有 C99 能杀。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-15_s1_1_math_mod_acceptance_probes/defect/jrt_f32_ext_trait_dispatch.jn --all`（加 `--backend=c99` 对照）
+- **修法 / 关闭条件**：`gen.ts` 在方法调用处把接收者的静态标量类型（泛型体内取 `__tdN.name`）传给分派，`recvNode` 对 JS `number` 以该类型为准，不再固定 `f64`；运算符分派（`opSel`）同口径复核。补上述 9 种接收者形态与“只有 `f32` 实现”的 `jrt` ↔ C99 对拍用例后关闭。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-16 `claude-acceptance` 登记；基线既有，与 `library/std/math/mod.jn` 实现无关）
 
 ## 临时措施
 

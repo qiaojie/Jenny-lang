@@ -1,0 +1,13 @@
+// Input of check_c99_32.ts: every extension-trait call goes through `isize` / `usize`.
+import std.math
+
+pub fn main() {
+  val s: isize = -7
+  val u: usize = 48
+  assert(s.midpoint(isize { 5 }) == -1)
+  assert(s.div_euclid(isize { 4 }) == -2)
+  assert(isize { 17 }.next_power_of_two() == isize { 32 })
+  assert(u.gcd(usize { 18 }) == usize { 6 })
+  assert(u.ilog2() == 5)
+  assert(u.clamp(usize { 50 }, usize { 60 }) == usize { 50 })
+}

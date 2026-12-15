@@ -1,0 +1,30 @@
+// Baseline `jrt` defect: an f32 receiver dispatches extension-trait methods to the f64 impl, for every
+// receiver shape. C99 passes all entries. See the acceptance report for the ledger number.
+trait Wid { fn wid(self) -> i64 }
+
+impl Wid for f32 { fn wid(self) -> i64 { return 32 } }
+impl Wid for f64 { fn wid(self) -> i64 { return 64 } }
+
+struct S { x: f32 }
+fn mk() -> f32 { return 1.5 }
+fn gen<T: Wid>(v: T) -> i64 { return v.wid() }
+fn par(v: f32) -> i64 { return v.wid() }
+
+pub fn local_val() { val x: f32 = 1.5
+  assert(x.wid() == 32) }
+pub fn param() { assert(par(1.5) == 32) }
+pub fn call_recv() { assert(mk().wid() == 32) }
+pub fn field_recv() { val s: S = S { x: 1.5 }
+  assert(s.x.wid() == 32) }
+pub fn ctor_recv() { assert(f32 { 1.5 }.wid() == 32) }
+pub fn cast_recv() { val d: f64 = 1.5
+  val x: f32 = d.as<f32>()
+  assert(x.wid() == 32) }
+pub fn generic_recv() { val x: f32 = 1.5
+  assert(gen(x) == 32) }
+pub fn arr_recv() { val a: [2]f32 = [1.5, 2.5]
+  assert(a[0].wid() == 32) }
+pub fn expr_recv() { val x: f32 = 1.5
+  assert((x * x).wid() == 32) }
+pub fn f64_recv() { val x: f64 = 1.5
+  assert(x.wid() == 64) }
