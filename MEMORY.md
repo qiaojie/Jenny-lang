@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-12-14
+> **最后更新**：2026-12-15
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（各次归档登记在 [`docs/memo/README.md`](./docs/memo/README.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 > **体积上限和归档方法**：[`docs/rules/archive_sop.md`](./docs/rules/archive_sop.md)。
 
@@ -8,16 +8,16 @@
 
 ## 1. 当前状态
 
-- **主线基线（`develop` @ `7b0ddb45b`）**：**`v0.2.0` 已正式合入 `master`（`66097ee3`）并打标签发布（2026-12-10）**；**`v0.3` 前置双排雷（`Ref-0`～`4b` + `Std-Found-1`～`5`）与 Wave 1 全部既定目标已于 2026-12-14 全线验收合入**。现行正式参考已扩至 **`R01`–`R17` + `R19`**（[`19_comptime_and_spin.md`](./docs/design/specs/reference/19_comptime_and_spin.md)），`regress` 50/50（运行时按 CPU + 可用内存自适应并发）。此前过程原文见 [memo 归档](./docs/memo/memory_archive_2026-12-07.md) 与 [`v0.2` 出口核对报告](./docs/tests/2026-12-09_v0_2_exit_check.md)。
-- **`v0.3` Wave 1 收官与穿插验证线进展（2026-12-11～12-14 全部验收合入）**：
-  - **编译器轨（Wave 1 全闭环）**：`FFI-1`（`RawPtr`/`RawMutPtr`/`Phantom<T>`/块级 `mask [Unsafe]`/`@unsafe_api`/`FfiSafe`，关 `D385`）→ 标准库清障包 1 & 2（`0422c8b2`）→ `P39-1`（`0ff1f5d3c`，`InlineBuf<T, const N>`，关 `D394`/`D395`）→ **`S3-Spin-1`**（`bdd6dc4af`，落卷 `R19`、静态/平台 `@spin if`、`--target-bits=<32|64>`，关 `D166`/`D241`）→ **`S3-Spin-2`**（`ff1023166`，普通泛型 10 谓词 `@spin if T is <Pred>` + `pred_mask`）→ **`S3-Spin-3`**（`b47eb3d40`，`const fn`/`const {}` 统一 `ConstEval` + 标量内建 `const` 资格，关 `D475`/`G-65`，**解锁标准库批次 S1**）；
+- **主线基线（`develop` @ `1a70ef875`）**：**`v0.2.0` 已正式合入 `master`（`66097ee3`）并打标签发布（2026-12-10）**；**`v0.3` 前置双排雷（`Ref-0`～`4b` + `Std-Found-1`～`5`）、Wave 1 全部既定目标与 Wave 2B 前两拍双单均已验收合入**。现行正式参考已扩至 **`R01`–`R17` + `R19`**（[`19_comptime_and_spin.md`](./docs/design/specs/reference/19_comptime_and_spin.md)），`regress` 50/50（运行时按 CPU + 可用内存自适应并发，`FVM-4` 即将扩为 52/52）。此前过程原文见 [memo 归档](./docs/memo/memory_archive_2026-12-07.md) 与 [`v0.2` 出口核对报告](./docs/tests/2026-12-09_v0_2_exit_check.md)。
+- **`v0.3` Wave 1 & Wave 2B 前两拍与穿插验证线进展（2026-12-11～12-15 全部验收合入）**：
+  - **编译器轨**：`FFI-1`（关 `D385`）→ 清障包 1 & 2（`0422c8b2`）→ `P39-1`（`0ff1f5d3c`，`InlineBuf<T, const N>`，关 `D394`/`D395`）→ **`S3-Spin-1`～`3`**（`bdd6dc4af`/`ff1023166`/`b47eb3d40`，落卷 `R19`、10 谓词 `pred_mask`、`const fn`/`const {}`，关 `D166`/`D241`/`D475`/`G-65`，**解锁标准库批次 S1**）→ **`P-23b + P39-2`**（`982a581ac`，用户 `.jn` `iter fn`/`yield` 原位展开 + `into_iterate`，**解锁 `S2a std.collections`**）→ **`P06-1`**（`261f7c3e6`，反引号免转义单/多行字面量 `` `...` ``、`E0119` 与 `core/string_lit.ts`，关 `D251`）；
   - **标准库轨**：**批次 S0 样板间**（`std.mem` + `std.slice/{ops,search,sort,mod}`）全英文冻结 `.jni` + `frozen_jni` + Windows 真 32 位 `--c99-bits32 on` 闭环；
-  - **穿插开发线：形式化验证器 Phase 1 MVP（2/5）**：[`P-41 v2.1`](./docs/design/specs/proposal/user_formal_verification_proposal.md) + [`formal_verifier_mvp_design.md v2.1`](./docs/design/tools/formal_verifier_mvp_design.md) 整案拍板（`2c7d7315`）；**`FVM-1`**（`186857289`，循环 `invariant`/`decreases`、`@verify`/`@trusted`、`E08xx`、关 `D466`）与 **`FVM-2`**（`c936579ef`，标量/控制流 SMT 验证核 + Z3 5.4.1 驱动 + `setup_z3.sh`，104/104 探针、`soundness_defects = 0`）均已验收合入。
-- **当前三车道并行焦点（Wave 2A + Wave 2B + `FVM-3a`，详见[`v0.3` 协同实施总计划](./docs/plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)与 [`todo.md`](./docs/plan/todo.md)）**：
-  - **车道 D（标准库 Wave 2A · 已解锁）**：`jenny-coding` Skill 已同步 `const fn`/`@spin if`/`FFI-1`/`@verify`；可启动 **批次 S1**（`std.cmp`/`std.math`/`std.hash`/`std.rand`/`std.time(Duration)`/`std.codec`）人工冻结 `.jni` → `frozen_jni`；
-  - **车道 E（形式化验证 · 零冲突并行）**：接力 **`FVM-3a`**（聚合体/`struct invariant`/调用摘要/私有无契约助手内联）→ `FVM-3b` → `FVM-4`（`E51`/`E52` + 补 RB3 锁）；
-  - **车道 B/C（编译器 Wave 2B）**：`P-23b + P39-2` → `P-06 v2`、`S3-Spin-4` → `P-16 v2` → `P-29b`、`FFI-2`～`4`（`P-18 v3` 可随时插队）。
-- **台账与编排工具链**：规范缺口与编译器台账**待裁定项全部清零（`0` 条）**——`G-60`/`G-61`/`G-63`/`G-64`、`D410`/`D448`/`D465`/`D457`/`D437`/`D380`/`D234`/`D228` 与 **`D474`（2026-12-14 拍板：`requires`/`ensures` 非 `result` 名字一律锚定签名层形参）** 均已拍板待排期落地；开放 🔴 Major = **0**、**编译器源码 `TEMP = 0`**（工具侧 `T23`/`T24` 在用）、`formal_lags` = **0**。活跃计划 6 份（[`docs/plan/`](./docs/plan/)）、纯增量活跃提案 16 份（[`proposal/README.md`](./docs/design/specs/proposal/README.md)）；编排器 [`tools/orchestrator.ts`](./tools/orchestrator.ts) 支持 429 自动续跑、`verify` RPC、双树缓存、`--gc-fault` 与 `frozen_jni`。
+  - **穿插开发线：形式化验证器 Phase 1 MVP（4/5 已合入，加固细化方案 `v2.1` 已拍板合入）**：[`P-41 v2.1`](./docs/design/specs/proposal/user_formal_verification_proposal.md)、[`formal_verifier_mvp_design.md v2.1`](./docs/design/tools/formal_verifier_mvp_design.md)（`2c7d7315`）与 [`fv_hardening_and_contract_audit_design.md v2.1`](./docs/design/tools/fv_hardening_and_contract_audit_design.md)（`1a70ef875`，`FVH-Q1`～`Q8` 含 `FVH-Q7 = b`）均已整案拍板；**`FVM-1`**（`186857289`）、**`FVM-2`**（`c936579ef`）、**`FVM-3a`**（`ae7590af0`，聚合体/`struct invariant`/摘要/有界内联/SCC）与 **`FVM-3b`**（`fcb5c18d3`，视图描述符/`Elem_T`/373 键封闭内建表/`std.slice.ops` 64/32 位实证）均已验收合入。
+- **当前三车道并行焦点（Wave 2A + Wave 2B 第 3 拍双单，详见[`v0.3` 协同实施总计划](./docs/plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)与 [`todo.md`](./docs/plan/todo.md)）**：
+  - **车道 B（编译器 Wave 2B · 已起草 `B-20261215-p06-2`）**：**`P06-2`**（`StringBuf` 收缩冻结关 `G-62`、`FmtWrite`/`Display`/`pub`-only `Debug`、`@std_fmt_sink`、`f"..."`/`` f`...` `` 插值双后端落地）→ `P06-3` → `S3-Spin-4` → `P-16 v2` → `P-29b`、`FFI-2`～`4`（`P-18 v3` 可随时插队）；
+  - **车道 E（形式化验证 · 零冲突并行已起草 `B-20261215-fvm-4`）**：Phase 1 MVP 收官 **`FVM-4`**（根治 `D479` 规约两类分层 `spec_wf` + 动态位宽 `mathOnly`、`Fm2`/`Fm6`、`RB3` 锁、常驻门禁 `E51`+`E52` 与 Skill `@verify` 节刷新）；
+  - **车道 D（标准库 Wave 2A · 已解锁）**：可启动 **批次 S1**（`std.cmp`/`std.math`/`std.hash`/`std.rand`/`std.time(Duration)`/`std.codec`）与 **`S2a std.collections`** 人工冻结 `.jni` → `frozen_jni`。
+- **台账与编排工具链**：规范缺口台账**待裁定 = 0**；编译器台账仅 `D477` 待裁定，开放 🔴 Major = **1**（[`D479`](./docs/ledger/compiler.md#d479) `fv` 规约跨档重译证出 `ensures false`，已按 `FVH-Q1`/`Q6` 拍板由 **`B-20261215-fvm-4` 必做根治**）、**编译器源码 `TEMP = 0`**（工具侧 `T23`/`T24` 在用）、`formal_lags` = **0**。活跃计划 6 份（[`docs/plan/`](./docs/plan/)）、纯增量活跃提案 16 份（[`proposal/README.md`](./docs/design/specs/proposal/README.md)）；编排器 [`tools/orchestrator.ts`](./tools/orchestrator.ts) 支持 429 自动续跑、`verify` RPC、双树缓存、`--gc-fault`、`frozen_jni` 与 `regress_only`。
 - **`formal` 验证线与路线**：`E42` + 触点 `X1`–`X6`（[`tools/formal_check.ts`](./tools/formal_check.ts)，[权威设计](./docs/design/tools/formal_pipeline_integration_design.md)，`formal/docs/` 只读存档）。总路线见 [`ROADMAP.md`](./ROADMAP.md) 与[全局计划 `v3`](./docs/plan/next_full_implementation_plan.md)。暂缓：`README.md`、N3、`public/`；[`compiler_query_and_audit_design.md`](./docs/design/tools/compiler_query_and_audit_design.md) 待评审。
 
 ---
