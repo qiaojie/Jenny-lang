@@ -1,0 +1,18 @@
+// case: E0106-N111
+// spec: reference/08_ownership_and_borrowing.md §2 (P-06 v2.2 §3.1.2 #5)
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn count(s: StringBuf) -> isize {
+  return s.len()
+}
+
+fn plain_write(mut sb: StringBuf, s: str) -> isize {
+  return sb.len() + s.len()
+}
+
+pub fn bad_plain_fn_slot_read_host() -> isize {
+  var sb: StringBuf = StringBuf.from_str("hi")
+  return plain_write(mut sb, f"n={count(sb)}")
+}

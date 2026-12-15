@@ -827,15 +827,21 @@ impl Display for FailDisp {
   }
 }
 
+fn count(s: StringBuf) -> isize {
+  return s.len()
+}
+
 pub fn run_paired_sink() -> i64 {
   var sb: StringBuf = StringBuf.new()
   val r1: void ! FmtError = fmt.write(mut sb, f"x={1}")
   if !(r1 is ok(_)) { return -1 }
   val r2: void ! FmtError = write(mut sb, f",len={sb.len()}")
   if !(r2 is ok(_)) { return -2 }
+  val r2b: void ! FmtError = fmt.write(mut sb, f",n={count(sb)}")
+  if !(r2b is ok(_)) { return -9 }
   val r3: void ! FmtError = fmt.writeln(mut sb, f",end={sb.len()}")
   if !(r3 is ok(_)) { return -3 }
-  if sb.as_str() != "x=1,len=3,end=9\\n" { return -4 }
+  if sb.as_str() != "x=1,len=3,n=9,end=13\\n" { return -4 }
 
   // 若 C99 未从 .jni 读到 @std_fmt_sink，则会走内存插值并触发 FORMAT_ERROR_IN_MEMORY 而非返回 err(SinkFailed)
   var sb2: StringBuf = StringBuf.new()
@@ -919,6 +925,11 @@ pub fn run_paired_sink() -> i64 {
             "f\"{eat(own sb)}\" (槽内 own 宿主)",
             "E0201",
             `module app\nimport std.fmt\nfn eat(own sb: StringBuf) -> isize { return sb.len() }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{eat(own sb)}")\n}\n`,
+          ],
+          [
+            "普通非 sink 函数 h(mut sb, f\"n={count(sb)}\") 须报 E0106 对照",
+            "E0106",
+            `module app\nfn count(s: StringBuf) -> isize { return s.len() }\nfn h(mut sb: StringBuf, s: str) -> isize { return sb.len() + s.len() }\nfn bad() -> isize {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return h(mut sb, f"n={count(sb)}")\n}\n`,
           ],
         ];
         for (const [label, wantCode, src] of aliasCases) {

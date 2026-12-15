@@ -302,7 +302,8 @@
   "expected_new_reject": [
     "docs/tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn",
     "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s01_view_arg_then_slot_mut.jn",
-    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s02_slot_own_and_ro_view.jn"
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s02_slot_own_and_ro_view.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s04_block_assign_in_arg.jn"
   ],
   "expected_new_accept": [
     "docs/tests/2026-12-11_p06_p23b_review_probes/b2.jn",
@@ -310,7 +311,12 @@
   ],
   "expected_other_change": [
     "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/sound/s03_pair_base_vs_interp.jn",
-    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/neg/lex_n9.jn"
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/neg/lex_n9.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r01_slot_variants.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r02_field_sibling_pair.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r03_slot_block_assign.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r04_const_c3.jn",
+    "docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/rework/r04_const_c5.jn"
   ]
 }
 ```
