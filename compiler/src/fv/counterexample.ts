@@ -176,9 +176,10 @@ function decodeSmtValue(
     if (expr.text === "true" || expr.text === "false") return expr.text;
     const bv = decodeBvAtom(expr);
     if (bv !== null) {
-      if (ty !== undefined && ty.kind === "int" && ty.signed) {
-        const signBit = 1n << BigInt(ty.bits - 1);
-        const mod = 1n << BigInt(ty.bits);
+      if (ty !== undefined && ((ty.kind === "int" && ty.signed) || ty.kind === "math_int")) {
+        const w = ty.kind === "math_int" ? ty.bvBits : ty.bits;
+        const signBit = 1n << BigInt(w - 1);
+        const mod = 1n << BigInt(w);
         const signedVal = bv.unsigned >= signBit ? bv.unsigned - mod : bv.unsigned;
         return signedVal.toString(10);
       }
@@ -202,9 +203,10 @@ function decodeSmtValue(
   // `(_ bvN W)`
   const bv = decodeBvAtom(expr);
   if (bv !== null) {
-    if (ty !== undefined && ty.kind === "int" && ty.signed) {
-      const signBit = 1n << BigInt(ty.bits - 1);
-      const mod = 1n << BigInt(ty.bits);
+    if (ty !== undefined && ((ty.kind === "int" && ty.signed) || ty.kind === "math_int")) {
+      const w = ty.kind === "math_int" ? ty.bvBits : ty.bits;
+      const signBit = 1n << BigInt(w - 1);
+      const mod = 1n << BigInt(w);
       const signedVal = bv.unsigned >= signBit ? bv.unsigned - mod : bv.unsigned;
       return signedVal.toString(10);
     }

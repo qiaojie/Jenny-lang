@@ -12,7 +12,8 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -992,7 +993,271 @@ fn probe_view<T: Ord>(s: []T, x: T) -> bool
     assert.equal(ce.stateAtGoal.x, "Elem_T!val!0");
   });
 
-  console.log(`\n[FVM-2/3a/3b 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
+  // 20. FVM-4：spec_wf 短路守卫（&& / || / if / ?? / match）与三档发射快照
+  await test("FVM-4 spec_wf：短路守卫前件不泄漏至顶层且三档（含 panic_free）均发射 spec_wf", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("panic_free")
+pub fn wf_guard(s: []i64, i: isize, a: i64, b: i64, opt: i64?) -> i64
+    requires i >= 0 && i < s.len() && s[i] > 0
+    requires b == 0 || a / b >= 0
+    requires (if b != 0 { a / b } else { 0 }) >= 0
+    requires (opt ?? (if b != 0 { a / b } else { 0 })) >= 0
+    ensures a / 0 == a / 0
+{
+    return 0
+}
+`);
+    const fn = lowered.items[0]!;
+    assert.equal(fn.outcome.kind, "vir");
+    const vc = generatePassiveVc(cutLoopsToCfg(fn.outcome.vir));
+    const wfGoals = vc.goals.filter((g) => g.kind === "spec_wf");
+    assert.ok(wfGoals.length >= 4, `panic_free 档下 requires 与 ensures 均须发射 spec_wf，实测 ${wfGoals.length}`);
+    assert.equal(
+      vc.goals.some((g) => g.kind === "fn_ensures"),
+      false,
+      "panic_free 档不发射 fn_ensures，但必须发射 ensures 的 spec_wf",
+    );
+    const smt = emitSmtScript(vc);
+    const firstSmt = renderStandaloneGoalSmt(smt, 0);
+    assert.ok(firstSmt.includes("(or (not "), "短路 && 守卫的 wf 须含前件蕴含 (or (not ...) ...)");
+  });
+
+  // 21. FVM-4：RC2 BitVec 动态位宽 mathOnly 快照（192 位三因子乘积、65 位一元 -、bvsdiv/bvsrem、d0_i sort 一致与超 512/位运算失败关闭）
+  await test("FVM-4 RC2：BitVec 动态位宽 mathOnly 快照（192 位乘积、65 位一元负、bvsdiv/bvsrem、超 512 位与位运算失败关闭）", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("full")
+fn bv_math_ops(a: i64, b: i64, c: i64, n: i64) -> i64
+    requires a >= 1 && a <= 10 && b >= 1 && b <= 10 && c >= 1 && c <= 10 && n >= 0 && n <= 10
+{
+    val _m: i64 = a & 1
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant a * b * c == c * b * a
+        invariant -a < 0
+        invariant (a + b) / 2 >= 0 && (a + b) % 2 >= 0
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return i
+}
+`);
+    assert.equal(lowered.items[0]!.outcome.kind, "vir");
+    const vc = generatePassiveVc(cutLoopsToCfg(lowered.items[0]!.outcome.vir));
+    const smt = emitSmtScript(vc);
+    assert.equal(smt.encoding, "bitvec");
+    const allText = [...smt.preambleLines, ...smt.goals.map((g) => g.assertionLine)].join("\n");
+    assert.ok(allText.includes("(_ BitVec 192)") || allText.includes("(_ sign_extend 128)"), "三因子 i64 乘积须动态扩至 192 位");
+    assert.ok(allText.includes("(_ BitVec 65)") || allText.includes("(_ sign_extend 1)"), "一元 - 与 n - i 须扩至 65 位");
+    assert.ok(allText.includes("(bvsdiv "), "BitVec mathOnly 除法须发射 bvsdiv");
+    assert.ok(allText.includes("(bvsrem "), "BitVec mathOnly 取余须发射 bvsrem");
+    assert.ok(!allText.includes("(_ BitVec 130)"), "不得再残留硬编码 130 位 MATH_BV_WIDTH");
+
+    // 9 因子 i64 乘积 = 576 > 512 位：必须失败关闭 FV_UNSUPPORTED_CONSTRUCT
+    const tooWide = lowerSingleSnippet(`
+@verify("contracts")
+fn too_wide(a: i64) -> i64
+    requires a >= 1 && a <= 2
+{
+    val _m: i64 = a & 1
+    var i: i64 = 0
+    while i < 1
+        invariant a * a * a * a * a * a * a * a * a > 0
+    {
+        i = i + 1
+    }
+    return i
+}
+`);
+    assert.equal(tooWide.items[0]!.outcome.kind, "error", "超过 512 位宽的 mathOnly 表达式必须失败关闭");
+    if (tooWide.items[0]!.outcome.kind === "error") {
+      assert.equal(tooWide.items[0]!.outcome.diag.code, "FV_UNSUPPORTED_CONSTRUCT");
+    }
+
+    // mathOnly 子树含位运算或位运算消费 mathOnly 表达式：必须失败关闭 FV_UNSUPPORTED_CONSTRUCT
+    for (const [tag, inv] of [
+      ["bit_in_math", "(a & 1) + b > 0"],
+      ["math_in_bit", "((a + b) & 1) >= 0"],
+    ] as const) {
+      const bitBad = lowerSingleSnippet(`
+@verify("contracts")
+fn ${tag}(a: i64, b: i64) -> i64
+    requires a >= 0 && a <= 10 && b >= 0 && b <= 10
+{
+    var i: i64 = 0
+    while i < 1
+        invariant ${inv}
+    {
+        i = i + 1
+    }
+    return i
+}
+`);
+      assert.equal(bitBad.items[0]!.outcome.kind, "error", `${tag} 必须失败关闭`);
+      if (bitBad.items[0]!.outcome.kind === "error") {
+        assert.equal(bitBad.items[0]!.outcome.diag.code, "FV_UNSUPPORTED_CONSTRUCT");
+      }
+    }
+  });
+
+  // 22. FVM-4：loop_cut 五步切面结构锁（Fm2 删收尾非负 + Fm6 隐式不变式 Base/Latch 断言 + Havoc spec_wf + wf0_i 门控）
+  await test("FVM-4 loop_cut：Fm2 删收尾非负、Fm6 隐式不变式 Base/Latch 断言、Havoc spec_wf 与 wf0_i bodyBlock 门控", () => {
+    const lowered = lowerSingleSnippet(`
+@verify("full")
+fn loop_struct(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var acc: i64 = 0
+    for i in 0..n
+        invariant 0 <= acc && acc <= i
+        decreases (n - i) + (0 / n)
+    {
+        acc = acc + 1
+    }
+    return acc
+}
+`);
+    assert.equal(lowered.items[0]!.outcome.kind, "vir");
+    const cfg = cutLoopsToCfg(lowered.items[0]!.outcome.vir);
+    const entryBlock = cfg.blocks.find((b) => b.id === cfg.entry)!;
+    const bodyBlock = cfg.blocks.find((b) => b.id.startsWith("loop_body_"))!;
+    const latchBlock = cfg.blocks.find((b) => b.id.startsWith("loop_latch_"))!;
+
+    // Fm6：Base 与 Latch 均含隐式循环不变式断言
+    assert.ok(
+      entryBlock.ops.some((op) => op.kind === "assert" && op.goal.kind === "loop_inv_base" && op.goal.label.includes("(Fm6)")),
+      "Fm6：Base 入口必须发射隐式循环不变式自检断言",
+    );
+    assert.ok(
+      latchBlock.ops.some((op) => op.kind === "assert" && op.goal.kind === "loop_inv_inductive" && op.goal.label.includes("(Fm6)")),
+      "Fm6：loop_latch 必须发射隐式循环不变式自检断言",
+    );
+    // Fm2：latchBlock 严禁再发射 decreases_nonneg
+    assert.equal(
+      latchBlock.ops.some((op) => op.kind === "assert" && op.goal.kind === "decreases_nonneg"),
+      false,
+      "Fm2：loop_latch 严禁保留冗余 decreases_nonneg 断言",
+    );
+    // wf0_i 在循环头快照并在 bodyBlock 入口门控断言
+    const wf0AssignIdx = entryBlock.ops.findIndex((op) => op.kind === "assign" && op.target.startsWith("$lc_wf0_"));
+    assert.ok(wf0AssignIdx >= 0, "循环头必须快照 wf0_i");
+    assert.ok(
+      bodyBlock.ops.some((op) => op.kind === "assert" && op.goal.kind === "spec_wf"),
+      "bodyBlock 入口必须门控发射 wf0_i 的 spec_wf 断言",
+    );
+    assert.ok(
+      bodyBlock.ops.some((op) => op.kind === "assert" && op.goal.kind === "decreases_nonneg"),
+      "bodyBlock 入口必须保留 decreases_nonneg 断言",
+    );
+  });
+
+  // 23. FVM-4：未证被调方 assume(wf(E) ∧ E) VIR 结构锁（撤回变异 ② 杀手）
+  await test("FVM-4 VIR 锁：未证被调方 ensures 必须合取 wf(E) 后 assume（不得裸 assume）", () => {
+    const lowered = lowerSingleSnippet(`
+@trusted("unverified")
+fn ext_wrap(x: i64)
+    ensures x + 1 > x
+{
+}
+
+@verify("contracts")
+fn caller_checks_wf_assume(x: i64) -> i64 {
+    ext_wrap(x)
+    return 0
+}
+`);
+    const caller = lowered.items.find((it) => it.name === "caller_checks_wf_assume");
+    assert.ok(caller !== undefined && caller.outcome.kind === "vir");
+    const assumes = caller.outcome.vir.body.filter((st) => st.kind === "assume");
+    const stringifyVir = (v: unknown): string =>
+      JSON.stringify(v, (_k, val) => (typeof val === "bigint" ? val.toString() : val));
+    const hasWfConjoined = assumes.some(
+      (st) =>
+        st.kind === "assume" &&
+        st.expr.kind === "binary" &&
+        st.expr.op === "&&" &&
+        stringifyVir(st.expr.left).includes("9223372036854775807"),
+    );
+    assert.ok(hasWfConjoined, "调用未证被调方时必须注入 assume(wf(E) ∧ E)，包含有界范围守卫");
+  });
+
+  // 24. FVM-4：probeZ3 隔离工作树 ~/.local/bin/z3 探测与 regress.ts --only E52 无 Z3 SKIPPED(no z3) 单测
+  await test("FVM-4 probeZ3 & E52：支持 ~/.local/bin/z3 探测且无 Z3 时显式报告 SKIPPED(no z3) 不冒充通过", () => {
+    const compilerDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    const repoRoot = resolve(compilerDir, "..");
+    const exeName = process.platform === "win32" ? "z3.exe" : "z3";
+    const repoCacheZ3 = join(repoRoot, ".jenny-cache", "tools", exeName);
+    assert.equal(
+      existsSync(repoCacheZ3),
+      false,
+      `无 Z3 屏蔽单测前提失败：检测到 ${repoCacheZ3} 存在，无法在当前仓库根隔离验证无 Z3 路径`,
+    );
+
+    if (process.platform !== "win32") {
+      // 1) 验证 probeZ3 在 PATH 不含 z3 时能命中临时 HOME/.local/bin/z3
+      const fakeHomeWithZ3 = mkdtempSync(join(tmpdir(), "jenny_fvm4_home_z3_"));
+      const emptyHome = mkdtempSync(join(tmpdir(), "jenny_fvm4_home_empty_"));
+      const prevHome = process.env.HOME;
+      const prevPath = process.env.PATH;
+      const prevEnvBin = process.env.JENNY_SMT_BIN;
+      try {
+        const localBin = join(fakeHomeWithZ3, ".local", "bin");
+        mkdirSync(localBin, { recursive: true });
+        const stubZ3 = join(localBin, "z3");
+        writeFileSync(stubZ3, "#!/bin/sh\necho 'Z3 version 4.13.0 - 64 bit'\n", "utf8");
+        chmodSync(stubZ3, 0o755);
+
+        process.env.HOME = fakeHomeWithZ3;
+        process.env.PATH = "/nonexistent_path_for_probe_test";
+        delete process.env.JENNY_SMT_BIN;
+        const found = probeZ3({ repoRoot: emptyHome });
+        assert.equal(found.ok, true, `probeZ3 必须命中 ~/.local/bin/z3，实测 ${JSON.stringify(found)}`);
+        if (found.ok) assert.equal(found.binPath, stubZ3);
+
+        // 2) 屏蔽全部 Z3 候选运行 regress.ts --only E52（使用 process.execPath 绝对路径防剥离 node）
+        const cleanEnv: Record<string, string> = {};
+        for (const [k, v] of Object.entries(process.env)) {
+          if (v !== undefined && k !== "JENNY_SMT_BIN") cleanEnv[k] = v;
+        }
+        cleanEnv.HOME = emptyHome;
+        const origPathParts = (prevPath ?? "").split(":").filter((dir) => dir.length > 0 && !existsSync(join(dir, "z3")));
+        cleanEnv.PATH = origPathParts.join(":");
+
+        const rgSkip = spawnSync(process.execPath, ["tools/regress.ts", "--only", "E52"], {
+          cwd: compilerDir,
+          env: cleanEnv,
+          encoding: "utf8",
+        });
+        assert.equal(rgSkip.status, 0, `无 Z3 手工运行 E52 应退出 0，实测 ${rgSkip.status}：\n${rgSkip.stdout}\n${rgSkip.stderr}`);
+        assert.ok(rgSkip.stdout.includes("⏭️"), `无 Z3 表格行必须打印 ⏭️：\n${rgSkip.stdout}`);
+        assert.ok(rgSkip.stdout.includes("SKIPPED(no z3)"), `无 Z3 摘要必须包含 SKIPPED(no z3)：\n${rgSkip.stdout}`);
+        assert.ok(
+          rgSkip.stdout.includes("0 / 1 项通过（1 项 SKIPPED(no z3)）"),
+          `无 Z3 汇总不得计入通过分子：\n${rgSkip.stdout}`,
+        );
+
+        const rgReq = spawnSync(process.execPath, ["tools/regress.ts", "--only", "E52", "--require-z3"], {
+          cwd: compilerDir,
+          env: cleanEnv,
+          encoding: "utf8",
+        });
+        assert.equal(rgReq.status, 1, `--require-z3 在无 Z3 时必须退出 1，实测 ${rgReq.status}`);
+        assert.ok(rgReq.stdout.includes("❌"), `--require-z3 失败行必须打印 ❌：\n${rgReq.stdout}`);
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+        if (prevPath === undefined) delete process.env.PATH;
+        else process.env.PATH = prevPath;
+        if (prevEnvBin === undefined) delete process.env.JENNY_SMT_BIN;
+        else process.env.JENNY_SMT_BIN = prevEnvBin;
+        rmSync(fakeHomeWithZ3, { recursive: true, force: true });
+        rmSync(emptyHome, { recursive: true, force: true });
+      }
+    }
+  });
+
+  console.log(`\n[FVM-2/3a/3b/4 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
   return { passed, failed };
 }
 

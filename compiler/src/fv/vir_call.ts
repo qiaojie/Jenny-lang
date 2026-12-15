@@ -47,10 +47,12 @@ import {
   exprResultType,
   freshTmp,
   getExprRoot,
+  isInSpec,
   lookupLocal,
   makeGoal,
   makeLexLtExpr,
   registerUfDecl,
+  rejectMathExprForFixedWidth,
   setExprRoot,
 } from "./vir_ctx.ts";
 import {
@@ -205,6 +207,7 @@ function lowerEnumTupleCtor(e: CallExpr, out: VirStmt[], ctx: FnLowerCtx): VirEx
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "枚举变体构造器不支持具名或 mut 实参", a.span);
     }
     const v = ctx.ops.lowerExpr(a.value, out, ctx);
+    rejectMathExprForFixedWidth(v, `枚举构造器 ${variantName} 实参`, a.span);
     args.push(coerceExprToType(v, variant.payload[i]!, a.span));
   }
   const vids = enumVariantAdtIds(eTy.id, variantName);
@@ -306,7 +309,7 @@ function lowerOpaqueTraitMethodCall(
     const res: VirExpr = { kind: "uf_call", fnName: ufName, argTys, args: [recv], ty: u32Ty };
     const rangePred = buildElemRangeConstraintExpr(res, u32Ty, ctx.adtState.defs);
     if (rangePred !== null) {
-      if (ctx.inSpecExpr) {
+      if (isInSpec(ctx)) {
         if (ctx.specElemAssumes !== null) ctx.specElemAssumes.push(rangePred);
       } else {
         out.push({ kind: "assume", expr: rangePred, span: e.span });
@@ -684,11 +687,10 @@ function lowerModularOrSelfCall(
   ctx.adtState.typeParamSubst = calleeTypeSubst;
 
   try {
-    // 1. 模块内 pub 调用点 struct_invariant 校验（Site 4，封堵中途写坏不变式调同模块 pub fn）
+    // 1. 模块内 pub 调用点 struct_invariant 校验（Site 4；全三档均检 spec_wf，contracts/full 续检 struct_invariant）
     if (
       callee.moduleKey === ctx.moduleKey &&
-      callee.isPubInvariantBoundary &&
-      ctx.level !== "panic_free"
+      callee.isPubInvariantBoundary
     ) {
       for (const arg of bound) {
         ctx.ops.emitStructInvariantsForValue(
@@ -700,6 +702,7 @@ function lowerModularOrSelfCall(
           true,
           out,
           ctx,
+          ctx.level === "panic_free",
         );
       }
     }
@@ -746,20 +749,35 @@ function lowerModularOrSelfCall(
       }
     }
 
+    // 2b. 调用点按序检查被调方 requires（RC3：无论被调方是否标 @verify，均先发 spec_wf 再发 callee_requires）
     for (let i = 0; i < rawReqs.length; i += 1) {
       const req = rawReqs[i]!;
-      const reqExpr = ctx.ops.lowerSpecExprWithSubst(
+      const loweredReq = ctx.ops.lowerSpecExprWithSubst(
         req.expr,
         preSubst,
         null,
         false,
         null,
         ctx,
+        "runtime_contract",
         null,
         callee.selfType,
         null,
         out,
       );
+      if (loweredReq.wf !== null) {
+        out.push({
+          kind: "assert",
+          goal: makeGoal(
+            ctx,
+            "spec_wf",
+            e.span,
+            `${isSelfCall ? "自递归" : "调用"}前置良构性 spec_wf: requires #${i + 1} (${callee.displayName})`,
+            loweredReq.wf,
+            true,
+          ),
+        });
+      }
       out.push({
         kind: "assert",
         goal: makeGoal(
@@ -767,12 +785,13 @@ function lowerModularOrSelfCall(
           "callee_requires",
           e.span,
           `${isSelfCall ? "自递归" : "调用"}前置 requires #${i + 1} (${callee.displayName})`,
-          reqExpr,
+          loweredReq.expr,
+          true,
         ),
       });
     }
 
-    // 3. 自递归 full 档停机度量检验
+    // 3. 自递归 full 档停机度量检验（Class II math_erased + spec_wf + math_int 快照比较）
     if (isSelfCall && ctx.level === "full") {
       if (ctx.rawDecreases === null || ctx.rawDecreases.length === 0) {
         throw new FvLowerError(
@@ -783,24 +802,31 @@ function lowerModularOrSelfCall(
       }
       const callDecs: VirExpr[] = [];
       for (let i = 0; i < ctx.rawDecreases.length; i += 1) {
-        const decExpr = ctx.ops.lowerSpecExprWithSubst(
+        const loweredDec = ctx.ops.lowerSpecExprWithSubst(
           ctx.rawDecreases[i]!,
           preSubst,
           null,
           false,
           null,
           ctx,
+          "math_erased",
           null,
           callee.selfType,
           null,
           out,
         );
-        callDecs.push(decExpr);
+        if (loweredDec.wf !== null) {
+          out.push({
+            kind: "assert",
+            goal: makeGoal(ctx, "spec_wf", e.span, `自递归停机度量良构性 spec_wf #${i + 1}`, loweredDec.wf, true),
+          });
+        }
+        callDecs.push(loweredDec.expr);
         const nonneg: VirExpr = {
           kind: "binary",
           op: "<=",
           left: { kind: "math_int", value: 0n },
-          right: decExpr,
+          right: loweredDec.expr,
           ty: { kind: "bool" },
           mathOnly: true,
         };
@@ -809,10 +835,10 @@ function lowerModularOrSelfCall(
           goal: makeGoal(ctx, "decreases_nonneg", e.span, `自递归停机度量非负 #${i + 1}`, nonneg),
         });
       }
-      const entryDecs: VirExpr[] = ctx.fnDecEntryVars.map((v, i) => ({
+      const entryDecs: VirExpr[] = ctx.fnDecEntryVars.map((v) => ({
         kind: "var",
-        name: v,
-        ty: virExprTy(callDecs[i]!),
+        name: v.name,
+        ty: v.ty,
       }));
       out.push({
         kind: "assert",
@@ -929,22 +955,27 @@ function lowerModularOrSelfCall(
     ctx.specRootSubst = preRootElems.size > 0 ? preRootElems : null;
     try {
       if (isSelfCall) {
-        // 自递归仅在同次正在验证自身 ensures 时注入归纳假设
+        // 自递归仅在同次正在验证自身 ensures 时注入归纳假设（对称合取 wf(E') ∧ E'）
         if ((ctx.level === "contracts" || ctx.level === "full") && rawEnss.length > 0) {
           for (const ens of rawEnss) {
-            const ensExpr = ctx.ops.lowerSpecExprWithSubst(
+            const loweredEns = ctx.ops.lowerSpecExprWithSubst(
               ens.expr,
               postSubst,
               oldSubst,
               true,
               retTmp,
               ctx,
+              "runtime_contract",
               null,
               callee.selfType,
               calleeRetTy,
               out,
             );
-            out.push({ kind: "assume", expr: ensExpr, span: e.span });
+            const assumedEns: VirExpr =
+              loweredEns.wf !== null
+                ? { kind: "binary", op: "&&", left: loweredEns.wf, right: loweredEns.expr, ty: { kind: "bool" } }
+                : loweredEns.expr;
+            out.push({ kind: "assume", expr: assumedEns, span: e.span });
           }
         }
         return retTmp !== null
@@ -976,20 +1007,26 @@ function lowerModularOrSelfCall(
 
       let assumedAnyPost = false;
 
+      // 无论被调方是否已证，均注入合取良定义守卫 assume(wf(E') ∧ E')（根治 D479 / FB1 #3 跨档假通过）
       for (const ens of rawEnss) {
-        const ensExpr = ctx.ops.lowerSpecExprWithSubst(
+        const loweredEns = ctx.ops.lowerSpecExprWithSubst(
           ens.expr,
           postSubst,
           oldSubst,
           true,
           retTmp,
           ctx,
+          "runtime_contract",
           null,
           callee.selfType,
           calleeRetTy,
           out,
         );
-        out.push({ kind: "assume", expr: ensExpr, span: e.span });
+        const assumedEns: VirExpr =
+          loweredEns.wf !== null
+            ? { kind: "binary", op: "&&", left: loweredEns.wf, right: loweredEns.expr, ty: { kind: "bool" } }
+            : loweredEns.expr;
+        out.push({ kind: "assume", expr: assumedEns, span: e.span });
         assumedAnyPost = true;
       }
 
@@ -1091,7 +1128,7 @@ export function lowerCallExpr(e: CallExpr, out: VirStmt[], ctx: FnLowerCtx): Vir
       return lowerClosedBuiltinCall(e, resolved.label, out, ctx);
 
     case "fn": {
-      if (ctx.inSpecExpr) {
+      if (isInSpec(ctx)) {
         throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "Phase 1 暂不支持在规约表达式中调用用户函数", e.span);
       }
       const callee = ctx.callPlan.fnByDecl.get(resolved.fn);

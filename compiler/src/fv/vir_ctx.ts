@@ -46,8 +46,18 @@ import {
   type VirType,
   type VirUfDecl,
   intTypeBounds,
+  isMathExpr,
   virExprTy,
 } from "./vir.ts";
+
+/** 规约表达式两类分层模式（设计卡 §2.1 / fv_hardening v2.1 组件 1B） */
+export type SpecLowerMode = "none" | "runtime_contract" | "math_erased";
+
+/** 规约表达式降级产物：纯表达式 + 短路守卫良定义谓词 wf（无偏函数/溢出条件时为 null） */
+export interface LoweredSpecExpr {
+  readonly expr: VirExpr;
+  readonly wf: VirExpr | null;
+}
 
 export interface CalleeVerifyOutcome {
   readonly status: FunctionVerifyStatus;
@@ -79,11 +89,12 @@ export interface LowerOps {
     inEnsures: boolean,
     resultVarName: string | null,
     ctx: FnLowerCtx,
+    specMode: "runtime_contract" | "math_erased",
     shadowedParamsAtReturn?: ReadonlySet<string> | null,
     specSelfType?: TypeExpr | null,
     resultVarTy?: VirType | null,
     assumeOut?: VirStmt[],
-  ) => VirExpr;
+  ) => LoweredSpecExpr;
   readonly emitStructInvariantsForValue: (
     val: VirExpr,
     ty: VirType,
@@ -93,6 +104,7 @@ export interface LowerOps {
     assumeAfter: boolean,
     out: VirStmt[],
     ctx: FnLowerCtx,
+    specWfOnly?: boolean,
   ) => void;
 }
 
@@ -126,7 +138,7 @@ export interface FnLowerCtx {
   readonly rawRequires: readonly { readonly expr: Expr; readonly span: SourceSpan }[];
   readonly rawEnsures: readonly { readonly expr: Expr; readonly span: SourceSpan }[];
   readonly rawDecreases: readonly Expr[] | null;
-  readonly fnDecEntryVars: readonly string[];
+  readonly fnDecEntryVars: { readonly name: string; readonly ty: VirType }[];
   readonly tcbEntries: TcbEntry[];
   readonly inlineRecords: InlineRecord[];
   readonly inlineStack: string[];
@@ -156,7 +168,9 @@ export interface FnLowerCtx {
   goalSeq: number;
   tmpSeq: number;
   usesBitwise: boolean;
-  inSpecExpr: boolean;
+  specMode: SpecLowerMode;
+  /** 短路守卫良定义条件作用域隔离栈（与 specElemAssumes 职责分离，不混淆） */
+  specWfStack: VirExpr[][];
   inEnsures: boolean;
   allowResult: boolean;
   resultVarName: string | null;
@@ -172,6 +186,61 @@ export interface FnLowerCtx {
   specSelfTypeOverride: TypeExpr | null;
   /** 内联私有助手期间的返回类型（用于 inline_scope 内 return 类型转换，不检查外层 ensures） */
   inlineRetTyStack: VirType[];
+}
+
+export function isInSpec(ctx: FnLowerCtx): boolean {
+  return ctx.specMode !== "none";
+}
+
+export function isMathSpec(ctx: FnLowerCtx): boolean {
+  return ctx.specMode === "math_erased";
+}
+
+export function conjoinVirExprs(items: readonly VirExpr[]): VirExpr | null {
+  if (items.length === 0) return null;
+  let acc = items[0]!;
+  for (let i = 1; i < items.length; i += 1) {
+    acc = { kind: "binary", op: "&&", left: acc, right: items[i]!, ty: { kind: "bool" } };
+  }
+  return acc;
+}
+
+export function makeImpliesVir(cond: VirExpr, body: VirExpr): VirExpr {
+  return {
+    kind: "binary",
+    op: "||",
+    left: { kind: "unary", op: "!", operand: cond, ty: { kind: "bool" } },
+    right: body,
+    ty: { kind: "bool" },
+  };
+}
+
+export function pushSpecWfCond(ctx: FnLowerCtx, cond: VirExpr): void {
+  if (ctx.specWfStack.length === 0) return;
+  ctx.specWfStack[ctx.specWfStack.length - 1]!.push(cond);
+}
+
+/** 在独立帧内降级子表达式并回收该子树的局部 wf 条件（短路与条件分支防泄漏核心原语） */
+export function withSpecWfScope<T>(ctx: FnLowerCtx, fn: () => T): { readonly value: T; readonly wf: VirExpr | null } {
+  const frame: VirExpr[] = [];
+  ctx.specWfStack.push(frame);
+  try {
+    const value = fn();
+    return { value, wf: conjoinVirExprs(frame) };
+  } finally {
+    ctx.specWfStack.pop();
+  }
+}
+
+/** 设计卡 FC-9：固定位宽消费点禁止直接接收数学整数表达式 */
+export function rejectMathExprForFixedWidth(expr: VirExpr, site: string, span: SourceSpan): void {
+  if (isMathExpr(expr)) {
+    throw new FvLowerError(
+      "FV_UNSUPPORTED_CONSTRUCT",
+      `${site} 需要固定位宽值，暂不支持直接传入规约数学整数表达式（请显式调用 .as<U>() 定宽）`,
+      span,
+    );
+  }
 }
 
 export function nextGoalId(ctx: FnLowerCtx): string {
@@ -351,6 +420,16 @@ export function coerceExprToType(
   span: SourceSpan,
   ctx?: FnLowerCtx,
 ): VirExpr {
+  if (isMathExpr(expr)) {
+    if (ctx !== undefined && isMathSpec(ctx) && (isVirIntType(toTy) || toTy.kind === "math_int")) {
+      return expr;
+    }
+    throw new FvLowerError(
+      "FV_UNSUPPORTED_CONSTRUCT",
+      `规约数学整数表达式不支持隐式转换至目标类型 ${toTy.kind}（请显式调用 .as<U>()）`,
+      span,
+    );
+  }
   const fromTy = virExprTy(expr);
   if (virTypeEquals(fromTy, toTy)) return expr;
   const origRoot = ctx !== undefined ? getExprRoot(ctx, expr) : ROOT_TREE_NONE;

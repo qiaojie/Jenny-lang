@@ -176,9 +176,18 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 - **`Unsafe` & Raw Pointers (`FFI-1`)**:
   - `raw T` (`RawPtr<T>`) and `raw(mut) T` (`RawMutPtr<T>`) are `1P` `TrivialCopy` non-null pointers (`raw? T` / `raw(mut)? T` for nullable; `raw(mut) T ⪯ raw T`; inner `NonView ∨ void`; never auto-deref). Calling `read`/`write`/`offset`/`byte_offset` or any `@unsafe_api("precondition")` function **must** sit inside a lexical `mask [Unsafe] { ... }` block (`E0611`) in a package granting `"Unsafe"` (`E0612`).
   - `Phantom<T: NonView>` is a zero-sized `TrivialCopy` type marker; `FfiSafe: TrivialCopy` marks C-ABI-safe types.
-- **Loop Contracts & `@verify` / `@trusted` (`P-41` MVP)**:
-  - Loops accept `invariant <bool_expr>` (repeatable) and `decreases <int_expr>` (`while cond invariant ... decreases ... { ... }`; `for i in lo..hi invariant ... { ... }`); recursive functions also accept `decreases <int_expr>`. Spec expressions must be pure (`E0801_IMPURE_SPEC_EXPR`).
-  - `@verify` / `@verify("panic_free" | "contracts" | "full")` (default `"contracts"`) marks a `fn` or `struct` for `jenny verify`; `@trusted("audit reason")` marks a `.jn` `fn` or simple statement as a TCB boundary (forbidden in `.jni` `E0112`). Both are completely erased during normal `jenny check`/`run`/`test`. *(Current `FVM-2` verifies scalar & control-flow targets via Z3; aggregate/slice verification lands in `FVM-3a`/`3b`.)*
+- **Formal Verification (`@verify` / `@trusted`, `P-41` Phase 1 MVP)**:
+  - **Verification levels**: `@verify` / `@verify("panic_free" | "contracts" | "full")` (default `"contracts"`) marks a `fn` or `struct` for `jenny verify`; `@verify` is completely erased during normal `jenny check`/`run`/`test`:
+    - `"panic_free"`: proves zero runtime faults (arithmetic overflow, div/rem by zero, `MIN / -1`, shift OOB, index/slice OOB & `BAD_LENGTH`) and well-formedness (`spec_wf`) of cross-boundary contracts and loop specs.
+    - `"contracts"`: proves all `"panic_free"` goals plus call-site `requires`, function `ensures`, `struct invariant`, and loop `invariant` (Base + Havoc `spec_wf` + Latch).
+    - `"full"`: proves all `"contracts"` goals plus loop and self-recursive termination via `decreases` (`for` ranges auto-derive `decreases`; `while` and self-recursive `fn` require explicit `decreases`).
+  - **Two-class spec well-formedness (`spec_wf`)**:
+    - *Cross-boundary contracts* (`requires` / `ensures` / `struct invariant`): evaluated at Debug runtime with bounded machine integer arithmetic; **all 3 levels enforce short-circuit-guarded `spec_wf`** (`&&`, `||`, `if`, `??`, `match`, and ordered `requires` clauses). Always guard partial ops and overflow bounds on the left (e.g., `requires i >= 0 && i < s.len() && s[i] >= 0`, `requires a >= 0 && b >= 0 && a <= i64.MAX - b`).
+    - *Runtime-erased local specs* (loop `invariant`, loop `decreases`, recursive `decreases`): must be pure (`E0801_IMPURE_SPEC_EXPR`); `+`, `-`, `*`, unary `-`, `/`, `%` evaluate in unbounded mathematical integer (`mathOnly`) semantics across both `Int` and `BitVec` modes (no intermediate overflow; `/` and `%` still require non-zero divisor via `spec_wf`; bitwise ops inside `mathOnly` or expressions exceeding 512-bit dynamic BitVec width fail closed — use `.as<U>()` to wrap explicitly). Order multiple `invariant` clauses so earlier bounds protect later partial ops (`invariant 0 <= i && i <= s.len()` before indexing).
+  - **Struct invariants & TCB (`@trusted`)**:
+    - `@verify struct` requires **all fields private** (no `pub`/`pkg` fields). Its `invariant` is enforced on construction, `pub` method/fn exits (returns and `mut` params), and intra-module `pub` call sites (never assumed at private method entry).
+    - `@trusted("audit reason")` (`.jn` only, forbidden in `.jni` `E0112`, non-empty reason required) marks a whole `fn` or a simple statement as an explicit TCB boundary (statement-level `@trusted` havocs written outer locals and `mut []T` backing elements; nested calls inside value expressions or control-flow escapes fail closed). Inspect all assumptions with `--tcb-report`.
+  - **Supported MVP types**: fixed/platform integers (`i8`..`i64`/`isize`/`u8`..`u64`/`usize`), `bool`, `char`, `void`, tuples, pure value `struct`/`enum`, `T?`, `[]T`, `mut []T`, `[N]T`, transparent element generics `fn<T>(s: []T)`, and closed `P-42` integer / sequence / `char` built-ins (floats, closures, `dyn`, `T ! E`, heap/gc/arena/handle/raw, and `static` fail closed with `FV_UNSUPPORTED_CONSTRUCT`).
 
 ---
 
@@ -229,6 +238,6 @@ node tools/std_test.ts <target_module> --stage <coding|preflight|accepting> \
    jenny run <mod>.jn && jenny run --backend=c99 --all <mod>.jn
    # For paired .jni + .jn blueprints:
    jenny test <mod>.jni && jenny test --backend=c99 <mod>.jni
-   # Optional formal verification (requires z3 >= 4.12.0; currently scalar/control-flow MVP):
-   jenny verify <mod>.jn [--target-bits=32|64]
+   # Optional formal verification (requires z3 >= 4.12.0; auto-probed from --z3-bin, JENNY_SMT_BIN, .jenny-cache/tools/z3, ~/.local/bin/z3, PATH):
+   jenny verify <mod>.jn [--level=panic_free|contracts|full] [--fn=<name>|--all] [--target-bits=32|64] [--tcb-report] [--json]
    ```

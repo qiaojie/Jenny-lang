@@ -29,6 +29,7 @@ import {
   type FnLowerCtx,
   coerceExprToType,
   isizeType,
+  rejectMathExprForFixedWidth,
 } from "./vir_ctx.ts";
 import {
   lowerAsSliceOp,
@@ -231,6 +232,7 @@ function lowerCharBuiltin(e: CallExpr, methodName: string, out: VirStmt[], ctx: 
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", "char.from_u32 期望 1 个 u32 实参", e.span);
     }
     const rawArg = ctx.ops.lowerExpr(e.args[0]!.value, out, ctx);
+    rejectMathExprForFixedWidth(rawArg, "char.from_u32 实参", e.args[0]!.span);
     const v = coerceExprToType(rawArg, u32Ty, e.args[0]!.span, ctx);
     const loRange = u32Bin("<=", v, u32Const(0xd7ff));
     const hiRange: VirExpr = {
@@ -341,14 +343,20 @@ function lowerIntP42Builtin(
   const bitsBig = BigInt(ty.bits);
   const u32Ty: VirIntType = { kind: "int", signed: false, bits: 32 };
 
-  const a = coerceExprToType(ctx.ops.lowerExpr(e.callee.target, out, ctx), ty, e.callee.target.span, ctx);
+  const rawA = ctx.ops.lowerExpr(e.callee.target, out, ctx);
+  rejectMathExprForFixedWidth(rawA, `${host}.${op} 接收者`, e.callee.target.span);
+  const a = coerceExprToType(rawA, ty, e.callee.target.span, ctx);
   const arg0Int = (): VirExpr => {
     if (e.args.length !== 1) throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `${host}.${op} 期望 1 个实参`, e.span);
-    return coerceExprToType(ctx.ops.lowerExpr(e.args[0]!.value, out, ctx), ty, e.args[0]!.span, ctx);
+    const raw = ctx.ops.lowerExpr(e.args[0]!.value, out, ctx);
+    rejectMathExprForFixedWidth(raw, `${host}.${op} 实参`, e.args[0]!.span);
+    return coerceExprToType(raw, ty, e.args[0]!.span, ctx);
   };
   const arg0U32 = (): VirExpr => {
     if (e.args.length !== 1) throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `${host}.${op} 期望 1 个 u32 移位实参`, e.span);
-    return coerceExprToType(ctx.ops.lowerExpr(e.args[0]!.value, out, ctx), u32Ty, e.args[0]!.span, ctx);
+    const raw = ctx.ops.lowerExpr(e.args[0]!.value, out, ctx);
+    rejectMathExprForFixedWidth(raw, `${host}.${op} 移位实参`, e.args[0]!.span);
+    return coerceExprToType(raw, u32Ty, e.args[0]!.span, ctx);
   };
 
   // --- 4a. 算术类（保持 Int 档，同时兼容 BitVec 档）---
@@ -489,7 +497,9 @@ function lowerIntP42Builtin(
     if (ty.signed || e.args.length !== 2) {
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `${host}.${op} 期望无符号整数与 2 个实参`, e.span);
     }
-    const b = coerceExprToType(ctx.ops.lowerExpr(e.args[0]!.value, out, ctx), ty, e.args[0]!.span, ctx);
+    const rawB = ctx.ops.lowerExpr(e.args[0]!.value, out, ctx);
+    rejectMathExprForFixedWidth(rawB, `${host}.${op} 实参`, e.args[0]!.span);
+    const b = coerceExprToType(rawB, ty, e.args[0]!.span, ctx);
     const cFlag = ctx.ops.lowerExpr(e.args[1]!.value, out, ctx);
     const cInt: VirExpr = {
       kind: "ite",

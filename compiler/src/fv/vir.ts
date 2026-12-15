@@ -74,6 +74,13 @@ export interface VirCharType {
   readonly kind: "char";
 }
 
+/** 内部数学整数快照类型（仅用于 loop_cut d0_i 与函数 $fn_dec0_i，不暴露给用户语法） */
+export interface VirMathIntType {
+  readonly kind: "math_int";
+  /** BitVec 档精确有符号补码位宽（由 inferMathBitWidth 推导，<= MATH_BV_MAX_WIDTH） */
+  readonly bvBits: number;
+}
+
 export interface VirStructType {
   readonly kind: "struct";
   readonly id: string;
@@ -110,6 +117,7 @@ export interface VirTupleType {
 
 export type VirType =
   | VirIntType
+  | VirMathIntType
   | { readonly kind: "bool" }
   | VirCharType
   | { readonly kind: "unit" }
@@ -192,7 +200,7 @@ export type VirExpr =
   | { readonly kind: "bool_lit"; readonly value: boolean }
   | { readonly kind: "char_lit"; readonly value: number }
   | { readonly kind: "var"; readonly name: string; readonly ty: VirType }
-  | { readonly kind: "unary"; readonly op: VirUnaryOp; readonly operand: VirExpr; readonly ty: VirType }
+  | { readonly kind: "unary"; readonly op: VirUnaryOp; readonly operand: VirExpr; readonly ty: VirType; readonly mathOnly?: boolean }
   | { readonly kind: "binary"; readonly op: VirBinaryOp; readonly left: VirExpr; readonly right: VirExpr; readonly ty: VirType; readonly mathOnly?: boolean }
   | { readonly kind: "cast"; readonly operand: VirExpr; readonly fromTy: VirIntType | VirCharType; readonly toTy: VirIntType | VirCharType; readonly ty: VirIntType | VirCharType }
   | { readonly kind: "ite"; readonly cond: VirExpr; readonly thenExpr: VirExpr; readonly elseExpr: VirExpr; readonly ty: VirType }
@@ -233,6 +241,258 @@ export function virExprTy(e: VirExpr): VirType {
     case "opaque_dummy":
     case "bit_op":
       return e.ty;
+  }
+}
+
+// ============================================================================
+// RC2 数学整数通道动态位宽推导（单一真值源，供 vir_lower / loop_cut / smt_emit 共用）
+// ============================================================================
+
+/** BitVec 档 mathOnly 有符号补码安全位宽上限（超限一律报 FV_UNSUPPORTED_CONSTRUCT 失败关闭） */
+export const MATH_BV_MAX_WIDTH = 512;
+
+export type MathBitWidthResult =
+  | { readonly ok: true; readonly bits: number }
+  | { readonly ok: false; readonly reason: string };
+
+/** 判断表达式是否为数学整数值表达式（int_wrap / bool 比较均返回 false） */
+export function isMathExpr(e: VirExpr): boolean {
+  switch (e.kind) {
+    case "math_int":
+      return true;
+    case "var":
+      return e.ty.kind === "math_int";
+    case "unary":
+      return e.mathOnly === true;
+    case "binary":
+      return e.mathOnly === true && e.ty.kind !== "bool";
+    case "ite":
+      return e.ty.kind !== "bool" && (isMathExpr(e.thenExpr) || isMathExpr(e.elseExpr));
+    case "int_wrap":
+      return false;
+    default:
+      return false;
+  }
+}
+
+function signedBitsForBigInt(v: bigint): number {
+  if (v === 0n || v === -1n) return 2;
+  if (v > 0n) return v.toString(2).length + 1;
+  return (-v - 1n).toString(2).length + 1;
+}
+
+/** 递归推导数学整数表达式在 BitVec 档零回绕所需的精确有符号补码位宽 */
+export function inferMathBitWidth(e: VirExpr): MathBitWidthResult {
+  const checkCap = (bits: number, label: string): MathBitWidthResult => {
+    if (bits > MATH_BV_MAX_WIDTH) {
+      return {
+        ok: false,
+        reason: `规约数学整数通道动态位宽 ${bits} 位（${label}）超过安全上限 ${MATH_BV_MAX_WIDTH} 位，失败关闭`,
+      };
+    }
+    return { ok: true, bits };
+  };
+
+  switch (e.kind) {
+    case "math_int":
+    case "int_lit":
+      return checkCap(signedBitsForBigInt(e.value), "整型常量");
+    case "char_lit":
+      return { ok: true, bits: 33 };
+    case "unary": {
+      if (e.mathOnly) {
+        if (e.op !== "-") {
+          return { ok: false, reason: `规约数学整数通道不支持一元运算符 \`${e.op}\`` };
+        }
+        const sub = inferMathBitWidth(e.operand);
+        if (!sub.ok) return sub;
+        return checkCap(sub.bits + 1, "一元取负");
+      }
+      break;
+    }
+    case "binary": {
+      if (e.mathOnly) {
+        if (e.op === "+" || e.op === "-") {
+          const l = inferMathBitWidth(e.left);
+          if (!l.ok) return l;
+          const r = inferMathBitWidth(e.right);
+          if (!r.ok) return r;
+          return checkCap(Math.max(l.bits, r.bits) + 1, `二元 \`${e.op}\``);
+        }
+        if (e.op === "*") {
+          const l = inferMathBitWidth(e.left);
+          if (!l.ok) return l;
+          const r = inferMathBitWidth(e.right);
+          if (!r.ok) return r;
+          return checkCap(l.bits + r.bits, "二元乘法 `*`");
+        }
+        if (e.op === "/") {
+          const l = inferMathBitWidth(e.left);
+          if (!l.ok) return l;
+          const r = inferMathBitWidth(e.right);
+          if (!r.ok) return r;
+          const resBits = l.bits + 1;
+          const opW = Math.max(resBits, r.bits);
+          const cap = checkCap(opW, "二元除法 `/`");
+          if (!cap.ok) return cap;
+          return { ok: true, bits: resBits };
+        }
+        if (e.op === "%") {
+          const l = inferMathBitWidth(e.left);
+          if (!l.ok) return l;
+          const r = inferMathBitWidth(e.right);
+          if (!r.ok) return r;
+          const resBits = Math.max(l.bits, r.bits);
+          const opW = Math.max(l.bits + 1, r.bits);
+          const cap = checkCap(opW, "二元取余 `%`");
+          if (!cap.ok) return cap;
+          return { ok: true, bits: resBits };
+        }
+        return { ok: false, reason: `规约数学整数通道不支持运算符 \`${e.op}\`` };
+      }
+      break;
+    }
+    case "ite": {
+      if (isMathExpr(e)) {
+        const t = inferMathBitWidth(e.thenExpr);
+        if (!t.ok) return t;
+        const f = inferMathBitWidth(e.elseExpr);
+        if (!f.ok) return f;
+        return checkCap(Math.max(t.bits, f.bits), "条件分支 ite");
+      }
+      break;
+    }
+    case "int_wrap": {
+      const inner = inferMathBitWidth(e.operand);
+      if (!inner.ok) return inner;
+      const cap = checkCap(Math.max(e.ty.bits, inner.bits), "显式窄化 int_wrap");
+      if (!cap.ok) return cap;
+      break;
+    }
+  }
+
+  // 固定位宽叶子或 math_int 快照变量
+  const ty = virExprTy(e);
+  if (ty.kind === "math_int") {
+    return checkCap(ty.bvBits, "math_int 快照变量");
+  }
+  if (ty.kind === "int") {
+    return { ok: true, bits: ty.signed ? ty.bits : ty.bits + 1 };
+  }
+  if (ty.kind === "char") {
+    return { ok: true, bits: 33 };
+  }
+  return { ok: false, reason: `规约数学整数通道遇到非整型节点 ${e.kind} (${ty.kind})` };
+}
+
+/** 递归校验整棵规约表达式树内所有数学整数子树的动态位宽与合法性（forbidBitwiseInMath 为真时拒绝 mathOnly 子树内嵌套位运算） */
+export function validateMathExprTree(
+  e: VirExpr,
+  forbidBitwiseInMath = false,
+  inMath = false,
+): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  const curInMath = inMath || isMathExpr(e);
+  if (isMathExpr(e)) {
+    const r = inferMathBitWidth(e);
+    if (!r.ok) return r;
+  }
+  switch (e.kind) {
+    case "int_lit":
+    case "math_int":
+    case "bool_lit":
+    case "char_lit":
+    case "var":
+    case "opaque_dummy":
+      return { ok: true };
+    case "unary":
+      if (forbidBitwiseInMath && curInMath && e.op === "~") {
+        return { ok: false, reason: "规约数学整数子树内不支持按位取反 `~`，失败关闭" };
+      }
+      return validateMathExprTree(e.operand, forbidBitwiseInMath, curInMath);
+    case "binary": {
+      if (
+        forbidBitwiseInMath &&
+        curInMath &&
+        (e.op === "&" || e.op === "|" || e.op === "^" || e.op === "<<" || e.op === ">>")
+      ) {
+        return { ok: false, reason: `规约数学整数子树内不支持位运算符 \`${e.op}\`，失败关闭` };
+      }
+      if (
+        (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
+        (e.mathOnly || isMathExpr(e.left) || isMathExpr(e.right))
+      ) {
+        const l = inferMathBitWidth(e.left);
+        if (!l.ok) return l;
+        const r = inferMathBitWidth(e.right);
+        if (!r.ok) return r;
+        const commonW = Math.max(l.bits, r.bits);
+        if (commonW > MATH_BV_MAX_WIDTH) {
+          return {
+            ok: false,
+            reason: `规约数学整数比较公共位宽 ${commonW} 位超过安全上限 ${MATH_BV_MAX_WIDTH} 位，失败关闭`,
+          };
+        }
+      }
+      const childInMath = e.ty.kind === "bool" ? false : curInMath;
+      const lv = validateMathExprTree(e.left, forbidBitwiseInMath, childInMath);
+      if (!lv.ok) return lv;
+      return validateMathExprTree(e.right, forbidBitwiseInMath, childInMath);
+    }
+    case "cast":
+      return validateMathExprTree(e.operand, forbidBitwiseInMath, curInMath);
+    case "int_wrap": {
+      const inner = inferMathBitWidth(e.operand);
+      if (!inner.ok) return inner;
+      if (Math.max(e.ty.bits, inner.bits) > MATH_BV_MAX_WIDTH) {
+        return {
+          ok: false,
+          reason: `规约数学整数显式窄化位宽 ${Math.max(e.ty.bits, inner.bits)} 位超过安全上限 ${MATH_BV_MAX_WIDTH} 位`,
+        };
+      }
+      return validateMathExprTree(e.operand, forbidBitwiseInMath, true);
+    }
+    case "ite": {
+      const c = validateMathExprTree(e.cond, forbidBitwiseInMath, false);
+      if (!c.ok) return c;
+      const t = validateMathExprTree(e.thenExpr, forbidBitwiseInMath, curInMath);
+      if (!t.ok) return t;
+      return validateMathExprTree(e.elseExpr, forbidBitwiseInMath, curInMath);
+    }
+    case "bit_op": {
+      if (forbidBitwiseInMath && curInMath) {
+        return { ok: false, reason: `规约数学整数子树内不支持位级原语 \`${e.op}\`，失败关闭` };
+      }
+      for (const a of e.args) {
+        const r = validateMathExprTree(a, forbidBitwiseInMath, false);
+        if (!r.ok) return r;
+      }
+      return { ok: true };
+    }
+    case "adt_ctor":
+    case "uf_call": {
+      for (const a of e.args) {
+        const r = validateMathExprTree(a, forbidBitwiseInMath, false);
+        if (!r.ok) return r;
+      }
+      return { ok: true };
+    }
+    case "adt_field":
+    case "adt_is":
+      return validateMathExprTree(e.target, forbidBitwiseInMath, false);
+    case "array_select": {
+      const a = validateMathExprTree(e.array, forbidBitwiseInMath, false);
+      if (!a.ok) return a;
+      return validateMathExprTree(e.index, forbidBitwiseInMath, false);
+    }
+    case "array_store": {
+      const a = validateMathExprTree(e.array, forbidBitwiseInMath, false);
+      if (!a.ok) return a;
+      const i = validateMathExprTree(e.index, forbidBitwiseInMath, false);
+      if (!i.ok) return i;
+      return validateMathExprTree(e.value, forbidBitwiseInMath, false);
+    }
+    case "array_const":
+      return validateMathExprTree(e.value, forbidBitwiseInMath, false);
   }
 }
 
@@ -382,8 +642,8 @@ export type VirStmt =
       readonly kind: "while";
       readonly condStmts: readonly VirStmt[];
       readonly cond: VirExpr;
-      readonly invariants: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[];
-      readonly decreases: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[] | null;
+      readonly invariants: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[];
+      readonly decreases: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[] | null;
       readonly body: readonly VirStmt[];
       readonly span: SourceSpan;
     }
@@ -396,8 +656,8 @@ export type VirStmt =
       readonly lo: VirExpr;
       readonly hiStmts: readonly VirStmt[];
       readonly hi: VirExpr;
-      readonly invariants: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[];
-      readonly decreases: readonly { readonly expr: VirExpr; readonly span: SourceSpan; readonly label: string }[] | null;
+      readonly invariants: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[];
+      readonly decreases: readonly { readonly expr: VirExpr; readonly wf?: VirExpr | null; readonly span: SourceSpan; readonly label: string }[] | null;
       readonly body: readonly VirStmt[];
       readonly span: SourceSpan;
     }
