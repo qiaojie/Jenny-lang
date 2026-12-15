@@ -1,0 +1,181 @@
+module std.math.float
+
+const DEG_TO_RAD_F64: f64 = 0.017453292519943295769236907684886
+const RAD_TO_DEG_F64: f64 = 57.295779513082320876798154814105
+
+const EXPM1_C2: f64 = 1.0 / 2.0
+const EXPM1_C3: f64 = 1.0 / 6.0
+const EXPM1_C4: f64 = 1.0 / 24.0
+const EXPM1_C5: f64 = 1.0 / 120.0
+const EXPM1_C6: f64 = 1.0 / 720.0
+const EXPM1_C7: f64 = 1.0 / 5040.0
+const EXPM1_C8: f64 = 1.0 / 40320.0
+const EXPM1_C9: f64 = 1.0 / 362880.0
+const EXPM1_C10: f64 = 1.0 / 3628800.0
+const EXPM1_C11: f64 = 1.0 / 39916800.0
+const EXPM1_C12: f64 = 1.0 / 479001600.0
+const EXPM1_C13: f64 = 1.0 / 6227020800.0
+const EXPM1_C14: f64 = 1.0 / 87178291200.0
+const EXPM1_C15: f64 = 1.0 / 1307674368000.0
+const EXPM1_C16: f64 = 1.0 / 20922789888000.0
+const EXPM1_C17: f64 = 1.0 / 355687428096000.0
+
+const LN1P_C3: f64 = 1.0 / 3.0
+const LN1P_C5: f64 = 1.0 / 5.0
+const LN1P_C7: f64 = 1.0 / 7.0
+const LN1P_C9: f64 = 1.0 / 9.0
+const LN1P_C11: f64 = 1.0 / 11.0
+const LN1P_C13: f64 = 1.0 / 13.0
+const LN1P_C15: f64 = 1.0 / 15.0
+const LN1P_C17: f64 = 1.0 / 17.0
+const LN1P_C19: f64 = 1.0 / 19.0
+const LN1P_C21: f64 = 1.0 / 21.0
+
+pub const fn lerp<T: Float>(a: T, b: T, t: T) -> T {
+  if a.is_nan() || b.is_nan() || t.is_nan() {
+    return T.NAN
+  }
+  val zero: T = (0.0).as<T>()
+  val one: T = (1.0).as<T>()
+  if (a <= zero && b >= zero) || (a >= zero && b <= zero) {
+    return t.mul_add(b, (one - t) * a)
+  }
+  if t == one {
+    return b
+  }
+  val x: T = (b - a).mul_add(t, a)
+  if (t > one) == (b > a) {
+    if b > x {
+      return b
+    }
+    return x
+  }
+  if b < x {
+    return b
+  }
+  return x
+}
+
+pub const fn to_radians<T: Float>(deg: T) -> T {
+  val factor: T = DEG_TO_RAD_F64.as<T>()
+  return deg * factor
+}
+
+pub const fn to_degrees<T: Float>(rad: T) -> T {
+  val factor: T = RAD_TO_DEG_F64.as<T>()
+  return rad * factor
+}
+
+pub const fn signum<T: Float>(x: T) -> T {
+  if x.is_nan() {
+    return T.NAN
+  }
+  val one: T = (1.0).as<T>()
+  return one.copysign(x)
+}
+
+pub const fn midpoint_float<T: Float>(a: T, b: T) -> T {
+  val two: T = (2.0).as<T>()
+  val min_pos: T = T.MIN_POSITIVE
+  val max_val: T = T.MAX
+  val lo: T = min_pos * two
+  val hi: T = max_val / two
+  val abs_a: T = a.abs()
+  val abs_b: T = b.abs()
+  if abs_a <= hi && abs_b <= hi {
+    return (a + b) / two
+  }
+  if abs_a < lo {
+    return a + (b / two)
+  }
+  if abs_b < lo {
+    return (a / two) + b
+  }
+  return (a / two) + (b / two)
+}
+
+pub const fn approx_eq<T: Float>(a: T, b: T, eps: T) -> bool {
+  val zero: T = (0.0).as<T>()
+  if a.is_nan() || b.is_nan() || eps.is_nan() || eps < zero {
+    return false
+  }
+  if a == b {
+    return true
+  }
+  return (a - b).abs() <= eps
+}
+
+pub fn expm1<T: Float>(x: T) -> T {
+  val zero: T = (0.0).as<T>()
+  if x == zero {
+    return x
+  }
+  val half: T = (0.5).as<T>()
+  if x.abs() <= half {
+    var p: T = EXPM1_C17.as<T>()
+    p = p.mul_add(x, EXPM1_C16.as<T>())
+    p = p.mul_add(x, EXPM1_C15.as<T>())
+    p = p.mul_add(x, EXPM1_C14.as<T>())
+    p = p.mul_add(x, EXPM1_C13.as<T>())
+    p = p.mul_add(x, EXPM1_C12.as<T>())
+    p = p.mul_add(x, EXPM1_C11.as<T>())
+    p = p.mul_add(x, EXPM1_C10.as<T>())
+    p = p.mul_add(x, EXPM1_C9.as<T>())
+    p = p.mul_add(x, EXPM1_C8.as<T>())
+    p = p.mul_add(x, EXPM1_C7.as<T>())
+    p = p.mul_add(x, EXPM1_C6.as<T>())
+    p = p.mul_add(x, EXPM1_C5.as<T>())
+    p = p.mul_add(x, EXPM1_C4.as<T>())
+    p = p.mul_add(x, EXPM1_C3.as<T>())
+    p = p.mul_add(x, EXPM1_C2.as<T>())
+    return (x * x).mul_add(p, x)
+  }
+  val exp_x: T = x.exp()
+  val one: T = (1.0).as<T>()
+  return exp_x - one
+}
+
+pub fn ln_1p<T: Float>(x: T) -> T {
+  val neg_one: T = (-1.0).as<T>()
+  val one: T = (1.0).as<T>()
+  if x.is_nan() || x < neg_one {
+    return T.NAN
+  }
+  if x == neg_one {
+    return T.NEG_INFINITY
+  }
+  if x == T.INFINITY {
+    return T.INFINITY
+  }
+  val eps: T = T.EPSILON
+  val quarter: T = (0.25).as<T>()
+  val tiny: T = eps * quarter
+  if x.abs() < tiny {
+    return x
+  }
+  if x.abs() <= quarter {
+    val two: T = (2.0).as<T>()
+    val s: T = x / (two + x)
+    val s2: T = s * s
+    var p: T = LN1P_C21.as<T>()
+    p = p.mul_add(s2, LN1P_C19.as<T>())
+    p = p.mul_add(s2, LN1P_C17.as<T>())
+    p = p.mul_add(s2, LN1P_C15.as<T>())
+    p = p.mul_add(s2, LN1P_C13.as<T>())
+    p = p.mul_add(s2, LN1P_C11.as<T>())
+    p = p.mul_add(s2, LN1P_C9.as<T>())
+    p = p.mul_add(s2, LN1P_C7.as<T>())
+    p = p.mul_add(s2, LN1P_C5.as<T>())
+    p = p.mul_add(s2, LN1P_C3.as<T>())
+    val two_s: T = two * s
+    return (two_s * s2).mul_add(p, two_s)
+  }
+  val u: T = one + x
+  val ln_u: T = u.ln()
+  if x < one {
+    val err: T = x - (u - one)
+    return ln_u + err / u
+  }
+  val err: T = one - (u - x)
+  return ln_u + err / u
+}
