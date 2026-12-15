@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
+| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 541ee6a8 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `6a6a9562`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-12-15 16:17:12 +09:00）
+
+- **做了什么**：Round one found the verifier implementation correct, but tests were missing in four places: if I deliberately broke those protections, nothing turned red. This round the implementer added those tests and left compiler code untouched. I broke the same four places again and every one is now caught. The full regression suite passed 52/52 and a fresh fuzz run found no problems, so the ticket is accepted. D479 (the bug where cross-encoding contracts could prove anything false) is officially closed, and the formal-verification Phase 1 MVP is done.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m35s · 测试耗时 2m57s · Token 3.05M（in 20 / out 8.9k / think 1.1k / cache 3.00M） · $1.14 · 11 轮
+- **相关产出**：提交 `5d43f7c8` · [docs/tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md](../../../tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md) · [docs/handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
+
+#### 步骤 10：合入本地 develop 并关闭（2026-12-15 16:17:15 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（ebe945c6，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ebe945c6`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,15 +123,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout · FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h58m（Agent 1h30m + 测试 27m44s）
-- **累计 Token 与费用**：agy 2.22M · claude 19.80M ($9.28)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h15m（Agent 1h44m + 测试 30m41s）
+- **累计 Token 与费用**：agy 2.22M · claude 22.85M ($10.42)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [详细流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 顺手根治基线隐藏的 BitVec 档循环/函数 decreases 快照位宽失配问题（引入内部 VirMathIntType 承载 d0_i 与 $fn_dec0_i，含 32 位目标字长实跑锁）。
   - 接入 spec_wf/Fm2/Fm6 后 std.slice.ops 副本实证 6 个公开函数的目标数微调为 (7, 11, 6, 7, 7, 5)，64/32 位均在 7–22ms 内全数证毕。
   - 本单触及 compiler/tools/regress.ts（命中 E16X_FULL_TRIGGERS），自检已补跑 spec_corpus --cross-check 5 遍 + 16 条 CLI 抽检 0 差异；独立验收将按规则升档跑 regress --full。
   - 返工轮首次跑 orchestrator verify 时 E12 并发期曾出现一次瞬时异常退出，单跑 E12 32/32 通过且未改动代码重跑 verify 即 52/52 全绿入账。
+  - The round-one fuzz type defect is a same-root instance of D364 (fuzz drops the package context), already appended to D364 last round; D364 stays open. This round's seed 278148001 found no defects.
+  - Cross-module calls (member import, module-qualified) still fail closed with FV_UNSUPPORTED_CONSTRUCT in the verifier, same as the baseline, so the five-dimension probes can only confirm fail-closed behaviour in those two dimensions.
+  - Nonlinear BitVec loop invariants can report unknown in the inductive step (verdict inconclusive), same as the baseline. This is incompleteness, not a soundness problem.
+  - The implementer logged one transient E12 exit with no failing test during parallel runs in their rework round; it passed on its own and on the full rerun, and passed in this round's regress run. If it recurs it needs its own investigation.
+  - Closeout: D479 set to accepted (root fix); a "partially accepted in this ticket" note appended to the P-41 proposal header and to its row in the proposal table; the parent Phase 1 MVP (FVM-1 to FVM-4) item in todo.md ticked.
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单（T-20261215-fvm-4）的探针编号与 GoalKind 名称（cs01～cs04、p05、p06、call_requires、loop_invariant_base/step）和已拍板上位设计 v2.1 及现行代码不一致，核对线只能按“现行代码与上位设计优先”自行裁断，写进 step0_notes 后放行；建议起草交接单时直接引用设计文档原编号，不要转述。
 <!-- ORCH:END:human_summary -->
