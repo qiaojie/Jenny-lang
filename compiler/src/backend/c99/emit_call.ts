@@ -63,7 +63,7 @@ import {
   makeVoidVal,
   materializePtr,
   ownTempVal,
-  tryExtractStaticTypePath,
+  tryExtractStaticTypeHead,
 } from "./emit_common.ts";
 import {
   emitNullableNullExpr,
@@ -767,10 +767,9 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       }
     }
 
-    // 2b. 静态类型头调用（经中立层 resolveStaticTypePathHead 展开类型别名，关闭 D407 / 设计卡 FC-4）
-    const staticPath = tryExtractStaticTypePath(targetExpr);
-    const isLocalShadowed = staticPath !== null && ctx.lookupLocal(staticPath[0]!) !== null;
-    if (staticPath !== null && !isLocalShadowed) {
+    // 2b. 静态类型头调用（经单一入口 tryExtractStaticTypeHead 排除值接收者，并经 resolveStaticTypePathHead 展开类型别名，关闭 D407 / D491 / 设计卡 FC-4）
+    const staticPath = tryExtractStaticTypeHead(ctx, targetExpr);
+    if (staticPath !== null) {
       const headShort = staticPath[staticPath.length - 1]!;
       const targetDeclKey = exprDeclKeyOf(targetExpr);
       const subImplArgs = (e.inst?.call?.implArgs ?? []).map((t) => ctx.substType(t));
@@ -839,27 +838,31 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       if (!isConcreteAssocProj(hostTy)) {
         const hostImplArgs = subImplArgs.length > 0 ? subImplArgs : (hostTy.kind === "TypeName" ? lastTypeArgs(hostTy) : []);
 
-        const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, hostImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
+        const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, hostImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "static");
         if (userStatic !== null) {
           const resTy = hintResTy ?? monoReturnTypeOf(ctx, userStatic);
           return emitCallWithNamedReorder(ctx, userStatic, null, e.args, resTy, e.span, e, arenaCallScoped);
         }
 
-        const resTy = requireResTy();
-        const bStaticReserve: string[] = [];
-        const bArgs: BuiltinCallArg[] = e.args.map((a) => {
-          const v = emitSingleCallArg(ctx, a, a.mode, arenaCallScoped, undefined, bStaticReserve);
-          return { expr: a.mode === "own" ? consumeValOwnership(ctx, v) : v.expr, ty: v.ty, mode: a.mode };
-        });
-        for (const gAccess of bStaticReserve) emitGcGuardUpgradeSlot(ctx, gAccess, site);
+        // 惰性实参求值：仅在确认命中 BumpArena 或内建静态调用分支后才发射实参语句，严禁落空回退 2c 前提前求值（关闭 D491）
+        const emitStaticArgs = (): readonly BuiltinCallArg[] => {
+          const bStaticReserve: string[] = [];
+          const out: BuiltinCallArg[] = e.args.map((a) => {
+            const v = emitSingleCallArg(ctx, a, a.mode, arenaCallScoped, undefined, bStaticReserve);
+            return { expr: a.mode === "own" ? consumeValOwnership(ctx, v) : v.expr, ty: v.ty, mode: a.mode };
+          });
+          for (const gAccess of bStaticReserve) emitGcGuardUpgradeSlot(ctx, gAccess, site);
+          return out;
+        };
         if (resolvedHeadShort === "BumpArena") {
-          const aStatic = tryEmitBumpArenaStaticCall(ctx, fieldName, bArgs, e.span);
+          const aStatic = tryEmitBumpArenaStaticCall(ctx, fieldName, e.args.length, emitStaticArgs, e.span);
           if (aStatic !== null) {
-            return ownTempVal(ctx, aStatic, resTy, "bar");
+            return ownTempVal(ctx, aStatic, requireResTy(), "bar");
           }
         }
-        const bStatic = tryEmitBuiltinStaticCall(ctx, hostTy, fieldName, bArgs, resTy, e.span);
+        const bStatic = tryEmitBuiltinStaticCall(ctx, hostTy, fieldName, e.args.length, emitStaticArgs, requireResTy, e.span);
         if (bStatic !== null) {
+          const resTy = requireResTy();
           if (ctx.isVoidOrNever(resTy)) return makeVoidVal();
           return ownTempVal(ctx, bStatic, resTy, "bst");
         }
@@ -871,10 +874,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         ctx.errors.has(resolvedHeadName) ||
         resolvedHeadShort === "BumpArena" ||
         resolvedHeadShort === "SlotPut";
-      const isModuleConstHead =
-        (targetDeclKey !== undefined && ctx.constDecls.has(unameOfKey(targetDeclKey))) ||
-        ctx.constDecls.has(headShort);
-      if (isKnownStaticCallHead && !isModuleConstHead) {
+      if (isKnownStaticCallHead) {
         throw new C99CodegenError(
           "UNKNOWN_STATIC_CALL",
           `类型 \`${resolvedHeadName}\` 不存在静态关联函数或变体构造器 \`${fieldName}\``,
@@ -1054,7 +1054,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       const aDesc = ctx.lowerLayout(recvTy);
       ctx.emitLine(`${aDesc.cTypeName} ${aTmp} = ${recvVal.expr};`);
       const innerTy = ctx.substType(recvTy.inner);
-      const peekMethod = tryFindMonoMethod(ctx, innerTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
+      const peekMethod = tryFindMonoMethod(ctx, innerTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "instance");
       const isMutSelf = peekMethod?.decl.params[0]?.isSelf === true && peekMethod.decl.params[0].mode === "mut";
       emitArenaSafeDirectCheck(ctx, aTmp, recvTy as ArenaRefType, isMutSelf ? "write_single" : "read_field", e.span);
       const innerDesc = ctx.lowerLayout(innerTy);
@@ -1067,7 +1067,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
     const methodReserveGuards: string[] = methodGuardSites.length > 0 ? enterMethodGcGuards(directGcPtrForGuard) : [];
 
     // 2c-iii. 查找用户单态化实例方法
-    const userMethod = tryFindMonoMethod(ctx, recvTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
+    const userMethod = tryFindMonoMethod(ctx, recvTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "instance");
     if (userMethod !== null) {
       // 若为 mut self / own self 且接收者是 rcheck 根变量，调用前强制写前断言
       const selfMode = userMethod.decl.params[0]?.isSelf ? userMethod.decl.params[0].mode : null;
@@ -1407,6 +1407,7 @@ function tryFindMonoMethod(
   implArgs: readonly TypeExpr[],
   dictArgs: readonly TypeExpr[],
   span?: SourceSpan,
+  callKind: "any" | "static" | "instance" = "any",
 ): MonoFnInst | null {
   const selfKey = ctx.serializeTypeKey(recvTy);
   const subDict = dictArgs.map((t) => ctx.serializeTypeKey(t));
@@ -1414,12 +1415,14 @@ function tryFindMonoMethod(
   const cands = ctx.mono.fns.filter(
     (f) =>
       f.decl.name === methodName &&
+      (callKind === "any" ||
+        (callKind === "static" ? f.decl.params[0]?.isSelf !== true : f.decl.params[0]?.isSelf === true)) &&
       ((f.selfType !== null && ctx.serializeTypeKey(f.selfType) === selfKey) ||
         (f.selfType === null && f.ownerTypeKey === selfKey)),
   );
   if (cands.length === 0) {
     if (recvTy.kind === "TypeSlice" && recvTy.mutable) {
-      return tryFindMonoMethod(ctx, { kind: "TypeSlice", elem: recvTy.elem, span: recvTy.span }, methodName, implArgs, dictArgs, span);
+      return tryFindMonoMethod(ctx, { kind: "TypeSlice", elem: recvTy.elem, span: recvTy.span }, methodName, implArgs, dictArgs, span, callKind);
     }
     return null;
   }

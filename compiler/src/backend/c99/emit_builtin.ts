@@ -759,21 +759,22 @@ export function tryEmitBuiltinFreeCall(
   }
 }
 
-/** 发射内建静态关联函数调用（如 `String.from_str`、`Vec.new`、`SlotBuf.new`、`char.from_u32`、`T.default`、`i32.from_le_bytes`） */
+/** 发射内建静态关联函数调用（如 `String.from_str`、`Vec.new`、`SlotBuf.new`、`char.from_u32`、`T.default`、`i32.from_le_bytes`）；实参惰性求值，返回 null 前零语句发射 */
 export function tryEmitBuiltinStaticCall(
   ctx: C99CodegenCtx,
   hostTy: TypeExpr,
   methodName: string,
-  args: readonly BuiltinCallArg[],
-  resultTy: TypeExpr,
+  argCount: number,
+  emitArgs: () => readonly BuiltinCallArg[],
+  getResultTy: () => TypeExpr,
   span: SourceSpan,
 ): string | null {
   const h = ctx.substType(hostTy);
-  const resTy = ctx.substType(resultTy);
   const site = ctx.siteLit(span);
 
   // 任意类型的 default()
-  if (methodName === "default" && args.length === 0) {
+  if (methodName === "default" && argCount === 0) {
+    const resTy = ctx.substType(getResultTy());
     const fn = ensureDefaultFn(ctx, resTy);
     return `${fn}()`;
   }
@@ -783,16 +784,21 @@ export function tryEmitBuiltinStaticCall(
 
   // Vec<T> 静态构造
   if (hostName === "Vec") {
+    const resTy = ctx.substType(getResultTy());
     const elemTy = resTy.kind === "TypeName" ? (lastTypeArgs(resTy)[0] ?? lastTypeArgs(h)[0]) : lastTypeArgs(h)[0];
     if (elemTy === undefined) throw new C99CodegenError("VEC_MISSING_ELEM", `Vec.${methodName} 缺少元素类型实参`, span);
     const prefix = ensureVecHelperPrefix(ctx, elemTy);
     if (methodName === "new") return `((jn_vec_t){ NULL, 0, 0 })`;
-    if (methodName === "with_capacity") return `${prefix}_with_cap((int64_t)(${args[0]!.expr}), ${site})`;
+    if (methodName === "with_capacity") {
+      const args = emitArgs();
+      return `${prefix}_with_cap((int64_t)(${args[0]!.expr}), ${site})`;
+    }
     throw new C99UnsupportedError("BUILTIN_VEC_METHOD", `Vec.${methodName}`, "C99-2a", `未支持的 Vec 静态方法：${methodName}`, span);
   }
 
   // InlineBuf<T, const N> 静态构造（零堆分配，全零初始化）
   if (hostName === "InlineBuf") {
+    const resTy = ctx.substType(getResultTy());
     const targetTy = resTy.kind === "TypeName" && nomName(resTy) === "InlineBuf" ? resTy : h;
     const ibDesc = ctx.lowerLayout(targetTy);
     if (methodName === "new") {
@@ -805,10 +811,14 @@ export function tryEmitBuiltinStaticCall(
 
   // SlotBuf<T> 静态构造
   if (hostName === "SlotBuf") {
+    const resTy = ctx.substType(getResultTy());
     const elemTy = resTy.kind === "TypeName" ? (lastTypeArgs(resTy)[0] ?? lastTypeArgs(h)[0]) : lastTypeArgs(h)[0];
     if (elemTy === undefined) throw new C99CodegenError("SLOTBUF_MISSING_ELEM", `SlotBuf.${methodName} 缺少元素类型实参`, span);
     const prefix = ensureSlotBufHelperPrefix(ctx, elemTy);
-    if (methodName === "new") return `${prefix}_new((int64_t)(${args[0]!.expr}), ${site})`;
+    if (methodName === "new") {
+      const args = emitArgs();
+      return `${prefix}_new((int64_t)(${args[0]!.expr}), ${site})`;
+    }
     throw new C99UnsupportedError("BUILTIN_SLOTBUF_METHOD", `SlotBuf.${methodName}`, "C99-2a", `未支持的 SlotBuf 静态方法：${methodName}`, span);
   }
 
@@ -824,21 +834,33 @@ export function tryEmitBuiltinStaticCall(
   // StringBuf 静态构造
   if (hostName === "StringBuf") {
     if (methodName === "new") return `__jn_strbuf_new()`;
-    if (methodName === "with_capacity") return `__jn_strbuf_with_capacity((int64_t)(${args[0]!.expr}))`;
-    if (methodName === "from_str") return `__jn_strbuf_from_str(${args[0]!.expr})`;
+    if (methodName === "with_capacity") {
+      const args = emitArgs();
+      return `__jn_strbuf_with_capacity((int64_t)(${args[0]!.expr}))`;
+    }
+    if (methodName === "from_str") {
+      const args = emitArgs();
+      return `__jn_strbuf_from_str(${args[0]!.expr})`;
+    }
     throw new C99UnsupportedError("BUILTIN_STRBUF_METHOD", `StringBuf.${methodName}`, "C99-2a", `未支持的 StringBuf 静态方法：${methodName}`, span);
   }
 
   // String 静态构造
   if (hostName === "String") {
     if (methodName === "new") return `__jn_str_empty()`;
-    if (methodName === "from_str") return `__jn_str_from_view(${args[0]!.expr})`;
+    if (methodName === "from_str") {
+      const args = emitArgs();
+      return `__jn_str_from_view(${args[0]!.expr})`;
+    }
     if (methodName === "from_utf8_lossy") {
+      const args = emitArgs();
       const sl = ctx.nextTmp("__sl_");
       ctx.emitLine(`jn_slice_t ${sl} = ${args[0]!.expr};`);
       return `__jn_str_from_utf8_lossy((const uint8_t*)${sl}.data, (size_t)${sl}.meta)`;
     }
     if (methodName === "from_utf8") {
+      const resTy = ctx.substType(getResultTy());
+      const args = emitArgs();
       const resDesc = ctx.lowerLayout(resTy);
       const sl = ctx.nextTmp("__sl_");
       const out = ctx.nextTmp("__u8r_");
@@ -854,6 +876,8 @@ export function tryEmitBuiltinStaticCall(
   // char.from_u32
   if (hostName === "char") {
     if (methodName === "from_u32") {
+      const resTy = ctx.substType(getResultTy());
+      const args = emitArgs();
       const optDesc = ctx.lowerLayout(resTy);
       const u = ctx.nextTmp("__cp_");
       const out = ctx.nextTmp("__ch_");
@@ -870,6 +894,7 @@ export function tryEmitBuiltinStaticCall(
     const nBytes = desc.logicalSize;
     const uCType = unsignedCTypeFor(hostName, ctx.ptrBytes);
     if (methodName === "from_le_bytes" || methodName === "from_be_bytes") {
+      const args = emitArgs();
       const arr = ctx.nextTmp("__ba_");
       const acc = ctx.nextTmp("__bacc_");
       const out = ctx.nextTmp("__bout_");
@@ -891,6 +916,7 @@ export function tryEmitBuiltinStaticCall(
     const uT = is32 ? "uint32_t" : "uint64_t";
     const nBytes = is32 ? 4 : 8;
     if (methodName === "from_bits") {
+      const args = emitArgs();
       const bits = ctx.nextTmp("__fb_");
       const out = ctx.nextTmp("__fv_");
       ctx.emitLine(`${uT} ${bits} = (${uT})(${args[0]!.expr});`);
@@ -898,6 +924,7 @@ export function tryEmitBuiltinStaticCall(
       return out;
     }
     if (methodName === "from_le_bytes" || methodName === "from_be_bytes") {
+      const args = emitArgs();
       const arr = ctx.nextTmp("__fba_");
       const acc = ctx.nextTmp("__fbacc_");
       const out = ctx.nextTmp("__fbout_");
