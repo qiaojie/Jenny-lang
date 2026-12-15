@@ -455,3 +455,57 @@
 
 - `P06-3`（`library/std/fmt/mod.{jni,jn}` 冻结与 `.agents/skills/jenny-coding/` 知识包同步）归后续切片，本单严守红线未触碰 `library/std/**`、`compiler/tests/fv/**`、`compiler/tools/regress*.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/compiler.md` 与全局 `docs/tests/fuzz_seeds.json`。
 - 待独立验收核对全部实测结果与留出探针后，再行将 `G-62` 与 `P06-2` 标为已验收。
+
+---
+
+## 11. 返工轮记录（🔎 自检通过，待独立验收）
+
+### 11.1 返工项逐条闭环与性质定性（全部根本解决，0 项临时补丁）
+
+| 返工项 | 改动落点与根治方案 | 性质 |
+| :-: | :--- | :-: |
+| **R1（健全性）** | 彻底删除 `verify/ownership/freeze.ts#withoutTopCallReserve`，`verify/ownership/flow.ts` `case "interp"` 完整保持外层调用预约栈检查槽内表达式（`verify/ownership/bind.ts#checkAssign` 同步核查 `ctx.state.callReserve` 封堵槽内块直接赋值）；仅在 `core/types.ts#FnSig` 增加 `stdFmtSink`（由 `borrow_cfg/build.ts` 调 `core/ast.ts#stdFmtSinkKindOf` 统一透传并继承配对 `.jni` 蓝图属性），`verify/ownership/call.ts` 对 `@std_fmt_sink` 且第 2 实参为插值串的调用按既有两阶段语义将第 0 实参预订为 `"reservedMut"`，仅放行 `sb.len()` 等瞬时只读且结果非视图的嵌套调用，所有槽内 `mut`/`own`/写操作均与无插值同形写法 100% 同判。 | 根本解决 |
+| **R2（规范一致）** | `syntax/core_decl/index.ts#parseConstDecl` 新增递归检查 `findInterpStringSpan`，凡 `const` 常量初值（顶层 / `pub const` / `struct` / `impl` 成员）含插值串一律在解析期报 `E0105`（零级联 `E0344`），与 `P-06 v2.2 §3.1.2`、`R01 §2.3`、`R14 §1.6` 严格一致。 | 根本解决 |
+| **R3（双后端单源）** | 将 `core/ast.ts#stdFmtSinkKindOf(fn, blueprint?, pkgId?)` 升级为全链路唯一真值源（强制校验 `pkgId === STD_PKG_ID` 且兼读 `.jn` 与配对 `.jni` 蓝图属性）；删除 `backend/js/gen.ts` 私有副本改调单源；`backend/c99/context.ts` 同步收录带 `@std_fmt_sink` 的 `.jni` 自由函数至 `blueprintContracts`，`backend/c99/emit_call.ts` 透传配对蓝图。 | 根本解决 |
+
+### 11.2 返工提交与新增测试
+
+- **代码与测试提交**：`4be704c20`（`[agy-code] fix(ownership+parser+backend): 根治 P06-2 验收返工三项（插值槽预约健全性 / const 初值 E0105 / @std_fmt_sink 单源）`）
+- **新增 6 条单分支独立文件 `spec_corpus` 反例**：
+  - `compiler/tests/spec_corpus/E0106/E0106-N108.jn`：`mut []i64` 视图实参 + 槽内 `mut` 重分配（`E0106`）
+  - `compiler/tests/spec_corpus/E0106/E0106-N109.jn`：`[]i64` 只读视图实参 + 槽内 `mut`（`E0106`）
+  - `compiler/tests/spec_corpus/E0106/E0106-N110.jn`：`mut` 实参 + 槽内 `mut`（`E0106`）
+  - `compiler/tests/spec_corpus/E0201/E0201-N89.jn`：`mut` 实参 + 槽内 `own` 移交（`E0201`）
+  - `compiler/tests/spec_corpus/E0105/E0105-N60.jn`：`const C: literal = f"abc"`（`E0105`）
+  - `compiler/tests/spec_corpus/E0105/E0105-N61.jn`：`pub const C: String = f"a{1}"`（`E0105`）
+- **扩展 `compiler/tests/c99/p06_2_fmt_interp_tests.ts` T6**：
+  - 新增配对 `.jni`（仅蓝图声明 `@std_fmt_sink("write")`/`@std_fmt_sink("writeln")`）+ `.jn` 实现模拟 `std.fmt` 双后端单测，覆盖模块限定 `fmt.write`/`fmt.writeln`、成员导入 `import std.fmt.{write}`、`sb.len()` 合法放行，以及 `FailDisp` 在 `jrt` 与 C99 双端均走流式降级返回 `err(FmtError.SinkFailed)`（而非触发 `FORMAT_ERROR_IN_MEMORY`，且 C99 `auditLiveAllocs === 0`）；
+  - 新增 `@std_fmt_sink` 槽内 `mut` 宿主（`E0106`）与槽内 `own` 宿主（`E0201`）反例验证。
+
+### 11.3 提交态实测结果（提交 `4be704c20`）
+
+- **主控自检命令 `node tools/orchestrator.ts verify`（提交 `4be704c20`，耗时 `483.5s`，退出码 `0`，已由主控入账）**：
+  - `preflight`：通过（跳过第 2 项三件套闭环留待 `PREFLIGHT` 复核）；
+  - `impact_scan`（第 6 项）：**0 处预测外变化**（`impact-predict` 已补列入 `sound/s01`、`sound/s02`、`sound/s03` 与 `neg/lex_n9.jn`）；
+  - `patch_census`（第 8 项，当前树 vs `develop`）：`S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`（增量 `S:+0 F:+0 T:+0 R:+0 W:+2 K:+0 G:+0`，0 条裸 `R<N>` 注释）；
+  - `regress`：**52 / 52 全部通过**；
+  - `regress --catalog`：**一致**。
+- **验收留出探针实测核对**：
+  - `sound/s01_view_arg_then_slot_mut.jn`：1 错误 `[E0106_READONLY_PARAM_MUTATION]`；
+  - `sound/s02_slot_own_and_ro_view.jn`：2 错误（`t_own` 报 `E0201_USE_AFTER_OWN`，`t_roview` 报 `E0106_READONLY_PARAM_MUTATION`）；
+  - `sound/s03_pair_base_vs_interp.jn`：6/6 全部报 `E0106_READONLY_PARAM_MUTATION`（`t_read`/`t_sb`/`t_bump` 与 `base_*` 100% 同判）；
+  - `neg/lex_n9.jn`：1 错误 `[E0105_JN_PARSE_ERROR]`（零级联 `E0344`）。
+- **四单一真值源与文档审计**：`grammar-check`、`diag-check`、`attr-check`、`builtin-check` 全绿；`docs_audit.ts` 0 断链。
+
+### 11.4 需留意事项（告知）
+
+1. **`mut 实参 + 槽内 own 移交` 的诊断码归属**：按现行 `verify/ownership/freeze.ts#reserveConflict`（台账 `D102`），调用内对已借用宿主执行 `own` 移交统一报 `E0201_USE_AFTER_OWN`（与无插值同形写法 `h(mut sb, eat(own sb).to_string().as_str())` 一致），故在 `E0106/` 目录新增 3 条 `E0106` 反例（`E0106-N108/N109/N110`）的同时，将槽内 `own` 移交反例按真实码落入 `E0201/E0201-N89.jn`，并在 `T6` 同步覆盖 `@std_fmt_sink` 槽内 `mut`（`E0106`）与 `own`（`E0201`）。
+2. **`G-62` 台账与 `P-06` 提案状态**：`spec_gap_ledger.md` 中 `G-62` 保持 `待验收` 并已追加返工自检轨迹；`P-06` 提案卷首及 `proposal/README.md` 保持 `P06-2` 自检通过、待独立验收。
+
+### 11.5 流程摩擦（返工轮）
+
+无。
+
+### 11.6 没做 / 交接
+
+- 未触碰任何禁止修改范围（`library/std/**`、`compiler/tests/fv/**`、`compiler/tools/regress*.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/compiler.md`、全局 `docs/tests/fuzz_seeds.json`）；工作区干净待独立验收复验。

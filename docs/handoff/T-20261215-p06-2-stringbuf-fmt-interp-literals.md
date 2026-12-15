@@ -188,3 +188,21 @@
   - **R2（规范一致）**：`const` 初值写插值串现报 `E0344`，按 `P-06 v2.2 §3.1.2` 与本单写入的 `R01 §2.3` / `R14 §1.6` 改报 `E0105`（或先走规范修订请用户裁定）；`impact-predict` 列入探针 `neg/lex_n9.jn`。
   - **R3（双后端单一真值源）**：`@std_fmt_sink` 识别收敛为 `core/ast.ts` 单一辅助函数供 `jrt` 与 C99 共用，同时判 `pkgId` 并读取配对 `.jni` 蓝图属性；补 `.jni` 属性 + `.jn` 实现的模拟夹具双后端单测。
 - 返工方须在本文末追加 `## 完成情况汇总（返工）`。本轮结论为退回，验收线未追加 `G-62` 台账与 `P-06` 提案的验收状态。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与分支**：`agy-code`（返工轮）；分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`（基线 `develop`）
+- **返工代码提交**：`4be704c20`（`[agy-code] fix(ownership+parser+backend): 根治 P06-2 验收返工三项（插值槽预约健全性 / const 初值 E0105 / @std_fmt_sink 单源）`）
+- **返工清单闭环情况（3/3 全部根本解决，0 项临时补丁）**：
+  - **R1（健全性）**：删除 `freeze.ts#withoutTopCallReserve`，`flow.ts` `case "interp"` 完整保持外层调用预约栈、`bind.ts#checkAssign` 同步校验外层 `callReserve`；仅对经 `core/ast.ts#stdFmtSinkKindOf` 识别并透传至 `FnSig.stdFmtSink` 的 `@std_fmt_sink` 调用，按既有两阶段语义将第 0 实参预订为 `"reservedMut"`，放行 `sb.len()` 等瞬时只读非视图借用。实测验收探针 `sound/s01` 报 `E0106`、`sound/s02`（`t_own` 报 `E0201`、`t_roview` 报 `E0106`）、`sound/s03` 6/6 全报 `E0106` 与无插值写法完全同判；`E0106/` 新增 3 条单分支反例（`E0106-N108/N109/N110`）、`E0201/` 新增 `E0201-N89`，`T6` 补齐 `@std_fmt_sink` 槽内 `mut`（`E0106`）与 `own`（`E0201`）反例；现有正例（`T6`、`E0311-P4`、`E0207-P41/P42`、`E0515-P51`）全部通过。
+  - **R2（规范一致）**：`syntax/core_decl/index.ts#parseConstDecl` 递归拦截 `const` 初值中的插值串并统一报 `E0105`（对齐 `P-06 v2.2 §3.1.2`、`R01 §2.3`、`R14 §1.6`）；实测 `neg/lex_n9.jn` 报 1 条 `E0105`（零级联 `E0344`）；新增 `E0105-N60.jn` 与 `E0105-N61.jn`。
+  - **R3（双后端单一真值源）**：收敛为 `core/ast.ts#stdFmtSinkKindOf(fn, blueprint?, pkgId?)` 唯一入口（同判 `pkgId === STD_PKG_ID` 且兼读配对 `.jni` 蓝图），`js/gen.ts` 删除私有实现改调单源、`c99/context.ts` 收录带 `@std_fmt_sink` 的 `.jni` 自由函数、`c99/emit_call.ts` 透传配对蓝图；`T6` 新增 `.jni` 声明属性 + `.jn` 实现 + 成员导入（`import std.fmt.{write}`）模拟 `std.fmt` 双后端流式降级单测（含 `FailDisp` 双端一致返回 `err(FmtError.SinkFailed)`、C99 `auditLiveAllocs === 0`）。
+- **提交态实测结果（提交 `4be704c20`，`node tools/orchestrator.ts verify` 主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 处预测外变化；`patch_census` `S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`，0 裸 `R<N>` 注释）；
+  - `regress`：**52 / 52 全部通过**；
+  - `regress --catalog`：**一致**；
+  - `docs_audit.ts`：**0 断链**。
+- **详细返工日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) §11。

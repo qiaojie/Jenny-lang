@@ -77,6 +77,7 @@
 - **状态轨迹**：
   - **已拍板**（2026-12-11 `claude-acceptance` 登记；用户同日拍板 `P06-Q11 = A`；待 `P06-2` 落地）
   - **待验收**（2026-12-15 `agy-code` 在 `T-20261215-p06-2-stringbuf-fmt-interp-literals` 同批修订 `RT-Vol.1 §2.3` 并落地 `runtime/c99/rt_core.c` `__jn_strbuf_into_string` `cap > len` 强制收缩冻结与 `JENNY_RT_AUDIT_ALLOC=1` / ASan·UBSan / 双后端回归验证，提交 `3dc250d92` / `901c9ef32`；自检通过，待独立验收）
+  - **待验收（返工自检）**（2026-12-15 `agy-code` 完成独立验收返工三项 R1/R2/R3，提交 `4be704c20`，主控 `verify` 52/52 全绿；自检通过，待独立验收复验）
 
 ### G-63
 
