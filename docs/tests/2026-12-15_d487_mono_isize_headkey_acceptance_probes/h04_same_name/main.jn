@@ -1,0 +1,9 @@
+module d487h4.main
+import d487h4.s1
+import d487h4.s2
+fn main() -> i64 {
+  val a: isize = isize { 1 }
+  val b: usize = usize { 1 }
+  val c: i64 = 7
+  return a.tag() * 1000 + b.tag() + c.tag() * 1000000
+}

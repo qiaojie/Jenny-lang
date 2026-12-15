@@ -1,0 +1,9 @@
+struct P { v: i64 }
+trait E { fn pw(self) -> bool }
+impl E for P { pub fn pw(self) -> bool { return self.v > 1 } }
+fn via_dyn(d: dyn E) -> bool { return d.pw() }
+fn main() -> i64 {
+  val du: dyn E = P { v: 64 }
+  if via_dyn(du) { return 1 }
+  return 0
+}

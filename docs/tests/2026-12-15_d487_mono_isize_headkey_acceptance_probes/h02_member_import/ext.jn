@@ -1,0 +1,21 @@
+module d487h2.ext
+pub trait Bits: NonView {
+  fn hi(self) -> i64
+  fn mk(v: Self) -> Self
+}
+impl Bits for i64 {
+  pub fn hi(self) -> i64 { return self + 640 }
+  pub fn mk(v: Self) -> Self { return v + 6 }
+}
+impl Bits for i32 {
+  pub fn hi(self) -> i64 { return self.as<i64>() + 320 }
+  pub fn mk(v: Self) -> Self { return v + 3 }
+}
+impl Bits for u64 {
+  pub fn hi(self) -> i64 { return self.as<i64>() + 6400 }
+  pub fn mk(v: Self) -> Self { return v + 60 }
+}
+impl Bits for u32 {
+  pub fn hi(self) -> i64 { return self.as<i64>() + 3200 }
+  pub fn mk(v: Self) -> Self { return v + 30 }
+}

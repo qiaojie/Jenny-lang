@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261215-d487-mono-isize-headkey",
+  "seed_range": [
+    226118000,
+    226119000
+  ],
+  "allocations": [
+    {
+      "seed": 226118000,
+      "task_id": "T-20261215-d487-mono-isize-headkey",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-16T00:28:00+09:00"
+    },
+    {
+      "seed": 226118001,
+      "task_id": "T-20261215-d487-mono-isize-headkey",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T15:47:16.094Z"
+    },
+    {
+      "seed": 226118002,
+      "task_id": "T-20261215-d487-mono-isize-headkey",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-15T15:47:41.664Z"
+    }
+  ]
+}

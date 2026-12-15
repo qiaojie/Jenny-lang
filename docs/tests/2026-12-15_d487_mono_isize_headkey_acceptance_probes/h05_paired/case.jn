@@ -1,0 +1,26 @@
+module case
+impl Pw for i64 {
+  pub fn is_pw(self) -> bool { return self > 0 && (self & (self - 1)) == 0 }
+  pub fn nxt(self) -> Self? {
+    if self <= 0 { return 1 }
+    var p: i64 = 1
+    while p < self { p = p + p }
+    return p
+  }
+}
+impl Pw for i32 {
+  pub fn is_pw(self) -> bool { return self > 0 && (self & (self - 1)) == 0 }
+  pub fn nxt(self) -> Self? {
+    if self <= 0 { return 1 }
+    var p: i32 = 1
+    while p < self { p = p + p }
+    return p
+  }
+}
+pub fn main() -> i64 {
+  var r: i64 = 0
+  val b: bool = isize { 16 }.is_pw()
+  if b { r = r + 1000 }
+  val n: isize = isize { 17 }.nxt() ?? isize { 0 }
+  return r + n.as<i64>()
+}

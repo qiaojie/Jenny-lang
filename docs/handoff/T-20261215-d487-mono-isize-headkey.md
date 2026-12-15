@@ -85,3 +85,41 @@
    - 核查 diff 仅改 `sema/type_subst.ts`、`backend/lower/mono.ts`、对应测试与 `docs/ledger/compiler.md` / 日志 / 交接汇总，验证修法性质为“根本”；
    - 编写独立留出探针（覆盖 `isize`/`usize` 64 位实跑 + `targetPtrBytes: 4` 32 位单态化与 C99 代码生成、扩展 Trait 方法/静态方法/默认方法/`dyn` 虚表、以及与 `library/std/math/mod.jni` 同构的 `isize { 16 }.is_power_of_two()` / `isize { 17 }.next_power_of_two() == 32` 场景）；
    - 执行撤回变异验证 100% 击杀，跑 `cd compiler && node tools/regress.ts --full --fast`，并在 `docs/ledger/compiler.md` `D487` 状态轨迹追加已验收结论。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方 / 分支 / 实现提交**：`agy-code` / `orch/T-20261215-d487-mono-isize-headkey` / `57d826b6c`
+- **范围裁定**：按 2026-12-16 决策单 [`T-20261215-d487-mono-isize-headkey_Q1.md`](../orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md) 选 A，同批根治 `compiler/src/sema/type_subst.ts`、`compiler/src/backend/lower/mono.ts`（10 处头键 + L1776 零形参内建标量 `effectiveSelfTy`）、`compiler/runtime/jrt.ts`（方法/算符表 `this.normHead` 规范化）、`compiler/src/verify/decl_check/call_sig.ts`（静态关联函数 `normHead(host, pb)` 规范化）及下游复核发现的 `compiler/src/backend/c99/emit_expr.ts`（L870–874 `instBinop` 经 `ctx.substType` 代换 `Self`）；全部 5 项均为**根本**解决，0 补丁、0 临时措施。
+- **新增回归**：`E49` T22 [`compiler/tests/c99/d487_mono_isize_headkey_tests.ts`](../../compiler/tests/c99/d487_mono_isize_headkey_tests.ts)（7 项 64+32 位双档与双端全矩阵，全正例内置 `prepareCheckedCoreProgram` 零诊断前置校验）+ `E50` [`compiler/tools/c99_diff.ts`](../../compiler/tools/c99_diff.ts) `G5:D487-isize-usize-headkey`。
+- **提交态实测（提交 `57d826b6c`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过**（`57d826b6` 首次 `578.9s` 与含台账的 `d581e22a` 复核 `382.0s` 均已由主控入账）：`regress` **52/52**、`regress --catalog` **一致**、`impact_scan` **0 预期外差异**、`patch_census` **7 项 0 净增**（`S=108 F=45 T=7 R=214 W=173 K=39 G=13`）；
+  - `E49` T22 独立套件：**7 / 7 通过**（G2 先红 6/7 失败）；`E50` D487 Clang+ASan/UBSan/LSan 与 GCC：**均 1 / 1 通过**（G2 先红 1/1 失败）；
+  - 导出副本撤回变异：**5 / 5 击杀（100%）**（M1 `monoHeadKey` / M2 `mono:1776` / M3 `jrt.normHead` / M4 `call_sig.normHead` / M5 `emit_expr.substType` 均同时击杀 `E49` 与 `E50`）；
+  - 本批次新种子 `fuzz`（种子 `226118000`，已登记至批次 `fuzz_seeds.json`）：2044 变异体，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
+  - `docs/ledger/compiler.md`：`D487` 短状态已更新为 `待验收` 并追加状态轨迹；`node compiler/tools/docs_audit.ts` 退出码 `0`。
+- **任务日志**：[`docs/log/tasks/T-20261215-d487-mono-isize-headkey.md`](../log/tasks/T-20261215-d487-mono-isize-headkey.md)
+
+
+---
+
+## 人工决策记录（Q1：开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根）
+
+- **选择：** A（（推荐）扩大本单范围，同批根治 type_subst.ts + mono.ts（含 L1776）+ jrt.ts + decl_check/call_sig.ts，完整交付交接单全部 E49/E50 用例）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-16 00:08:42 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance` / 2026-12-16；待验提交 `49d2d48d`（实现 `57d826b6c`），merge-base `80ee7103`
+- **报告**：[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)；留出探针 [`2026-12-15_d487_mono_isize_headkey_acceptance_probes/`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance_probes/README.md)
+- **实测摘要**：主控 `regress --full --fast` 52/52、`--catalog` 一致、`patch_census` 0 净增、`impact_scan` 预测外 0、新种子 fuzz `226118001` / `226118002`（`--gc-fault`）健全性缺陷 0；五维留出探针 H01～H10 待验树 10/10，基线 0/10（64 位 `jrt` ↔ C99 实跑 `live=0`，32 位单态化 / C99 生成实例断言）；撤回变异 6/6 击杀（含验收自加 M6“字长写死 8”，被 32 位断言抓到）。
+- **修法性质**：`type_subst.ts`、`mono.ts`（10 处头键 + L1776）、`jrt.ts`、`call_sig.ts`、`emit_expr.ts` 均判为**根本**；0 补丁、0 临时措施。
+- **台账**：`D487` → 已验收（根本）；范围外新登记 `D488`（32 位 `jrt` 不按目标字长建模 `isize`/`usize`；本单使一个只在 32 位合法的双 `impl` 程序在 32 位 `jrt` 下误分派）、`D489`（C99 `dyn` 擦除含 `Self` 签名方法的 Trait 报 `LAYOUT_UNRESOLVED`）、`D490`（`u64 { 64 }` 直接擦除进栈 `dyn`：检查器放行、`jrt` 报 UAF），均不计入本单健全性缺陷。
+- **留给后续**：真 32 位原生编链运行仍由用户在 Windows 宿主补测；`emit_expr.ts` 是 Q1 所列 4 个文件之外的第 5 个改动文件（下游复核所需，已核实是根本修复）。

@@ -48,7 +48,7 @@ import {
   coreToTypeExpr,
   BUILTIN_HOSTS,
 } from "./type_utils.ts";
-import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
+import { normHead, recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf, variantOwnerTypeName } from "./decl_index.ts";
 import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
@@ -601,7 +601,7 @@ export const sigOf = (
         return { ...ms, callee: { kind: "fn", fn: ms.fn } };
       }
       if (sel === null && recvTySel !== null && recvTySel !== undefined) {
-        const rb = recvBucketOf(recvTySel, dc.in.idx.typeAliases);
+        const rb = recvBucketOf(recvTySel, dc.in.idx.typeAliases, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
         const hasCands =
           (rb !== null && (dc.in.idx.memberCands.get(`${rb}.${c.name}`)?.length ?? 0) > 0) ||
           (dc.in.idx.memberCands.get(`*.${c.name}`)?.length ?? 0) > 0;
@@ -767,9 +767,11 @@ export const sigOf = (
         // 唯一候选按期望类型绑定 impl 形参；多候选按期望类型与返回类型筛选，仍不唯一 → E0518
         let selProv: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null = null;
         let soloProv: ImplProvider | null = null;
+        const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+        const hostBucket = normHead(host, pb);
           {
           const provs = [
-            ...(dc.in.idx.memberCands.get(`${host}.${c.name}`) ?? []),
+            ...(dc.in.idx.memberCands.get(`${hostBucket}.${c.name}`) ?? []),
             ...(dc.in.idx.memberCands.get(`*.${c.name}`) ?? []),
           ];
           const dist = [...new Set(
@@ -817,11 +819,11 @@ export const sigOf = (
             else soloProv = prov;
           }
         }
-        const am = selProv !== null ? selProv.prov.fn : soloProv?.fn ?? dc.in.idx.methods.get(`${host}.${c.name}`);
+        const am = selProv !== null ? selProv.prov.fn : soloProv?.fn ?? dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`);
         if (am !== undefined && !am.params.some((p) => p.isSelf)) {
           const amModes = am.params.map((p) => p.mode);
           // R5-B2：关联函数同样实例化——`Self` 先展开为 `Owner<impl 形参名>` 再参与合一
-          const impl = selProv !== null ? selProv.prov.entity.decl : soloProv?.entity.decl ?? dc.in.idx.methodImpls.get(`${host}.${c.name}`);
+          const impl = selProv !== null ? selProv.prov.entity.decl : soloProv?.entity.decl ?? dc.in.idx.methodImpls.get(`${host}.${c.name}`) ?? dc.in.idx.methodImpls.get(`${hostBucket}.${c.name}`);
           const ownerDecl2 = dc.in.idx.structs.get(host) ?? dc.in.idx.enums.get(host);
           const implTps = impl !== undefined && impl.typeParams.length > 0
             ? impl.typeParams
@@ -1038,7 +1040,8 @@ export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
     const hostName2 = typeHostNameOf(dc, c.target, env);
     if (hostName2 !== null) {
       const host = resolveNominalHost(dc, hostName2);
-      const am = dc.in.idx.methods.get(`${host}.${c.name}`);
+      const hostBucket = normHead(host, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
+      const am = dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`);
       if (am !== undefined && !am.params.some((p) => p.isSelf)) return am.typeParams.length;
       const v = dc.in.idx.variants.get(`${host}.${c.name}`) ?? dc.in.idx.variants.get(c.name);
       if (v !== undefined) return v.owner.kind === "EnumDecl" ? v.owner.typeParams.length : 0;
@@ -1055,7 +1058,8 @@ export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
         : bt?.kind === "TypeNullable" ? "T?"
         : bt?.kind === "TypeDyn" ? "dyn" : null;
     if (recvKey === null) return null;
-    const m = dc.in.idx.methods.get(`${recvKey}.${c.name}`);
+    const recvBucket = bt?.kind === "TypeName" ? normHead(nomName(bt), dc.in.idx.typeQueryContext.targetPtrBytes ?? 8) : recvKey;
+    const m = dc.in.idx.methods.get(`${recvKey}.${c.name}`) ?? dc.in.idx.methods.get(`${recvBucket}.${c.name}`);
     if (m !== undefined) return m.typeParams.length;
     const bm = BUILTIN_METHODS.get(`${recvKey}.${c.name}`);
     if (bm !== undefined) return bm.sig.typeParams.length;
@@ -1093,12 +1097,16 @@ export const calleeDeclOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExp
     if (c.kind === "FieldExpr") {
     const hostName2 = typeHostNameOf(dc, c.target, env);
     if (hostName2 !== null) {
-      return dc.in.idx.methods.get(`${resolveNominalHost(dc, hostName2)}.${c.name}`) ?? null;
+      const host = resolveNominalHost(dc, hostName2);
+      const hostBucket = normHead(host, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
+      return dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`) ?? null;
     }
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
       if (bt?.kind !== "TypeName" || dc.state.ctx.typeParams.has(nomName(bt))) return null;
-    return dc.in.idx.methods.get(`${nomName(bt)}.${c.name}`) ?? null;
+    const rawName = nomName(bt);
+    const normName = normHead(rawName, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
+    return dc.in.idx.methods.get(`${rawName}.${c.name}`) ?? dc.in.idx.methods.get(`${normName}.${c.name}`) ?? null;
   }
   return null;
 };

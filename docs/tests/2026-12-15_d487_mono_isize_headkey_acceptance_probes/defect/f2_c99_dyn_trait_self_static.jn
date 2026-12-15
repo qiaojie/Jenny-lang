@@ -1,0 +1,13 @@
+trait Mk: NonView {
+  fn mk(v: Self) -> Self
+  fn vv(self) -> i64
+}
+impl Mk for i64 {
+  pub fn mk(v: Self) -> Self { return v + 6 }
+  pub fn vv(self) -> i64 { return self * 2 }
+}
+fn main() -> i64 {
+  val a: i64 = 7
+  val da: dyn Mk = a
+  return da.vv()
+}

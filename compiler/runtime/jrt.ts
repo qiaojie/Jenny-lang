@@ -1488,10 +1488,11 @@ export class Runtime {
     tsCands: readonly (readonly string[] | null)[] = [],
     impl?: ImplMeta,
   ): void {
-    let m = this.operators.get(t);
+    const hostKey = t === "*" ? "*" : this.normHead(t);
+    let m = this.operators.get(hostKey);
     if (m === undefined) {
       m = new Map();
-      this.operators.set(t, m);
+      this.operators.set(hostKey, m);
     }
     const key = `${op}#${arity}`;
     const def: OperatorDef = { op, arity, self, argModes, fn, dictArity, tsCands, impl };
@@ -8802,7 +8803,7 @@ export class Runtime {
       return op === "==" ? r : !r;
     }
     const aD = this.deref(this.val(a0, site), site);
-    const opSel = this.selectDef(this.operators.get(typeName)?.get(`${op}#2`), this.recvNode(aD));
+    const opSel = this.selectDef(this.operators.get(this.normHead(typeName))?.get(`${op}#2`), this.recvNode(aD));
     if (opSel !== null) {
       const selfArg = this.prepOpSelf(opSel.m, a0, site);
       const rhsArg = this.prepOpArg(opSel.m.argModes[0], b0, site);
@@ -8832,7 +8833,7 @@ export class Runtime {
   /** 按指定候选类型 `typeName` 执行一元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
   unopForType(typeName: string, op: string, a0: Value, site: string): Value {
     const aD = this.deref(this.val(a0, site), site);
-    const opSel = this.selectDef(this.operators.get(typeName)?.get(`${op}#1`), this.recvNode(aD));
+    const opSel = this.selectDef(this.operators.get(this.normHead(typeName))?.get(`${op}#1`), this.recvNode(aD));
     if (opSel !== null) {
       return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
     }
@@ -9480,10 +9481,11 @@ export class Runtime {
     tsCands: readonly (readonly string[] | null)[] = [],
     impl?: ImplMeta,
   ): void {
-    let m = this.methods.get(t);
+    const key = t === "*" ? "*" : this.normHead(t);
+    let m = this.methods.get(key);
     if (m === undefined) {
       m = new Map();
-      this.methods.set(t, m);
+      this.methods.set(key, m);
     }
     const def: MethodDef = { self, fn, implArity, dictArity, tsCands, impl };
     const list = m.get(name);
@@ -9790,7 +9792,7 @@ export class Runtime {
     if (typeof t === "object" && t !== null && t.k === "tdict") {
       const node = this.dictNode(t);
       head = node.head;
-      const sel = this.selectDef(this.methods.get(node.head)?.get(name), node);
+      const sel = this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node);
       if (sel !== null) {
         user = sel.m;
         env = sel.env;
@@ -9802,7 +9804,7 @@ export class Runtime {
       if (implId !== undefined) user = this.methodById.get(`${implId}#${name}`);
       if (user === undefined) {
         // 无 implId/未命中：按 {head, dicts 前缀} 试探——dicts 的前段恰是 impl 实参位
-        const sel = this.selectDef(this.methods.get(head)?.get(name), { head, args: (dicts ?? []) });
+        const sel = this.selectDef(this.methods.get(this.normHead(head))?.get(name), { head, args: (dicts ?? []) });
         if (sel !== null) {
           user = sel.m;
           env = sel.env;
@@ -10129,7 +10131,7 @@ export class Runtime {
     name: string,
   ) {
     if (node === null) return null;
-    const direct = this.selectDef(this.methods.get(node.head)?.get(name), node);
+    const direct = this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node);
     if (direct !== null) return direct;
     if (node.head === "mut []") {
       const ro = this.selectDef(this.methods.get("[]")?.get(name), { ...node, head: "[]" });
@@ -10141,7 +10143,7 @@ export class Runtime {
   /** 用户析构钩子的目标模式分派（impl 层字典由匹配环境取回，fail-closed） */
   dropDispatch(self: Value, name: string, site: string): Value {
     const node = this.recvNode(this.deref(this.val(self, site), site));
-    const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get(name), node) : null;
+    const sel = node !== null ? this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node) : null;
     if (sel === null) {
       throw new TypeConfusion(`jrt：未定义的析构钩子 ${name}（${node?.head ?? describe(self)}）@${site}`);
     }
