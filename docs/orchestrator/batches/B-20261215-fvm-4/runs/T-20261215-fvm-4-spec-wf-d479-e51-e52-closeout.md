@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-fvm-4
-- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：4c55a347
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 56m57s（Agent 48m59s + 测试 7m58s）；消耗：agy 2.15M · claude 5.59M ($3.11)
+- 工作分支：orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout；最新提交：d5dc8c50
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 57m3s（Agent 48m59s + 测试 8m4s）；消耗：agy 2.15M · claude 5.59M ($3.11)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-15 14:13:16 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 e7db9c62 并推送 |
 | 2026-12-15 14:19:08 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-15 14:58:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a2f910b3 |
+| 2026-12-15 14:58:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m51s · regress 6m7s · regress --catalog 0s；合计 7m58s
 - verify：通过 @52cd6b0b（第 1 次，478.2s；regress 52/52）
+- 预检分步耗时：preflight 6s · regress --catalog 0s；合计 6s
+- preflight：退出码 0；regress 52/52（复用 52cd6b0b）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
