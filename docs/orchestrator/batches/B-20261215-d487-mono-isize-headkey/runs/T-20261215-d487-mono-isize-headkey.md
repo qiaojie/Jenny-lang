@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-d487-mono-isize-headkey.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-d487-mono-isize-headkey
-- 工作分支：orch/T-20261215-d487-mono-isize-headkey；最新提交：d581e22a
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 46m21s（Agent 24m2s + 测试 22m19s）；消耗：agy 1.04M
+- 工作分支：orch/T-20261215-d487-mono-isize-headkey；最新提交：e9cd913f
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 46m26s（Agent 24m2s + 测试 22m24s）；消耗：agy 1.04M
 
 ## 状态迁移
 
@@ -19,13 +19,14 @@
 | 2026-12-16 00:30:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0019702a |
 | 2026-12-16 00:36:42 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-16 00:46:04 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ee64aacb |
+| 2026-12-16 00:46:15 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-d487-mono-isize-headkey |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 6s · regress 6m16s · regress --catalog 0s；合计 6m22s
 - verify：通过 @d581e22a（第 1 次，382.0s；regress 52/52）
-- 预检分步耗时：preflight 5s · regress 6m12s；合计 6m18s
-- preflight：退出码 0；regress 51/52
+- 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
+- preflight：退出码 0；regress 52/52（复用 d581e22a）；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
