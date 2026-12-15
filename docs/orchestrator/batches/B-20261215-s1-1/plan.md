@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
+| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
 | T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
@@ -26,7 +26,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261215-s1-1-cmp-mod | preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=1(3s) | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
 | P02 | T-20261215-s1-1-cmp-mod | [CONTRACT_CONFLICT] library/std/cmp/mod.jni 中的 C5 硬预算 `max_allocs=0` 与其自身 `jenny | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
-| P03 | T-20261215-s1-1-cmp-mod | 编码器上报 CONTRACT_CONFLICT，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-p | 低 | 待处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
+| P03 | T-20261215-s1-1-cmp-mod | 编码器上报 CONTRACT_CONFLICT，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-p | 低 | 已处理 | [issues/T-20261215-s1-1-cmp-mod.md](issues/T-20261215-s1-1-cmp-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +94,18 @@
 - **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m5s · 测试耗时 0s · Token 44.3k（in 34.9k / out 9.4k / think 8.5k） · 1 轮
 - **相关产出**：提交 `f6c87e04` · [library/std/cmp/mod.jn](../../../../library/std/cmp/mod.jn) · [docs/log/tasks/T-20261215-s1-1-cmp-mod.md](../../../log/tasks/T-20261215-s1-1-cmp-mod.md)
+
+#### 步骤 6：预检前自动对齐最新基准（零冲突）（2026-12-15 20:23:36 +09:00）
+
+- **做了什么**：最新基准 std/s1-1-cmp-math（13204718）已无冲突并入任务分支（1b61a503），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `1b61a503`
+
+#### 步骤 7：std_factory 轻量预检通过（2026-12-15 20:23:47 +09:00）
+
+- **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(2s)，已推送分支等待独立验收。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8s
+- **相关产出**：提交 `1b61a503`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,8 +113,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s1-1-cmp-mod · 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3m44s（Agent 3m35s + 测试 8s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3m52s（Agent 3m35s + 测试 17s）
 - **累计 Token 与费用**：agy 133.7k
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-cmp-mod.md) · [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [详细流水](runs/T-20261215-s1-1-cmp-mod.md)
