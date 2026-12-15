@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 479,
+    "D": 480,
     "T": 24,
     "G": 65,
     "AF": 6,
@@ -1409,6 +1409,14 @@
       "task": "T-20261214-fv-hardening-and-audit-review",
       "at": "2026-12-14T14:40:31.508Z",
       "note": "FB1: fv 跨编码档重译契约可证出 ensures false (TCB=0) 及 inSpecExpr 吞没故障"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D480"
+      ],
+      "task": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
+      "at": "2026-12-15T08:16:08.410Z"
     }
   ]
 }
