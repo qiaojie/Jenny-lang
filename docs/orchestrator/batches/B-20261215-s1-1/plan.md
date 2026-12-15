@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 2/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
+| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
 | T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
@@ -36,7 +36,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261215-s1-1-cmp-mod | 规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定 | 待拍板 | — | [decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md) |
+| Q01 | T-20261215-s1-1-cmp-mod | 规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定 | 已拍板 | 选 B：已在 origin/std/s1-1-cmp-math修复冻结蓝图 | [decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -82,6 +82,12 @@
 - **做了什么**：编码器诚实中止并上报问题：[CONTRACT_CONFLICT] library/std/cmp/mod.jni 中的 C5 硬预算 `max_allocs=0` 与其自身 `jenny_test` 构造堆分配 `UniqueMove` 测试夹具产生直接矛盾 — 现有实现 `library/std/cmp/mod.jn` 已完全满足 `.jni` 契约并通过除 C5 外的全部检查（C1 errors=0/warnings=0、C2 4/4、C3 leaks=0、C4 1/1、C6 64-bit PASS live=0、R-Std-7 PASS）。逐一检查 `Reverse<T>` 的全部 5 个 trait impl 以及 `min`、`max`、`clamp`、`min_by`、`max_by`、`min_by_key`、`max_by_key`、`then_ordering`、`then_with`，所有函数体均只做只读比较/按契约恰好执行一次 `compare` 或每参数一次 `key_fn` 并直接移动返回 `own` 参数，实现本身分配次数严格为 0。预检失败的两项 C5 超标——用例 "min, max, and clamp with UniqueMove tie-breaking and zero leaks" 的 13 次分配与用例 "min_by, max_by, min_by_key, max_by_key tie-breaking and single key evaluation" 的 8 次分配（合计 21 次）——来源于 `.jni` 蓝图测试代码自身为验证 `UniqueMove` 移动/零泄漏所构造的堆分配输入对象，而 `std_test` C5 将测试夹具分配一并计入了蓝图头 `&lt;!-- std_test: max_allocs=0, tier=Frozen-Blueprint --&gt;` 的每用例上限 0 中。任何对 `mod.jn` 的修改都无法消除蓝图测试夹具自身的分配，需调整 `library/std/cmp/mod.jni`（例如：用零堆分配的 `InlineBuf` 构造 `UniqueMove` 夹具以适配 `max_allocs=0`，或将堆对象零泄漏测试与 `max_allocs=0` 预算解耦/放宽蓝图 `max_allocs` 预算）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m15s · 测试耗时 0s · Token 44.9k（in 34.8k / out 10.1k / think 9.6k） · 1 轮
 - **相关产出**：提交 `6f951698` · [docs/log/tasks/T-20261215-s1-1-cmp-mod.md](../../../log/tasks/T-20261215-s1-1-cmp-mod.md)
+
+#### 步骤 4：人工决策 Q1（选 B）（2026-12-15 20:22:26 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：已在 origin/std/s1-1-cmp-math修复冻结蓝图。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,7 +95,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s1-1-cmp-mod · 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值）
 
-- **结论**：当前等待你拍板（规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2m38s（Agent 2m30s + 测试 8s）
 - **累计 Token 与费用**：agy 89.3k
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
