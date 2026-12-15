@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 483,
+    "D": 486,
     "T": 24,
     "G": 65,
     "AF": 7,
@@ -1445,6 +1445,17 @@
       "task": "T-20261215-s1-1-cmp-mod",
       "at": "2026-12-15T11:33:09.286Z",
       "note": "pfretry1 CONTRACT_CONFLICT caused by C5 misattribution"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D484",
+        "D485",
+        "D486"
+      ],
+      "task": "T-20261215-s1-1-math-int",
+      "at": "2026-12-15T12:10:10.326Z",
+      "note": "math-int acceptance: generic as<T> operand E0345, jrt __map_ block scope, ConstEval T? == scalar"
     }
   ]
 }
