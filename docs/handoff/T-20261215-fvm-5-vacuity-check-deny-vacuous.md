@@ -130,3 +130,23 @@
 - 【入口前缀切分防线】cutLoopsToCfg 切完前缀后，要断言当前块仍是 cfg.entry、切分过程没有新建块；不满足时失败关闭，该函数记 vacuityStatus="inconclusive"，不能退化成 entryAfterRequiresOpCount=0 后去跑查询①（否则会把矛盾 requires 漏报或错归为 NO_RETURN）。E51 锁定以下前缀组合：切片形参描述符、mut 快照、pub fn 入口不变式 assume、带 spec_wf 与 localAssumes 的 requires；另加反例“函数体首句 @trusted 调用的 assume 不被吞入前缀”。
 - 【跨文件耦合加锁】vacuity.ts 用标签前缀“pub fn 出口”识别出口 struct_invariant 目标，对应 vir_lower.ts:2314/2327 的文本，本单不能改该文件。在 E51 加一条锁：真实降级产物里出口不变式目标的标签以该前缀开头，避免以后改标签时静默漏触发。
 - 【实测回填】查询①、查询②、RC5 附加查询、循环体查询的额外耗时，按 Int 与 BitVec 两档在 G4 实测后写进任务日志；没测到的继续写“目标值（待实测）”。E43 扫描文件数会因新增 vacuity.ts 变化（基线 158），按实测写，不要沿用基线数字。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-15）
+- **实现提交**：`1c7edde12`（另附后续 `docs(tasks)` 文档闭环提交）；严格不触碰 `compiler/src/fv/vir_lower.ts`、`compiler/src/fv/call_graph.ts` 及任何 `fv/` 外编译器源码/规范卷，与并行批 `B-20261215-s3-spin-4` 物理 0 文件重叠。
+- **核心交付**：
+  1. 在 `compiler/src/fv/{vir,loop_cut,vcgen,solver_proc}.ts` 落地专用顶层正常返回锚点 `isFnNormalReturn`（严排 `latchBlock` / 循环外 `break`/`continue` / `topoSortBlocks` 兜底与 `inline_scope` 内部 `goto`）、4 段入口前缀切分防线、`VirLoopMeta` 编译期常量界判定、基本块起始可达表、`unverified_ensures` 转移表与同会话 `Z3IncrementalSession#querySat`；
+  2. 新增独立无状态叶子模块 `compiler/src/fv/vacuity.ts`（318 行），实现组件 1D 两步增量空洞检测（`FV_VACUOUS_REQUIRES` / `FV_VACUOUS_NO_RETURN` / `FV_VACUOUS_LOOP_BODY`）、`RC5` CFG 割集发散豁免判据（含活跃发散守卫 `reach(bodyBlock)=sat`）、选项 (a) TCB 机械依赖归因（`before=sat && after=unsat`）、顶层状态优先级表与未决态 `inconclusive` 如实上浮；
+  3. 按用户决策 `Q1`（选 A）增量更新 `compiler/src/fv/adt.ts`、`smt_emit.ts` 与 `index.ts#validateNeverReturnOnly`（`FC-10`），端到端支持顶层 `-> never` 返回类型豁免查询 ② 并对非顶层返回位严格失败关闭；
+  4. 在 `compiler/src/fv/{types,index}.ts` 向后兼容扩展报告层 Schema（零 `R15` 改动，`FVH-Q7 = b`）、`--deny-vacuous` CLI 开关与退出码契约（含零目标无 Z3 仅记 `inconclusive` 防线）。
+- **提交态实测结果（`node tools/orchestrator.ts verify` 锚定 `1c7edde12`，耗时 237.6s）**：
+  - `preflight`：通过（`impact_scan` 0 差异、`patch_census` 7 项指标全 `+0`）；
+  - `regress --only E8,E19,E37,E38,E43,E51,E52`：**7 / 7 全绿**（`E8` 39/39、`E19` `tsc` 0 错、`E37` 9/9、`E38` 5/5、`E43` 159 文件 0 违规 47/47、`E51` **30/30**、`E52` **75/75** 无 `SKIPPED`）；
+  - `regress --catalog`：314/314 一致；`docs_audit.ts`：退出码 `0`；
+  - 同会话空洞检测额外耗时实测：`Int` / `BitVec` 双档均为 **0–3 ms/函数**；
+  - 导出副本 5 刀撤回变异（`M1`–`M5`）：**5 / 5 全部击杀**。
+- **详细记录与交接说明**：见任务日志 [`docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md`](../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)（含全部 10 项 `FC` 代码落点、`RC5` 细化留痕、TCB 选项 (a) 说明与逐项耗时实测表）。

@@ -1,12 +1,13 @@
 # 任务日志：T-20261215-fvm-5-vacuity-check-deny-vacuous（FVM-5）
 
 - **任务 ID**：`T-20261215-fvm-5-vacuity-check-deny-vacuous`（`FVM-5`）
-- **当前状态**：📋 第 0 步设计卡已完成（Q1 拍板选 A，待第 0 步独立核对）
+- **当前状态**：🔎 自检通过，待独立验收
 - **所属批次**：`B-20261215-fvm-5`（形式化验证 Phase 2 首单前置小单；与 `B-20261215-s3-spin-4` 并行，物理 0 文件重叠）
 - **工作分支**：`orch/T-20261215-fvm-5-vacuity-check-deny-vacuous`
 - **基准 `HEAD`**：`e15e600b5`（含用户 Q1 拍板提交，基于 `0faec0573`；对照基准：`develop` @ `2b829d49a`；前置 `FVM-4` `ebe945c67` 与加固细化方案 `v2.1` `1a70ef875` 均已合入）
+- **实施代码提交**：`1c7edde12`（代码与 `E51`/`E52` 测试已由 `node tools/orchestrator.ts verify` 绑定实测通过）
 - **用户决策记录**：[`Q1`（范围变更，选 A）](../../orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md)——2026-12-15 用户拍板批准本单增量改动 `compiler/src/fv/adt.ts`（约 25 行），端到端支持顶层 `-> never` 返回类型并在 `E52` 跑真实 `.jn` 用例（仍严禁触碰 `vir_lower.ts` 与 `call_graph.ts`，与 `B-20261215-s3-spin-4` 保持物理 0 文件重叠）。
-- **执行方**：`agy-code`（实施线，第 0 步）
+- **执行方**：`agy-code`（实施线，第 0 步与编码实施）
 - **交接单**：[`docs/handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md`](../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
 - **权威上位依据**：
   - [`fv_hardening_and_contract_audit_design.md v2.1`](../../design/tools/fv_hardening_and_contract_audit_design.md)（已整案拍板 `FVH-Q1`～`FVH-Q8` 含 `FVH-Q7 = b`：重点 §2.1 组件 1D、§3 `FVM-5`、§4 `FVH-Q2`/`FVH-Q7`、附录 A `FM2`/`Fm4`、附录 C `RC5`、附录 D）
@@ -276,11 +277,118 @@
 
 ## 9. 需留意事项（告知）
 
-- **用户决策 Q1（范围变更，选 A）**：已批准本单增量改动 `compiler/src/fv/adt.ts`（约 25 行）端到端支持顶层 `-> never` 返回类型并在 `E52` 跑真实 `.jn` 用例（其余位置含形参/局部/复合类型/被调返回值均由 `adt.ts` 与 `index.ts#validateNeverReturnOnly` 严格失败关闭）；仍严禁触碰 `vir_lower.ts` 与 `call_graph.ts`，与 `B-20261215-s3-spin-4` 保持物理 0 文件重叠且不触发全量回归。
-- 本单按交接单 §1 红线不触碰静态检查器与 `jrt`；若后续实施期需自跑 fuzz，种子须取自批次独立区间 `docs/orchestrator/batches/B-20261215-fvm-5/fuzz_seeds.json`（`[1055767000, 1055768000]`），不改全局 `docs/tests/fuzz_seeds.json`。
+- **用户决策 Q1（范围变更，选 A）**：已批准并完成 `compiler/src/fv/adt.ts` 增量改动，端到端支持顶层 `-> never` 返回类型并在 `E52` 跑通真实 `.jn` 正反例（其余位置含形参/局部/复合类型/被调返回值由 `adt.ts`、`index.ts#validateNeverReturnOnly` 与 `smt_emit.ts#sortOfType` 三层失败关闭）；全程未触碰 `vir_lower.ts` 与 `call_graph.ts`，与 `B-20261215-s3-spin-4` 保持物理 0 文件重叠。
+- **`RC5` 解释性收紧与非豁免边界（核对补充 #4）**：
+  1. `RC5` 判定在 `reach(exitMergeBlock_start) = unsat` 基础上附加 `reach(bodyBlock) = sat`（确保循环确实活跃进入而非循环前 `assume(false)` 伪发散），作为 `fv_hardening_and_contract_audit_design.md v2.1` 附录 C `RC5` 的解释性收紧；
+  2. 无循环调用者直接调用 `contracts` 档已证毕 `ensures false` 发散被调方时，因调用者自身无活跃发散循环（$D = \emptyset$），在 `RC5` 下**不豁免**、报 `FV_VACUOUS_NO_RETURN` 且在 `--deny-vacuous` 下返回退出码 `1`（已在 `E52` `fvm5_rc5_divergence_and_never` 中锁定）。
+- **TCB 归因采用方案（a）机械判定（核对补充 #5）**：`vcgen.ts` 记录每条 `unverified_ensures` `assume` 前后的可达变量对 `tcbAssumeTransitions`，`vacuity.ts` 按“同会话 `beforeReach = sat` 且 `afterReach = unsat`”机械归因阻断该路径的 `unverified_ensures` TCB 条目（若遇 `@trusted` 语句导致的 `trusted_stmt` 条目仍按 `fn.tcbEntries` 保守归因）；当 `unverified_ensures` 并未阻断路径时绝不误挂归因。
+- **0 目标函数的无 Z3 降级口径（核对补充 #3）**：函数若 `smt.goals.length === 0` 但带 `ensures` 需要空洞检测，会在按需启动增量 Z3 会话时探测 Z3；若环境缺少 Z3，仅将该函数标记 `vacuityStatus = "inconclusive"`，不将无目标报告升级为 `solver_error` 或退出码 `2`。
+- **台账与 fuzz 种子**：本单无需更新台账（`docs/ledger/**` 零改动），亦未触碰静态检查器/`jrt` 及全局 `docs/tests/fuzz_seeds.json`。
 
 ---
 
 ## 10. 流程摩擦
 
 无。
+
+---
+
+## 11. 编码实施、提交态自检（G2 / G4）与交接
+
+### 11.1 实施交付与根治/临时补丁性质登记
+
+- **提交列表**：
+  - `1c7edde12`：`[agy-code] feat(compiler): FVM-5 组件 1D 两步契约与循环空洞检测、RC5 豁免与 --deny-vacuous（E51 30/30，E52 75/75，E19 0 错，E43 159/159）`
+  - 紧随本任务日志、交接单完成情况汇总与 `fv_hardening_and_contract_audit_design.md` §3 `FVM-5` 行进度注记的纯文档收口提交。
+- **改动文件清单（严格零越界，物理 0 重叠 `vir_lower.ts` / `call_graph.ts`）**：
+  - `compiler/src/fv/types.ts`（230 行）：新增 `VacuityWarningKind`、`VacuityStatus`、`VacuityExemptReason`、`VacuityWarning`、`VerifyOptions.denyVacuous`、`VerificationStatus` 增 `"vacuous"`、`FunctionVerifyReport` 与 `VerificationReport` 增空洞字段。
+  - `compiler/src/fv/vir.ts`（755 行）：`VirType` 增 `{ readonly kind: "never" }`；`VirCfgTerm` `"halt"` 增 `isFnNormalReturn?: boolean`；`VirCfg` 增 `entryAfterRequiresOpCount`、`entryPrefixValid`、`loops: readonly VirLoopMeta[]`；`VirStmt` `assume` 增 `tcbCallee?: string`。
+  - `compiler/src/fv/adt.ts`（1512 行，Q1=A 批准）：`lowerTypeToVir` 识别 `never`；复合类型（struct/enum/option/tuple/slice/array）内嵌 `never` 报 `FV_UNSUPPORTED_CONSTRUCT`；`mangleVirTypeKey`/`virTypeEquals`/`defaultDummyExpr` 补 `"never"` 分支。
+  - `compiler/src/fv/loop_cut.ts`（1044 行）：6 处 `halt` 精确区分正常返回锚点；`computeEntryPrefixLen` 结合单入口块前置断言切分 `requires` 前缀；收集 `VirLoopMeta` 并实现 `isSideEffectFreeStmts`/`isPureConstVirExpr` 常量界判定；支持 `isNeverReturn` 函数尾退出不打正常返回标。
+  - `compiler/src/fv/vcgen.ts`（537 行）：产出 `entryPostRequiresReachVar`、`normalReturnReachVars`、`blockStartReachVars`、`tcbAssumeTransitions` 与 `cfg` 引用。
+  - `compiler/src/fv/smt_emit.ts`（670 行）：`sortOfType` 补 `case "never"` 内部失败关闭断言；`emitAssume` 保持无侵入。
+  - `compiler/src/fv/solver_proc.ts`（495 行）：导出 `Z3IncrementalSession` 并新增 `querySat(extraAssertions, opts)` 增量可达查询（保留看门狗、超时/异常重启恢复与统计）。
+  - `compiler/src/fv/vacuity.ts`（**新叶子模块**，318 行）：实现两步空洞查询（Query ①/②）、`RC5` 发散豁免图判定（`checkRc5DivergenceExemption`）、机械 TCB 归因（方案 a）、循环体空洞查询（`FV_VACUOUS_LOOP_BODY`）、`isBlockingVacuityWarning` 与 `--deny-vacuous` 门控。
+  - `compiler/src/fv/index.ts`（1126 行）：解析 `--deny-vacuous`（非法附值失败关闭）；实现 `validateNeverReturnOnly` 详尽 AST/VIR 校验；同 Z3 会话衔接空洞检测（含 0 目标按需探测与无 Z3 降级）；按优先级 `falsified(1) > unsupported(1) > inconclusive(2) > vacuous(1) > verified(0)` 汇总报告并渲染文本/JSON 输出。
+  - `compiler/tests/fv/unit_tests.ts`（1729 行，30 组）：新增 6 组 `E51` 纯 Node 单测（含 `vir_lower.ts` 跨文件出口 `struct_invariant` 标签前缀锁）。
+  - `compiler/tests/fv/z3_soundness_tests.ts`（4585 行，75 组）：新增 6 组 `E52` 真实 Z3 健全性测试（覆盖 `Int`/`BitVec`、64/32 位、`-> never` 真实 `.jn`、TCB 归因、循环体空洞、`inconclusive` 与 `--deny-vacuous`）。
+  - `docs/design/tools/fv_hardening_and_contract_audit_design.md`：仅更新 §3 `FVM-5` 行进度注记（附录 A～D 原样未动）。
+- **根本解决 vs 临时补丁与补丁普查**：
+  - 全部改动均为组件 1D 的**根本结构实现**，**无任何临时补丁（0 项）**，无需退役计划。
+  - `patch_census` 提交态对比 `develop`：当前 `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，7 项增量全部为 **`+0`**。
+  - `compiler/src/fv/*.ts` 共 18 个文件、15,153 行；`compiler/tests/fv/*.ts` 共 3 个文件、6,341 行。
+
+### 11.2 验收线 9 条第 0 步核对补充落实对照
+
+| 核对补充 | 要点 | 落实位置（`1c7edde12`） |
+| :---: | :--- | :--- |
+| #1 | 采纳 `VerificationStatus = "vacuous"`，优先级 `falsified(1) > unsupported(1) > inconclusive(2) > vacuous(1) > verified(0)`；`vacuityStatus = "inconclusive"` 不阻断 | `types.ts:152-158`、`vacuity.ts:55-59`、`index.ts:942-990`、`unit_tests.ts`（`fvm5_report_schema_and_priority`） |
+| #2 | 仅在 `allGoalsVerified && level !== "panic_free" && hasPostTarget` 时运行空洞检测（含 Query ①/②/循环体）；`panic_free` 直接 `skipped` | `index.ts:740-772,802`、`vacuity.ts:44-52,140-145`、`z3_soundness_tests.ts` |
+| #3 | `smt.goals.length === 0` 且带 `ensures` 时按需探测 Z3；无 Z3 仅记 `vacuityStatus = "inconclusive"`，不升 `solver_error`/退出码 2 | `index.ts:819-838,875-895` |
+| #4 | 登记 `RC5` `reach(bodyBlock) = sat` 解释性收紧 + 无循环调用 `contracts` `ensures false` 被调方不豁免并锁定于 `E52` | 本日志 §9 + `z3_soundness_tests.ts`（`fvm5_rc5_divergence_and_never`） |
+| #5 | 采纳方案（a）机械 TCB 归因（`beforeReach = sat && afterReach = unsat`） | `vcgen.ts:257-263,443-448`、`vacuity.ts:242-264`、`z3_soundness_tests.ts`（`fvm5_vacuous_no_return_and_tcb`） |
+| #6 | `validateNeverReturnOnly` 穷尽检查形参、`roots`、`ufDecls`、`adtDefs`、`requires`/`ensures`/`decreases`、全部语句与全部 `VirExpr` 节点及非内联 `return` 带值 | `index.ts:211-445,776-794`、`z3_soundness_tests.ts`（`fvm5_rc5_divergence_and_never`） |
+| #7 | 入口前缀切分加 `ctx.curBlock.id === entry.id && ctx.blocks.length === 1 && !isTerminated(entry)` 断言；失配时 `entryPrefixValid = false` → `entryPostRequiresReachVar = null` → `inconclusive` | `loop_cut.ts:1013-1025`、`vcgen.ts:471-475`、`vacuity.ts:147-154` |
+| #8 | `E51` 加跨文件锁验证 `vir_lower.ts` 出口 `struct_invariant` 标签前缀与 `PUB_EXIT_INVARIANT_LABEL_PREFIX` 一致 | `vacuity.ts:16`、`unit_tests.ts`（`fvm5_pub_exit_invariant_label_lock`） |
+| #9 | 补记实测空洞开销（`Int`/`BitVec`）与 `E43` 新文件数（159） | 见下方 §11.5 |
+
+### 11.3 失败关闭防线 `FC-1`～`FC-10` 提交态行号对位表（`1c7edde12`）
+
+| 编号 | 实际实现位置（`1c7edde12`） | 失败关闭动作实测核对 |
+| :---: | :--- | :--- |
+| **`FC-1`** | `loop_cut.ts:522`（`latchBlock`）、`810`（循环外 `break`）、`819`（循环外 `continue`）、`830`（内联 `goto`）、`832`（顶层 `return` `isFnNormalReturn: true`）、`850`（`topoSortBlocks` 兜底）、`1031`（非 `never` 尾退出 `isFnNormalReturn: true`） | 仅 L832 与 L1031 置 `isFnNormalReturn: true`，其余 5 处均为 `false`/不设；已由 `E51` 单测与 M1 撤回变异锁定 |
+| **`FC-2`** | `loop_cut.ts:919-976`（`computeEntryPrefixLen`）、`1013-1025`（单入口块断言）、`vacuity.ts:147-154` | 仅认参数域与 `fn.requires` 顺序前置；入口结构失配转 `entryPostRequiresReachVar = null` → `vacuityStatus = "inconclusive"` |
+| **`FC-3`** | `solver_proc.ts:393-449`（`querySat`）、`vacuity.ts:182-190,209-210,223-236,249-263,301-303,306-310` | 任一查询返回 `unknown`/`timeout`/`error` 均记 `inconclusive`，Query ① 未决跳过 Query ②；已由 `E52` `--rlimit=500` 用例实测 |
+| **`FC-4`** | `index.ts:740-772,802,869-873`、`vacuity.ts:44-52` | 非全证毕、`panic_free` 档、`trusted`/`unsupported` 或无后置目标函数均记 `vacuityStatus = "skipped"` |
+| **`FC-5`** | `vcgen.ts:396`（`blockStartReachVars`）、`vacuity.ts:97-106,221-238` | 强制 `normalReturnBlocks.length > 0 && D.size > 0` 且 `reach(bodyBlock) = sat && reach(exitMergeBlock_start) = unsat` |
+| **`FC-6`** | `vacuity.ts:214`（`fn.level === "contracts"`）、`93-129`（`checkRc5DivergenceExemption`） | 非 `contracts` 档直接不豁免；CFG DFS 绕开 $D$ 触达任意正常返回锚点返回 `false` |
+| **`FC-7`** | `loop_cut.ts:242-286`（`isSideEffectFreeStmts`/`isPureConstVirExpr`）、`vacuity.ts:55-59,288-291` | 无用户 `invariant` 与编译期常量界循环跳过；`FV_VACUOUS_LOOP_BODY` 不进 `--deny-vacuous` 阻断集 |
+| **`FC-8`** | `vcgen.ts:257-263,443-448`、`vacuity.ts:242-264` | 机械归因 `beforeReach = sat && afterReach = unsat` 的 `unverified_ensures` 及 `trusted_stmt`，不混淆 `assumes_termination` |
+| **`FC-9`** | `index.ts:90-91,182-184` | 仅接受精确标志 `--deny-vacuous`，附值或未知参数走 `parseError` 返回退出码 `1` |
+| **`FC-10`** | `adt.ts:538,843,923,1027,1054,1106,1122,1134,1159,1256,1292`、`index.ts:211-445,776-794`、`smt_emit.ts:63-64` | `never` 仅限顶层返回类型；非顶层全部 `FV_UNSUPPORTED_CONSTRUCT`，`sortOfType` 遇 `never` 抛内部断言 |
+
+### 11.4 G2 先红后绿实测记录
+
+1. **先写用例跑红（实现代码改动前）**：在 `compiler/tests/fv/z3_soundness_tests.ts` 写入 6 组 `FVM-5` Z3 用例并执行 `cd compiler && node tests/fv/z3_soundness_tests.ts`，实测 **69 通过、6 失败**（既有 69 组全绿，新增 6 组全部因缺少 `denyVacuous`/空洞检测/`-> never` 支持而跑红）。
+2. **实现后跑绿**：完成上述 9 个源模块与 6 组 `E51` 单测并提交 `1c7edde12`，`E51` 30/30、`E52` 75/75 全绿。
+
+### 11.5 G4 提交态实测验证（绑定提交 `1c7edde12`）
+
+- **主控自检命令**：`node tools/orchestrator.ts verify`（退出码 `0`，总耗时 **237.6s**，已绑定并入账到 `1c7edde12`）：
+  - **Preflight**：全项通过——`impact_scan` 预期外差异 **0**（与 `impact-predict` 空数组一致）；`patch_census` 7 项指标对比 `develop` 全为 **`+0`**；`formal` 跳过（未触及 `formal/`）。
+  - **实施期回归**（`regress --only E8,E19,E37,E38,E43,E51,E52`，**7 / 7 PASS**）：
+    - `E8` 解析：**39 / 39**（0.7s）
+    - `E19` 类型检查：`tsc` **0 错误**（20.9s）
+    - `E37` 模块级状态守卫：`src` **9 / 9**，`runtime` **0 / 0**（11.8s）
+    - `E38` 检查耗时守卫：**5 / 5**（1.1s）
+    - `E43` 导入方向守卫：扫描 **159 个文件**（新增 `vacuity.ts`），**0 处违规**，规则自检 **47 / 47**（1.8s）
+    - `E51` 纯 Node 单元与 SMT 快照：**30 / 30**，失败 0（1.6s）
+    - `E52` 真实 Z3 健全性套件（Z3 5.4.1）：**75 / 75**，失败 0（39.3s；非线性乘除：目标 5，证毕 4、证伪 1、unknown 0，耗时 436ms）
+  - **规则目录校验**：`regress --catalog` **314 / 314** 一致。
+- **空洞检测实际耗时实测（同 Z3 5.4.1 增量会话，64 位，单位 ms）**：
+
+| 探测场景 | 主目标验证耗时 (`goalMs`) | 空洞检测总耗时 (`vacTotalMs`) | 分项明细 (`q1` / `q2` / `rc5` / `tcb` / `loopBody`) |
+| :--- | :---: | :---: | :--- |
+| `int_clean`（`Int` 档正常带循环函数） | 9ms | **1ms** | `0 / 0 / 0 / 0 / 1` |
+| `bv_clean`（`BitVec` 档正常带循环函数） | 27ms | **3ms** | `2 / 0 / 0 / 0 / 1` |
+| `int_p14`（`Int` 档 `RC5` 发散循环） | 8ms | **1ms** | `0 / 0 / 1 / 0 / 0` |
+| `bv_p14`（`BitVec` 档 `RC5` 发散循环） | 6ms | **1ms** | `0 / 0 / 1 / 0 / 0` |
+| `int_tcb`（`Int` 档 TCB 归因） | 8ms | **0ms** | `0 / 0 / 0 / 0 / 0` |
+| `bv_tcb`（`BitVec` 档 TCB 归因） | 7ms | **1ms** | `0 / 0 / 0 / 1 / 0` |
+
+### 11.6 5 刀撤回变异实测（基于 `git archive 1c7edde12` 导出副本）
+
+在独立临时导出副本中逐一施加 5 刀单点撤回变异（主工作区零污染），实测 **5 / 5 全部击杀**：
+
+| 变异编号 | 撤回目标 | 实测结果 | 击杀证据 |
+| :---: | :--- | :---: | :--- |
+| **`M1`** | `loop_cut.ts`：把 `latchBlock` `halt` 误标 `isFnNormalReturn: true` | **击杀** ✅ | `E51` 29/30（`fvm5_loop_cut_normal_return_and_const_bound` 失败） |
+| **`M2`** | `vacuity.ts`：屏蔽 `FV_VACUOUS_REQUIRES` 发射 | **击杀** ✅ | `E52` 73/75（2 组 `requires` 空洞测试失败） |
+| **`M3`** | `vacuity.ts`：强制 `isRc5Exempt = false` | **击杀** ✅ | `E52` 73/75（2 组 `RC5` 发散豁免测试失败） |
+| **`M4`** | `vacuity.ts`：屏蔽 `FV_VACUOUS_LOOP_BODY` 发射 | **击杀** ✅ | `E52` 74/75（循环体空洞测试失败） |
+| **`M5`** | `vacuity.ts`：屏蔽 `--deny-vacuous` 阻断门控 | **击杀** ✅ | `E51` 29/30（`fvm5_report_schema_and_priority` 失败） |
+
+### 11.7 台账更新与未做 / 交接
+
+- **台账更新**：**无需更新台账**（交接单未点名任何台账编号，且实现与测试中未新发现跨任务缺陷或临时措施）。
+- **未做 / 交接事项**：无遗留缺口；后续 `FVM-6+`（组件 1A～1C/1E/1F）可直接复用 `compiler/src/fv/vacuity.ts` 叶子模块、`Z3IncrementalSession#querySat` 与 `VerificationStatus = "vacuous"` 口径。当前状态仅标记为 **🔎 自检通过，待独立验收**。
