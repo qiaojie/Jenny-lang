@@ -129,3 +129,23 @@
    - 将 [`docs/ledger/compiler.md`](../ledger/compiler.md) 中 **`D479`** 状态标为 `待验收`（写明组件 1B + `RC2`/`RC3` 根治落点）；
    - 同步 `docs/design/specs/proposal/user_formal_verification_proposal.md`、`docs/design/specs/proposal/README.md` `P-41` 行与 `docs/design/tools/formal_verifier_mvp_design.md` 状态行（标注 Phase 1 MVP `FVM-1`～`FVM-4` 全部实施完成、`FVM-4` 待独立验收）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-15）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 答复请验收线确认项 1：同意。GoalKind 保持现行 "callee_requires"（types.ts:56、formal_verifier_mvp_design.md §3.2），只新增 "spec_wf"。交接单里的 call_requires、loop_invariant_base/step 只是口语写法，一律按现行 loop_inv_base / loop_inv_inductive 落地，不改名。
+- 答复请验收线确认项 2：同意 Fm6 沿用 loop_inv_base / loop_inv_inductive，标签前缀区分为“隐式循环不变式 (Fm6)”，不新增 GoalKind（符合 FVH-Q7 = b）。for 区间的隐式不变式是蕴含式（loLeHi ⇒ …、loGtHi ⇒ i == lo、!done ⇒ …），空区间时 Base 也成立，不会误报。
+- 答复请验收线确认项 3：同意引入内部 VirType math_int 承载 d0_i 和 $fn_dec0_i，并用 int_wrap 把已检查过的索引转回 isize。附带口径：现行规范没有 Int 类型（P-41 的幽灵 int 还在 Phase 2 待裁定），设计卡里的“.as<Int>()”一律理解为转到固定位宽整型的 .as<U>()，按 R02 §1.3 第 7 条低位截断，与 int_wrap 一致。目标为非整型（char、f32、f64）且操作数是 isMathExpr 时一律报 FV_UNSUPPORTED_CONSTRUCT。isMathExpr(int_wrap) 必须为假，保证 builtins_model 里 makeSomeNone、wrapMathExpr 等现有内部 mathOnly 节点零退化。
+- 答复请验收线确认项 4：同意。交接单 §2.1 #1 明文要求三档都检查 spec_wf，所以 panic_free 档也要对出口 ensures、构造、调用、出口 struct invariant 发 spec_wf，只在 contracts / full 档继续发 fn_ensures / struct_invariant。G4 须实测：既有 panic_free 正例零退化。
+- 答复请验收线确认项 5：同意。改了 regress.ts，命中 E16X_FULL_TRIGGERS，自检须跑全量 regress（有 Z3 时应为 52 / 52）+ --catalog + spec_corpus --cross-check + docs_audit。独立验收会按 gates.ts 升档跑 --full。
+- 探针编号对齐（交接单与上位设计不一致的裁断：按已拍板的 fv_hardening v2.1 §2.1 组件 1C #3 为准，交接单另写的场景也保留）。E52 须同时锁住：设计原义的 cs01（val y: i64 = if x / 0 == 1 { 5 } else { 5 }，必报 div_by_zero 证伪）；cs02（if p <= 7u64 { val t: u64 = (7u64 - p) % 4u64 } 后 ensures p <= 7u64，必报 fn_ensures 证伪，锁路径约束不泄漏）；cs03（负例 p01/p10/p11，正例 p08/p09/p12）；cs04（p02/p03/p04/p05/p07，加三因子乘积与含除法不变式的双档一致锁）。设计卡 §4.1 按交接单写的“requires a + b > 0 溢出”“未证 BitVec 被调方跨档”等场景另起不冲突的名字（如 d479_req_overflow、rc3_unverified_req），不要再复用 cs01/cs02 这类编号，以免和 FVM-3b 已入库的 cs01_missing_inv / cs02_trusted_cb_havocs_elems 混淆。
+- p05 和 p06 的口径：p05 是 p05_f2_cross_mode_int_to_bv（跨档负例）。交接单所说的“p05 invariant 1 / x > 0”对应设计卡的 Havoc spec_wf 隔离锁，撤回变异 ③ 以它为击杀目标，设计卡写法正确。p06 是 jrt 运行期擦除探针（run/p06_loop_inv_erased_run.jn），不是 fv 锁。交接单所说的“p06/p07 双档 mathOnly 乘积不变式”由 RC2 ① 三因子乘积锁覆盖，p07 按原义是 requires 跨档一致锁。
+- 第二类（擦除的循环 invariant / decreases、函数 decreases）的 wf 收集项，以设计 §2.1 组件 1B 第二类列出的偏函数操作为限（/ 和 % 除零、移位界、下标与切片）。设计卡把“规约内构造带 invariant 的 struct”也并入第二类 wf，超出了设计列表，第二类里不要并入，只在第一类（运行期求值的契约，依据 R05 §2.2 Debug 运行期断言）保留。实施方若认为第二类必须并入，转待用户裁定，不得自行扩大。
+- 无 Z3 子进程测试（E51 里调 regress.ts --only E52）必须同时屏蔽 probeZ3 的全部候选：清除 JENNY_SMT_BIN、指向临时空 HOME、从 PATH 去掉 z3 所在目录（node 用 process.execPath 绝对路径调用，防止 node 与 z3 同在 ~/.local/bin 时一起被剥掉），并检查仓库根 .jenny-cache/tools/z3 不存在。该文件存在时，测试要显式失败或换隔离 repoRoot，不得静默假通过。
+- 撤回变异在交接单 6 刀之外再加 4 刀（只算工程验证维度）：⑦ 撤回 RC3（未证被调方的 callee_requires 不发 spec_wf），RC3 锁应变红；⑧ 撤回短路前件守卫（wf(B) 不加 A ⇒ 直接并入），短路零误报正例锁（i >= 0 && i < s.len() && s[i] > 0）应变红；⑨ 撤回 Fm6 的 Base/Latch 断言，E51 loop_cut 结构锁应变红；⑩ 把 wf0_i 断言从 bodyBlock 移到循环头，decreases 退出态正例锁应变红。
+- RC2 要补 --target-bits=32 维度：isize/usize 叶子位宽随目标字长（32 位目标下 usize 为 33 位），math_int 的 d0_i 在 32 位下 sort 一致，至少 1 条 E52 实跑锁。
+- specWfStack 和 specMode 要并入 lowerSpecExprWithSubst 现有的 try/finally 保存与恢复（与 inSpecExpr、specElemAssumes 同处），保证嵌套和抛 FvLowerError 时不残留。specElemAssumes 是要假设的类型事实，specWfStack 是要检验的义务，两者职责分开，不得合并或互相替代。
+- fv 内部的无环导入不受 E43 第 9 条机器检查（9a 只管出向白名单），G4 须在日志附 rg '^import' compiler/src/fv 的实测结论，确认 isMathExpr 和 inferMathBitWidth 迁到 vir.ts 后只有向下的边。
+- regression_catalog.md 里 E51/E52 的基线只写提交态实测数字，E52 须在有 Z3 的宿主上实测。formal_verifier_mvp_design.md 本单只允许改状态行，请在状态行注明“§3.2 的 GoalKind / VirType 枚举由 fv_hardening v2.1 组件 1B 扩充（spec_wf，内部 math_int）”，避免文档漂移。G4 日志按 FC-1～FC-12 逐条填 文件:行号。
+- Skill 刷新只写现行规范和编译器已支持的写法：不出现 Int 类型、ghost、forall/exists、==>、spec fn 等 Phase 2 未落地语法。三档语义按 formal_verifier_mvp_design.md §… 的 panic_free / contracts / full 表述，不自造。
