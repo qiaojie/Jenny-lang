@@ -14,7 +14,7 @@
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
-| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
+| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -52,7 +52,7 @@
 | Q01 | T-20261215-s1-1-cmp-mod | 规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定 | 已拍板 | 选 B：已在 origin/std/s1-1-cmp-math修复冻结蓝图 | [decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md) |
 | Q02 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md) |
 | Q03 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s1-1-math-mod_Q2.md](decisions/T-20261215-s1-1-math-mod_Q2.md) |
-| Q04 | T-20261215-s1-1-math-mod | 运行异常：FC-3 入口硬拦截：目标蓝图与基准字节不一致 | 待拍板 | — | [decisions/T-20261215-s1-1-math-mod_Q3.md](decisions/T-20261215-s1-1-math-mod_Q3.md) |
+| Q04 | T-20261215-s1-1-math-mod | 运行异常：FC-3 入口硬拦截：目标蓝图与基准字节不一致 | 已拍板 | 选 A：已将 origin/std/s1-1-cmp-math 合入 worktree 对齐 merge-base（mod.jn | [decisions/T-20261215-s1-1-math-mod_Q3.md](decisions/T-20261215-s1-1-math-mod_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -240,6 +240,12 @@
 - **做了什么**：用户触发 retry，保留现场与 sessionId 回到 IMPLEMENTING 重试。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-math-mod_Q2.md](decisions/T-20261215-s1-1-math-mod_Q2.md)
+
+#### 步骤 9：人工决策 Q3（选 A）（2026-12-16 02:46:58 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：已将 origin/std/s1-1-cmp-math 合入 worktree 对齐 merge-base（mod.jni 差异 0 字节），D487 与 D491 均已生效且 std_test preflight 全绿，续跑编码与验收。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-math-mod_Q3.md](decisions/T-20261215-s1-1-math-mod_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -303,7 +309,7 @@
 
 #### T-20261215-s1-1-math-mod · 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收）
 
-- **结论**：当前等待你拍板（运行异常：FC-3 入口硬拦截：目标蓝图与基准字节不一致）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 3m13s（Agent 3m1s + 测试 12s）
 - **累计 Token 与费用**：agy 197.1k
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
