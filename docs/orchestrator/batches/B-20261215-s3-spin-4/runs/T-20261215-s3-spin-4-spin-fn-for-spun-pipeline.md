@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：0f1c6401
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 5h14m（Agent 3h1m + 测试 2h13m）；消耗：agy 4.91M · claude 11.02M ($8.49)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：91316594
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 7h7m（Agent 3h51m + 测试 3h16m）；消耗：agy 5.98M · claude 11.02M ($8.49)
 
 ## 状态迁移
 
@@ -22,11 +22,12 @@
 | 2026-12-15 22:21:32 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 287acdf8 |
 | 2026-12-15 22:56:17 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
 | 2026-12-15 23:53:41 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 4 个，自主返工） |
+| 2026-12-16 01:46:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2946f792 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 22s · regress 23m44s · regress --catalog 0s；合计 24m6s
-- verify：通过 @b273fd96（第 1 次，1446.9s；regress 52/52）
+- 自检分步耗时：preflight 7m13s · regress 24m29s · regress --catalog 0s；合计 31m42s
+- verify：通过 @6b0548fd（第 2 次，1902.3s；regress 52/52）
 - 预检分步耗时：preflight 11m7s · regress 23m27s · regress --catalog 0s；合计 34m34s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -44,3 +45,7 @@
 - 历史探针 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn 因 @spin error 正式可解析，预期报错由 E0105 转为未声明名 E0347（已在 impact-predict 登记，impact_scan 预期外变化为 0）。
 - 严守与并行批 B-20261215-fvm-5 的零重叠红线，fv 侧仅对 call_graph.ts（+3 行）与 vir_lower.ts（+8/-2 行）补充最小失败关闭分支。
 - 因本单触及 E16X_FULL_TRIGGERS 文件，额外实跑 spec_corpus --cross-check（3582 条 × 5 遍 + CLI 抽检 16 条差异 0）及仓库 .spun/ 零残留核验均全绿。
+- 返工轮同步向 corpus.ts、ref_exec_lib.ts、corpus_bundle_lib.ts 与 fuzz.ts 透传 wovenCores，使 E23 差分与 E24 模糊测试对含 @spin fn 正例语料执行真实的 .spun 编织体。
+- 已订正 R19 §5.4 的 E0356 主位置条文以及编译器内错指的 R19 节号（@spin for 规则改为 §5.2、backend/c99/context.ts 注释由 §6.4 改为 §5.3）。
+- 合并 check.ts 与 unprovable.ts 重复的 usesOuterGeneric 为 type_utils.ts 单源函数 typeUsesOuterGeneric，并用单源 extractBounds 满足 E40 守卫。
+- 因触及 E16X_FULL_TRIGGERS 文件，已在最终验证态 6b0548fd7 上额外实跑 spec_corpus --cross-check（3588 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
