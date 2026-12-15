@@ -1,0 +1,13 @@
+@verify("full")
+fn step2(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+{
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n + 1
+        decreases n - i
+    {
+        i = i + 2
+    }
+    return i
+}

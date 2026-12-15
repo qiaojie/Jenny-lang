@@ -1,0 +1,15 @@
+@verify("contracts")
+fn wrap_fact(x: i64)
+    requires x == 9223372036854775807
+    ensures x + 1 < 0
+{
+    val _m: i64 = x & 1
+}
+
+@verify("contracts")
+fn derive_false(x: i64)
+    requires x == 9223372036854775807
+    ensures false
+{
+    wrap_fact(x)
+}

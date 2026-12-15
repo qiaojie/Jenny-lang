@@ -142,6 +142,7 @@
 | [**D476**](#d476) | C99 后端消费式 `for own` 迭代 `Vec<T>` / `[N]T`（含 `heap` 壳）在循环体提前 `return` / `?` / 故障退出时绕过 `brkLbl:` 后置清理段，导致剩余未消费元素与缓冲区泄漏（ASan/LSan 实测 64B / 5 allocations 泄漏） | `T-20261214-p23b-p39-2-iter-fn-into-iterate` 第 0 步核对补充 #7 基线复现（`develop` `6db3d8469` 实测确认） | `compiler/src/backend/c99/emit_stmt.ts`（`emitForStmt` `ownVecCleanup`/`ownArrayCleanup`/`ownHeapShellCleanup` 未托管进 `__fr` 清理帧） | 🔴 Major | 已验收 | `T-20261214-p23b-p39-2-iter-fn-into-iterate` 经 `__fr` 自定义游标析构槽 `ensureOwnDrainHelper` 根治（同步覆盖 `InlineBuf<T, N>` 与 GC 复合根），自检通过，待独立验收 |
 | [**D477**](#d477) | `trait` 默认体 `@operator("==")` 被无 `@operator("==")` 的固有同名 `fn eq` 遮蔽时，静态检查器（`decl_index.ts:640` `IT-4` `inherentCover` 过滤默认体）与 `jrt`/C99 运行期（调用默认体返回 `true`）存在三方分歧 | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（`claude-acceptance` 实测） | 规范（`R03 §1.5 IT-4`）+ `decl_index.ts` / `jrt` / C99 | 🟡 Minor | 待裁定 | 另案（既有三方分歧，交用户裁定；`FVM-3a` 在 `fv` 侧走保守失败关闭） |
 | [**D478**](#d478) | `sema/const_eval.ts#buildConstIntIndex` 独立维护第三份 `explicitEqTypes`（不识别 trait 默认体织入与带引号 `@operator("==")`），尚未收敛至 `sema/user_eq.ts` | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（R4） | `compiler/src/sema/const_eval.ts` + `compiler/tools/lower_import_guard.ts` | ⚪ 结构债 | 开放 | 待将 `src/sema/user_eq.ts` 纳入 `LOWER_ALLOWED_SEMA_FILES` / `NEUTRAL_SEMA_GUARDED_FILES` 后统一收敛 |
+| [**D479**](#d479) | `fv` 规约表达式跳过良定义性检查且 `vir_call.ts` 按调用方编码档位（`Int` vs `BitVec`）重译被调方契约：`BitVec` 档被调方证毕的回绕契约（`x == MAX ⟹ x + 1 < 0`）被 `Int` 档调用方 `assume` 为无界整数假前提，在 **TCB = 0** 下直接证出 `ensures false`（反方向 `p05` 与 `requires` 方向 `p07` 同理，单函数内亦静默放行 `ensures x / 0 == x / 0` `p02`） | `T-20261214-fv-hardening-and-audit-review` 独立红队评审 `FB1`（`claude-acceptance` 在 `develop @ 5986b05e1` 实测复现，探针 `p02`–`p05`/`p07`） | `compiler/src/fv/{vir_lower,vir_call,loop_cut,smt_emit}.ts` | 🔴 Major | 已拍板 | 2026-12-14 按 `FVH-Q1`/`FVH-Q6` 推荐拍板：纳入 **Phase 1 必做（`FVM-4`）** 根治（运行期跨边界契约生成短路 `spec_wf` 目标，局部擦除循环 `invariant`/`decreases` 统一 `mathOnly` 130 位 + Havoc/体入口受控 `wf`，未证被调方 `assume(wf(E) ∧ E)`） |
 
 ## 条目详情
 
@@ -1926,6 +1927,27 @@
 - **状态轨迹**：
   - 开放（⚪ 结构债，2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步登记；受本单不改 `compiler/tools/lower_import_guard.ts` 边界限制，待后续统一收敛）
   - → 补充记录（2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 返工实施轮，按第 0 步核对补充 A）：`compiler/src/verify/decl_check/decl_index.ts:459-469` 的 `constPrivateExplicitEq` 在本单保持逐位不动以零改变 CTFE 行为，后续随本条目一并收敛至 `sema/user_eq.ts` 检查器视图。
+
+### D479
+
+> **形式化验证器（`fv`）规约跳过良定义性检查且跨函数重译契约语义随 `Int`/`BitVec` 编码档分裂，可在 `TCB = 0` 下证出 `ensures false`（健全性缺陷）**
+
+- **来源**：[`T-20261214-fv-hardening-and-audit-review`](../handoff/T-20261214-fv-hardening-and-audit-review.md) 独立红队评审 Blocker `FB1`（`claude-acceptance` 在 `develop @ 5986b05e1` + Z3 5.4.1 实测复现，见 [`fv_hardening_and_contract_audit_design.md` 附录 A](../design/tools/fv_hardening_and_contract_audit_design.md#fb1f2-实际是验证器内部不健全契约按调用方编码档重新降级可证出-ensures-false1221-组件-1b3fvh-q1fvh-q6实测) 与探针 [`docs/tests/2026-12-14_fv_hardening_review_probes/`](../tests/2026-12-14_fv_hardening_review_probes/README.md)）；经 `node tools/ledger_seq.ts alloc D 1 --remote github --task T-20261214-fv-hardening-and-audit-review` 领号
+- **归属**：`compiler/src/fv/vir_lower.ts`（`:713, 745, 859, 897` `inSpecExpr`）、`compiler/src/fv/vir_call.ts`（`:599` 按调用方编码档重译被调方契约）、`compiler/src/fv/loop_cut.ts`、`compiler/src/fv/smt_emit.ts`（`:174-186, 229-254`）
+- **运行违例**：是（形式化验证器内部 Soundness 缺陷：在 `TCB = 0` 下证出恒假命题 `ensures false` 及伪证溢出安全；`jrt` / C99 常规编译本身不受影响）
+- **现象**：
+  - `vir_lower.ts` 在 `inSpecExpr == true` 时跳过了除零、移位、取负与加减乘溢出目标生成，且规约中的 `+`/`-`/`*` 未标 `mathOnly`：在 `Int` 档按无界数学整数解释，在 `BitVec` 档按机器位宽回绕解释；
+  - `vir_call.ts:599` 按**调用方**当前编码档重新降级被调方的 `requires` / `ensures` Core AST：
+    1. `p04`：`BitVec` 档被调方证毕 `requires x == i64.MAX; ensures x + 1 < 0`（64 位回绕为真），`Int` 档调用方调用后 `assume(i64.MAX + 1 < 0)`（无界整数恒假），直接证成 `ensures false`（退出码 `0`，`TCB = 0`）；
+    2. `p05`：`Int` 档引理证毕 `ensures x + 1 > x`，`BitVec` 档 `panic_free` 调用方 `assume` 后反推 `x != i64.MAX`，误证自身 `x + 1` 不溢出（`jrt` 与 C99 `--release` 传 `MAX` 均报 `INTEGER_OVERFLOW`）；
+    3. `p07`（`requires` 跨档不一致）、`p03`（函数体加一行无关 `&` 翻转契约真伪）、`p02`（`ensures x / 0 == x / 0` 自反证毕，运行期报 `DIVIDE_BY_ZERO`）全部实测复现。
+- **复现**：在 `compiler/` 下运行 `node src/jenny.ts verify ../docs/tests/2026-12-14_fv_hardening_review_probes/p04_f2_cross_mode_bv_to_int.jn --json`，返回 `verified`、`tcb.total == 0`。
+- **修法 / 关闭条件**（2026-12-14 用户按 `FVH-Q1`、`FVH-Q6`、`FVH-Q7` 推荐方案拍板，排入 **`FVM-4` 必做**）：
+  1. **运行期求值且跨边界子句（`requires`、`ensures`、`struct invariant`）**：统一按有界机器求值语义生成带短路路径保护（`&&`/`||`/`if`）的良定义性目标 `GoalKind = "spec_wf"`（覆盖 `/`、`%`、`<<`、`>>`、下标 `s[i]` 与有界 `+`/`-`/`*`/一元 `-`），使良定义契约在 `Int` 档、`BitVec` 档与 `jrt` Debug 运行期具有 100% 同一真值语义；对未经 `>= contracts` 证毕的被调方（`@trusted`/未验/仅 `panic_free`），调用方 `assume(wf(E) ∧ E)` 而非裸 `assume(E)`；
+  2. **运行期擦除且局部子句（循环 `invariant`、循环/函数 `decreases`）**：`Int` 与 `BitVec` 两档统一将 `+`/`-`/`*`/一元 `-` 标 `mathOnly`（130 位无界算术，消除双档翻转与溢出误报）；`/`、`%`、移位、下标的 `spec_wf` 在循环 Havoc 点按声明顺序逐条检查后再 `assume` 前一条，`decreases` 的 `spec_wf` 在循环头存布尔快照、仅在进入 `bodyBlock` 时断言；
+  3. 将 `p02`、`p03`、`p04`、`p05`、`p07`（及 `cs04`）锁入 `E52` 常驻 Z3 健全性套件并经撤回变异击杀后关闭。
+- **状态轨迹**：
+  - 开放 → **已拍板**（🔴 Major 健全性缺陷，2026-12-14 `agy-design` 据 `claude-acceptance` 红队评审 `FB1` 实测登记并记录用户 `FVH-Q1`/`FVH-Q6` 拍板结论，排入 Phase 1 收官单 `FVM-4` 必做）
 
 ## 临时措施
 

@@ -1,0 +1,12 @@
+@verify("contracts")
+fn flip_int(x: i64)
+    ensures x + 1 > x
+{
+}
+
+@verify("contracts")
+fn flip_bv(x: i64)
+    ensures x + 1 > x
+{
+    val _m: i64 = x & 1
+}

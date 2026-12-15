@@ -61,7 +61,7 @@
    - `ast_printer.ts` 同步支持往返打印（守 `E8` 往返恒等）。
 3. **属性与诊断码真值源（`R16` → `attr-sync`、`R15` → `diag-sync`）**：
    - `R16` 登记 `@verify`（Phase 1 仅附着 `FnDecl` / `StructDecl`，`TraitDecl` 留待 Phase 2；允许无参或 `"panic_free" | "contracts" | "full"`；存在 `.jni` 同键声明者按声明属性配对，仅在 `.jn` 的非 `pub` 私有函数允许直接写于 `.jn`）与 `@trusted`（实现属性，附着 `FnDecl` / `Stmt`，必填非空字符串理由，写于 `.jni` 或空串报 `E0112`；语句级 `@trusted` 跳过证明但保留写入集 `havoc` 状态效应，闭环 `PM5`）；
-   - `R15 §1` 码族表新增形式化验证专用码族 **`E08xx` / `W08xx`**（全部 FV 静态语法/纯度错与求解器诊断统一入 `E08xx`，不占 `E0715+`，合入时顺排、不预占号）。
+   - `R15 §1` 码族表新增形式化验证专用码族 **`E08xx` / `W08xx`**（登记 `jenny check` 前端静态规约语法/纯度诊断，不占 `E0715+`，合入时顺排、不预占号；*2026-12-15 由 `FVH-Q7 = b` 校准：`jenny verify` 独立求解结论与报告级提示归 `fv/types.ts` 报告层*）。
 4. **静态类型与纯度检查（`verify/decl_check/` + `verify/ownership/`）**：
    - 循环 `invariant` 表达式必须在循环体内可见作用域下定型为 `bool`；
    - 循环/函数 `decreases` 列表中每个表达式必须定型为整型（有符号或无符号整数，禁止浮点/布尔/复合体）；
@@ -384,7 +384,7 @@ node compiler/src/jenny.ts verify <file-or-dir>
 | **`MVP-Q2`** | **含位运算函数的 SMT 编码粒度** | §5.1 | ✅ **已拍板（A）**：含位运算的函数整函数切 `BitVec` 编码，被调方契约按调用方当前编码重译（64 位乘除代价待实测）；其余默认 `Int` 编码。 |
 | **`MVP-Q3`** | **`@verify` 函数内 `uncheck(seq...)` 在 Phase 1 的处置（细化 `P41-Q5` / `MB3`）** | §6.1 | ✅ **已拍板（A）**：Phase 1 **完全不改 `uncheck` / `E0711` 口径**，`uncheck_bounds` 仅作报告标签；Phase 2 随 `P41-Q9`（本地+官方仓库签名凭证）与 `P41-Q13` 检查档位闭环。 |
 | **`MVP-Q4`** | **Phase 1 纳入透明元素泛型 `fn<T>(s: []T)`（`Elem_T`）** | §3.3 | ✅ **已拍板（A）**：以 `MB1` 视图描述符为前提纳入 `Elem_T`，`T` 的 Trait 方法按无公理未解释函数处理，解锁 `std.slice.ops` 核心函数副本实证。 |
-| **`MVP-Q5`** | **诊断码族与 `regress` 双项门禁（`E51` + `E52`，闭环 `PMi1` / `MM9`）** | §2.1、§6.3 | ✅ **已拍板（A）**：全部 FV 诊断统一归入新码族 `E08xx`/`W08xx`（先改 `R15 §1`）；`regress --full` 拆为 `E51`（纯 Node 恒跑）与 `E52`（Z3 实跑变异套件，无 Z3 显式报 `SKIPPED(no z3)` 绝不冒充通过，验收线须装 Z3 强跑）。 |
+| **`MVP-Q5`** | **诊断码族与 `regress` 双项门禁（`E51` + `E52`，闭环 `PMi1` / `MM9`）** | §2.1、§6.3 | ✅ **已拍板（A）**：全部 FV 诊断统一归入新码族 `E08xx`/`W08xx`（先改 `R15 §1`）；`regress --full` 拆为 `E51`（纯 Node 恒跑）与 `E52`（Z3 实跑变异套件，无 Z3 显式报 `SKIPPED(no z3)` 绝不冒充通过，验收线须装 Z3 强跑）。 *(2026-12-15 由 [`FVH-Q7 = b`](./fv_hardening_and_contract_audit_design.md#4-已拍板工程裁定清单fvh-q1fvh-q82026-12-1415-整案拍板) 用户确认校准：`R15 §2` 的 `E08xx`/`W08xx` 专收 `jenny check` 前端静态规约诊断，`jenny verify` 求解结论与提示归 `fv/types.ts` 报告层。)* |
 | **`MVP-Q6`** | **函数内视图别名模型（闭环 `MB1`）** | §3.3 | ✅ **已拍板（A）**：VIR 采用 `VirRootStorage` + `VirViewDesc = (root, off, len)` 别名描述符与立即写穿，完整覆盖 `slice_mut` / `split_at_mut` / 视图重绑 / 默认模式 `mut []T` 写回；无法追踪的形态失败关闭。 |
 | **`MVP-Q7`** | **带标签 `break :lbl` / `continue :lbl` 与 `??` 内控制流（闭环 `MM2`）** | §4.1 | ✅ **已拍板（A）**：Phase 1 一律失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`，留待 `FVM-2` 之后再扩展建模。 |
 | **`MVP-Q8`** | **私有非递归无契约助手函数的处理策略（闭环 `MM10`）** | §3.5 | ✅ **已拍板（A）**：对同模块私有、非递归且未写契约的助手函数（如 `reverse_halves`）执行有界内联（深度上限 4，记入报告）；超深或递归要求显式契约。 |

@@ -88,3 +88,58 @@
 3. 写任务日志 `docs/log/tasks/T-20261214-fv-hardening-and-audit-review.md`（注明实测与推导边界）；
 4. 运行 `node compiler/tools/docs_audit.ts` 确认 0 失效链接；
 5. 在本文末追加 `## 完成情况汇总`，并在独立评审分支 `T-20261214-fv-hardening-and-audit-review` 本地提交（不推送，等用户审阅与拍板）。
+
+---
+
+## 完成情况汇总
+
+- **执行方**：`claude-acceptance`，2026-12-14。分支 `T-20261214-fv-hardening-and-audit-review`（基于 `develop @ 5986b05e1`），本地提交，未推送。
+- **结论**：**需修订后再拍板**，Blocker 2 / Major 7 / Minor 8；`FVH-Q1`～`Q6` 逐项意见及补列的 `FVH-Q7`（FV 诊断码归属漂移）、`FVH-Q8`（`unproven` 直调 TCB 判据）见评审对象文末[附录 A](../design/tools/fv_hardening_and_contract_audit_design.md#附录-a独立红队评审claude-acceptance2026-12-14)。正文未改。
+- **最重要的两条：**
+  1. **FB1（实测）**：被调方契约按调用方编码档重新降级。现行 `develop` 上，BitVec 档被调方证毕的回绕契约，到 Int 档调用方那里使 `ensures false` 证毕，TCB 为 0（探针 `p04`；反方向 `p05`、`requires` 方向 `p07`）。F2 不能作为可选 `FVM-5`，跨档一致的最小修复须进入 Phase 1（`FVM-3b` 或 `FVM-4`），并先登记台账。
+  2. **FB2（推导）**：组件 3A 没有比对骨架已有常量的值，改写 `.stmt` 定义为 `True` 即可通过三道防线。
+- **F1 / F3（给 `FVM-3b` 的反馈）**：
+  - 组件 1A 修法正确。导出副本实测中，§1.1 原例、短路条件、字典序三种死循环全部被拒，正常循环不退化，`fv` 套件 13/13 + 45/45；
+  - 建议同时删除收尾块冗余非负检查（`p12` 误报消失，套件同样全过）；
+  - `cs03` 组补 `p10`/`p11` 负例与 `p08`/`p09` 正例，现行套件对撤回 1A 无感；
+  - F3 审计：现行 `fv/` 顶层公理只有纯类型值域与守卫等式，无其他泄漏。但 `cutLoop` 的隐式不变式只 `assume` 不检查，`FVM-3b` 视图区间重注入沿用此通道，建议加 Base/收尾断言作纵深防御（附录 A Fm6）。
+- **交付物**：
+  - 附录 A（评审对象文末）；
+  - 探针 [`docs/tests/2026-12-14_fv_hardening_review_probes/`](../tests/2026-12-14_fv_hardening_review_probes/README.md)（14 个 `verify` 探针、4 个运行期探针、2 个 1A 实验补丁）；
+  - 任务日志 [`docs/log/tasks/T-20261214-fv-hardening-and-audit-review.md`](../log/tasks/T-20261214-fv-hardening-and-audit-review.md)（注明实测与推导边界）。
+- **校验**：`node compiler/tools/docs_audit.ts` 失效链接 0 个（298 个文件）。
+- **未做**：没有改规范卷、真值源、编译器或语料；FB1 的台账条目没有写（编号与排期留给设计方或用户）；没有跑全量 `regress`（本单只增文档与探针）。
+
+---
+
+## `v2` 整案拍板与修订闭环汇总（`agy-design`，2026-12-14）
+
+- **用户拍板结论（2026-12-14）**：`FVH-Q1`～`FVH-Q8` 共 8 项全部按推荐方案整案拍板（含补列项 `FVH-Q7 = b` 明确 `R15 §2` 专收 `jenny check` 前端静态诊断、`spec_wf` 与空洞警告归 `fv/types.ts` 报告层；`FVH-Q8 = a` 保守限定调用方凭证 `TCB == 0` 方可直调无检体 `__jn_vimpl_<f>`）。
+- **台账登记**：经 `node tools/ledger_seq.ts alloc D 1 --remote github --task T-20261214-fv-hardening-and-audit-review` 正式领号，在 [`docs/ledger/compiler.md`](../ledger/compiler.md#d479) 登记 **`D479`**（🔴 Major 健全性缺陷：`fv` 跨编码档重译被调方契约在 `TCB = 0` 下证出 `ensures false`），并排入 **Phase 1 收官单 `FVM-4` 必做**。
+- **`v2` 全量修订闭环**：
+  1. [`docs/design/tools/fv_hardening_and_contract_audit_design.md`](../design/tools/fv_hardening_and_contract_audit_design.md) 升版至 **`v2`（已整案拍板）**，逐项闭环附录 A 全部 **2 Blocker / 7 Major / 8 Minor**（共 17 项），文末追加 **附录 B：`v1 → v2` 独立评审修订对账表与整案拍板记录**；
+  2. **附录 A 原文 18,386 字节保持逐字节零改动**（SHA-256 `cb973819d45b9aca20baac999eb395c77ae18f3f602e692b0c62cdc081201373` 前后一致）；
+  3. 同步刷新 [`docs/plan/todo.md`](../plan/todo.md) 对应条目与 `FVM-4`/`FVM-5` 边界。
+
+---
+
+## `v2` 定点复核（`claude-acceptance`，2026-12-15）
+
+- **结论**：17 项评审发现全部有实质处置，**文本可以合入**。详见设计文末[附录 C](../design/tools/fv_hardening_and_contract_audit_design.md#附录-cv2-定点复核claude-acceptance2026-12-15)。
+- **须用户确认（RC1）**：`FVH-Q7 = b` 在附录 A 中没有推荐项，不属于“按推荐拍板”。选 b 时，须同批给 `P41-Q6`、`MVP-Q5` 加校准注记，并修改 `R15 §1` 第 22 行（`E08xx` 码族描述）后跑 `diag-check`。目前这三处与 `v2` 矛盾。
+- **留给实施单的 4 条 Minor**：
+  - RC2：130 位数学通道只支持 `+`/`-`/`*`，`/`/`%`/移位会内部错误，一元 `-` 无 `mathOnly`，三元乘积超 130 位；须写进 `FVM-4` 交接单。
+  - RC3：未证被调方的 `requires` 在调用点改查 `wf(R) ∧ R`。
+  - RC4：Lean 自动生成的保留名白名单。
+  - RC5：空洞检测的发散判据。
+- **实测**：在 `origin/develop @ 2cbd564ff` 上，F1 三个负例全部证伪、两个正例证毕（`FVM-3b` 已修）；`D479` 的 `p02`/`p04`/`p05`/`p07` 仍复现，`p12` 仍误报，与 `v2` 排给 `FVM-4` 的计划一致。附录 A 原文逐字节未变。
+
+---
+
+## 最终拍板（`FVH-Q7 = b`）与定稿收口汇总（`agy-design`，2026-12-15）
+
+- **用户最终拍板（2026-12-15）**：针对复核 `RC1` 单独确认 **`FVH-Q7` 选 `(b)`**。
+- **同批对齐与 `v2.1` 定稿闭环**：
+  1. 按 `RC1` 要求同批更新 [`P-41`](../design/specs/proposal/user_formal_verification_proposal.md)（§6 & §9 `P41-Q6`/`P41-Q8` 追加校准注记）、[`formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md)（§2.1 #3 & §8 `MVP-Q5` 追加校准注记）及 [`R15 §1`](../design/specs/reference/15_diagnostics_registry.md) 第 22 行 `E08xx` 码族说明；
+  2. [`fv_hardening_and_contract_audit_design.md`](../design/tools/fv_hardening_and_contract_audit_design.md) 升版至 **`v2.1` 定稿**，一并吸纳 `RC2`～`RC5` 实施细则并追加附录 D，**附录 A、B、C 原文 27,817 字节逐字节零改动**；
+  3. 审计验证：`diag-check`、`spec_audit`、`handoff_check`、`docs_audit` 全部退出码 `0`。本评审单全流程闭环完成，可直接合入 `develop`。

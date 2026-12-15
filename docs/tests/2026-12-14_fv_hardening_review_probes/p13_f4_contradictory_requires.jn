@@ -1,0 +1,7 @@
+@verify("contracts")
+fn impossible(x: i64) -> i64
+    requires x > 0 && x < 0
+    ensures result == 42 && result == 43
+{
+    return x
+}
