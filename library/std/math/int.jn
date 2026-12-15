@@ -1,0 +1,181 @@
+module std.math.int
+
+pub const fn div_euclid<T: SignedInt>(a: T, b: T) -> T {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val q: T = a / b
+  val r: T = a % b
+  if r < zero {
+    if b > zero {
+      return q - one
+    } else {
+      return q + one
+    }
+  }
+  return q
+}
+
+pub const fn rem_euclid<T: SignedInt>(a: T, b: T) -> T {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val neg_one: T = zero - one
+  // Avoid T.MIN % -1 overflow; remainder modulo -1 is always 0.
+  if b == neg_one {
+    return zero
+  }
+  val r: T = a % b
+  if r < zero {
+    if b > zero {
+      return r + b
+    } else {
+      // Both r and b are negative with b < r < 0, so r - b never overflows even when b == T.MIN.
+      return r - b
+    }
+  }
+  return r
+}
+
+pub const fn gcd<T: UnsignedInt>(a: T, b: T) -> T {
+  val zero: T = (0).as<T>()
+  var x: T = a
+  var y: T = b
+  while y != zero {
+    val r: T = x % y
+    x = y
+    y = r
+  }
+  return x
+}
+
+pub const fn gcd_signed<T: SignedInt>(a: T, b: T) -> T? {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  val neg_one: T = zero - one
+  // Map both inputs into [T.MIN, 0] to avoid overflow at T.MIN.
+  var x: T = a
+  if x > zero {
+    x = zero - x
+  }
+  var y: T = b
+  if y > zero {
+    y = zero - y
+  }
+  while y != zero {
+    // Avoid T.MIN % -1 overflow; gcd(|x|, 1) is always 1.
+    if y == neg_one {
+      return one
+    }
+    val r: T = x % y
+    x = y
+    y = r
+  }
+  if x == T.MIN {
+    return null
+  }
+  return zero - x
+}
+
+pub const fn lcm<T: UnsignedInt>(a: T, b: T) -> T? {
+  val zero: T = (0).as<T>()
+  if a == zero || b == zero {
+    return zero
+  }
+  val g: T = gcd(a, b)
+  return (a / g).checked_mul(b)
+}
+
+pub const fn midpoint<T: Int>(a: T, b: T) -> T {
+  val one_u32: u32 = 1
+  return (a & b) + (a ^ b).wrapping_shr(one_u32)
+}
+
+pub const fn checked_pow<T: Int>(base: T, exp: u32) -> T? {
+  val one: T = (1).as<T>()
+  val zero_u32: u32 = 0
+  val one_u32: u32 = 1
+  if exp == zero_u32 {
+    return one
+  }
+  var acc: T = one
+  var cur: T = base
+  var e: u32 = exp
+  while e > one_u32 {
+    if (e & one_u32) != zero_u32 {
+      val next_acc: T? = acc.checked_mul(cur)
+      if next_acc is some(v) {
+        acc = v
+      } else {
+        return null
+      }
+    }
+    e = e.wrapping_shr(one_u32)
+    val next_cur: T? = cur.checked_mul(cur)
+    if next_cur is some(v) {
+      cur = v
+    } else {
+      return null
+    }
+  }
+  return acc.checked_mul(cur)
+}
+
+pub const fn ilog2<T: UnsignedInt>(n: T) -> isize {
+  val zero: T = (0).as<T>()
+  // Unconditionally fault on n == 0 even under --unchecked.
+  if n == zero {
+    return (zero / n).as<isize>()
+  }
+  return T.BITS.as<isize>() - 1 - n.leading_zeros()
+}
+
+pub const fn is_power_of_two<T: UnsignedInt>(n: T) -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  return n != zero && (n & (n - one)) == zero
+}
+
+pub const fn next_power_of_two<T: UnsignedInt>(n: T) -> T? {
+  val one: T = (1).as<T>()
+  if n <= one {
+    return one
+  }
+  val lz: isize = (n - one).leading_zeros()
+  if lz == 0 {
+    return null
+  }
+  val shift: u32 = T.BITS - lz.as<u32>()
+  return one.wrapping_shl(shift)
+}
+
+pub const fn is_power_of_two_signed<T: SignedInt>(n: T) -> bool {
+  val zero: T = (0).as<T>()
+  val one: T = (1).as<T>()
+  return n > zero && (n & (n - one)) == zero
+}
+
+pub const fn next_power_of_two_signed<T: SignedInt>(n: T) -> T? {
+  val one: T = (1).as<T>()
+  if n <= one {
+    return one
+  }
+  val lz: isize = (n - one).leading_zeros()
+  if lz < 2 {
+    return null
+  }
+  val shift: u32 = T.BITS - lz.as<u32>()
+  return one.wrapping_shl(shift)
+}
+
+pub const fn clamp<T: Int>(v: T, lo: T, hi: T) -> T {
+  // Unconditionally fault on invalid bounds even under --unchecked or const eval.
+  if lo > hi {
+    return lo / (lo - lo)
+  }
+  if v < lo {
+    return lo
+  }
+  if v > hi {
+    return hi
+  }
+  return v
+}
