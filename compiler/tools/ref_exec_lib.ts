@@ -14,6 +14,7 @@ import {
   type Verdict,
 } from "../src/backend/js/corpus.ts";
 import { collectDecls, dependencyInputs, drive, load, runOne, type TestOutcome } from "../src/backend/js/run.ts";
+import type { ModuleFile as CoreModuleFile } from "../src/core/ast.ts";
 import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 import type { GcAuditMode } from "../runtime/gc_rt.ts";
 
@@ -24,8 +25,17 @@ export interface RefExecResult {
   readonly outcomes: readonly TestOutcome[];
 }
 
-export function executeRefExecUnit(u: Unit, asts: ModuleFile[], variants = 1, gcAuditMode?: GcAuditMode): TestOutcome[] {
-  const inputs = asts.map((ast) => ({ file: ast.span.file, ast }));
+export function executeRefExecUnit(
+  u: Unit,
+  asts: ModuleFile[],
+  variants = 1,
+  gcAuditMode?: GcAuditMode,
+  wovenCores?: ReadonlyMap<ModuleFile, CoreModuleFile>,
+): TestOutcome[] {
+  const inputs = asts.map((ast) => {
+    const wc = wovenCores?.get(ast);
+    return wc !== undefined ? { file: ast.span.file, ast, coreAst: wc } : { file: ast.span.file, ast };
+  });
   let ld;
   try {
     // 带依赖包的单元与 `jenny run` 同样装载依赖模块和包图（台账 D60）
@@ -86,8 +96,8 @@ export function createRefExecAccumulator(gcAuditMode?: GcAuditMode) {
   let parse = 0;
 
   return {
-    feed(unit: Unit, verdict: Verdict, codes: readonly string[], asts: ModuleFile[]): void {
-      const outcomes = verdict === "accepted" || verdict === "rejected" ? executeRefExecUnit(unit, asts, 1, gcAuditMode) : [];
+    feed(unit: Unit, verdict: Verdict, codes: readonly string[], asts: ModuleFile[], wovenCores?: ReadonlyMap<ModuleFile, CoreModuleFile>): void {
+      const outcomes = verdict === "accepted" || verdict === "rejected" ? executeRefExecUnit(unit, asts, 1, gcAuditMode, wovenCores) : [];
       const r: RefExecResult = { unit, verdict, codes, outcomes };
       results.push(r);
       const bucket = classifyRefExecUnit(r.verdict, r.unit.knownGap, r.codes, r.outcomes);

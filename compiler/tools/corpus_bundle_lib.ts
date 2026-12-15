@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkerVerdict, corpus35, seed10, specCorpus, type Unit, type Verdict } from "../src/backend/js/corpus.ts";
 import { collectDecls, driveRet, load } from "../src/backend/js/run.ts";
+import type { ModuleFile as CoreModuleFile } from "../src/core/ast.ts";
 import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 import { probeInvariantCheck } from "../src/verify/decl_check/probe_guard.ts";
 import { resetSkips, skipEvents } from "../src/verify/skip_audit.ts";
@@ -29,7 +30,12 @@ import { createTyGateAccumulator, dirUnits } from "./ty_audit_lib.ts";
 
 type SkipEvent = ReturnType<typeof skipEvents>[number];
 export type TyGateAcc = ReturnType<typeof createTyGateAccumulator>;
-export type CheckerVerdictResult = { readonly verdict: Verdict; readonly codes: string[]; readonly asts: ModuleFile[] };
+export type CheckerVerdictResult = {
+  readonly verdict: Verdict;
+  readonly codes: string[];
+  readonly asts: ModuleFile[];
+  readonly wovenCores?: ReadonlyMap<ModuleFile, CoreModuleFile>;
+};
 export type CheckerVerdictFn = (u: Unit) => CheckerVerdictResult;
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -205,7 +211,7 @@ export function runSharedCorpusPass(
 
       if (!threw && r !== null) {
         if (skipAcc !== null) skipAcc.feed(u, r.verdict, r.asts, events);
-        if (refAcc !== null) refAcc.feed(u, r.verdict, r.codes, r.asts);
+        if (refAcc !== null) refAcc.feed(u, r.verdict, r.codes, r.asts, r.wovenCores);
       }
     }
   }

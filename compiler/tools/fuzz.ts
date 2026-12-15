@@ -1941,7 +1941,7 @@ export function evaluate(u: Unit, optsOrAudit?: GcAuditMode | EvalOptions): Eval
     coverageErrors += 1;
     return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], audit: null, bad: null, ill: null, unverified: false, why: [] };
   }
-  const { verdict, codes, asts } = cv;
+  const { verdict, codes, asts, wovenCores } = cv;
   if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], audit: null, bad: null, ill: null, unverified: false, why: [] };
   const memCodes = [...new Set(codes.map((c) => c.slice(0, 5)).filter((c) => MEMORY_CODES.has(c)))];
   const allCodes = [...new Set(codes.map((c) => c.slice(0, 5)))].sort();
@@ -1949,7 +1949,10 @@ export function evaluate(u: Unit, optsOrAudit?: GcAuditMode | EvalOptions): Eval
   let ld;
   try {
     ld = load(
-      asts.map((ast) => ({ file: ast.span.file, ast })),
+      asts.map((ast) => {
+        const wc = wovenCores?.get(ast);
+        return wc !== undefined ? { file: ast.span.file, ast, coreAst: wc } : { file: ast.span.file, ast };
+      }),
       50_000,
       null,
       {

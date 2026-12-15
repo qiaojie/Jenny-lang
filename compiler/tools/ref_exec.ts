@@ -69,13 +69,13 @@ function negReport(units: readonly Unit[], full: boolean, mode: "handle" | "aren
   const captureTags = mode === "arena" ? ARENA_CAPTURE_TAGS : CAPTURE_TAGS;
   for (const u of units) {
     if (!pred(u)) continue;
-    const { verdict, codes, asts } = checkerVerdict(u);
+    const { verdict, codes, asts, wovenCores } = checkerVerdict(u);
     if (verdict !== "accepted" && verdict !== "rejected") {
       if (verdict === "parse") parseRej += 1;
       else gated += 1;
       continue;
     }
-    rows.push({ id: u.id, verdict, codes: [...new Set(codes.map((c) => c.slice(0, 5)))].join(","), c: consequence(executeRefExecUnit(u, asts, VARIANTS, gcAuditMode), captureTags) });
+    rows.push({ id: u.id, verdict, codes: [...new Set(codes.map((c) => c.slice(0, 5)))].join(","), c: consequence(executeRefExecUnit(u, asts, VARIANTS, gcAuditMode, wovenCores), captureTags) });
   }
   const by = new Map<NegClass, typeof rows>();
   for (const r of rows) by.set(r.c.cls, [...(by.get(r.c.cls) ?? []), r]);
@@ -114,8 +114,8 @@ function main(argv: readonly string[]): number {
   if (argv.includes("--neg")) return negReport([...specCorpus(), ...corpus35()], verbose, "handle", gcAuditMode);
   const acc = createRefExecAccumulator(gcAuditMode);
   for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
-    const { verdict, codes, asts } = checkerVerdict(u);
-    acc.feed(u, verdict, codes, asts);
+    const { verdict, codes, asts, wovenCores } = checkerVerdict(u);
+    acc.feed(u, verdict, codes, asts, wovenCores);
   }
   const res = acc.finish();
   printRefExecReport(res, { verbose, details: argv.includes("--details") });

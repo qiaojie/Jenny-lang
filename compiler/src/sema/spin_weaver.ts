@@ -98,7 +98,7 @@ import { expandAliasWithMap, intLitValue, resolveImplTargetType, substTypeParams
 import { nomName, unameOfKey } from "./type_names.ts";
 import { checkDeclRulesWithIndex } from "../verify/decl_check.ts";
 import { resolveAssocBindingResult, type DeclIndex } from "../verify/decl_check/decl_index.ts";
-import { satisfiesTrait } from "../verify/decl_check/bounds.ts";
+import { extractBounds, satisfiesTrait } from "../verify/decl_check/bounds.ts";
 import { createDeclCheckCtx } from "../verify/decl_check/context.ts";
 import { isWarningCode } from "../verify/type_wellformed.ts";
 
@@ -763,8 +763,7 @@ function specializeTypeForSpun(t: TypeExpr, env: ExpandEnv, fromTemplate = true)
         const base = head === "Self" ? env.instReq.concreteSelfType : (env.typeParamSubst.get(head) ?? null);
         if (base !== null) {
           const allTps = [...(env.template.ownerImpl?.typeParams ?? []), ...env.template.fn.typeParams];
-          const headTp = allTps.find((tp) => tp.name === head);
-          const headBounds = (headTp?.bounds ?? []).map((b) => nomName(b));
+          const headBounds = [...(extractBounds(env.traitCheckDc, allTps).get(head) ?? [])];
           let cur: TypeExpr = base;
           let idxSeg = 1;
           while (idxSeg < t.path.length) {

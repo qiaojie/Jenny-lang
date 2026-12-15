@@ -12,8 +12,9 @@ import { featureGate } from "../../frontend/feature_gate.ts";
 import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
 import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
 import { importedParseDiagnostics, loadPackage } from "../../module/package.ts";
+import type { ModuleFile as CoreModuleFile } from "../../core/ast.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, type GcPolicyOptions, isWarningCode } from "../../sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, type GcPolicyOptions, isWarningCode } from "../../sema/check.ts";
 import type { GcAuditMode } from "../../../runtime/gc_rt.ts";
 import { parseSource, type TestOutcome } from "./run.ts";
 
@@ -105,7 +106,7 @@ export function seed10(): Unit[] {
 export function checkerVerdict(
   u: Unit,
   gcOpts?: GcPolicyOptions,
-): { verdict: Verdict; codes: string[]; asts: ModuleFile[]; warnings: string[] } {
+): { verdict: Verdict; codes: string[]; asts: ModuleFile[]; warnings: string[]; wovenCores?: ReadonlyMap<ModuleFile, CoreModuleFile> } {
   const codes: string[] = [];
   const asts: ModuleFile[] = [];
   let parseFail = false;
@@ -140,6 +141,7 @@ export function checkerVerdict(
   }
   const diskPath = (name: string): string | null =>
     u.src === undefined ? null : u.files.length === 1 && !statSync(u.src).isDirectory() ? u.src : join(u.src, name);
+  const wovenCores = new Map<ModuleFile, CoreModuleFile>();
   for (const f of files) {
     const fileStem = stemOf(f.name).replace(/.*[\\/]/, "");
     // 与 check_file.frontendRun 相同：以入口文件为锚装载包（模块图、依赖、效果推导）
@@ -153,7 +155,9 @@ export function checkerVerdict(
     const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
     for (const s of f.segs) {
       const segBps = f.name.endsWith(".jn") ? paired : segBlueprints(f.name, f.segs, s.ast, []);
-      for (const d of checkModule(s.ast, segBps, fileStem, pkg, false, gcOpts)) codes.push(d.code);
+      const rep = checkModuleReport(s.ast, segBps, fileStem, pkg, false, gcOpts);
+      for (const d of rep.diagnostics) codes.push(d.code);
+      if (rep.wovenCore !== undefined) wovenCores.set(s.ast, rep.wovenCore);
     }
     if (f.name.endsWith(".jn") && paired.length > 0) {
       const implAsts = f.segs.map((s) => s.ast);
@@ -163,7 +167,13 @@ export function checkerVerdict(
   }
   const errors = codes.filter((c) => !isWarningCode(c) && !blocksSema(c));
   // 告警码单列（T-20261117 D152：矩阵要能断言 W0201 这类告警出现 / 不出现；codes 仍只含错误码，各工具的判定口径不变）
-  return { verdict: errors.length > 0 ? "rejected" : "accepted", codes: [...new Set(errors)], asts, warnings: [...new Set(codes.filter((c) => isWarningCode(c)))] };
+  return {
+    verdict: errors.length > 0 ? "rejected" : "accepted",
+    codes: [...new Set(errors)],
+    asts,
+    warnings: [...new Set(codes.filter((c) => isWarningCode(c)))],
+    ...(wovenCores.size > 0 ? { wovenCores } : {}),
+  };
 }
 
 /** 内存安全规则：其拒绝才参与差分（其余为语法、名字、契约、类型良构等，参考执行不判） */
