@@ -150,3 +150,18 @@
   - 同会话空洞检测额外耗时实测：`Int` / `BitVec` 双档均为 **0–3 ms/函数**；
   - 导出副本 5 刀撤回变异（`M1`–`M5`）：**5 / 5 全部击杀**。
 - **详细记录与交接说明**：见任务日志 [`docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md`](../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)（含全部 10 项 `FC` 代码落点、`RC5` 细化留痕、TCB 选项 (a) 说明与逐项耗时实测表）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`（2026-12-15）
+- **验收对象**：`210b73f0`（实现 `1c7edde12`）
+- **报告**：[`2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md`](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md)
+- **留出探针**：[`2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/`](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/README.md)
+- **门禁（主控实测）**：`regress --only E8,E19,E37,E38,E43,E51,E52` 7/7（`E51` 30/30，`E52` 75/75）；`--catalog` 一致；`patch_census` 全 `+0`；`impact_scan` 没有预测外变化；fuzz 种子 `1055767000` 健全性缺陷 0/0。
+- **撤回变异**：验收线另做 5 刀（前缀吞首句 `assume`、RC5 活跃发散守卫、TCB 归因不查 `after=unsat`、常量界把 `var` 当常量、`never` 函数体扫描），全部被 `E52` 击杀。
+- **修法性质**：全部是根本修法，没有临时措施。
+- **新登记台账**：[`D481`](../ledger/compiler.md#d481)（`jenny verify` 跨模块调用失败关闭为 `unsupported`；能力缺口，基线既有，与本单无关）。
+- **需留意事项**：RC5 按字面判定，死早退分支不豁免；`FV_VACUOUS_LOOP_BODY` 对死分支里的循环也会提示；RC5 子查询未决时按非豁免报警。详见报告“需留意事项（告知）”。

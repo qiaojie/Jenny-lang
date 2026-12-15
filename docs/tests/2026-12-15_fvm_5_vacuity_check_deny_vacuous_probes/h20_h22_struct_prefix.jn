@@ -1,0 +1,31 @@
+@verify("contracts")
+struct Acc {
+    v: i64,
+    invariant self.v >= 0 && self.v <= 1000
+}
+impl Acc {
+    // H20 pub 入口不变式 + 永假 requires（Phase 2 + Phase 3 前缀组合）→ REQUIRES
+    @verify("contracts")
+    pub fn get_bad(self, k: i64) -> i64
+        requires k > 0 && k < 0
+        ensures result == 5
+    {
+        return self.v + k
+    }
+    // H21 pub 入口不变式与 requires 互斥（单看 requires 可满足）→ REQUIRES
+    @verify("contracts")
+    pub fn get_cross(self) -> i64
+        requires self.v > 2000
+        ensures result == 5
+    {
+        return self.v
+    }
+    // H22 mut self + 出口不变式 + requires 可满足 + 切片参数 → checked
+    @verify("contracts")
+    pub fn add(mut self, s: []i64, k: i64) -> void
+        requires k >= 0 && k <= 10 && self.v <= 990 && s.len() >= 0
+        ensures self.v == old(self.v) + k
+    {
+        self.v = self.v + k
+    }
+}

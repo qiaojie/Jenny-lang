@@ -1,0 +1,38 @@
+import vacpkg.axioms.{bogus}
+import vacpkg.axioms
+
+// 维度 2：成员导入调用 @trusted ensures false → NO_RETURN + TCB 归因
+@verify("contracts")
+fn d2_member(x: i64) -> i64
+    ensures result == 3
+{
+    bogus()
+    return x
+}
+
+// 维度 3：模块限定调用
+@verify("contracts")
+fn d3_qualified(x: i64) -> i64
+    ensures result == 3
+{
+    val y: i64 = axioms.fine(x)
+    axioms.bogus()
+    return y
+}
+
+// 维度 4：与 axioms.calc 同名的本地 calc，requires 可满足 → checked（不得串 axioms.calc 的 REQUIRES）
+@verify("contracts")
+fn calc(x: i64) -> i64
+    requires x > 0
+    ensures result == x
+{
+    return x
+}
+
+// 维度 3 反例：模块限定调用 harmless 被调方 → 无归因、checked
+@verify("contracts")
+fn d3_harmless(x: i64) -> i64
+    ensures result >= 0
+{
+    return axioms.fine(x)
+}

@@ -1,0 +1,136 @@
+// H01 类型值域矛盾 requires（u8 转 i64 > 300）→ FV_VACUOUS_REQUIRES
+@verify("contracts")
+fn h01_u8_range(x: u8) -> i64
+    requires x.as<i64>() > 300
+    ensures result == 7
+{
+    return x.as<i64>()
+}
+
+// H02 多条 requires，仅第二条与第一条矛盾
+@verify("contracts")
+fn h02_multi_req(x: i64) -> i64
+    requires x > 5
+    requires x < 3
+    ensures result == 0
+{
+    return x
+}
+
+// H03 切片形参 + 永假 requires（Phase 0 切片描述符前缀）
+@verify("contracts")
+fn h03_slice_req(s: []i64) -> isize
+    requires s.len() > 3 && s.len() < 2
+    ensures result == 99
+{
+    return s.len()
+}
+
+// H04 mut 形参 old 快照 + 永假 requires（Phase 1 前缀）
+@verify("contracts")
+fn h04_mut_req(mut a: i64) -> i64
+    requires a > 0 && a < 0
+    ensures result == old(a)
+{
+    a = a + 1
+    return a - 1
+}
+
+// H05 正常：requires 可满足 + 多返回（一个可达）
+@verify("contracts")
+fn h05_ok_multi_ret(x: i64) -> i64
+    requires x >= 0 && x <= 10
+    ensures result >= 0
+{
+    if x < 0 {
+        return 0 - 1
+    }
+    return x
+}
+
+// H06 全部返回分支依赖 requires 互斥但入口可满足 → NO_RETURN 非豁免
+@verify("contracts")
+fn h06_all_ret_dead(x: i64) -> i64
+    requires x >= 0
+    ensures result == 5
+{
+    if x < 0 {
+        return 5
+    }
+    while true
+        invariant x >= 0
+    {
+        if x < 0 {
+            return 5
+        }
+    }
+    return 5
+}
+
+// H07 死分支内的带 invariant 循环（循环入口本身不可达）
+@verify("contracts")
+fn h07_dead_branch_loop(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result >= 0
+{
+    var i: i64 = 0
+    if n < 0 {
+        while i < n
+            invariant 0 <= i
+        {
+            i = i + 1
+        }
+    }
+    return i
+}
+
+// H08 循环内早退返回（return 在循环体内），合法 → checked
+@verify("contracts")
+fn h08_ret_in_loop(n: i64) -> i64
+    requires n >= 1 && n <= 10
+    ensures result >= 0
+{
+    var i: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+    {
+        if i == 0 {
+            return i
+        }
+        i = i + 1
+    }
+    return i
+}
+
+// H09 contracts 发散循环内带不可达早退 return → 非豁免（RC5 字面保守）
+@verify("contracts")
+fn h09_diverge_dead_early(x: i64) -> i64
+    requires x > 0
+    ensures false
+{
+    while true
+        invariant true
+    {
+        if x < 0 {
+            return 1
+        }
+    }
+    return 0
+}
+
+// H10 for 区间 0..n，invariant 写错蕴含 !cond → LOOP_BODY 非阻断
+@verify("contracts")
+fn h10_for_bad_inv(n: i64) -> i64
+    requires n >= 0 && n <= 10
+    ensures result >= 0
+{
+    var acc: i64 = 0
+    var j: i64 = n
+    while j < n
+        invariant acc >= 0 && j >= n
+    {
+        acc = acc + 1
+        j = j + 1
+    }
+    return acc
+}
