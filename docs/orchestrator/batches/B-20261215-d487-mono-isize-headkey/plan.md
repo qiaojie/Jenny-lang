@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
+| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261215-d487-mono-isize-headkey | 开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根：交接单 T-20261215-d487 | 低 | 已处理 | [issues/T-20261215-d487-mono-isize-headkey.md](issues/T-20261215-d487-mono-isize-headkey.md) | — |
-| P02 | T-20261215-d487-mono-isize-headkey | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 0.7s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 待处理 | [issues/T-20261215-d487-mono-isize-headkey.md](issues/T-20261215-d487-mono-isize-headkey.md) | — |
+| P02 | T-20261215-d487-mono-isize-headkey | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 0.7s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 已处理 | [issues/T-20261215-d487-mono-isize-headkey.md](issues/T-20261215-d487-mono-isize-headkey.md) | — |
+| P03 | T-20261215-d487-mono-isize-headkey | 【流程摩擦·agy-code·编码与自检】编排提示词与 tools/lib/neutral_paths.ts 口径不一致：提示词要求在 verify 通过后“仅 | 低 | 待处理 | [issues/T-20261215-d487-mono-isize-headkey.md](issues/T-20261215-d487-mono-isize-headkey.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -76,6 +77,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 0；regress 51/52），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m18s
+
+#### 步骤 5：编码与自检（2026-12-16 00:46:04 +09:00）
+
+- **做了什么**：上一轮预检里的 E12 失败经单跑、导出副本及两次并发复跑均全部通过，属于偶发子进程异常；同时查明预检之所以没复用首次自检结果，是因为台账文件在自检之后才提交且被判定为非中性路径。这次我们在已包含台账改动的干净分支上重新跑通了主控自检，全部 52 项回归（含 E12）和清单校验全绿，随后仅补记了任务日志与交接汇总两份纯中性文档，现已全部提交干净，可直接复用实测结果进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m59s · 测试耗时 6m22s · Token 128.4k（in 119.3k / out 9.0k / think 5.2k / cache 5.13M） · 3 轮
+- **相关产出**：提交 `ee64aacb` · [docs/log/tasks/T-20261215-d487-mono-isize-headkey.md](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [docs/handoff/T-20261215-d487-mono-isize-headkey.md](../../../handoff/T-20261215-d487-mono-isize-headkey.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,12 +90,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-d487-mono-isize-headkey · D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 37m（Agent 21m3s + 测试 15m57s）
-- **累计 Token 与费用**：agy 909.5k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 46m21s（Agent 24m2s + 测试 22m19s）
+- **累计 Token 与费用**：agy 1.04M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [详细流水](runs/T-20261215-d487-mono-isize-headkey.md)
 - **需你留意的任务事项（共 3 项）**：
   - 按 2026-12-16 决策 Q1 选 A 扩大本单范围，除 type_subst.ts 与 mono.ts（10 处头键 + L1776 零形参内建标量 effectiveSelfTy）外，同批根治了 compiler/runtime/jrt.ts 方法/算符表宿主头键与 compiler/src/verify/decl_check/call_sig.ts 静态关联函数头键规范化。
   - 下游复核静态关联函数 trait Mk { fn mk(v: Self) -> Self } 时发现 compiler/src/backend/c99/emit_expr.ts L870-874 漏代换 instBinop 中的 Self（生成 __jn_add_Self），已顺手统一经 ctx.substType 根治并通过撤回变异 M5 验证。
   - Linux aarch64 宿主无 32 位原生工具链，本单 32 位已由 E49 T22 targetPtrBytes: 4 单态化与 C99 代码生成验证，真 32 位原生编链运行按交接单留待 Windows 宿主补测。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】编排提示词与 tools/lib/neutral_paths.ts 口径不一致：提示词要求在 verify 通过后“仅提交文档改动（含台账更新），PREFLIGHT 将秒级复用本次实测结果”，但 neutral_paths.ts L34 将 docs/ledger/ 划为非回归中性路径导致 verify 缓存失效并触发重跑全量 regress；已在含台账提交的 d581e22a 上重跑 verify 通过（52/52），随后仅提交回归中性的任务日志与交接汇总绕过。
 <!-- ORCH:END:human_summary -->
