@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡：设计卡 §8 把“普通（非 @spin | 低 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 规范裁定：第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡 | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -61,6 +61,12 @@
 - **做了什么**：这一步把模板函数、编译期展开循环、主动编译期报错和两阶段落盘管线的全链路影响面摸透并写成了设计卡，没有动任何实现代码。核心方案是把模板函数并入现有函数声明以消除平行分支，用编译器专用的绝对限定前缀保护跨模块自由名字，同时给 C99 展开实例锁死内部链接避免多模块撞名。所有规范条款和新增诊断号都已确认无冲突、无需停单拍板，另有五条细节口径请核对线顺便确认后即可进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m10s · 测试耗时 0s · Token 990.3k（in 914.0k / out 76.3k / think 46.2k / cache 14.45M） · 1 轮
 - **相关产出**：提交 `84c27518` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-12-15 18:30:31 +09:00）
+
+- **做了什么**：这一步只看设计方案，没有改代码。方案整体可行：模板函数并入现有函数结构，没有另建一套平行的表，影响预测抽查也对得上。卡住的是一条语言规则：编译期循环 `@spin for` 能不能写在普通函数里，还是只能写在 `@spin fn` 模板里。规范没写明，几处文字的倾向还不一致，实施方引用的一个例子也看错了，所以请你拍板。我建议允许。定了以后就能直接开始编码，其余遗漏都是工程细节，已列成补充要求。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m48s · 测试耗时 0s · Token 1.81M（in 24 / out 26.8k / think 14.7k / cache 1.54M） · $2.79 · 30 轮
+- **相关产出**：[docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -68,9 +74,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 13m10s（Agent 13m10s + 测试 0s）
-- **累计 Token 与费用**：agy 990.3k
+- **结论**：当前等待你拍板（规范裁定：第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡）。
+- **总耗时拆解**：总 21m59s（Agent 21m59s + 测试 0s）
+- **累计 Token 与费用**：agy 990.3k · claude 1.81M ($2.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
