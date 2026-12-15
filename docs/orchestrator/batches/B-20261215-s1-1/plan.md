@@ -14,7 +14,7 @@
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
-| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
+| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -35,7 +35,9 @@
 | P09 | T-20261215-s1-1-math-float | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test --holdout 的留出静态检查（checkHoldoutStatic） | 低 | 已处理 | [issues/T-20261215-s1-1-math-float.md](issues/T-20261215-s1-1-math-float.md) | — |
 | P10 | T-20261215-s1-1-math-mod | preflight=0，FC-5=ok，check(err=0,warn=0)，run=2/2，std_test_cmd=1(4s) | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 | P11 | T-20261215-s1-1-math-mod | [SPEC_FRICTION] C99 backend (C99-2a) rejects extension trait method calls on pri | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
-| P12 | T-20261215-s1-1-math-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-pfret | 低 | 待处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
+| P12 | T-20261215-s1-1-math-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-pfret | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
+| P13 | T-20261215-s1-1-math-mod | [SPEC_FRICTION] C99 backend lacks lowering for trait extension method calls on p | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
+| P14 | T-20261215-s1-1-math-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-pfret | 低 | 待处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -47,6 +49,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261215-s1-1-cmp-mod | 规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定 | 已拍板 | 选 B：已在 origin/std/s1-1-cmp-math修复冻结蓝图 | [decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md) |
 | Q02 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md) |
+| Q03 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 待拍板 | — | [decisions/T-20261215-s1-1-math-mod_Q2.md](decisions/T-20261215-s1-1-math-mod_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -216,6 +219,12 @@
 - **做了什么**：用户触发 retry，保留现场与 sessionId 回到 IMPLEMENTING 重试。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md)
+
+#### 步骤 6：编码器上报问题（REPORT_ISSUE）（2026-12-16 01:37:54 +09:00）
+
+- **做了什么**：编码器诚实中止并上报问题：[SPEC_FRICTION] C99 backend lacks lowering for trait extension method calls on primitive scalar receivers ([BUILTIN_METHOD_UNSUPPORTED] on i64.is_power_of_two) — The current library/std/math/mod.jn already faithfully implements all 18 extension trait impl blocks declared in library/std/math/mod.jni (IntMathExt for i8/i16/i32/i64/u8/u16/u32/u64, SignedMathExt for i8/i16/i32/i64, UnsignedMathExt for u8/u16/u32/u64, and FloatMathExt for f32/f64) and passes C1 static checks (0 errors, 0 warnings), C2 jrt blueprint tests (2/2), C3 safety, C4 revdeps (1/1), C5 budget (allocs=0), and R-Std-7. However, C6 (--backend=c99 64-bit) fails at the blueprint test call site library/std/math/mod.jni:244:10 with '[BUILTIN_METHOD_UNSUPPORTED] C99-2a 暂不支持 i64.is_power_of_two（目标阶段 C99-2a）：未支持的实例方法调用：is_power_of_two'. Because the C99 backend dispatches dot-call methods on primitive numeric scalar receivers solely against its built-in scalar method table instead of lowering trait impl methods (affecting SignedMathExt, IntMathExt, UnsignedMathExt, and FloatMathExt calls in mod.jni), this cannot be resolved by editing library/std/math/mod.jn alone; the C99 codegen backend must be updated to support trait extension method dispatch on primitive scalar types (or the frozen blueprint / C6 gate must be adjusted).
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 51s · 测试耗时 0s · Token 48.6k（in 41.8k / out 6.9k / think 6.4k） · 1 轮
+- **相关产出**：提交 `9083509e` · [docs/log/tasks/T-20261215-s1-1-math-mod.md](../../../log/tasks/T-20261215-s1-1-math-mod.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -279,10 +288,10 @@
 
 #### T-20261215-s1-1-math-mod · 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2m22s（Agent 2m10s + 测试 12s）
-- **累计 Token 与费用**：agy 148.5k
-- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
+- **结论**：当前等待你拍板（规范裁定：编码器上报 SPEC_FRICTION，请裁定）。
+- **总耗时拆解**：总 3m13s（Agent 3m1s + 测试 12s）
+- **累计 Token 与费用**：agy 197.1k
+- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-mod.md) · [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [详细流水](runs/T-20261215-s1-1-math-mod.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
