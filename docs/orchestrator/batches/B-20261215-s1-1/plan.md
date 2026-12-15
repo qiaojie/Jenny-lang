@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
-| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
+| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
 | T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
@@ -194,7 +194,7 @@
 
 #### T-20261215-s1-1-math-float · 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-float.md) · [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [详细流水](runs/T-20261215-s1-1-math-float.md)
