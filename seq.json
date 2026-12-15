@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 486,
+    "D": 487,
     "T": 24,
     "G": 65,
     "AF": 8,
@@ -1465,6 +1465,15 @@
       "task": "T-20261215-s1-1-math-int",
       "at": "2026-12-15T12:10:12.793Z",
       "note": "coder E0345 heal from generic as<T> operand defect"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D487"
+      ],
+      "task": "T-20261215-d487-mono-isize-headkey",
+      "at": "2026-12-15T14:53:22.585Z",
+      "note": "mono.ts 宿主头键 implTargetHeadKey 未按 ptrBytes 规范化 isize/usize 目标别名，导致 C99 后端无法找到底层定宽整型的扩展 Trait 方法/运算符/虚表/格式化/iter 单态实例"
     }
   ]
 }
