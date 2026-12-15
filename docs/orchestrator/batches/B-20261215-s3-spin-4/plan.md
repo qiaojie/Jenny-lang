@@ -1,0 +1,56 @@
+# 批次 `B-20261215-s3-spin-4` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+*当前无问题登记。*
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+*当前无人工决策记录。*
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：本批次为已整案拍板的 `P-30 v2` 收官切片 **`S3-Spin-4`**（承接已验收合入的 `S3-Spin-1`～`3`）：
+  1. **五步单向 `.spun/` 纺纱管线**：落地无约束模板 `@spin fn<T>`（含自由函数、固有 `impl` 方法、函数作值实例化与跨模块 `.jni` 配对）、编译期循环展开 `@spin for $k in lo..hi` / `lo..=hi`（可扩展 `SpinIterable` 接口）、主动报错 `@spin error("literal")`（`E0356`），以及 `decl_check → .spun → checkOwnership(FlowImpl) → inferEffects → jrt/C99` 全链路贯通；
+  2. **共享底座契约与安全防线**：落实 `P-30 v2` 附录 E（拍板 2A / 5A / 6A / 8A / 9A）与附录 F.6 全部 5 项共享契约（自由名字定义处绝对限定打印、`W0203` 模板源层判定、单射 `$` 保留前缀编码、统一绑定表、`@spin error`）、三重防膨胀上限、跨模块 `E0521`/`E0519` 双向可见性守恒、三段式诊断回指与 C99 `static` 内部链接；
+  3. **收官 `R19` 解锁后续波次**：补完 `R19` 专章与 `R05`/`R14`/`R15`/`R16`，为紧随其后的 **`P-16 v2.2`（编译期反射与 `std.json`）** 和 **`P-29b v1.2`（用户变参包）** 提供零平行引擎的统一 `.spun/` 底座。
+- **防撞与并发**：本单仅在必要时于 `compiler/src/fv/{vir_lower,call_graph}.ts` 补齐新增 AST 节点的最小失败关闭 `case`（防 `tsc` 中断），严禁触碰 `compiler/src/fv/{types,vir,loop_cut,vcgen,smt_emit,solver_proc,index}.ts` 与 `compiler/tests/fv/**`，与同拍并行批次 **`B-20261215-fvm-5`** 物理 **0 文件重叠**，可双批并行起跑。
+- **开跑前置**：推送本地 `develop` 后运行 `node tools/orchestrator.ts run B-20261215-s3-spin-4`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未产生执行日志。*
+<!-- ORCH:END:human_log -->

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261215-s3-spin-4",
+  "seed_range": [
+    1003334000,
+    1003335000
+  ],
+  "allocations": []
+}

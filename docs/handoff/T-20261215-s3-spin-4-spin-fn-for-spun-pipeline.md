@@ -1,0 +1,126 @@
+# 任务交接单：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`（`S3-Spin-4`）
+
+- **任务 ID**：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`
+- **所属批次**：`B-20261215-s3-spin-4`（Wave 2B 第 4 拍编译器元编程收官线，`P-30 v2` 切片 4；与 `B-20261215-fvm-5` 物理 0 文件重叠并行）
+- **优先级**：P0（完成 `P-30 v2` 全案与 `R19` 专章收口，落地 `.spun/` 两阶段纺纱管线与附录 F.6 五项共享底座契约，直接解锁 `P-16 v2.2` 编译期反射与 `P-29b v1.2` 用户变参包）
+- **基线分支**：`develop`（须以 `--base develop` 对照；前置 `S3-Spin-1`～`3` 已全线合入 `bdd6dc4af` / `ff1023166` / `b47eb3d40`）
+- **权威上位依据（唯一口径，如本单摘要与上位已拍板正文存在细微措辞差异，一律以上位已拍板正文为准）**：
+  - [`docs/design/specs/proposal/spin_metaprogramming_proposal.md`](../design/specs/proposal/spin_metaprogramming_proposal.md)（`P-30 v2`：§3.4～§3.8、§4 探针 `P13`/`P14a`/`P14b`/`P17`～`P19`、§6 切片 `S3-Spin-4`、**附录 E 拍板结论 2A / 5A / 6A / 8A / 9A**、**附录 F（F.1 #3、F.2 #2、F.4 #1–#3、F.6 #1–#5 五项共享契约）**、附录 J 与附录 K）
+  - [`docs/design/specs/reference/19_comptime_and_spin.md`](../design/specs/reference/19_comptime_and_spin.md)（现行 `R19` 专章）
+  - [`docs/design/specs/reference/14_grammar_reference.md`](../design/specs/reference/14_grammar_reference.md)、[`15_diagnostics_registry.md`](../design/specs/reference/15_diagnostics_registry.md)、[`16_attributes_registry.md`](../design/specs/reference/16_attributes_registry.md)、[`05_modules_blueprints_and_stdlib_surface.md`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)
+  - 历史原型实测参考（只读存档，**严禁修改**）：`docs/design/archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/`（`p13`、`p14a`、`p14b`、`p17`、`p18`、`p18b`、`p19` 与 `proto_two_phase_spun.patch`）
+  - 工程规范：[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)、[`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
+
+---
+
+## 1. 任务目标与物理边界红线
+
+按已整案拍板的 `P-30 v2`（§3.4～§3.8、§6 `S3-Spin-4`、附录 E 拍板 2A / 5A / 6A / 8A / 9A、附录 F.4 & F.6），完成 **`@spin fn<T>` 无约束模板、`@spin for $k in lo..hi` 编译期循环展开、`@spin error("literal")` 主动报错与 `.spun/` 两阶段纺纱管线** 全栈落地（含 `jrt` 与 C99 双后端），补全 `R19` 专章与 `R05`/`R14`/`R15`/`R16` 同步，使 `P-30 v2` 全案闭环。
+
+### 严格文件边界红线（与并行批 `B-20261215-fvm-5` 物理 0 重叠）
+- **本单范围（只做 `S3-Spin-4`，不抢跑 `P-16` / `P-29b`）**：
+  - 放开 `@spin fn` / `@spin fn<T>`（含顶层自由函数与固有 `impl` 方法）、`@spin for $k in lo..hi` / `lo..=hi`、`$ident` 编译期元变量与 `@spin error("literal")`；
+  - 继续保持后置特性门禁：`@spin dsl`（`E0105`）、`spin.feature(...)`（`E0109`）、`fields_of` / `variants_of`（留待 `P-16 v2.2`）、`<...T>` 用户变参包（`E0117`，留待 `P-29b v1.2`）。
+- **关于 `compiler/src/fv/` 的精确切分（防撞且免 `tsc` 编译中断）**：
+  - 若本单因新增 AST 节点（如 `SpinErrorStmt` / `MetaIdent`）触发 `compiler/src/fv/vir_lower.ts` 或 `compiler/src/fv/call_graph.ts` 的穷尽 `switch` `tsc` 编译报错，**仅允许在这两个文件的对应 `switch` 中补齐最小失败关闭 `case` 分支**（最多数行，`throw` `FV_UNSUPPORTED_CONSTRUCT` 或跳过扫描）；
+  - **严禁触碰**同拍并行批 `B-20261215-fvm-5` 专用的 `compiler/src/fv/{types,vir,loop_cut,vcgen,smt_emit,solver_proc,index}.ts`、`compiler/tests/fv/**` 与 `docs/design/tools/fv_hardening_and_contract_audit_design.md`！
+- **严禁触碰**：
+  - `library/**` 与 `formal/**`（本单不新增内建类型/方法，零 `E42` 滞后）；
+  - `compiler/tools/regress.ts`、`compiler/tools/regress_schedule.ts`、`docs/design/specs/tests/regression_catalog.md`；
+  - `docs/design/archive/`（只读铁律）。
+- **严禁手改生成物**：`R14` / `R15` / `R16` 对应生成物必须由 `grammar-sync`、`diag-sync`、`attr-sync` 生成。
+- **严守架构门禁**：`E37`（零模块级可变状态，待纺队列与实例表全挂局部检查上下文）、`E43`（导入方向守卫）、`E36`（`ty_coverage` 跳过未展开模板原体、对 `.spun` 具体实例 100% 校验）、`E19`（TypeScript `strict` + `erasableSyntaxOnly`）。
+
+---
+
+## 2. 本单必须交付的核心内容
+
+> **口径锚点**：以下各条目严格对齐 `P-30 v2` 对应章节与附录；所有精确字段名、上限数值、语法产生式与诊断行为均以 `P-30 v2` 与 `R19` 原文为准。
+
+### 2.1 规范正文与真值源同步（`R19` / `R05` / `R14` / `R15` / `R16`）
+
+1. **`R19`（`docs/design/specs/reference/19_comptime_and_spin.md`）补完收口**：
+   - 更新卷首与 §1 分层表（第 4 类状态由 `门禁中（E0109）` 转为 `现行（已落地）`）；
+   - 新增权威章节写入 `P-30 v2` §3.4（五步单向阶段模型、`@spin fn<T>` 与普通泛型边界、`trait`/`impl Trait` 禁令、`$` 元变量与 `@spin for` 每轮独立块作用域语义 [遵循附录 F.1 #3：只写块作用域语义，不把 `if true` 实现手法写入语言语义]、禁跨 `@spin for` `break`/`continue`、三重防膨胀上限、`.spun/` 生命周期与 `CacheKey` [含 F.2 #2 有效 `gc_policy` 与 `spin.profile`]、三段式诊断回指）、§3.5（`.jni` 无体签名、跨模块模板体装载、定义处自包含与实参成员按定义模块判 `E0519`）、附录 E 拍板 **8A**（定义处最低检查 + 未实例化 `pub @spin fn` 警告）与 **9A**（确定性单射实例名、调用方模块内部链接 `static`、函数值不承诺跨模块相等），以及 **附录 F.6 全部 5 项共享契约**（① 自由名字定义处绑定与绝对限定打印、② `W0203` 模板源层判定与展开豁免、③ 严格单射编码与 `.spun` 专用 `$` 保留前缀、④ `SpinIterable` 单/双绑定表、⑤ `@spin error("literal")`）；
+   - 更新 §5（仅保留未落地后置项：`spin.feature(...)`、`@spin if` 内 `sizeof`/`alignof`/`typeid`、预解析跨模块常量/函数、`@spin dsl` 等），确保 `E15` `ZERO_DEBT_VOLUMES` 五维全 `0`。
+2. **`R05`（`05_modules_blueprints_and_stdlib_surface.md`）**：
+   - 按 `P-30 v2` §3.5 与 §5.1 #4 补充 `.jni` 声明无体 `pub @spin fn<T>` / `pkg @spin fn<T>` 签名（参与 `.jni` ↔ `.jn` 配对）、禁止在 `.jni` 写 `@spin fn` 函数体 / `@spin for` / `@spin error`，以及 `.spun/` 纯编译产物边界。
+3. **`R14`（`14_grammar_reference.md`）与 `grammar-sync`**：
+   - 核对并补齐 `SpinDecl`（支持 `.jni` 无体声明 `[ Block ]` 及固有 `impl` 内 `@spin fn`；清理 `SpinDecl`/`SpinExpr`/`SpinIfExpr`/`MetaIdent` 过时 `deferred` 注释）；
+   - 按 `P-30 v2` 附录 F.6 #5 新增 `SpinErrorStmt = "@spin" , "error" , "(" , StringLit , ")" ;` 并纳入 `Stmt`；
+   - 运行 `cd compiler && node src/jenny.ts grammar-sync`，补齐 `production_probes.ts`、`coverage_table.ts` 与相关文法/往返测试。
+4. **`R15`（`15_diagnostics_registry.md`）与 `diag-sync`**：
+   - 扩充现行 `E0355_SPIN_EVAL_ERROR`（`R19`）：覆盖模板实例化深度/展开数/实例数/Token 数超限与 `@spin for` 违禁 `break`/`continue`（对齐拍板 6A + F.4 #2）；
+   - 扩充现行 `E0344_NON_CONST_EXPR`：覆盖普通运行期泛型函数内用未具体化 `U` 调用 `@spin fn<T>`（§3.4.2）与悬空 `$ident` / `@spin for` 非常量区间端点；
+   - 按 `P-30 v2` 附录 F.4 #2、F.6 #5、附录 E 拍板 6A / 8A，在对应码族下一空号正式登记 3 个新码（不手改生成物，运行 `diag-sync`）：
+     1. **`E0356`**（符号名 `SPIN_USER_ERROR`，级别 `E`，状态 `现行`，定义处 `R19`）：`@spin error("literal")` 在选中 `@spin` 分支命中时触发的用户编译期错误（附三段式回指）；
+     2. **`E0521`**（符号名 `SPIN_TEMPLATE_PRIVATE_REF`，级别 `E`，状态 `现行`，定义处 `R19`）：`pub @spin fn` / `pkg @spin fn` 定义处引用可见性低于自身的本模块私有项；
+     3. **`W0309`**（符号名 `UNINSTANTIATED_PUB_SPIN_FN`，级别 `W`，状态 `现行`，定义处 `R19`，`@safe` 不可消）：拍板 8A 要求 `jenny check` 对整个包中从未被实例化的 `pub @spin fn` 给出警告，提示补测试实例。
+   - 同步 `E0114`（配对 `.jni`/`.jn` 核对 `@spin` 修饰符一致，对齐 `const`/`iter`）与 `tests/diagnostics/run_tests.ts` 快照。
+5. **`R16`（`16_attributes_registry.md`）与 `attr-sync`**：
+   - 更新 `@spin` 保留名行摘要，涵盖 `@spin if` / `@spin for` / `@spin fn` / `@spin error`（核对 `attr-check` 零漂移）。
+
+### 2.2 词法、解析、定义处最低检查（拍板 8A）与 `.spun/` 五步单向纺纱管线（`sema/spin_weaver.ts`）
+
+1. **词法与解析（`lexer.ts`、`rd_parser.ts`、`ast_printer.ts`、`feature_gate.ts`）**：
+   - 支持用户源码 `MetaIdent`（`$` + `Ident`）仅用于 `@spin for` 绑定与引用，禁止 `$` 出现在非 `MetaIdent` 位置；支持 **`.spun` 内部解析模式** 识别含 `$` 的编译器保留标识符（如 `__jn_spin$`、`__jn_slot$`，严格按附录 F.6 #3 & 附录 J/K）；
+   - 放开 `@spin fn<T>`（自由函数 + 固有 `impl` 方法；`trait` 与 `impl Trait` 严禁 `@spin fn`）、`@spin for $k in lo..hi` / `lo..=hi`（单绑定 `$k`，双绑定对区间报 `E0105`；写普通标识符漏 `$` 报 `E0105`）、`@spin error("literal")`（`SpinErrorStmt`）；
+   - `.jni` 蓝图允许声明无体 `pub @spin fn` / `pkg @spin fn`，严禁 `.jni` 出现 `@spin fn` 函数体、`@spin for`、`@spin error`（报 `E0105_JNI_PARSE_ERROR`）；
+   - 完整支持 `ast_printer.ts` 往返（`E8`）。
+2. **模板定义处预检与最低检查（拍板 8A + §3.4.3 + §3.5 #3）**：
+   - **静态屏障预检**：拦截跨越或指向 `@spin for` 的 `break`/`continue`（允许完整嵌套在 `@spin for` 内的运行期 `while`/`for` 自身无标签 `break`/`continue`，对齐 `p19`）；拦截嵌套 `@spin for` 同名 `$k` 遮蔽；
+   - **定义处自包含预检**：`pub @spin fn` 禁止引用非 `pub` 本模块函数/类型/常量，`pkg @spin fn` 禁止引用私有项，定义处直接报 `E0521`；
+   - **定义处最低检查（拍板 8A）**：对模板原体跑名字解析（`T` 视为不透明，自由名字按模板定义模块绑定，未声明名字照报 `E0347`）；对不含 `T` 的独立表达式/语句做类型检查；包/模块检查末对从未被实例化的 `pub @spin fn` 发 `W0309` 警告；
+   - **普通泛型禁转发**：普通运行期泛型函数 `fn<U>` 内拿未具体化 `U` 调用 `@spin fn<T>` 报 `E0344`。
+3. **五步单向纺纱管线（`sema/spin_weaver.ts` 接入 `sema/check.ts`、`ty_coverage.ts`）**：
+   - 严格落在 `decl_check` 签名先行定型之后、`buildBorrowCfg` / `checkOwnership`（产出精确 `FlowImpl`）/ `inferEffects` 之前，零重入、零模块级可变状态（`E37`）；
+   - 覆盖**直接调用**与**函数作值点**（`val f: fn(A) -> B = tmpl`）两类实例化入口（含跨模块 `pub @spin fn` 从依赖 `.jn` 读取模板 AST，以及固有 `impl` `@spin fn` 方法）；
+   - 展开规则：
+     - 支持 `@spin fn` 体内完整 `@spin if`（含 `T is ConcreteType`、`T is AnyTrait`、10 项内建谓词、`spin.*`、`const` 与 `$k` 条件，选中分支 `T` 直接代换为具体类型）、`@spin for $k in lo..hi` / `lo..=hi`（通过可扩展 `SpinIterable` 接口实现，方便后续 `P-16`/`P-29b` 复用；每轮独立块作用域、本轮末尾 LIFO 析构）、`@spin error("literal")`（仅命中选中分支时中止展开报 `E0356` 并附三段回指；普通函数内置于静态 `@spin if` 选中分支亦同判）；
+     - 落实 **F.6 #1**（模板体自由名字按定义模块绑定、打印为不依赖调用方 `import` 的绝对限定形式，不被调用方同名声明截获）与 **F.6 #2**（模板源层判定 `W0203`，展开节点代入 `TrivialCopy` 豁免 `W0203`）；
+     - 落实 **F.6 #3 & 拍板 9A**（`(PkgModKey, templateName, CanonicalTypeKeyTuple)` 严格单射编码 + `.spun` 专用 `$` 保留前缀，调用方模块内按 `(template_decl_order, CanonicalTypeKey_lex_order)` 确定性排序）；
+     - 落实 **§3.5 #3 实参成员可见性守恒**：`.spun` 实例函数内对模板体来源节点的字段访问，按**模板定义所在模块**核验 `E0519_FIELD_NOT_VISIBLE`（跨模块外部模板不得偷读调用方私有字段！）；
+     - 落实 **三重硬上限**（拍板 6A）：实例化链深度 `MAX_SPIN_INST_DEPTH = 32`、单次 `@spin for` 迭代 `MAX_SPIN_UNROLL = 256`、单模块 `.spun` 最大实例数 `MAX_SPUN_INSTANCES_PER_MOD = 1,024` 与产出 Token 上限 `65,536`，超限报 `E0355` 并输出膨胀链；
+     - 落实 **`.spun/` 产物生命周期与 `CacheKey`**（§3.4.4 + F.2 #2）：仅当模块存在模式 II 实例且处于磁盘编译/落盘模式时按 `CacheKey`（含编译器版本、目标三元组/位宽、有效 `gc_policy`、`spin.profile`、模板 AST 哈希、传递 `const fn` 哈希、规范类型实参键）原子写盘 `.spun/<mod>.spun.jn`（首行 `// @generated by jenny @spin — DO NOT EDIT`，哈希不符覆盖，无实例时清理陈旧文件；同时确保进程内单文件测试/语料检查不污染工作区未跟踪文件！）；
+     - 落实 **三段式诊断回指**（§3.4.4 #2）：二阶段检查器对 `.spun` 实例报出的任何诊断（文本与 `--ai-json`）同时提供 `.spun` 展开行、模板源位置与实例化调用点（含类型实参绑定）。
+
+### 2.3 `jrt` 与 C99（64/32 位）双后端等价落地
+
+- `.spun` 实例经二次解析与重绑后作为模块内部函数进入 `checkOwnership`、`inferEffects`、`backend/js/gen.ts` 与 `backend/lower/` + `backend/c99/`：
+  - 按拍板 **9A** 与 **F.4 #1**，C99 后端统一将 `.spun` 实例函数发射为 **`static` 内部链接函数**（且保留合法 C 标识符转义，处理 `$` 保留前缀），保证多模块/多包实例化同一 `(模板, 类型)` 时 C 链接零符号重定义；
+  - `jrt` 与 C99（64/32 位）运行期均完整校验所有权、视图逃逸（`FlowImpl` `E0207`）、`requires`/`ensures` 契约与 `E50` 双后端等价。
+
+---
+
+## 3. 第 0 步触点扫描与设计卡要求（强制）
+
+本单启用 `step0_required: true`，第 0 步须写入 `docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md` 并回答以下具体问题：
+1. **五步管线在 `sema/check.ts` 与 `module/package.ts` 中的精确落点**：梳理单文件模式与 `Tapestry.toml` 多模块包模式下，`decl_check` 签名定型 → `sema/spin_weaver.ts` 纺纱 → 二次解析（`.spun` 词法模式）→ 并入主模块 AST 重绑调用点与函数作值点 → `ty_coverage` / `buildBorrowCfg` / `checkOwnership` / `inferEffects` / `gen.ts` / `c99` 的数据流，并确认 `E37`（零模块全局状态）与 `.spun/` 磁盘写入边界（确保 `spec_corpus` / `regress` 进程内检查不向仓库写入残留 `.spun/` 文件，而 CLI / 专用落盘测试可完整验证磁盘生命周期）；
+2. **F.6 五项共享契约实现方案**：逐项给出 ① 自由名字定义处绝对限定打印与反解析语法（不被调用方同名声明或缺失 `import` 破坏）、② 跨模块模板体对实参字段按定义模块判 `E0519` 的元数据传递机制、③ 展开节点 `W0203` 豁免标记、④ 严格单射符号编码与 C99 `static` 标识符转义、⑤ `SpinIterable` 扩展接口与 `@spin error` 挂法；
+3. **新增 AST 节点与 `compiler/src/fv/` 影响核查**：明确列出 `core/ast.ts` 是否新增 `SpinErrorStmt` / `MetaIdentExpr` 及在 `fv/vir_lower.ts` / `fv/call_graph.ts` 所需的最小失败关闭行数（确保严格不碰 `FVM-5` 专用的 `fv/{types,vir,loop_cut,vcgen,smt_emit,solver_proc,index}.ts`）；
+4. **诊断码号与既有门禁影响面**：确认 `R15 §2` 新分配号 `E0356` / `E0521` / `W0309` 均空闲、三段式回指在 `--ai-json` 的字段结构、以及 `spec_corpus` 中原 `E0109` 涉及 `@spin fn` / `@spin for` 的历史语料迁移清单（放入 `impact-predict`）。
+
+---
+
+## 4. 验收标准与门禁要求
+
+1. **常规实施期回归与守卫（按实施 SOP §5 默认不跑 `--full`，`--full` 留给验收线）**：
+   - `node compiler/tools/regress.ts` 全绿（52 / 52，覆盖 `E1`–`E3`、`E5`/`E6`/`E8` 往返、`E9`、`E11`、`E15` `spec_audit`、`E16` `spec_corpus`、`E19` tsc、`E36` `ty_coverage`、`E37`、`E43`、`E49`、`E50` 双后端差分、`E51`/`E52`）；
+   - `node compiler/tools/regress.ts --catalog` 一致；
+   - `node compiler/tools/docs_audit.ts` 退出码 `0`。
+2. **正反例矩阵、双后端等价与撤回变异全覆盖**：
+   - **端到端核心正反例（覆盖 `P-30 v2` §4 `P13`/`P14a`/`P14b`/`P17`～`P19` 及 F.6 全契约）**：
+     - `@spin fn<T>` 无约束模板 + `@spin if T is i32` / `T is MyTrait` + `@spin for $i in 0..4` / `0..=3` + 函数作值实例化 + 固有 `impl` `@spin fn` 方法 + 跨模块 `pub @spin fn`（配 `.jni` 无体签名，多模块同时实例化同一 `(模板, 类型)` 在 C99 `static` 下零符号冲突）；
+     - 视图流与效果联动：经 `@spin fn` 返回局部视图被 `checkOwnership` 精准报 `E0207`、`.spun` 内二次移动 `heap` 值报 `E0201` 且附三段式回指（`.spun` 行 + 模板源行 + 调用点）、`.spun` 内引入 `IO` 效果被 `inferEffects` 报 `E0204`；
+     - F.6 五项共享契约正反例：调用方未导入且含同名遮蔽函数时模板自由名字仍准确调用模板定义模块目标（F.6 #1）；模板内 `own x` 代入 `i64` 不发 `W0203`（F.6 #2）；`A_B` vs `(A, B)` 编码零撞名且手写 `__jn_spin$foo` 被词法拒（F.6 #3）；双绑定 `@spin for $a, $b in 0..4` 报 `E0105`（F.6 #4）；`@spin error("reason")` 在选中分支报 `E0356` 并附三段回指、在死分支静默裁剪（F.6 #5）；
+     - 跨模块可见性与定义处检查（拍板 8A / §3.5 #3）：`pub @spin fn` 引本模块私有函数定义处报 `E0521`；跨模块模板读调用方私有字段报 `E0519`；模板体未声明自由名定义处报 `E0347`；包内从未实例化的 `pub @spin fn` 报 `W0309`；普通泛型 `fn<U>` 调 `@spin fn<T>` 报 `E0344`；
+     - 安全屏障与资源上限：`@spin for` 内 `break`/`continue` 报 `E0355`（内嵌运行期 `while` 无标签 `break` 合法）；递归类型繁殖炸弹 `bomb((x, x))` 达深度 32 报 `E0355`；`@spin for $i in 0..300` 超 256 报 `E0355`；`.jni` 写 `@spin fn` 体 / `@spin for` / `@spin error` 报 `E0105`；
+     - `.spun/` 磁盘产物生命周期单测：确定性排序、手改自动覆盖、无实例清理陈旧文件、`CacheKey` 随 `gc_policy` / `spin.profile` 变化失效；
+     - `spec_corpus` 新增单分支正反例覆盖 `E0356`、`E0521`、`W0309` 及新增 `E0355`/`E0344`/`E0105`/`E0519`/`E0207` 分支；
+     - `E50` 双后端差分覆盖 `@spin fn<T>` + `@spin for` + 跨模块多点实例化（`jrt` ↔ C99 64/32 位逐字节等价）。
+   - **撤回变异自证**：至少执行 6 刀撤回变异（① 撤回自由名字绝对限定打印使调用方同名遮蔽/缺导入用例变红、② 撤回跨模块实参字段按定义模块判 `E0519`、③ 撤回 `MAX_SPIN_INST_DEPTH = 32` 上限拦截、④ 撤回 `@spin for` 禁 `break`/`continue` 屏障、⑤ 撤回 `pub @spin fn` 定义处 `E0521` 私有引用预检、⑥ 撤回 C99 `.spun` 实例 `static` 内部链接导致多 TU 链接冲突），均须被新增测试立刻击杀；
+   - 本批独立 fuzz 种子区间见 `docs/orchestrator/batches/B-20261215-s3-spin-4/fuzz_seeds.json`：`[1003334000, 1003335000]`。
+3. **文档闭环**：
+   - 任务日志 `docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md` 逐项标明“根本解决 / 临时补丁”，如实填写提交态实测数字；
+   - 同步 `docs/design/specs/proposal/spin_metaprogramming_proposal.md` 卷首状态行与 `docs/design/specs/proposal/README.md` `P-30` 行（标注 `S3-Spin-4` 自检通过、待独立验收，`P-30 v2` 全部 4 切片齐备）；
+   - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
