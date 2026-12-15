@@ -85,3 +85,12 @@
    - 核查 diff 仅改 `sema/type_subst.ts`、`backend/lower/mono.ts`、对应测试与 `docs/ledger/compiler.md` / 日志 / 交接汇总，验证修法性质为“根本”；
    - 编写独立留出探针（覆盖 `isize`/`usize` 64 位实跑 + `targetPtrBytes: 4` 32 位单态化与 C99 代码生成、扩展 Trait 方法/静态方法/默认方法/`dyn` 虚表、以及与 `library/std/math/mod.jni` 同构的 `isize { 16 }.is_power_of_two()` / `isize { 17 }.next_power_of_two() == 32` 场景）；
    - 执行撤回变异验证 100% 击杀，跑 `cd compiler && node tools/regress.ts --full --fast`，并在 `docs/ledger/compiler.md` `D487` 状态轨迹追加已验收结论。
+
+---
+
+## 人工决策记录（Q1：开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根）
+
+- **选择：** A（（推荐）扩大本单范围，同批根治 type_subst.ts + mono.ts（含 L1776）+ jrt.ts + decl_check/call_sig.ts，完整交付交接单全部 E49/E50 用例）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-16 00:08:42 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md`

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
+| T-20261215-d487-mono-isize-headkey | D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261215-d487-mono-isize-headkey | [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [流水](runs/T-20261215-d487-mono-isize-headkey.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261215-d487-mono-isize-headkey | 范围变更：开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根 | 待拍板 | — | [decisions/T-20261215-d487-mono-isize-headkey_Q1.md](decisions/T-20261215-d487-mono-isize-headkey_Q1.md) |
+| Q01 | T-20261215-d487-mono-isize-headkey | 范围变更：开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根 | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-d487-mono-isize-headkey_Q1.md](decisions/T-20261215-d487-mono-isize-headkey_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -58,6 +58,12 @@
 - **做了什么**：开工前实测交接单要求补齐的回归用例时，发现除了本单锁定的单态化收集器外，参考运行期和前端检查器也存在同一根因的宿主头键漏规范化问题：参考运行期调用自定义扩展 Trait 方法会直接报错（此前 std.math 能过只是碰巧撞上了同名内建回退），前端检查器也会拒检 isize.mk 这类跨别名静态关联函数。如果不扩大本单修改范围，交接单明确要求的双端差分和静态关联函数测试就无法如实跑通；因此我未动任何代码，先停下请您拍板是按方案 A 同批根治这几处同源缺陷，还是缩小本单测试范围、把另外两处另开台账单。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m5s · 测试耗时 0s · Token 600.1k（in 558.3k / out 41.8k / think 23.6k / cache 7.89M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261215-d487-mono-isize-headkey.md](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [docs/handoff/T-20261215-d487-mono-isize-headkey.md](../../../handoff/T-20261215-d487-mono-isize-headkey.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-16 00:08:42 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-d487-mono-isize-headkey/decisions/T-20261215-d487-mono-isize-headkey_Q1.md](decisions/T-20261215-d487-mono-isize-headkey_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,7 +71,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-d487-mono-isize-headkey · D487：单态化收集器 mono.ts 宿主头键按 ptrBytes 规范化 isize/usize 目标别名
 
-- **结论**：当前等待你拍板（范围变更：开工实测发现 jrt.ts 方法分派与 decl_check/call_sig.ts 静态关联函数存在与 D487 同根）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 9m5s（Agent 9m5s + 测试 0s）
 - **累计 Token 与费用**：agy 600.1k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-d487-mono-isize-headkey.md) · [交接单](../../../handoff/T-20261215-d487-mono-isize-headkey.md) · [详细流水](runs/T-20261215-d487-mono-isize-headkey.md)
