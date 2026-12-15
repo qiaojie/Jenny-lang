@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-p06-2
-- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：94a8fa00
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h31m（Agent 2h35m + 测试 56m1s）；消耗：agy 5.86M · claude 28.12M ($11.48)
+- 工作分支：orch/T-20261215-p06-2-stringbuf-fmt-interp-literals；最新提交：21a06862
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h37m（Agent 2h35m + 测试 1h2m）；消耗：agy 5.86M · claude 28.12M ($11.48)
 
 ## 状态迁移
 
@@ -23,14 +23,15 @@
 | 2026-12-15 17:09:09 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
 | 2026-12-15 17:21:26 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：首轮的问题是 flow.ts 剥掉了外层调用预约，造成健全性缺陷，这个根因已根本修复。本轮只缺两条已落地逻辑的测试锁：sink 两阶段放行，以及 checkAssign 的预约检查。返工清单已写明用例形态和变红要求，实施线照做即可，不需要改代码或改规范。） |
 | 2026-12-15 17:32:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 391c3799 |
+| 2026-12-15 17:39:04 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-p06-2-stringbuf-fmt-interp-literals |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m52s · regress 6m12s · regress --catalog 0s；合计 8m4s
 - verify：通过 @204e27d5（第 1 次，484.2s；regress 52/52）
-- 预检分步耗时：preflight 6s · regress 6m8s · regress --catalog 0s；合计 6m14s
+- 预检分步耗时：preflight 6s · regress 6m10s · regress --catalog 0s；合计 6m16s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 57s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 23s · fuzz --gc-fault 13s；合计 1m34s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173（+2） | 39 | 13 |
 - impact_scan：可比 6175 个，预测外 0 处
