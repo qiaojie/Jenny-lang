@@ -1,0 +1,33 @@
+const PI: f64 = 3.5
+const BIG: i64 = 40
+const FLAG: bool = true
+const LETTER: char = 'a'
+const OTHER: i64 = 5
+const ARR: [3]i64 = [7, 8, 9]
+trait FExt {
+  fn twice(self) -> f64
+  fn plus(self, d: f64) -> f64
+}
+impl FExt for f64 {
+  pub fn twice(self) -> f64 { return self * 2.0 }
+  pub fn plus(self, d: f64) -> f64 { return self + d }
+}
+trait Tag { fn tag(self) -> i64 }
+impl Tag for i64 { pub fn tag(self) -> i64 { return self + 1 } }
+impl Tag for bool { pub fn tag(self) -> i64 { return if self { 5 } else { 6 } } }
+impl Tag for char { pub fn tag(self) -> i64 { return if self == 'a' { 300 } else { 0 } } }
+struct W { v: i64 }
+impl W {
+  pub const ONE: W = W { v: 1 }
+  pub const LIM: i64 = 1000
+  pub fn add(self, o: i64) -> i64 { return self.v + o }
+}
+fn main() -> i64 {
+  var acc: i64 = 0
+  if PI.twice().plus(1.0).twice() == 16.0 { acc = acc + 10000 }
+  acc = acc + BIG.tag() + FLAG.tag() + LETTER.tag()
+  acc = acc + OTHER.tag()
+  acc = acc + ARR.len().as<i64>() + ARR[1]
+  acc = acc + W.ONE.add(W.LIM.tag()) + W.LIM.wrapping_add(1000)
+  return acc
+}

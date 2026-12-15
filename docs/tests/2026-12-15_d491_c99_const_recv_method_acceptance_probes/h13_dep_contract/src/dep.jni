@@ -1,0 +1,30 @@
+# dep
+
+```jenny_decl
+module dep
+pub const LETTER: char = 'a'
+pub const PI: f64 = 3.5
+pub struct Fast { pub v: i64 }
+pub struct TOP { pub v: i64 }
+pub trait Tag { fn tag(self) -> i64 }
+impl Tag for char { pub fn tag(self) -> i64 }
+impl Tag for f64 { pub fn tag(self) -> i64 }
+pub struct Lim { pub hi: i64 }
+impl Lim {
+  pub const TOP: Lim = Lim { hi: 10 }
+  pub const CH: char = 'a'
+  pub fn cap(self) -> i64
+}
+pub enum Mode { Fast, Safe }
+impl Mode { pub fn code(self) -> i64 }
+pub fn chk(x: i64) -> i64
+  requires PI.tag() == 7
+  requires LETTER.tag() == 300
+  requires Lim.CH.tag() == 300
+  requires char.MAX.tag() == 1
+  requires f64.MAX.tag() == 7
+  requires Mode.Fast.code() == 10
+  requires x <= Lim.TOP.cap()
+  requires x <= Lim.TOP.hi
+  ensures result == x + Lim.TOP.hi
+```

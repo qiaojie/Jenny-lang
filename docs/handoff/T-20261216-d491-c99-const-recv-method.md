@@ -105,3 +105,14 @@
   - 导出副本撤回变异自证：**4 / 4（100%）**击杀（`M1` 仅撤 `emit_call` 入口守卫、`M2` 仅撤 `emit_agg` 入口守卫、`M3` 撤入口+`isSelf` 过滤、`M4` 撤入口+惰性实参，每一刀均同时击杀 `E49` 与 `E50`）。
   - 文档审计：`node compiler/tools/docs_audit.ts` 退出码 `0`。
 - **已知未做 / 交接提醒**：当前 Linux `aarch64` 宿主无 32 位原生 C 工具链，32 位覆盖由 `targetPtrBytes: 4` 单态化与 C99 代码生成验证；真 32 位原生编链运行由用户在 Windows 宿主补测。请独立验收线重点抽检跨模块限定常量、关联常量、无载变体与副作用单次求值留出探针。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance`，2026-12-16；验收对象 `041c26ba`（实现提交 `fe75b1c11`）
+- **报告**：[`2026-12-15_d491_c99_const_recv_method_acceptance.md`](../tests/2026-12-15_d491_c99_const_recv_method_acceptance.md)；留出探针 [`2026-12-15_d491_c99_const_recv_method_acceptance_probes/`](../tests/2026-12-15_d491_c99_const_recv_method_acceptance_probes/README.md)
+- **真实阻塞场景**：用 `orch/T-20261215-s1-1-math-mod` 的 `std.math` 跑 `std_test --stage preflight`，待验树 PASS（C99 蓝图 2/2，带 ASan/UBSan），基线报 `MISSING_SELF_RECV`（`mod.jni:258:10`）。
+- **实测摘要**：主控 `regress --full --fast` 52/52、`impact_scan` 预测外 0、fuzz 种子 `673304000` 健全性缺陷 0；留出探针待验树 13/13、基线 0/13；实施方 4 刀撤回变异全部复现，验收自加 5 刀中 1 刀击杀、4 刀存活（都是冗余防线，依据见报告 §5）。
+- **修法性质**：根本 3 项，补丁 0 项，临时措施 0 项。
+- **台账**：`D491` → 已验收（根本）；没有新登记条目。
+- **留给后续**：真 32 位原生编译运行由用户在 Windows 宿主补测；未定型契约 AST 的兜底只覆盖模块常量，现有流程走不到（报告“需留意事项”第 2 条）。

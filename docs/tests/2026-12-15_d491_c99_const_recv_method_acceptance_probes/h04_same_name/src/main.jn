@@ -1,0 +1,11 @@
+import d491h4.a
+import d491h4.b
+trait Tag { fn tag(self) -> i64 }
+impl Tag for i64 { pub fn tag(self) -> i64 { return self + 1 } }
+fn loc(k: i64) -> i64 {
+  val org: i64 = k
+  return org.tag()
+}
+fn main() -> i64 {
+  return a.K.tag() + b.K.tag() + a.Fast.code() + b.Mode.Fast.code() + b.K2.K.tag() + a.ORG.p1 + loc(3000000)
+}

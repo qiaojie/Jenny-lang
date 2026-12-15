@@ -1,0 +1,17 @@
+trait MkS { fn same() -> i64 }
+trait InstS { fn same2(self) -> i64 }
+enum Sh { U, V(i64) }
+impl Sh {
+  pub const ZERO: i64 = 3
+  pub fn new(x: i64) -> Sh { return Sh.V(x) }
+  pub fn get(self) -> i64 { return match self { Sh.U -> 1
+   Sh.V(n) -> n } }
+}
+impl MkS for i64 { pub fn same() -> i64 { return 20 } }
+impl InstS for i64 { pub fn same2(self) -> i64 { return self } }
+type SA = Sh
+fn main() -> i64 {
+  val s: String = String.from_str("abc")
+  val b: i64 = f64.from_bits(0).as<i64>()
+  return Sh.U.get() + Sh.new(100).get() + SA.new(200).get() + Sh.V(4000).get() + Sh.ZERO.same2() + i64.same() + s.len().as<i64>() + b
+}

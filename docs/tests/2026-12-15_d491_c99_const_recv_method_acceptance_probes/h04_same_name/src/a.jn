@@ -1,0 +1,5 @@
+module a
+pub const K: i64 = 5
+pub struct Fast { pub v: i64 }
+impl Fast { pub fn code() -> i64 { return 900 } }
+pub const ORG: (i64, i64) = (1, 2)

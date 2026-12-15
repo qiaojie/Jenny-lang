@@ -1,0 +1,15 @@
+import d491h2.lib.{TAU, FExt, Mode, Pt, LErr}
+type MA = Mode
+type PA = Pt
+type FA = f64
+type EA = LErr
+fn main() -> i64 {
+  var acc: i64 = 0
+  if TAU.half() == 3.125 { acc = acc + 1000 }
+  if FA.MAX.half() > 1e300 { acc = acc + 2000 }
+  acc = acc + Mode.Fast.code() + MA.Safe.code() + MA.Lvl(7).code()
+  acc = acc + Pt.ORG.sum() + PA.ORG.x + PA.ORG.sum()
+  if LErr.Gone.message().len() > 0 { acc = acc + 10000 }
+  if EA.Gone.message().len() > 0 { acc = acc + 20000 }
+  return acc
+}

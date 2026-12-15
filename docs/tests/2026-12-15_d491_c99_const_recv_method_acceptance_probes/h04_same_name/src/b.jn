@@ -1,0 +1,8 @@
+module b
+pub const K: i64 = 70
+pub enum Mode { Fast, Safe }
+impl Mode { pub fn code(self) -> i64 { return match self { Mode.Fast -> 10000
+ Mode.Safe -> 20000 } } }
+pub struct K2 { pub v: i64 }
+impl K2 { pub const K: K2 = K2 { v: 600000 }
+ pub fn tag(self) -> i64 { return self.v } }
