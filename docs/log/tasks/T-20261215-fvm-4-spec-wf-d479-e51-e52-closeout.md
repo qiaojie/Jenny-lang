@@ -5,8 +5,8 @@
 - **所属批次**：`B-20261215-fvm-4`（形式化验证 Phase 1 MVP 第 5 刀收官单；与 `B-20261215-p06-2` 物理 0 文件重叠并行）
 - **工作分支**：`orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`
 - **基准 `HEAD`**：`1ee7577ce`（对照基准：`develop` @ `37f12f193`，已确认 `develop` 为 `HEAD` 祖先，前置 `FVM-3b` `fcb5c18d3` 与加固细化方案 `v2.1` `1a70ef875` 均已合入）
-- **代码实现提交**：`52cd6b0bc`（`orchestrator.ts verify` 入账锚点）
-- **执行方**：`agy-code`（实施线，第 0 步 + 编码实施）
+- **代码实现提交**：`52cd6b0bc`（首轮实现）/ `541ee6a85`（返工轮补锁与文档对齐，`orchestrator.ts verify` 入账锚点）
+- **执行方**：`agy-code`（实施线，第 0 步 + 编码实施 + 返工轮）
 - **交接单**：[`docs/handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md`](../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 - **权威上位依据**：
   - [`fv_hardening_and_contract_audit_design.md v2.1`](../../design/tools/fv_hardening_and_contract_audit_design.md)（已整案拍板 `FVH-Q1`～`FVH-Q8` 含 `FVH-Q7 = b`：重点 §1.2、§1.4、§2.1 组件 1B / `Fm2` / `Fm6`、§3 `FVM-4` 范围、§4 裁定表、附录 C/D `RC2` / `RC3`）
@@ -350,7 +350,7 @@ flowchart TD
   - `loop_cut.ts` (L8) → `{types, vir}`；`vcgen.ts` (L9) → `{types, vir}`；`smt_emit.ts` (L10) → `{types, vir, vcgen}`；`solver_proc.ts` (L11) → `{types, smt_emit}`；`counterexample.ts` (L12) → `{types, vir, vcgen}`；`index.ts` (L13) → 顶层编排。
   - **结论**：严格有向无环图，0 值循环、0 类型循环、0 向上边。
 
-### 7.5 导出副本 10 刀撤回变异实测（`git archive 52cd6b0bc` 临时目录，零触碰工作区）
+### 7.5 导出副本撤回变异实测（首轮 10 刀 `52cd6b0bc` + 返工 4 刀 `541ee6a85`，零触碰工作区）
 
 | 刀 | 撤回内容 | 实跑套件 | 实测结果 |
 | :-: | :--- | :---: | :--- |
@@ -364,8 +364,12 @@ flowchart TD
 | ⑧ | 撤回 `vir_lower.ts` `&&`/`||` 短路前件守卫（`wf(B)` 直接并入） | `E52` | **KILLED**（退出码 1，`短路 spec_wf 零误报正例锁` 变红：66/67） |
 | ⑨ | 撤回 `loop_cut.ts` `Fm6` 隐式不变式 Base 断言 | `E51` | **KILLED**（退出码 1，`loop_cut` 结构锁 #22 变红） |
 | ⑩ | 将 `loop_cut.ts` `wf0_i` 断言从 `bodyBlock` 移至循环头（`cond` 前） | `E52` | **KILLED**（退出码 1，`decreases 退出态门控 wf0_i` 锁变红） |
+| ⑪ | 返工补测（`541ee6a85`）：撤回 `vir_lower.ts` 规约 `if` else 分支 `wf` 汇入 | `E52` | **KILLED**（退出码 1，`分支 spec_wf 负例` 锁变红：68/69） |
+| ⑫ | 返工补测（`541ee6a85`）：撤回 `vir_pat.ts` 规约 `??` 回退臂 `wf` 汇入 | `E52` | **KILLED**（退出码 1，`分支 spec_wf 负例` 锁变红：68/69） |
+| ⑬ | 返工补测（`541ee6a85`）：撤回 `vir_pat.ts` 规约 `match` 臂体 `wf` 汇入 | `E52` | **KILLED**（退出码 1，`分支 spec_wf 负例` 锁变红：68/69） |
+| ⑭ | 返工补测（`541ee6a85`）：撤回 `vir.ts#inferMathBitWidth` `/` 结果位宽 `l.bits + 1 → l.bits` | `E52` | **KILLED**（退出码 1，`RC2 除法位宽` 锁变红：68/69） |
 
-**汇总**：**10 / 10 全部击杀（0 幸存）**。
+**汇总**：**14 / 14 全部击杀（0 幸存）**。
 
 ### 7.6 提交态全量门禁实测（锚点提交 `52cd6b0bc`）
 
@@ -386,13 +390,25 @@ flowchart TD
 - **台账与提案同步**：`docs/ledger/compiler.md` `D479` 已标 `待验收`；`P-41` 提案卷首、总表 `README.md` 与 `formal_verifier_mvp_design.md` 状态行均已同步为“自检通过，待独立验收”。
 - **独立验收提醒**：本单触及 `compiler/tools/regress.ts`（`E16X_FULL_TRIGGERS`），独立验收将自动升档运行 `regress --full` 5 遍交叉校验，并复核 `D479` 留出探针与无 Z3 跳过路径。
 
+### 7.8 返工轮补锁与提交态实测（锚点提交 `541ee6a85`，全部 5 项返工清单闭环）
+
+1. **改动清单（均属测试补强与文档口径修正，未改动编译器实现）**：
+   - `compiler/tests/fv/z3_soundness_tests.ts`：新增 2 组锁（#68 分支 `spec_wf` 负例锁，取自 `b04_branch_wf_negative.jn` 覆盖 `if` else 分支、`??` 回退臂与 `match` 臂体未守卫除零；#69 `RC2` 除法位宽锁，取自 `c13_min_div_neg1.jn` 覆盖 `x = i64.MIN` 下 `invariant x / -1 > 0` 双档证毕与 `< 0` 双档证伪）；
+   - `docs/design/specs/tests/regression_catalog.md`：更新 `E52` 目标与基线实测为 **69 / 69 通过**；
+   - `docs/design/specs/proposal/README.md`：`P-41` 行恢复既有的 4 段“→ 本单部分已验收（报告 …）”轨迹，并在单元格末尾追加 `FVM-4` 待独立验收状态；
+   - `.agents/skills/jenny-coding/SKILL.md`：将 `` `for` ranges auto-derive `decreases` `` 改为 `` `for` ranges need no explicit `decreases` ``。
+2. **返工轮提交态门禁实测（`541ee6a85`）**：
+   - **`node tools/orchestrator.ts verify`**（已入账，耗时 **530.5s**，退出码 `0`）：`preflight` 通过（`impact_scan` 0 预测外变化、`patch_census` `S=108 F=45 T=7 R=214 W=171 K=39 G=13` 零增量、`formal/` 跳过）、`regress` **`52 / 52 项通过`**（`E51` **24 / 24**，`E52` **69 / 69** [Z3 5.4.1，非线性 5 目标 4/1/0]）、`regress --catalog` 一致（314/314）。
+   - **导出副本 4 刀新增撤回变异实测**（`git archive 541ee6a85`，详见 §7.5 ⑪～⑭）：**4 / 4 全部击杀**（累计 14 / 14 全部击杀）。
+
 ---
 
 ## 需留意事项（告知）
 
 1. **基线隐藏 sort 风险顺手根治（同源）**：在 `vir.ts` 引入内部 `VirMathIntType` 承载循环 `d0_i` 与函数 `$fn_dec0_i`，同步根治了基线 `loop_cut.ts` / `vir_lower.ts` 在 `BitVec` 档将数学度量赋给固定位宽 `(_ BitVec 64)` 的潜在 Z3 sort 失配（已含 `--target-bits=32` `isize`/`usize` 实跑锁）。
 2. **`std.slice.ops` 目标数微调（纯增量良构性检查）**：接入 `spec_wf` + `Fm2` + `Fm6` 后，`std.slice.ops` 副本实证 6 个公开函数 64/32 位目标数由 `(6, 12, 6, 7, 6, 3)` 变为 `(7, 11, 6, 7, 7, 5)`（`reverse` 因 `Fm2` 删收尾冗余非负减 1，`chunks_mut`/`split_at`/`split_first_mut` 因 `spec_wf` 增 1–2），全部在 7–22ms 内 100% 证毕。
-3. **本批次 Fuzz 种子未消耗**：本单不触碰检查器与 `jrt`，未消耗 `docs/orchestrator/batches/B-20261215-fvm-4/fuzz_seeds.json` 号段（`allocations` 仍为空），未改动全局 `docs/tests/fuzz_seeds.json`。
+3. **本批次 Fuzz 种子说明**：独立验收轮已分配 `278148000`（`docs/orchestrator/batches/B-20261215-fvm-4/fuzz_seeds.json`）；实施线未额外分配新种子，未改动全局 `docs/tests/fuzz_seeds.json`。
+4. **返工轮 `E12` 并发期瞬时抖动记录**：返工轮首次运行 `orchestrator.ts verify` 时 `E12`（`tests/surface/run_tests.ts`）并发期曾瞬时异常退出（未打印测试失败项，仅输出 `Node.js v26.12.1`）；单跑 `E12` 32/32 通过且未改任何代码重跑 `orchestrator.ts verify` 即 52/52 全绿入账。
 
 ## 流程摩擦
 

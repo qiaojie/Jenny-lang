@@ -190,3 +190,28 @@
   4. `docs/design/specs/proposal/README.md` `P-41` 行恢复被整段改写删掉的既有“→ 本单部分已验收（报告 …）”轨迹，本单状态改为末尾追加；
   5. （可选）`SKILL.md` 把 “`for` ranges auto-derive `decreases`” 改为 “`for` ranges need no explicit `decreases`”。
 - **台账**：`D479` 本轮不追加已验收轨迹；fuzz 种子 `278148000` 的类型缺陷为既有 `D364` 同根实例，已追加到 `D364` 状态轨迹，不计入本单。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方 / 日期**：`agy-code`（2026-12-15，返工轮）
+- **核心提交**：`541ee6a85`（测试补锁 + 目录/提案/Skill 同步，已由 `node tools/orchestrator.ts verify` 入账）
+- **任务日志**：[`docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md`](../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
+
+### 返工清单逐项闭环（5 / 5 全部完成）
+1. **`E52` 分支 `spec_wf` 负例锁**：在 `compiler/tests/fv/z3_soundness_tests.ts` 补齐取自 `b04_branch_wf_negative.jn` 的三条分支未守卫除零负例（`if` else 分支、`??` 回退臂、`match` 臂体，本体恒真，均断言报 `spec_wf` 证伪）。
+2. **`E52` `RC2` 除法位宽锁**：在 `compiler/tests/fv/z3_soundness_tests.ts` 补齐取自 `c13_min_div_neg1.jn` 的四函数双档锁（`x = i64.MIN` 下 `invariant x / -1 > 0` 在 Int/BitVec 双档证毕、`< 0` 双档证伪）；同步更新 `regression_catalog.md` `E52` 基线为 **69 / 69 通过**。
+3. **4 刀新增撤回变异实测（`git archive 541ee6a85` 导出副本，记录于日志 §7.5 ⑪～⑭）**：
+   - ⑪ 撤回 `vir_lower.ts` `if` else 分支 `wf` 汇入 → `E52` **KILLED**（68/69）；
+   - ⑫ 撤回 `vir_pat.ts` `??` 回退臂 `wf` 汇入 → `E52` **KILLED**（68/69）；
+   - ⑬ 撤回 `vir_pat.ts` `match` 臂体 `wf` 汇入 → `E52` **KILLED**（68/69）；
+   - ⑭ 撤回 `vir.ts#inferMathBitWidth` `/` 结果位宽 `l.bits + 1 → l.bits` → `E52` **KILLED**（68/69）；
+   - 累计 **14 / 14 刀撤回变异全部击杀**。
+4. **`docs/design/specs/proposal/README.md` `P-41` 行**：恢复既有 4 段“→ 本单部分已验收（报告 …）”轨迹，并在单元格末尾追加 `FVM-4` 待独立验收状态。
+5. **`.agents/skills/jenny-coding/SKILL.md`**：将 `` `for` ranges auto-derive `decreases` `` 改为 `` `for` ranges need no explicit `decreases` ``。
+
+### 返工提交态实测摘要（锚点 `541ee6a85`）
+- **`node tools/orchestrator.ts verify`**：✅ 通过（530.5s，已入账）——`regress` **`52 / 52 项通过`**（`E51` 24/24，`E52` 69/69 [Z3 5.4.1，非线性 5 目标 4/1/0]）、`--catalog` 一致（314/314）、`impact_scan` 0 预测外变化、`patch_census` `S=108 F=45 T=7 R=214 W=171 K=39 G=13` 零增量。
+- **物理边界核查**：本轮仅修改测试与文档文件，零改动编译器实现与红线外路径。
