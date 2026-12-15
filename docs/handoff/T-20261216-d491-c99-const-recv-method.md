@@ -83,3 +83,25 @@
    - 核查 diff 与补丁指标，验证修法性质为“根本”；
    - 编写独立留出探针（覆盖模块常量、跨模块限定常量、标量/结构体关联常量、枚举/错误无载变体作接收者调扩展/固有/内建方法、带副作用实参恰好求值一次、结构体常量字段访问、泛型 `T.default()`/`T.mk()` 静态调用不退化、以及 `targetPtrBytes: 4` 32 位代码生成）；
    - 执行撤回变异验证 100% 击杀，跑 `cd compiler && node tools/regress.ts --full --fast`，并在 `docs/ledger/compiler.md` `D491` 状态轨迹追加已验收结论。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方 / 分支**：`agy-code` / `orch/T-20261216-d491-c99-const-recv-method`（对照基准 `develop` @ `0976e91ca`）
+- **核心提交**：
+  - 实现与测试：`fe75b1c11`（改动 8 文件，+808 / -47 行）
+  - 台账推进（`verify` 锁定提交）：`5f8a528ac`（[`docs/ledger/compiler.md`](../ledger/compiler.md#d491) `D491` 短状态更新为 `待验收` 并追加状态轨迹）
+  - 任务日志：[`docs/log/tasks/T-20261216-d491-c99-const-recv-method.md`](../log/tasks/T-20261216-d491-c99-const-recv-method.md)
+- **根本修法摘要（根本 3 项 / 补丁 0 项 / 临时措施 0 项）**：
+  1. **静态类型头单一入口收口**：在 `compiler/src/backend/c99/emit_common.ts` 新增 `tryExtractStaticTypeHead(ctx, e)`，统一排除已由类型检查器定型为值表达式的节点（`e.ty !== undefined`，覆盖模块常量、关联常量、枚举/错误无载变体、局部/静态变量、const 泛型参数等），并对未定型的 `.jni` 蓝图契约 AST 兜底排除局部遮蔽、const 泛型参数与模块常量头；`emit_call.ts` `2b` 与 `emit_agg.ts` `2` 全部切至该单一入口并删去尾部重复 `isModuleConstHead` 判据。
+  2. **纵深防线 ①（方法单态查找静态/实例契约区分）**：`emit_call.ts#tryFindMonoMethod` 增加 `callKind: "any" | "static" | "instance"` 参数过滤 `decl.params[0]?.isSelf`，`2b` 严格只匹配 `"static"`（严禁命中带 `self` 实例方法），`2c` 只匹配 `"instance"`。
+  3. **纵深防线 ②（消除落空回退前实参提前求值）**：将 `emit_call.ts` `2b` 的实参求值与返回类型获取封装为惰性回调传入 `emit_domains.ts#tryEmitBumpArenaStaticCall` 与 `emit_builtin.ts#tryEmitBuiltinStaticCall`，仅在确认命中具体静态内建分支后才发射实参求值语句，返回 `null` 前零语句发射。
+- **提交态实测结果（全部基于 `5f8a528ac` / `fe75b1c11`）**：
+  - G2 先红：`E49` T23 1/9 通过（8/9 失败：7 项 `[MISSING_SELF_RECV]` + Case 5 `[GC_EXPR_DUPLICATE_EMIT]`）；`E50` `G5:D491-const-recv-method` 0/1 通过（`[MISSING_SELF_RECV]`）。
+  - G3 局部验证：`npm run typecheck` 0 错误；`d491_const_recv_method_tests.ts` **9 / 9 通过**（64 位 `jrt ↔ C99` 均 `auditLiveAllocs == 0`，32 位 `targetPtrBytes: 4` 零错误生成）；`c99_diff.ts --filter D491 --sanitize`（Clang+ASan/UBSan/LSan）1/1 通过；`JENNY_CC=gcc c99_diff.ts --filter D491` 1/1 通过；`E49` **23 / 23 通过**。
+  - G4 主控自检 `node tools/orchestrator.ts verify`（`5f8a528a`，577.3s）：**✅ 通过**（`preflight` 通过、`impact_scan` 0 预期外差异、`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13` 全 7 项 **0 净增**、`formal_check` 跳过、`regress` **52 / 52 全绿**、`regress --catalog` **一致**）。
+  - 导出副本撤回变异自证：**4 / 4（100%）**击杀（`M1` 仅撤 `emit_call` 入口守卫、`M2` 仅撤 `emit_agg` 入口守卫、`M3` 撤入口+`isSelf` 过滤、`M4` 撤入口+惰性实参，每一刀均同时击杀 `E49` 与 `E50`）。
+  - 文档审计：`node compiler/tools/docs_audit.ts` 退出码 `0`。
+- **已知未做 / 交接提醒**：当前 Linux `aarch64` 宿主无 32 位原生 C 工具链，32 位覆盖由 `targetPtrBytes: 4` 单态化与 C99 代码生成验证；真 32 位原生编链运行由用户在 Windows 宿主补测。请独立验收线重点抽检跨模块限定常量、关联常量、无载变体与副作用单次求值留出探针。
