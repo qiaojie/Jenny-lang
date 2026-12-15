@@ -49,7 +49,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261215-s1-1-cmp-mod | 规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定 | 已拍板 | 选 B：已在 origin/std/s1-1-cmp-math修复冻结蓝图 | [decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md) |
 | Q02 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md) |
-| Q03 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 待拍板 | — | [decisions/T-20261215-s1-1-math-mod_Q2.md](decisions/T-20261215-s1-1-math-mod_Q2.md) |
+| Q03 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 A：先暂停 | [decisions/T-20261215-s1-1-math-mod_Q2.md](decisions/T-20261215-s1-1-math-mod_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -225,6 +225,12 @@
 - **做了什么**：编码器诚实中止并上报问题：[SPEC_FRICTION] C99 backend lacks lowering for trait extension method calls on primitive scalar receivers ([BUILTIN_METHOD_UNSUPPORTED] on i64.is_power_of_two) — The current library/std/math/mod.jn already faithfully implements all 18 extension trait impl blocks declared in library/std/math/mod.jni (IntMathExt for i8/i16/i32/i64/u8/u16/u32/u64, SignedMathExt for i8/i16/i32/i64, UnsignedMathExt for u8/u16/u32/u64, and FloatMathExt for f32/f64) and passes C1 static checks (0 errors, 0 warnings), C2 jrt blueprint tests (2/2), C3 safety, C4 revdeps (1/1), C5 budget (allocs=0), and R-Std-7. However, C6 (--backend=c99 64-bit) fails at the blueprint test call site library/std/math/mod.jni:244:10 with '[BUILTIN_METHOD_UNSUPPORTED] C99-2a 暂不支持 i64.is_power_of_two（目标阶段 C99-2a）：未支持的实例方法调用：is_power_of_two'. Because the C99 backend dispatches dot-call methods on primitive numeric scalar receivers solely against its built-in scalar method table instead of lowering trait impl methods (affecting SignedMathExt, IntMathExt, UnsignedMathExt, and FloatMathExt calls in mod.jni), this cannot be resolved by editing library/std/math/mod.jn alone; the C99 codegen backend must be updated to support trait extension method dispatch on primitive scalar types (or the frozen blueprint / C6 gate must be adjusted).
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 51s · 测试耗时 0s · Token 48.6k（in 41.8k / out 6.9k / think 6.4k） · 1 轮
 - **相关产出**：提交 `9083509e` · [docs/log/tasks/T-20261215-s1-1-math-mod.md](../../../log/tasks/T-20261215-s1-1-math-mod.md)
+
+#### 步骤 7：人工决策 Q2（选 A）（2026-12-16 01:46:07 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：先暂停。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-math-mod_Q2.md](decisions/T-20261215-s1-1-math-mod_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
