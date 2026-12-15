@@ -149,6 +149,7 @@
 | [**D488**](#d488) | `jrt` 参考执行不按目标字长建模 `isize`/`usize`（`RuntimeOptions` 无 `targetPtrBytes`，`normHead` 与整数宽度固定按 64 位）：`run --target-bits=32` 下 `isize` 实参传入 `i32` 形参报 illtyped、经 `isize` 调用 `impl … for i32` 报“未定义的方法”、`isize { 2147483647 } + isize { 1 }` 不报溢出；`D487` 后 `jrt` 方法表按固定 64 位并桶，仅 32 位合法的“同一 Trait 同时 `impl … for isize` 与 `impl … for i64`”程序在 32 位 `jrt` 下由通过变为误分派 | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f1_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)）；前三项 merge-base `80ee7103` 基线 1:1 复现，误分派一项为本单使其显现 | `compiler/runtime/jrt.ts`（`normHead` / `intInfo` / 运行期整数宽度）+ `compiler/src/backend/js/{run,gen}.ts`（目标字长未下传运行时、字典头固定 `isize→i64`） | 🟡 Minor | 开放 | 待排期（32 位 `jrt` 建模；当前 32 位覆盖以 C99 单态化 / 代码生成为准） |
 | [**D489**](#d489) | C99 后端：`dyn Trait` 擦除时，若 Trait 含签名提及 `Self` 的方法（返回 `Self` / `Self?`，或静态关联函数 `fn mk(v: Self) -> Self`），即使只经 `dyn` 调用不涉 `Self` 的方法，也编译失败关闭 `LAYOUT_UNRESOLVED`“无法解析类型 `Self` 的物理布局”；`check` 与 `jrt` 均通过 | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f2_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线以 `u64` / `i64` 1:1 复现（与 `isize` 无关） | `compiler/src/backend/lower/mono.ts`（`recordVTable` 方法槽收集）+ `backend/c99` 虚表布局 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；需先按 `R03` 确认含 `Self` 方法的 `dyn` 兼容口径） |
 | [**D490**](#d490) | 标量构造表达式直接擦除进栈 `dyn` 绑定（`val d: dyn E = u64 { 64 }`）检查器零诊断放行，`jrt` 随后经 `d` 调用报 `[UAF] 位置 <临时> 的存储已释放`，C99（含 ASan/UBSan/LSan）正常；同形的结构体构造 `val d: dyn E = P { v: 64 }` 检查器报 `E0207` | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f3_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线 1:1 复现（与 `isize` 无关） | `compiler/src/verify/ownership`（栈 `dyn` 擦除临时判定）或 `compiler/src/backend/js/gen.ts`（标量构造擦除落语句临时） | 🟡 Minor | 开放 | 待排期（基线既有；需按 `P-25 §3` 判定标量构造是否按字面量取静态头，再定检查器补 `E0207` 还是 `jrt` 去临时） |
+| [**D491**](#d491) | C99 后端 `emit_call.ts` `2b` 静态类型头分支拦截模块常量（`PI.to_degrees()` / `mod.PI.to_degrees()`）、关联常量（`f64.MAX.to_degrees()` / `S.K.m()`）与枚举/错误无载变体（`Ordering.Less.m()`）等非局部变量值接收者，且 L842 `tryFindMonoMethod` 未过滤 `isSelf` 实例方法直接传 `recv = null` 触发 `[MISSING_SELF_RECV]` 崩溃；同分支 L850–853 在未确认命中内建静态方法前即求值 `e.args`，落空回退 `2c` 会二次求值实参（阻塞 `std.math` 批次 S1-1 `T-20261215-s1-1-math-mod`） | `B-20261215-s1-1` `T-20261215-s1-1-math-mod` 合入 `D487` 后实测（`std/s1-1-cmp-math` 分支 `library/std/math/mod.jni:258` `PI.to_degrees().approx_eq(180.0, 1e-12)` 在 C99 报 `MISSING_SELF_RECV`） | `compiler/src/backend/c99/emit_call.ts`（L771–884 `2b` 静态/实例分流与实参求值时机）+ `compiler/src/backend/c99/emit_agg.ts`（L152–246 同类 `staticPath` 入口守卫复核） | 🟡 Minor | 已排单 | `B-20261216-d491-c99-const-recv-method`（`T-20261216-d491-c99-const-recv-method`，阻塞 `S1-1 std.math` 收尾） |
 
 ## 条目详情
 
@@ -2047,6 +2048,26 @@
 - **状态轨迹**：
   - 开放（2026-12-16 `claude-acceptance` 于 `T-20261215-d487-mono-isize-headkey` 验收登记；merge-base `80ee7103` 基线 1:1 复现）
 
+### D491
+
+> **C99 后端 `emit_call.ts` `2b` 静态类型头分支劫持常量/无载变体等值接收者并误以 `recv = null` 调用实例方法报 `MISSING_SELF_RECV`（且存在落空二次求值实参风险）**
+
+- **来源**：`B-20261215-s1-1` 任务 `T-20261215-s1-1-math-mod` 合入 `D487` 修复后在 worktree 实测（`std/s1-1-cmp-math` 分支 `library/std/math/mod.jni:258` `PI.to_degrees().approx_eq(180.0, 1e-12)` 报 `[MISSING_SELF_RECV]`）；经 `node tools/ledger_seq.ts alloc D 1 --task T-20261216-d491-c99-const-recv-method` 领号
+- **归属**：`compiler/src/backend/c99/emit_call.ts`（L771–884 `2b` 静态类型头调用分流、`tryFindMonoMethod` 静态/实例区分、`bArgs` 求值时机）+ `compiler/src/backend/c99/emit_agg.ts`（L152–246 同类 `tryExtractStaticTypePath` 值接收者入口复核）
+- **运行违例**：否（C99 代码生成阶段失败关闭报 `MISSING_SELF_RECV`；但若落入 `2b` 内建静态探测落空回退 `2c`，L850–853 提前求值的实参会触发二次求值；`jrt` 正常通过）
+- **现象**：
+  1. `emit_call.ts` L771 的 `tryExtractStaticTypePath(targetExpr)` 匹配任意非局部变量的 `IdentExpr` / `FieldExpr` 链——模块常量（`PI`、`mod.PI`）、关联常量（`f64.MAX`、`S.K`）、枚举/错误无载变体（`Ordering.Less`、`MyErr.V`）均无局部绑定，全部进入 `2b` 静态类型头分支；
+  2. `2b` L835 取 `hostTy = e.inst.call.recvTy`（此处为接收者值类型 `f64`），L842 调 `tryFindMonoMethod` 未过滤 `userStatic.decl.params[0]?.isSelf === true`，直接命中实例方法 `FloatMathExt.to_degrees(self: f64)` 并以 `recv = null` 调 `emitCallWithNamedReorder`，抛出 `[MISSING_SELF_RECV] C99 代码生成内部失败关闭：实例方法 to_degrees 缺少接收者`；
+  3. L874 的 `isModuleConstHead` 写在 L842 与 L850 之后，既拦不住 L842 的 `MISSING_SELF_RECV`，也拦不住 L850–853 在未确认命中静态调用前就提前发射实参求值语句 `bArgs`（若随后回退到 `2c` 会导致实参被二次求值）。
+- **复现**：构造独立程序声明 `pub const PI: f64 = 3.141592653589793`、`trait Ext { fn double(self) -> f64 }`、`impl Ext for f64 { pub fn double(self) -> f64 { return self * 2.0 } }`，在 `main` 中调用 `PI.double()`（或 `f64.MAX.double()` / `Ordering.Less.m()` / `PI.clamp(0.0, side_effect())`），`jenny run --backend=c99` 报 `MISSING_SELF_RECV`（或实参二次求值），`jrt` 通过。
+- **修法 / 关闭条件**：
+  1. 在 `emit_call.ts` `2b` 入口按类型检查器权威标记排除值接收者（`targetExpr.ty !== undefined` 或已知模块常量 `isModuleConstHead`）——模块常量、关联常量、枚举/错误无载变体一律直通 `2c` 实例方法分派（同时保持 `T.default()` / `T.make()`、`Struct.new()`、`Enum.Variant(...)`、`Err.Variant(...)`、`BumpArena.new(...)`、`i64.mk(...)` 等 `targetExpr.ty === undefined` 静态头路径零退化）；
+  2. `2b` 纵深防线：`userStatic` 仅放行非实例方法（`!(userStatic.decl.params[0]?.isSelf === true)`），且 `2b` 绝不在未确认命中静态目标前发射实参求值语句（消除落空回退 `2c` 的实参二次求值漏洞）；
+  3. 同类路径同步复核 `emit_agg.ts` L152–246（结构体/元组模块常量与无载变体上的成员访问 `CONST_S.field` / `mod.CONST_S.field` 不误入静态类型头路径）；
+  4. 补齐 `E50`（`jrt ↔ C99` 黄金差分，覆盖模块常量、跨模块限定常量、标量/结构体关联常量、枚举/错误无载变体作接收者调扩展/固有/内建方法、以及含副作用实参恰好求值一次锁）且撤回变异击杀后关闭。
+- **状态轨迹**：
+  - 开放 / 已排单（2026-12-16 `agy-design` 登记并起草修复批 `B-20261216-d491-c99-const-recv-method` / `T-20261216-d491-c99-const-recv-method`）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
@@ -2055,6 +2076,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
 | **T23** | `T-20261210-std-found-3-std-test-gates`（`Std-Found-3`，第 0 步核对补充 6） | `tools/std_test/c99_gate.ts`（`prepareHoldoutC99Input` 路径 3，约第 182–290 行） | 仓外无清单 `--holdout` 探针导入非 `std` 自定义包时，工具侧按物理行号重解析探针各段，借用目标包上下文逐段跑 `checkModuleReport` 注入类型标注，再与目标 `coreFiles` 合并送入 `runC99BlueprintTests`（`entryBlueprintFiles` 只放探针段） | `Std-Found-3` 并行红线禁改 `compiler/src/`，编译器 `prepareCheckedCoreProgram` 没有“借用指定包上下文”的官方入口，只能在工具侧复刻一段装配流程（平行装配路径） | `compiler/src/` 解禁后，`check_file.ts#prepareCheckedCoreProgram` 提供官方包覆盖入口（如 `pkgOverride`），`c99_gate.ts` 改为直接调用并删除路径 3 | `tools/tests/std_test_test.ts` `7b`（仓外 holdout C99 只跑探针 2 条且零分叉）；验收探针 `2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh` H09 | 在用（代码未挂 `// TEMP(T23)` 标注：本单红线与验收线可写范围都不允许回改 `tools/`，由退役单或下一张触碰 `c99_gate.ts` 的单补挂）；2026-12-10 `claude-acceptance` 登记（报告 2026-12-10_std_found_3_std_test_gates_acceptance_rework.md） |
 | **T24** | `T-20261210-std-found-3-std-test-gates`（`Std-Found-3`，第 0 步核对补充 3 / 6） | `tools/std_test/c99_gate.ts`（`normalizeCaseKey`，约第 51–70 行） | 双后端对拍时，把 `jrt` 裸蓝图断言用例名 `<file>:<line>` 与 C99 的 `assert#<n>@L<line>` 统一归一成 `assert@L<line>`，再按多重集合计数比较 | 两个后端对同一 `BlueprintAssert` 的命名不一致（`backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts`），并行红线禁改 `compiler/src/`，只能在工具侧按名字形状归一 | `compiler/src/` 解禁后，统一 `jrt` / C99 对 `BlueprintAssert` 的用例命名，`c99_gate.ts` 删除归一化、改为按原名比较 | `tools/tests/std_test_test.ts` `7e`（含同行多断言、计数分布不同反例）、`9b`（真实 `library/std/cmp/mod` 12/12 双端对齐） | 在用（代码未挂 `// TEMP(T24)` 标注，原因同 `T23`）；2026-12-10 `claude-acceptance` 登记（报告 2026-12-10_std_found_3_std_test_gates_acceptance_rework.md） |
+| **T25** | `T-20261216-temp-d487-bits32-gate`（`B-20261215-s3-spin-4` Q3 选 A 后用户拍板先用临时措施解除 `x86_64` 基线阻塞） | `compiler/tools/c99_diff.ts`（`G5:D487-isize-usize-headkey`，约第 3311 行） | 将 `G5:D487-isize-usize-headkey` 的 `alsoBits32Native` 由 `has32` 暂改为 `false`，保留 64 位 `jrt ↔ C99` 双端黄金差分，跳过 32 位原生双端运行 | 32 位 `jrt` 尚未按目标字长建模 `isize`/`usize`（开放台账 `D488`）；`D487` 在无 32 位链的 `aarch64` 验收跳过该路径，但在 `x86_64` 宿主触发 32 位 `jrt` 必报 `illtyped` 阻塞 `develop` 基线与后续批次 | `D488` 修复单（为 `jrt` 补齐 32 位 `isize`/`usize` 字长建模或明确 32 位 `jrt` 口径）合入时，将 `alsoBits32Native` 恢复为 `has32` 并移除 `// TEMP(T25)` | `cd compiler && node tools/c99_diff.ts --filter D487`（64 位双端通过）；32 位单态化/代码生成继续由 `E49` T22 7/7 守卫 | 在用（代码已挂 `// TEMP(T25)`）；2026-12-16 `agy-code` 登记（`T-20261216-temp-d487-bits32-gate`） |
 
 _（已退役的 `T1`～`T22` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
 
