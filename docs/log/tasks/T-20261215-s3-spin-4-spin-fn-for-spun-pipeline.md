@@ -6,7 +6,7 @@
 - **执行方**：`agy-code`（实施线）
 - **独立验收方**：`claude-acceptance`
 - **工作分支**：`orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`（对照基准 `develop` @ `2b829d49a`）
-- **基线 `HEAD` 短哈希**：`991be5081`（第 0 步基准）；首轮验证态 `HEAD`：`b273fd965`；返工验证态 `HEAD`：`6b0548fd7`
+- **基线 `HEAD` 短哈希**：`991be5081`（第 0 步基准）；首轮验证态 `HEAD`：`b273fd965`；返工验证态 `HEAD`：`58c1b7c2d`（含对齐 `develop` 临时措施 `T25`）
 - **当前阶段**：🔎 返工完成，自检通过，待独立验收
 - **交接单**：[`docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **权威上位依据**：
@@ -457,12 +457,14 @@
 | :--- | :--- |
 | `85d98fab1` | `[agy-code] refactor(spin): 重构 AST-to-AST 单源打印与对象身份重绑，根治 S1-S4 与 F1-F10 返工项` |
 | `6b0548fd7` | `[agy-code] fix(spin+tools): 用单源 extractBounds 通过 E40 并向 ref_exec/fuzz/bundle 透传 wovenCore 以通过 E23` |
-| *(末次文档提交)* | 补齐返工轮任务日志实测与交接单 `## 完成情况汇总（返工）`（仅中性文档，不改代码） |
+| `bc380efd1` | `Merge develop (临时措施 T25: E50 G5:D487 暂闭 32 位原生双端) into orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` |
+| `58c1b7c2d` | `[human] docs(orchestrator): 决策 Q3 拍板（选 retry，本轮最终验证态 HEAD）` |
+| *(末次文档提交)* | 补齐对齐 `develop`（`T25`）后的最终 `verify` 实测数据与交接汇总（仅中性文档，不改代码） |
 
-### 16.3 返工轮提交态验证实测（全部在 `6b0548fd7` 实跑）
-1. **主控自检 `node tools/orchestrator.ts verify`（耗时 1902.3s，已入账）**：
+### 16.3 返工轮提交态验证实测（最新验证态 `HEAD` = `58c1b7c2d`）
+1. **主控自检 `node tools/orchestrator.ts verify`（`58c1b7c2d`，耗时 1008.1s，已入账）**：
    - **Preflight**：`PASS`（`6 impact_scan` 预期外变化 **0**；`8 patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，较基准七列全 **`+0`**；`9 formal_check` SKIP）；
-   - **`regress`**：**`52 / 52` PASS**（含 `E16` 3588 例 `run 3566/3566`、`E19` tsc 0 错误、`E23` 差分健全性缺陷 0/0、`E24` fuzz 健全性缺陷 0/0、`E40` 约束展开唯一入口守卫 0 违规、`E50` C99 clang+GCC 64/32 位全过含扩展后 `G8:spin_template`、`E51` 30/30、`E52` 75/75）；
+   - **`regress`**：**`52 / 52` PASS**（对齐 `develop` 临时措施 `T25` 后 `E50` clang + GCC 两档全绿，含 `E16` 3588 例 `run 3566/3566`、`E19` tsc 0 错误、`E23`/`E24` 健全性缺陷 0/0、`E40` 0 违规、`E49` 22/22、`E51` 30/30、`E52` 75/75）；
    - **`regress --catalog`**：**一致**。
 2. **42 格独立验收留出探针（`node docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/run_probes.mjs`）**：**`合计 42：符合 42，不符 0`**（`h01`–`h31`、`p01`–`p11` 全绿，含 `h30` 模板行 期望 6 实得 6）。
 3. **`E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check` 与 `.spun/` 零残留核验**：
