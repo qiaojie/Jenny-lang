@@ -144,6 +144,8 @@
 | [**D478**](#d478) | `sema/const_eval.ts#buildConstIntIndex` 独立维护第三份 `explicitEqTypes`（不识别 trait 默认体织入与带引号 `@operator("==")`），尚未收敛至 `sema/user_eq.ts` | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（R4） | `compiler/src/sema/const_eval.ts` + `compiler/tools/lower_import_guard.ts` | ⚪ 结构债 | 开放 | 待将 `src/sema/user_eq.ts` 纳入 `LOWER_ALLOWED_SEMA_FILES` / `NEUTRAL_SEMA_GUARDED_FILES` 后统一收敛 |
 | [**D479**](#d479) | `fv` 规约表达式跳过良定义性检查且 `vir_call.ts` 按调用方编码档位（`Int` vs `BitVec`）重译被调方契约：`BitVec` 档被调方证毕的回绕契约（`x == MAX ⟹ x + 1 < 0`）被 `Int` 档调用方 `assume` 为无界整数假前提，在 **TCB = 0** 下直接证出 `ensures false`（反方向 `p05` 与 `requires` 方向 `p07` 同理，单函数内亦静默放行 `ensures x / 0 == x / 0` `p02`） | `T-20261214-fv-hardening-and-audit-review` 独立红队评审 `FB1`（`claude-acceptance` 在 `develop @ 5986b05e1` 实测复现，探针 `p02`–`p05`/`p07`） | `compiler/src/fv/{vir_lower,vir_call,loop_cut,smt_emit}.ts` | 🔴 Major | 已验收 | `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`（`FVM-4`）经组件 1B + `RC2`/`RC3` 根治，自检通过，待独立验收 |
 | [**D480**](#d480) | 调用实参内的块式表达式（`if` / `match` 臂块）对同一调用中已被兄弟实参借出视图或 `mut` 预约的位置**赋值**（`g2(v.as_mut_slice(), if c { v = Vec.new(); 1 } else { 0 })`、`hd.v = …`、`hd = Hd { … }`）零诊断放行：赋值语句不查外层调用预约，被调方经旧视图写入已释放缓冲（C99 ASan heap-use-after-free，`jrt` `EXCLUSIVE_VIOLATION`） | `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工复核留出探针（[报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)，`sound/s04_block_assign_in_arg.jn`），merge-base `498ef641` 基线 1:1 复现 | `compiler/src/verify/ownership/bind.ts`（`checkAssign` 未对 `callReserve` 链做冲突检查） | 🔴 Major | 已验收 | 本单返工提交 `4be704c20` 在 `checkAssign` 增加外层调用预约冲突检查已顺手修复，返工 2 提交 `204e27d59` 已补齐 `E0106-N112`～`N116` 5 条反例锁并击杀撤回变异 V4，待独立验收 |
+| [**D482**](#d482) | `std_test` C5 把蓝图 `jenny_test` 围栏里的顶层辅助函数（如构造夹具的 `make_box`）当成目标模块代码，夹具自身的 `new heap` 分配计入 `targetInclusive`，零分配实现被判 `max_allocs=0` 超标（`std.cmp` 实测 13 + 8 = 21 次） | `T-20261215-s1-1-cmp-mod` 编码器 `REPORT_ISSUE(CONTRACT_CONFLICT)` 与独立验收复现（[报告](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)） | tools/std_test/runner.ts（`resolveTargetModKeys` 按模块键归属，蓝图测试区与目标同键）/ jrt profiler | 🟡 Minor | 开放 | 待排期（蓝图侧已用内联夹具绕开，见 `13204718`；工具根因未修） |
+| [**D483**](#d483) | `std_test --holdout` 静态检查（`checkHoldoutStatic`）对留出探针读取导入的 `std` 泛型结构体字段（`r.value`，`r: Reverse<i64>`）误报 `E0348_TYPE_NOT_PROVABLE`，结构体解构 `val Reverse { value: y } = r` 误报 `E0320`；同一文件 `jenny check` / `jenny run` 零诊断且全部通过 | `T-20261215-s1-1-cmp-mod` 独立验收留出探针（[报告](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)），merge-base `13204718` 基线 1:1 复现 | tools/std_test/runner.ts（`checkHoldoutStatic` 直接复用目标包 `targetPkg`，未像 `check_file.ts` 那样以探针文件为 `entry` 装包） | 🟡 Minor | 开放 | 待排期（基线既有、工具保守误拒；验收线暂以 `Eq` 比较绕开） |
 
 ## 条目详情
 
@@ -1966,6 +1968,32 @@
   - 开放（2026-12-15 `claude-acceptance` 返工复核登记；本单返工已顺手修复，待补锁测试后随本单验收关闭）
   - → **已修，待独立验收**（2026-12-15 `agy-code` 于 `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工 `4be704c20` 在 `bind.ts#checkAssign` 顺手根本修复，返工 2 提交 `204e27d59` 补齐 `E0106-N112`～`N116` 5 条单分支反例锁并经撤回变异 V4 击杀自证，主控 `verify` 52/52 全绿）
   - → **已验收（根本，报告 2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md）**（2026-12-15 `claude-acceptance`：撤回变异 V4 被 `E0106-N112`～`N116` 击杀；留出探针 `sound/s04`、`rework/r03`、`rework/r05` 全部报 `E0106`）
+
+### D482
+
+> **`std_test` C5 把蓝图测试区顶层辅助函数的分配算到目标模块头上**
+
+- **来源**：`T-20261215-s1-1-cmp-mod` 编码器 `primary-agy-gemini-4-neon-high-pfretry1` 诚实上报 `REPORT_ISSUE(CONTRACT_CONFLICT)`（决策单 `docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-cmp-mod_Q1.md`），独立验收复现（[`2026-12-15_s1_1_cmp_mod_acceptance.md`](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)）；经 `node tools/ledger_seq.ts alloc D 2 --task T-20261215-s1-1-cmp-mod` 领号
+- **归属**：`tools/std_test/runner.ts`（`resolveTargetModKeys` 按模块键圈定目标代码）与 jrt profiler 的 `targetInclusive` 归属
+- **运行违例**：否（只影响 C5 预算判定，误拒）
+- **现象**：`library/std/cmp/mod.jni` 冻结初版的 `jenny_test` 围栏里有顶层辅助函数 `make_box(key, tag, payload_val)`，函数体写 `new heap i64 { ... }` 构造测试夹具。它与目标模块同属模块键 `std.cmp`，C5 便把它的分配计入目标模块：零分配的 `mod.jn` 在 `max_allocs=0` 下被判“min/max/clamp”用例 13 次、“min_by…”用例 8 次超标。把同样的构造直接写进 `test` 块内就不计数（`13204718` 即这样绕开）。
+- **复现**：在导出副本里把 `library/std/cmp/mod.jni` 换回 `git show 13204718^:library/std/cmp/mod.jni`（实现 `mod.jn` 不动，取 `c55d033c` 版），执行 `node tools/std_test.ts library/std/cmp/mod --stage accepting --no-c99`：C5 `allocs=21`，两条 `max_allocs` 超标；换回现行蓝图即 `allocs=0`。
+- **修法 / 关闭条件**：C5 的目标范围只算目标 `.jn` 实现（及 `.jni` 声明区）定义的函数，排除 `jenny_test` 围栏内的顶层函数；`tools/tests/std_test_test.ts` 补“测试区辅助函数分配 + 零分配实现 + `max_allocs=0`”回归用例。修好后后续蓝图不必再刻意把夹具构造内联进每个 `test` 块。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；`std.cmp` 蓝图侧已用内联夹具绕开，工具根因未修）
+
+### D483
+
+> **`std_test --holdout` 静态检查对导入 `std` 泛型结构体的字段读取误报 `E0348`**
+
+- **来源**：`T-20261215-s1-1-cmp-mod` 独立验收留出探针（[`2026-12-15_s1_1_cmp_mod_acceptance.md`](../tests/2026-12-15_s1_1_cmp_mod_acceptance.md)，探针 `holdout_cmp_mod.jni` 初稿）；经 `node tools/ledger_seq.ts alloc D 2 --task T-20261215-s1-1-cmp-mod` 领号
+- **归属**：`tools/std_test/runner.ts`（`checkHoldoutStatic`）
+- **运行违例**：否（保守误拒，留出探针进不了 jrt）
+- **现象**：留出探针 `import std.cmp.{Reverse}` 后读 `r.value`（`Reverse<i64>` / `Reverse<String>` / `Reverse<bool>` 均如此），`std_test --stage accepting --holdout` 报 `E0348_TYPE_NOT_PROVABLE`“字段访问接收者：类型在本位置推不出（检查器能力缺口）”；`val Reverse { value: y } = r` 另报 `E0320`。同一文件用 `jenny check` 零诊断，`jenny run --strict-handles`（64 / 32 位）5/5 通过。用户包内的泛型结构体经 `jenny check` 跨模块读字段也正常。差别在于 `checkHoldoutStatic` 直接把目标包 `targetPkg`（`entry` 指向目标模块）传给 `checkModuleReport`，而 `check_file.ts` 会以被检文件为 `entry` 重新装包。S0 各单留出探针只用枚举与方法，没有踩到。
+- **复现**：任意 `.jni` 留出探针写 `import std.cmp.{Reverse}` 与 `val r: Reverse<i64> = Reverse { value: 3 }` 加 `assert(r.value == 3)`，执行 `node tools/std_test.ts library/std/cmp/mod --stage accepting --no-c99 --holdout <探针>`；merge-base `13204718` 基线同样报 5 条 `E0348`。
+- **修法 / 关闭条件**：`checkHoldoutStatic` 与 `jenny check` 共用同一装包与配对路径（以探针文件为 `entry`，或直接调 `check_file.ts` 的入口），`tools/tests/std_test_test.ts` 补“留出探针读导入结构体字段”正例回归。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-15 `claude-acceptance` 登记；基线既有，与本单实现无关；验收线留出探针暂用 `Eq` 比较代替字段读取）
 
 ## 临时措施
 

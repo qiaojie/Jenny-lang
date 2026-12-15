@@ -1,0 +1,76 @@
+// H06 (acceptance line, T-20261215-s1-1-cmp-mod): compile-time evaluation of the cross-module
+// `pub const fn std.cmp.then_ordering` must agree with its runtime result.
+// Compile-time positions used: top-level `const`, fixed array length `[N]T`, inline `const { ... }`.
+import std.cmp.{then_ordering}
+
+const fn code(o: Ordering) -> isize {
+  return match o {
+    Ordering.Less -> 1
+    Ordering.Equal -> 2
+    Ordering.Greater -> 3
+  }
+}
+
+const fn table() -> isize {
+  var acc: isize = 0
+  val all: [3]Ordering = [Ordering.Less, Ordering.Equal, Ordering.Greater]
+  for i in 0..all.len() {
+    for j in 0..all.len() {
+      acc = acc * 4 + code(then_ordering(all[i], all[j]))
+    }
+  }
+  return acc
+}
+
+const K_EG: Ordering = then_ordering(Ordering.Equal, Ordering.Greater)
+const K_LG: Ordering = then_ordering(Ordering.Less, Ordering.Greater)
+const K_GL: Ordering = then_ordering(Ordering.Greater, Ordering.Less)
+const K_EE: Ordering = then_ordering(Ordering.Equal, Ordering.Equal)
+const N_LEN: isize = code(then_ordering(Ordering.Equal, Ordering.Greater))
+const T_CT: isize = table()
+
+fn runtime_table() -> isize {
+  var acc: isize = 0
+  var i: isize = 0
+  while i < 3 {
+    var j: isize = 0
+    while j < 3 {
+      val a: Ordering = if i == 0 { Ordering.Less } else if i == 1 { Ordering.Equal } else { Ordering.Greater }
+      val b: Ordering = if j == 0 { Ordering.Less } else if j == 1 { Ordering.Equal } else { Ordering.Greater }
+      acc = acc * 4 + code(then_ordering(a, b))
+      j += 1
+    }
+    i += 1
+  }
+  return acc
+}
+
+fn parity_code() -> isize {
+  val arr: [N_LEN]i64 = [3]i64 { fill: 7 }
+  if arr.len() != 3 {
+    return 1
+  }
+  if K_EG != Ordering.Greater || K_LG != Ordering.Less || K_GL != Ordering.Greater || K_EE != Ordering.Equal {
+    return 2
+  }
+  val inline_eq: Ordering = const { then_ordering(Ordering.Equal, Ordering.Less) }
+  val inline_gt: Ordering = const { then_ordering(Ordering.Greater, Ordering.Equal) }
+  if inline_eq != Ordering.Less || inline_gt != Ordering.Greater {
+    return 3
+  }
+  // expected 9-cell table, rows Less / Equal / Greater: L L L | L E G | G G G (base-4 code 87807)
+  if T_CT != runtime_table() {
+    return 4
+  }
+  if T_CT != 87807 {
+    return 5
+  }
+  return 0
+}
+
+// Returns 0 on parity; any mismatch indexes past the 1-element sentinel array and raises a
+// bounds fault, so both `jrt` (`run --fn`, which ignores the return value) and C99 fail loudly.
+pub fn h06_const_parity() -> i64 {
+  val sentinel: [1]i64 = [1]i64 { fill: 0 }
+  return sentinel[parity_code()]
+}

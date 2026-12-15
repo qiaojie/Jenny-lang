@@ -1,0 +1,12 @@
+// H06n (acceptance line, T-20261215-s1-1-cmp-mod): `then_with` is a plain runtime `pub fn`
+// in the frozen blueprint, so it must be rejected inside `const { ... }`
+// (R19 section 3.2: calling a non-const function in a compile-time context).
+import std.cmp.{then_with}
+
+fn eq_fn() -> Ordering {
+  return Ordering.Equal
+}
+
+pub fn h06n_reject() -> Ordering {
+  return const { then_with(Ordering.Less, eq_fn) }
+}
