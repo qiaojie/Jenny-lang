@@ -133,3 +133,13 @@
   - RC4：Lean 自动生成的保留名白名单。
   - RC5：空洞检测的发散判据。
 - **实测**：在 `origin/develop @ 2cbd564ff` 上，F1 三个负例全部证伪、两个正例证毕（`FVM-3b` 已修）；`D479` 的 `p02`/`p04`/`p05`/`p07` 仍复现，`p12` 仍误报，与 `v2` 排给 `FVM-4` 的计划一致。附录 A 原文逐字节未变。
+
+---
+
+## 最终拍板（`FVH-Q7 = b`）与定稿收口汇总（`agy-design`，2026-12-15）
+
+- **用户最终拍板（2026-12-15）**：针对复核 `RC1` 单独确认 **`FVH-Q7` 选 `(b)`**。
+- **同批对齐与 `v2.1` 定稿闭环**：
+  1. 按 `RC1` 要求同批更新 [`P-41`](../design/specs/proposal/user_formal_verification_proposal.md)（§6 & §9 `P41-Q6`/`P41-Q8` 追加校准注记）、[`formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md)（§2.1 #3 & §8 `MVP-Q5` 追加校准注记）及 [`R15 §1`](../design/specs/reference/15_diagnostics_registry.md) 第 22 行 `E08xx` 码族说明；
+  2. [`fv_hardening_and_contract_audit_design.md`](../design/tools/fv_hardening_and_contract_audit_design.md) 升版至 **`v2.1` 定稿**，一并吸纳 `RC2`～`RC5` 实施细则并追加附录 D，**附录 A、B、C 原文 27,817 字节逐字节零改动**；
+  3. 审计验证：`diag-check`、`spec_audit`、`handoff_check`、`docs_audit` 全部退出码 `0`。本评审单全流程闭环完成，可直接合入 `develop`。
