@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -86,6 +86,12 @@
 - **做了什么**：用户拍板选择 A（resume）：原会话续跑。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md)
+
+#### 步骤 6：编码与自检（2026-12-15 22:21:32 +09:00）
+
+- **做了什么**：S3-Spin-4 已经全栈落地并完成自检：无约束模板函数、编译期循环展开、主动编译期报错以及白盒两阶段纺纱管线均已打通，规范、真值源与双后端也全部同步收口。主控自检、全套 52 项回归、跨顺序交叉核验、3000 轮新种子模糊测试以及 6 刀强制撤回变异全部一次过关，零健全性缺陷且未碰并行形式化验证线的专用文件。现已补齐实施日志与交接汇总，工作区干净，具备进入独立验收的条件。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m15s · 测试耗时 24m7s · Token 150.4k（in 128.6k / out 21.8k / think 4.5k / cache 3.56M） · 3 轮
+- **相关产出**：提交 `287acdf8` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -93,9 +99,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h9m（Agent 2h4m + 测试 1h4m）
-- **累计 Token 与费用**：agy 4.76M · claude 1.81M ($2.79)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h43m（Agent 2h14m + 测试 1h29m）
+- **累计 Token 与费用**：agy 4.91M · claude 1.81M ($2.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按 Q1 选 A 拍板在普通函数内开放常量区间 @spin for $k 展开，并按核对线意见订正了设计卡 §8 第 5 条关于 p19 宿主的描述。
+  - 同批订正了 P-30 提案两处旧措辞：§3.4.3 跨层遮蔽码号由旧号 E0111 改为现行 E0316，F.6 #5 旧报码描述由 E0109 改为 E0105。
+  - 历史探针 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn 因 @spin error 正式可解析，预期报错由 E0105 转为未声明名 E0347（已在 impact-predict 登记，impact_scan 预期外变化为 0）。
+  - 严守与并行批 B-20261215-fvm-5 的零重叠红线，fv 侧仅对 call_graph.ts（+3 行）与 vir_lower.ts（+8/-2 行）补充最小失败关闭分支。
+  - 因本单触及 E16X_FULL_TRIGGERS 文件，额外实跑 spec_corpus --cross-check（3582 条 × 5 遍 + CLI 抽检 16 条差异 0）及仓库 .spun/ 零残留核验均全绿。
 <!-- ORCH:END:human_summary -->
