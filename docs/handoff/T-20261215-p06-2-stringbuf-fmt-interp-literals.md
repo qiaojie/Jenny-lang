@@ -151,3 +151,25 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-15 14:11:08 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与分支**：`agy-code`；分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`（基线 `develop`）
+- **核心提交**：
+  - `3dc250d92`：P06-2 规范、四真值源、前端/语义/所有权、`jrt` 与 C99 运行时/双后端、23 条 `spec_corpus` 与 T21 双后端套件全量落地
+  - `6841b6d18`：修复 `checkErasureLeaf` 裸泛型形参 `E0512` 漏报并补全 3 份历史探针 `impact-predict`
+  - `901c9ef32`：修复回归门禁 E16/E18/E23/E34/E49 的 5 处问题（主控自检入账提交）
+- **实测验证结果（提交 `901c9ef32`，`node tools/orchestrator.ts verify` 主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 处预测外变化；`patch_census` `S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`，0 裸 `R<N>` 注释）；
+  - `regress`：**50 / 50 全部通过**（含四 `*-check`、`E16` `spec_corpus` 3519/3519、`E18` `jrt_tests` 149/149、`E19` `tsc` 0 错、`E23` 差分 0 健全性缺陷、`E34` 能力缺口 0 新发现、`E42` `formal_diff` 149/149 + 258/258、`E48` `c99_rt` 13/13 含 `JENNY_RT_AUDIT_ALLOC=1` & ASan/UBSan、`E49` `c99_abi_lower_tests` 21/21 含新增 T21 `p06_2_fmt_interp_tests` 6/6 双端 `auditLiveAllocs === 0`、`E50` 双后端黄金差分 `runtimeDiffPassed=86, failed=0` + GCC 常驻档通过）；
+  - `regress --catalog`：**一致**；
+  - `docs_audit.ts`：**0 断链**；
+  - 独立模糊种子 `783879000`（已登记 `docs/orchestrator/batches/B-20261215-p06-2/fuzz_seeds.json`）：`--n 3000` 跑出 2015 变异体，**0 健全性缺陷 / 0 审计缺陷**；
+  - 导出副本 5 刀撤回变异（M1 `StringBuf.into_string` 收缩 / M2 `@std_fmt_sink` `E0106` 别名 / M3 `Temp_stmt` `E0207` / M4 `pub`-only `Debug` 私有遮蔽 / M5 `f32` binary32 最短往返）：**5 / 5 全部击杀**。
+- **台账与提案同步**：
+  - `docs/ledger/spec_gap_ledger.md`：`G-62` 已标为 `待验收` 并追加状态轨迹；
+  - `docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md` 与 `docs/design/specs/proposal/README.md` 已同步标注 `P06-2` 自检通过、待独立验收。
+- **详细任务日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)（含 FC-1～FC-16 逐项落点与根治分类）。

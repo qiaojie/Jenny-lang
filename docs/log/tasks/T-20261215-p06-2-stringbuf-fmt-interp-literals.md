@@ -372,3 +372,81 @@
 
 1. **交接单红线与代码结构耦合冲突**：交接单 §1 将 `compiler/src/fv/**` 列为并行批 `B-20261215-fvm-4` 独占禁改区以期实现物理 0 重叠，但 `compiler/src/fv/vir_lower.ts:362` 存在对 `Core.Expr` 的无 `default:` 穷尽 `switch`，导致新增 AST 表达式节点在 `tsc`（`E19`）下必然编译失败；已按协作规范在第 0 步登记为 `NEED_HUMAN`（§6 阻塞项 A）交用户裁定。
 2. **交接单摘要与上位已拍板提案 `P-06 v2.2` 存在 8 处漂移**：交接单 §2–§4 在浮点格式、`FmtError` 变体、`Display` 方法名、`StringBuf` 布局/API/收缩回退、`Debug` 摘要及 `error` 输出等 8 处与所引权威上位提案 `P-06 v2.2` 不一致；已按 `AGENTS.md` 铁律 1 在第 0 步逐项举证并登记为 `NEED_HUMAN`（§6 阻塞项 B）交用户一次拍板，避免实施期返工。
+
+---
+
+## 10. 实施期记录（🔎 自检通过，待独立验收）
+
+### 10.1 上位裁定与提交清单
+
+- **用户决策 Q1（2026-12-15，决策单 `docs/orchestrator/batches/B-20261215-p06-2/decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md`）**：选 **A**——以已拍板 `P-06 v2.2` 为全部 8 处唯一口径，并放行 `compiler/src/fv/{vir_lower,call_graph}.ts` 6 行最小失败关闭补齐后开跑实现。
+- **提交链（分支 `orch/T-20261215-p06-2-stringbuf-fmt-interp-literals`，基线 `develop`）**：
+  1. `4de5ad0c4`：`[agy-code] docs(tasks): 补齐 P06-2 第 0 步触点扫描、设计卡与待裁定项`
+  2. `1a3bff528`：人工决策 Q1（选 A）
+  3. `3dc250d92`：`[agy-code] feat(spec+compiler): 落地 P06-2 StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f\`...\` 插值双后端`
+  4. `6841b6d18`：`[agy-code] fix(decl_check): 修复泛型形参擦除 dyn 的 E0512 漏报并补全 3 份历史探针 impact-predict`
+  5. `901c9ef32`：`[agy-code] fix(jrt+c99+decl_check): 修复回归门禁 E16/E18/E23/E34/E49 的 5 处问题`（`node tools/orchestrator.ts verify` 主控自检入账提交）
+
+### 10.2 实施内容与性质定性（全部根本解决，0 项临时补丁）
+
+| 模块 | 改动要点 | 性质 |
+| :--- | :--- | :-: |
+| 规范卷与四单一真值源 | 同批切换 `R01`–`R05`、`R14`–`R17`、`RT-Vol.1 §2.3`（关 `G-62`）与 `library/builtin/{arena,domains,marker,scalars,slots,string,vec}.jni`；由四 `*-sync` 重生成诊断/属性/内建/文法全部产物并经四 `*-check` 零漂移 | 根本解决 |
+| 词法/解析/AST/打印 | `f"..."` / `` f`...` `` 全词法解析（含 `{{`/`}}`、多行闭合缩进剥离与 `E0119`、槽内换行/注释/空槽/孤立 `}` 报 `E0105`、Pratt `led` 循环遇 `interp_*` 止步）、`InterpStringExpr` 仅入 `PrimaryExpr`、`ast_printer` 单行 `f"..."` 往返恒等 | 根本解决 |
+| 语义/类型/所有权/效果/授权 `fv/` 补齐 | `StringBuf` 入 `BUILTIN_HOSTS` / `SPECIAL_NAMES` / `PURE_PRIMITIVE_TYPES`、`wrapBuiltinRet` 支持 `void ! Err`、`@builtin(builtin_default)` & `@std_fmt_sink` 门禁（`E0112`）、`error`/`AnyError` 禁手写 `impl Display`/`Debug`（`E0218`）、防固有方法遮蔽（`E0317`）、余归纳 `pub`-only `Debug`、`Temp_stmt str`（`E0207`）、`@std_fmt_sink` 降级前 `E0106` 双层别名拦截（`freeze.ts` + `flow.ts`，含 `ToDyn` 视图适配器与 `withoutTopCallReserve`）、`checkErasureLeaf` `!isBareTypeParam` 守卫、`E0515` `fmt.debug` `fixRecipe`、`fv/{vir_lower,call_graph}.ts` 6 行最小失败关闭补齐 | 根本解决 |
+| C99 运行时与双后端（`jrt` + C99） | `rt_core.{h,c}` 落地 `JN_FAULT_FORMAT_ERROR_IN_MEMORY = 18`、无外部依赖精确 512-bit 整数 binary32 最短往返 `__jn_str_to_string_f32`、`jn_strbuf_t`（`3P`）+ `into_string` 强制收缩冻结（关 `G-62`）；`jrt` 同步落地 `StringBufV`、`formatF32Shortest`、`FmtDebugDesc` 全矩阵与 `FORMAT_ERROR_IN_MEMORY`；双后端统一实现两阶段插值/`@std_fmt_sink` 求值（先左到右求值槽，再流式写 `out`）及控制流壳（`if`/`match`/`catch`/`??`）臂产出视图时保留 `Temp_stmt` 至外层语句末释放 | 根本解决 |
+
+### 10.3 失败关闭（FC-1～FC-16）逐项落点核对
+
+| 编号 | 落点位置 | 核对结果 |
+| :-: | :--- | :-: |
+| FC-1 | `compiler/src/frontend/lexer.ts`（插值槽内换行 / 注释即时 `E0105`） | ✅ |
+| FC-2 | `compiler/src/frontend/lexer.ts` + `rd_parser.ts`（空槽 / 孤立 `}` / 未闭合报 `E0105`） | ✅ |
+| FC-3 | `compiler/src/frontend/lexer.ts`（多行 `` f`...` `` 闭合缩进剥离与 `E0119`） | ✅ |
+| FC-4 | `rd_parser.ts` / `const_eval.ts` / `spin_prune.ts` / `spec_purity.ts`（禁入模式/属性/`const`/`@spin`/契约） | ✅ |
+| FC-5 | `rd_parser.ts` + `decl_check/decl_rules.ts`（`@builtin(builtin_default)` 与 `@std_fmt_sink` 报 `E0112`） | ✅ |
+| FC-6 | `decl_check/patterns.ts` + `decl_check/check.ts`（无标注 `E0311`、缺 `Display` 报 `E0515` + `fmt.debug` 建议） | ✅ |
+| FC-7 | `decl_check/decl_rules.ts`（`error`/`AnyError` 报 `E0218`、固有方法遮蔽 `builtin_default` 报 `E0317`） | ✅ |
+| FC-8 | `decl_check/bounds.ts`（`visiting` 余归纳 `pub`-only `Debug`、非 `pub` `enum` 遮蔽） | ✅ |
+| FC-9 | `verify/ownership/{origin,freeze,flow}.ts`（`Temp_stmt` `E0207`、`UniqueMove` 零移交、`@std_fmt_sink` `E0106`） | ✅ |
+| FC-10 | `verify/ffi/unsafe_boundary.ts` + `verify/effect_inferencer.ts`（递归扫描 `slots` 与 `Display.fmt_display` 效果） | ✅ |
+| FC-11 | `backend/lower/{cleanup,gc_roots,gc_guards,iter_inline,mono}.ts` + `backend/js/arena_elide.ts`（全覆 `InterpStringExpr`） | ✅ |
+| FC-12 | `runtime/c99/rt_core.c`（`StringBuf` `BAD_LENGTH`、`InvalidUtf8Boundary`、`into_string` 强制收缩冻结） | ✅ |
+| FC-13 | `runtime/jrt.ts` + `backend/c99/{emit_expr,emit_decl}.ts`（`FORMAT_ERROR_IN_MEMORY` 可恢复拆栈零泄漏） | ✅ |
+| FC-14 | `backend/js/gen.ts` + `backend/c99/emit_call.ts`（`@std_fmt_sink` 恒产 `void ! FmtError` 值、短路前 LIFO 清理） | ✅ |
+| FC-15 | `runtime/c99/rt_core.c` `__jn_str_to_string_f32` + `runtime/jrt.ts` `formatF32Shortest`（独立 binary32 最短往返） | ✅ |
+| FC-16 | `compiler/src/fv/{vir_lower,call_graph}.ts`（按 Q1=A 补齐 6 行最小失败关闭） | ✅ |
+
+### 10.4 提交态实测结果（提交 `901c9ef32`）
+
+- **主控自检命令 `node tools/orchestrator.ts verify`（提交 `901c9ef32`，耗时 `718.5s`，退出码 `0`，已由主控入账）**：
+  - `preflight`：通过（跳过第 2 项三件套闭环留待 `PREFLIGHT` 复核）；
+  - `impact_scan`（第 6 项）：**0 处预测外变化**（3 份历史探针变化与 `impact-predict` 100% 匹配）；
+  - `patch_census`（第 8 项，当前树 vs `develop`）：`S=108 F=45 T=7 R=214 W=173(+2) K=39 G=13`（增量 `S:+0 F:+0 T:+0 R:+0 W:+2 K:+0 G:+0`，0 条裸 `R<N>` 注释）；
+  - `regress`：**50 / 50 全部通过**（含 E1–E50：四 `*-check`、E6 词法 36/36、E8 解析 39/39、E11 诊断 25/25、E16 `spec_corpus` 3519/3519 全绿、E18 `jrt_tests` 149/149、E19 `tsc` 0 错、E23 差分 0 健全性缺陷、E26 内建 64 类 / 4 错误 / 50 常量 / 714 方法一致、E34 能力缺口 0 新发现、E42 `formal_diff` 149/149 + 258/258、E48 `c99_rt` 13/13 全绿含 `64bit_ASan_UBSan`/`JENNY_RT_AUDIT_ALLOC=1`、E49 `c99_abi_lower_tests` 21/21 含新增 T21 `p06_2_fmt_interp_tests` 6/6 双端 `auditLiveAllocs === 0`、E50 双后端黄金差分 `runtimeDiffPassed=86, failed=0` + GCC 常驻档通过）；
+  - `regress --catalog`：**一致**。
+- **`docs_audit.ts`**：300 篇文档 **0 断链**。
+- **本批次独立模糊种子（`docs/orchestrator/batches/B-20261215-p06-2/fuzz_seeds.json`，`phase: "IMPLEMENTING"`）**：
+  - `cd compiler && node tools/fuzz.ts --n 3000 --seed 783879000 --show 0`：2015 变异体，接受 314（干净 222，未验证 92），**0 健全性缺陷（内存/类型）**，**0 审计缺陷**，**0 不可达新增**。
+- **5 刀撤回变异自证（导出副本 `git archive HEAD`，退出码均非 0 立即击杀）**：
+  - M1（撤回 `rt_core.c` `StringBuf.into_string` `cap > len` 收缩）→ `test_rt_core` 立即 `abort` 击杀；
+  - M2（撤回 `ownership/{freeze,flow}.ts` `@std_fmt_sink` 降级前 `E0106` 别名拦截）→ `p06_2_fmt_interp_tests` T6 立即击杀；
+  - M3（撤回 `ownership/origin.ts` `InterpStringExpr` `"temp"` 来源）→ `E0207-N92.jn` 立即击杀；
+  - M4（撤回 `backend/js/gen.ts` `pub`-only `Debug` 私有字段遮蔽）→ `p06_2_fmt_interp_tests` T4 立即击杀；
+  - M5（撤回 `runtime/jrt.ts` `f32` binary32 独立最短往返）→ `p06_2_fmt_interp_tests` T2 立即击杀。
+
+### 10.5 需留意事项（告知）
+
+1. **台账与提案状态已同步**：`docs/ledger/spec_gap_ledger.md` 中 `G-62` 已更新为 `待验收`；`P-06` 提案卷首及 `docs/design/specs/proposal/README.md` 已同步标注 `P06-2` 自检通过、待独立验收。
+2. **Q1=A 放行项**：已按用户决策 Q1=A 严格以 `P-06 v2.2` 为全部 8 处口径（`Display.fmt_display`、`FmtError.{CapacityExceeded, SinkFailed}`、`1.0 -> "1"` / `-0.0 -> "0"` / `"Infinity"` 等），并在 `compiler/src/fv/{vir_lower,call_graph}.ts` 做了 6 行最小失败关闭补齐；`tests/c99/core_tests.ts` C12 中既有 `f32(1.1).to_string().len() == 17` 断言同步更新为 `== "1.1"`（对齐 binary32 最短往返）。
+3. **3 份历史探针在 `impact-predict` 中已登记**：`p29b_spun_write_all_equiv.jn`（预落地占位定义 `FmtError`/`FmtWrite`/`Display` 新增 `E0317`）、`b2.jn`（`f"hi {x}"` 新增接受）与 `n07_fstring_not_yet.jn`（P06-1 预留 0 槽 `` f`x` `` 新增接受），均为 P06-2 落地后的预期变化。
+4. **控制流壳视图临时生命周期顺手根治**：在 `jrt.ts` / `js/gen.ts` 与 `c99/emit_expr.ts` 补齐了 `if`/`match`/`catch`/`??` 臂产出视图时的 `Temp_stmt` 保留至外层语句末释放（与 `C99` 既有 `emit_common.ts` `promoteEscapingArenaViewGuards` 对齐），连带根治了 `if c { "a" } else { String.from_str("b").as_str() }` 在 `jrt` 中的同源 UAF。
+
+### 10.6 流程摩擦（实施期）
+
+无新增流程摩擦（第 0 步已上报的 2 项摩擦不再重复上报）。
+
+### 10.7 没做 / 交接
+
+- `P06-3`（`library/std/fmt/mod.{jni,jn}` 冻结与 `.agents/skills/jenny-coding/` 知识包同步）归后续切片，本单严守红线未触碰 `library/std/**`、`compiler/tests/fv/**`、`compiler/tools/regress*.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/compiler.md` 与全局 `docs/tests/fuzz_seeds.json`。
+- 待独立验收核对全部实测结果与留出探针后，再行将 `G-62` 与 `P06-2` 标为已验收。
