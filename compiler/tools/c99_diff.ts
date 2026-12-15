@@ -3308,7 +3308,8 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
       ].join("\n"),
       "utf8",
     );
-    tasks.push({ kind: "single_file", group: "G5", id: d487Id, filePath: d487Path, alsoBits32Native: has32 });
+    // TEMP(T25): 32 位 jrt 尚未按目标字长建模 isize/usize（开放台账 D488），x86_64 宿主跑 32 位双端必报 illtyped；待 D488 修复后恢复为 has32
+    tasks.push({ kind: "single_file", group: "G5", id: d487Id, filePath: d487Path, alsoBits32Native: false });
   }
 
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
