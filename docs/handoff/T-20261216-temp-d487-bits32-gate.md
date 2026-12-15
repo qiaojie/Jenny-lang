@@ -29,3 +29,17 @@
 2. `cd compiler && npm run typecheck` 退出码 `0`（0 错误）。
 3. `node tools/preflight.ts --task T-20261216-temp-d487-bits32-gate --base origin/develop --skip-impact` 退出码 `0`（第 1、2、3、4、5、7、8、9 项全绿，`T25` 标记与台账一致）。
 4. `B-20261215-s3-spin-4` 任务分支已干净合并本临时措施，并经 `orchestrator.ts retry` 恢复后台运行。
+
+---
+
+## 完成情况汇总
+
+- **状态**：✅ 自检通过（手动临时措施单，待后续 `D488` 根治时同步退役 `T25`）
+- **修复性质**：临时补丁（台账编号 **`T25`**，已登记于 `docs/ledger/compiler.md` `## 临时措施`，退役触发条件：`D488` 修复单合入时将 `compiler/tools/c99_diff.ts` `G5:D487-isize-usize-headkey` 的 `alsoBits32Native` 恢复为 `has32` 并删除 `// TEMP(T25)`）
+- **提交**：`5f4cd05cb`（短版交接单）、`c6dba801c`（临时措施 `T25` 与台账登记）
+- **实测验证**：
+  - 改前复现：`cd compiler && node tools/c99_diff.ts --filter D487` 退出码 `1`（`kind=illtyped: jrt：整数 isize 不能隐式进入 i32`）；
+  - 改后验证：`cd compiler && node tools/c99_diff.ts --filter D487` 退出码 `0`（`runtimeDiffPassed=1, failed=0`，`1.14s`）；`cd compiler && npm run typecheck` 退出码 `0`（0 错误）；
+- **任务日志**：`docs/log/tasks/T-20261216-temp-d487-bits32-gate.md`
+- **未做与交接**：未修 `D488` 本体；未推送本地 `develop`（留待用户决定何时推送）。
+
