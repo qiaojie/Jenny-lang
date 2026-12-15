@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
+| T-20261215-p06-2-stringbuf-fmt-interp-literals | P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261215-p06-2-stringbuf-fmt-interp-literals | [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,9 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §1 红线 / 要求物理 0 重叠严禁触碰 compiler/src/fv/** / 实测 comp | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
+| P02 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2–§4 编写口径 / 要求以 P-06 v2.2 为权威上位依据但正文摘要多处偏离 / 实核发现 | 低 | 已处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
+| P03 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*：P06-2 第 0 步全链路触点扫描已 | 低 | 待处理 | [issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](issues/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261215-p06-2-stringbuf-fmt-interp-literals | 规范裁定：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/* | 待拍板 | — | [decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md](decisions/T-20261215-p06-2-stringbuf-fmt-interp-literals_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -56,7 +58,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-12-15 14:10:01 +09:00）
+
+- **做了什么**：这一步完成了 P06-2 的全链路触点扫描并写好第 0 步设计卡，没有动任何实现代码。扫描查出两处开工前必须你拍板的硬冲突：一是新增插值字符串表达式节点会让形式化验证模块里的穷尽分支编译不过，和“严禁触碰形式化验证目录”的并行红线直接打架；二是交接单里关于浮点输出格式、错误变体名、方法名、构建器布局和收缩回退等 8 处写法跟已经拍板的 P-06 提案正相反，其中两处还会直接撞坏现有基线和内存审计。建议拍板全部按已通过的 P-06 提案执行，并放行那 6 行极小的兜底改动后直接开跑实现，或者先暂停等形式化验证批合入再继续。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m27s · 测试耗时 0s · Token 607.4k（in 548.8k / out 58.6k / think 26.2k / cache 9.00M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -64,9 +70,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-p06-2-stringbuf-fmt-interp-literals · P06-2：StringBuf 收缩冻结（关 G-62）、FmtWrite/Display/pub-only Debug、@std_fmt_sink 与 f"..."/f`...` 插值双后端落地
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（规范裁定：完成 P06-2 第 0 步全链路触点扫描与设计卡（提交 4de5ad0c4），检出 compiler/src/fv/*）。
+- **总耗时拆解**：总 10m27s（Agent 10m27s + 测试 0s）
+- **累计 Token 与费用**：agy 607.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [交接单](../../../handoff/T-20261215-p06-2-stringbuf-fmt-interp-literals.md) · [详细流水](runs/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §1 红线 / 要求物理 0 重叠严禁触碰 compiler/src/fv/** / 实测 compiler/src/fv/vir_lower.ts:362 对 Core.Expr 有无 default 的穷尽 switch，新增 InterpStringExpr 节点必然导致 tsc(E19) 编译失败 / 已按协作规范在第 0 步停单报 NEED_HUMAN 请用户裁定放行 6 行补齐或暂停等待并行批合入
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2–§4 编写口径 / 要求以 P-06 v2.2 为权威上位依据但正文摘要多处偏离 / 实核发现在浮点格式、FmtError 变体、Display 方法名、StringBuf 布局与 API、truncate、into_string 回退、Debug 摘要及 error 输出共 8 处与已拍板 P-06 v2.2 矛盾 / 已按 AGENTS.md 铁律 1 逐项举证并在第 0 步停单报 NEED_HUMAN 请用户统一确认口径
 <!-- ORCH:END:human_summary -->
