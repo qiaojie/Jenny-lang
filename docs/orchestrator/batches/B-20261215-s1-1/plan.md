@@ -11,9 +11,9 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
-| T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
-| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
+| T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
+| T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
+| T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
 | T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
@@ -46,7 +46,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261215-s1-1-cmp-mod | 规范裁定：编码器上报 CONTRACT_CONFLICT，请裁定 | 已拍板 | 选 B：已在 origin/std/s1-1-cmp-math修复冻结蓝图 | [decisions/T-20261215-s1-1-cmp-mod_Q1.md](decisions/T-20261215-s1-1-cmp-mod_Q1.md) |
-| Q02 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 待拍板 | — | [decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md) |
+| Q02 | T-20261215-s1-1-math-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 A：实测确认为编译器单态化收集器 mono.ts 漏做 isize/usize 透明目标别名的宿主头键规范化（非规范冲突、非 | [decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -204,6 +204,12 @@
 - **做了什么**：编码器诚实中止并上报问题：[SPEC_FRICTION] C99 backend (C99-2a) rejects extension trait method calls on primitive scalar receivers (BUILTIN_METHOD_UNSUPPORTED on i64.is_power_of_two at library/std/math/mod.jni:244:10) — The existing library/std/math/mod.jn already implements every trait impl declared in library/std/math/mod.jni (IntMathExt, SignedMathExt, UnsignedMathExt, FloatMathExt for i8/i16/i32/i64/u8/u16/u32/u64/f32/f64) by delegating to the imported free functions in std.math.int and std.math.float. It passes C1 static checks (errors=0, warnings=0), C2 jrt blueprint tests (2/2), C3 safety, C4 revdeps (1/1), C5 budget, and R-Std-7 English checks. C6 fails during C99 codegen at the blueprint test call site library/std/math/mod.jni:244:10 with [BUILTIN_METHOD_UNSUPPORTED] C99-2a does not support i64.is_power_of_two (unsupported instance method call: is_power_of_two). Because C99-2a looks up dot-method calls on primitive scalar receivers solely in its built-in method table rather than dispatching to user/std extension trait impl methods (such as impl SignedMathExt for i64, and similarly IntMathExt/UnsignedMathExt/FloatMathExt), no change to library/std/math/mod.jn can resolve this failure; it requires C99 backend support for extension trait method dispatch on primitive types.
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 48s · 测试耗时 0s · Token 97.3k（in 87.9k / out 9.4k / think 8.0k / cache 41.7k） · 2 轮
 - **相关产出**：提交 `36ba4b42` · [docs/log/tasks/T-20261215-s1-1-math-mod.md](../../../log/tasks/T-20261215-s1-1-math-mod.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-12-15 23:52:56 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：实测确认为编译器单态化收集器 mono.ts 漏做 isize/usize 透明目标别名的宿主头键规范化（非规范冲突、非 mod.jni/mod.jn 缺陷）；先暂停保持现场，待编译器修复并合入 develop 同步至 std/s1-1-cmp-math 后 retry 续跑。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s1-1/decisions/T-20261215-s1-1-math-mod_Q1.md](decisions/T-20261215-s1-1-math-mod_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
