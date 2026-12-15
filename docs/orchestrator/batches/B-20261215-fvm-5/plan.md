@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
+| T-20261215-fvm-5-vacuity-check-deny-vacuous | FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261215-fvm-5-vacuity-check-deny-vacuous | [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -91,6 +91,18 @@
 - **做了什么**：主控预检与定向回归（7/7（--only E8,E19,E37,E38,E43,E51,E52））全部通过，已推送工作分支 orch/T-20261215-fvm-5-vacuity-check-deny-vacuous。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 45s
 - **相关产出**：提交 `ccc7f431`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-12-15 19:09:27 +09:00）
+
+- **做了什么**：这一单给形式化验证加了“空洞契约”检测，能发现三类问题：前置条件自相矛盾、函数根本走不到正常返回、循环不变式写错导致循环体进不去。还加了 --deny-vacuous 开关，打开后前两类问题会让验证返回失败；无限服务循环和 -> never 函数按设计豁免。我自己另做了 5 刀撤回变异，测试全部能抓到；又写了 26 组独立探针，也没发现本单的问题，所以给通过。另外顺手查出一个原来就有的缺口：验证器碰到跨模块调用一律报“不支持”，跟本单无关，已登记为 D481，等 std 进入验证阶段前排期修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m12s · 测试耗时 1m7s · Token 10.25M（in 138 / out 46.7k / think 16.1k / cache 9.99M） · $4.61 · 71 轮
+- **相关产出**：提交 `22bfec2e` · [docs/tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md](../../../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md) · [docs/tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/README.md](../../../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/README.md)（共 11 个探针文件） · [docs/handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-15 19:09:29 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（90c2fb0a，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `90c2fb0a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -98,16 +110,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-5-vacuity-check-deny-vacuous · FVM-5：组件 1D 两步契约与循环空洞检测（FV_VACUOUS_*、RC5 豁免与 --deny-vacuous）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 43m17s（Agent 38m34s + 测试 4m43s）
-- **累计 Token 与费用**：agy 1.41M · claude 2.08M ($2.09)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h0m（Agent 54m46s + 测试 5m50s）
+- **累计 Token 与费用**：agy 1.41M · claude 12.32M ($6.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [交接单](../../../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) · [详细流水](runs/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 已按用户决策 Q1（选 A）增量支持顶层 -> never 返回类型并在真实 Z3 套件跑通正反例，非顶层返回位三层失败关闭，全程未触碰 vir_lower.ts 与 call_graph.ts。
   - RC5 发散豁免在循环出口不可达基础上叠加循环体起始可达（reach(bodyBlock)=sat）作为解释性收紧；无循环调用方直接调用 contracts 档已证毕 ensures false 被调方按 RC5 字面不豁免（已在 E52 锁定）。
   - TCB 归因采用方案（a）机械依赖判定（检查 unverified_ensures assume 前后可达变量由 sat 变为 unsat），避免未阻断路径的 TCB 条目误挂归因。
   - 零目标但带 ensures 的函数按需探测 Z3，缺少 Z3 时仅将该函数记为 vacuityStatus=inconclusive，不把报告升级为 solver_error 或退出码 2。
   - 本单无需更新台账（docs/ledger 零改动），同会话空洞检测在 Int 与 BitVec 双档实测额外开销为 0–3 ms/函数。
+  - 新登记 D481（⚪ 能力缺口，merge-base 基线 1:1 复现，与本单根因无关）：jenny verify 对同包跨模块调用（成员导入 f() 和模块限定 mod.f()）一律报“找不到被调函数的模块索引记录”，调用方判为 unsupported。这与 MVP 设计“支持跨模块调用”的口径不符，std 进入 Phase 2 验证前需要排期修复。
+  - RC5 按设计字面执行：发散循环体内或循环前有不可达的早退 return 时，判为非豁免 FV_VACUOUS_NO_RETURN，--deny-vacuous 下退出 1。属于偏严的口径，std 门禁打开后这类写法需要删掉死分支。
+  - FV_VACUOUS_LOOP_BODY 对死分支里的循环也会提示（设计把 reach_loop_body 定义为“循环入口可达且 I∧cond 可满足”），文案可能误导，但不进阻断集。
+  - 某个循环的 RC5 子查询未决时，警告按非豁免发出（进阻断集），同时 vacuityStatus 记为 inconclusive，属于偏严的失败关闭口径。
+  - 任务日志里有两处措辞与代码不符：一处写 assume 新增了 tcbCallee 字段，代码里没有；一处写 trusted_stmt 保守归因，代码实际只对 unverified_ensures 做机械归因。不影响行为。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1#3 第 2 点把循环体空洞查询的触发条件写得和上位 v2.1 组件 1D#2 / FVH-Q2 拍板行不一致（漏了“含后置/出口不变式”前提），实施方据此设计了无后置目标函数的入口可达守卫并列为确认项；验收线按交接单自带的“以上位已拍板正文为准”条款裁定后放行，没有停单。
 <!-- ORCH:END:human_summary -->
