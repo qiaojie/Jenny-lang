@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡：设计卡 §8 把“普通（非 @spin | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
-| P02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -92,6 +92,18 @@
 - **做了什么**：S3-Spin-4 已经全栈落地并完成自检：无约束模板函数、编译期循环展开、主动编译期报错以及白盒两阶段纺纱管线均已打通，规范、真值源与双后端也全部同步收口。主控自检、全套 52 项回归、跨顺序交叉核验、3000 轮新种子模糊测试以及 6 刀强制撤回变异全部一次过关，零健全性缺陷且未碰并行形式化验证线的专用文件。现已补齐实施日志与交接汇总，工作区干净，具备进入独立验收的条件。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m15s · 测试耗时 24m7s · Token 150.4k（in 128.6k / out 21.8k / think 4.5k / cache 3.56M） · 3 轮
 - **相关产出**：提交 `287acdf8` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 7：预检前自动对齐最新基准（零冲突）（2026-12-15 22:21:41 +09:00）
+
+- **做了什么**：最新基准 develop（550406a4）已无冲突并入任务分支（54bda3da），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `54bda3da`
+
+#### 步骤 8：主控预检与全量回归（2026-12-15 22:56:17 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 34m34s
+- **相关产出**：提交 `54bda3da`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -99,8 +111,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h43m（Agent 2h14m + 测试 1h29m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 4h17m（Agent 2h14m + 测试 2h3m）
 - **累计 Token 与费用**：agy 4.91M · claude 1.81M ($2.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项（共 5 项）**：
