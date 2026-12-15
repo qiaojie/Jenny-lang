@@ -7,7 +7,7 @@
 - **独立验收方**：`claude-acceptance`
 - **工作分支**：`orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`（对照基准 `develop` @ `2b829d49a`）
 - **基线 `HEAD` 短哈希**：`991be5081`（第 0 步基准）；实施验证态 `HEAD`：`b273fd965`
-- **当前阶段**：🔎 实施完成，自检通过，待独立验收
+- **当前阶段**：🔧 返工轮（首轮独立验收退回，正在按结构方案重构重绑身份与单源打印器并修复 S1–S4 / F1–F10）
 - **交接单**：[`docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **权威上位依据**：
   - [`P-30 v2`](../../design/specs/proposal/spin_metaprogramming_proposal.md)（§3.4～§3.8、§4、§6 `S3-Spin-4`、附录 E 拍板 2A/5A/6A/8A/9A、附录 F.1/F.2/F.4/F.6、附录 J/K）
@@ -306,7 +306,7 @@
 
 ## 9. 实施记录（做了什么与根治性质）
 
-本单按 `plan → log → tests` 与交接单全部条款、Q1 决策（选 A）及核对线 10 条 `step0_notes` 完成全栈落地。**全部改动均为根本解决（0 项临时补丁、0 个平行状态表、0 项模块级可变状态）**。
+> **首轮自评订正（按首轮验收报告 §4 实录）**：首轮实施中，① `FnDecl { isSpin }` 统一、文法/诊断登记、`E0519` 的 `fieldVisModKey`、C99 `static`、依赖/补齐遍接入纺纱确属**根本解决**；② 嵌套与调用方重绑此前以 `spanKey` + `bindTemplateCallSpanFallback` 兜底实现，属**补丁**（导致 S1/S2）；③ `spin_weaver.ts` 内另写了平行 `printSpun*` 一族打印器，属**平行实现补丁**（导致 F1/S3）；④ `usesOuterGeneric` 在 `check.ts` 与 `unprovable.ts` 局部重复。以下返工轮全部按 §15 结构方案完成根本重构与收口。
 
 ### 9.1 规范与真值源同步（根本解决）
 - **`R19`（`docs/design/specs/reference/19_comptime_and_spin.md`）**：卷首与 §1 第 4 类转 `现行（已落地）`；新增 §4 权威正文（五步单向阶段模型、`@spin fn<T>`、`@spin for $k` 每轮独立块作用域语义 [遵循 F.1 #3 不把 `if true` 实现手法写入语言语义]、静态 `break`/`continue` 屏障、三重硬上限、`.spun/` 生命周期与 `CacheKey` [含 F.2 #2 `gc_policy` 与 `spin.profile`]、三段回指、跨模块自包含与 `E0519`、拍板 8A/9A、附录 F.6 全部 5 项共享契约）；收口 §5 仅留未落地后置项并替换旧 `E0109` 示例，`E15` `ZERO_DEBT_VOLUMES` 五维全 `0`。
@@ -408,6 +408,36 @@
 
 - 按范围红线维持未落地后置项门禁不变：`@spin dsl`（`E0105`）、`spin.feature(...)`（`E0109`）、`@spin if` 内 `sizeof`/`alignof`/`typeid`（`E0109`）、预解析跨模块常量/函数（`E0109`）、`fields_of`/`variants_of`（留待 `P-16 v2.2`）、`<...T>` 用户变参包（`E0117`，留待 `P-29b v1.2`）；
 - 本单已完成全部实施与自检，状态为 `🔎 自检通过，待独立验收`，交由独立验收线按验收 SOP 开展全量验收（含 `--full` 复核）。
+
+---
+
+## 15. 返工轮结构方案（重绑身份、单源打印与 S1–S4 / F1–F10 收口）
+
+### 15.1 重绑身份重构（根治 S1 + S2 + F8，彻底移除 span/行/名字匹配）
+1. **调用方重绑（根治 S2 `h03`）**：`callerRebinds` 由 `Map<string, RebindTarget>` 改为 **`Map<object, RebindTarget>`**，以 `discoverSpinSitesInRoot` 发现的 Core 节点对象身份 `site.node` 直接作键；`cloneAndRebindCore` 按 `rebinds.get(v)` 对象相等精确替换，彻底消除 `@spin for` 展开克隆节点同 span 串实例问题。
+2. **模板内嵌套重绑（根治 S1 `h01`/`h02`/`h04`/`h05`/`h08`/`h10`）**：
+   - 删除 `bindTemplateCallSpanFallback` 及全部按 `span`、行号、函数名匹配的路径；
+   - 工作队列对每个实例 `req` 仅做**一次** AST-to-AST 展开产出具体 `specTopDecl` → 经单源 `ast_printer` 打印并回读为 `probeCore` → 同步用 lockstep 树对齐记录 `probeNode → templateSpan` 映射表与 `W0203` 豁免节点集合；
+   - 在 `probeCore` 上运行 `resolveModule` + `checkDeclRulesWithIndex` + `discoverSpinSitesInRoot` 发现嵌套调用点/作值点 `ns.node`（每个 `ns.node` 均为 `probeCore` 内的唯一对象引用），直接写入该实例专属的 `instRebinds: Map<object, RebindTarget>`；
+   - 工作队列收敛后，过滤掉指向失败实例（`failedSymbols`）的重绑条目（**根治 F8 `h27`**，调用点保持原模板名定型，不再泄漏 `E0347 __jn_spin$...`），使用同一套按对象身份重绑函数 `rebindNodeByIdentity(probeTopDecl, instRebinds)` 直接改写 `probeTopDecl` 并交 `ast_printer` 输出最终 `.spun` 文本。
+
+### 15.2 单源打印器收口与精确嵌套行映射（根治 F1 + F7）
+1. **彻底删除 `spin_weaver.ts` 全部平行 `printSpun*` 一族打印函数**（`printSpunType`/`printSpunExpr`/`printSpunBlock`/`printSpunPattern`/`printSpunLValue` 等），改为 AST-to-AST 展开函数 `specializeInstanceToAst(req)` 直接产出标准 Surface/Core AST（`FnDecl` 或 `ImplDecl`），在代换阶段即写入：
+   - 自由名字绝对限定路径（`__jn_mod$<enc>.<name>` → `FieldExpr` / `TypeName.path`）；
+   - 局部/形参/闭包捕获清单（`CaptureItem` 简写同步重命名，**根治 F6 `h31`**）与字段初始化/模式简写的一致性 α 重命名；
+   - 值位与类型位 `T.xxx`（关联函数 `T.mk()`、关联常量 `T.MAX`、关联类型投影 `T.Item`，**根治 F2 `h18`/`h19`**）；
+   - `@spin for` 展开为标准 `if true { ... }` 语句块（无任何私有语法）；
+   - 再统一交 `frontend/ast_printer.ts` 的 `printTopDecl` 打印（天然复用 `heap? T`、`[]? T`、`[N]? T`、`?.` 等全部单源规则，无不可复用节点）。
+2. **`ast_printer.ts` 补单行插值槽模式（根治 `h29`）**：仅在 `InterpStringExpr` 槽位内开启 `inline = true`，确保 `Block` / `MatchExpr` 在 `f"{...}"` 内不输出物理换行（普通代码输出零变动）。
+3. **精确嵌套行映射（根治 F7 `h30`）**：放弃手算 `curLine` 偏移，在最终 `.spun` 文本 `parseTokens` 成 `spunCore` 后，将最终 `reboundTopDecl`（各节点携带模板原始 `SourceSpan`）与 `spunCore` 的 `parsedTopDecl`（各节点携带 `.spun` 真实行号）做前序 lockstep 对齐，内层语句/表达式覆盖外层块行号，一步生成零偏移的精确 `lineToTemplateSpan` 与 `w0203ExemptSpans`（同步覆盖所有依赖 `T` 的局部绑定与 `own` 节点，**根治 F5 `h24`**）。
+
+### 15.3 S3 + S4 失败关闭与 F3 / F4 / F9 / F10 收口
+- **S3（`h11`–`h13`/`h17`）**：`.spun` 词法/语法回读仅在存在**错误级诊断**（`!isWarningCode(d.code)`）时中止，且中止必写入至少一条错误级诊断；
+- **S4（`h14`–`h15`）**：`discoverSpinSitesInRoot` 遍历 `CallExpr.callee` 的全部非 `IdentExpr` 形态（`FieldExpr` 遍历 `target`，其余如 `CallExpr`/`GroupExpr`/`IndexExpr` 等递归 `walk(call.callee)`）；在 `sema/check.ts` 编织后增失败关闭断言——当本模块尚无错误级诊断时，若非模板体内仍存在指向带函数体 `isSpin` 模板的调用点或作值点，直接报 `E0355`；
+- **F3（`h20`–`h23`）**：`checkSpinTemplateBodyMin` 改调单源 `stmtCheck(dc, st, workEnv)` 延续完整环境（解构绑定、`guard` 窄化、`AnnotatedStmt`），被跳过语句引入的一切绑定（递归解构模式 + `AnnotatedStmt` + `GuardStmt` 窄化目标）一律加入 `depNames` 并从 `workEnv` 移除，严守“宁可少查，不可误拒”；
+- **F4（`h25`–`h26`）**：`checkSpinTemplatePrivateRefs` 扩展收集本模块固有 `impl` 方法/关联函数/关联常量与私有 trait impl 可见性，覆盖 `p.pm()` 与 `Pub.ps()` 报 `E0521`；
+- **F9**：`canonicalTypeArgKey` 对 `TypeConstArg` 与 `TypeArray.lenExpr` 先经 `evalConstExpr` 求值规范化为 `#<int>`，确保 `g<M>` 与 `g<3>` 同键单实例；
+- **F10 & 重复收口**：合并 `check.ts` 与 `unprovable.ts` 的 `usesOuterGeneric` 至 `type_utils.ts`；订正 `R19 §5.4` `E0356` 主位置条文及全部错指的 `R19` 节号（`@spin for` → `§5.2`，`backend/c99/context.ts` `§6.4` → `§5.3`）。
 
 ---
 

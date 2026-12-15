@@ -208,71 +208,71 @@ function printPattern(p: Pattern): string {
 // 表达式（ctx = 语境要求的最小结合强度；不足则加括号）
 // ---------------------------------------------------------------------------
 
-function printFieldInit(f: FieldInit, ind: string): string {
-  return f.value === null ? f.name : `${f.name}: ${printExpr(f.value, 0, ind)}`;
+function printFieldInit(f: FieldInit, ind: string, inline = false): string {
+  return f.value === null ? f.name : `${f.name}: ${printExpr(f.value, 0, ind, inline)}`;
 }
 
-function printCallArgs(args: readonly CallArg[], ind: string): string {
+function printCallArgs(args: readonly CallArg[], ind: string, inline = false): string {
   return args
     .map((a) => {
       const name = a.name !== null ? `${a.name}: ` : "";
       const mode = a.mode !== null ? `${a.mode} ` : "";
-      return `${name}${mode}${printExpr(a.value, 0, ind)}`;
+      return `${name}${mode}${printExpr(a.value, 0, ind, inline)}`;
     })
     .join(", ");
 }
 
-function printCapture(c: CaptureItem, ind: string): string {
+function printCapture(c: CaptureItem, ind: string, inline = false): string {
   let s = c.mode !== null ? `${c.mode} ${c.name}` : c.name;
-  if (c.init !== null) s += ` = ${printExpr(c.init, 0, ind)}`;
+  if (c.init !== null) s += ` = ${printExpr(c.init, 0, ind, inline)}`;
   return s;
 }
 
-function printParams(params: readonly Param[], variadic: VariadicParam | null, ind: string): string {
+function printParams(params: readonly Param[], variadic: VariadicParam | null, ind: string, inline = false): string {
   const parts = params.map((pa) => {
     let s = pa.mode !== null ? `${pa.mode} ` : "";
     s += pa.name;
     if (pa.type !== null) s += `: ${printType(pa.type)}`;
-    if (pa.default !== null) s += ` = ${printExpr(pa.default, 0, ind)}`;
+    if (pa.default !== null) s += ` = ${printExpr(pa.default, 0, ind, inline)}`;
     return s;
   });
   if (variadic !== null) parts.push(`...${variadic.name}: ${printType(variadic.type)}`);
   return parts.join(", ");
 }
 
-function printMatchArm(arm: MatchArm, ind: string): string {
-  let s = `${ind}${printPattern(arm.pattern)}`;
-  if (arm.guard !== null) s += ` if ${printExpr(arm.guard, 0, ind)}`;
+function printMatchArm(arm: MatchArm, ind: string, inline = false): string {
+  let s = `${inline ? "" : ind}${printPattern(arm.pattern)}`;
+  if (arm.guard !== null) s += ` if ${printExpr(arm.guard, 0, ind, inline)}`;
   s += " -> ";
-  s += arm.body.kind === "Block" ? printBlock(arm.body, ind) : printExpr(arm.body, 0, ind);
+  s += arm.body.kind === "Block" ? printBlock(arm.body, ind, inline) : printExpr(arm.body, 0, ind, inline);
   return s;
 }
 
 /** 条件位置打印（抑制构造表达式的语境；顶层构造防御性加括号） */
-function printCond(e: Expr, ind: string): string {
-  const s = printExpr(e, 0, ind);
+function printCond(e: Expr, ind: string, inline = false): string {
+  const s = printExpr(e, 0, ind, inline);
   return e.kind === "ConstructExpr" || (e.kind === "NewExpr" && e.operand.kind === "ConstructExpr") ? `(${s})` : s;
 }
 
-function printConstructHead(h: ConstructHead, ind: string): string {
+function printConstructHead(h: ConstructHead, ind: string, inline = false): string {
   switch (h.kind) {
     case "RecordHead":
       return printTypeName(h.type);
     case "ScalarHead":
       return h.name;
     case "ArrayHead":
-      return `[${printExpr(h.len, 0, ind)}]${printType(h.elem)}`;
+      return `[${printExpr(h.len, 0, ind, inline)}]${printType(h.elem)}`;
   }
 }
 
-function printInitList(init: InitList, ind: string): string {
+function printInitList(init: InitList, ind: string, inline = false): string {
   switch (init.kind) {
     case "FieldInits":
-      return init.items.map((f) => printFieldInit(f, ind)).join(", ");
+      return init.items.map((f) => printFieldInit(f, ind, inline)).join(", ");
     case "PosInits":
-      return init.items.map((x) => printExpr(x, 0, ind)).join(", ");
+      return init.items.map((x) => printExpr(x, 0, ind, inline)).join(", ");
     case "FillInit":
-      return `fill: ${printExpr(init.value, 0, ind)}`;
+      return `fill: ${printExpr(init.value, 0, ind, inline)}`;
   }
 }
 
@@ -281,7 +281,7 @@ function printNewHead(h: NewHead): string {
   return h.params.length > 0 ? `${h.ctor}(${h.params.join(", ")})` : h.ctor;
 }
 
-export function printExpr(e: Expr, ctx = 0, ind = ""): string {
+export function printExpr(e: Expr, ctx = 0, ind = "", inline = false): string {
   let s: string;
   switch (e.kind) {
     case "LiteralExpr":
@@ -292,7 +292,8 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
       for (let i = 0; i < e.parts.length; i += 1) {
         out += encodeInterpStaticPart(e.parts[i]!);
         if (i < e.slots.length) {
-          out += `{${printExpr(e.slots[i]!, 0, ind)}}`;
+          // 插值槽 `{...}` 严禁物理换行（lexer 规则），块表达式一律单行打印
+          out += `{${printExpr(e.slots[i]!, 0, "", true)}}`;
         }
       }
       out += '"';
@@ -315,51 +316,59 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
       s = "null";
       break;
     case "OldExpr":
-      s = `old(${printExpr(e.inner, 0, ind)})`;
+      s = `old(${printExpr(e.inner, 0, ind, inline)})`;
       break;
     case "UnaryExpr":
-      s = `${e.op}${printExpr(e.operand, BP_UNARY, ind)}`;
+      s = `${e.op}${printExpr(e.operand, BP_UNARY, ind, inline)}`;
       break;
     case "OwnExpr":
-      s = `own ${printExpr(e.inner, BP_UNARY, ind)}`;
+      s = `own ${printExpr(e.inner, BP_UNARY, ind, inline)}`;
       break;
     case "BinaryExpr": {
       const bp = tableBp(e.op)!;
       // 左结合/无结合：左操作数同 bp 可裸写，右操作数须 bp+1（保持树形）
-      s = `${printExpr(e.left, bp, ind)} ${e.op} ${printExpr(e.right, bp + 1, ind)}`;
+      s = `${printExpr(e.left, bp, ind, inline)} ${e.op} ${printExpr(e.right, bp + 1, ind, inline)}`;
       break;
     }
     case "IsTestExpr": {
       const bp = tableBp("is")!;
-      s = `${printExpr(e.target, bp, ind)} is ${printPattern(e.pattern)}`;
+      s = `${printExpr(e.target, bp, ind, inline)} is ${printPattern(e.pattern)}`;
       break;
     }
     case "DivergeExpr": {
       s = e.form;
       if (e.label !== null) s += ` :${e.label}`;
-      if (e.value !== null) s += ` ${printExpr(e.value, 0, ind)}`;
+      if (e.value !== null) s += ` ${printExpr(e.value, 0, ind, inline)}`;
       break;
     }
     case "CallExpr":
-      s = `${printExpr(e.callee, BP_POSTFIX, ind)}${e.typeArgs && e.typeArgs.length > 0 ? `<${e.typeArgs.map(printType).join(", ")}>` : ""}(${printCallArgs(e.args, ind)})`;
+      s = `${printExpr(e.callee, BP_POSTFIX, ind, inline)}${e.typeArgs && e.typeArgs.length > 0 ? `<${e.typeArgs.map(printType).join(", ")}>` : ""}(${printCallArgs(e.args, ind, inline)})`;
       break;
     case "IndexExpr":
-      s = `${printExpr(e.target, BP_POSTFIX, ind)}[${printExpr(e.index, 0, ind)}]`;
+      s = `${printExpr(e.target, BP_POSTFIX, ind, inline)}[${printExpr(e.index, 0, ind, inline)}]`;
       break;
     case "FieldExpr":
-      s = `${printExpr(e.target, BP_POSTFIX, ind)}.${e.name}`;
+      // Core AST 剥离括号或去糖后若 target 为 PropagateExpr，须补括号避免 `?` 与 `.` 粘连成可选链 `?.`
+      s = e.target.kind === "PropagateExpr"
+        ? `(${printExpr(e.target, 0, ind, inline)}).${e.name}`
+        : `${printExpr(e.target, BP_POSTFIX, ind, inline)}.${e.name}`;
       break;
     case "OptChainExpr":
-      s = `${printExpr(e.target, BP_POSTFIX, ind)}?.${e.name}`;
+      // 若 target 为 PropagateExpr，须补括号避免 `?` 与 `?.` 粘连成空合并算符 `??` 加 `.`
+      s = e.target.kind === "PropagateExpr"
+        ? `(${printExpr(e.target, 0, ind, inline)})?.${e.name}`
+        : `${printExpr(e.target, BP_POSTFIX, ind, inline)}?.${e.name}`;
       break;
     case "PropagateExpr":
-      s = `${printExpr(e.inner, BP_POSTFIX, ind)}?`;
+      s = e.inner.kind === "PropagateExpr"
+        ? `(${printExpr(e.inner, 0, ind, inline)})?`
+        : `${printExpr(e.inner, BP_POSTFIX, ind, inline)}?`;
       break;
     case "AwaitExpr":
-      s = `${printExpr(e.inner, BP_POSTFIX, ind)}.await`;
+      s = `${printExpr(e.inner, BP_POSTFIX, ind, inline)}.await`;
       break;
     case "CastExpr":
-      s = `${printExpr(e.target, BP_POSTFIX, ind)}.${e.checked ? "try_as" : "as"}<${printType(e.toType)}>()`;
+      s = `${printExpr(e.target, BP_POSTFIX, ind, inline)}.${e.checked ? "try_as" : "as"}<${printType(e.toType)}>()`;
       break;
     case "TypeQueryExpr":
       s = `${e.op}<${printType(e.targetType)}>()`;
@@ -368,76 +377,81 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
       const args = e.args
         .map((a: PipeArg) => {
           const name = a.name !== null ? `${a.name}: ` : "";
-          return a.value === null ? `${name}_` : `${name}${printExpr(a.value, 0, ind)}`;
+          return a.value === null ? `${name}_` : `${name}${printExpr(a.value, 0, ind, inline)}`;
         })
         .join(", ");
-      s = `${printExpr(e.left, tableBp("|>")!, ind)} |> ${printExpr(e.callee, BP_PRIMARY, ind)}(${args})`;
+      s = `${printExpr(e.left, tableBp("|>")!, ind, inline)} |> ${printExpr(e.callee, BP_PRIMARY, ind, inline)}(${args})`;
       break;
     }
     case "CatchExpr": {
-      s = printExpr(e.inner, BP_CATCH, ind);
+      s = printExpr(e.inner, BP_CATCH, ind, inline);
       s += " catch";
       if (e.binder !== null) s += ` ${e.binder}`;
-      s += e.body.kind === "Block" ? ` ${printBlock(e.body, ind)}` : ` ${printExpr(e.body, BP_CATCH + 1, ind)}`;
+      s += e.body.kind === "Block" ? ` ${printBlock(e.body, ind, inline)}` : ` ${printExpr(e.body, BP_CATCH + 1, ind, inline)}`;
       break;
     }
     case "IfExpr": {
-      s = `if ${printCond(e.cond, ind)} ${printBlock(e.then, ind)}`;
+      s = `if ${printCond(e.cond, ind, inline)} ${printBlock(e.then, ind, inline)}`;
       if (e.elseBranch !== null) {
         s += e.elseBranch.kind === "Block"
-          ? ` else ${printBlock(e.elseBranch, ind)}`
-          : ` else ${printExpr(e.elseBranch, 0, ind)}`;
+          ? ` else ${printBlock(e.elseBranch, ind, inline)}`
+          : ` else ${printExpr(e.elseBranch, 0, ind, inline)}`;
       }
       break;
     }
     case "MatchExpr": {
-      const inner = `${ind}    `;
-      const arms = e.arms.map((a) => printMatchArm(a, inner)).join("\n");
-      s = `match ${printCond(e.scrutinee, ind)} {\n${arms}\n${ind}}`;
+      if (inline) {
+        const arms = e.arms.map((a) => printMatchArm(a, "", true)).join("; ");
+        s = `match ${printCond(e.scrutinee, ind, true)} { ${arms} }`;
+      } else {
+        const inner = `${ind}    `;
+        const arms = e.arms.map((a) => printMatchArm(a, inner)).join("\n");
+        s = `match ${printCond(e.scrutinee, ind)} {\n${arms}\n${ind}}`;
+      }
       break;
     }
     case "ClosureExpr": {
       let head = "fn";
-      if (e.captures.length > 0) head += `[${e.captures.map((c) => printCapture(c, ind)).join(", ")}]`;
-      head += `(${printParams(e.params, e.variadic, ind)})`;
+      if (e.captures.length > 0) head += `[${e.captures.map((c) => printCapture(c, ind, inline)).join(", ")}]`;
+      head += `(${printParams(e.params, e.variadic, ind, inline)})`;
       if (e.ret !== null) head += ` -> ${printReturnSpec(e.ret)}`;
-      s = e.body.kind === "Block" ? `${head} ${printBlock(e.body, ind)}` : `${head} => ${printExpr(e.body, 0, ind)}`;
+      s = e.body.kind === "Block" ? `${head} ${printBlock(e.body, ind, inline)}` : `${head} => ${printExpr(e.body, 0, ind, inline)}`;
       break;
     }
     case "ConstructExpr": {
-      const body = printInitList(e.init, ind);
-      s = `${printConstructHead(e.head, ind)} {${body === "" ? "" : ` ${body} `}}`;
+      const body = printInitList(e.init, ind, inline);
+      s = `${printConstructHead(e.head, ind, inline)} {${body === "" ? "" : ` ${body} `}}`;
       break;
     }
     case "NewExpr": {
-      const opts = e.options.length > 0 ? `(${e.options.map((o) => `${o.name}: ${printExpr(o.value, 0, ind)}`).join(", ")})` : "";
-      s = `new${opts} ${printNewHead(e.head)} ${printExpr(e.operand, BP_UNARY, ind)}`;
+      const opts = e.options.length > 0 ? `(${e.options.map((o) => `${o.name}: ${printExpr(o.value, 0, ind, inline)}`).join(", ")})` : "";
+      s = `new${opts} ${printNewHead(e.head)} ${printExpr(e.operand, BP_UNARY, ind, inline)}`;
       break;
     }
     case "ArrayLitExpr":
-      s = `[${e.items.map((i) => printExpr(i, 0, ind)).join(", ")}]`;
+      s = `[${e.items.map((i) => printExpr(i, 0, ind, inline)).join(", ")}]`;
       break;
     case "GroupExpr":
-      s = `(${printExpr(e.inner, 0, ind)})`;
+      s = `(${printExpr(e.inner, 0, ind, inline)})`;
       break;
     case "TupleExpr":
-      s = `(${e.items.map((i) => printExpr(i, 0, ind)).join(", ")})`;
+      s = `(${e.items.map((i) => printExpr(i, 0, ind, inline)).join(", ")})`;
       break;
     case "SpinExpr": {
       if (e.form === "if") {
-        s = `@spin if ${printCond(e.cond!, ind)} ${printBlock(e.then, ind)}`;
+        s = `@spin if ${printCond(e.cond!, ind, inline)} ${printBlock(e.then, ind, inline)}`;
         if (e.elseBranch !== null) {
           s += e.elseBranch.kind === "Block"
-            ? ` else ${printBlock(e.elseBranch, ind)}`
-            : ` else ${printExpr(e.elseBranch, 0, ind)}`;
+            ? ` else ${printBlock(e.elseBranch, ind, inline)}`
+            : ` else ${printExpr(e.elseBranch, 0, ind, inline)}`;
         }
       } else {
-        s = `@spin for $${e.forVar ?? "_"} in ${printCond(e.forIter!, ind)} ${printBlock(e.then, ind)}`;
+        s = `@spin for $${e.forVar ?? "_"} in ${printCond(e.forIter!, ind, inline)} ${printBlock(e.then, ind, inline)}`;
       }
       break;
     }
     case "ConstBlockExpr":
-      s = `const ${printBlock(e.body, ind)}`;
+      s = `const ${printBlock(e.body, ind, inline)}`;
       break;
     case "ErrorExpr":
       s = "/* <parse error> */ null";
@@ -450,10 +464,20 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
 // 块与语句（多行，ind = 当前行首缩进）
 // ---------------------------------------------------------------------------
 
-/** 打印块：`{` 起、内部 ind+4、闭合 `}` 与 ind 对齐 */
-function printBlock(b: Block, ind: string): string {
-  const inner = `${ind}    `;
+/** 打印块：`{` 起、内部 ind+4、闭合 `}` 与 ind 对齐；inline=true 时单行打印供插值槽无换行回读 */
+function printBlock(b: Block, ind: string, inline = false): string {
   if (b.stmts.length === 0 && b.tail === null) return "{}";
+  if (inline) {
+    const parts: string[] = [];
+    b.stmts.forEach((stmt, i) => {
+      let s = printStmt(stmt, "", true);
+      if (i === b.stmts.length - 1 && b.tail === null && stmt.kind === "ExprStmt") s += ";";
+      parts.push(s);
+    });
+    if (b.tail !== null) parts.push(printExpr(b.tail, 0, "", true));
+    return `{ ${parts.join("; ")} }`;
+  }
+  const inner = `${ind}    `;
   const lines: string[] = ["{"];
   b.stmts.forEach((stmt, i) => {
     let s = printStmt(stmt, inner);
@@ -467,7 +491,7 @@ function printBlock(b: Block, ind: string): string {
   return lines.join("\n");
 }
 
-function printLValue(lv: LValue, ind: string): string {
+function printLValue(lv: LValue, ind: string, inline = false): string {
   let s = lv.base;
   // 前缀 `*` 的结果再接后缀段（`.` `[]` `?`）要加括号：`(*p).f`；`*p.next` 是对 `p.next` 解引用（后缀先于前缀）
   let prefixed = false;
@@ -479,35 +503,38 @@ function printLValue(lv: LValue, ind: string): string {
     post();
     if (seg.kind === "field") s += `.${seg.name}`;
     else if (seg.kind === "PlaceCall") s += `.${seg.name}()?`;
-    else s += `[${printExpr(seg.index, 0, ind)}]`;
+    else s += `[${printExpr(seg.index, 0, ind, inline)}]`;
   }
   return s;
 }
 
-function printStmt(stmt: Stmt, ind: string): string {
+function printStmt(stmt: Stmt, ind: string, inline = false): string {
+  const pInd = inline ? "" : ind;
   switch (stmt.kind) {
     case "ValStmt": {
-      let s = `${ind}val ${printPattern(stmt.pattern)}`;
+      let s = `${pInd}val ${printPattern(stmt.pattern)}`;
       if (stmt.typeAnn !== null) s += `: ${printType(stmt.typeAnn)}`;
-      return `${s} = ${printExpr(stmt.value, 0, ind)}`;
+      return `${s} = ${printExpr(stmt.value, 0, pInd, inline)}`;
     }
     case "VarStmt": {
-      let s = `${ind}var ${stmt.name}`;
+      let s = `${pInd}var ${stmt.name}`;
       if (stmt.typeAnn !== null) s += `: ${printType(stmt.typeAnn)}`;
-      return `${s} = ${printExpr(stmt.value, 0, ind)}`;
+      return `${s} = ${printExpr(stmt.value, 0, pInd, inline)}`;
     }
     case "AssignStmt":
-      return `${ind}${printLValue(stmt.target, ind)} ${stmt.op} ${printExpr(stmt.value, 0, ind)}`;
+      return `${pInd}${printLValue(stmt.target, pInd, inline)} ${stmt.op} ${printExpr(stmt.value, 0, pInd, inline)}`;
     case "DropStmt":
-      return `${ind}drop ${printExpr(stmt.target, BP_POSTFIX, ind)}`;
+      return `${pInd}drop ${printExpr(stmt.target, BP_POSTFIX, pInd, inline)}`;
     case "SpinErrorStmt":
-      return `${ind}@spin error(${stmt.message})`;
+      return `${pInd}@spin error(${stmt.message})`;
     case "AnnotatedStmt":
-      return `${ind}${printAttrs([stmt.attr]).trimEnd()}\n${printStmt(stmt.stmt, ind)}`;
+      return inline
+        ? `${printAttrs([stmt.attr])}${printStmt(stmt.stmt, "", true)}`
+        : `${ind}${printAttrs([stmt.attr]).trimEnd()}\n${printStmt(stmt.stmt, ind)}`;
     case "GuardStmt":
-      return `${ind}guard ${printCond(stmt.cond, ind)} else ${printBlock(stmt.elseBlock, ind)}`;
+      return `${pInd}guard ${printCond(stmt.cond, pInd, inline)} else ${printBlock(stmt.elseBlock, pInd, inline)}`;
     case "ForStmt": {
-      let s = ind;
+      let s = pInd;
       if (stmt.label !== null) s += `:${stmt.label} `;
       s += "for ";
       if (stmt.itemMode !== null) s += `${stmt.itemMode} `;
@@ -523,38 +550,42 @@ function printStmt(stmt: Stmt, ind: string): string {
       }
       s += " in ";
       if (stmt.iterMode !== null) s += `${stmt.iterMode} `;
-      s += printCond(stmt.iter, ind);
-      const clauses = printLoopClauses(stmt.invariants, stmt.decreases, `${ind}    `);
+      s += printCond(stmt.iter, pInd, inline);
+      const clauses = printLoopClauses(stmt.invariants, stmt.decreases, inline ? "" : `${ind}    `, inline);
       return clauses.length === 0
-        ? `${s} ${printBlock(stmt.body, ind)}`
-        : `${s}\n${clauses.join("\n")}\n${ind}${printBlock(stmt.body, ind)}`;
+        ? `${s} ${printBlock(stmt.body, pInd, inline)}`
+        : inline
+          ? `${s} ${clauses.join(" ")} ${printBlock(stmt.body, "", true)}`
+          : `${s}\n${clauses.join("\n")}\n${ind}${printBlock(stmt.body, ind)}`;
     }
     case "WhileStmt": {
       const label = stmt.label !== null ? `:${stmt.label} ` : "";
-      const head = `${ind}${label}while ${printCond(stmt.cond, ind)}`;
-      const clauses = printLoopClauses(stmt.invariants, stmt.decreases, `${ind}    `);
+      const head = `${pInd}${label}while ${printCond(stmt.cond, pInd, inline)}`;
+      const clauses = printLoopClauses(stmt.invariants, stmt.decreases, inline ? "" : `${ind}    `, inline);
       return clauses.length === 0
-        ? `${head} ${printBlock(stmt.body, ind)}`
-        : `${head}\n${clauses.join("\n")}\n${ind}${printBlock(stmt.body, ind)}`;
+        ? `${head} ${printBlock(stmt.body, pInd, inline)}`
+        : inline
+          ? `${head} ${clauses.join(" ")} ${printBlock(stmt.body, "", true)}`
+          : `${head}\n${clauses.join("\n")}\n${ind}${printBlock(stmt.body, ind)}`;
     }
     case "ReturnStmt":
-      return stmt.value === null ? `${ind}return` : `${ind}return ${printExpr(stmt.value, 0, ind)}`;
+      return stmt.value === null ? `${pInd}return` : `${pInd}return ${printExpr(stmt.value, 0, pInd, inline)}`;
     case "RaiseStmt":
-      return `${ind}raise ${printExpr(stmt.value, 0, ind)}`;
+      return `${pInd}raise ${printExpr(stmt.value, 0, pInd, inline)}`;
     case "YieldStmt":
-      return `${ind}yield ${printExpr(stmt.value, 0, ind)}`;
+      return `${pInd}yield ${printExpr(stmt.value, 0, pInd, inline)}`;
     case "BreakStmt":
-      return `${ind}break${stmt.label !== null ? ` :${stmt.label}` : ""}`;
+      return `${pInd}break${stmt.label !== null ? ` :${stmt.label}` : ""}`;
     case "ContinueStmt":
-      return `${ind}continue${stmt.label !== null ? ` :${stmt.label}` : ""}`;
+      return `${pInd}continue${stmt.label !== null ? ` :${stmt.label}` : ""}`;
     case "MaskStmt":
-      return `${ind}mask [${stmt.capabilities.join(", ")}] ${printBlock(stmt.body, ind)}`;
+      return `${pInd}mask [${stmt.capabilities.join(", ")}] ${printBlock(stmt.body, pInd, inline)}`;
     case "UncheckStmt":
-      return `${ind}uncheck (${stmt.names.join(", ")}) ${printBlock(stmt.body, ind)}`;
+      return `${pInd}uncheck (${stmt.names.join(", ")}) ${printBlock(stmt.body, pInd, inline)}`;
     case "RcheckStmt":
-      return `${ind}rcheck (${stmt.names.join(", ")}) ${printBlock(stmt.body, ind)}`;
+      return `${pInd}rcheck (${stmt.names.join(", ")}) ${printBlock(stmt.body, pInd, inline)}`;
     case "ExprStmt":
-      return `${ind}${printExpr(stmt.expr, 0, ind)}`;
+      return `${pInd}${printExpr(stmt.expr, 0, pInd, inline)}`;
   }
 }
 
@@ -628,11 +659,12 @@ function printLoopClauses(
   invariants: readonly Expr[] | undefined,
   decreases: readonly Expr[] | undefined,
   ind: string,
+  inline = false,
 ): string[] {
   const lines: string[] = [];
-  for (const inv of invariants ?? []) lines.push(`${ind}invariant ${printCond(inv, ind)}`);
+  for (const inv of invariants ?? []) lines.push(`${ind}invariant ${printCond(inv, ind, inline)}`);
   if (decreases !== undefined && decreases.length > 0) {
-    lines.push(`${ind}decreases ${decreases.map((e) => printCond(e, ind)).join(", ")}`);
+    lines.push(`${ind}decreases ${decreases.map((e) => printCond(e, ind, inline)).join(", ")}`);
   }
   return lines;
 }
@@ -685,7 +717,7 @@ function printSpinIfDecl(d: Extract<TopDecl, { kind: "SpinIfDecl" }>, ind: strin
 }
 
 /** 顶层声明 → 行组（声明间空行由 printModule 负责） */
-function printTopDecl(d: TopDecl, ind: string): string {
+export function printTopDecl(d: TopDecl, ind = ""): string {
   const inner = `${ind}    `;
   switch (d.kind) {
     case "ModuleDecl":

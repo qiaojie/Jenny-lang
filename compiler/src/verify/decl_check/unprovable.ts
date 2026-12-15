@@ -5,7 +5,7 @@ import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing, skip } from "../skip_audit
 import { identName, nomName } from "../../sema/type_names.ts";
 import { DEFERRED_HOSTS } from "../../sema/predicates.ts";
 import { E0348, E0345, E0344 } from "./codes.ts";
-import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy, exprShellOf } from "./type_utils.ts";
+import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy, exprShellOf, typeUsesOuterGeneric } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";
 import {
   onResolvedModule,
@@ -323,30 +323,7 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
   const undet = inst.undet.map((u, i) => u || unknownIn(args[i]!));
   if (reportUndetInst(dc, e, undet)) return;
   if (fd.isSpin === true) {
-    const usesOuterGeneric = (t: TypeExpr): boolean => {
-      if (t.kind === "TypeName") {
-        const n = nomName(t);
-        if (lastTypeArgs(t).length === 0 && t.path.length === 1 && (dc.state.ctx.typeParams.has(n) || dc.state.ctx.constParams.has(n))) return true;
-        return t.segArgs.some((seg) => seg.some(usesOuterGeneric));
-      }
-      if (t.kind === "TypeNullable" || t.kind === "TypeRef") return usesOuterGeneric(t.inner);
-      if (t.kind === "TypeArray" || t.kind === "TypeSlice") return usesOuterGeneric(t.elem);
-      if (t.kind === "TypeTuple") return t.items.some(usesOuterGeneric);
-      if (t.kind === "TypeFn") return t.params.some(usesOuterGeneric) || usesOuterGeneric(t.ret.type);
-      if (t.kind === "TypeResult") return usesOuterGeneric(t.ok);
-      if (t.kind === "TypeConstArg") {
-        const hasConstP = (node: unknown): boolean => {
-          if (node === null || typeof node !== "object") return false;
-          if (Array.isArray(node)) return node.some(hasConstP);
-          const rec = node as Record<string, unknown>;
-          if (rec.kind === "IdentExpr" && typeof rec.name === "string" && dc.state.ctx.constParams.has(rec.name)) return true;
-          return Object.entries(rec).some(([k, v]) => !NON_CHILD_KEYS.has(k) && hasConstP(v));
-        };
-        return hasConstP(t.expr);
-      }
-      return false;
-    };
-    if (args.some(usesOuterGeneric)) {
+    if (args.some((t) => typeUsesOuterGeneric(dc.state.ctx.typeParams, dc.state.ctx.constParams, t))) {
       diag(
         dc,
         E0344,

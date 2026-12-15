@@ -159,7 +159,7 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
       p.next();
       varName = varTok.value;
       p.noteParseError(
-        `\`@spin for\` 的迭代变量必须以 \`$\` 前缀标识（例如 \`@spin for $${varName} in 0..3\`），得到 \`${varName}\`（R19 §5.3）`,
+        `\`@spin for\` 的迭代变量必须以 \`$\` 前缀标识（例如 \`@spin for $${varName} in 0..3\`），得到 \`${varName}\`（R19 §5.2）`,
         `在循环变量 \`${varName}\` 前添加 \`$\` 前缀（\`$${varName}\`）。`,
         varTok.span,
       );
@@ -171,7 +171,7 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
       const extra = p.peek();
       if (extra.kind === "meta_ident" || extra.kind === "ident") p.next();
       p.noteParseError(
-        "`@spin for` 仅支持单绑定 `$k`，不支持双绑定或模式解构（R19 §5.3）",
+        "`@spin for` 仅支持单绑定 `$k`，不支持双绑定或模式解构（R19 §5.2）",
         "将 `@spin for` 改为单绑定形式 `@spin for $k in lo..hi { ... }`。",
         mergeSpans(comma.span, extra.span),
       );
@@ -200,7 +200,7 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
     }
     const sp = mergeSpans(at.span, end);
     p.noteParseError(
-      "`@spin error(\"...\")` 只能作为语句使用，不能出现在表达式求值位置（R19 §5.4）",
+      "`@spin error(\"...\")` 只能作为语句使用，不能出现在表达式求值位置（R19 §5.5）",
       "将 `@spin error(\"...\")` 写成独立语句（例如置于 `@spin if` 语句分支内）。",
       sp,
     );

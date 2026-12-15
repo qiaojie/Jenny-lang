@@ -1,0 +1,20 @@
+// case: E0201-N91
+// spec: R19 §5.1、R08：含前缀可空切片 `[]? i64` 形参的 @spin fn 展开后须正常完成二次检查，不得因打印/警告绕过 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct BoxItem {
+    v: i64,
+}
+
+@spin fn dup_move<T>(own x: T, opt_s: []? i64) -> i64 {
+    val a: T = own x
+    val b: T = own x
+    return 1
+}
+
+pub fn r1() -> i64 {
+    val s: []? i64 = null
+    return dup_move(new heap BoxItem { v: 1 }, s)
+}

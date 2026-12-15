@@ -1,0 +1,28 @@
+// case: E0355-P8
+// spec: R19 §5.1：模板内普通函数外层调用包裹嵌套 @spin fn 调用，仅重绑内层模板调用，绝不吞掉外层普通调用
+// expect: -
+// mode: run
+// milestone: M5
+
+fn add_hundred(n: i64) -> i64 {
+    return n + 100
+}
+
+@spin fn tag_size<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return 8
+    } else {
+        return 1
+    }
+}
+
+@spin fn wrapped<T>(x: T) -> i64 {
+    val r: i64 = add_hundred(tag_size(x))
+    return r
+}
+
+pub fn r1() -> i64 {
+    val r: i64 = wrapped(5)
+    assert(r == 108)
+    return r
+}

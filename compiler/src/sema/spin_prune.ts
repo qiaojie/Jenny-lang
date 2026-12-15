@@ -149,7 +149,7 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
     if (rec.kind === "SpinExpr" && rec.form === "for") {
       diags.push({
         code: E0105_JNI,
-        message: "`.jni` 蓝图文件禁止使用 `@spin for`（R19 §5.3 / R05 §1）",
+        message: "`.jni` 蓝图文件禁止使用 `@spin for`（R19 §5.1 / R05 §1）",
         fixRecipe: "请将 `@spin for` 展开逻辑移入配对的 `.jn` 实现文件。",
         span: rec.span as SourceSpan,
       });
@@ -158,7 +158,7 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
     if (rec.kind === "SpinErrorStmt") {
       diags.push({
         code: E0105_JNI,
-        message: "`.jni` 蓝图文件禁止使用 `@spin error`（R19 §5.4 / R05 §1）",
+        message: "`.jni` 蓝图文件禁止使用 `@spin error`（R19 §5.1 / R05 §1）",
         fixRecipe: "请将 `@spin error` 移入配对的 `.jn` 实现文件或 `@spin fn` 模板体内。",
         span: rec.span as SourceSpan,
       });
@@ -167,7 +167,7 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
     if (rec.kind === "MetaIdentExpr") {
       diags.push({
         code: E0105_JNI,
-        message: "`.jni` 蓝图文件禁止使用编译期元变量 `$k`（R19 §5.3 / R05 §1）",
+        message: "`.jni` 蓝图文件禁止使用编译期元变量 `$k`（R19 §5.2 / R05 §1）",
         fixRecipe: "请将编译期元变量逻辑移入配对的 `.jn` 实现文件。",
         span: rec.span as SourceSpan,
       });
@@ -633,7 +633,7 @@ function evalSpinValue(
       return emitDiag(
         ctx,
         E0344,
-        `编译期元变量 \`$${expr.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.3）`,
+        `编译期元变量 \`$${expr.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.2）`,
         `请在 \`@spin for $${expr.name} in lo..hi { ... }\` 体内使用 \`$${expr.name}\`。`,
         expr.span,
       );
@@ -1332,7 +1332,7 @@ function pruneSpinIfExpr(
   return wrapBlockAsMatchExpr(stmtBlock, expr.span);
 }
 
-/** 检查 `@spin for` 体内是否存在作用于或跨越展开边界的 `break` / `continue`（R19 §5.3，供 spin_prune / decl_check / spin_weaver 共用） */
+/** 检查 `@spin for` 体内是否存在作用于或跨越展开边界的 `break` / `continue`（R19 §5.2，供 spin_prune / decl_check / spin_weaver 共用） */
 export function findIllegalBreakContinueInSpinFor(block: S.Block | { readonly stmts: readonly unknown[]; readonly tail: unknown }): SourceSpan[] {
   const hits: SourceSpan[] = [];
   const walk = (node: unknown, loopDepth: number, innerLabels: ReadonlySet<string>): void => {
@@ -1403,7 +1403,7 @@ function deepCloneSurfaceAst<T>(node: T): T {
   return out as T;
 }
 
-/** 普通函数内常量区间 `@spin for $k in lo..hi` / `lo..=hi` 编译期展开（用户决策 Q1=A，R19 §5.3） */
+/** 普通函数内常量区间 `@spin for $k in lo..hi` / `lo..=hi` 编译期展开（用户决策 Q1=A，R19 §5.2） */
 function unrollSpinFor(
   ctx: PruneCtx,
   expr: S.SpinExpr,
@@ -1417,7 +1417,7 @@ function unrollSpinFor(
     emitDiag(
       ctx,
       E0355,
-      "`break` / `continue` 不能作用于或跨越 `@spin for` 展开边界（R19 §5.3）",
+      "`break` / `continue` 不能作用于或跨越 `@spin for` 展开边界（R19 §5.2）",
       "移除该跳转语句，或改用运行期 `for` 循环。",
       badSpan,
     );
@@ -1427,7 +1427,7 @@ function unrollSpinFor(
     emitDiag(
       ctx,
       E0316,
-      `编译期元变量 \`$${forVar}\` 与外层 \`@spin for\` 同名（R19 §5.3）`,
+      `编译期元变量 \`$${forVar}\` 与外层 \`@spin for\` 同名（R19 §5.2）`,
       `请为内层 \`@spin for\` 更换不同的元变量名（例如 \`$${forVar}2\`）。`,
       expr.span,
     );
@@ -1439,7 +1439,7 @@ function unrollSpinFor(
     emitDiag(
       ctx,
       E0344,
-      "`@spin for` 迭代源必须是编译期常量整型区间 `lo..hi` 或 `lo..=hi`（R19 §5.3）",
+      "`@spin for` 迭代源必须是编译期常量整型区间 `lo..hi` 或 `lo..=hi`（R19 §5.2）",
       "请使用形如 `0..4` 或 `0..=3` 的常量整数区间。",
       expr.forIter.span,
     );
@@ -1452,7 +1452,7 @@ function unrollSpinFor(
     emitDiag(
       ctx,
       E0345,
-      "`@spin for` 区间端点必须是编译期整数常量（R19 §5.3）",
+      "`@spin for` 区间端点必须是编译期整数常量（R19 §5.2）",
       "将区间上下界改为整数常量表达式。",
       iterExpr.span,
     );
@@ -1466,7 +1466,7 @@ function unrollSpinFor(
     emitDiag(
       ctx,
       E0355,
-      `\`@spin for\` 展开次数 ${count.toString()} 超过硬上限 ${MAX_SPIN_UNROLL}（R19 §5.3）`,
+      `\`@spin for\` 展开次数 ${count.toString()} 超过硬上限 ${MAX_SPIN_UNROLL}（R19 §5.2）`,
       `请缩小展开区间至 ≤ ${MAX_SPIN_UNROLL} 次，或改用运行期 \`for\` 循环。`,
       expr.span,
     );
@@ -1670,7 +1670,7 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>, all
           ctx,
           E0356,
           `普通泛型函数的 \`@spin if T is ...\` 分支不允许放置 \`@spin error\`（定义处拒绝）：${msg}`,
-          "若需按具体类型实参条件拒绝实例化，请改用 `@spin fn` 模板并在其中使用 `@spin error(\"...\")`（R19 §5.4 / P-30 F.6 #5）。",
+          "若需按具体类型实参条件拒绝实例化，请改用 `@spin fn` 模板并在其中使用 `@spin error(\"...\")`（R19 §5.5 / P-30 F.6 #5）。",
           stmt.span,
         );
       } else {
@@ -1678,7 +1678,7 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>, all
           ctx,
           E0356,
           `编译期 \`@spin error\`：${msg}`,
-          "检查触发该 `@spin error` 的编译期条件、常量或目标配置（R19 §5.4）。",
+          "检查触发该 `@spin error` 的编译期条件、常量或目标配置（R19 §5.5）。",
           stmt.span,
         );
       }
@@ -1714,12 +1714,12 @@ function pruneExpr(
       if (expr.form === "if") {
         return pruneSpinIfExpr(ctx, expr, locals, inValuePos, allowGenericPred);
       }
-      // `@spin for` 出现在值位置（如 `val x = @spin for ...`）：报错 E0345（R19 §5.3）
+      // `@spin for` 出现在值位置（如 `val x = @spin for ...`）：报错 E0345（R19 §5.2）
       if (inValuePos) {
         emitDiag(
           ctx,
           E0345,
-          "`@spin for` 只能出现在语句位置，不能作为表达式值（R19 §5.3）",
+          "`@spin for` 只能出现在语句位置，不能作为表达式值（R19 §5.2）",
           "将 `@spin for` 改为独立语句，不要将其赋值给变量或用作表达式操作数。",
           expr.span,
         );
@@ -1736,7 +1736,7 @@ function pruneExpr(
       emitDiag(
         ctx,
         E0344,
-        `编译期元变量 \`$${expr.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.3）`,
+        `编译期元变量 \`$${expr.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.2）`,
         `请在 \`@spin for $${expr.name} in lo..hi { ... }\` 体内使用 \`$${expr.name}\`。`,
         expr.span,
       );

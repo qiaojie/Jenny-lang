@@ -4462,6 +4462,24 @@ impl Boxed {
     }
 }
 
+fn wrap_add100(n: i64) -> i64 {
+    return n + 100
+}
+
+@spin fn digit_val<const N: usize>() -> i64 {
+    return N.as<i64>()
+}
+
+@spin fn s1_nested_multi<T>(x: T) -> i64 {
+    val a: i64 = digit_val<1>() * 10 + digit_val<2>()
+    var b: i64 = 0
+    @spin for $i in 1..4 {
+        b = b * 10 + digit_val<($i)>()
+    }
+    val c: i64 = wrap_add100(digit_val<7>())
+    return a + b + c
+}
+
 pub fn run_spin_template() -> i64 {
     val b = Boxed { w: 10 }
     val c1: i64 = b.combine(5)
@@ -4473,7 +4491,12 @@ pub fn run_spin_template() -> i64 {
         val h = new heap Boxed { w: $i }
         s += h.w
     }
-    return c1 + c2 + u1 + p1 + s
+    val s1: i64 = s1_nested_multi(true)
+    var s2: i64 = 0
+    @spin for $i in 1..4 {
+        s2 = s2 * 10 + digit_val<($i)>()
+    }
+    return c1 + c2 + u1 + p1 + s + s1 + s2
 }
 `,
       "utf8",

@@ -703,7 +703,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         if (!metaVarStack.includes(e.name)) {
           diag(
             E0344,
-            `编译期元变量 \`$${e.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.3）`,
+            `编译期元变量 \`$${e.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.2）`,
             `请在 \`@spin for $${e.name} in lo..hi { ... }\` 体内使用 \`$${e.name}\`。`,
             e.span,
           );
@@ -820,7 +820,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
                 for (const k of Object.keys(rec)) if (!NON_CHILD_KEYS.has(k)) markPatternTypesVisited(rec[k]);
               };
               if (inSpinFn) {
-                // `@spin fn` 模板支持 `T is ConcreteType` 与 `T is AnyTrait`（R19 §5.2）：非内建 10 谓词的类型/trait 正常盖 declKey，未声明名报 E0347
+                // `@spin fn` 模板支持 `T is ConcreteType` 与 `T is AnyTrait`（R19 §5.1）：非内建 10 谓词的类型/trait 正常盖 declKey，未声明名报 E0347
                 if (c.pattern.kind === "PatternVariant") {
                   const tn = c.pattern.type;
                   const isSinglePred = tn.path.length === 1 && (tn.segArgs[0]?.length ?? 0) === 0 && SPIN_GENERIC_PREDICATE_BIT.has(tn.path[0]!);
@@ -856,14 +856,14 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           }
           return;
         }
-        // `@spin for $k in iter { ... }`（R19 §5.3）：检查同名嵌套遮蔽（E0316）并推入 metaVarStack
+        // `@spin for $k in iter { ... }`（R19 §5.2）：检查同名嵌套遮蔽（E0316）并推入 metaVarStack
         if (e.forIter !== undefined) walkExpr(stack, e.forIter);
         const mv = e.forVar;
         const shadowed = mv !== undefined && metaVarStack.includes(mv);
         if (shadowed) {
           diag(
             E0316,
-            `编译期元变量 \`$${mv}\` 与外层 \`@spin for\` 同名（R19 §5.3）`,
+            `编译期元变量 \`$${mv}\` 与外层 \`@spin for\` 同名（R19 §5.2）`,
             `请为内层 \`@spin for\` 更换不同的元变量名（例如 \`$${mv}2\`）。`,
             e.span,
           );

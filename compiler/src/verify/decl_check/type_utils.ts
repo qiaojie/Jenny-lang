@@ -52,6 +52,38 @@ export const targetAliasOf = (n: string, ptrBytes: 4 | 8 = 8): string => {
   return n;
 };
 
+/** R19 §5.1：判定类型实参是否引用了外层普通泛型的未具体化类型或常量形参（供调用点与函数作值点共用） */
+export function typeUsesOuterGeneric(
+  typeParams: ReadonlyMap<string, unknown>,
+  constParams: ReadonlyMap<string, unknown>,
+  t: TypeExpr,
+): boolean {
+  if (t.kind === "TypeName") {
+    const n = nomName(t);
+    if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && (typeParams.has(n) || constParams.has(n))) {
+      return true;
+    }
+    return t.segArgs.some((seg) => seg.some((a) => typeUsesOuterGeneric(typeParams, constParams, a)));
+  }
+  if (t.kind === "TypeNullable" || t.kind === "TypeRef") return typeUsesOuterGeneric(typeParams, constParams, t.inner);
+  if (t.kind === "TypeArray" || t.kind === "TypeSlice") return typeUsesOuterGeneric(typeParams, constParams, t.elem);
+  if (t.kind === "TypeTuple") return t.items.some((x) => typeUsesOuterGeneric(typeParams, constParams, x));
+  if (t.kind === "TypeFn") return t.params.some((x) => typeUsesOuterGeneric(typeParams, constParams, x)) || typeUsesOuterGeneric(typeParams, constParams, t.ret.type);
+  if (t.kind === "TypeResult") return typeUsesOuterGeneric(typeParams, constParams, t.ok);
+  if (t.kind === "TypeDyn") return typeUsesOuterGeneric(typeParams, constParams, t.target);
+  if (t.kind === "TypeConstArg") {
+    const hasConstP = (node: unknown): boolean => {
+      if (node === null || typeof node !== "object") return false;
+      if (Array.isArray(node)) return node.some(hasConstP);
+      const rec = node as Record<string, unknown>;
+      if (rec.kind === "IdentExpr" && typeof rec.name === "string" && constParams.has(rec.name)) return true;
+      return Object.entries(rec).some(([k, v]) => !NON_CHILD_KEYS.has(k) && hasConstP(v));
+    };
+    return hasConstP(t.expr);
+  }
+  return false;
+}
+
 /** 按目标指针字长取标量字节宽（32 位下 isize/usize 为 4 字节） */
 export const intBytesOf = (n: string, ptrBytes: 4 | 8 = 8): number | undefined => {
   if (ptrBytes === 4 && (n === "isize" || n === "usize")) return 4;

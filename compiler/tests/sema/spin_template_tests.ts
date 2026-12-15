@@ -718,10 +718,47 @@ pub fn run_err() -> i64 {
     const allJsonDiags = [
       ...parsed.segments.flatMap((s: { diagnostics: unknown[] }) => s.diagnostics),
       ...parsed.pairedDiagnostics,
-    ] as { code: string; related?: { label: string }[] }[];
+    ] as { code: string; span?: { startLine: number }; related?: { label: string; span: { startLine: number } }[] }[];
     const e356 = allJsonDiags.find((d) => d.code === "E0356_SPIN_USER_ERROR");
     assert.ok(e356 !== undefined, "--ai-json 应含 E0356");
+    assert.equal(e356.span?.startLine, 12, `E0356 主位置应指向调用点第 12 行，实得 ${e356.span?.startLine}`);
     assert.ok(Array.isArray(e356.related) && e356.related.length >= 2, `--ai-json 应含模板定义与调用点 related：${JSON.stringify(e356)}`);
+    assert.equal(e356.related[0]!.span.startLine, 7, `related[0] 应指向 @spin error 第 7 行，实得 ${e356.related[0]!.span.startLine}`);
+    assert.equal(e356.related[1]!.span.startLine, 3, `related[1] 应指向 @spin fn 第 3 行，实得 ${e356.related[1]!.span.startLine}`);
+
+    // 7. 嵌套块内 `.spun` 诊断的 related 行号精确回指模板嵌套语句行（F7 / h30）
+    const nestedErrFile = join(dir, "nested_line.jn");
+    writeFileSync(
+      nestedErrFile,
+      `module spundisk.nested_line
+struct H { v: i64 }
+@spin fn f<T>(own x: T, c: bool) -> i64 {
+    val a: T = own x
+    if c {
+        val n: i64 = 1
+        val b: T = own x
+        return n
+    }
+    return 0
+}
+pub fn main() -> i64 {
+    return f(new heap H { v: 1 }, true)
+}
+`,
+      "utf8",
+    );
+    const j2 = runCli(["check", nestedErrFile, "--ai-json"]);
+    assert.equal(j2.status, 1);
+    const p2 = JSON.parse(j2.stdout);
+    const d2 = [
+      ...p2.segments.flatMap((s: { diagnostics: unknown[] }) => s.diagnostics),
+      ...p2.pairedDiagnostics,
+    ].find((d: { code: string }) => d.code === "E0201_USE_AFTER_OWN") as
+      | { code: string; related?: { span: { startLine: number } }[] }
+      | undefined;
+    assert.ok(d2 !== undefined, "嵌套块重复移动应报 E0201");
+    assert.equal(d2.related?.[0]?.span.startLine, 7, `嵌套块内 E0201 应回指模板第 7 行，实得 ${d2.related?.[0]?.span.startLine}`);
+    assert.equal(d2.related?.[1]?.span.startLine, 13, `嵌套块内 E0201 应回指调用点第 13 行，实得 ${d2.related?.[1]?.span.startLine}`);
   });
 });
 
@@ -895,7 +932,7 @@ test("12. 硬性防膨胀上限：单模块实例化数超 1024 触发 E0355", (
     writeFileSync(
       f,
       `@spin fn gen<const N: usize>() -> i64 {
-    return N as i64
+    return N.as<i64>()
 }
 
 pub fn main() -> i64 {
@@ -907,7 +944,9 @@ ${calls.join("\n")}
       "utf8",
     );
     const res = checkFile(f, false);
-    assert.ok(allDiagCodes(res).includes("E0355_SPIN_EVAL_ERROR"), `超过 1024 实例应报 E0355，实得：${allDiagCodes(res).join(", ")}`);
+    const codes = allDiagCodes(res);
+    assert.ok(codes.includes("E0355_SPIN_EVAL_ERROR"), `超过 1024 实例应报 E0355，实得：${codes.join(", ")}`);
+    assert.equal(codes.includes("E0103_INVALID_CAST"), false, `夹具不得含非法转换 E0103：${codes.join(", ")}`);
   });
 });
 
@@ -1024,6 +1063,144 @@ pub fn main() -> i64 {
     assert.equal(runCli(["check", ckFile, "--emit-spun", "--gc-policy=cyclic", "--release"]).status, 0);
     const ckRel = readFileSync(spunPath, "utf8").split("\n")[1];
     assert.notEqual(ckCyclic, ckRel, "CacheKey 须随 spin.profile（debug vs release）变化");
+  });
+});
+
+// ============================================================================
+// 12. 返工轮补强：击杀 MA1/MA4/MA7 撤回变异、F9 常量实参规范键与 F2 关联类型投影
+// ============================================================================
+
+test("15. MA1 + F6：跨模块模板局部名与闭包捕获撞调用方顶层名时一致性 α-重命名，零 E0316/E0212 且双后端等价", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "alphapkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(dir, "tpl.jn"),
+      `module alphapkg.tpl
+pub @spin fn compute<T>(x: T, kk: i64) -> i64
+    requires kk > 0
+{
+    val nn: i64 = kk + 1
+    val c = fn[nn](z: i64) -> i64 => z + nn
+    var tot: i64 = c(1) + kk + nn
+    return tot
+}
+`,
+      "utf8",
+    );
+    const entry = join(dir, "alphapkg.jn");
+    writeFileSync(
+      entry,
+      `module alphapkg
+import alphapkg.tpl
+const kk: i64 = 100
+const nn: i64 = 200
+fn c() -> i64 { return 1 }
+fn tot() -> i64 { return 1 }
+pub fn main() -> i64 {
+    val r: i64 = tpl.compute(true, 2)
+    assert(r == 9)
+    return r
+}
+`,
+      "utf8",
+    );
+    const res = checkFile(entry, false);
+    assert.deepEqual(allDiagCodes(res), [], `跨模块 α-重命名应零诊断，实得：${allDiagCodes(res).join(", ")}`);
+    runDualBackendMain(entry, "9", 8);
+  });
+});
+
+test("16. MA4：普通泛型函数内将未具体化类型形参转发给 @spin fn 作函数值必须报 E0344", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "fnval_fwd.jn");
+    writeFileSync(
+      f,
+      `@spin fn spin_id<T>(x: T) -> T {
+    return x
+}
+fn wrap<U>(u: U) -> U {
+    val g: fn(U) -> U = spin_id
+    return g(u)
+}
+`,
+      "utf8",
+    );
+    const codes = allDiagCodes(checkFile(f, false));
+    assert.ok(codes.includes("E0344_NON_CONST_EXPR"), `函数作值点转发未具体化形参应报 E0344，实得：${codes.join(", ")}`);
+  });
+});
+
+test("17. MA7：.spun 输出严格按 template_decl_order 排序（与字典序及调用序均相反时仍按声明序输出）", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "ordpkg"\nversion = "0.1.0"\n`, "utf8");
+    const entry = join(dir, "ordpkg.jn");
+    writeFileSync(
+      entry,
+      `module ordpkg
+@spin fn z_first<T>(x: T) -> i64 { return 1 }
+@spin fn a_second<T>(x: T) -> i64 { return 2 }
+pub fn main() -> i64 {
+    val b: i64 = a_second(true)
+    val a: i64 = z_first(true)
+    return a + b
+}
+`,
+      "utf8",
+    );
+    assert.equal(runCli(["check", entry, "--emit-spun"]).status, 0);
+    const spunText = readFileSync(join(dir, ".spun", "ordpkg.spun.jn"), "utf8");
+    const posZ = spunText.indexOf("$$z_5f_first$");
+    const posA = spunText.indexOf("$$a_5f_second$");
+    assert.ok(posZ > 0 && posA > 0, `应同时包含两个实例：\n${spunText}`);
+    assert.ok(posZ < posA, `z_first 声明在先，在 .spun 中必须排在 a_second 之前（template_decl_order）：posZ=${posZ}, posA=${posA}`);
+  });
+});
+
+test("18. F9 + F2：常量实参键先求值规范化（g<M> 与 g<3> 共享单实例，零 JSON）与关联类型投影 T.Item", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "f9f2pkg"\nversion = "0.1.0"\n`, "utf8");
+    const entry = join(dir, "f9f2pkg.jn");
+    writeFileSync(
+      entry,
+      `module f9f2pkg
+const M: usize = 3
+
+@spin fn g<const N: usize>() -> i64 {
+    return N.as<i64>()
+}
+
+trait HasItem {
+    type Item
+    fn get_item(self) -> Self.Item
+}
+
+struct Wrap { v: i64 }
+
+impl HasItem for Wrap {
+    type Item = i64
+    fn get_item(self) -> i64 { return self.v }
+}
+
+@spin fn extract<T: HasItem>(w: T) -> T.Item {
+    return w.get_item()
+}
+
+pub fn main() -> i64 {
+    val a: i64 = g<M>()
+    val b: i64 = g<3>()
+    val c: i64 = extract(Wrap { v: 10 })
+    assert(a + b + c == 16)
+    return a + b + c
+}
+`,
+      "utf8",
+    );
+    assert.equal(runCli(["check", entry, "--emit-spun"]).status, 0);
+    const spunText = readFileSync(join(dir, ".spun", "f9f2pkg.spun.jn"), "utf8");
+    const gFns = spunText.split("\n").filter((l) => l.startsWith("fn __jn_spin$") && l.includes("$g$"));
+    assert.equal(gFns.length, 1, `g<M> 与 g<3> 应归一为 1 份实例，实得 ${gFns.length}：\n${gFns.join("\n")}`);
+    assert.equal(gFns[0]!.includes("IdentExpr"), false, `符号名不得含未求值 AST JSON：${gFns[0]}`);
+    runDualBackendMain(entry, "16", 8);
   });
 });
 

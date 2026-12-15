@@ -41,7 +41,7 @@ import {
 import { checkUnsafeBoundary } from "../verify/ffi/index.ts";
 import { assertNoUnprunedSpinIf, checkSpinIfInBlueprint, hasAnySpinIf, pruneSpinModule } from "./spin_prune.ts";
 import { resolveTargetConfig, type TargetConfigOverrides } from "./target_config.ts";
-import { attachSpunRelatedSpans, weaveSpinModule, type SpunFileOutput } from "./spin_weaver.ts";
+import { attachSpunRelatedSpans, findUnwovenSpinSites, weaveSpinModule, type SpunFileOutput } from "./spin_weaver.ts";
 import { resolveImplTargetType } from "./type_subst.ts";
 import { nomName } from "./type_names.ts";
 
@@ -545,7 +545,22 @@ export function checkModuleReport(
     featureGate(file).length > 0 ||
     checkTypeWellformed(activeCore).some((d) => d.code !== null && d.code.startsWith("E0109"));
   // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
-  const preFiltered = applySafeSuppressions(activeCore, [...spinDiags, ...depSpinDiags, ...resolvedDiags, ...declDiags], { enableStmt: true, emitUnused: false });
+  let preFiltered = applySafeSuppressions(activeCore, [...spinDiags, ...depSpinDiags, ...resolvedDiags, ...declDiags], { enableStmt: true, emitUnused: false });
+  // S3 + S4 编织后失败关闭断言：无错误级诊断且未命中门禁时，非模板体内若仍有指向 `@spin fn` 模板的调用点或作值点，直接报错
+  if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
+    const unwoven = findUnwovenSpinSites(activeCore, activeResolved.declRefs);
+    if (unwoven.length > 0) {
+      for (const u of unwoven) {
+        declDiags.push({
+          code: "E0355_SPIN_EVAL_ERROR",
+          message: `内部失败关闭：\`@spin fn ${u.fnName}\` 的调用点或函数作值点在纺纱阶段未被编织展开（R19 §5.1）`,
+          fixRecipe: "检查模板调用点或函数作值点是否提供了完整具体类型实参。",
+          span: u.span,
+        });
+      }
+      preFiltered = applySafeSuppressions(activeCore, [...spinDiags, ...depSpinDiags, ...resolvedDiags, ...declDiags], { enableStmt: true, emitUnused: false });
+    }
+  }
   if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
     for (const f of [activeCore, ...allExternalDecls]) {

@@ -9,6 +9,7 @@ import {
   type ForStmt,
   type ImplDecl,
   type ModuleFile,
+  type Stmt,
   type TypeExpr,
   type TypeName,
   type TypeParam,
@@ -74,7 +75,7 @@ import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
 import { checkReturnExits, synth, probeType, resolveExprType } from "./synth.ts";
 import { probeInvariantCheck, probeSelfCheck } from "./probe_guard.ts";
-import { checkGuardParamModes, check, blockLits, checkDecreasesExprs } from "./check.ts";
+import { checkGuardParamModes, check, blockLits, stmtCheck, checkDecreasesExprs } from "./check.ts";
 import { settlePostInstantiations } from "./post_inst.ts";
 
 /** 无实参的单段类型名；`W<T>` 与 `Self.X` 都不是。 */
@@ -427,8 +428,13 @@ export function checkTraitImpl(
   }
 }
 
-/** R19 §5.3：检查 `pub`/`pkg @spin fn` 模板是否引用了本模块可见性更窄的私有/包内项（报 E0521） */
-function checkSpinTemplatePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
+/** R19 §5.3：检查 `pub`/`pkg @spin fn` 模板是否引用了本模块可见性更窄的私有/包内项（含顶层项、固有方法与关联函数/常量，报 E0521） */
+function checkSpinTemplatePrivateRefs(
+  dc: DeclCheckCtx,
+  d: FnDecl,
+  selfType: TypeExpr | null,
+  env: ReadonlyMap<string, TypeExpr>,
+): void {
   const visRank = (v: string | null | undefined): number => (v === "pub" ? 2 : v === "pkg" ? 1 : 0);
   const sameModFiles = [dc.in.file, ...dc.in.blueprints.filter((b) => moduleKeyOf(b) === dc.in.curModKey)];
   let effVis: string | null = d.vis;
@@ -449,11 +455,20 @@ function checkSpinTemplatePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
   if (effVis !== "pub" && effVis !== "pkg") return;
   const reqRank = visRank(effVis);
   const localVis = new Map<string, { vis: string | null; label: string }>();
+  const localImplMemberVis = new Map<string, { vis: string | null; label: string; ownerName: string }>();
   const record = (name: string, vis: string | null | undefined, label: string): void => {
     const v = vis ?? null;
     const prev = localVis.get(name);
     if (prev === undefined || visRank(v) > visRank(prev.vis)) {
       localVis.set(name, { vis: v, label });
+    }
+  };
+  const recordImplMember = (ownerName: string, memberName: string, vis: string | null | undefined, label: string): void => {
+    const k = `${ownerName}.${memberName}`;
+    const v = vis ?? null;
+    const prev = localImplMemberVis.get(k);
+    if (prev === undefined || visRank(v) > visRank(prev.vis)) {
+      localImplMemberVis.set(k, { vis: v, label, ownerName });
     }
   };
   for (const f of sameModFiles) {
@@ -466,9 +481,64 @@ function checkSpinTemplatePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
       else if (it.kind === "TypeAliasDecl") record(it.name, it.vis, "类型别名");
       else if (it.kind === "ConstDecl") record(it.name, it.vis, "常量");
       else if (it.kind === "StaticDecl") record(it.name, it.vis, "静态变量");
+      else if (it.kind === "ImplDecl" && !isSpunImplContainer(it) && it.forType === null) {
+        const ownerT = resolveImplTargetType(it, dc.in.idx.typeAliases);
+        const ownerName = ownerT.kind === "TypeName" ? lastSeg(ownerT) : lastSeg(it.target);
+        for (const m of it.members) {
+          if (m.kind === "FnDecl") {
+            const isAssoc = !m.params.some((p) => p.isSelf);
+            recordImplMember(ownerName, m.name, m.vis, isAssoc ? "关联函数" : "方法");
+          } else if (m.kind === "ConstDecl") {
+            recordImplMember(ownerName, m.name, m.vis, "关联常量");
+          }
+        }
+      }
     }
   }
   const reported = new Set<string>();
+  const reportPrivate = (label: string, name: string, vis: string | null, sp: SourceSpan): void => {
+    const rk = `${sp.file}:${sp.startLine}:${sp.startCol}:${name}`;
+    if (reported.has(rk)) return;
+    reported.add(rk);
+    const visDesc = vis === "pkg" ? "包内可见（`pkg`）" : "模块内私有";
+    diag(
+      dc,
+      E0521,
+      `\`${effVis} @spin fn ${d.name}\` 不能引用可见性更窄的本模块${label} \`${name}\`（当前为${visDesc}，R19 §5.3）`,
+      sp,
+    );
+  };
+  const ownerNameOfSameModType = (t0: TypeExpr | null | undefined): string | null => {
+    if (t0 === null || t0 === undefined) return null;
+    let t: TypeExpr = expandTypeAlias(dc, t0) ?? t0;
+    while (t.kind === "TypeRef" || t.kind === "TypeNullable") {
+      t = expandTypeAlias(dc, t.inner) ?? t.inner;
+    }
+    if (t.kind !== "TypeName") return null;
+    if (t.declKey !== undefined) {
+      const split = splitDeclKey(t.declKey);
+      if (split !== null) return split.modKey === dc.in.curModKey ? split.name : null;
+    }
+    const bare = lastSeg(t);
+    return localVis.has(bare) ? bare : null;
+  };
+  const resolveExprReceiverOwner = (target: Expr): string | null => {
+    if (target.ty !== undefined) {
+      const o = ownerNameOfSameModType(target.ty);
+      if (o !== null) return o;
+    }
+    if (target.kind === "SelfExpr") return ownerNameOfSameModType(selfType);
+    if (target.kind === "IdentExpr") {
+      const fromEnv = env.get(target.name);
+      if (fromEnv !== undefined) return ownerNameOfSameModType(fromEnv);
+      if (target.name === "Self") return ownerNameOfSameModType(selfType);
+      if (target.declKey !== undefined) {
+        const split = splitDeclKey(target.declKey);
+        if (split !== null && split.modKey === dc.in.curModKey && localVis.has(split.name)) return split.name;
+      }
+    }
+    return null;
+  };
   const walk = (node: unknown): void => {
     if (node === null || node === undefined || typeof node !== "object") return;
     if (Array.isArray(node)) {
@@ -481,18 +551,18 @@ function checkSpinTemplatePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
       if (split !== null && split.modKey === dc.in.curModKey) {
         const entry = localVis.get(split.name);
         if (entry !== undefined && visRank(entry.vis) < reqRank) {
-          const sp = rec.span as SourceSpan;
-          const rk = `${sp.file}:${sp.startLine}:${sp.startCol}:${split.name}`;
-          if (!reported.has(rk)) {
-            reported.add(rk);
-            const visDesc = entry.vis === "pkg" ? "包内可见（`pkg`）" : "模块内私有";
-            diag(
-              dc,
-              E0521,
-              `\`${effVis} @spin fn ${d.name}\` 不能引用可见性更窄的本模块${entry.label} \`${split.name}\`（当前为${visDesc}，R19 §5.3）`,
-              sp,
-            );
-          }
+          reportPrivate(entry.label, split.name, entry.vis, rec.span as SourceSpan);
+        }
+      }
+    }
+    // F4：检查本模块私有或 pkg 的固有方法与关联函数/关联常量（如 `p.pm()`、`Pub.ps()`、`Pub.PRIV_CONST`）
+    if (rec.kind === "FieldExpr") {
+      const fe = rec as unknown as Extract<Expr, { kind: "FieldExpr" }>;
+      const owner = resolveExprReceiverOwner(fe.target);
+      if (owner !== null) {
+        const entry = localImplMemberVis.get(`${owner}.${fe.name}`);
+        if (entry !== undefined && visRank(entry.vis) < reqRank) {
+          reportPrivate(entry.label, `${owner}.${fe.name}`, entry.vis, fe.span);
         }
       }
     }
@@ -507,9 +577,51 @@ function checkSpinTemplatePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
   walk(d.body);
 }
 
+/** 从被跳过的语句中提取其引入的所有绑定名与窄化目标，确保 F3 宁可少查不可误拒 */
+function collectSkippedStmtBindings(st: Stmt, out: Set<string>): void {
+  const collectPat = (node: unknown): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const x of node) collectPat(x); return; }
+    const rec = node as Record<string, unknown>;
+    if (rec.kind === "PatternBinding" && typeof rec.name === "string" && rec.name !== "_") {
+      out.add(rec.name);
+    } else if (rec.kind === "FieldPattern" && rec.pattern === null && typeof rec.name === "string" && rec.name !== "_") {
+      out.add(rec.name);
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      collectPat(v);
+    }
+  };
+  if (st.kind === "AnnotatedStmt") {
+    collectSkippedStmtBindings(st.stmt, out);
+    return;
+  }
+  if (st.kind === "VarStmt") {
+    out.add(st.name);
+  } else if (st.kind === "ValStmt") {
+    collectPat(st.pattern);
+  } else if (st.kind === "GuardStmt") {
+    // 跳过含 T 条件的 guard 时，其条件内引入的绑定与窄化目标变量均标为依赖，防后续语句误报 E0345/E0348
+    collectPat(st.cond);
+    const collectIdents = (node: unknown): void => {
+      if (node === null || node === undefined || typeof node !== "object") return;
+      if (Array.isArray(node)) { for (const x of node) collectIdents(x); return; }
+      const rec = node as Record<string, unknown>;
+      if (rec.kind === "IdentExpr" && typeof rec.name === "string") out.add(rec.name);
+      for (const [k, v] of Object.entries(rec)) {
+        if (NON_CHILD_KEYS.has(k)) continue;
+        collectIdents(v);
+      }
+    };
+    collectIdents(st.cond);
+  }
+}
+
 /** R19 §5.3（拍板 8A）：`@spin fn` 模板定义处对不含 `T` / `$k` / `@spin` 的独立语句执行静态定型，并检 `@spin for` break/continue 边界 */
-function checkSpinTemplateBodyMin(dc: DeclCheckCtx, d: FnDecl, selfType: TypeExpr | null, env: Map<string, TypeExpr>): void {
-  if (d.body === null) return;
+function checkSpinTemplateBodyMin(dc: DeclCheckCtx, d: FnDecl, selfType: TypeExpr | null, env: Map<string, TypeExpr>): Map<string, TypeExpr> {
+  const workEnv = new Map(env);
+  if (d.body === null) return workEnv;
   // 1. 检模板体内全部 `@spin for` 的 break/continue 跨边界违例（E0355）
   const scanSpinForBreak = (node: unknown): void => {
     if (node === null || node === undefined || typeof node !== "object") return;
@@ -517,7 +629,7 @@ function checkSpinTemplateBodyMin(dc: DeclCheckCtx, d: FnDecl, selfType: TypeExp
     const rec = node as Record<string, unknown>;
     if (rec.kind === "SpinExpr" && rec.form === "for" && rec.then !== undefined) {
       for (const badSpan of findIllegalBreakContinueInSpinFor(rec.then as { readonly stmts: readonly unknown[]; readonly tail: unknown })) {
-        diag(dc, E0355, "`break` / `continue` 不能作用于或跨越 `@spin for` 展开边界（R19 §5.3）", badSpan);
+        diag(dc, E0355, "`break` / `continue` 不能作用于或跨越 `@spin for` 展开边界（R19 §5.2）", badSpan);
       }
     }
     for (const [k, v] of Object.entries(rec)) {
@@ -527,7 +639,7 @@ function checkSpinTemplateBodyMin(dc: DeclCheckCtx, d: FnDecl, selfType: TypeExp
   };
   scanSpinForBreak(d.body);
 
-  // 2. 收集依赖类型形参/常量形参的名字与局部绑定，只对完全独立的语句跑 blockLits
+  // 2. 收集依赖类型形参/常量形参的名字与局部绑定，复用单源 stmtCheck 延续完整环境（F3）
   const genericNames = new Set<string>([...dc.state.ctx.typeParams.keys(), ...dc.state.ctx.constParams.keys()]);
   const nodeMentions = (node: unknown, names: ReadonlySet<string>): boolean => {
     if (node === null || node === undefined || typeof node !== "object") return false;
@@ -554,25 +666,31 @@ function checkSpinTemplateBodyMin(dc: DeclCheckCtx, d: FnDecl, selfType: TypeExp
     if (p.type !== null && nodeMentions(p.type, depNames)) depNames.add(p.name);
   }
   const retDependsOnT = d.ret !== null && nodeMentions(d.ret, depNames);
-  const workEnv = new Map(env);
   for (const st of d.body.stmts) {
-    const isReturnWithDep = st.kind === "ReturnStmt" && retDependsOnT;
+    const unwrapStmt = (s: Stmt): Stmt => (s.kind === "AnnotatedStmt" ? unwrapStmt(s.stmt) : s);
+    const coreStmt = unwrapStmt(st);
+    const isReturnWithDep = coreStmt.kind === "ReturnStmt" && retDependsOnT;
     if (isReturnWithDep || nodeMentions(st, depNames)) {
-      if (st.kind === "VarStmt") depNames.add(st.name);
-      else if (st.kind === "ValStmt" && st.pattern.kind === "PatternBinding") depNames.add(st.pattern.name);
+      const skipped = new Set<string>();
+      collectSkippedStmtBindings(st, skipped);
+      for (const n of skipped) {
+        depNames.add(n);
+        workEnv.delete(n);
+      }
       continue;
     }
-    blockLits(dc, { kind: "Block", stmts: [st], tail: null, span: st.span }, null, workEnv);
-    if (st.kind === "VarStmt") {
-      const t = st.typeAnn ?? st.value.ty ?? null;
-      if (t !== null) workEnv.set(st.name, t);
-      else depNames.add(st.name);
-    } else if (st.kind === "ValStmt" && st.pattern.kind === "PatternBinding") {
-      const t = st.typeAnn ?? st.value.ty ?? null;
-      if (t !== null) workEnv.set(st.pattern.name, t);
-      else depNames.add(st.pattern.name);
+    const introduced = new Set<string>();
+    collectSkippedStmtBindings(st, introduced);
+    stmtCheck(dc, st, workEnv);
+    for (const n of introduced) {
+      const boundTy = workEnv.get(n);
+      if (boundTy === undefined || boundTy === OPAQUE || nodeMentions(boundTy, depNames)) {
+        depNames.add(n);
+        workEnv.delete(n);
+      }
     }
   }
+  return workEnv;
 }
 
 export const visitFn = (dc: DeclCheckCtx, 
@@ -610,8 +728,8 @@ export const visitFn = (dc: DeclCheckCtx,
     restrictedDepth: 0,
   };
   if (d.isSpin === true) {
-    checkSpinTemplatePrivateRefs(dc, d);
-    checkSpinTemplateBodyMin(dc, d, selfType, env);
+    const workEnv = checkSpinTemplateBodyMin(dc, d, selfType, env);
+    checkSpinTemplatePrivateRefs(dc, d, selfType, workEnv);
     return;
   }
   if (d.ret !== null) env.set("result", d.ret.type);

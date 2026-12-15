@@ -90,6 +90,7 @@ import {
   I64,
   exprShellOf,
   isNeverTy,
+  typeUsesOuterGeneric,
 } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";
 import {
@@ -1830,31 +1831,6 @@ export function checkRulesAt(
           sig.callee.fn.isSpin === true &&
           (dc.state.ctx.typeParams.size > 0 || dc.state.ctx.constParams.size > 0)
         ) {
-          const usesOuterGeneric = (t: TypeExpr): boolean => {
-            if (t.kind === "TypeName") {
-              const n = nomName(t);
-              if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && (dc.state.ctx.typeParams.has(n) || dc.state.ctx.constParams.has(n))) {
-                return true;
-              }
-              return t.segArgs.some((seg) => seg.some(usesOuterGeneric));
-            }
-            if (t.kind === "TypeNullable" || t.kind === "TypeRef") return usesOuterGeneric(t.inner);
-            if (t.kind === "TypeArray" || t.kind === "TypeSlice") return usesOuterGeneric(t.elem);
-            if (t.kind === "TypeTuple") return t.items.some(usesOuterGeneric);
-            if (t.kind === "TypeFn") return t.params.some(usesOuterGeneric) || usesOuterGeneric(t.ret.type);
-            if (t.kind === "TypeResult") return usesOuterGeneric(t.ok);
-            if (t.kind === "TypeConstArg") {
-              const hasConstP = (node: unknown): boolean => {
-                if (node === null || typeof node !== "object") return false;
-                if (Array.isArray(node)) return node.some(hasConstP);
-                const rec = node as Record<string, unknown>;
-                if (rec.kind === "IdentExpr" && typeof rec.name === "string" && dc.state.ctx.constParams.has(rec.name)) return true;
-                return Object.entries(rec).some(([k, v]) => !NON_CHILD_KEYS.has(k) && hasConstP(v));
-              };
-              return hasConstP(t.expr);
-            }
-            return false;
-          };
           const ci = e.inst?.call;
           const allArgs: TypeExpr[] = [
             ...(ci?.dictArgs ?? []),
@@ -1862,7 +1838,7 @@ export function checkRulesAt(
             ...(ci?.recvTy != null ? [ci.recvTy] : []),
             ...(e.typeArgs ?? []),
           ];
-          if (allArgs.some(usesOuterGeneric)) {
+          if (allArgs.some((t) => typeUsesOuterGeneric(dc.state.ctx.typeParams, dc.state.ctx.constParams, t))) {
             diag(
               dc,
               E0344,

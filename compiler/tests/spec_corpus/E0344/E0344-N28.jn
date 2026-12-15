@@ -1,0 +1,14 @@
+// case: E0344-N28
+// spec: R19 §5.1：普通泛型函数内禁止将未具体化的外层类型形参转发给 @spin fn 作函数值（报 E0344）
+// expect: E0344
+// mode: run
+// milestone: M5
+
+@spin fn spin_id<T>(x: T) -> T {
+    return x
+}
+
+fn bad_fn_val<U>(u: U) -> U {
+    val f: fn(U) -> U = spin_id
+    return f(u)
+}

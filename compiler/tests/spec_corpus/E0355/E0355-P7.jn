@@ -1,0 +1,18 @@
+// case: E0355-P7
+// spec: R19 §5.2：普通函数内 @spin for 展开各轮调用带不同 $i 常量实参的 @spin fn，按调用点对象身份各自独立重绑
+// expect: -
+// mode: run
+// milestone: M5
+
+@spin fn digit<const N: usize>() -> i64 {
+    return N.as<i64>()
+}
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for $i in 1..4 {
+        acc = acc * 10 + digit<($i)>()
+    }
+    assert(acc == 123)
+    return acc
+}

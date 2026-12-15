@@ -1181,7 +1181,7 @@ export class C99CodegenCtx {
 
   /** 判定单态化函数是否需要外部链接并进入所属模块 .h 防火墙（私有自由函数一律 static 隔离在各自 .c 内） */
   isExternalFn(inst: MonoFnInst): boolean {
-    // S3-Spin-4（R19 §6.4）：.spun 实例函数在构建与运行模式一律 static 私有隔离在本模块 TU，永不进公共 .h 防火墙；
+    // S3-Spin-4（R19 §5.3）：.spun 实例函数在构建与运行模式一律 static 私有隔离在本模块 TU，永不进公共 .h 防火墙；
     // 仅 tests 模式且入口模块蓝图测试直接调用时放开链接给 jn_entry.c
     if (inst.decl.spunOrigin !== undefined) {
       return this.entryMode.kind === "tests" && inst.modKey === this.headKey;

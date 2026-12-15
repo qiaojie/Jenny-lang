@@ -1,0 +1,19 @@
+// case: E0355-P6
+// spec: R19 §5.1：模板内同一表达式含多个不同实参的嵌套 @spin fn 调用，按调用点对象身份独立重绑不串实例
+// expect: -
+// mode: run
+// milestone: M5
+
+@spin fn weight<const N: usize>() -> i64 {
+    return N.as<i64>()
+}
+
+@spin fn combine<T>(x: T) -> i64 {
+    return weight<1>() * 10 + weight<2>()
+}
+
+pub fn r1() -> i64 {
+    val r: i64 = combine(true)
+    assert(r == 12)
+    return r
+}
