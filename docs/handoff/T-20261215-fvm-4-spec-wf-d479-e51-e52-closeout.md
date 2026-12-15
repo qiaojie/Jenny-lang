@@ -215,3 +215,11 @@
 ### 返工提交态实测摘要（锚点 `541ee6a85`）
 - **`node tools/orchestrator.ts verify`**：✅ 通过（530.5s，已入账）——`regress` **`52 / 52 项通过`**（`E51` 24/24，`E52` 69/69 [Z3 5.4.1，非线性 5 目标 4/1/0]）、`--catalog` 一致（314/314）、`impact_scan` 0 预测外变化、`patch_census` `S=108 F=45 T=7 R=214 W=171 K=39 G=13` 零增量。
 - **物理边界核查**：本轮仅修改测试与文档文件，零改动编译器实现与红线外路径。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方 / 日期**：`claude-acceptance`（2026-12-15），复核对象 `b9dacb5a`（返工代码锚点 `541ee6a8`，merge-base `37f12f19`）
+- **报告**：[`2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md`](../tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md)
+- **摘要**：返工只补测试与文档（`compiler/src`、`library` 零改动）；新增分支 `spec_wf` 负例锁与 `RC2` `i64.MIN / -1` 除法位宽锁后，首轮存活的 4 刀撤回变异全部被 `E52` 击杀（68/69 变红）。主控 `regress --full` 52/52（`E52` 69/69）、`impact_scan` 预测外 0、新种子 fuzz `278148001` 健全性缺陷 0。修法根本，本单健全性缺陷 0。
+- **收尾**：`D479` 已验收（根本）；`P-41` 卷首与总表追加“本单部分已验收”；`docs/plan/todo.md` Phase 1 MVP 待办勾选。
