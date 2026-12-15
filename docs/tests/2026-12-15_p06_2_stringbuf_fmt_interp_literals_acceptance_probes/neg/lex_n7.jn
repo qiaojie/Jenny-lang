@@ -1,0 +1,4 @@
+fn f(x: i64) -> String {
+  return f"{x +
+  1}"
+}

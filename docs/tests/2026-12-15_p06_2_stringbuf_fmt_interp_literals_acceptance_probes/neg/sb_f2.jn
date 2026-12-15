@@ -1,0 +1,4 @@
+fn f() -> isize { var b: StringBuf = StringBuf.from_str("a")
+ val v: []u8 = b.as_bytes()
+ val s: String = b.into_string()
+ return v.len() }

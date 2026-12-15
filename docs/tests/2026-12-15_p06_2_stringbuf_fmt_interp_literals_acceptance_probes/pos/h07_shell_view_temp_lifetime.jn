@@ -1,0 +1,5 @@
+fn take(s: str) -> isize { return s.len() }
+pub fn t() {
+  var c: bool = false
+  assert(take(if c { "a" } else { String.from_str("bb").as_str() }) == 2)
+}

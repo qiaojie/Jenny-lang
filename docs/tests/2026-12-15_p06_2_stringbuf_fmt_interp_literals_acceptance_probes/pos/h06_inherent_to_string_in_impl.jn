@@ -1,0 +1,7 @@
+struct W { pub a: i64 }
+impl Display for W {
+  fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError { out.write_str("w")? }
+  fn to_string(self) -> String { return String.from_str("custom") }
+}
+pub fn t() { assert(W { a: 1 }.to_string() == "custom")
+ assert(f"{W { a: 1 }}" == "w") }

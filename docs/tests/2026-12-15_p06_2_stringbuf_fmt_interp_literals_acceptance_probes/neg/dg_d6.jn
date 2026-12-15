@@ -1,0 +1,2 @@
+error E1 { A = "a" }
+impl Display for E1 { fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError { return } }

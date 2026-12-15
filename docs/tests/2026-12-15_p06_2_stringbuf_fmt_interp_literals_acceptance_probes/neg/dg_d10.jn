@@ -1,0 +1,1 @@
+trait T { @builtin(builtin_default) fn m(self) -> i64 }

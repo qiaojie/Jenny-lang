@@ -1,0 +1,2 @@
+fn f(x: i64) -> isize { val c = fn[]() -> str { return f"q{1}" }
+ return 0 }

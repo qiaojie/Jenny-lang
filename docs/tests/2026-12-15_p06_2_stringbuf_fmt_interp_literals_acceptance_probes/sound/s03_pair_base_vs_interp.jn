@@ -1,0 +1,40 @@
+// S03（成对同构）：base_* 与 t_* 逐对比较；t_read / t_sb 与基线同判 E0106，t_bump（槽内 mut 宿主）放行而 base_bump 报 E0106——规则不同判
+fn g(out: mut []i64, s: str) -> i64 {
+  out[0] = 99
+  return s.len()
+}
+fn g2(out: mut []i64, n: i64) -> i64 {
+  out[0] = 99
+  return n
+}
+fn h(mut sb: StringBuf, s: str) -> isize { return s.len() + sb.len() }
+fn bump(mut sb: StringBuf) -> isize {
+  sb.push_str("0123456789012345678901234567890123456789")
+  return sb.len()
+}
+pub fn base_read() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g2(v.as_mut_slice(), v[0])
+}
+pub fn t_read() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), f"{v[0]}")
+}
+pub fn base_sb() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h(mut sb, sb.as_str())
+}
+pub fn t_sb() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h(mut sb, f"{sb.as_str()}")
+}
+pub fn base_bump() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h(mut sb, bump(mut sb).to_string().as_str())
+}
+pub fn t_bump() -> isize {
+  var sb: StringBuf = StringBuf.from_str("x")
+  return h(mut sb, f"{bump(mut sb)}")
+}

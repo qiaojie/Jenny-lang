@@ -173,3 +173,18 @@
   - `docs/ledger/spec_gap_ledger.md`：`G-62` 已标为 `待验收` 并追加状态轨迹；
   - `docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md` 与 `docs/design/specs/proposal/README.md` 已同步标注 `P06-2` 自检通过、待独立验收。
 - **详细任务日志**：[`docs/log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md`](../log/tasks/T-20261215-p06-2-stringbuf-fmt-interp-literals.md)（含 FC-1～FC-16 逐项落点与根治分类）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期**：`claude-acceptance`，2026-12-15；验收对象 `4585f3c7`（实施末次提交 `901c9ef32`）
+- **报告**：[`docs/tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance.md`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance.md)；留出探针 [`2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/`](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_probes/)
+- **门禁**：主控实测 `regress --full --fast` 52/52、`--catalog` 一致、`impact_scan` 0 处预测外、新种子 fuzz `783879001` / `783879002` 0 缺陷；验收线 4 刀撤回变异全部变红。
+- **退回原因（本单引入的健全性缺陷 1 处）**：`verify/ownership/flow.ts` `case "interp"` 在检查插值槽时用 `withoutTopCallReserve` 整体移除了外层调用的借用预约（对所有调用生效，不限 `@std_fmt_sink`），只检查槽的结果是否与预约相交，没检查槽内部的 `mut` / `own` / 写操作。于是 `g(v.as_mut_slice(), f"{grow(mut v)}")`、`h(mut sb, f"{eat(own sb)}")`、`gv(v.as_slice(), f"{clr(mut v)}")` 零诊断放行，`jrt` 报 `EXCLUSIVE_VIOLATION` / `STALE_REF`，C99 ASan 报 heap-use-after-free；同形无插值写法报 `E0106`。
+- **返工清单**（详见报告 §5）：
+  - **R1（健全性，必修）**：槽内 `mut` 借用、`own` 移交和写操作仍须与外层调用预约做冲突检查并报 `E0106`，只对瞬时只读、结果非视图的借用保留两阶段例外；探针 `sound/s01`、`s02` 须被拒，`s03` 的 `t_bump` 与 `base_bump` 同判；`spec_corpus` `E0106` 目录按一个分支一个文件补反例，`@std_fmt_sink` 模拟夹具补槽内 `mut` 宿主一例；`impact-predict` 列入上述 3 个探针。
+  - **R2（规范一致）**：`const` 初值写插值串现报 `E0344`，按 `P-06 v2.2 §3.1.2` 与本单写入的 `R01 §2.3` / `R14 §1.6` 改报 `E0105`（或先走规范修订请用户裁定）；`impact-predict` 列入探针 `neg/lex_n9.jn`。
+  - **R3（双后端单一真值源）**：`@std_fmt_sink` 识别收敛为 `core/ast.ts` 单一辅助函数供 `jrt` 与 C99 共用，同时判 `pkgId` 并读取配对 `.jni` 蓝图属性；补 `.jni` 属性 + `.jn` 实现的模拟夹具双后端单测。
+- 返工方须在本文末追加 `## 完成情况汇总（返工）`。本轮结论为退回，验收线未追加 `G-62` 台账与 `P-06` 提案的验收状态。

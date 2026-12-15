@@ -1,0 +1,2 @@
+@std_fmt_sink("write")
+pub fn write(out: mut dyn FmtWrite, s: str) -> void ! FmtError { return out.write_str(s) }

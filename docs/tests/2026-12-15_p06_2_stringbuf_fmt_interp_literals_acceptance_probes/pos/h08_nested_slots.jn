@@ -1,0 +1,2 @@
+struct P { pub a: i64 }
+fn f(x: i64) -> String { return f"{P { a: x }.a}-{f"<{x}>"}-{"q}"}-{`b{`}" }

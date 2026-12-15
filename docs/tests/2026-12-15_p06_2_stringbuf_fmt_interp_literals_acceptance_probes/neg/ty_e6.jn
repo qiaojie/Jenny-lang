@@ -1,0 +1,2 @@
+fn f(x: i64, o: str?) -> isize { val s: str = o ?? f"d={x}"
+ return s.len() }

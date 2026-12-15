@@ -1,0 +1,5 @@
+module case.w
+
+pub fn write(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
+  return out.write_str(s)
+}

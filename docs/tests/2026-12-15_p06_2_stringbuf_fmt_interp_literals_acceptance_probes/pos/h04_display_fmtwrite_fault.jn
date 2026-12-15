@@ -1,0 +1,49 @@
+struct Bad { pub n: i64 }
+impl Display for Bad {
+  fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    out.write_str("bad")?
+    raise FmtError.SinkFailed
+  }
+}
+struct Good { pub n: i64 }
+impl Display for Good {
+  fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    out.write_str("g")?
+    out.write_char('#')?
+  }
+}
+struct Counter { pub n: i64, pub buf: String }
+impl FmtWrite for Counter {
+  fn write_str(mut self, s: str) -> void ! FmtError {
+    self.n = self.n + 1
+    self.buf.push_str(s)
+  }
+}
+
+pub fn t_good() {
+  val g = Good { n: 1 }
+  assert(g.to_string() == "g#")
+  assert(f"[{g}]" == "[g#]")
+  var c = Counter { n: 0, buf: String.from_str("") }
+  g.fmt_display(mut c) catch _ { assert(false) }
+  assert(c.n == 2)
+  assert(c.buf == "g#")
+}
+pub fn t_stream_err() {
+  val b = Bad { n: 1 }
+  var sb: StringBuf = StringBuf.new()
+  var hit: i64 = 0
+  b.fmt_display(mut sb) catch e { hit = 1 }
+  assert(hit == 1)
+  assert(sb.as_str() == "bad")
+}
+pub fn t_to_string_fault() {
+  val b = Bad { n: 1 }
+  val s: String = b.to_string()
+  assert(s.len() == 99)
+}
+pub fn t_interp_fault() {
+  val b = Bad { n: 1 }
+  val s: String = f"x{b}y"
+  assert(s.len() == 99)
+}

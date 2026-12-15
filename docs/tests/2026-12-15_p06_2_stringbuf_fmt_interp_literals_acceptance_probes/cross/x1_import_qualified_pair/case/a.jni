@@ -1,0 +1,18 @@
+```jenny_decl
+module case.a
+
+pub struct Pt {
+  pub x: i64,
+  y: i64,
+}
+pub enum Pub { A, B(i64) }
+pkg enum Priv { A, B(i64) }
+pub struct Wrap {
+  pub p: Priv,
+}
+pub fn mk(x: i64, y: i64) -> Pt
+pub fn mkw() -> Wrap
+impl Display for Pt {
+  fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError
+}
+```

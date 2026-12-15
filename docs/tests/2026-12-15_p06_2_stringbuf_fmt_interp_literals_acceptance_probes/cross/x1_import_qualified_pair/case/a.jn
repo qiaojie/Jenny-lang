@@ -1,0 +1,13 @@
+module case.a
+
+pub fn mk(x: i64, y: i64) -> Pt { return Pt { x: x, y: y } }
+pub fn mkw() -> Wrap { return Wrap { p: Priv.B(3) } }
+impl Display for Pt {
+  fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+    out.write_str("<")?
+    out.write_str(self.x.to_string().as_str())?
+    out.write_char(',')?
+    out.write_str(self.y.to_string().as_str())?
+    out.write_str(">")?
+  }
+}

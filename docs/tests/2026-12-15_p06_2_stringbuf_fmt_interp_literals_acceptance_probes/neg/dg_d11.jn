@@ -1,0 +1,2 @@
+struct P { pub a: i64 }
+fn f(p: P) -> String { return f"{p}" }

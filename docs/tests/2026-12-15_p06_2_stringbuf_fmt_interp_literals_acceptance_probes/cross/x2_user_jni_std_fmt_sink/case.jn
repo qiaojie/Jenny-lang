@@ -1,0 +1,9 @@
+module case
+import case.w
+
+pub fn t() {
+  var sb: StringBuf = StringBuf.new()
+  val x: i64 = 3
+  w.write(mut sb, f"v={x}") catch _ { assert(false) }
+  assert(sb.as_str() == "v=3")
+}

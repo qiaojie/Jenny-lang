@@ -1,0 +1,1 @@
+fn f<Display>(x: Display) -> i64 { return 1 }

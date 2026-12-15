@@ -1,0 +1,7 @@
+fn f(x: i64) -> String {
+  val s: String = f`
+    a{x}
+  b
+    `
+  return s
+}

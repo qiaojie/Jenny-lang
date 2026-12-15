@@ -1,0 +1,2 @@
+fn f(x: i64) -> isize { val v: [1]str = [f"x{x}"]
+ return v[0].len() }

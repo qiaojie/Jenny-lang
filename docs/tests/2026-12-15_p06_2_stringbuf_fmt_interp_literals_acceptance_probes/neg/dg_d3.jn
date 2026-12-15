@@ -1,0 +1,5 @@
+struct W { pub a: i64 }
+impl FmtWrite for W {
+  fn write_str(mut self, s: str) -> void ! FmtError { return }
+}
+impl W { fn write_char(self) -> i64 { return 1 } }
