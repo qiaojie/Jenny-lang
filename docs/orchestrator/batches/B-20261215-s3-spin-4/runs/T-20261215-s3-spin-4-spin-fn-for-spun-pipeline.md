@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：db8436dd
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 7h54m（Agent 3h55m + 测试 3h59m）；消耗：agy 6.55M · claude 11.02M ($8.49)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：2622b590
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 8h58m（Agent 4h52m + 测试 4h5m）；消耗：agy 6.55M · claude 14.46M ($14.54)
 
 ## 状态迁移
 
@@ -29,6 +29,7 @@
 | 2026-12-16 02:34:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | retry：从最近干净状态回到 IMPLEMENTING（保留 sessionId 与现场） |
 | 2026-12-16 02:52:55 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 86a9c518 |
 | 2026-12-16 02:53:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
+| 2026-12-16 03:58:13 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md |
 
 ## 主控实测
 
@@ -36,13 +37,13 @@
 - verify：通过 @58c1b7c2（第 1 次，1008.1s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 58c1b7c2）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 7m42s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m29s · fuzz --gc-fault 39s；合计 9m55s
-- regress --full：52/52（全量复用 PREFLIGHT 在 54bda3da 上的实测；E16x --full 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 5m23s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 55s · fuzz --gc-fault 23s；合计 6m45s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
-- impact_scan：可比 6289 个，预测外 0 处
-- fuzz：种子 1003334001，健全性缺陷 0/0
-- fuzz_gc_fault：种子 1003334002，健全性缺陷 0/0
+- impact_scan：可比 6312 个，预测外 0 处
+- fuzz：种子 1003334003，健全性缺陷 0/0
+- fuzz_gc_fault：种子 1003334004，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 58c1b7c2 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -58,3 +59,7 @@
 - 已合入 develop 的临时措施 T25（G5:D487 暂闭 x86_64 32 位原生双端以避开 D488 阻塞）并在 58c1b7c2d 上完成 52/52 主控自检入账。
 - 返工轮同步向 corpus.ts、ref_exec_lib.ts、corpus_bundle_lib.ts 与 fuzz.ts 透传 wovenCores，使 E23 与 E24 对含 @spin fn 正例语料执行真实的 .spun 编织体。
 - 因触及 E16X_FULL_TRIGGERS 文件，已在返工代码态额外实跑 spec_corpus --cross-check（3588 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗时在逐格起进程。

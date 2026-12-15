@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,8 @@
 | P03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 验收线退回（含健全性缺陷 4 个，自主返工）：S1+S2：重绑改用调用点自身的身份（调用方按 Core 节点对象身份；模板内按“实例 + 展开后调用点序号”或在 | 高 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 1.6s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）：本单（S3-Spin-4）返工轮已完成 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗 | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P07 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 2 轮验收仍有健全性缺陷（2 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -38,6 +40,7 @@
 | Q01 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 规范裁定：第 0 步设计卡的结构、失败关闭防线和影响预测基本合格；但“普通函数内能否写 @spin for”规范没有写明，且设计卡 | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md) |
 | Q02 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 运行异常：agy 调用超时（7200 秒（含宽限 30m 无操作）） | 已拍板 | 选 A：原会话续跑 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md) |
 | Q03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f） | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md) |
+| Q04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 2 轮验收仍有健全性缺陷（2 个） | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -161,6 +164,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 58c1b7c2 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 - **相关产出**：提交 `db8436dd`
+
+#### 步骤 18：独立返工复核（REWORK）（2026-12-16 03:58:13 +09:00）
+
+- **做了什么**：上一轮指出的问题基本都修好了，但换一批新写法又测出一个严重问题：同一个类型的两种具体版本（比如“装整数的盒子”和“装布尔的盒子”）各写一个同名模板方法时，编译器会悄悄用错另一个版本的代码或前置条件，不报错，两个后端还错得一样。这个问题首轮代码里就有，是我首轮漏测的。它和上一轮的错误属于同一类（拿名字当身份用），已连续两轮出现，建议先让实施方把所有这类位置列成方案，您确认后再改。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 57m57s · 测试耗时 6m45s · Token 3.44M（in 50 / out 51.4k / think 8.9k / cache 2.86M） · $6.06 · 38 轮
+- **相关产出**：提交 `2622b590` · [docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework.md](../../../tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework.md) · [docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/run_probes.mjs](../../../tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/run_probes.mjs)（共 39 个探针文件） · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -168,9 +177,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 7h54m（Agent 3h55m + 测试 3h59m）
-- **累计 Token 与费用**：agy 6.55M · claude 11.02M ($8.49)
+- **结论**：当前等待你拍板（健全性红线：第 2 轮验收仍有健全性缺陷（2 个））。
+- **总耗时拆解**：总 8h58m（Agent 4h52m + 测试 4h5m）
+- **累计 Token 与费用**：agy 6.55M · claude 14.46M ($14.54)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项（共 12 项）**：
   - 按 Q1 选 A 拍板在普通函数内开放常量区间 @spin for $k 展开，并按核对线意见订正了设计卡 §8 第 5 条关于 p19 宿主的描述。
@@ -185,4 +194,6 @@
   - 已合入 develop 的临时措施 T25（G5:D487 暂闭 x86_64 32 位原生双端以避开 D488 阻塞）并在 58c1b7c2d 上完成 52/52 主控自检入账。
   - 返工轮同步向 corpus.ts、ref_exec_lib.ts、corpus_bundle_lib.ts 与 fuzz.ts 透传 wovenCores，使 E23 与 E24 对含 @spin fn 正例语料执行真实的 .spun 编织体。
   - 因触及 E16X_FULL_TRIGGERS 文件，已在返工代码态额外实跑 spec_corpus --cross-check（3588 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗时在逐格起进程。
 <!-- ORCH:END:human_summary -->
