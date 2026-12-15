@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 480,
+    "D": 481,
     "T": 24,
     "G": 65,
     "AF": 6,
@@ -1417,6 +1417,15 @@
       ],
       "task": "T-20261215-p06-2-stringbuf-fmt-interp-literals",
       "at": "2026-12-15T08:16:08.410Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D481"
+      ],
+      "task": "T-20261215-fvm-5-vacuity-check-deny-vacuous",
+      "at": "2026-12-15T10:07:19.774Z",
+      "note": "fv 跨模块调用 fnByDecl 失配（验收探针）"
     }
   ]
 }
