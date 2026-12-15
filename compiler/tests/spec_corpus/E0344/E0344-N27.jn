@@ -1,0 +1,17 @@
+// case: E0344-N27
+// spec: R19 §4.2：普通泛型 fn<U> 将未实例化类型形参 U 转发给 @spin fn 报 E0344
+// expect: E0344
+// mode: run
+// milestone: M5
+
+@spin fn tmpl<T>(x: T) -> T {
+    return x
+}
+
+fn bad_wrap<U>(u: U) -> U {
+    return tmpl(u)
+}
+
+pub fn r1() -> i64 {
+    return bad_wrap(1)
+}

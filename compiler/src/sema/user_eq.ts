@@ -130,6 +130,7 @@ export function enumerateImplProviders<TEnt extends ImplProviderEntityBase>(
   };
 
   const opOfProv = (ent: TEnt, fn: FnDecl, viaDefault: boolean): string | null => {
+    if (fn.isSpin === true) return null;
     const tr = lookupTrait(ent);
     const op = operatorOf(fn, viaDefault || ent.trait === null ? null : traitMemberOf(tr, fn));
     if (op !== null) return op;

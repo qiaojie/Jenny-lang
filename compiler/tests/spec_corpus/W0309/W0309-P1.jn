@@ -1,0 +1,19 @@
+// case: W0309-P1
+// spec: R19 §4.1：已实例化的 pub @spin fn 与未实例化的私有 @spin fn 均不报 W0309
+// expect: -
+// mode: run
+// milestone: M5
+
+pub @spin fn used_tpl<T>(x: T) -> T {
+    return x
+}
+
+@spin fn unused_private_tpl<T>(x: T) -> T {
+    return x
+}
+
+pub fn r1() -> i64 {
+    val a: i64 = used_tpl(7)
+    assert(a == 7)
+    return a
+}

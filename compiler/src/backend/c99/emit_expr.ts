@@ -338,6 +338,8 @@ function emitExprRaw(
       }
       return emitConstValC99(ctx, e.constVal, exprTypeOf(ctx, e, expectedTy), e.span);
     }
+    case "MetaIdentExpr":
+      throw new C99CodegenError("UNEXPANDED_META_IDENT", `未展开的编译期元变量 \`$${e.name}\` 不得进入 C99 生成`, e.span);
     case "ErrorExpr":
       throw new C99CodegenError("AST_ERROR_NODE", `AST 含解析错误占位节点 ErrorExpr，拒绝生成代码`, e.span);
   }

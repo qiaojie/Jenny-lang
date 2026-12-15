@@ -651,6 +651,9 @@ export class Parser {
       this.next();
       if (this.at("mut")) this.next();
       left = this.parseExpr(130);
+    } else if (tok.kind === "meta_ident") {
+      this.next();
+      left = { kind: "MetaIdentExpr", name: tok.value.slice(1), span: tok.span };
     } else {
       const key =
         tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char"
@@ -1401,11 +1404,48 @@ export class Parser {
     };
   }
 
+  /** 解析 `@spin error("literal")` 语句（R19 §5.4 / P-30 F.6 #5，仅允许双引号 StringLit） */
+  parseSpinErrorStmt(): Stmt {
+    const at = this.next(); // @
+    const spinTok = this.expectIdent("`spin`");
+    if (spinTok.value !== "spin") {
+      this.error(`\`@\` 后期望 \`spin\`，得到 \`${spinTok.value}\``, spinTok.span);
+    }
+    const errKw = this.expect("error", "`@spin` 后期望 `error`");
+    this.expect("(", "`@spin error` 后期望 `(`");
+    const msgTok = this.peek();
+    if (msgTok.kind !== "string") {
+      this.error(`\`@spin error\` 参数必须是双引号字符串字面量，得到 ${describeToken(msgTok)}`, msgTok.span);
+    } else if (msgTok.rawString === true) {
+      this.noteParseError(
+        "`@spin error` 参数须使用普通双引号字符串字面量 `\"...\"`，不支持反引号原始串（R14 SpinErrorStmt / R19 §5.4）",
+        "将反引号字符串改写为双引号字符串字面量。",
+        msgTok.span,
+      );
+    }
+    this.next();
+    const close = this.expect(")", "`@spin error(...)` 闭合 `)`");
+    void errKw;
+    return {
+      kind: "SpinErrorStmt",
+      message: msgTok.value,
+      span: mergeSpans(at.span, close.span),
+    };
+  }
+
   /**
-   * FnHeader [Block]：fn 声明 / const fn / trait 方法 / impl 方法共用（isIter / isConst 由调用方
+   * FnHeader [Block]：fn 声明 / const fn / @spin fn / trait 方法 / impl 方法共用（isIter / isConst / isSpin 由调用方
    * 按首关键字分发给出；契约行尾冗余 ASI semi 在此跳过）。
    */
-  parseFnDecl(vis: Visibility | null, isIter: boolean, isAsync = false, attrs: readonly Attribute[] = [], isConst = false): TopDecl {
+  parseFnDecl(
+    vis: Visibility | null,
+    isIter: boolean,
+    isAsync = false,
+    attrs: readonly Attribute[] = [],
+    isConst = false,
+    isSpin = false,
+    spinStart?: SourceSpan,
+  ): TopDecl {
     const fnTok = this.expect("fn");
     // P-31 #19：内建蓝图中的 @operator / builtin_op 函数允许省略函数名，用户代码仍必填（报 E0105）
     const hasOpOrBuiltinOp = attrs.some(
@@ -1452,6 +1492,8 @@ export class Parser {
         const closeMask = this.expect("]");
         if (isConst) {
           this.noteParseError("`const fn` 不允许带 `mask [...]` 子句（R14 ConstFnDecl）", "删除 `mask [...]` 子句。", mergeSpans(maskTok.span, closeMask.span));
+        } else if (isSpin) {
+          this.noteParseError("`@spin fn` 不允许带 `mask [...]` 子句（R14 SpinFnDecl / R19 §5.1）", "删除 `@spin fn` 上的 `mask [...]` 子句。", mergeSpans(maskTok.span, closeMask.span));
         }
       } else if (this.at("requires") || this.at("ensures")) {
         const kw = this.peek();
@@ -1497,6 +1539,19 @@ export class Parser {
         this.noteParseError("`const fn` 必须有函数体块 `{ ... }`（R14 ConstFnDecl）", "为 `const fn` 补充函数体 `{ ... }`。", this.peek().span);
       }
     }
+    if (isSpin) {
+      if (this.file.endsWith(".jni")) {
+        if (body !== null) {
+          this.noteParseError(
+            "`.jni` 蓝图文件中的 `@spin fn` 只能声明无体签名，禁止编写函数体（R05 §1 / R19 §5.1）",
+            "请将 `@spin fn` 函数体移至配对的 `.jn` 实现文件，在 `.jni` 中仅保留签名。",
+            body.span,
+          );
+        }
+      } else if (body === null) {
+        this.noteParseError("`@spin fn` 必须有函数体块 `{ ... }`（R14 SpinFnDecl / R19 §5.1）", "为 `@spin fn` 补充函数体 `{ ... }`。", this.peek().span);
+      }
+    }
     if (decreases !== undefined) {
       const dSpan = decreasesSpan ?? fnTok.span;
       if (this.file.endsWith(".jni")) {
@@ -1509,6 +1564,12 @@ export class Parser {
         this.noteParseError(
           "`const fn` 不允许带 `decreases` 子句（R14 附录 A）",
           "删除 `const fn` 上的 `decreases` 子句。",
+          dSpan,
+        );
+      } else if (isSpin) {
+        this.noteParseError(
+          "`@spin fn` 不允许带 `decreases` 子句（R14 附录 A）",
+          "删除 `@spin fn` 上的 `decreases` 子句。",
           dSpan,
         );
       } else if (body === null) {
@@ -1526,6 +1587,7 @@ export class Parser {
       kind: "FnDecl",
       attrs,
       vis,
+      ...(isSpin ? { isSpin: true } : {}),
       ...(isConst ? { isConst: true } : {}),
       isIter,
       isAsync,
@@ -1538,7 +1600,7 @@ export class Parser {
       contracts,
       ...(decreases !== undefined && decreases.length > 0 ? { decreases } : {}),
       body,
-      span: mergeSpans(fnTok.span, end),
+      span: mergeSpans(attrs[0]?.span ?? spinStart ?? fnTok.span, end),
     };
   }
 

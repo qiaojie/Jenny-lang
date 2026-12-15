@@ -1,0 +1,13 @@
+// case: W0309-N1
+// spec: R19 §4.1：整包范围内从未被实例化的 pub @spin fn 报 W0309 警告
+// expect: W0309
+// mode: run
+// milestone: M5
+
+pub @spin fn unused_tpl<T>(x: T) -> T {
+    return x
+}
+
+pub fn r1() -> i64 {
+    return 1
+}

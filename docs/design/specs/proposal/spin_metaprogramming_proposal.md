@@ -3,6 +3,7 @@
 - **提案编号**：`P-30`
 - **版本**：`v2`
 - **提案级别**：A 级（跨核心语义、表面文法、泛型特化、编译期常量求值与 `.spun` 两阶段代码生成架构的语言设计提案）
+- **状态（2026-12-15 切片 4 实施完成）**：🔎 切片 4（`S3-Spin-4`：`@spin fn<T>`、`@spin for $k`、`@spin error("literal")`、`.spun/` 五步两阶段管线、F.6 五项共享契约、`E0356`/`E0521`/`W0309` 与 `R19` 专章收口）实施单 `T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` 自检通过，待独立验收（`P-30 v2` 全部 4 切片齐备）。
 - **状态（2026-12-13 切片 3 实施完成）**：🔎 切片 3（`S3-Spin-3`：`const fn` / `const { ... }` 统一 `ConstEval` 引擎、标量原语 `const` 资格、`E0355_SPIN_EVAL_ERROR` 与 `jrt`/C99 双后端差分 + 闭环 `G-65`）实施单 `T-20261213-s3-spin-3-const-fn-eval-g65` 自检通过，待独立验收；`S3-Spin-4` 待后续切片。 → **本单部分已验收（报告 2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md）**
 - **状态（2026-12-13 切片 2 实施完成）**：🔎 切片 2（`S3-Spin-2`：普通泛型 10 项闭合内建谓词 `@spin if T is <Pred>`、声音的德摩根分支所有权精化、`JnTypeDict.pred_mask` 十一元组零膨胀与 `jrt`/C99 双端等价）实施单 `T-20261212-s3-spin-2-generic-pred-mask` 自检通过，待独立验收；`S3-Spin-3`～`4` 待后续切片。 → **本单部分已验收（报告 2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md）**
 - **状态（2026-12-12 切片 1 实施完成）**：🔎 切片 1（`S3-Spin-1`：新建现行卷 `R19`、第一类静态/平台 `@spin if`、单源 `TargetConfig`、关闭 `D166`/`D241`）实施单 `T-20261211-s3-spin-1-platform-if-d166-d241` 自检通过，待独立验收；`S3-Spin-2`～`4` 待后续切片。 → **本单部分已验收（报告 2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md）**
@@ -228,7 +229,7 @@ flowchart TD
 1. **词法与作用域隔离（`$` 前缀）**：
    - `@spin for` 的循环绑定变量**必须以 `$` 开头**（如 `@spin for $i in 0..4 { ... }`，写普通标识符如 `for i` 在解析期直接报错提示改为 `$i`）；
    - `$ident` 仅允许在外围 `@spin for` 作用域内引用，编译期展开写入 `.spun` 时原地替换为对应编译期常量字面量（不产生任何运行期绑定，视觉与作用域均与运行期变量彻底隔离）；
-   - 禁止嵌套 `@spin for` 使用同名 `$i` 遮蔽外层元变量（对齐 `E0111` 禁遮蔽铁律）；`@spin for` 之外出现悬空 `$ident` 静态报错；区间端点 `lo..hi`（及 `lo..=hi`）须为编译期整型常量。
+   - 禁止嵌套 `@spin for` 使用同名 `$i` 遮蔽外层元变量（对齐现行 `R15` `E0316_NAME_SHADOWS_OUTER_NAME` 禁遮蔽规则；注：原稿写作 `E0111` 系旧编号，现行 `E0111` 为 `drop(x)` 形态，2026-12-15 `S3-Spin-4` 订正）；`@spin for` 之外出现悬空 `$ident` 静态报错；区间端点 `lo..hi`（及 `lo..=hi`）须为编译期整型常量。
 2. **每轮独立块作用域（防 `E0317` 局部重名，原型实测发现）**：
    - 现行 [`next/00` 附录 A.5 第 661–663 行](../reference/14_grammar_reference.md#L661-L663) 的 `Stmt` 无裸 `{ ... }` 块语句；因此 `@spin for` 每轮展开在 `.spun` 中**规范化包裹为 `if true { ... }` 独立子块**（探针 [`p18`](../../archive/v0.2-acceptance-probes/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn) 原型实测验证：既隔离每轮内部的 `val item` 避免同层重复声明 `E0317`，又严格保持每轮末尾 LIFO 确定性析构时点）。
 3. **严禁跨越或指向 `@spin for` 的 `break` / `continue`（2026-11-17 用户确认）**：
@@ -879,7 +880,7 @@ MetaIdent       = "$" , Ident ;
 
 5. **模板编译期主动报错构造 `@spin error("literal")`（补写 I.2 #2，支撑 `P-16` R-2）**：
    - **文法增量（`R14 附录 A`，零新增全局保留字）**：`SpinErrorStmt = "@spin" , "error" , "(" , StringLit , ")" ;`，作为 `Stmt` 的一员（`error` 已是现行全局关键字，`@spin` 后首记号 `error` 与 `fn`/`if`/`for` LL(1) 零歧义；入参须为静态字符串字面量，禁止运行期表达式）；
-   - **触发语义**：仅在 `@spin fn` 模板实例化展开期、控制流**命中其所在的 `@spin if` / `@spin for` 分支**时触发；未选中的 `@spin if` 死分支内的 `@spin error(...)` 静默裁剪，定义处检查亦不触发；普通非 `@spin` 函数体中出现 `@spin error(...)` 仅允许置于静态 `@spin if` 选中分支内（由 `S3-Spin-4` 统一放开，之前报 `E0109`）；
+   - **触发语义**：仅在 `@spin fn` 模板实例化展开期、控制流**命中其所在的 `@spin if` / `@spin for` 分支**时触发；未选中的 `@spin if` 死分支内的 `@spin error(...)` 静默裁剪，定义处检查亦不触发；普通非 `@spin` 函数体中出现 `@spin error(...)` 仅允许置于静态 `@spin if` 选中分支内（由 `S3-Spin-4` 统一放开，此前解析期报 `E0105`〔按附录 K 订正〕）；
    - **诊断码与回指**：触发时中止该实例展开，发射专用诊断码 **`SPIN_USER_ERROR`**（合入 `R15` 时分配 `E03xx` 下一空号），附标准三段式回指（模板源 `@spin error` 行 + 实例化调用点 + 作者给出的字面量原因）；
    - **跨案复用**：由 `S3-Spin-4` 在 `R14` / `R15` / `R19` 与 `sema/spin_weaver.ts` 中统一落地，供 `P-30`、`P-16 v2.2`（隐藏字段拒绝、引用构造器字段拒绝、`json_skip` 缺默认值检查）与 `P-29b v1.2` 共享。
 

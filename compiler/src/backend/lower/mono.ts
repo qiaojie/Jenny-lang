@@ -618,6 +618,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         continue;
       }
       if (it.kind === "FnDecl") {
+        if (it.isSpin === true) continue;
         const un = unameOfKey(declKeyOfDecl(mk, it.name));
         if (!ctx.fnDecls.has(un) || it.body !== null) ctx.fnDecls.set(un, it);
         ctx.fnModKeys.set(it, mk);
@@ -651,7 +652,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         const ownerKey = isBlanket ? "*" : implTargetHeadKey(resolvedTarget);
         if (host === "inherent") {
           for (const m of it.members) {
-            if (m.kind === "FnDecl") {
+            if (m.kind === "FnDecl" && m.isSpin !== true) {
               ctx.fnModKeys.set(m, mk);
               const k = `${ownerKey}.${m.name}`;
               const list = ctx.inherentMethods.get(k) ?? [];
@@ -1541,7 +1542,7 @@ function seedMonoRoots(ctx: MonoCtx): void {
   const includePub = input.includePubExports ?? false;
   for (const file of input.files) {
     for (const it of file.items) {
-      if (it.kind === "FnDecl" && !it.isIter && it.body !== null && it.typeParams.length === 0) {
+      if (it.kind === "FnDecl" && !it.isIter && it.isSpin !== true && it.spunOrigin === undefined && it.body !== null && it.typeParams.length === 0) {
         if (it.name === "main" || (includePub && it.vis === "pub")) {
           enqueueFn(ctx, it, [], 0, []);
         }

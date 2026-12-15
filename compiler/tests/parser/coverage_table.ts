@@ -159,10 +159,12 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["FieldPattern", EX(`match x {\n  Point { val a, b: _ } -> a\n  _ -> 0\n}`)],
   // ---- A.7 @spin 元编程与 .jni 验收测试
   ["SpinDecl", M(`pub @spin fn gen(x: i64) -> i64 {\n  return x\n}`)],
+  ["SpinFnDecl", M(`pub @spin fn gen<T>(x: T) -> T {\n  return x\n}`)],
   ["TopSpinIf", M(`@spin if true {\n  const A: i64 = 1\n} else @spin if false {\n  const A: i64 = 2\n} else {\n  const A: i64 = 3\n}`)],
   ["TopDeclBlock", M(`@spin if true {\n  fn f() -> i64 {\n    return 1\n  }\n}`)],
-  ["SpinExpr", EX(`@spin if cond {\n  1\n} else @spin if cond2 {\n  2\n} else {\n  3\n}\n@spin for i in 0..4 {\n  step(i)\n}`)],
+  ["SpinExpr", EX(`@spin if cond {\n  1\n} else @spin if cond2 {\n  2\n} else {\n  3\n}\n@spin for $i in 0..4 {\n  step($i)\n}`)],
   ["SpinIfExpr", EX(`@spin if cond {\n  1\n} else {\n  2\n}`)],
+  ["SpinErrorStmt", FN(`@spin error("unsupported")`)],
   ["BlueprintTest", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}\nadd(1, 2) => 3\nbomb() => err(LexError)\ntest "smoke" {\n  val x = 1\n}`)],
 ];
 

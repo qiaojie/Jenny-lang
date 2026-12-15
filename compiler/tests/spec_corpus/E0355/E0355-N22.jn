@@ -1,0 +1,13 @@
+// case: E0355-N22
+// spec: R19 §6.2：@spin for 展开次数超过 256 上限报 E0355
+// expect: E0355
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for $k in 0..257 {
+        acc += $k
+    }
+    return acc
+}

@@ -1,0 +1,16 @@
+// case: E0355-N21
+// spec: R19 §4.3：@spin for 循环体内直接 continue 跨越编译期展开边界报 E0355
+// expect: E0355
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for $k in 0..4 {
+        if $k == 1 {
+            continue
+        }
+        acc += $k
+    }
+    return acc
+}

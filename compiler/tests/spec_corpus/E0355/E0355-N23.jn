@@ -1,0 +1,17 @@
+// case: E0355-N23
+// spec: R19 §6.2：@spin fn 递归实例化深度超过 32 上限报 E0355
+// expect: E0355
+// mode: run
+// milestone: M5
+
+@spin fn rec_down<const N: usize>() -> i64 {
+    @spin if N == 0 {
+        return 0
+    } else {
+        return 1 + rec_down<(N - 1)>()
+    }
+}
+
+pub fn r1() -> i64 {
+    return rec_down<40>()
+}

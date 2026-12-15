@@ -1,0 +1,17 @@
+// case: E0356-N2
+// spec: R19 §4.4、P-30 F.6 #5：普通泛型函数内 @spin if T is <Pred> 分支中的 @spin error 在定义处报 E0356
+// expect: E0356
+// mode: run
+// milestone: M5
+
+fn bad_generic<T>(x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        return 1
+    } else {
+        @spin error("条件拒绝请改用 @spin fn")
+    }
+}
+
+pub fn r1() -> i64 {
+    return bad_generic(1)
+}

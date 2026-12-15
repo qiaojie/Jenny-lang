@@ -1730,6 +1730,7 @@ export function rebindTraitContractExpr(
         return { ...s, value: rwExpr(s.value, active) };
       case "BreakStmt":
       case "ContinueStmt":
+      case "SpinErrorStmt":
         return s;
       case "MaskStmt":
       case "UncheckStmt":
@@ -1752,6 +1753,7 @@ export function rebindTraitContractExpr(
       case "ResultExpr":
       case "NullExpr":
       case "ErrorExpr":
+      case "MetaIdentExpr":
         return withMeta(e);
       case "InterpStringExpr":
         return withMeta({ ...e, slots: e.slots.map((s) => rwExpr(s, active)) });

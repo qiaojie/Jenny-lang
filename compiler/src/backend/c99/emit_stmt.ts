@@ -367,6 +367,9 @@ export function emitStmt(ctx: C99CodegenCtx, s: Stmt): void {
     case "YieldStmt":
       emitYieldStmt(ctx, s);
       return;
+
+    case "SpinErrorStmt":
+      throw new C99CodegenError("UNEXPANDED_SPIN_ERROR", "未展开的 @spin error 语句不得进入 C99 生成", s.span);
   }
 }
 
@@ -4047,7 +4050,7 @@ function emitAllFnsEntry(ctx: C99CodegenCtx, structuredValues = false): void {
     if (bpSet.has(f)) continue;
     if (modKeyIn(f, ctx.headKey) !== ctx.headKey) continue;
     for (const it of f.items) {
-      if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
+      if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.isSpin !== true && it.spunOrigin === undefined && it.typeParams.length === 0) {
         entryFnDecls.add(it);
       }
     }

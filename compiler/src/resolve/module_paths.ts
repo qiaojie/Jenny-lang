@@ -17,7 +17,7 @@
 //   missing   查不到，带一句说明（调用方报 E0347）
 // ============================================================================
 
-import { declKeyOf, moduleKeyOf, splitPkgModKey } from "../core/ast.ts";
+import { declKeyOf, decodeSpunModPrefix, moduleKeyOf, splitPkgModKey } from "../core/ast.ts";
 import type { ImportDecl, ModuleFile, TopDecl } from "../core/ast.ts";
 
 export type MemberKind = "fn" | "const" | "static" | "type" | "module";
@@ -113,11 +113,21 @@ export class ModulePaths {
   private readonly scope: PackageScope;
   /** 当前单元所在的包；没有包信息（单文件）时 null，此时所有模块算不同包 */
   private readonly currentPkg: string | null;
+  private readonly currentModKey: string;
 
   constructor(file: ModuleFile, blueprints: readonly ModuleFile[], loaded: readonly ModuleFile[], scope?: PackageScope) {
     this.currentPkg = file.pkgId ?? null;
+    this.currentModKey = moduleKeyOf(file);
     this.scope = scope ?? flatScope([...loaded, ...blueprints]);
     for (const f of [...loaded, ...blueprints]) this.register(f);
+    // 也登记被检文件自身及同键蓝图/宿主（含无 module 头的单文件 `<main>`），供 `.spun` 绝对限定路径 `__jn_mod$<enc>` 解析回同模块成员
+    const selfKey = moduleKeyOf(file);
+    const selfFiles = this.byKey.get(selfKey) ?? [];
+    for (const bp of blueprints) {
+      if (moduleKeyOf(bp) === selfKey && !selfFiles.includes(bp)) selfFiles.push(bp);
+    }
+    if (!selfFiles.includes(file)) selfFiles.push(file);
+    this.byKey.set(selfKey, selfFiles);
     const imps: ImportDecl[] = [];
     for (const f of [...blueprints, file]) for (const d of f.items) if (d.kind === "ImportDecl" && d.path.length > 0) imps.push(d);
     this.imports = imps;
@@ -266,6 +276,37 @@ export class ModulePaths {
   /** 某个导入路径以 `parts` 为前缀（含相等） */
   private importExtends(parts: readonly string[]): boolean {
     return this.imports.some((d) => d.path.length >= parts.length && parts.every((x, i) => d.path[i] === x));
+  }
+
+  /**
+   * `.spun` 绝对模块限定路径解析（P-30 F.6 #1：`__jn_mod$<enc>.<name>...`）：
+   * 不依赖调用方 `import`，直接按包级模块键查表，并以模板定义模块 `viewerModKey` 的可见性视角校验成员可见性。
+   */
+  resolveSpunAbsolute(segs: readonly string[], viewerModKey: string | null): PathResult {
+    const targetModKey = decodeSpunModPrefix(segs[0]!);
+    if (targetModKey === null) return { kind: "missing", message: `非法的 .spun 绝对模块前缀 \`${segs[0]}\`` };
+    if (!this.byKey.has(targetModKey)) {
+      return { kind: "missing", message: `未装载的 .spun 目标模块 \`${targetModKey}\`` };
+    }
+    if (segs.length === 1) return { kind: "module", modKey: targetModKey };
+    const effectiveViewer = viewerModKey ?? (this.currentPkg !== null ? `${this.currentPkg}::` : "");
+    let cur = targetModKey;
+    for (let k = 1; k < segs.length; k++) {
+      const name = segs[k]!;
+      const m = this.members(cur, new Set(), true).get(name);
+      if (m === undefined) {
+        return { kind: "missing", message: `模块 \`${splitPkgModKey(cur).modPath}\` 没有成员 \`${name}\`` };
+      }
+      const vis = m.decl !== null && "vis" in m.decl ? (m.decl as { vis?: string | null }).vis : "pub";
+      const visibleToDef = canSeeInModule(vis, m.modKey, effectiveViewer, this.scope.sharedPackage === true);
+      const visibleToCaller = canSeeInModule(vis, m.modKey, this.currentModKey, this.scope.sharedPackage === true);
+      if (!visibleToDef && !visibleToCaller) {
+        return { kind: "missing", message: `模块 \`${splitPkgModKey(cur).modPath}\` 的成员 \`${name}\` 对当前模板不可见` };
+      }
+      if (m.kind === "module") { cur = m.modKey; continue; }
+      return { kind: "member", member: m, rest: segs.slice(k + 1) };
+    }
+    return { kind: "module", modKey: cur };
   }
 
   /**

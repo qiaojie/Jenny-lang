@@ -1,0 +1,15 @@
+// case: E0207-N94
+// spec: R19 §6.1、R02：@spin fn 展开后返回局部变量视图，经 .spun/ 管线二次借用检查检出 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+@spin fn leak_view<T>(x: T) -> []i64 {
+    val v: Vec<i64> = Vec.new()
+    return v.as_slice()
+}
+
+pub fn r1() -> isize {
+    val s: []i64 = leak_view(1)
+    return s.len()
+}

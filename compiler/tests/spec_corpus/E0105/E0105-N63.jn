@@ -1,0 +1,13 @@
+// case: E0105-N63
+// spec: R14、R19 §4.3：@spin for 循环变量漏写 $ 前缀报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for k in 0..3 {
+        acc += 1
+    }
+    return acc
+}

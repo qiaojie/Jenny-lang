@@ -122,8 +122,8 @@ pub fn f() -> i64 {
     val c: i64 = const {
         1 + 2
     }
-    @spin for i in 0..4 {
-        val _ = i
+    @spin for $i in 0..4 {
+        val _ = $i
     }
     val x: i64 = @spin if spin.target_pointer_width == 64 {
         64
@@ -139,8 +139,8 @@ pub fn f() -> i64 {
     assert.deepEqual(p1.lexDiags, []);
     assert.deepEqual(p1.parseDiags, []);
     // p14a：pub @spin fn 保留可见性 pub
-    const spinFn = p1.ast.items.find((it) => it.kind === "SpinFnDecl");
-    assert.ok(spinFn !== undefined && spinFn.kind === "SpinFnDecl");
+    const spinFn = p1.ast.items.find((it) => it.kind === "FnDecl" && it.isSpin === true);
+    assert.ok(spinFn !== undefined && spinFn.kind === "FnDecl" && spinFn.isSpin === true);
     assert.equal(spinFn.vis, "pub");
     const printed = printModule(p1.ast);
     const p2 = parseJn(printed);

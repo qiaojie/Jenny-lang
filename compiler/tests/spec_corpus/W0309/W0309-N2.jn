@@ -1,0 +1,20 @@
+// case: W0309-N2
+// spec: R19 §4.1：固有 impl 中从未被实例化的 pub @spin fn 方法报 W0309 警告
+// expect: W0309
+// mode: run
+// milestone: M5
+
+pub struct Boxed {
+    pub v: i64,
+}
+
+impl Boxed {
+    pub @spin fn map_val<T>(self, x: T) -> i64 {
+        return self.v
+    }
+}
+
+pub fn r1() -> i64 {
+    val b = Boxed { v: 1 }
+    return b.v
+}

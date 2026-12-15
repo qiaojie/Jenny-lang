@@ -1,0 +1,22 @@
+// case: E0356-P1
+// spec: R19 §4.4、P-30 F.6 #5：未选中的 @spin error 死分支静默裁剪不触发 E0356
+// expect: -
+// mode: run
+// milestone: M5
+
+@spin fn only_i64<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x + 1
+    } else {
+        @spin error("仅支持 i64")
+    }
+}
+
+pub fn r1() -> i64 {
+    @spin if false {
+        @spin error("dead")
+    }
+    val v: i64 = only_i64(41)
+    assert(v == 42)
+    return v
+}

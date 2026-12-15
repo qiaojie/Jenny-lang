@@ -174,6 +174,7 @@ export type Expr =
   | LiteralExpr
   | InterpStringExpr
   | IdentExpr
+  | MetaIdentExpr
   | SelfExpr
   | ResultExpr
   | NullExpr
@@ -219,6 +220,11 @@ export interface InterpStringExpr extends Node {
 export interface IdentExpr extends Node {
   readonly kind: "IdentExpr";
   readonly name: string;
+}
+/** `$ident` 编译期元变量引用（R19 §5.3，仅限 `@spin for` 体内） */
+export interface MetaIdentExpr extends Node {
+  readonly kind: "MetaIdentExpr";
+  readonly name: string; // 不含前导 `$` 的标识符名
 }
 /**
  * 表达式位置的 `a::b::C` 路径（如枚举变体引用 `LexError::Eof`）。
@@ -527,6 +533,7 @@ export type Stmt =
   | UncheckStmt
   | RcheckStmt
   | DropStmt
+  | SpinErrorStmt
   | AnnotatedStmt
   | ExprStmt;
 
@@ -635,6 +642,11 @@ export interface UncheckStmt extends Node {
 export interface DropStmt extends Node {
   readonly kind: "DropStmt";
   readonly target: Expr;
+}
+/** `@spin error("literal")` 编译期显式报错语句（R19 §5.4） */
+export interface SpinErrorStmt extends Node {
+  readonly kind: "SpinErrorStmt";
+  readonly message: string; // 双引号 StringLit 原文
 }
 export interface ExprStmt extends Node {
   readonly kind: "ExprStmt";
@@ -779,10 +791,11 @@ export interface EnsuresClause extends Node {
   readonly expr: Expr;
 }
 export interface FnDecl extends Node {
-  readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法共用
+  readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法 / @spin fn 共用
   readonly attrs: readonly Attribute[];
   readonly vis: Visibility | null;
-  readonly isConst?: boolean; // const fn（deferred，S3-Spin-3；R19 §1）
+  readonly isSpin?: boolean; // @spin fn 编译期模板（R19 §5.1）
+  readonly isConst?: boolean; // const fn（R19 §1）
   readonly isIter: boolean; // iter fn（deferred）
   readonly isAsync: boolean; // async fn（deferred，上下文关键字，2026-10-25 1C G1）
   readonly name: string;
@@ -828,19 +841,6 @@ export interface StaticDecl extends Node {
   readonly type: TypeExpr;
   readonly value: Expr;
 }
-/** [AttributeList] [Visibility] @spin fn name[<T>](...) [-> ReturnSpec] {ContractClause} { ... }（deferred，S3-Spin-4） */
-export interface SpinFnDecl extends Node {
-  readonly kind: "SpinFnDecl";
-  readonly attrs: readonly Attribute[];
-  readonly vis: Visibility | null;
-  readonly name: string;
-  readonly typeParams: readonly TypeParam[];
-  readonly params: readonly Param[];
-  readonly variadic: VariadicParam | null;
-  readonly ret: ReturnSpec | null;
-  readonly contracts: readonly ContractClause[];
-  readonly body: Block;
-}
 /** 顶层条件编译 @spin if cond { ... } [else (@spin if ... | { ... })]（R19 §2） */
 export interface SpinIfDecl extends Node {
   readonly kind: "SpinIfDecl";
@@ -875,7 +875,6 @@ export type TopDecl =
   | ConstDecl
   | TypeAliasDecl
   | StaticDecl
-  | SpinFnDecl
   | SpinIfDecl
   | BlueprintAssert
   | BlueprintTestBlock;

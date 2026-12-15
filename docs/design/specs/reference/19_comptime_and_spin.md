@@ -1,6 +1,6 @@
 # 第 19 章：编译期求值与 `@spin` 元编程（Comptime & `@spin` Metaprogramming）
 
-> **短代号**：`R19` ｜ **所属篇**：第四篇 · 机读真值源与元编程专章 ｜ **成熟度**：现行（适用版本：`v0.3`；第一类静态/平台 `@spin if`、第二类普通泛型 10 项闭合内建谓词 `@spin if T is <Pred>` 与 `const fn` / `const { ... }` 统一 `ConstEval` 均已落地，后续模板切片能力按 §5 受 `E0109` 门禁）
+> **短代号**：`R19` ｜ **所属篇**：第四篇 · 机读真值源与元编程专章 ｜ **成熟度**：现行（适用版本：`v0.3`；四类核心能力——第一类静态/平台 `@spin if`、第二类普通泛型 10 项闭合内建谓词 `@spin if T is <Pred>`、`const fn` / `const { ... }` 统一 `ConstEval` 以及 `@spin fn<T>` / `@spin for $k` / `@spin error` / `.spun/` 五步两阶段管线均已全线落地，未放开后置扩展见 §6）
 > **定位**：编译期条件裁剪（`@spin if`）、编译期目标与策略查询（`spin.*`）、编译期纯常量求值（`const fn` / `const { ... }`）以及受控两阶段 `.spun/` 纺纱管线的权威正文。
 > **引用纪律**：本章为编译期求值与 `@spin` 的权威正文；文法真值见 [`R14`](./14_grammar_reference.md)，诊断码见 [`R15`](./15_diagnostics_registry.md)，属性与保留名见 [`R16`](./16_attributes_registry.md)，模块蓝图配对与 `.jni` 边界见 [`R05`](./05_modules_blueprints_and_stdlib_surface.md)，泛型与特征谓词见 [`R03`](./03_traits_and_generics.md)，托管堆 `gc_policy` 见 [`R13 §11`](./13_gc_and_managed_heap.md)。
 
@@ -15,7 +15,7 @@ Spinning Jenny 将“编译期纯值计算”与“编译期代码裁剪 / 纺�
 | **1. 跨平台与构建配置裁剪** | 第一类静态/平台 `@spin if`（顶层声明位 + 语句/表达式位）与 `spin.*` | **现行（已落地）** | 名字解析前静态求值与裁剪，零新增运行期节点，不生成 `.spun/` |
 | **2. 普通泛型底层内存特征分流** | 普通 `fn<T>` 内第二类 `@spin if T is <10 项闭合内建谓词>` | **现行（已落地）** | 普通泛型函数可无约束，但体内仅可使用已声明约束及 10 项闭合内建谓词分流；定义处双分支全检，分支内所有权精化，双后端等价（`JnTypeDict.pred_mask` / 单态化死分支消除） |
 | **3. 编译期纯值计算与静态表** | `const fn` 与内联 `const { ... }` | **现行（已落地）** | 取代已退役的 `@spin expr`；统一 `ConstEval` 引擎产出可回填常量，双栖执行且支持 `jrt` / C99 比特级差分 |
-| **4. 无约束异构模板与循环展开** | `@spin fn<T>`、`@spin for $k in ...`、`@spin error("...")` 与 `.spun/` | **门禁中（`E0109`）** | 两阶段白盒落盘 `.spun/<mod>.spun.jn` 后走完整静态检查；`@spin for` 每轮为独立块作用域、本轮末尾按 LIFO 确定性析构 |
+| **4. 无约束异构模板与循环展开** | `@spin fn<T>`、`@spin for $k in ...`、`@spin error("...")` 与 `.spun/` | **现行（已落地）** | 两阶段白盒落盘 `.spun/<mod>.spun.jn` 后走完整静态检查；`@spin for` 每轮为独立块作用域、本轮末尾按 LIFO 确定性析构；`jrt` 与 C99（`static` 内部链接）双后端等价 |
 
 ---
 
@@ -254,16 +254,137 @@ pub fn bad_policy() -> i64 {
 
 ---
 
-## 5. 后续演进与当前 `E0109` 门禁边界
+## 5. `@spin fn<T>` 无约束模板、`@spin for $k`、`@spin error` 与 `.spun/` 两阶段管线
 
-以下能力已在文法或设计中界定边界，当前统一由前端门禁或裁剪期拦截报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`，不得静默放行或触发内部异常：
+### 5.1 模板声明边界、与普通泛型的正交分工与五步单向阶段模型
 
-1. **`@spin fn` / `@spin fn<T>`、`@spin for` 与 `.spun/` 两阶段管线**：无约束模板函数与编译期循环展开；当前 `@spin fn`（保留 `pub`/`pkg` 可见性）与 `@spin for` 受 `E0109` 门禁，元变量前缀 `$` 当前由词法器报 `E0105`；
-2. **`spin.feature(...)`、`@spin if` 条件内 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 以及预解析期跨模块常量/函数**：当前在被求值侧报 `E0109`；
+1. **允许与禁止位置**：
+   - 允许在模块顶层自由函数与**固有 `impl` 方法**上声明 `[attrs] [pub|pkg] @spin fn name[<T, ...>](...) [-> ReturnSpec] {ContractClause} { ... }`（文法见 [`R14 附录 A`](./14_grammar_reference.md) `SpinFnDecl`）；
+   - **严禁在 `trait` 声明与 `impl Trait for Type` 中声明 `@spin fn`**（虚表槽位需要固定函数指针，解析期报 `E0105`）；
+   - **`.jni` 蓝图配对规则**（[`R05 §1`](./05_modules_blueprints_and_stdlib_surface.md)）：跨模块公开的 `pub @spin fn` 与包内 `pkg @spin fn` 须在 `.jni` `jenny_decl` 中声明**无函数体签名**（含可选 `requires`/`ensures` 契约，展开时自动织入 `.spun` 实例），配对 `.jn` 必须提供函数体（缺体报 `E0104`）；两侧 `@spin` 修饰符与签名须逐成分一致（不一致报 `E0114_BLUEPRINT_SIGNATURE_MISMATCH`）；`.jni` 蓝图任何围栏严禁写 `@spin fn` 函数体、`@spin for` 或 `@spin error`（报 `E0105_JNI_PARSE_ERROR`）。
+2. **与普通泛型 `fn<T>` 的边界与禁止转发**：
+   - 普通泛型函数 `fn<T>`（可无约束，但体内仅可使用已声明约束及 10 项闭合内建谓词 `@spin if T is <Pred>`）在定义处完成 100% 静态检查，不生成 `.spun/`；
+   - `@spin fn<T>` 不要求预先写满 Trait 约束，体内允许使用 `T is ConcreteType`、`T is AnyTrait`、10 项内建谓词、`spin.*`、`const` 与 `$k` 条件、以及 `@spin for $k` 与 `@spin error("literal")`，在具体调用点或函数作值点（`val f: fn(A) -> B = tmpl`）代入具体类型后纺出标准 `.spun` 函数，再通过全部静态安全检查；
+   - **禁止普通泛型转发未具体化形参**：在普通运行期泛型函数 `fn normal<U>(u: U)` 中严禁以未具体化的类型形参 `U`（或常量泛型参数 `N`）调用或取函数值 `@spin fn<T>`（报 `E0344_NON_CONST_EXPR`，提示将外层函数也声明为 `@spin fn`）。
+3. **五步单向阶段模型（零重入保卫 `FlowImpl` 与 `EffectSummary`）**：
+   - **第 1 步（词法与语法解析）**：全部分支（含平台死分支与 `@spin fn` 模板原体）均须通过词法与语法解析；用户源码仅允许 `$` + `Ident` 作为 `MetaIdent`（`@spin for` 绑定与表达式引用），禁止在普通标识符内书写 `$`（`E0105`）；含 `$` 的编译器保留标识符（`__jn_spin$`、`__jn_slot$`、`__jn_mod$`）仅在 `.spun` 内部解析模式下合法；
+   - **第 2 步（平台裁剪与蓝图禁令）**：在 `resolveModule` 之前裁剪第一类静态/平台 `@spin if`，校验 `.jni` 蓝图禁令，并按需展开普通函数体内的常量区间 `@spin for` 与触发活分支 `@spin error`；
+   - **第 3 步（主模块 `resolve` + `decl_check` 签名先行定型与定义处最低检查）**：`@spin fn` 按签名参与调用点与函数作值点类型推导（`instantiateSig`）；`ty_coverage` 跳过未展开模板原体；同步执行模板定义处最低检查（§5.3）；
+   - **第 4 步（迭代纺出 `.spun/<caller>.spun.jn` 并二次解析定型）**：按调用点与函数作值点代入具体类型（含跨模块依赖 `.jn` 模板体），迭代展开嵌套 `@spin fn` 调用直至不动点；格式化输出 `.spun` 源码，在 `.spun` 解析模式下二次 `lex → parse → resolve → decl_check` 并重绑调用点与作值点（每个具体 AST 节点严格单次定型，满足 `E36`）；
+   - **第 5 步（全模块统一安全验证与双后端生成）**：主模块与全部 `.spun` 具体实例函数共同进入 `buildBorrowCfg → checkOwnership`（产出精确 `FlowImpl` 拦截 `E0207` / `E0201`）→ `inferEffects`（拦截 `E0204`）→ `jrt` / C99 双后端，零安全豁免。
+
+### 5.2 `$` 编译期元变量、`@spin for $k` 与防膨胀三重硬上限
+
+1. **`$` 元变量与块作用域语义**：
+   - `@spin for` 的迭代绑定必须以 `$` 开头（如 `@spin for $k in 0..4 { ... }` 或 `0..=3`）；写普通标识符漏 `$` 报 `E0105`；区间端点须为编译期整型常量（非常量或普通泛型 `const N` 报 `E0344_NON_CONST_EXPR`）；
+   - 嵌套 `@spin for` 禁止声明同名 `$k` 遮蔽外层元变量（报 `E0316_NAME_SHADOWS_OUTER_NAME`）；`@spin for` 作用域之外出现悬空 `$ident` 报 `E0344_NON_CONST_EXPR`；
+   - 允许在 `@spin fn` 体内及普通函数体内对编译期常量区间使用 `@spin for $k in lo..hi` / `lo..=hi`；
+   - **每轮独立块作用域**：`@spin for` 的每一轮展开构成独立的词法块作用域（各轮内部 `val`/`var` 互不冲突），且每轮局部资源在本轮末尾按 LIFO 确定性析构（[`R08 §3`](./08_ownership_and_borrowing.md)）。
+2. **禁止跨越或指向 `@spin for` 的 `break` / `continue`**：
+   - 在 `@spin for` 体内严禁任何直接指向或跨越 `@spin for` 边界的 `break` / `continue`（含带 `:label` 标签跳出外层循环，违者报 `E0355_SPIN_EVAL_ERROR`，提示编译期过滤请改用 `@spin if`、提前退出函数请改用 `return`）；
+   - 完整嵌套在 `@spin for` 内部的独立运行期 `while` / `for` 循环自身内部的无标签 `break` / `continue` 合法放行。
+3. **防膨胀三重硬上限（超限立即中止报 `E0355_SPIN_EVAL_ERROR` 并输出膨胀链）**：
+   - 模板实例化链最大深度 **`MAX_SPIN_INST_DEPTH = 32`**；
+   - 单次 `@spin for` 最大展开迭代数 **`MAX_SPIN_UNROLL = 256`**；
+   - 单模块 `.spun` 最大实例函数数 **`MAX_SPUN_INSTANCES_PER_MOD = 1_024`**，单文件产出上限 **`65_536`** 个 Token。
+
+### 5.3 定义处最低检查、跨模块可见性守恒与实例化链接规则
+
+1. **模板定义处最低检查**：
+   - **名字解析**：定义处对 `@spin fn` 模板体执行名字解析（类型形参 `T` 视为不透明），自由名字按**模板定义所在模块**作用域解析绑定，未声明名字在定义处即报 `E0347_UNDECLARED_NAME`；
+   - **不含 `T` 的语句与表达式定型**：不依赖类型形参 `T` 与 `$k` 的独立语句/表达式在定义处照常执行类型检查；
+   - **未实例化 `pub @spin fn` 警告**：`jenny check` 在整个包（含同包其他模块及配对 `.jni` `jenny_test`）范围内检查是否存在从未被实例化的 `pub @spin fn`，无任何实例时发 `W0309_UNINSTANTIATED_PUB_SPIN_FN`（`@safe` 不可消），提示补充测试实例；当包内存在因解析失败、静态错误或门禁中断而无法统计实例的模块时不误发 `W0309`。
+2. **跨模块可见性双向守恒**：
+   - **定义处自包含预检（`E0521_SPIN_TEMPLATE_PRIVATE_REF`）**：`pub @spin fn` 禁止引用可见性低于 `pub` 的本模块项（私有或 `pkg` 函数/方法/类型/常量/静态量），`pkg @spin fn` 禁止引用本模块私有项，违者在模板定义处直接报 `E0521_SPIN_TEMPLATE_PRIVATE_REF`；私有 `@spin fn` 仅限本模块实例化，可自由引用本模块私有项；
+   - **实参成员可见性守恒（`E0519_FIELD_NOT_VISIBLE`）**：跨模块模板体虽纺入调用方 `.spun/<caller>.spun.jn`，但模板体来源节点对结构体字段的访问一律按**模板定义所在模块**核验可见性（外部模板不得越权读取调用方结构体的模块私有字段）。
+3. **实例身份、确定性排序、链接属性与函数值语义**：
+   - 实例符号名由 `(模板定义模块 PkgModKey, 固有宿主类型键, 模板名, 规范类型实参元组)` 经严格单射算法确定性生成；
+   - 每个调用方模块各自生成本模块用到的 `.spun` 实例，在 C99 后端统一发射为 **`static` 内部链接函数**（不进入 `<mod>.h` 防火墙，多模块/多包同时实例化同一 `(模板, 类型)` 时 C 链接零重定义冲突）；
+   - 将 `@spin fn` 取为函数值时，不承诺不同模块取得的同类型实例具有相同函数指针身份（Jenny 函数值不提供 `==` 比较）；跨模块去重留作 L2 优化目标。
+
+### 5.4 `.spun/` 产物生命周期、`CacheKey` 与三段式诊断回指
+
+1. **纯编译产物生命周期**：
+   - `.spun/` 属只读编译产物，列入 `.gitignore`，不入版本库，禁止人为修改；
+   - 无模式 II 实例的模块不创建 `.spun/<mod>.spun.jn`；模块内多实例按 `(template_decl_order, CanonicalTypeKey_lex_order)` 确定性排序输出；
+   - 文件首行固定写入 `// @generated by jenny @spin — DO NOT EDIT`；落盘模式按内容 SHA-256 与 `CacheKey` 校验，缺失或不符（含手改）时原子覆盖重写；模块不再产生 `.spun` 实例时自动删除陈旧文件；
+   - **`CacheKey` 组成**：`SHA256(compiler_version, target_triple_and_ptr_bits, effective_gc_policy, spin_profile, template_ast_hashes, transitive_const_fn_hashes, canonical_type_args_keys)`（显式纳入根包有效 `gc_policy` 与 `spin.profile`，与 [`R13 §11`](./13_gc_and_managed_heap.md) 缓存口径一致）。
+2. **三段式诊断回指**：
+   - 二阶段检查器对 `.spun` 实例报出的任何诊断，以及 `@spin error` 触发的 `E0356_SPIN_USER_ERROR`，在文本输出与 `--ai-json`（`related` 数组）中同时提供三处位置：① 主位置（`.spun/<mod>.spun.jn:<line>:<col>`，含该展开行文本）；② 关联位置 1（模板源位置 `<template>.jn:<line>:<col>`）；③ 关联位置 2（实例化调用点 `<caller>.jn:<line>:<col>` 及具体类型实参绑定表）。
+
+### 5.5 共享元编程底座五项统一契约
+
+以下五项契约由 `.spun/` 两阶段管线统一提供，供无约束模板、编译期反射与用户变参包共用：
+
+1. **自由名字定义处绑定与绝对限定打印**：模板体内非 `$`、非依赖类型形参 `T` 的自由名字按模板定义模块作用域绑定，落盘 `.spun` 时打印为不依赖调用方 `import` 的编译器内部绝对限定路径（`__jn_mod$<enc>.<name>`），绝不被调用方同名声明截获；跨模块模板中与调用方顶层声明冲突的局部/形参名经一致性 α 重命名避免误报 `E0316`；
+2. **`W0203` 模板源层判定与展开豁免**：模板体内对类型依赖 `T` 或 `$k` 位置书写的 `own`（如 `own x`），展开代入具体 `TrivialCopy` / 视图类型时保持按值复制语义并豁免 `W0203_REDUNDANT_OWN` 告警；模板源层对具体非 `T` 标量写的冗余 `own` 照常告警；
+3. **严格单射编码与 `.spun` 专用 `$` 保留前缀**：实例名与内部暂存前缀（`__jn_spin$`、`__jn_slot$`、`__jn_mod$`）采用含 `$` 的严格单射可逆编码（`A_B` 与 `(A, B)` 及 0 元空包绝不撞名），含 `$` 标识符仅在 `.spun` 内部解析模式下合法，用户源码中写出报 `E0105`；`.spun` 内部意外重名作为编译器内部错误中止；
+4. **`SpinIterable` 统一“迭代源 × 绑定位”表**：
+
+| 迭代源 | 当前状态 | 单绑定 `@spin for $x in ...` | 双绑定 `@spin for $a, $b in ...` |
+| :--- | :---: | :--- | :--- |
+| `lo..hi` / `lo..=hi` | **现行** | `$i`（`isize` 常量） | 禁止（`E0105`） |
+| `fields_of<T>()` / `variants_of<E>()` | 后置 | `$f` / `$v`（元符号） | 禁止（`E0105`） |
+| `fields_of(expr)` | 后置 | `$v`（静态字段位置） | `$f, $v`（元符号, 字段位置） |
+| `pack(args)` / `pack(t)` | 后置 | `$a`（形参/分量位置） | `$i, $a`（`isize` 下标, 位置） |
+| `pack_types<...T>()` | 后置 | `$ty`（具体类型占位） | `$i, $ty`（`isize` 下标, 类型占位） |
+
+5. **编译期主动报错语句 `@spin error("literal")`**：
+   - 文法：`SpinErrorStmt = "@spin" , "error" , "(" , StringLit , ")" ;`（须为普通双引号字符串字面量，反引号串或非常量表达式报 `E0105`）；
+   - 仅在选中存活分支命中时中止展开并发 **`E0356_SPIN_USER_ERROR`**（附三段式回指与字面量原因）；未选中 `@spin if` 死分支静默裁剪；普通（非 `@spin`）函数内仅允许置于静态 `@spin if` 选中分支（置于模式 I 泛型 `T is <Pred>` 分支中因双分支全检将在定义处触发 `E0356` 并提示条件拒绝实例化须使用 `@spin fn`）。
+
+```jenny
+@spin fn sum4_or_zero<T>(arr: [4]T) -> i32 {
+    @spin if T is i32 {
+        var total: i32 = 0
+        @spin for $i in 0..4 {
+            val item: i32 = arr[$i]
+            total = total + item
+        }
+        return total
+    } else {
+        return 0
+    }
+}
+
+pub fn run_tpl() -> i32 {
+    val a: [4]i32 = [10, 20, 30, 40]
+    val b: [4]bool = [true, false, true, false]
+    return sum4_or_zero(a) + sum4_or_zero(b)
+}
+```
+
+```jenny expect=E0356
+@spin fn only_i64<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x
+    } else {
+        @spin error("only_i64 requires i64")
+    }
+}
+
+pub fn trigger_err() -> i64 {
+    return only_i64(true)
+}
+```
+
+---
+
+## 6. 后续演进与当前 `E0109` 门禁边界
+
+以下后置扩展能力在规范中已预留接口或边界，当前由前端门禁或裁剪期拦截报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（`@spin dsl` 报 `E0105`），不得静默放行或触发内部异常：
+
+1. **`spin.feature(...)`、`@spin if` 条件内 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 以及预解析期跨模块常量/函数**：当前在被求值侧报 `E0109`；
+2. **编译期反射（`fields_of` / `variants_of` / `@meta`）与用户变参包展开（`<...T>` / `pack(...)`）**：复用 §5 `.spun/` 两阶段底座，待对应扩展落地后开放；
 3. **`@spin dsl`**：不在当前版本范围内，解析期报 `E0105`。
 
 ```jenny expect=E0109
-pub @spin fn tmpl(a: i64) -> i64 {
-    return a
+pub fn gated_feature() -> i64 {
+    val x: i64 = @spin if spin.feature("simd") {
+        1
+    } else {
+        0
+    }
+    return x
 }
 ```

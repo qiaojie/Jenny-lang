@@ -1,0 +1,13 @@
+// case: E0105-N64
+// spec: R14、R19 §4.1：trait 定义中禁止声明 @spin fn 方法，报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+trait BadTrait {
+    @spin fn helper<T>(self, x: T) -> T
+}
+
+pub fn r1() -> i64 {
+    return 0
+}

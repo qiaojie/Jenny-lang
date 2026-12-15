@@ -1,0 +1,16 @@
+// case: W0203-P7
+// spec: R19 §6.1、P-30 F.6 #2：@spin fn 中依赖模板类型形参 T 的 own 在 T = i64 实例化时豁免 W0203
+// expect: -
+// mode: run
+// milestone: M5
+
+@spin fn forward_val<T>(own x: T) -> T {
+    return own x
+}
+
+pub fn r1() -> i64 {
+    val n: i64 = 42
+    val v: i64 = forward_val(n)
+    assert(v == 42)
+    return v
+}

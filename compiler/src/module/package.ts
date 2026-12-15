@@ -81,6 +81,7 @@ export interface LoadedModule {
   readonly bpPath?: string | null; // 同干 .jni 路径
   readonly implPath?: string | null; // 同干 .jn 路径
   readonly bpFile?: ModuleFile | null; // .jni 蓝图 AST
+  readonly bpTestFile?: ModuleFile | null; // .jni jenny_test 段 AST（仅用于 W0309 包级实例化统计与蓝图禁令校验，不并入对外声明域）
   readonly implFile?: ModuleFile | null; // .jn 实现 AST
   readonly pairClean?: boolean; // 配对两侧均无词法/解析错误时为 true（供名字解析后的配对一致性检查用）
   readonly parseDiags?: readonly ModuleParseDiag[]; // 本模块 .jni / .jn 的围栏/词法/解析期错误（台账 D226）
@@ -568,7 +569,7 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
 // ---------------------------------------------------------------------------
 
 /** 读一个物理文件的声明域，并保留围栏/词法/解析期错误（台账 D226）；`clean` 为 false 表示存在解析期错误（不含 W* 警告） */
-function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly clean: boolean; readonly parseDiags: readonly ModuleParseDiag[] } | null {
+function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly testFile: ModuleFile | null; readonly clean: boolean; readonly parseDiags: readonly ModuleParseDiag[] } | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -578,6 +579,7 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
   const isBp = path.endsWith(".jni");
   const { segments, diagnostics: fenceDiags } = extractSegments(text, path);
   const items: TopDecl[] = [];
+  const testItems: TopDecl[] = [];
   let moduleDecl: ModuleDecl | null = null;
   const parseDiags: ModuleParseDiag[] = [];
   // 台账 D216 / D226：围栏错误（如 .jni 围栏未闭合）同样记入 parseDiags 并使 clean = false
@@ -610,8 +612,11 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
           : { code: parseErrorCode(path), message: d.message, fixRecipe: FIX_E0105, span: d.span },
       );
     }
-    // .jni 的 jenny_test 段仅采集解析错误（与 jenny run / loadFile 一致），绝不并入对外声明域
-    if (seg.fenceKind === "jenny_test") continue;
+    // .jni 的 jenny_test 段仅采集解析错误与测试项（绝不并入对外声明域）
+    if (seg.fenceKind === "jenny_test") {
+      testItems.push(...pr.file.items);
+      continue;
+    }
     moduleDecl ??= pr.file.module;
     items.push(...pr.file.items);
   }
@@ -622,6 +627,14 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
       items,
       span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
     },
+    testFile: testItems.length > 0
+      ? {
+          kind: "ModuleFile" as const,
+          module: moduleDecl,
+          items: testItems,
+          span: testItems[0]!.span,
+        }
+      : null,
     clean: parseDiags.length === 0,
     parseDiags,
   };
@@ -806,12 +819,13 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
   const bpRaw = bpPath !== null ? parseRawModuleFile(bpPath) : null;
   const implRaw = implPath !== null ? parseRawModuleFile(implPath) : null;
   const bpFile = bpRaw?.file ?? null;
+  const bpTestFile = bpRaw?.testFile ?? null;
   let implFile = implRaw?.file ?? null;
   if (bpFile === null && implFile === null) return null;
-  // R19 §2.1：.jni 蓝图文件禁止 @spin if（任何位置报 E0105_JNI_PARSE_ERROR）
+  // R19 §2.1 / §5：.jni 蓝图文件（含 jenny_test 段）禁止 @spin if / @spin for / @spin error / $k / const {}（报 E0105_JNI_PARSE_ERROR）
   const bpSpinErrors: ModuleParseDiag[] =
     bpFile !== null && bpRaw!.clean
-      ? checkSpinIfInBlueprint(bpFile).map((d) => ({
+      ? [...checkSpinIfInBlueprint(bpFile), ...(bpTestFile !== null ? checkSpinIfInBlueprint(bpTestFile) : [])].map((d) => ({
           code: d.code,
           message: `[${d.code}] ${d.message}`,
           fixRecipe: d.fixRecipe,
@@ -862,7 +876,7 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
   const vis: "pub" | "pkg" = configuredVis ?? (isRootFacade ? "pub" : "pkg");
   const pkgModKey = pkgModKeyOf(pkgId, modDeclPath);
   // 模块身份写在每个物理文件对应的 Core 节点上（唯一入口 stampModuleIdentity）：配对的 .jni / .jn 与合并后的节点共享一个键
-  for (const f of new Set<ModuleFile | null>([merged, bpFile, implFile])) {
+  for (const f of new Set<ModuleFile | null>([merged, bpFile, bpTestFile, implFile])) {
     if (f !== null) stampModuleIdentity(coreOf(f), pkgId, pkgModKey);
   }
   return {
@@ -870,6 +884,7 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
     bpPath,
     implPath,
     bpFile,
+    bpTestFile,
     implFile,
     pairClean,
     parseDiags,
@@ -1407,6 +1422,7 @@ export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) 
     for (const it0 of itemsOf(m)) {
       if (it0.kind !== "ImplDecl") continue;
       const it = it0 as unknown as CoreImplDecl;
+      if (it.members.length > 0 && it.members.every((mem) => mem.kind === "FnDecl" && mem.spunOrigin !== undefined)) continue;
       const resolvedHost = resolveImplTargetType(it, typeAliases, keyOf) as unknown as KeyedType;
       if (it.forType === null) {
         const typeMod = declOwner(pkg, resolvedHost);

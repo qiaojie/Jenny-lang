@@ -1,0 +1,9 @@
+// case: E0344-N25
+// spec: R19 §4.3：在 @spin for 体外悬空引用编译期元变量 $k 报 E0344
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    return $k
+}

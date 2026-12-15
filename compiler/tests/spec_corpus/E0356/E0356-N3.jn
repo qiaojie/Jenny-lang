@@ -1,0 +1,13 @@
+// case: E0356-N3
+// spec: R19 §4.4：普通函数静态 @spin if 选中分支中的 @spin error 报 E0356
+// expect: E0356
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    @spin if true {
+        @spin error("静态路径不支持")
+    } else {
+        return 1
+    }
+}

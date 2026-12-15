@@ -321,8 +321,10 @@ function collectDecls(file: ModuleFile, aliases: AliasIndex, assocIdx?: DeclInde
   const impls = new Map<string, ImplBlockInfo[]>();
   for (const it of file.items as readonly TopDecl[]) {
     if (it.kind === "FnDecl") {
+      if (it.spunOrigin !== undefined) continue;
       fns.set(it.name, { fn: it, implKey: null, implTps: [], implLabel: null, isTraitImpl: false });
     } else if (it.kind === "ImplDecl") {
+      if (it.members.length > 0 && it.members.every((m) => m.kind === "FnDecl" && m.spunOrigin !== undefined)) continue;
       const info = implBlockInfoOf(it, aliases, assocIdx);
       const list = impls.get(info.key) ?? [];
       list.push(info);
@@ -330,6 +332,7 @@ function collectDecls(file: ModuleFile, aliases: AliasIndex, assocIdx?: DeclInde
       const fnLabel = printType(it.forType ?? it.target);
       for (const m of it.members) {
         if (m.kind === "FnDecl") {
+          if (m.spunOrigin !== undefined) continue;
           fns.set(`${info.key}.${m.name}`, {
             fn: m,
             implKey: info.key,
@@ -437,6 +440,10 @@ function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex, bpIdx?: DeclInde
   // 可见性（D194）：.jn 可以省略以沿用 .jni；两侧都写须一致
   if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) {
     out.push(`可见性：.jni \`${bf.vis}\`，.jn \`${mf.vis}\``);
+  }
+  // @spin 修饰符一致性（R05 §1 / R19 §5.1；不得单侧省略或错配）
+  if ((bf.isSpin === true) !== (mf.isSpin === true)) {
+    out.push(`@spin 修饰符：.jni \`${bf.isSpin === true ? "@spin fn" : "fn"}\`，.jn \`${mf.isSpin === true ? "@spin fn" : "fn"}\``);
   }
   // const 修饰符一致性（R05 §2.1 / R19 §3.1；不得单侧省略）
   if ((bf.isConst === true) !== (mf.isConst === true)) {
@@ -960,24 +967,26 @@ export function blueprintSignatureMismatches(
   // 3. `.jn` 中未在 `.jni` 声明的 `pub` 项（D198，E0115）与 `impl` 关联常量重述（D264，E0317）
   for (const it of im.items as readonly TopDecl[]) {
     if (it.kind === "FnDecl") {
+      if (it.spunOrigin !== undefined) continue;
       if (it.vis === "pub" && !bpFns.has(it.name)) {
         out.push({
           code: E0115,
           span: it.span,
-          message: `.jn 声明了未在 .jni 蓝图出现的 \`pub fn ${it.name}\`（surface/02 §1）`,
+          message: `.jn 声明了未在 .jni 蓝图出现的 \`pub ${it.isSpin ? "@spin " : ""}fn ${it.name}\`（surface/02 §1）`,
           fixRecipe: FIX_E0115,
         });
       }
     } else if (it.kind === "ImplDecl") {
+      if (it.members.length > 0 && it.members.every((m) => m.kind === "FnDecl" && m.spunOrigin !== undefined)) continue;
       const key = implKeyOf(it, aliases, imIdx);
       const label = printType(it.forType ?? it.target);
       const bpConsts = bpImplConsts.get(key);
       for (const m of it.members) {
-        if (m.kind === "FnDecl" && m.vis === "pub" && !bpFns.has(`${key}.${m.name}`)) {
+        if (m.kind === "FnDecl" && m.spunOrigin === undefined && m.vis === "pub" && !bpFns.has(`${key}.${m.name}`)) {
           out.push({
             code: E0115,
             span: m.span,
-            message: `.jn 声明了未在 .jni 蓝图出现的 \`pub fn ${label}.${m.name}\`（surface/02 §1）`,
+            message: `.jn 声明了未在 .jni 蓝图出现的 \`pub ${m.isSpin ? "@spin " : ""}fn ${label}.${m.name}\`（surface/02 §1）`,
             fixRecipe: FIX_E0115,
           });
         } else if (m.kind === "ConstDecl") {

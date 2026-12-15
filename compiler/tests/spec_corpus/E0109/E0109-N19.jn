@@ -1,13 +1,13 @@
 // case: E0109-N19
-// spec: R19 §4、R14 附录 A
+// spec: R19 §2.5（2026-12-15 S3-Spin-4 放开 @spin fn 后，本例改测仍受门禁的 @spin if spin.feature(...) 语句位条件）
 // expect: E0109
 // mode: run
 // milestone: M5
 
-@spin fn id_tpl<T>(x: T) -> T {
-    return x
-}
-
 pub fn r1() -> i64 {
-    return 0
+    @spin if spin.feature("avx2") {
+        return 1
+    } else {
+        return 0
+    }
 }

@@ -243,7 +243,7 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
       const hostBare = hostTy.kind === "TypeName" ? lastSeg(hostTy.path) : null;
       const hostKey = hostTy.kind === "TypeName" ? (hostTy.declKey ?? hostBare) : null;
       for (const m of it.members) {
-        if (m.kind !== "FnDecl") continue;
+        if (m.kind !== "FnDecl" || m.isSpin === true) continue;
         if (m.name === "drop") {
           if (hostKey !== null) this.dropHookKeys.add(hostKey);
           if (hostBare !== null) this.dropHookBares.add(hostBare);
@@ -268,13 +268,13 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
     // 2) 逐函数、impl 方法、测试块独立做过程内直线段分析
     for (const f of files) {
       for (const it of f.items) {
-        if (it.kind === "FnDecl" && it.body !== null) {
+        if (it.kind === "FnDecl" && it.body !== null && it.isSpin !== true) {
           this.analyzeFn(it, null);
         } else if (it.kind === "ImplDecl") {
           const rawSelfTy: TypeExpr = it.forType ?? it.target;
           const selfTy: TypeExpr = this.expandType(rawSelfTy) ?? rawSelfTy;
           for (const m of it.members) {
-            if (m.kind === "FnDecl" && m.body !== null) {
+            if (m.kind === "FnDecl" && m.body !== null && m.isSpin !== true) {
               this.analyzeFn(m, selfTy);
             }
           }

@@ -888,7 +888,7 @@ function scanTopBlock(ctx: Ctx, b: Block, e: Env): void {
 }
 
 function walkFn(ctx: Ctx, f: FnDecl): void {
-  if (f.body === null) return;
+  if (f.body === null || f.isSpin === true) return;
   ctx.closureWrites.clear();
   ctx.allClosureWrites.clear();
   const outer = childEnv(null);

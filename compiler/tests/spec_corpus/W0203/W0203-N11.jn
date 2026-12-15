@@ -1,0 +1,20 @@
+// case: W0203-N11
+// spec: R19 §6.1、P-30 F.6 #2：@spin fn 中对不依赖 T 的具体 TrivialCopy 形参多写 own 仍报 W0203
+// expect: W0203
+// mode: run
+// milestone: M5
+
+fn take_i64(own a: i64) -> i64 {
+    return a + 1
+}
+
+@spin fn with_concrete_own<T>(x: T, own c: i64) -> i64 {
+    return take_i64(own c)
+}
+
+pub fn r1() -> i64 {
+    val n: i64 = 5
+    val v: i64 = with_concrete_own(true, n)
+    assert(v == 6)
+    return v
+}

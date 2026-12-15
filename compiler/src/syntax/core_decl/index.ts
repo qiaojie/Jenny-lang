@@ -365,6 +365,19 @@ function parseMemberFn(p: Parser, inTrait = false): TopDecl {
   const attrs = p.parseAttributeList();
   let vis: Visibility | null = null;
   if (p.atAny(["pub", "pkg"])) vis = p.next().value as Visibility;
+  if (p.at("@") && p.peek(1).value === "spin") {
+    const at = p.next();
+    p.next(); // spin
+    if (inTrait) {
+      p.noteParseError(
+        "`trait` 中不允许声明 `@spin fn`（仅模块顶层与固有 `impl` 允许，R19 §5.1）",
+        "请去掉 `@spin` 修饰符，或将该方法移至固有 `impl` / 模块顶层。",
+        at.span,
+      );
+    }
+    p.checkAttributes(attrs, "FnDecl");
+    return p.parseFnDecl(vis, false, false, attrs, false, true, at.span);
+  }
   if (p.at("const") && p.peek(1).value === "fn") {
     const cTok = p.next();
     if (inTrait) {
@@ -538,7 +551,19 @@ function parseImplDecl(p: Parser): TopDecl {
       const mAttrs = p.parseAttributeList();
       let mVis: Visibility | null = null;
       if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
-      if (p.at("const")) {
+      if (p.at("@") && p.peek(1).value === "spin") {
+        const at = p.next();
+        p.next(); // spin
+        if (forType !== null) {
+          p.noteParseError(
+            "`impl Trait` 中不允许声明 `@spin fn`（仅模块顶层与固有 `impl` 允许，R19 §5.1）",
+            "请去掉 `@spin` 修饰符，或将该方法移至固有 `impl`。",
+            at.span,
+          );
+        }
+        p.checkAttributes(mAttrs, "FnDecl");
+        members.push(p.parseFnDecl(mVis, false, false, mAttrs, false, true, at.span) as ImplMember);
+      } else if (p.at("const")) {
         if (p.peek(1).value === "fn") {
           const cTok = p.next(); // const
           if (forType !== null) {

@@ -423,7 +423,7 @@ export function buildLowerGcInput(
           implConstNames.add(`${owner}.${m.name}`);
           continue;
         }
-        if (m.kind !== "FnDecl") continue;
+        if (m.kind !== "FnDecl" || m.isSpin === true) continue;
         if (isDropHook(m, host)) {
           userDropTypes.add(owner);
         }

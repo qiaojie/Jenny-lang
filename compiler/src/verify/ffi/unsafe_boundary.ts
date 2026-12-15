@@ -638,7 +638,7 @@ export function checkUnsafeBoundary(opts: UnsafeBoundaryOptions): SemaDiagnostic
   };
 
   const walkFn = (fn: FnDecl): void => {
-    if (fn.body === null) return;
+    if (fn.body === null || fn.isSpin === true) return;
     const locals = new Set<string>();
     for (const p of fn.params) locals.add(p.name);
     if (fn.variadic !== null) locals.add(fn.variadic.name);

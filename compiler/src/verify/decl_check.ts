@@ -69,7 +69,11 @@ export function checkPackageImplOverlap(files: readonly ModuleFile[]): SemaDiagn
       span: late.decl.span,
     });
   };
-  const ents = idx.implEntities.filter((e) => e.malformed === null);
+  const ents = idx.implEntities.filter(
+    (e) =>
+      e.malformed === null &&
+      !(e.decl.members.length > 0 && e.decl.members.every((m) => m.kind === "FnDecl" && m.spunOrigin !== undefined)),
+  );
   const lastName = (t: string): string => t.split(".").pop() ?? t;
   for (let i = 0; i < ents.length; i++) {
     for (let j = 0; j < i; j++) {

@@ -20,7 +20,8 @@ import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { coreOf } from "./core/lower.ts";
 import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
 import { collectSafeScopes, spanContains } from "./core/safe_scope.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions, type SemaDiagnostic } from "./sema/check.ts";
+import type { RelatedSpan } from "./diagnostics/sema_diag.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions, type SemaDiagnostic, type SpinWeaveOptions } from "./sema/check.ts";
 import { checkSpinIfInBlueprint, pruneSpinModule } from "./sema/spin_prune.ts";
 import { resolveTargetConfig, type TargetConfig, type TargetConfigOverrides } from "./sema/target_config.ts";
 import { declKeyOfDecl, installNameTable, unameOfKey } from "./sema/type_names.ts";
@@ -29,13 +30,14 @@ import { CAP_TAGS, type EffectReport } from "./verify/effect_inferencer.ts";
 import { importedParseDiagnostics, loadPackage, pkgLabelsFor, reachableModules, type LoadedPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
 
-export type { GcPolicyOptions, TargetConfig, TargetConfigOverrides };
+export type { GcPolicyOptions, RelatedSpan, SpinWeaveOptions, TargetConfig, TargetConfigOverrides };
 
 export interface CliDiagnostic {
   readonly message: string;
   readonly span: SourceSpan;
   readonly code: string | null; // E0109 等门禁码；语法诊断 null
   readonly fixRecipe: string | null;
+  readonly related?: readonly RelatedSpan[];
 }
 
 export interface SegmentOutcome {
@@ -44,6 +46,8 @@ export interface SegmentOutcome {
   /** 词法与语法解析期诊断（不含 featureGate 门禁与语义诊断）；供配对通道整体透传（台账 D212） */
   readonly parseDiagnostics: readonly CliDiagnostic[];
   readonly diagnostics: CliDiagnostic[];
+  /** S3-Spin-4：经 `.spun/` 编织后的 Core AST（仅当 runSema 且发生纺纱时填充） */
+  wovenCore?: CoreModuleFile;
 }
 
 export interface LoadedFile {
@@ -67,6 +71,8 @@ export interface FrontendResult {
   readonly totalDiags: number;
   readonly warnings: number;
   readonly errors: number;
+  /** S3-Spin-4：内存态 `.spun` 源码行表（供 CLI 在未落盘时渲染诊断主位置与 related 引文） */
+  readonly spunLines?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** 段内 span → 原文件 span（行号加 lineOffset - 1） */
@@ -194,6 +200,9 @@ interface FrontendCoreExtra {
   readonly jniFileAsts: readonly ModuleFile[];
   readonly jnFileAsts: readonly ModuleFile[];
   readonly effectReports: readonly EffectReport[];
+  readonly wovenEntryCores?: readonly CoreModuleFile[];
+  readonly wovenJnCores?: ReadonlyMap<number, CoreModuleFile>;
+  readonly wovenJniCores?: ReadonlyMap<number, CoreModuleFile>;
 }
 
 /** 原 cmdFrontend 检查内核共享实现：runSema=false 等价 parse，true 等价 check；`pkgAnchor` 非空时切换 entry 视图（台账 D324）。 */
@@ -206,6 +215,7 @@ function runFrontendCore(
   captureExtra: boolean,
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
+  spinWeaveOpts?: SpinWeaveOptions,
 ): { readonly result: FrontendResult; readonly extra?: FrontendCoreExtra } {
   // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
   resetCompilerState();
@@ -222,6 +232,10 @@ function runFrontendCore(
   let capturedJniAsts: readonly ModuleFile[] = [];
   let capturedJnAsts: readonly ModuleFile[] = [];
   const effectReports: EffectReport[] = [];
+  const wovenEntryCores: CoreModuleFile[] = [];
+  const wovenJnCores = new Map<number, CoreModuleFile>();
+  const wovenJniCores = new Map<number, CoreModuleFile>();
+  const spunLinesMap = new Map<string, readonly string[]>();
 
   if (runSema) {
     // 语义检查阶段统一使用物理文件坐标 AST（与 package.ts:parseRawModuleFile 同源），
@@ -321,7 +335,7 @@ function runFrontendCore(
     const linesByFile = new Map<string, readonly string[]>([[file, current.lines]]);
     if (sibling !== null) linesByFile.set(sibling.file, sibling.lines);
     const recordSemaDiag = (
-      s: { readonly code: string; readonly message: string; readonly span: SourceSpan; readonly fixRecipe: unknown },
+      s: { readonly code: string; readonly message: string; readonly span: SourceSpan; readonly fixRecipe: unknown; readonly related?: readonly RelatedSpan[] },
       preferredSeg: SegmentOutcome | null,
     ): void => {
       const key = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
@@ -329,7 +343,10 @@ function runFrontendCore(
       seen.add(key);
       const message = `[${s.code}] ${s.message}`;
       const fixRecipe = needFix(s.code, s.fixRecipe);
-      if (resolve(s.span.file) === resolve(file) || (preferredSeg !== null && !existsSync(s.span.file))) {
+      const rel = s.related !== undefined && s.related.length > 0 ? { related: s.related } : {};
+      // step0_notes #9：指向内存态未落盘 `.spun` 文件的诊断按目标虚拟文件行渲染，绝不误并进主文件行号表
+      const isVirtualSpunFile = linesByFile.has(s.span.file) && resolve(s.span.file) !== resolve(file);
+      if (!isVirtualSpunFile && (resolve(s.span.file) === resolve(file) || (preferredSeg !== null && !existsSync(s.span.file)))) {
         const owner = resolve(s.span.file) === resolve(file)
           ? (preferredSeg !== null
               ? findOwnerSegment(current.segs, preferredSeg, s.span.startLine)
@@ -341,22 +358,32 @@ function runFrontendCore(
             span: toSegmentSpan(s.span, owner.segment),
             code: s.code,
             fixRecipe,
+            ...rel,
           });
         } else {
           paired.push({
             lines: current.lines,
-            diag: { message, span: s.span, code: s.code, fixRecipe },
+            diag: { message, span: s.span, code: s.code, fixRecipe, ...rel },
           });
         }
       } else {
-        // 跨文件落点（配对侧 / 包级 / 效果诊断）：已为文件坐标，用目标文件行渲染，走 paired 通道
+        // 跨文件落点（配对侧 / 包级 / 效果诊断 / `.spun` 产物）：已为文件坐标，用目标文件行渲染，走 paired 通道
         if (!linesByFile.has(s.span.file) && existsSync(s.span.file)) {
           linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
         }
         paired.push({
           lines: linesByFile.get(s.span.file) ?? [],
-          diag: { message, span: s.span, code: s.code, fixRecipe },
+          diag: { message, span: s.span, code: s.code, fixRecipe, ...rel },
         });
+      }
+    };
+    const absorbSpunSources = (rep: ReturnType<typeof checkModuleReport>): void => {
+      if (rep.spunSourcesByPath !== undefined) {
+        for (const [p, text] of rep.spunSourcesByPath) {
+          const split = text.split(/\r?\n/);
+          linesByFile.set(p, split);
+          spunLinesMap.set(p, split);
+        }
       }
     };
     const checkPairedSide = (
@@ -372,8 +399,15 @@ function runFrontendCore(
         // 共用 segBlueprints（设计卡 FC-4）：.jni 测试区仅看同文件 jenny_decl，绝不暴露 .jn 私有项；.jn 侧取配对 jniBlueprintFileAsts
         const segBps = segBlueprints(side.file, sideSegInputs, segAst, jniBlueprintFileAsts);
         const sideSpinDiags = side === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, sideSpinDiags);
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, sideSpinDiags, spinWeaveOpts);
+        absorbSpunSources(rep);
+        if (rep.wovenCore !== undefined) {
+          seg.wovenCore = rep.wovenCore;
+          if (side === jnSide) wovenJnCores.set(i, rep.wovenCore);
+          if (side === jniSide) wovenJniCores.set(i, rep.wovenCore);
+        }
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
+        if (captureExtra && rep.wovenCore !== undefined) wovenEntryCores.push(rep.wovenCore);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, null);
         }
@@ -406,8 +440,15 @@ function runFrontendCore(
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
         const curSpinDiags = current === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags);
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags, spinWeaveOpts);
+        absorbSpunSources(rep);
+        if (rep.wovenCore !== undefined) {
+          seg.wovenCore = rep.wovenCore;
+          if (current === jnSide) wovenJnCores.set(i, rep.wovenCore);
+          if (current === jniSide) wovenJniCores.set(i, rep.wovenCore);
+        }
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
+        if (captureExtra && rep.wovenCore !== undefined) wovenEntryCores.push(rep.wovenCore);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, seg);
         }
@@ -534,7 +575,16 @@ function runFrontendCore(
     current.segs.reduce((n, o) => n + o.diagnostics.filter((d) => isWarningCode(d.code)).length, 0) +
     paired.filter((p) => isWarningCode(p.diag.code)).length;
   const errors = totalDiags - warnings;
-  const result: FrontendResult = { file, runSema, current, paired, totalDiags, warnings, errors };
+  const result: FrontendResult = {
+    file,
+    runSema,
+    current,
+    paired,
+    totalDiags,
+    warnings,
+    errors,
+    ...(spunLinesMap.size > 0 ? { spunLines: spunLinesMap } : {}),
+  };
   if (!captureExtra) return { result };
   return {
     result,
@@ -546,6 +596,9 @@ function runFrontendCore(
       jniFileAsts: capturedJniAsts,
       jnFileAsts: capturedJnAsts,
       effectReports,
+      wovenEntryCores,
+      wovenJnCores,
+      wovenJniCores,
     },
   };
 }
@@ -559,8 +612,9 @@ export function frontendRun(
   pkgAnchor?: string,
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
+  spinWeaveOpts?: SpinWeaveOptions,
 ): FrontendResult {
-  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false, targetPtrBytes, targetOverrides).result;
+  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false, targetPtrBytes, targetOverrides, spinWeaveOpts).result;
 }
 
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
@@ -570,8 +624,9 @@ export function checkFile(
   gcOpts?: GcPolicyOptions,
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
+  spinWeaveOpts?: SpinWeaveOptions,
 ): FrontendResult {
-  return frontendRun(file, true, allowVnext, gcOpts, undefined, targetPtrBytes, targetOverrides);
+  return frontendRun(file, true, allowVnext, gcOpts, undefined, targetPtrBytes, targetOverrides, spinWeaveOpts);
 }
 
 /**
@@ -586,6 +641,7 @@ export function frontendRunAll(
   pkgAnchor?: string,
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
+  spinWeaveOpts?: SpinWeaveOptions,
 ): FrontendResult[] {
   const seen = new Set<string>();
   // 归一化解析器文案末尾的段内/文件行号后缀与 E0109 配对/导入包装前缀（设计卡 FC-7）
@@ -596,7 +652,7 @@ export function frontendRunAll(
     return `${code ?? ""}@${resolve(span.file)}:${span.startLine}:${span.startCol}:${normMsg}`;
   };
   return files.map((file) => {
-    const r = frontendRun(file, runSema, allowVnext, gcOpts, pkgAnchor, targetPtrBytes, targetOverrides);
+    const r = frontendRun(file, runSema, allowVnext, gcOpts, pkgAnchor, targetPtrBytes, targetOverrides, spinWeaveOpts);
     const fenceDiags = r.current.fenceDiags.filter((fd) => {
       const k = keyOf(parseErrorCode(file), makeSpan(fd.file, fd.line, 1, fd.line, 1), `[围栏] ${fd.message}`);
       if (seen.has(k)) return false;
@@ -630,6 +686,7 @@ export function frontendRunAll(
       totalDiags,
       warnings,
       errors: totalDiags - warnings,
+      ...(r.spunLines !== undefined ? { spunLines: r.spunLines } : {}),
     };
   });
 }
@@ -661,6 +718,8 @@ export interface CheckedCoreProgram {
   readonly entryBlueprintFiles: readonly CoreModuleFile[];
   readonly targetPtrBytes: 4 | 8;
   readonly targetConfig: TargetConfig;
+  /** S3-Spin-4：按 `${resolve(file)}#${segIdx}` 索引的编织后 Core AST（供 jrt / c99_diff 共用） */
+  readonly wovenByFileSeg: ReadonlyMap<string, CoreModuleFile>;
 }
 
 export function prepareCheckedCoreProgram(
@@ -670,6 +729,7 @@ export function prepareCheckedCoreProgram(
     readonly gcOpts?: GcPolicyOptions;
     readonly targetPtrBytes?: 4 | 8;
     readonly targetOverrides?: TargetConfigOverrides;
+    readonly spinWeaveOpts?: SpinWeaveOptions;
   } = {},
 ): CheckedCoreProgram {
   const allowVnext = opts.allowVnext ?? false;
@@ -683,6 +743,7 @@ export function prepareCheckedCoreProgram(
     true,
     targetPtrBytes,
     opts.targetOverrides,
+    opts.spinWeaveOpts,
   );
   const pkg = extra?.pkg ?? null;
   const targetConfig = extra?.targetConfig ?? resolveTargetConfig(targetPtrBytes, { ...opts.targetOverrides, ...(opts.gcOpts ?? {}) }, undefined, true);
@@ -691,6 +752,7 @@ export function prepareCheckedCoreProgram(
   const coreFiles: CoreModuleFile[] = [];
   const blueprintFiles: CoreModuleFile[] = [];
   const entryBlueprintFiles: CoreModuleFile[] = [];
+  const wovenByFileSeg = new Map<string, CoreModuleFile>();
   const seenCores = new Set<CoreModuleFile>();
   const pushCore = (c: CoreModuleFile, isBp: boolean, isEntryBp = false): void => {
     if (seenCores.has(c)) return;
@@ -702,24 +764,53 @@ export function prepareCheckedCoreProgram(
 
   // 先放入口 .jn 实现段，再放配对 .jni 蓝图与测试段（使 files[0] 保持入口实现身份）
   if (extra !== undefined) {
-    for (const ast of extra.jnFileAsts) pushCore(coreOf(ast), false, false);
+    for (let i = 0; i < extra.jnFileAsts.length; i += 1) {
+      const ast = extra.jnFileAsts[i]!;
+      const woven = extra.wovenJnCores?.get(i);
+      const chosen = woven ?? coreOf(ast);
+      pushCore(chosen, false, false);
+      if (woven !== undefined && extra.jnSide !== null) {
+        wovenByFileSeg.set(`${resolve(extra.jnSide.file)}#${i}`, woven);
+      }
+    }
     if (extra.jniSide !== null) {
       for (let i = 0; i < extra.jniSide.segs.length; i += 1) {
         const ast = extra.jniFileAsts[i];
         if (ast === undefined) continue;
+        const woven = extra.wovenJniCores?.get(i);
+        const chosen = woven ?? coreOf(ast);
         // .jni 的 jenny_decl 与 jenny_test 段均入 blueprintFiles（前者提供契约，后者提供测试断言与测试块）
-        pushCore(coreOf(ast), true, true);
+        pushCore(chosen, true, true);
+        if (woven !== undefined) {
+          wovenByFileSeg.set(`${resolve(extra.jniSide.file)}#${i}`, woven);
+        }
       }
     }
     if (pkg !== null) {
       for (const m of reachableModules(pkg)) {
         if (m === pkg.entry) continue;
         const depTarget = m.implPath ?? m.path;
-        const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, effectivePtrBytes, opts.targetOverrides);
+        const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, effectivePtrBytes, opts.targetOverrides, opts.spinWeaveOpts);
         checks.push(depRes.result);
         if (depRes.extra !== undefined) {
-          for (const ast of depRes.extra.jnFileAsts) pushCore(coreOf(ast), false, false);
-          for (const ast of depRes.extra.jniFileAsts) pushCore(coreOf(ast), true, false);
+          for (let i = 0; i < depRes.extra.jnFileAsts.length; i += 1) {
+            const ast = depRes.extra.jnFileAsts[i]!;
+            const woven = depRes.extra.wovenJnCores?.get(i);
+            const chosen = woven ?? coreOf(ast);
+            pushCore(chosen, false, false);
+            if (woven !== undefined && depRes.extra.jnSide !== null) {
+              wovenByFileSeg.set(`${resolve(depRes.extra.jnSide.file)}#${i}`, woven);
+            }
+          }
+          for (let i = 0; i < depRes.extra.jniFileAsts.length; i += 1) {
+            const ast = depRes.extra.jniFileAsts[i]!;
+            const woven = depRes.extra.wovenJniCores?.get(i);
+            const chosen = woven ?? coreOf(ast);
+            pushCore(chosen, true, false);
+            if (woven !== undefined && depRes.extra.jniSide !== null) {
+              wovenByFileSeg.set(`${resolve(depRes.extra.jniSide.file)}#${i}`, woven);
+            }
+          }
         }
       }
     }
@@ -738,6 +829,7 @@ export function prepareCheckedCoreProgram(
     entryBlueprintFiles,
     targetPtrBytes: effectivePtrBytes,
     targetConfig,
+    wovenByFileSeg,
   };
 }
 
@@ -1009,6 +1101,7 @@ function collectFnSignatures(cores: readonly CoreModuleFile[]): FnSignatureSumma
   for (const core of cores) {
     for (const it of core.items) {
       if (it.kind === "FnDecl") {
+        if (it.spunOrigin !== undefined) continue;
         record(it.name, isPureViewFn(it, null));
       } else if (it.kind === "ImplDecl") {
         // D396 / FC-21：经唯一入口 resolveImplTargetType 展开别名后再记录摘要键与 isPureViewFn
@@ -1020,6 +1113,7 @@ function collectFnSignatures(cores: readonly CoreModuleFile[]): FnSignatureSumma
         if (ownerName === "") continue;
         for (const m of it.members) {
           if (m.kind === "FnDecl") {
+            if (m.spunOrigin !== undefined) continue;
             record(`${ownerName}.${m.name}`, isPureViewFn(m, ownerTy));
           }
         }
@@ -1031,21 +1125,27 @@ function collectFnSignatures(cores: readonly CoreModuleFile[]): FnSignatureSumma
     .map(([name, pureView]) => ({ name, pureView }));
 }
 
-function collectTargetEffects(pkg: LoadedPackage | null, reports: readonly EffectReport[]): string[] {
+function collectTargetEffects(
+  pkg: LoadedPackage | null,
+  reports: readonly EffectReport[],
+  wovenEntryCores: readonly CoreModuleFile[] = [],
+): string[] {
   if (pkg === null || pkg.entry === null || reports.length === 0) return [];
   const entryCore = coreOf(pkg.entry.file);
   const targetFns = new Set<CoreFnDecl>();
   const targetTypeKeys = new Set<string>();
   const modKey = moduleKeyOf(entryCore);
-  for (const it of entryCore.items) {
-    if (it.kind === "FnDecl") {
-      targetFns.add(it);
-    } else if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
-      for (const m of it.members) {
-        if (m.kind === "FnDecl") targetFns.add(m);
+  for (const srcCore of [entryCore, ...wovenEntryCores]) {
+    for (const it of srcCore.items) {
+      if (it.kind === "FnDecl") {
+        if (it.isSpin !== true) targetFns.add(it);
+      } else if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && m.isSpin !== true) targetFns.add(m);
+        }
+      } else if (it.kind === "StructDecl" || it.kind === "EnumDecl") {
+        targetTypeKeys.add(declKeyOfDecl(modKey, it.name));
       }
-    } else if (it.kind === "StructDecl" || it.kind === "EnumDecl") {
-      targetTypeKeys.add(declKeyOfDecl(modKey, it.name));
     }
   }
   const caps = new Set<string>();
@@ -1107,7 +1207,7 @@ export function inspectModuleStaticSummary(
   const jniFileAsts = extra?.jniFileAsts ?? [];
   const jnFileAsts = extra?.jnFileAsts ?? [];
 
-  const inferredEffects = collectTargetEffects(extra?.pkg ?? null, extra?.effectReports ?? []);
+  const inferredEffects = collectTargetEffects(extra?.pkg ?? null, extra?.effectReports ?? [], extra?.wovenEntryCores ?? []);
   const allowedSet = new Set(opts.allowedEffects ?? []);
   const disallowedEffects = inferredEffects
     .filter((tag) => DISALLOWED_GATE_EFFECTS.has(tag) && !allowedSet.has(tag))

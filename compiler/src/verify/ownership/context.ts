@@ -347,6 +347,8 @@ export interface OwnershipIn {
   readonly model: BcModule;
   readonly dropEffEnv: DropEffEnv<MethodSig>;
   readonly env: TypeEnv;
+  /** P-30 F.6 #2：`.spun` 展开体中依赖模板类型形参 `T` 的 `own` 豁免集（不误报 W0203） */
+  readonly w0203ExemptSpans?: ReadonlySet<string>;
 }
 
 /** 函数/闭包帧级上下文（仅 flow.ts 单写，其余 6 模块经 OwnershipCtx 持有 Readonly 视图） */
@@ -413,7 +415,11 @@ export interface OwnershipFlowCtx extends OwnershipCtx {
   readonly fn: OwnershipFnCtx;
 }
 
-export function createOwnershipCtx(model: BcModule, externalImpls?: ReadonlyMap<string, FlowImpl>): OwnershipFlowCtx {
+export function createOwnershipCtx(
+  model: BcModule,
+  externalImpls?: ReadonlyMap<string, FlowImpl>,
+  w0203ExemptSpans?: ReadonlySet<string>,
+): OwnershipFlowCtx {
   const impls = new Map<string, FlowImpl>();
   if (externalImpls !== undefined) {
     for (const [k, v] of externalImpls) impls.set(k, v);
@@ -454,6 +460,7 @@ export function createOwnershipCtx(model: BcModule, externalImpls?: ReadonlyMap<
     in: {
       model,
       dropEffEnv: buildCoreDropEffEnv(model),
+      ...(w0203ExemptSpans !== undefined && w0203ExemptSpans.size > 0 ? { w0203ExemptSpans } : {}),
       env: {
         bindingType: (n) => lookup(ctx, n)?.ty ?? null,
         typeParamBounds: (tp) => {

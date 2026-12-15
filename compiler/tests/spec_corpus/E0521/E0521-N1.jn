@@ -1,0 +1,17 @@
+// case: E0521-N1
+// spec: R19 §4.1：pub @spin fn 模板体内引用私有自由函数，定义处报 E0521
+// expect: E0521
+// mode: run
+// milestone: M5
+
+fn secret_helper(x: i64) -> i64 {
+    return x + 1
+}
+
+pub @spin fn exposed<T>(x: T) -> i64 {
+    return secret_helper(1)
+}
+
+pub fn r1() -> i64 {
+    return exposed(0)
+}

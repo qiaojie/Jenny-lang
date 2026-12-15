@@ -180,6 +180,8 @@ export interface DeclCheckState {
   pendingUnprovable: { msg: string; span: SourceSpan }[] | null;
   newStackOperand: Expr | null;
   lastGatedOwner: string;
+  /** `.spun` 函数检查期间的字段可见性视角（设为模板定义模块 `defModKey`；普通函数为 null，使用 `curModKey`） */
+  fieldVisModKey: string | null;
 }
 
 /** 幂等求值缓存 */
@@ -356,6 +358,7 @@ const newStackOperand: Expr | null = null;
       pendingUnprovable,
       newStackOperand,
       lastGatedOwner,
+      fieldVisModKey: null,
     },
     cache: {
       constValCache,
@@ -942,7 +945,7 @@ export const isFieldVisible = (dc: DeclCheckCtx, structKey: string, field: Field
   if (field.vis === "pub") return true;
   const defModKey = dc.in.idx.structModKeys.get(structKey);
   if (defModKey === undefined) return false;
-  return canSeeInModule(field.vis, defModKey, dc.in.curModKey);
+  return canSeeInModule(field.vis, defModKey, dc.state.fieldVisModKey ?? dc.in.curModKey);
 };
 
 /**

@@ -105,7 +105,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "spunOrigin"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -247,6 +247,62 @@ export function splitDeclKey(key: string): { readonly modKey: string; readonly n
   if (key.startsWith("?")) return null;
   const i = key.lastIndexOf(":");
   return i < 0 ? null : { modKey: key.slice(0, i), name: key.slice(i + 1) };
+}
+
+/** 严格单射的 `.spun` 符号字段编码：仅产出 `[A-Za-z0-9_]`，所有非字母数字（含 `_`）编码为 `_<hex>_` */
+export function encodeSpunIdent(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    const code = raw.charCodeAt(i);
+    if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      out += ch;
+    } else {
+      out += `_${code.toString(16)}_`;
+    }
+  }
+  return out;
+}
+
+/** `encodeSpunIdent` 的逆运算；格式非法时返回 null */
+export function decodeSpunIdent(enc: string): string | null {
+  let out = "";
+  let i = 0;
+  while (i < enc.length) {
+    if (enc[i] === "_") {
+      const end = enc.indexOf("_", i + 1);
+      if (end <= i + 1) return null;
+      const hex = enc.slice(i + 1, end);
+      if (!/^[0-9a-f]+$/.test(hex)) return null;
+      const cp = Number.parseInt(hex, 16);
+      if (!Number.isFinite(cp)) return null;
+      out += String.fromCharCode(cp);
+      i = end + 1;
+    } else {
+      out += enc[i]!;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+export const SPUN_MOD_PREFIX = "__jn_mod$";
+export const SPUN_FN_PREFIX = "__jn_spin$";
+
+/** 将模块键编码为 `.spun` 绝对模块限定前缀 `__jn_mod$<enc>`（P-30 F.6 #1） */
+export function encodeSpunModPrefix(modKey: string): string {
+  return `${SPUN_MOD_PREFIX}${encodeSpunIdent(modKey)}`;
+}
+
+/** 解码 `.spun` 绝对模块限定前缀 `__jn_mod$<enc>` 为包级模块键；不是该前缀返回 null */
+export function decodeSpunModPrefix(seg: string): string | null {
+  if (!seg.startsWith(SPUN_MOD_PREFIX)) return null;
+  return decodeSpunIdent(seg.slice(SPUN_MOD_PREFIX.length));
+}
+
+/** 判断一个 `ImplDecl` 是否为 `.spun` 展开合成的纯容器块（全部成员均为带 `spunOrigin` 的 `FnDecl`） */
+export function isSpunImplContainer(d: ImplDecl): boolean {
+  return d.members.length > 0 && d.members.every((m) => m.kind === "FnDecl" && m.spunOrigin !== undefined);
 }
 
 /** 包级模块键的唯一拼法（next/01 §2.2 `<pkg_id>::<mod_path>`）：无清单模式（`pkgId === ""`）不带包前缀；没有 `module` 头的取 `<main>` */
@@ -443,6 +499,7 @@ export type Expr =
   | LiteralExpr
   | InterpStringExpr
   | IdentExpr
+  | MetaIdentExpr
   | SelfExpr
   | ResultExpr
   | NullExpr
@@ -499,6 +556,11 @@ export interface IdentExpr extends ExprBase {
 export function stampIdentKey(e: IdentExpr, key: string): void {
   journalStamp(e, "declKey");
   (e as { declKey?: string }).declKey = key;
+}
+/** `$ident` 编译期元变量引用（R19 §5.3，仅限 `@spin for` 体内） */
+export interface MetaIdentExpr extends ExprBase {
+  readonly kind: "MetaIdentExpr";
+  readonly name: string; // 不含前导 `$` 的标识符名
 }
 /**
  * 表达式位置的 `a::b::C` 路径（如枚举变体引用 `LexError::Eof`）。
@@ -807,6 +869,7 @@ export type Stmt =
   | UncheckStmt
   | RcheckStmt
   | DropStmt
+  | SpinErrorStmt
   | AnnotatedStmt
   | ExprStmt;
 
@@ -948,6 +1011,11 @@ export interface DropStmt extends Node {
   readonly kind: "DropStmt";
   readonly target: Expr;
 }
+/** `@spin error("literal")` 编译期显式报错语句（R19 §5.4） */
+export interface SpinErrorStmt extends Node {
+  readonly kind: "SpinErrorStmt";
+  readonly message: string; // 双引号 StringLit 原文
+}
 export interface ExprStmt extends Node {
   readonly kind: "ExprStmt";
   readonly expr: Expr;
@@ -1072,11 +1140,32 @@ export interface EnsuresClause extends Node {
   readonly kind: "EnsuresClause"; // ensures expr
   readonly expr: Expr;
 }
+/** `.spun/` 展开产物的回溯与可见性元信息（由 sema/spin_weaver 挂在展开后的 FnDecl 上，位于 NON_CHILD_KEYS 内） */
+export interface SpunFnOrigin {
+  /** 展开产物的逻辑文件路径（如 `.spun/<mod>/<sym>.spun.jn`） */
+  readonly spunPath: string;
+  /** 原始 `@spin fn` 模板定义处的源码位置 */
+  readonly templateSpan: SourceSpan;
+  /** 原始 `@spin fn` 模板所在模块的包级模块键（跨模块字段可见性、跨包 impl 可见性与 E0521 边界） */
+  readonly defModKey: string;
+  /** 原始 `@spin fn` 模板名（或 `Owner.method`） */
+  readonly templateName: string;
+  /** 触发本次实例化的代表调用点（或函数值点）位置 */
+  readonly callSiteSpan: SourceSpan;
+  /** 实例化实参展示串（如 `<i32>` 或 `<i32, 4>`） */
+  readonly typeArgsDisplay: string;
+  /** `.spun` 文件 1-based 行号 → 模板原始位置（用于三段式诊断回溯定位模板内具体语句/表达式） */
+  readonly lineToTemplateSpan?: ReadonlyMap<number, SourceSpan>;
+  /** 属于固有 impl 方法展开时的宿主类型名 */
+  readonly ownerTypeName?: string;
+}
+
 export interface FnDecl extends Node {
-  readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法共用
+  readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法 / @spin fn 共用
   readonly attrs: readonly Attribute[];
   readonly vis: Visibility | null;
-  readonly isConst?: boolean; // const fn（deferred，S3-Spin-3；R19 §1）
+  readonly isSpin?: boolean; // @spin fn 编译期模板（R19 §5.1）
+  readonly isConst?: boolean; // const fn（R19 §1）
   readonly isIter: boolean; // iter fn（deferred）
   readonly isAsync: boolean; // async fn（deferred，上下文关键字，2026-10-25 1C G1）
   readonly name: string;
@@ -1090,6 +1179,8 @@ export interface FnDecl extends Node {
   readonly body: Block | null;
   /** 由 stampModuleIdentity 写入的所属包标识（供 @std_fmt_sink 单源判定，在 NON_CHILD_KEYS 内） */
   readonly pkgId?: string;
+  /** 由 sema/spin_weaver 写入的 `.spun/` 展开来源元信息（在 NON_CHILD_KEYS 内） */
+  readonly spunOrigin?: SpunFnOrigin;
 }
 export type TraitMember = AssocTypeDecl | FnDecl;
 export interface TraitDecl extends Node {
@@ -1123,19 +1214,6 @@ export interface StaticDecl extends Node {
   readonly name: string;
   readonly type: TypeExpr;
   readonly value: Expr;
-}
-/** [AttributeList] [Visibility] @spin fn name[<T>](...) [-> ReturnSpec] {ContractClause} { ... }（deferred，S3-Spin-4） */
-export interface SpinFnDecl extends Node {
-  readonly kind: "SpinFnDecl";
-  readonly attrs: readonly Attribute[];
-  readonly vis: Visibility | null;
-  readonly name: string;
-  readonly typeParams: readonly TypeParam[];
-  readonly params: readonly Param[];
-  readonly variadic: VariadicParam | null;
-  readonly ret: ReturnSpec | null;
-  readonly contracts: readonly ContractClause[];
-  readonly body: Block;
 }
 /** 顶层条件编译 @spin if cond { ... } [else (@spin if ... | { ... })]（R19 §2） */
 export interface SpinIfDecl extends Node {
@@ -1171,7 +1249,6 @@ export type TopDecl =
   | ConstDecl
   | TypeAliasDecl
   | StaticDecl
-  | SpinFnDecl
   | SpinIfDecl
   | BlueprintAssert
   | BlueprintTestBlock;

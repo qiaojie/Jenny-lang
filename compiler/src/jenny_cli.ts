@@ -53,7 +53,9 @@ import {
   toFileSpan,
   type CliDiagnostic,
   type GcPolicyOptions,
+  type SpinWeaveOptions,
 } from "./check_file.ts";
+import type { ModuleFile as CoreModuleFile } from "./core/ast.ts";
 import { parseErrorCode } from "./frontend/forbid.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
@@ -130,9 +132,26 @@ function showMessage(d: CliDiagnostic): string {
   return d.message;
 }
 
+function printRelatedSpans(d: CliDiagnostic, spunLines?: ReadonlyMap<string, readonly string[]>): void {
+  if (d.related === undefined || d.related.length === 0) return;
+  for (const r of d.related) {
+    console.error(`  -> ${r.label}（${r.span.file}:${r.span.startLine}:${r.span.startCol}）`);
+    const lines =
+      spunLines?.get(r.span.file) ??
+      (existsSync(r.span.file) ? readFileSync(r.span.file, "utf8").split(/\r?\n/) : undefined);
+    if (lines !== undefined && r.span.startLine >= 1 && r.span.startLine <= lines.length) {
+      console.error(`     ${r.span.startLine} | ${lines[r.span.startLine - 1]}`);
+    }
+  }
+}
+
 /** 打印前端诊断（`check` 与 `run` 的检查前置共用）；`summary` 为真时连同各段摘要一起打印 */
-function printDiagnostics(file: string, res: Pick<ReturnType<typeof frontendRun>, "current" | "paired">, summary: boolean): void {
-  const { current, paired } = res;
+function printDiagnostics(
+  file: string,
+  res: Pick<ReturnType<typeof frontendRun>, "current" | "paired" | "spunLines">,
+  summary: boolean,
+): void {
+  const { current, paired, spunLines } = res;
   for (const fd of current.fenceDiags) {
     console.error(`✗ [围栏] ${fd.message}（${fd.file}:${fd.line}）`);
   }
@@ -147,11 +166,13 @@ function printDiagnostics(file: string, res: Pick<ReturnType<typeof frontendRun>
     for (const d of o.diagnostics) {
       const span = toFileSpan(d.span, o.segment);
       console.error(renderSpan(current.lines, span, showMessage(d)));
+      printRelatedSpans(d, spunLines);
       if (d.fixRecipe !== null) console.error(`  = 修复建议：${d.fixRecipe}`);
     }
   }
   for (const p of paired) {
     console.error(renderSpan(p.lines, p.diag.span, showMessage(p.diag)));
+    printRelatedSpans(p.diag, spunLines);
     if (p.diag.fixRecipe !== null) console.error(`  = 修复建议：${p.diag.fixRecipe}`);
   }
 }
@@ -420,6 +441,7 @@ type ParsedC99Cli =
       readonly rtAuditAlloc: boolean;
       readonly sanitize: readonly string[];
       readonly cacheDir: string | undefined;
+      readonly emitSpun: boolean | undefined;
       readonly consumed: ReadonlySet<number>;
     }
   | { readonly ok: false; readonly error: string };
@@ -441,11 +463,14 @@ function parseC99CliArgs(
   let rtAuditAlloc = false;
   const sanitize: string[] = [];
   let cacheDir: string | undefined;
+  let emitSpun: boolean | undefined;
   const consumed = new Set<number>(tb.consumed);
 
   for (let i = 0; i < args.length; i += 1) {
     if (consumed.has(i)) continue;
     const a = args[i]!;
+    if (a === "--emit-spun") { emitSpun = true; consumed.add(i); continue; }
+    if (a === "--no-emit-spun") { emitSpun = false; consumed.add(i); continue; }
     if (a === "--dump-lower") { dumpLower = true; consumed.add(i); continue; }
     if (a === "--no-line-directives") { noLineDirectives = true; consumed.add(i); continue; }
     if (a === "--emit-c") { emitC = true; consumed.add(i); continue; }
@@ -541,6 +566,7 @@ function parseC99CliArgs(
     rtAuditAlloc,
     sanitize,
     cacheDir,
+    emitSpun,
     consumed,
   };
 }
@@ -562,13 +588,15 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
   const files = args.filter((a, i) => !gcCli.consumed.has(i) && !tbCli.consumed.has(i) && !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
   const allowVnext = args.includes("--allow-vnext");
+  const emitSpun = args.includes("--emit-spun") && !args.includes("--no-emit-spun");
+  const spinWeaveOpts: SpinWeaveOptions = { emitSpunToDisk: emitSpun };
   if (files.length === 0) {
     console.error(usageLine);
     return 1;
   }
   const results = files.length === 1
-    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes, tbCli.overrides)]
-    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes, tbCli.overrides);
+    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes, tbCli.overrides, spinWeaveOpts)]
+    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes, tbCli.overrides, spinWeaveOpts);
   const toJsonObj = (r: ReturnType<typeof frontendRun>) => ({
     file: r.file,
     fenceDiagnostics: r.current.fenceDiags,
@@ -583,6 +611,7 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
         code: d.code,
         fixRecipe: d.fixRecipe,
         span: toFileSpan(d.span, o.segment),
+        ...(d.related !== undefined && d.related.length > 0 ? { related: d.related } : {}),
       })),
     })),
     pairedDiagnostics: r.paired.map((p) => ({
@@ -590,6 +619,7 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
       code: p.diag.code,
       fixRecipe: p.diag.fixRecipe,
       span: p.diag.span,
+      ...(p.diag.related !== undefined && p.diag.related.length > 0 ? { related: p.diag.related } : {}),
     })),
     diagnosticCount: r.totalDiags,
     errorCount: r.errors,
@@ -610,7 +640,7 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
     return errors > 0 ? 1 : 0;
   }
 
-  for (const r of results) printDiagnostics(r.file, { current: r.current, paired: r.paired }, true);
+  for (const r of results) printDiagnostics(r.file, { current: r.current, paired: r.paired, spunLines: r.spunLines }, true);
   if (totalDiags === 0) {
     console.log(`${cmd}：零诊断通过。`);
     return 0;
@@ -869,8 +899,10 @@ function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug")
   const effTarget = pkg?.targetConfig ?? resolveTargetConfig(c99Cli.targetPtrBytes, c99Cli.targetOverrides, undefined, true);
   // 台账 D59：执行前先跑 check（与 `jenny check` 同一入口），有错误就拒绝执行。
   // `--unchecked` 是绕过检查器的内部入口：验收线和工具要把被拒的反例直接送进 jrt，看运行时能不能独立抓到
+  const wovenByFileSeg = new Map<string, CoreModuleFile>();
   if (!args.includes("--unchecked")) {
-    const checks = frontendRunAll(files, true, false, gcCli.opts, file, effTarget.targetPtrBytes, c99Cli.targetOverrides);
+    const spinWeaveOpts: SpinWeaveOptions = { emitSpunToDisk: c99Cli.emitSpun === true };
+    const checks = frontendRunAll(files, true, false, gcCli.opts, file, effTarget.targetPtrBytes, c99Cli.targetOverrides, spinWeaveOpts);
     const totalErrors = checks.reduce((n, r) => n + r.errors, 0);
     if (totalErrors > 0) {
       if (json) {
@@ -888,6 +920,13 @@ function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug")
       }
       return 1;
     }
+    for (const r of checks) {
+      const absFile = resolve(r.file);
+      for (let i = 0; i < r.current.segs.length; i += 1) {
+        const w = r.current.segs[i]!.wovenCore;
+        if (w !== undefined) wovenByFileSeg.set(`${absFile}#${i}`, w);
+      }
+    }
   }
   const inputs = [];
   const parseErrors: string[] = [];
@@ -902,7 +941,12 @@ function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug")
   for (const f of files) {
     const pairedBps = bpByImplPath.get(resolve(f));
     const p = parseSource(readFileSync(f, "utf8"), f, effTarget, pairedBps);
-    inputs.push(...p.inputs);
+    const absF = resolve(f);
+    for (let i = 0; i < p.inputs.length; i += 1) {
+      const inp = p.inputs[i]!;
+      const woven = wovenByFileSeg.get(`${absF}#${i}`);
+      inputs.push(woven !== undefined ? { ...inp, coreAst: woven } : inp);
+    }
     parseErrors.push(...p.parseErrors);
   }
   if (parseErrors.length > 0) {
@@ -963,7 +1007,7 @@ function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug")
       if (!entryFiles.has(resolve(inp.file))) continue;
       if (inp.fenceKind === "jenny_test") continue;
       for (const it of inp.ast.items) {
-        if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
+        if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.isSpin !== true && it.typeParams.length === 0) {
           outcomes.push(drive(ld, it, decls, 0, targetModKeys));
         }
       }
@@ -1073,6 +1117,7 @@ function cmdBuild(args: readonly string[]): number {
     gcOpts: gcCli.opts,
     targetPtrBytes: c99Cli.targetPtrBytes,
     targetOverrides: c99Cli.targetOverrides,
+    spinWeaveOpts: { emitSpunToDisk: c99Cli.emitSpun ?? true },
   });
   if (prepared.totalErrors > 0) {
     for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
@@ -1142,6 +1187,7 @@ function cmdRunC99(
     gcOpts,
     targetPtrBytes: c99Cli.targetPtrBytes,
     targetOverrides: c99Cli.targetOverrides,
+    spinWeaveOpts: { emitSpunToDisk: c99Cli.emitSpun === true },
   });
   if (!args.includes("--unchecked") && prepared.totalErrors > 0) {
     for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
@@ -1149,7 +1195,7 @@ function cmdRunC99(
     return 1;
   }
   const hasMain = prepared.coreFiles.some((f) =>
-    f.items.some((it) => it.kind === "FnDecl" && it.name === "main" && it.body !== null),
+    f.items.some((it) => it.kind === "FnDecl" && it.isSpin !== true && it.spunOrigin === undefined && it.name === "main" && it.body !== null),
   );
   const entryMode: C99EntryMode = fnName !== null
     ? { kind: "fn", fnName }
@@ -1249,6 +1295,7 @@ function cmdTest(args: readonly string[]): number {
     gcOpts: gcCli.opts,
     targetPtrBytes: c99Cli.targetPtrBytes,
     targetOverrides: c99Cli.targetOverrides,
+    spinWeaveOpts: { emitSpunToDisk: c99Cli.emitSpun === true },
   });
   if (!args.includes("--unchecked") && prepared.totalErrors > 0) {
     for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);

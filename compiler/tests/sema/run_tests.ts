@@ -17,6 +17,7 @@ import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { runSpinIfTests } from "./spin_if_tests.ts";
+import { runSpinTemplateTests } from "./spin_template_tests.ts";
 import { runConstFnTests } from "./const_fn_tests.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1292,5 +1293,6 @@ test("FC-10 所有权检查器可变成员字段都已归入“回滚点覆盖 /
 
 // P-30 切片 1/2（S3-Spin-1/2）：第一类静态/平台与普通泛型 @spin if 专项自检
 passed += runSpinIfTests();
+passed += runSpinTemplateTests();
 // P-30 切片 3（S3-Spin-3）：const fn / const {} 统一 ConstEval 引擎与 G-65 专项自检
 passed += runConstFnTests();

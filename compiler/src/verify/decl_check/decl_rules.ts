@@ -12,10 +12,13 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  isSpunImplContainer,
   moduleKeyOf,
   NON_CHILD_KEYS,
+  splitDeclKey,
   STD_PKG_ID,
 } from "../../core/ast.ts";
+import { findIllegalBreakContinueInSpinFor } from "../../sema/spin_prune.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { declKeyOfDecl, identName, nomName } from "../../sema/type_names.ts";
 import { skip } from "../skip_audit.ts";
@@ -49,6 +52,7 @@ import {
   E0354,
   E0355,
   E0518,
+  E0521,
 } from "./codes.ts";
 import { BUILTIN_HOSTS, keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
@@ -423,6 +427,154 @@ export function checkTraitImpl(
   }
 }
 
+/** R19 §5.3：检查 `pub`/`pkg @spin fn` 模板是否引用了本模块可见性更窄的私有/包内项（报 E0521） */
+function checkSpinTemplatePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
+  const visRank = (v: string | null | undefined): number => (v === "pub" ? 2 : v === "pkg" ? 1 : 0);
+  const sameModFiles = [dc.in.file, ...dc.in.blueprints.filter((b) => moduleKeyOf(b) === dc.in.curModKey)];
+  let effVis: string | null = d.vis;
+  for (const b of dc.in.blueprints) {
+    if (moduleKeyOf(b) !== dc.in.curModKey) continue;
+    for (const it of b.items) {
+      if (it.kind === "FnDecl" && it.name === d.name && visRank(it.vis) > visRank(effVis)) {
+        effVis = it.vis;
+      } else if (it.kind === "ImplDecl") {
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && m.name === d.name && m.isSpin === true && visRank(m.vis) > visRank(effVis)) {
+            effVis = m.vis;
+          }
+        }
+      }
+    }
+  }
+  if (effVis !== "pub" && effVis !== "pkg") return;
+  const reqRank = visRank(effVis);
+  const localVis = new Map<string, { vis: string | null; label: string }>();
+  const record = (name: string, vis: string | null | undefined, label: string): void => {
+    const v = vis ?? null;
+    const prev = localVis.get(name);
+    if (prev === undefined || visRank(v) > visRank(prev.vis)) {
+      localVis.set(name, { vis: v, label });
+    }
+  };
+  for (const f of sameModFiles) {
+    for (const it of f.items) {
+      if (it.kind === "FnDecl") record(it.name, it.vis, "函数");
+      else if (it.kind === "StructDecl") record(it.name, it.vis, "结构体");
+      else if (it.kind === "EnumDecl") record(it.name, it.vis, "枚举");
+      else if (it.kind === "ErrorDecl") record(it.name, it.vis, "错误类型");
+      else if (it.kind === "TraitDecl") record(it.name, it.vis, "trait");
+      else if (it.kind === "TypeAliasDecl") record(it.name, it.vis, "类型别名");
+      else if (it.kind === "ConstDecl") record(it.name, it.vis, "常量");
+      else if (it.kind === "StaticDecl") record(it.name, it.vis, "静态变量");
+    }
+  }
+  const reported = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const x of node) walk(x);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if ((rec.kind === "IdentExpr" || rec.kind === "TypeName") && typeof rec.declKey === "string") {
+      const split = splitDeclKey(rec.declKey);
+      if (split !== null && split.modKey === dc.in.curModKey) {
+        const entry = localVis.get(split.name);
+        if (entry !== undefined && visRank(entry.vis) < reqRank) {
+          const sp = rec.span as SourceSpan;
+          const rk = `${sp.file}:${sp.startLine}:${sp.startCol}:${split.name}`;
+          if (!reported.has(rk)) {
+            reported.add(rk);
+            const visDesc = entry.vis === "pkg" ? "包内可见（`pkg`）" : "模块内私有";
+            diag(
+              dc,
+              E0521,
+              `\`${effVis} @spin fn ${d.name}\` 不能引用可见性更窄的本模块${entry.label} \`${split.name}\`（当前为${visDesc}，R19 §5.3）`,
+              sp,
+            );
+          }
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      walk(v);
+    }
+  };
+  walk(d.params);
+  walk(d.ret);
+  walk(d.contracts);
+  walk(d.body);
+}
+
+/** R19 §5.3（拍板 8A）：`@spin fn` 模板定义处对不含 `T` / `$k` / `@spin` 的独立语句执行静态定型，并检 `@spin for` break/continue 边界 */
+function checkSpinTemplateBodyMin(dc: DeclCheckCtx, d: FnDecl, selfType: TypeExpr | null, env: Map<string, TypeExpr>): void {
+  if (d.body === null) return;
+  // 1. 检模板体内全部 `@spin for` 的 break/continue 跨边界违例（E0355）
+  const scanSpinForBreak = (node: unknown): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const x of node) scanSpinForBreak(x); return; }
+    const rec = node as Record<string, unknown>;
+    if (rec.kind === "SpinExpr" && rec.form === "for" && rec.then !== undefined) {
+      for (const badSpan of findIllegalBreakContinueInSpinFor(rec.then as { readonly stmts: readonly unknown[]; readonly tail: unknown })) {
+        diag(dc, E0355, "`break` / `continue` 不能作用于或跨越 `@spin for` 展开边界（R19 §5.3）", badSpan);
+      }
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      scanSpinForBreak(v);
+    }
+  };
+  scanSpinForBreak(d.body);
+
+  // 2. 收集依赖类型形参/常量形参的名字与局部绑定，只对完全独立的语句跑 blockLits
+  const genericNames = new Set<string>([...dc.state.ctx.typeParams.keys(), ...dc.state.ctx.constParams.keys()]);
+  const nodeMentions = (node: unknown, names: ReadonlySet<string>): boolean => {
+    if (node === null || node === undefined || typeof node !== "object") return false;
+    if (Array.isArray(node)) return node.some((x) => nodeMentions(x, names));
+    const rec = node as Record<string, unknown>;
+    const k = typeof rec.kind === "string" ? rec.kind : "";
+    if (k === "SpinExpr" || k === "SpinErrorStmt" || k === "MetaIdentExpr") return true;
+    if (k === "TypeName" && Array.isArray(rec.path) && rec.path.length > 0 && names.has(String(rec.path[0]))) return true;
+    if (k === "IdentExpr" && typeof rec.name === "string" && names.has(rec.name)) return true;
+    if (k === "LValue" && typeof rec.base === "string" && names.has(rec.base)) return true;
+    if (k === "SelfExpr" && names.has("self")) return true;
+    for (const [fk, fv] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(fk)) continue;
+      if (nodeMentions(fv, names)) return true;
+    }
+    return false;
+  };
+  const depNames = new Set<string>(genericNames);
+  if (selfType !== null && nodeMentions(selfType, genericNames)) {
+    depNames.add("Self");
+    depNames.add("self");
+  }
+  for (const p of d.params) {
+    if (p.type !== null && nodeMentions(p.type, depNames)) depNames.add(p.name);
+  }
+  const retDependsOnT = d.ret !== null && nodeMentions(d.ret, depNames);
+  const workEnv = new Map(env);
+  for (const st of d.body.stmts) {
+    const isReturnWithDep = st.kind === "ReturnStmt" && retDependsOnT;
+    if (isReturnWithDep || nodeMentions(st, depNames)) {
+      if (st.kind === "VarStmt") depNames.add(st.name);
+      else if (st.kind === "ValStmt" && st.pattern.kind === "PatternBinding") depNames.add(st.pattern.name);
+      continue;
+    }
+    blockLits(dc, { kind: "Block", stmts: [st], tail: null, span: st.span }, null, workEnv);
+    if (st.kind === "VarStmt") {
+      const t = st.typeAnn ?? st.value.ty ?? null;
+      if (t !== null) workEnv.set(st.name, t);
+      else depNames.add(st.name);
+    } else if (st.kind === "ValStmt" && st.pattern.kind === "PatternBinding") {
+      const t = st.typeAnn ?? st.value.ty ?? null;
+      if (t !== null) workEnv.set(st.pattern.name, t);
+      else depNames.add(st.pattern.name);
+    }
+  }
+}
+
 export const visitFn = (dc: DeclCheckCtx, 
   d: FnDecl,
   selfType: TypeExpr | null = null,
@@ -431,13 +583,16 @@ export const visitFn = (dc: DeclCheckCtx,
   outerConstParams: ReadonlyMap<string, TypeExpr> = new Map(),
   selfTraitKey: string | null = null,
 ): void => {
+  const prevFieldVis = dc.state.fieldVisModKey;
+  if (d.spunOrigin !== undefined) dc.state.fieldVisModKey = d.spunOrigin.defModKey;
+  const saved = dc.state.ctx;
+  try {
   const env = new Map<string, TypeExpr>();
   checkGuardParamModes(dc, d.params);
   const nextConstParams = extractConstParams(dc, d.typeParams, outerConstParams);
   for (const [cpName, cpTy] of nextConstParams) env.set(cpName, cpTy);
   for (const p of d.params) if (p.type !== null) env.set(p.name, p.type);
   if (selfType !== null) env.set("self", selfType);
-  const saved = dc.state.ctx;
   const iterConsuming = d.isIter === true && d.params.some((p) => p.isSelf && p.mode === "own");
   const iterYieldBinary =
     d.isIter === true && !iterConsuming && d.ret !== null && d.ret.type.kind === "TypeTuple" && d.ret.type.items.length === 2;
@@ -454,6 +609,11 @@ export const visitFn = (dc: DeclCheckCtx,
     isIterFn: false,
     restrictedDepth: 0,
   };
+  if (d.isSpin === true) {
+    checkSpinTemplatePrivateRefs(dc, d);
+    checkSpinTemplateBodyMin(dc, d, selfType, env);
+    return;
+  }
   if (d.ret !== null) env.set("result", d.ret.type);
   for (const c of d.contracts) {
     // S5b1-5（第 11/7 类值位置）：契约子句按条件位判 bool；requires else 值走 check
@@ -474,7 +634,10 @@ export const visitFn = (dc: DeclCheckCtx,
     checkReturnExits(dc, d.name, d.ret?.type ?? null, d.body, d.span, env, d.isIter === true);
     blockLits(dc, d.body, null, env);
   }
-  dc.state.ctx = saved;
+  } finally {
+    dc.state.ctx = saved;
+    dc.state.fieldVisModKey = prevFieldVis;
+  }
 };
 
 /** G3d / R9-m2：字段默认值在声明位按字段类型定向校验（E0345/E0313/E0347），结构体字段与记录变体字段共用；
@@ -581,6 +744,19 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       const tps = d.kind === "EnumDecl" ? d.typeParams : [];
       for (const v of d.variants) for (const f of v.recordPayload ?? []) checkFieldDefault(dc, f, tps);
     } else if (d.kind === "ImplDecl") {
+      // `.spun` 合成固有 impl 容器块：跳过孤儿规则与重叠判定，直接以展开体视角校验其中的 `.spun` 方法
+      if (isSpunImplContainer(d)) {
+        const selfT = resolveImplTargetType(d, dc.in.idx.typeAliases);
+        const implBounds = extractBounds(dc, d.typeParams);
+        const implSets = extractCandidateSets(dc, d.typeParams, undefined, false);
+        const implConstParams = extractConstParams(dc, d.typeParams);
+        for (const m of d.members) {
+          if (m.kind === "FnDecl") {
+            visitFn(dc, m, selfT, implBounds, implSets, implConstParams, null);
+          }
+        }
+        continue;
+      }
       // S1.4c-1 + D396（方案 A1 / FC-15 / FC-16）：展开类型别名后判孤儿规则（内建/原语/非名义固有 impl、自动派生标记 trait、内建×内建）
       const expandedHost = resolveImplTargetType(d, dc.in.idx.typeAliases);
       const isUserShadowedName = (n: string): boolean => {
@@ -892,10 +1068,6 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       dc.state.ctx = { ...dc.state.ctx, retError: { kind: "ErrorAny", explicit: false, span: d.span } as ErrorSpec, nullableRet: "no" };
       blockLits(dc, d.body, null, new Map());
       dc.state.ctx = savedCtx;
-    } else if (d.kind === "SpinFnDecl") {
-      const env = new Map<string, TypeExpr>();
-      for (const p of d.params) if (p.type !== null) env.set(p.name, p.type);
-      blockLits(dc, d.body, d.ret?.type ?? null, env);
     }
   }
 }

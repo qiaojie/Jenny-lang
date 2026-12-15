@@ -41,7 +41,10 @@ export const feature: SyntaxFeature = {
     // AnnotatedStmt = Attribute ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt )（P-07 §3.4）
     // 语句开头 `@spin` 仍回退表达式语句，由 spin_meta 处理。
     "@": (p): Stmt => {
-      if (p.peek(1).value === "spin") return p.parseExprOrAssignStmt();
+      if (p.peek(1).value === "spin") {
+        if (p.peek(2).value === "error") return p.parseSpinErrorStmt();
+        return p.parseExprOrAssignStmt();
+      }
       const attr = p.parseAttribute();
       p.checkAttributes([attr], "Stmt");
       const inner = p.parseStmt();

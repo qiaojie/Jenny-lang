@@ -4,7 +4,7 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing, skip } from "../skip_audit.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
 import { DEFERRED_HOSTS } from "../../sema/predicates.ts";
-import { E0348, E0345 } from "./codes.ts";
+import { E0348, E0345, E0344 } from "./codes.ts";
 import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy, exprShellOf } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";
 import {
@@ -25,6 +25,7 @@ import {
   expandTypeAlias,
   knownName,
   writeCallInst,
+  putCallCallee,
   reportUndetInst,
   tyNoteKey,
   extSourceOf,
@@ -321,7 +322,42 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
   };
   const undet = inst.undet.map((u, i) => u || unknownIn(args[i]!));
   if (reportUndetInst(dc, e, undet)) return;
+  if (fd.isSpin === true) {
+    const usesOuterGeneric = (t: TypeExpr): boolean => {
+      if (t.kind === "TypeName") {
+        const n = nomName(t);
+        if (lastTypeArgs(t).length === 0 && t.path.length === 1 && (dc.state.ctx.typeParams.has(n) || dc.state.ctx.constParams.has(n))) return true;
+        return t.segArgs.some((seg) => seg.some(usesOuterGeneric));
+      }
+      if (t.kind === "TypeNullable" || t.kind === "TypeRef") return usesOuterGeneric(t.inner);
+      if (t.kind === "TypeArray" || t.kind === "TypeSlice") return usesOuterGeneric(t.elem);
+      if (t.kind === "TypeTuple") return t.items.some(usesOuterGeneric);
+      if (t.kind === "TypeFn") return t.params.some(usesOuterGeneric) || usesOuterGeneric(t.ret.type);
+      if (t.kind === "TypeResult") return usesOuterGeneric(t.ok);
+      if (t.kind === "TypeConstArg") {
+        const hasConstP = (node: unknown): boolean => {
+          if (node === null || typeof node !== "object") return false;
+          if (Array.isArray(node)) return node.some(hasConstP);
+          const rec = node as Record<string, unknown>;
+          if (rec.kind === "IdentExpr" && typeof rec.name === "string" && dc.state.ctx.constParams.has(rec.name)) return true;
+          return Object.entries(rec).some(([k, v]) => !NON_CHILD_KEYS.has(k) && hasConstP(v));
+        };
+        return hasConstP(t.expr);
+      }
+      return false;
+    };
+    if (args.some(usesOuterGeneric)) {
+      diag(
+        dc,
+        E0344,
+        `普通泛型函数内不能将未具体化的类型或常量形参转发给 \`@spin fn ${fd.name}\` 作函数值（请将外层函数也声明为 \`@spin fn\`，R19 §5.1）`,
+        e.span,
+      );
+      return;
+    }
+  }
   writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: args, recvDicts: false });
+  putCallCallee(e, { kind: "fn", fn: fd });
   const same = (a: TypeExpr | null, b: TypeExpr | null): boolean =>
     tyNoteKey(a === null ? null : expandTypeAlias(dc, a) ?? a) === tyNoteKey(b === null ? null : expandTypeAlias(dc, b) ?? b);
   const VOID: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr;

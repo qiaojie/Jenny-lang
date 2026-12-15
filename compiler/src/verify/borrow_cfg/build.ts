@@ -1028,6 +1028,8 @@ function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
         span: e.span,
       };
     }
+    case "MetaIdentExpr":
+      return { kind: "literal", lit: "other", span: e.span };
     case "SpinExpr": {
       if (e.form === "if" && e.cond !== null) {
         const ref = extractSpinPredRefinements(e.cond);
@@ -1200,6 +1202,8 @@ function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
     case "DropStmt":
       // drop x ≡ 提前执行作用域出口动作：按 own 消费处理，σ → Moved，出口不再析构（drop 提案 §1）
       return [{ kind: "expr", expr: { kind: "own", inner: buildBcExpr(bctx, s.target), drop: true, span: s.span }, span: s.span }];
+    case "SpinErrorStmt":
+      return [];
     case "YieldStmt":
       return [{ kind: "yield", value: buildBcExpr(bctx, s.value), span: s.span }];
     case "ExprStmt":
@@ -1734,6 +1738,7 @@ export function buildBorrowCfg(
           bctx.enumNames.add(U(mod, item.name));
           break;
         case "FnDecl":
+          if (item.isSpin === true) break;
           registerSig(bctx, item, null, null, null, false, tab, U(mod, item.name), null, null, [], null, null, mod.pkgId);
           if (mod !== file && modShort !== null && modShort !== "") {
             registerSig(bctx, item, modShort, null, null, false, tab, null, null, null, [], null, null, mod.pkgId);
@@ -1753,7 +1758,7 @@ export function buildBorrowCfg(
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           const selfAst = resolveImplTargetType(item, bctx.typeAliases);
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(bctx, m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
+            if (m.kind === "FnDecl" && m.isSpin !== true) registerSig(bctx, m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
           }
           break;
         }
@@ -1831,6 +1836,7 @@ export function buildBorrowCfg(
   for (const item of file.items) {
     switch (item.kind) {
       case "FnDecl":
+        if (item.isSpin === true) break;
         pushFn(bctx, item, null, null, [], fns, boundCtx, U(file, item.name));
         break;
       case "BlueprintTestBlock":
@@ -1844,7 +1850,7 @@ export function buildBorrowCfg(
         const implId = coreImplId(traitName, target, item, boundCtx);
         const selfAst = resolveImplTargetType(item, bctx.typeAliases);
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(bctx, m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);
+          if (m.kind === "FnDecl" && m.isSpin !== true) pushFn(bctx, m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);
         }
         break;
       }

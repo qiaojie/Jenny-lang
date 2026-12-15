@@ -5,7 +5,7 @@
 
 import { mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
-import type { Attribute, Block, Expr, ReturnSpec, SpinExpr, SpinIfDecl, TopDecl, Visibility } from "../../frontend/surface_ast.ts";
+import type { Attribute, Block, Expr, SpinExpr, SpinIfDecl, TopDecl, Visibility } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
 
 /** 消费并校验 `@` 后的 `spin` 上下文关键字 */
@@ -32,10 +32,9 @@ function parseAtDecl(p: Parser, vis: Visibility | null): TopDecl {
     decl.kind === "TraitDecl" ||
     decl.kind === "TypeAliasDecl" ||
     decl.kind === "ConstDecl" ||
-    decl.kind === "StaticDecl" ||
-    decl.kind === "SpinFnDecl"
+    decl.kind === "StaticDecl"
   ) {
-    if (decl.kind !== "SpinFnDecl") p.checkAttributes(attrs, decl.kind);
+    p.checkAttributes(attrs, decl.kind);
     return { ...decl, attrs: [...attrs, ...(decl.attrs ?? [])], span: mergeSpans(attrs[0].span, decl.span) };
   }
   p.checkAttributes(attrs, null);
@@ -95,33 +94,7 @@ function parseSpinDecl(p: Parser, vis: Visibility | null, attrs: readonly Attrib
     return parseTopSpinIf(p, at, vis);
   }
   if (p.at("fn")) {
-    p.next();
-    const name = p.expectIdent("@spin fn 名");
-    const typeParams = p.at("<") ? p.parseTypeParams() : [];
-    p.expect("(");
-    const { params, variadic } = p.parseParamList();
-    p.expect(")");
-    let ret: ReturnSpec | null = null;
-    if (p.at("->")) {
-      p.next();
-      ret = p.parseReturnSpec();
-    }
-    const contracts = p.parseContractClauses();
-    p.skipSemis();
-    const body = p.parseBlock();
-    return {
-      kind: "SpinFnDecl",
-      attrs,
-      vis,
-      name: name.value,
-      typeParams,
-      params,
-      variadic,
-      ret,
-      contracts,
-      body,
-      span: mergeSpans(attrs[0]?.span ?? at.span, body.span),
-    };
+    return p.parseFnDecl(vis, false, false, attrs, false, true, at.span);
   }
   if (p.at("dsl")) {
     const dslTok = p.next();
@@ -177,7 +150,32 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
   }
   if (p.at("for")) {
     p.next();
-    const forVar = p.expectIdent("@spin for 迭代变量名");
+    let varName: string;
+    const varTok = p.peek();
+    if (varTok.kind === "meta_ident") {
+      p.next();
+      varName = varTok.value.slice(1);
+    } else if (varTok.kind === "ident") {
+      p.next();
+      varName = varTok.value;
+      p.noteParseError(
+        `\`@spin for\` 的迭代变量必须以 \`$\` 前缀标识（例如 \`@spin for $${varName} in 0..3\`），得到 \`${varName}\`（R19 §5.3）`,
+        `在循环变量 \`${varName}\` 前添加 \`$\` 前缀（\`$${varName}\`）。`,
+        varTok.span,
+      );
+    } else {
+      p.error("`@spin for` 后期望带 `$` 前缀的编译期元变量名（如 `$k`）", varTok.span);
+    }
+    if (p.at(",")) {
+      const comma = p.next();
+      const extra = p.peek();
+      if (extra.kind === "meta_ident" || extra.kind === "ident") p.next();
+      p.noteParseError(
+        "`@spin for` 仅支持单绑定 `$k`，不支持双绑定或模式解构（R19 §5.3）",
+        "将 `@spin for` 改为单绑定形式 `@spin for $k in lo..hi { ... }`。",
+        mergeSpans(comma.span, extra.span),
+      );
+    }
     p.expect("in");
     const forIter = p.parseCondExpr();
     const then = p.parseBlock();
@@ -185,12 +183,28 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
       kind: "SpinExpr",
       form: "for",
       cond: null,
-      forVar: forVar.value,
+      forVar: varName,
       forIter,
       then,
       elseBranch: null,
       span: mergeSpans(at.span, then.span),
     };
+  }
+  if (p.at("error")) {
+    const kw = p.next();
+    let end = kw.span;
+    if (p.at("(")) {
+      p.next();
+      if (!p.at(")") && !p.atEof()) p.next();
+      if (p.at(")")) end = p.next().span;
+    }
+    const sp = mergeSpans(at.span, end);
+    p.noteParseError(
+      "`@spin error(\"...\")` 只能作为语句使用，不能出现在表达式求值位置（R19 §5.4）",
+      "将 `@spin error(\"...\")` 写成独立语句（例如置于 `@spin if` 语句分支内）。",
+      sp,
+    );
+    return { kind: "ErrorExpr", span: sp };
   }
   if (p.at("expr")) {
     const kw = p.next();
@@ -220,7 +234,7 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
 export const feature: SyntaxFeature = {
   name: "spin_meta",
   tier: "mvp",
-  covers: ["SpinDecl", "TopSpinIf", "TopDeclBlock", "SpinExpr", "SpinIfExpr", "BlueprintTest"],
+  covers: ["SpinDecl", "SpinFnDecl", "TopSpinIf", "TopDeclBlock", "SpinExpr", "SpinIfExpr", "SpinErrorStmt", "BlueprintTest"],
   declParser: {
     "@": (p, vis) => parseAtDecl(p, vis),
     test: (p): TopDecl => {
@@ -238,20 +252,6 @@ export const feature: SyntaxFeature = {
       "@": (p, tok) => parseSpinExpr(p, tok),
     },
   },
-  gate: [
-    {
-      nodeKind: "SpinFnDecl",
-      production: "SpinDecl",
-      reason: "`@spin fn` 编译期过程宏暂未在当前版本开放（R19 §4，留待 S3-Spin-4）",
-      fixRecipe: "请改用普通函数或第一类静态/平台 `@spin if`",
-    },
-    {
-      nodeKind: "SpinExpr",
-      matches: (n) => (n as { form?: string }).form === "for",
-      production: "SpinExpr",
-      reason: "`@spin for` 编译期循环暂未在当前版本开放（R19 §4，留待 S3-Spin-4）",
-      fixRecipe: "请展开语句或等待 S3-Spin-4 开放",
-    },
-  ],
+  gate: [],
   corpusDir: "tests/parser/corpus",
 };

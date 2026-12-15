@@ -1,0 +1,8 @@
+```jenny_decl
+// case: E0114-N53
+// spec: R05、R19 §4.1：.jni 声明 pub @spin fn 而 .jn 实现漏写 @spin 修饰符，配对校验报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+pub @spin fn id_tpl<T>(x: T) -> T
+```

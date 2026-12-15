@@ -1,0 +1,17 @@
+// case: E0519-N44
+// spec: R19 §5.1、P-30 §3.5 #3：跨包 pub @spin fn 展开后访问调用方结构体的私有字段，按模板定义模块可见性判 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+
+module case
+import ext
+
+struct Holder {
+    secret: i64,
+}
+
+pub fn r1() -> i64 {
+    val h = Holder { secret: 42 }
+    return ext.steal(h)
+}

@@ -51,11 +51,15 @@ import { isGenericSpinCond } from "./predicates.ts";
 
 const E0105_JNI = "E0105_JNI_PARSE_ERROR";
 const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
+const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
 const E0342 = "E0342_CYCLIC_TYPE_OR_CONST";
 const E0344 = "E0344_NON_CONST_EXPR";
 const E0345 = "E0345_TYPE_MISMATCH";
 const E0347 = "E0347_UNDECLARED_NAME";
 const E0355 = "E0355_SPIN_EVAL_ERROR";
+const E0356 = "E0356_SPIN_USER_ERROR";
+
+export const MAX_SPIN_UNROLL = 256;
 
 type SpinStringProp = "target_os" | "target_arch" | "target_endian" | "profile" | "gc_policy";
 
@@ -105,12 +109,18 @@ function walkAst(root: unknown, visit: (node: Record<string, unknown>) => boolea
   walk(root);
 }
 
-/** 快捷判定：文件内是否存在任何未裁剪的 `@spin if`（顶层或表达式/语句位） */
+/** 快捷判定：文件内是否存在任何需要静态裁剪/展开的 `@spin` 构造（`@spin if` / `@spin for` / `@spin error` / `$k`） */
 export function hasAnySpinIf(file: S.ModuleFile | CoreModuleFile): boolean {
   let found = false;
   walkAst(file, (rec) => {
     if (found) return false;
-    if (rec.kind === "SpinIfDecl" || (rec.kind === "SpinExpr" && rec.form === "if")) {
+    if (rec.kind === "FnDecl" && rec.isSpin === true) return false;
+    if (
+      rec.kind === "SpinIfDecl" ||
+      rec.kind === "SpinExpr" ||
+      rec.kind === "SpinErrorStmt" ||
+      rec.kind === "MetaIdentExpr"
+    ) {
       found = true;
       return false;
     }
@@ -118,8 +128,10 @@ export function hasAnySpinIf(file: S.ModuleFile | CoreModuleFile): boolean {
   return found;
 }
 
+export const hasAnySpinConstruct = hasAnySpinIf;
+
 /**
- * 蓝图文件 `.jni` 禁止出现 `@spin if` 与内联 `const { ... }` 块（R05 §2.1、R19 §2.1 / §3.3）：
+ * 蓝图文件 `.jni` 禁止出现 `@spin if`、`@spin for`、`@spin error`、`$k` 元变量与内联 `const { ... }` 块（R05 §1–§2、R19 §2.1 / §3.3 / §5）：
  * 无论顶层声明位还是 `test "..." { ... }` / 断言位，一律报 `E0105_JNI_PARSE_ERROR`。
  */
 export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
@@ -130,6 +142,33 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
         code: E0105_JNI,
         message: "`.jni` 蓝图文件禁止使用 `@spin if`（蓝图声明必须与平台无关，R19 §2.1 / R05 §2.1）",
         fixRecipe: "请将平台条件实现移入配对的 `.jn` 实现文件，在 `.jni` 中保留统一的跨平台签名。",
+        span: rec.span as SourceSpan,
+      });
+      return false;
+    }
+    if (rec.kind === "SpinExpr" && rec.form === "for") {
+      diags.push({
+        code: E0105_JNI,
+        message: "`.jni` 蓝图文件禁止使用 `@spin for`（R19 §5.3 / R05 §1）",
+        fixRecipe: "请将 `@spin for` 展开逻辑移入配对的 `.jn` 实现文件。",
+        span: rec.span as SourceSpan,
+      });
+      return false;
+    }
+    if (rec.kind === "SpinErrorStmt") {
+      diags.push({
+        code: E0105_JNI,
+        message: "`.jni` 蓝图文件禁止使用 `@spin error`（R19 §5.4 / R05 §1）",
+        fixRecipe: "请将 `@spin error` 移入配对的 `.jn` 实现文件或 `@spin fn` 模板体内。",
+        span: rec.span as SourceSpan,
+      });
+      return false;
+    }
+    if (rec.kind === "MetaIdentExpr") {
+      diags.push({
+        code: E0105_JNI,
+        message: "`.jni` 蓝图文件禁止使用编译期元变量 `$k`（R19 §5.3 / R05 §1）",
+        fixRecipe: "请将编译期元变量逻辑移入配对的 `.jn` 实现文件。",
         span: rec.span as SourceSpan,
       });
       return false;
@@ -147,14 +186,16 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
   return diags;
 }
 
+export const checkSpinInBlueprint = checkSpinIfInBlueprint;
+
 /**
- * 零残留断言（设计卡 FC-1 / step0_notes #2；S3-Spin-2 放行合法保留的泛型 `@spin if`）：
- * 在进入 `resolveModule` 前断言 AST 中不再残留任何未裁剪的 `SpinIfDecl`，
- * 且所有残留的 `SpinExpr(form === "if")` 均为已部分求值化简的泛型谓词条件（含至少一个 `IsTestExpr`，
- * 仅由 `IsTestExpr` / `!` / `&&` / `||` / `GroupExpr` / `LiteralExpr(bool)` 组成，零未折叠 `spin.*`/整型常量）。
+ * 零残留断言（设计卡 FC-1；S3-Spin-4 跳过 `@spin fn` 模板体，普通代码零未裁剪残留）：
+ * 在进入 `resolveModule` 前断言非 `@spin fn` 区域不再残留任何 `SpinIfDecl`、`SpinExpr(for)`、`SpinErrorStmt`、`MetaIdentExpr`，
+ * 且所有残留的 `SpinExpr(form === "if")` 均为已部分求值化简的泛型谓词条件。
  */
 export function assertNoUnprunedSpinIf(file: S.ModuleFile | CoreModuleFile): void {
   walkAst(file, (rec) => {
+    if (rec.kind === "FnDecl" && rec.isSpin === true) return false;
     if (rec.kind === "SpinIfDecl") {
       const sp = rec.span as SourceSpan | undefined;
       const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
@@ -166,6 +207,21 @@ export function assertNoUnprunedSpinIf(file: S.ModuleFile | CoreModuleFile): voi
         const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
         throw new Error(`内部错误：未裁剪的静态 @spin if（${String(rec.kind)}）漏入语义分析阶段（${loc}）`);
       }
+    }
+    if (rec.kind === "SpinExpr" && rec.form === "for") {
+      const sp = rec.span as SourceSpan | undefined;
+      const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
+      throw new Error(`内部错误：未展开的普通函数 @spin for 漏入语义分析阶段（${loc}）`);
+    }
+    if (rec.kind === "SpinErrorStmt") {
+      const sp = rec.span as SourceSpan | undefined;
+      const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
+      throw new Error(`内部错误：未处理的普通函数 @spin error 漏入语义分析阶段（${loc}）`);
+    }
+    if (rec.kind === "MetaIdentExpr") {
+      const sp = rec.span as SourceSpan | undefined;
+      const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
+      throw new Error(`内部错误：未替换的编译期元变量 \`$${String(rec.name)}\` 漏入语义分析阶段（${loc}）`);
     }
   });
 }
@@ -290,6 +346,8 @@ interface PruneCtx {
   readonly typeAliases: Map<string, S.TypeAliasDecl>;
   readonly runtimeDecls: Set<string>;
   readonly importedNames: Set<string>;
+  readonly metaEnv: Map<string, bigint>;
+  inGenericSpinBranch: boolean;
 }
 
 function registerTopDeclEnv(ctx: PruneCtx, decl: S.TopDecl): void {
@@ -569,6 +627,17 @@ function evalSpinValue(
 
     case "InterpStringExpr":
       return emitDiag(ctx, E0344, "`@spin if` 条件中不允许使用插值字符串表达式", "移除 `@spin if` 条件中的插值字符串。", expr.span);
+    case "MetaIdentExpr": {
+      const mv = ctx.metaEnv.get(expr.name);
+      if (mv !== undefined) return { kind: "int", value: mv, ty: null };
+      return emitDiag(
+        ctx,
+        E0344,
+        `编译期元变量 \`$${expr.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.3）`,
+        `请在 \`@spin for $${expr.name} in lo..hi { ... }\` 体内使用 \`$${expr.name}\`。`,
+        expr.span,
+      );
+    }
     case "LiteralExpr": {
       if (expr.litKind === "bool") return { kind: "bool", value: expr.value === "true" };
       if (expr.litKind === "int") {
@@ -1025,7 +1094,7 @@ function evalSpinValue(
 
     case "SpinExpr": {
       if (expr.form !== "if") {
-        return emitDiag(ctx, E0109, "`@spin for` 暂未在当前版本开放（R19 §4，留待 S3-Spin-4）", "移除 `@spin for`。", expr.span);
+        return emitDiag(ctx, E0344, "`@spin for` 仅允许作为语句使用，不能用于 `@spin if` 条件表达式", "将 `@spin for` 移至语句位置。", expr.span);
       }
       if (!hasFinalElseBlock(expr)) {
         return emitDiag(
@@ -1177,18 +1246,25 @@ function partialEvalSpinIfChain(
     return partialEvalSpinIfChain(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
   }
   // condRes.kind === "pred"：保留该 SpinExpr，递归裁剪两分支内部第一类静态 @spin if 与嵌套 else @spin if 链
-  const prunedThen = pruneBlock(ctx, expr.then, locals, inValuePos, allowGenericPred);
+  const prevGenBranch = ctx.inGenericSpinBranch;
+  ctx.inGenericSpinBranch = true;
+  let prunedThen: S.Block;
   let prunedElse: S.Block | S.SpinExpr | null = null;
-  if (expr.elseBranch !== null) {
-    if (expr.elseBranch.kind === "Block") {
-      prunedElse = pruneBlock(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
-    } else {
-      const sub = partialEvalSpinIfChain(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
-      if (sub.kind === "error") return { kind: "error" };
-      if (sub.kind === "block") prunedElse = sub.block;
-      else if (sub.kind === "spin") prunedElse = sub.expr;
-      else prunedElse = null;
+  try {
+    prunedThen = pruneBlock(ctx, expr.then, locals, inValuePos, allowGenericPred);
+    if (expr.elseBranch !== null) {
+      if (expr.elseBranch.kind === "Block") {
+        prunedElse = pruneBlock(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
+      } else {
+        const sub = partialEvalSpinIfChain(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
+        if (sub.kind === "error") return { kind: "error" };
+        if (sub.kind === "block") prunedElse = sub.block;
+        else if (sub.kind === "spin") prunedElse = sub.expr;
+        else prunedElse = null;
+      }
     }
+  } finally {
+    ctx.inGenericSpinBranch = prevGenBranch;
   }
   if (condRes.expr === expr.cond && prunedThen === expr.then && prunedElse === expr.elseBranch) {
     return { kind: "spin", expr };
@@ -1256,6 +1332,176 @@ function pruneSpinIfExpr(
   return wrapBlockAsMatchExpr(stmtBlock, expr.span);
 }
 
+/** 检查 `@spin for` 体内是否存在作用于或跨越展开边界的 `break` / `continue`（R19 §5.3，供 spin_prune / decl_check / spin_weaver 共用） */
+export function findIllegalBreakContinueInSpinFor(block: S.Block | { readonly stmts: readonly unknown[]; readonly tail: unknown }): SourceSpan[] {
+  const hits: SourceSpan[] = [];
+  const walk = (node: unknown, loopDepth: number, innerLabels: ReadonlySet<string>): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, loopDepth, innerLabels);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    const kind = typeof rec.kind === "string" ? rec.kind : "";
+    if (kind === "ClosureExpr") return;
+    if (kind === "BreakStmt" || kind === "ContinueStmt") {
+      const lbl = rec.label as string | null;
+      if ((lbl === null && loopDepth === 0) || (lbl !== null && !innerLabels.has(lbl))) {
+        hits.push(rec.span as SourceSpan);
+      }
+      return;
+    }
+    if (kind === "DivergeExpr" && (rec.form === "break" || rec.form === "continue")) {
+      const lbl = rec.label as string | null;
+      if ((lbl === null && loopDepth === 0) || (lbl !== null && !innerLabels.has(lbl))) {
+        hits.push(rec.span as SourceSpan);
+      }
+      return;
+    }
+    if (kind === "ForStmt" || kind === "WhileStmt") {
+      if (rec.iter !== undefined) walk(rec.iter, loopDepth, innerLabels);
+      if (rec.cond !== undefined) walk(rec.cond, loopDepth, innerLabels);
+      const nextLabels = new Set(innerLabels);
+      if (typeof rec.label === "string") nextLabels.add(rec.label);
+      walk(rec.body, loopDepth + 1, nextLabels);
+      return;
+    }
+    for (const [k, val] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      walk(val, loopDepth, innerLabels);
+    }
+  };
+  walk(block, 0, new Set());
+  return hits;
+}
+
+function bigintToSurfaceExpr(v: bigint, span: SourceSpan): S.Expr {
+  if (v < 0n) {
+    return {
+      kind: "UnaryExpr",
+      op: "-",
+      operand: { kind: "LiteralExpr", litKind: "int", value: (-v).toString(), span },
+      span,
+    };
+  }
+  return { kind: "LiteralExpr", litKind: "int", value: v.toString(), span };
+}
+
+function unwrapGroup(e: S.Expr): S.Expr {
+  let cur = e;
+  while (cur.kind === "GroupExpr") cur = cur.inner;
+  return cur;
+}
+
+function deepCloneSurfaceAst<T>(node: T): T {
+  if (node === null || node === undefined || typeof node !== "object") return node;
+  if (Array.isArray(node)) return node.map((x) => deepCloneSurfaceAst(x)) as unknown as T;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    out[k] = k === "span" ? v : deepCloneSurfaceAst(v);
+  }
+  return out as T;
+}
+
+/** 普通函数内常量区间 `@spin for $k in lo..hi` / `lo..=hi` 编译期展开（用户决策 Q1=A，R19 §5.3） */
+function unrollSpinFor(
+  ctx: PruneCtx,
+  expr: S.SpinExpr,
+  locals: ReadonlySet<string>,
+  allowGenericPred: boolean,
+): S.Stmt[] {
+  const forVar = expr.forVar;
+  if (forVar === undefined || expr.forIter === undefined) return [];
+  // 1. 禁止 break/continue 跨越 @spin for 展开边界（E0355）
+  for (const badSpan of findIllegalBreakContinueInSpinFor(expr.then)) {
+    emitDiag(
+      ctx,
+      E0355,
+      "`break` / `continue` 不能作用于或跨越 `@spin for` 展开边界（R19 §5.3）",
+      "移除该跳转语句，或改用运行期 `for` 循环。",
+      badSpan,
+    );
+  }
+  // 2. 禁止嵌套 @spin for 同名遮蔽 $k（E0316）
+  if (ctx.metaEnv.has(forVar)) {
+    emitDiag(
+      ctx,
+      E0316,
+      `编译期元变量 \`$${forVar}\` 与外层 \`@spin for\` 同名（R19 §5.3）`,
+      `请为内层 \`@spin for\` 更换不同的元变量名（例如 \`$${forVar}2\`）。`,
+      expr.span,
+    );
+    return [];
+  }
+  // 3. 解析常量整型区间 lo..hi / lo..=hi
+  const iterExpr = unwrapGroup(expr.forIter);
+  if (iterExpr.kind !== "BinaryExpr" || (iterExpr.op !== ".." && iterExpr.op !== "..=")) {
+    emitDiag(
+      ctx,
+      E0344,
+      "`@spin for` 迭代源必须是编译期常量整型区间 `lo..hi` 或 `lo..=hi`（R19 §5.3）",
+      "请使用形如 `0..4` 或 `0..=3` 的常量整数区间。",
+      expr.forIter.span,
+    );
+    return [];
+  }
+  const loVal = evalSpinValue(ctx, iterExpr.left, locals, false);
+  const hiVal = evalSpinValue(ctx, iterExpr.right, locals, false);
+  if (loVal.kind === "error" || hiVal.kind === "error") return [];
+  if (loVal.kind !== "int" || hiVal.kind !== "int") {
+    emitDiag(
+      ctx,
+      E0345,
+      "`@spin for` 区间端点必须是编译期整数常量（R19 §5.3）",
+      "将区间上下界改为整数常量表达式。",
+      iterExpr.span,
+    );
+    return [];
+  }
+  const inclusive = iterExpr.op === "..=";
+  const count = inclusive
+    ? hiVal.value >= loVal.value ? hiVal.value - loVal.value + 1n : 0n
+    : hiVal.value > loVal.value ? hiVal.value - loVal.value : 0n;
+  if (count > BigInt(MAX_SPIN_UNROLL)) {
+    emitDiag(
+      ctx,
+      E0355,
+      `\`@spin for\` 展开次数 ${count.toString()} 超过硬上限 ${MAX_SPIN_UNROLL}（R19 §5.3）`,
+      `请缩小展开区间至 ≤ ${MAX_SPIN_UNROLL} 次，或改用运行期 \`for\` 循环。`,
+      expr.span,
+    );
+    return [];
+  }
+  // 4. 逐次迭代独立块作用域展开（每轮独立 LIFO 作用域，不跨轮泄漏绑定）
+  const out: S.Stmt[] = [];
+  for (let i = 0n; i < count; i += 1n) {
+    const val = loVal.value + i;
+    ctx.metaEnv.set(forVar, val);
+    let iterBlock: S.Block;
+    try {
+      // 每轮深拷贝 Surface AST，确保各展开块拥有独立 AST 节点身份（防 C99 GC_EXPR_DUPLICATE_EMIT 与表注解串用）
+      iterBlock = pruneBlock(ctx, deepCloneSurfaceAst(expr.then), locals, false, allowGenericPred);
+    } finally {
+      ctx.metaEnv.delete(forVar);
+    }
+    if (iterBlock.stmts.length === 0 && iterBlock.tail === null) continue;
+    const stmtBlock: S.Block =
+      iterBlock.tail !== null
+        ? {
+            ...iterBlock,
+            stmts: [...iterBlock.stmts, { kind: "ExprStmt", expr: iterBlock.tail, span: iterBlock.tail.span }],
+            tail: null,
+          }
+        : iterBlock;
+    out.push({
+      kind: "ExprStmt",
+      expr: wrapBlockAsMatchExpr(stmtBlock, expr.span),
+      span: expr.span,
+    });
+  }
+  return out;
+}
+
 function pruneBlock(
   ctx: PruneCtx,
   block: S.Block,
@@ -1281,6 +1527,12 @@ function pruneBlock(
       }
       continue;
     }
+    if (stmt.kind === "ExprStmt" && stmt.expr.kind === "SpinExpr" && stmt.expr.form === "for") {
+      changed = true;
+      const expanded = unrollSpinFor(ctx, stmt.expr, curLocals, allowGenericPred);
+      newStmts.push(...expanded);
+      continue;
+    }
     const nextStmt = pruneStmt(ctx, stmt, curLocals, allowGenericPred);
     if (nextStmt !== stmt) changed = true;
     if (nextStmt !== null) newStmts.push(nextStmt);
@@ -1291,9 +1543,16 @@ function pruneBlock(
 
   let newTail: S.Expr | null = block.tail;
   if (block.tail !== null) {
-    const prunedTail = pruneExpr(ctx, block.tail, curLocals, tailInValuePos, allowGenericPred);
-    if (prunedTail !== block.tail) changed = true;
-    newTail = prunedTail;
+    if (!tailInValuePos && block.tail.kind === "SpinExpr" && block.tail.form === "for") {
+      changed = true;
+      const expanded = unrollSpinFor(ctx, block.tail, curLocals, allowGenericPred);
+      newStmts.push(...expanded);
+      newTail = null;
+    } else {
+      const prunedTail = pruneExpr(ctx, block.tail, curLocals, tailInValuePos, allowGenericPred);
+      if (prunedTail !== block.tail) changed = true;
+      newTail = prunedTail;
+    }
   }
 
   return changed ? { ...block, stmts: newStmts, tail: newTail } : block;
@@ -1404,6 +1663,27 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>, all
       const target = pruneValueExpr(ctx, stmt.target, locals, allowGenericPred);
       return target === stmt.target ? stmt : { ...stmt, target };
     }
+    case "SpinErrorStmt": {
+      const msg = decodeStringLiteral(stmt.message);
+      if (ctx.inGenericSpinBranch) {
+        emitDiag(
+          ctx,
+          E0356,
+          `普通泛型函数的 \`@spin if T is ...\` 分支不允许放置 \`@spin error\`（定义处拒绝）：${msg}`,
+          "若需按具体类型实参条件拒绝实例化，请改用 `@spin fn` 模板并在其中使用 `@spin error(\"...\")`（R19 §5.4 / P-30 F.6 #5）。",
+          stmt.span,
+        );
+      } else {
+        emitDiag(
+          ctx,
+          E0356,
+          `编译期 \`@spin error\`：${msg}`,
+          "检查触发该 `@spin error` 的编译期条件、常量或目标配置（R19 §5.4）。",
+          stmt.span,
+        );
+      }
+      return { kind: "ExprStmt", expr: { kind: "ErrorExpr", span: stmt.span }, span: stmt.span };
+    }
     case "AnnotatedStmt": {
       const inner = pruneStmt(ctx, stmt.stmt, locals, allowGenericPred);
       if (inner === null) return null;
@@ -1434,12 +1714,33 @@ function pruneExpr(
       if (expr.form === "if") {
         return pruneSpinIfExpr(ctx, expr, locals, inValuePos, allowGenericPred);
       }
-      // `@spin for`：deferred 节点由 feature_gate 拦截，仍需裁剪其子表达式/体，确保零残留断言成立
-      const forIter = expr.forIter !== undefined ? pruneValueExpr(ctx, expr.forIter, locals, allowGenericPred) : undefined;
-      const bodyLocals = new Set(locals);
-      if (expr.forVar !== undefined) bodyLocals.add(expr.forVar);
-      const then = pruneBlock(ctx, expr.then, bodyLocals, false, allowGenericPred);
-      return forIter === expr.forIter && then === expr.then ? expr : { ...expr, ...(forIter !== undefined ? { forIter } : {}), then };
+      // `@spin for` 出现在值位置（如 `val x = @spin for ...`）：报错 E0345（R19 §5.3）
+      if (inValuePos) {
+        emitDiag(
+          ctx,
+          E0345,
+          "`@spin for` 只能出现在语句位置，不能作为表达式值（R19 §5.3）",
+          "将 `@spin for` 改为独立语句，不要将其赋值给变量或用作表达式操作数。",
+          expr.span,
+        );
+        return { kind: "ErrorExpr", span: expr.span };
+      }
+      const expanded = unrollSpinFor(ctx, expr, locals, allowGenericPred);
+      if (expanded.length === 0) return null;
+      return wrapBlockAsMatchExpr({ kind: "Block", stmts: expanded, tail: null, span: expr.span }, expr.span);
+    }
+
+    case "MetaIdentExpr": {
+      const mv = ctx.metaEnv.get(expr.name);
+      if (mv !== undefined) return bigintToSurfaceExpr(mv, expr.span);
+      emitDiag(
+        ctx,
+        E0344,
+        `编译期元变量 \`$${expr.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.3）`,
+        `请在 \`@spin for $${expr.name} in lo..hi { ... }\` 体内使用 \`$${expr.name}\`。`,
+        expr.span,
+      );
+      return { kind: "ErrorExpr", span: expr.span };
     }
 
     case "GroupExpr": {
@@ -1567,9 +1868,11 @@ function pruneExpr(
 
 function pruneFnLike(
   ctx: PruneCtx,
-  decl: S.FnDecl | S.SpinFnDecl,
+  decl: S.FnDecl,
   outerLocals: ReadonlySet<string>,
-): S.FnDecl | S.SpinFnDecl {
+): S.FnDecl {
+  // `@spin fn` 模板体保留完整 `@spin if` / `@spin for` / `@spin error` / `$k`，由 sema/spin_weaver 按每次实例化统一展开（R19 §5）
+  if (decl.isSpin === true) return decl;
   const fnLocals = new Set(outerLocals);
   for (const pa of decl.params) fnLocals.add(pa.name);
   if (decl.variadic !== null) fnLocals.add(decl.variadic.name);
@@ -1596,21 +1899,16 @@ function pruneFnLike(
     if (next !== c) changed = true;
     return next;
   });
-  const decreases = decl.kind === "FnDecl"
-    ? decl.decreases?.map((e) => {
-        const next = pruneValueExpr(ctx, e, fnLocals, true);
-        if (next !== e) changed = true;
-        return next;
-      })
-    : undefined;
+  const decreases = decl.decreases?.map((e) => {
+    const next = pruneValueExpr(ctx, e, fnLocals, true);
+    if (next !== e) changed = true;
+    return next;
+  });
   const bodyValPos = decl.ret !== null && !isVoidType(decl.ret.type);
   const body = decl.body !== null ? pruneBlock(ctx, decl.body, fnLocals, bodyValPos, true) : null;
   if (variadic !== decl.variadic || ret !== decl.ret || body !== decl.body) changed = true;
 
   if (!changed) return decl;
-  if (decl.kind === "SpinFnDecl") {
-    return { ...decl, typeParams, params, variadic, ret, contracts, body: body! };
-  }
   return { ...decl, typeParams, params, variadic, ret, contracts, ...(decreases !== undefined ? { decreases } : {}), body };
 }
 
@@ -1633,6 +1931,7 @@ const EXPR_KINDS: ReadonlySet<string> = new Set([
   "LiteralExpr",
   "InterpStringExpr",
   "IdentExpr",
+  "MetaIdentExpr",
   "SelfExpr",
   "ResultExpr",
   "NullExpr",
@@ -1711,8 +2010,8 @@ function pruneGeneric(
   const rec = node as Record<string, unknown>;
   const kind = typeof rec.kind === "string" ? rec.kind : "";
 
-  if (kind === "FnDecl" || kind === "SpinFnDecl") {
-    return pruneFnLike(ctx, node as S.FnDecl | S.SpinFnDecl, locals);
+  if (kind === "FnDecl") {
+    return pruneFnLike(ctx, node as S.FnDecl, locals);
   }
   if (kind === "Block") {
     return pruneBlock(ctx, node as S.Block, locals, false, allowGenericPred);
@@ -1755,6 +2054,8 @@ export function pruneSpinModule(
     typeAliases: new Map(),
     runtimeDecls: new Set(),
     importedNames: new Set(),
+    metaEnv: new Map(),
+    inGenericSpinBranch: false,
   };
 
   // 第 1 步：收集配对 .jni 与本文件无条件顶层声明（允许本模块 const 前向引用）

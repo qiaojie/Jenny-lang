@@ -1,11 +1,11 @@
 // case: E0109-N21
-// spec: R19 §5、R14 附录 A
+// spec: R01 / R14（2026-12-15 S3-Spin-4 放开 @spin fn 后，本例改测仍受门禁的 async fn 延迟特性）
 // expect: E0109
 // mode: run
 // milestone: M5
 
-pub @spin fn tmpl<T>(a: T) -> T {
-    return own a
+async fn work() -> i64 {
+    return 1
 }
 
 pub fn r1() -> i64 {

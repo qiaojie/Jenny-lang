@@ -17,7 +17,7 @@
 | `pub` | 公开导出 | **必须声明完整签名与契约** | 实现函数体；`.jn` 出现未在 `.jni` 声明的 `pub` 项报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT` |
 
 - **签名与声明一致（`E0114_BLUEPRINT_SIGNATURE_MISMATCH`）**：`.jn` 的实现与同键 `.jni` 声明必须逐成分一致，任一成分不同报 `E0114`：
-  - **函数与方法签名**：函数名；`const` 修饰符（`.jni` 允许声明无体 `pub const fn` / `pkg const fn` 签名，配对 `.jn` 必须带函数体且两侧 `const` 修饰符必须一致，不一致报 `E0114`；`.jni` 蓝图任意位置禁止编写 `const fn` 函数体或 `const { ... }` 块，违者报 `E0105_JNI_PARSE_ERROR`，见 [`R19 §3`](./19_comptime_and_spin.md)）；`iter` 修饰符（`.jni` 仅声明无体 `pub iter fn` / `pkg iter fn` 签名，配对 `.jn` 两侧 `iter` 修饰符必须一致，不一致报 `E0114`，见 [`R01 §6.2`](./01_declarations_expressions_and_control_flow.md)）；类型形参与常量形参（个数、顺序、约束；泛型约束位中的约束别名按展开后的规范约束集合比较，忽略顺序并按内建超 trait 闭包，一侧写别名一侧写展开形算一致）；接收者模态（`self` / `mut self` / `own self`）；形参个数与顺序，以及每个形参的**名字**、模态（默认只读 / `mut` / `own`）、类型；返回类型；错误域 `! E`。形参名必须一致以便织入按名引用形参的 `requires` / `ensures` 契约。类型按**展开别名后解析到的声明身份**比较（同名别名一致，跨模块同名异源类型不一致）；模态必须完全相同；类型形参与 `impl` 形参按位置对应，改名不算不一致；`impl` 方法中的 `Self` 与 `Self.Name` 关联类型投影按本 `impl` 的目标类型与关联类型绑定展开后比较；trait `impl` 中省略 `pub` / `pkg` 的方法同样参与签名一致性比较；
+  - **函数与方法签名**：函数名；`const` 修饰符（`.jni` 允许声明无体 `pub const fn` / `pkg const fn` 签名，配对 `.jn` 必须带函数体且两侧 `const` 修饰符必须一致，不一致报 `E0114`；`.jni` 蓝图任意位置禁止编写 `const fn` 函数体或 `const { ... }` 块，违者报 `E0105_JNI_PARSE_ERROR`，见 [`R19 §3`](./19_comptime_and_spin.md)）；`iter` 修饰符（`.jni` 仅声明无体 `pub iter fn` / `pkg iter fn` 签名，配对 `.jn` 两侧 `iter` 修饰符必须一致，不一致报 `E0114`，见 [`R01 §6.2`](./01_declarations_expressions_and_control_flow.md)）；`@spin` 修饰符（`.jni` 仅允许声明无体 `pub @spin fn` / `pkg @spin fn` 自由函数或固有 `impl` 方法签名，配对 `.jn` 必须带函数体且两侧 `@spin` 修饰符必须一致，不一致报 `E0114`；`.jni` 蓝图任意围栏严禁编写 `@spin fn` 函数体、`@spin for` 或 `@spin error`，违者报 `E0105_JNI_PARSE_ERROR`，见 [`R19 §5`](./19_comptime_and_spin.md)）；类型形参与常量形参（个数、顺序、约束；泛型约束位中的约束别名按展开后的规范约束集合比较，忽略顺序并按内建超 trait 闭包，一侧写别名一侧写展开形算一致）；接收者模态（`self` / `mut self` / `own self`）；形参个数与顺序，以及每个形参的**名字**、模态（默认只读 / `mut` / `own`）、类型；返回类型；错误域 `! E`。形参名必须一致以便织入按名引用形参的 `requires` / `ensures` 契约。类型按**展开别名后解析到的声明身份**比较（同名别名一致，跨模块同名异源类型不一致）；模态必须完全相同；类型形参与 `impl` 形参按位置对应，改名不算不一致；`impl` 方法中的 `Self` 与 `Self.Name` 关联类型投影按本 `impl` 的目标类型与关联类型绑定展开后比较；trait `impl` 中省略 `pub` / `pkg` 的方法同样参与签名一致性比较；
   - **属性**（类别以 [`R16 §2`](./16_attributes_registry.md) 为准）：**声明属性**（如 `@operator`、`@repr`、`@non_suspendable`、`@tls`、`@verify`）在 `.jn` 可省略以沿用 `.jni`，两侧都写须一致（`@verify` 与 `@verify()` 归一化为 `@verify("contracts")` 后比较档位），`.jni` 未写而 `.jn` 同键声明新增报 `E0114`（仅存于 `.jn` 的私有函数/结构体允许直接标 `@verify`）；**实现属性**（如 `@safe`、`@trusted`）只写在 `.jn` 上、不参与配对比较、合并时保留，写在 `.jni` 蓝图上报 `E0112_UNKNOWN_ATTRIBUTE`；函数实现侧的 `decreases` 停机测度子句只允许写在有函数体的 `.jn` 函数上（写于 `.jni`、无体 `trait` 方法或 `const fn` 报 `E0105`），不参与 `E0114` 配对比较；
   - **可见性**：`.jn` 可省略以沿用 `.jni`；两侧都写须一致，否则报 `E0114`；
   - **类型体与特征 / 别名**（`struct` 字段、`enum` 变体、`error` 变体、`trait` 成员与签名、`type` 别名）：`.jn` 可重述 `.jni` 已声明项，但必须与 `.jni` 完全一致（按声明身份口径，类型形参按位置归一，约束别名按展开规范集合比较），否则报 `E0114`；配对合并方向统一以 `.jni` 为准（函数与方法保留 `.jn` 上的实现属性）。对重述的 `struct` 特别规定：
@@ -71,7 +71,7 @@
   3. 左侧 `<expr>` 的静态类型不是可失败结果 `T ! E_ret`、操作数解析到的不是错误类型（非 `error` 声明且非 `AnyError`），或目标错误类型不在左侧返回错误域 `E_ret` 允许范围内（`T!` 或含 `AnyError` 的联合放行任意错误类型；单错误与不含 `AnyError` 的联合须按声明身份命中其中之一）报 `E0345_TYPE_MISMATCH`。
 - **`assert(c)`**：测试区内建断言，`c` 为 `bool`，为假即本测试失败（与 `?` 传播出的错误同属测试失败，不属 [`R04 §6`](./04_errors_and_effects.md) 故障，不进生产代码）；`jenny_decl` 与 `.jn` 中无此内建名；`assert` 不是保留名，测试区若有用户声明的同名 `assert` 可见则按用户声明解析、内建让位；
 - 测试区绑定同样适用 [`R01 §1.1`](./01_declarations_expressions_and_control_flow.md) 规则一（类型本行可见）与规则二（字面量上下文定型与自然型兜底）；
-- **`.jni` 蓝图禁止编写 `@spin if`**：为保证模块对外契约跨平台 100% 静态一致，`.jni` 蓝图文件内的任何位置（含 `jenny_decl` 与 `jenny_test` 围栏）一律禁止出现 `@spin if`，违者报 `E0105`（`.jni` 解析错误变体 `E0105_JNI_PARSE_ERROR`，见 [`R19 §2`](./19_comptime_and_spin.md)）；平台实现差异应封装于配对的 `.jn` 实现文件内；
+- **`.jni` 蓝图禁止编写 `@spin if` / `@spin for` / `@spin error` 与模板体**：为保证模块对外契约跨平台 100% 静态一致，`.jni` 蓝图文件内的任何位置（含 `jenny_decl` 与 `jenny_test` 围栏）一律禁止出现 `@spin if`、`@spin for`、`@spin error` 以及带函数体的 `@spin fn` / `const fn`（仅允许在 `jenny_decl` 声明无体 `pub`/`pkg` `@spin fn` 与 `const fn` 签名），违者报 `E0105`（`.jni` 解析错误变体 `E0105_JNI_PARSE_ERROR`，见 [`R19 §2`、`§5`](./19_comptime_and_spin.md)）；平台实现差异与模板体封装于配对的 `.jn` 实现文件内；
 - 签名中不书写效果子句（效果实行全量推导，见 [`R04 §5`](./04_errors_and_effects.md)），副作用能力声明位于 `Tapestry.toml` 的 `allow_effects`（§3.3）。
 
 ### 2.2 契约语法（`jenny_decl` 内）与两阶段验证
@@ -109,7 +109,7 @@
 
 ### 3.3 `Tapestry.toml` 清单规范与能力授予边界
 
-永久禁止图灵完备构建脚本（代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`）。每个包（根包与依赖包）的 `Tapestry.toml` 均可声明 `[package]`、`[modules]`、`[dependencies]`、`[ffi]` 与可选 `[build]`：
+永久禁止图灵完备构建脚本（代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`；`.spun/` 为只读编译产物目录，不入版本库、禁止人为修改，跨模块 `pub @spin fn` 模板体由实现平面供给并在调用方 `.spun/` 按单射实例名展开，详规则见 [`R19 §5`](./19_comptime_and_spin.md)）。每个包（根包与依赖包）的 `Tapestry.toml` 均可声明 `[package]`、`[modules]`、`[dependencies]`、`[ffi]` 与可选 `[build]`：
 
 ```toml
 [package]

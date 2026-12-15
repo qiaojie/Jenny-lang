@@ -62,6 +62,8 @@ export function tyCoverageGaps(file: ModuleFile, opaque: ReadonlySet<object>, ty
     seen.add(v);
     if (Array.isArray(v)) { for (const x of v) walk(x, parentKind, key, parent); return; }
     const o = v as Record<string, unknown>;
+    // `@spin fn` 模板原体按签名参调，其未展开体不走全量定型，跳过覆盖断言（R19 §5.1）
+    if (o.kind === "FnDecl" && o.isSpin === true) return;
     if (o.kind === "ForStmt" && o.iterFn !== undefined && (o.iterFn as { implicit?: boolean }).implicit !== true) iterCalls.add(o.iter as object);
     if (o.kind === "SpinExpr" && o.form === "if" && o.cond !== null) collectSpinPredTargets(o.cond, spinPredTargets);
     const k = o.kind;

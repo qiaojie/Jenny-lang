@@ -988,7 +988,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
     }
     // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkRules 上下文定向；
     // AwaitExpr/SpinExpr 属 deferred，ErrorExpr 是错误声明占位不是值
-    case "LiteralExpr": case "InterpStringExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
+    case "LiteralExpr": case "InterpStringExpr": case "AwaitExpr": case "SpinExpr": case "MetaIdentExpr": case "ErrorExpr": return null;
     // 控制流壳已在入口经 shellOf → synthShell 定型
     case "IfExpr": case "MatchExpr": case "CatchExpr": return null;
     default: {
@@ -1144,6 +1144,11 @@ export const loopHasBreak = (b: Block, label: string | null, nested: boolean): b
 export const exprDiverges = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
   // ErrorExpr 是解析期或 @spin if 报错占位：按底类型吸收级联，不触发虚假 E0336
   if (e.kind === "ErrorExpr") return true;
+  if (e.kind === "SpinExpr" && e.form === "if") {
+    if (e.elseBranch === null) return false;
+    return blockDiverges(dc, e.then, env) &&
+      (e.elseBranch.kind === "Block" ? blockDiverges(dc, e.elseBranch, env) : exprDiverges(dc, e.elseBranch, env));
+  }
   // S5b2：壳经通用拆解——各臂都发散才发散。`??` 的成功侧总有值，不发散；非穷尽 match 的缺席分支是逃逸出口；
   // `catch` 只看处理臂（块尾隐式返回判定保留这一种，S5 设计 §4.1 附录 T S5-T4）；无 else 的 if 不发散
   const sh = exprShellOf(e);
@@ -1166,7 +1171,7 @@ export const exprDiverges = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string,
 export const diverges = (dc: DeclCheckCtx, stmts: readonly Stmt[], env: ReadonlyMap<string, TypeExpr>): boolean => {
   for (const rawStmt of stmts) {
     const s = rawStmt.kind === "AnnotatedStmt" ? rawStmt.stmt : rawStmt;
-    if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
+    if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt" || s.kind === "SpinErrorStmt") return true;
     // while true { B }：B 无指向本循环的 break → 无落出出口
     // `while (true)` 与 `while true` 同样发散（D12：括号只决定优先级，不改变判定，next/00 §2 括号在核心树里本就透明）
       if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&

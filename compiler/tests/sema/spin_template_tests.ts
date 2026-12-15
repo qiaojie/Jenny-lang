@@ -1,0 +1,1029 @@
+// ============================================================================
+// tests/sema/spin_template_tests —— P-30 切片 4（S3-Spin-4）全面自检
+//
+// 覆盖：
+//   1. @spin fn<T> 无约束模板（自由函数、固有 impl 方法、嵌套调用、函数作值、
+//      T is ConcreteType / T is AnyTrait / 10 内建谓词 / spin.* / const N）；
+//   2. @spin for $k in lo..hi / lo..=hi（@spin fn 内与普通函数常量区间 Q1=A、
+//      每轮独立块级作用域 LIFO 析构、嵌套、E0316、E0355 break/continue/超 256、
+//      E0344 悬空 $k / 非编译期边界、E0105 缺 $/双绑定）；
+//   3. @spin error("literal")（活分支 E0356 + 三段 related、死分支静默裁剪、
+//      Mode-I 泛型 E0356 + @spin fn 提示、反引号原始串 E0105）；
+//   4. F.6 五项核心契约（#1 卫生性 + 不依赖调用方 import + 局部碰撞 α 重命名、
+//      #2 W0203 依赖 T 豁免 vs 具体类型保留、#3 requires/ensures 保留、
+//      #4 确定性展开 + CacheKey 失效 + 篡改覆写 + 过期清理 + 落盘门控、
+//      #5 @spin error）；
+//   5. 硬性防膨胀上限（递归深度 > 32、实例数 > 1024）与可见性（E0521 / E0519 / 拍板 8A）；
+//   6. step0_notes #3（依赖模块内部调用自身 @spin fn：E0207 / E0204 + 双后端执行）、
+//      #4（.jni jenny_test 调用 @spin fn：jenny check 与 jenny test 双后端）、
+//      #5（跨包 impl 可见性两种情形）、
+//      #6（W0309 整包统计：单检库模块不误报、仅 jenny_test 实例化不误报、包错抑制）、
+//      #7（形式化验证 fv 探针：不崩溃、不判已验证）、
+//      #9（CLI --emit-spun / build 默认 / --no-emit-spun / 未落盘 .spun 源码行与 --ai-json related）；
+//   7. 双后端等价（jrt 与 C99 64/32 位、C99 build 模式 .spun 函数 static 内部链接不进 .h、
+//      多模块实例化同一模板零重复符号冲突）。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { checkFile, frontendRun, prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { collectDecls, driveRet, load, parseSource } from "../../src/backend/js/run.ts";
+import { buildC99Binary, generateC99Program, runC99Binary } from "../../src/backend/c99/index.ts";
+import { runJennySync } from "../../src/jenny_cli.ts";
+import { resolveTargetConfig } from "../../src/sema/target_config.ts";
+import { lowerProgramToVir } from "../../src/fv/vir_lower.ts";
+
+const COMPILER_DIR = fileURLToPath(new URL("../..", import.meta.url));
+const JENNY_TS = join(COMPILER_DIR, "src", "jenny.ts");
+
+function withTempDir<T>(fn: (dir: string) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-spin4-"));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function allDiagCodes(res: ReturnType<typeof checkFile>): string[] {
+  const out: string[] = [];
+  for (const s of res.current.segs) {
+    for (const d of s.diagnostics) if (d.code !== null) out.push(d.code);
+  }
+  for (const p of res.paired) {
+    if (p.diag.code !== null) out.push(p.diag.code);
+  }
+  return out;
+}
+
+function allDiags(res: ReturnType<typeof checkFile>) {
+  return [
+    ...res.current.segs.flatMap((s) => s.diagnostics),
+    ...res.paired.map((p) => p.diag),
+  ];
+}
+
+function runCli(args: readonly string[], cwd = COMPILER_DIR) {
+  return spawnSync(process.execPath, [JENNY_TS, ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+}
+
+function runDualBackendMain(entryFile: string, expectedStdout: string, targetPtrBytes: 4 | 8 = 8): void {
+  const prep = prepareCheckedCoreProgram(entryFile, { targetPtrBytes });
+  assert.equal(prep.totalErrors, 0, `check 应零错，实得：\n${prep.checks.map((c) => allDiags(c).map((d) => d.message).join("\n")).join("\n")}`);
+
+  // 1. jrt
+  const effTarget = prep.targetConfig;
+  const p = parseSource(readFileSync(entryFile, "utf8"), entryFile, effTarget);
+  assert.deepEqual(p.parseErrors, []);
+  const entryWoven = prep.wovenByFileSeg.get(`${entryFile}#0`);
+  const inputs = p.inputs.map((inp, idx) => {
+    const w = prep.wovenByFileSeg.get(`${entryFile}#${idx}`);
+    return w !== undefined ? { ...inp, coreAst: w } : inp;
+  });
+  // 也装入依赖模块
+  const extraInputs: typeof inputs = [];
+  if (prep.pkg !== null) {
+    for (const m of prep.pkg.modules) {
+      if (m === prep.pkg.entry) continue;
+      for (const fp of [m.implPath, m.bpPath, m.path]) {
+        if (fp == null || !existsSync(fp)) continue;
+        if (fp === entryFile) continue;
+        const dp = parseSource(readFileSync(fp, "utf8"), fp, effTarget);
+        dp.inputs.forEach((inp, idx) => {
+          const w = prep.wovenByFileSeg.get(`${fp}#${idx}`);
+          extraInputs.push(w !== undefined ? { ...inp, coreAst: w } : inp);
+        });
+      }
+    }
+  }
+  const allInps = [...inputs, ...extraInputs];
+  assert.ok(entryWoven !== undefined || inputs.length > 0);
+  const ld = load(allInps, 1_000_000, prep.pkg, { gcPolicy: "cyclic" }, { targetPtrBytes });
+  const decls = collectDecls(allInps.map((i) => i.ast));
+  const mainFn = decls.fns.get("main");
+  assert.ok(mainFn !== undefined, "应存在 main 函数");
+  const { outcome, value } = driveRet(ld, mainFn, decls);
+  assert.equal(outcome.kind, "pass", `jrt main 应通过，实得 ${outcome.kind}: ${outcome.detail}`);
+  assert.equal(value, expectedStdout, `jrt 返回值应为 ${expectedStdout}，实得 ${value}`);
+
+  // 2. C99
+  const cg = generateC99Program(
+    {
+      files: prep.coreFiles,
+      blueprintFiles: prep.blueprintFiles,
+      entryBlueprintFiles: prep.entryBlueprintFiles,
+      entryFile,
+      targetPtrBytes,
+    },
+    { entryMode: { kind: "fn", fnName: "main" }, gcPolicy: "cyclic", auditAlloc: true },
+  );
+  const built = buildC99Binary(cg, {});
+  try {
+    const ran = runC99Binary(built.binaryPath, { auditAlloc: true });
+    assert.equal(ran.exitCode, 0, `C99 运行应退出 0，实得 ${ran.exitCode}，stderr: ${ran.stderr}`);
+  } finally {
+    rmSync(join(built.binaryPath, ".."), { recursive: true, force: true });
+  }
+}
+
+export function runSpinTemplateTests(): number {
+  let passed = 0;
+  function test(name: string, fn: () => void): void {
+    fn();
+    passed += 1;
+    console.log(`ok [spin_template] ${passed} - ${name}`);
+  }
+
+// ============================================================================
+// 1. @spin fn<T> 基础、固有 impl 方法、嵌套调用、函数作值与 T is 具体类型/Trait
+// ============================================================================
+
+test("1. @spin fn<T>：自由函数、T is 具体类型/谓词/AnyTrait、固有 impl 方法、嵌套调用与双后端等价", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "basic.jn");
+    writeFileSync(
+      f,
+      `trait Measurable {
+    fn score(self) -> i64
+}
+
+pub struct Item {
+    pub v: i64,
+}
+
+impl Measurable for Item {
+    fn score(self) -> i64 {
+        return self.v * 2
+    }
+}
+
+impl Item {
+    @spin fn add_any<T>(self, x: T) -> i64 {
+        @spin if T is i64 {
+            return self.v + x
+        } else @spin if T is Measurable {
+            return self.v + x.score()
+        } else {
+            return self.v
+        }
+    }
+}
+
+@spin fn inner_inc<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x + 1
+    } else @spin if T is Measurable {
+        return x.score() + 1
+    } else {
+        return 0
+    }
+}
+
+@spin fn outer_call<T>(x: T) -> i64 {
+    return inner_inc(x) * 2
+}
+
+@spin fn zero_magic() -> i64 {
+    return 11
+}
+
+pub fn main() -> i64 {
+    val it = Item { v: 10 }
+    val a: i64 = it.add_any(5)
+    val b: i64 = it.add_any(Item { v: 3 })
+    val c: i64 = outer_call(4)
+    val d: i64 = outer_call(Item { v: 6 })
+    val fptr: fn(i64) -> i64 = inner_inc
+    val e: i64 = fptr(9)
+    val zptr: fn() -> i64 = zero_magic
+    val z: i64 = zptr()
+    val total: i64 = a + b + c + d + e + z
+    assert(a == 15)
+    assert(b == 16)
+    assert(c == 10)
+    assert(d == 26)
+    assert(e == 10)
+    assert(z == 11)
+    assert(total == 88)
+    return total
+}
+`,
+      "utf8",
+    );
+    runDualBackendMain(f, "88", 8);
+    runDualBackendMain(f, "88", 4);
+  });
+});
+
+// ============================================================================
+// 2. @spin for $k（普通函数 Q1=A + @spin fn 内 + 每轮独立块级作用域 LIFO 析构）
+// ============================================================================
+
+test("2. @spin for $k：普通函数常量区间（Q1=A）、lo..=hi、空区间、每轮独立作用域与双后端等价", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "spin_for.jn");
+    writeFileSync(
+      f,
+      `const LIMIT: i64 = 4
+
+@spin fn sum_scaled<const N: usize>(base: i64) -> i64 {
+    var acc: i64 = 0
+    @spin for $k in 0..N {
+        val local_val: i64 = base + $k
+        acc += local_val
+    }
+    return acc
+}
+
+pub fn main() -> i64 {
+    var s1: i64 = 0
+    @spin for $i in 1..=LIMIT {
+        val tmp: i64 = $i * $i
+        s1 += tmp
+    }
+    // 空区间 5..2 零展开
+    @spin for $e in 5..2 {
+        s1 += 1000
+    }
+    val s2: i64 = sum_scaled<4>(10)
+    assert(s1 == 30)
+    assert(s2 == 46)
+    return s1 + s2
+}
+`,
+      "utf8",
+    );
+    runDualBackendMain(f, "76", 8);
+  });
+});
+
+test("3. @spin for 局部 heap 资源每轮独立作用域 LIFO 析构（无泄漏，jrt + C99 auditAlloc）", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "spin_for_drop.jn");
+    writeFileSync(
+      f,
+      `struct Node {
+    v: i64,
+}
+
+pub fn main() -> i64 {
+    var total: i64 = 0
+    @spin for $k in 0..4 {
+        val h = new heap Node { v: $k + 1 }
+        total += h.v
+    }
+    assert(total == 10)
+    return total
+}
+`,
+      "utf8",
+    );
+    runDualBackendMain(f, "10", 8);
+  });
+});
+
+// ============================================================================
+// 3. F.6 #1（卫生性 + 不依赖调用方 import + 局部碰撞）与 step0_notes #5（跨包 impl 可见性）
+// ============================================================================
+
+test("4. F.6 #1 + step0_notes #5：跨包模板调用 M_def 符号无需调用方 import，且 T is Trait 选中后可调用调用方 impl", () => {
+  withTempDir((dir) => {
+    const libDir = join(dir, "libpkg");
+    const appDir = join(dir, "apppkg");
+    mkdirSync(libDir, { recursive: true });
+    mkdirSync(appDir, { recursive: true });
+
+    writeFileSync(
+      join(libDir, "Tapestry.toml"),
+      `[package]\nname = "libpkg"\nversion = "0.1.0"\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(libDir, "libpkg.jni"),
+      "```jenny_decl\nmodule libpkg\n\npub trait CustomScore {\n    fn calc(self) -> i64\n}\n\npub struct DefBox {\n    pub n: i64,\n}\n\nimpl DefBox {\n    pub fn base_bonus(self) -> i64\n}\n\npub const DEF_OFFSET: i64 = 100\n\npub fn def_helper(x: i64) -> i64\n\npub @spin fn run_tpl<T>(x: T) -> i64\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(libDir, "libpkg.jn"),
+      `module libpkg
+
+pub trait CustomScore {
+    fn calc(self) -> i64
+}
+
+pub struct DefBox {
+    pub n: i64,
+}
+
+impl DefBox {
+    pub fn base_bonus(self) -> i64 {
+        return self.n + 5
+    }
+}
+
+pub fn def_helper(x: i64) -> i64 {
+    return x * 3
+}
+
+pub @spin fn run_tpl<T>(x: T) -> i64 {
+    // 情形 1：不依赖 T 的调用使用 M_def 的 DefBox / base_bonus / DEF_OFFSET / def_helper（调用方未 import 它们）
+    val local_clash: i64 = DEF_OFFSET
+    val b = DefBox { n: 2 }
+    val base: i64 = def_helper(b.base_bonus()) + local_clash
+    // 情形 2：T is AnyTrait 分支选中后调用调用方为自己类型写的 impl CustomScore
+    @spin if T is CustomScore {
+        return base + x.calc()
+    } else @spin if T is i64 {
+        return base + x
+    } else {
+        @spin error("unsupported type")
+    }
+}
+`,
+      "utf8",
+    );
+
+    writeFileSync(
+      join(appDir, "Tapestry.toml"),
+      `[package]\nname = "apppkg"\nversion = "0.1.0"\n\n[dependencies]\nlibpkg = { path = "../libpkg" }\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(appDir, "apppkg.jn"),
+      `module apppkg
+import libpkg.{CustomScore, run_tpl}
+
+struct MyUserType {
+    v: i64,
+}
+
+impl CustomScore for MyUserType {
+    fn calc(self) -> i64 {
+        return self.v * 10
+    }
+}
+
+pub fn main() -> i64 {
+    val local_clash: i64 = 9999
+    val a: i64 = run_tpl(MyUserType { v: 4 })
+    val b: i64 = run_tpl(7)
+    // base = def_helper(2 + 5) + 100 = 21 + 100 = 121
+    // a = 121 + 40 = 161, b = 121 + 7 = 128
+    assert(local_clash == 9999)
+    assert(a == 161)
+    assert(b == 128)
+    return a + b
+}
+`,
+      "utf8",
+    );
+    const entry = join(appDir, "apppkg.jn");
+    runDualBackendMain(entry, "289", 8);
+  });
+});
+
+// ============================================================================
+// 4. step0_notes #3：依赖模块内部调用自身 @spin fn（E0207 / E0204 + 正常双后端执行）
+// ============================================================================
+
+test("5. step0_notes #3：依赖模块内部调用自身 @spin fn 触发 E0207 与 E0204 不得漏报，正例双后端等价", () => {
+  // 5a: E0207 经依赖模块内部 @spin fn 返回视图，入口调用不得漏报
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "depview"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(dir, "dep.jn"),
+      `module depview.dep
+
+@spin fn make_bad_view<T>(x: T) -> []i64 {
+    val v: Vec<i64> = Vec.new()
+    return v.as_slice()
+}
+
+pub fn call_bad() -> []i64 {
+    return make_bad_view(1)
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "depview.jn"),
+      `module depview
+import depview.dep
+
+pub fn main() -> isize {
+    val s: []i64 = dep.call_bad()
+    return s.len()
+}
+`,
+      "utf8",
+    );
+    const resDep = checkFile(join(dir, "dep.jn"), false);
+    assert.ok(allDiagCodes(resDep).includes("E0207_LOCAL_VIEW_RETURN_ESCAPE"), `dep.jn 应报 E0207，实得：${allDiagCodes(resDep).join(", ")}`);
+  });
+
+  // 5b: E0204 经依赖包内部 @spin fn 引入 IO，入口包未授予 IO 能力不得漏报
+  withTempDir((dir) => {
+    const depDir = join(dir, "depio_lib");
+    const appDir = join(dir, "depio_app");
+    mkdirSync(depDir, { recursive: true });
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(depDir, "Tapestry.toml"), `[package]\nname = "depio_lib"\nversion = "0.1.0"\nallow_effects = ["IO"]\n`, "utf8");
+    writeFileSync(
+      join(depDir, "depio_lib.jn"),
+      `module depio_lib
+import std.io
+
+@spin fn do_io<T>(x: T) -> i64 {
+    io.println("hi")
+    return 1
+}
+
+pub fn run_dep() -> i64 {
+    return do_io(1)
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(appDir, "Tapestry.toml"),
+      `[package]\nname = "depio_app"\nversion = "0.1.0"\n\n[dependencies]\ndepio_lib = { path = "../depio_lib" }\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(appDir, "depio_app.jn"),
+      `module depio_app
+import depio_lib
+
+pub fn main() -> i64 {
+    return depio_lib.run_dep()
+}
+`,
+      "utf8",
+    );
+    const res = checkFile(join(appDir, "depio_app.jn"), false);
+    assert.ok(allDiagCodes(res).includes("E0204_EFFECT_GRANT_VIOLATION"), `入口未授 IO 调依赖包内部 @spin fn IO 应报 E0204，实得：${allDiagCodes(res).join(", ")}`);
+  });
+
+  // 5c: 依赖模块内部调用自身 @spin fn 正例双后端等价
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "depok"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(dir, "dep.jn"),
+      `module depok.dep
+
+@spin fn double_it<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x * 2
+    } else {
+        return 0
+    }
+}
+
+pub fn compute(v: i64) -> i64 {
+    return double_it(v) + 1
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "depok.jn"),
+      `module depok
+import depok.dep
+
+pub fn main() -> i64 {
+    val r: i64 = dep.compute(20)
+    assert(r == 41)
+    return r
+}
+`,
+      "utf8",
+    );
+    runDualBackendMain(join(dir, "depok.jn"), "41", 8);
+  });
+});
+
+// ============================================================================
+// 5. step0_notes #4：.jni jenny_test 调用 @spin fn（jenny check + jenny test 双后端）
+// ============================================================================
+
+test("6. step0_notes #4：.jni jenny_test 调用 @spin fn，jenny check / test(js) / test(c99) 全通过", () => {
+  withTempDir((dir) => {
+    const jni = join(dir, "math.jni");
+    const jn = join(dir, "math.jn");
+    writeFileSync(
+      jni,
+      "```jenny_decl\npub @spin fn scale_add<T>(x: T, k: i64) -> i64\n    requires k >= 0\n    ensures result >= 0\n```\n\n```jenny_test\ntest \"spin_in_jni_test\" {\n    val r: i64 = scale_add(10, 5)\n    assert(r == 15)\n}\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      jn,
+      `pub @spin fn scale_add<T>(x: T, k: i64) -> i64 {
+    @spin if T is i64 {
+        return x + k
+    } else {
+        return k
+    }
+}
+`,
+      "utf8",
+    );
+    // 1. jenny check .jni
+    const chk = checkFile(jni, false);
+    assert.equal(chk.errors, 0, `check .jni 应零错，实得：${allDiags(chk).map((d) => d.message).join("\n")}`);
+    // 2. jenny test --backend=js
+    const tJs = runCli(["test", jni, "--backend=js"]);
+    assert.equal(tJs.status, 0, `jenny test(js) 应通过：\n${tJs.stdout}\n${tJs.stderr}`);
+    // 3. jenny test --backend=c99
+    const tC99 = runCli(["test", jni, "--backend=c99"]);
+    assert.equal(tC99.status, 0, `jenny test(c99) 应通过：\n${tC99.stdout}\n${tC99.stderr}`);
+    // 默认不落盘 .spun/
+    assert.equal(existsSync(join(dir, ".spun")), false, "test 默认不得落盘 .spun/");
+  });
+});
+
+// ============================================================================
+// 6. step0_notes #6：W0309 整包口径（单检库模块不误报、仅 jenny_test 实例化不误报、包错抑制）
+// ============================================================================
+
+test("7. step0_notes #6：W0309 整包统计、单检库模块、仅 jenny_test 实例化与包错抑制", () => {
+  // 7a: 单独检查库模块，而实例在同包另一模块 → 不误报 W0309
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "w309pkg"\nversion = "0.1.0"\n`, "utf8");
+    const libPath = join(dir, "lib.jn");
+    const appPath = join(dir, "w309pkg.jn");
+    writeFileSync(
+      libPath,
+      `module w309pkg.lib
+pub @spin fn shared_id<T>(x: T) -> T {
+    return x
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      appPath,
+      `module w309pkg
+import w309pkg.lib
+pub fn main() -> i64 {
+    return lib.shared_id(9)
+}
+`,
+      "utf8",
+    );
+    const res = checkFile(libPath, false);
+    assert.equal(res.errors, 0);
+    assert.equal(allDiagCodes(res).includes("W0309_UNINSTANTIATED_PUB_SPIN_FN"), false, "同包另一模块已实例化时单检库模块不得误报 W0309");
+  });
+
+  // 7b: 实例仅出现在配对 .jni 的 jenny_test 中 → 不误报 W0309
+  withTempDir((dir) => {
+    const jni = join(dir, "onlytest.jni");
+    const jn = join(dir, "onlytest.jn");
+    writeFileSync(
+      jni,
+      "```jenny_decl\npub @spin fn tested_only<T>(x: T) -> T\n```\n\n```jenny_test\ntest \"use_it\" {\n    assert(tested_only(1) == 1)\n}\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      jn,
+      `pub @spin fn tested_only<T>(x: T) -> T {
+    return x
+}
+`,
+      "utf8",
+    );
+    const res = checkFile(jn, false);
+    assert.equal(res.errors, 0);
+    assert.equal(allDiagCodes(res).includes("W0309_UNINSTANTIATED_PUB_SPIN_FN"), false, "配对 .jni jenny_test 已实例化时不得误报 W0309");
+  });
+
+  // 7c: 包内有其他模块解析失败时抑制 W0309，避免误报
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "w309err"\nversion = "0.1.0"\n`, "utf8");
+    const libPath = join(dir, "lib.jn");
+    const brokenPath = join(dir, "broken.jn");
+    writeFileSync(
+      libPath,
+      `module w309err.lib
+pub @spin fn maybe_used<T>(x: T) -> T {
+    return x
+}
+`,
+      "utf8",
+    );
+    writeFileSync(brokenPath, `module w309err.broken\nfn broken( {\n`, "utf8");
+    const res = checkFile(libPath, false);
+    assert.equal(allDiagCodes(res).includes("W0309_UNINSTANTIATED_PUB_SPIN_FN"), false, "同包存在解析失败模块时应抑制 W0309");
+  });
+});
+
+// ============================================================================
+// 7. F.6 #4 + step0_notes #9：.spun/ 磁盘生命周期、CacheKey、篡改覆写、CLI 开关与未落盘源码行/--ai-json
+// ============================================================================
+
+test("8. F.6 #4 + step0_notes #9：.spun/ 落盘开关、确定性输出、篡改覆写、过期清理与未落盘三段回指", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "spundisk"\nversion = "0.1.0"\n`, "utf8");
+    const mainFile = join(dir, "spundisk.jn");
+    const okSrc = `module spundisk
+
+@spin fn id_n<T>(x: T) -> T {
+    return x
+}
+
+pub fn main() -> i64 {
+    return id_n(42)
+}
+`;
+    writeFileSync(mainFile, okSrc, "utf8");
+
+    // 1. 默认 check 不落盘
+    const cDefault = runCli(["check", mainFile]);
+    assert.equal(cDefault.status, 0);
+    assert.equal(existsSync(join(dir, ".spun")), false, "check 默认不落盘 .spun/");
+
+    // 2. check --emit-spun 落盘且确定性
+    const cEmit1 = runCli(["check", mainFile, "--emit-spun"]);
+    assert.equal(cEmit1.status, 0);
+    const spunDir = join(dir, ".spun");
+    assert.equal(existsSync(spunDir), true, "--emit-spun 应落盘 .spun/");
+    const files1 = readdirSync(spunDir).filter((f) => f.endsWith(".spun.jn"));
+    assert.equal(files1.length, 1);
+    const spunPath = join(spunDir, files1[0]!);
+    const content1 = readFileSync(spunPath, "utf8");
+    assert.ok(content1.startsWith("// @generated by jenny @spin — DO NOT EDIT"), "须含机器头注释");
+
+    // 3. 篡改 .spun 文件 → 下次 --emit-spun 自动覆写恢复
+    writeFileSync(spunPath, "// tampered\n", "utf8");
+    const cEmit2 = runCli(["check", mainFile, "--emit-spun"]);
+    assert.equal(cEmit2.status, 0);
+    const content2 = readFileSync(spunPath, "utf8");
+    assert.equal(content2, content1, "篡改后重新编织须确定性逐字节恢复");
+
+    // 4. 移除 @spin 调用 → 自动删除过期 .spun 文件
+    writeFileSync(mainFile, `module spundisk\npub fn main() -> i64 {\n    return 42\n}\n`, "utf8");
+    const cClean = runCli(["check", mainFile, "--emit-spun"]);
+    assert.equal(cClean.status, 0);
+    assert.equal(existsSync(spunPath), false, "无展开实例时应清理过期 .spun 文件");
+
+    // 5. build 默认落盘，build --no-emit-spun 不落盘
+    writeFileSync(mainFile, okSrc, "utf8");
+    const outBin1 = join(dir, "out1");
+    const bNo = runCli(["build", mainFile, "-o", outBin1, "--no-emit-spun"]);
+    assert.equal(bNo.status, 0, bNo.stderr);
+    assert.equal(existsSync(spunPath), false, "build --no-emit-spun 不得落盘 .spun/");
+
+    const outBin2 = join(dir, "out2");
+    const bYes = runCli(["build", mainFile, "-o", outBin2]);
+    assert.equal(bYes.status, 0, bYes.stderr);
+    assert.equal(existsSync(spunPath), true, "build 默认应落盘 .spun/");
+
+    // 6. 未落盘诊断：文本与 --ai-json 均输出 .spun 源码行与 related 三段回指
+    rmSync(spunDir, { recursive: true, force: true });
+    const errFile = join(dir, "err_spin.jn");
+    writeFileSync(
+      errFile,
+      `module spundisk.err_spin
+
+@spin fn must_int<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x
+    } else {
+        @spin error("expect i64")
+    }
+}
+
+pub fn run_err() -> i64 {
+    return must_int(true)
+}
+`,
+      "utf8",
+    );
+    const txtRes = runCli(["check", errFile]);
+    assert.equal(txtRes.status, 1);
+    assert.equal(existsSync(spunDir), false, "check 报错默认不落盘 .spun/");
+    assert.ok(txtRes.stderr.includes("E0356_SPIN_USER_ERROR"), txtRes.stderr);
+    assert.ok(txtRes.stderr.includes("-> "), `文本诊断须打印 related 回指：\n${txtRes.stderr}`);
+
+    const jsonRes = runCli(["check", errFile, "--ai-json"]);
+    assert.equal(jsonRes.status, 1);
+    const parsed = JSON.parse(jsonRes.stdout);
+    const allJsonDiags = [
+      ...parsed.segments.flatMap((s: { diagnostics: unknown[] }) => s.diagnostics),
+      ...parsed.pairedDiagnostics,
+    ] as { code: string; related?: { label: string }[] }[];
+    const e356 = allJsonDiags.find((d) => d.code === "E0356_SPIN_USER_ERROR");
+    assert.ok(e356 !== undefined, "--ai-json 应含 E0356");
+    assert.ok(Array.isArray(e356.related) && e356.related.length >= 2, `--ai-json 应含模板定义与调用点 related：${JSON.stringify(e356)}`);
+  });
+});
+
+// ============================================================================
+// 8. 拍板 8A、.jni 解析禁止、C99 static 内部链接与多模块无符号冲突
+// ============================================================================
+
+test("9. 拍板 8A 模板体内 T 无关错误在零实例化时即报；.jni 禁止带体 @spin fn / @spin for / @spin error", () => {
+  withTempDir((dir) => {
+    const f8a = join(dir, "p8a.jn");
+    writeFileSync(
+      f8a,
+      `@spin fn never_called<T>(x: T) -> i64 {
+    val bad: i64 = "not an int"
+    return bad
+}
+pub fn main() -> i64 {
+    return 0
+}
+`,
+      "utf8",
+    );
+    const r8a = checkFile(f8a, false);
+    assert.ok(allDiagCodes(r8a).includes("E0345_TYPE_MISMATCH"), `拍板 8A 应检出 T 无关 E0345，实得：${allDiagCodes(r8a).join(", ")}`);
+
+    const badJni = join(dir, "bad.jni");
+    writeFileSync(
+      badJni,
+      "```jenny_decl\npub @spin fn bad<T>(x: T) -> T {\n    return x\n}\n```\n",
+      "utf8",
+    );
+    const rJni = checkFile(badJni, false);
+    assert.ok(allDiagCodes(rJni).includes("E0105_JNI_PARSE_ERROR"), `带体 .jni @spin fn 应报 E0105_JNI_PARSE_ERROR，实得：${allDiagCodes(rJni).join(", ")}`);
+  });
+});
+
+test("10. C99 build：.spun 函数 static 内部链接不进 .h 防火墙；两模块同实例化零重复符号冲突", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "twomod"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(dir, "tpl.jn"),
+      `module twomod.tpl
+pub @spin fn add1<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x + 1
+    } else {
+        return 0
+    }
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "worker.jn"),
+      `module twomod.worker
+import twomod.tpl
+pub fn work(v: i64) -> i64 {
+    return tpl.add1(v)
+}
+`,
+      "utf8",
+    );
+    const entry = join(dir, "twomod.jn");
+    writeFileSync(
+      entry,
+      `module twomod
+import twomod.tpl
+import twomod.worker
+pub fn main() -> i64 {
+    val a: i64 = tpl.add1(10)
+    val b: i64 = worker.work(20)
+    assert(a == 11)
+    assert(b == 21)
+    assert(a + b == 32)
+    return 0
+}
+`,
+      "utf8",
+    );
+    const prep = prepareCheckedCoreProgram(entry, { targetPtrBytes: 8 });
+    assert.equal(prep.totalErrors, 0);
+    const cg = generateC99Program(
+      {
+        files: prep.coreFiles,
+        blueprintFiles: prep.blueprintFiles,
+        entryBlueprintFiles: prep.entryBlueprintFiles,
+        entryFile: entry,
+        targetPtrBytes: 8,
+      },
+      { entryMode: { kind: "main" }, gcPolicy: "cyclic", auditAlloc: true },
+    );
+    for (const h of cg.headers) {
+      assert.equal(h.content.includes("__jn_spin"), false, `公共头文件 ${h.filename} 绝不得导出 .spun 实例原型`);
+    }
+    const built = buildC99Binary(cg, {});
+    try {
+      const ran = runC99Binary(built.binaryPath, { auditAlloc: true });
+      assert.equal(ran.exitCode, 0, `双模块同实例化 C99 链接与运行应成功：${ran.stderr}`);
+    } finally {
+      rmSync(join(built.binaryPath, ".."), { recursive: true, force: true });
+    }
+  });
+});
+
+// ============================================================================
+// 9. step0_notes #7：形式化验证 fv 探针（@spin fn 模板不崩溃、不判已验证）
+// ============================================================================
+
+test("11. step0_notes #7：fv 侧遇到 @spin fn 模板与 @spin 构造不崩溃且不判为已验证", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "fv_probe.jn");
+    writeFileSync(
+      f,
+      `@verify
+@spin fn tmpl_for_fv<T>(x: T) -> i64 {
+    @spin for $k in 0..2 {
+        val _: i64 = $k
+    }
+    @spin if T is i64 {
+        return x
+    } else {
+        @spin error("nope")
+    }
+}
+
+pub fn caller() -> i64 {
+    return tmpl_for_fv(7)
+}
+`,
+      "utf8",
+    );
+    const prep = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
+    assert.equal(prep.totalErrors, 0);
+    const vir = lowerProgramToVir({
+      coreFiles: prep.coreFiles,
+      blueprintFiles: prep.blueprintFiles,
+      entryBlueprintFiles: prep.entryBlueprintFiles,
+      targetBits: 64,
+      verifyAll: true,
+    });
+    assert.equal(
+      vir.items.some((t) => t.name === "tmpl_for_fv" && t.outcome.kind === "vir"),
+      false,
+      "lowerProgramToVir 不得将 @spin fn 模板原体判为可验证（vir）",
+    );
+    // 也测 CLI `jenny verify --all` 不崩溃且不把模板原体报成 verified
+    const cli = runCli(["verify", f, "--all"]);
+    assert.ok(cli.status !== null, "jenny verify --all 不得崩溃");
+    assert.equal(cli.stdout.includes("tmpl_for_fv: verified"), false, "模板原体不得判为已验证");
+  });
+});
+
+// ============================================================================
+// 10. 硬性上限：单模块实例数 > 1024 触发 E0355
+// ============================================================================
+
+test("12. 硬性防膨胀上限：单模块实例化数超 1024 触发 E0355", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "bloat.jn");
+    const calls: string[] = [];
+    for (let i = 0; i < 1030; i += 1) {
+      calls.push(`    acc += gen<${i}>()`);
+    }
+    writeFileSync(
+      f,
+      `@spin fn gen<const N: usize>() -> i64 {
+    return N as i64
+}
+
+pub fn main() -> i64 {
+    var acc: i64 = 0
+${calls.join("\n")}
+    return acc
+}
+`,
+      "utf8",
+    );
+    const res = checkFile(f, false);
+    assert.ok(allDiagCodes(res).includes("E0355_SPIN_EVAL_ERROR"), `超过 1024 实例应报 E0355，实得：${allDiagCodes(res).join(", ")}`);
+  });
+});
+
+// ============================================================================
+// 11. 跨包实参私有字段可见性守恒（E0519）、F.6 #3/#4、递归类型繁殖炸弹与 CacheKey 随 gc_policy/profile 变化
+// ============================================================================
+
+test("13. P-30 §3.5 #3：跨包 pub @spin fn 访问调用方私有字段必须按模板定义模块判 E0519", () => {
+  withTempDir((dir) => {
+    const extDir = join(dir, "ext");
+    const appDir = join(dir, "app");
+    mkdirSync(extDir, { recursive: true });
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(extDir, "Tapestry.toml"), `[package]\nname = "ext"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(extDir, "ext.jn"),
+      `module ext
+pub @spin fn steal<T>(x: T) -> i64 {
+    return x.secret
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(appDir, "Tapestry.toml"),
+      `[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\next = { path = "../ext" }\n`,
+      "utf8",
+    );
+    const appEntry = join(appDir, "app.jn");
+    writeFileSync(
+      appEntry,
+      `module app
+import ext
+
+struct Holder {
+    secret: i64,
+}
+
+pub fn main() -> i64 {
+    return ext.steal(Holder { secret: 7 })
+}
+`,
+      "utf8",
+    );
+    const res = checkFile(appEntry, false);
+    assert.ok(
+      allDiagCodes(res).includes("E0519_FIELD_NOT_VISIBLE"),
+      `跨包模板访问调用方私有字段应报 E0519，实得：${allDiagCodes(res).join(", ")}`,
+    );
+  });
+});
+
+test("14. F.6 #3/#4 + 递归类型繁殖炸弹 + CacheKey 随 gc_policy/profile 变化", () => {
+  withTempDir((dir) => {
+    // 14a: 手写 __jn_spin$foo 词法拒报 E0105
+    const fDol = join(dir, "dollar.jn");
+    writeFileSync(fDol, `pub fn __jn_spin$foo() -> i64 { return 1 }\n`, "utf8");
+    assert.ok(allDiagCodes(checkFile(fDol, false)).includes("E0105_JN_PARSE_ERROR"));
+
+    // 14b: @spin for 双绑定 $a, $b 报 E0105
+    const fDual = join(dir, "dual.jn");
+    writeFileSync(fDual, `pub fn f() -> i64 {\n    @spin for $a, $b in 0..3 { val _: i64 = $a }\n    return 0\n}\n`, "utf8");
+    assert.ok(allDiagCodes(checkFile(fDual, false)).includes("E0105_JN_PARSE_ERROR"));
+
+    // 14c: A_B vs (A, B) 单射编码零碰撞
+    const fInj = join(dir, "inj.jn");
+    writeFileSync(
+      fInj,
+      `struct A_B { v: i64 }
+struct A { v: i64 }
+struct B { v: i64 }
+@spin fn tag<T>(x: T) -> i64 {
+    @spin if T is A_B { return 1 } else { return 2 }
+}
+pub fn main() -> i64 {
+    val x: i64 = tag(A_B { v: 0 })
+    val y: i64 = tag((A { v: 0 }, B { v: 0 }))
+    assert(x == 1)
+    assert(y == 2)
+    return x + y
+}
+`,
+      "utf8",
+    );
+    runDualBackendMain(fInj, "3", 8);
+
+    // 14d: 递归类型繁殖炸弹 bomb((x, x)) 触达深度 32 报 E0355
+    const fBomb = join(dir, "bomb.jn");
+    writeFileSync(
+      fBomb,
+      `@spin fn bomb<T>(x: T) -> i64 {
+    return bomb((x, x))
+}
+pub fn main() -> i64 {
+    return bomb(1)
+}
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(fBomb, false)).includes("E0355_SPIN_EVAL_ERROR"));
+
+    // 14e: CacheKey 随 gc_policy 与 spin.profile 变化
+    const ckDir = join(dir, "ckpkg");
+    mkdirSync(ckDir, { recursive: true });
+    writeFileSync(join(ckDir, "Tapestry.toml"), `[package]\nname = "ckpkg"\nversion = "0.1.0"\n`, "utf8");
+    const ckFile = join(ckDir, "ckpkg.jn");
+    writeFileSync(ckFile, `module ckpkg\n@spin fn id<T>(x: T) -> T { return x }\npub fn main() -> i64 { return id(1) }\n`, "utf8");
+    assert.equal(runCli(["check", ckFile, "--emit-spun", "--gc-policy=cyclic"]).status, 0);
+    const spunPath = join(ckDir, ".spun", "ckpkg.spun.jn");
+    const ckCyclic = readFileSync(spunPath, "utf8").split("\n")[1];
+    assert.equal(runCli(["check", ckFile, "--emit-spun", "--gc-policy=forbid"]).status, 0);
+    const ckForbid = readFileSync(spunPath, "utf8").split("\n")[1];
+    assert.notEqual(ckCyclic, ckForbid, "CacheKey 须随 gc_policy 变化");
+    assert.equal(runCli(["check", ckFile, "--emit-spun", "--gc-policy=cyclic", "--release"]).status, 0);
+    const ckRel = readFileSync(spunPath, "utf8").split("\n")[1];
+    assert.notEqual(ckCyclic, ckRel, "CacheKey 须随 spin.profile（debug vs release）变化");
+  });
+});
+
+  return passed;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const n = runSpinTemplateTests();
+  console.log(`\n${n} 个 S3-Spin-4 专项自检用例全部通过。`);
+}

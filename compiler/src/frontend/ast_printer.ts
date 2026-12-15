@@ -302,6 +302,9 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
     case "IdentExpr":
       s = e.name;
       break;
+    case "MetaIdentExpr":
+      s = `$${e.name}`;
+      break;
     case "SelfExpr":
       s = "self";
       break;
@@ -338,7 +341,7 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
       break;
     }
     case "CallExpr":
-      s = `${printExpr(e.callee, BP_POSTFIX, ind)}(${printCallArgs(e.args, ind)})`;
+      s = `${printExpr(e.callee, BP_POSTFIX, ind)}${e.typeArgs && e.typeArgs.length > 0 ? `<${e.typeArgs.map(printType).join(", ")}>` : ""}(${printCallArgs(e.args, ind)})`;
       break;
     case "IndexExpr":
       s = `${printExpr(e.target, BP_POSTFIX, ind)}[${printExpr(e.index, 0, ind)}]`;
@@ -429,7 +432,7 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
             : ` else ${printExpr(e.elseBranch, 0, ind)}`;
         }
       } else {
-        s = `@spin for ${e.forVar ?? "_"} in ${printCond(e.forIter!, ind)} ${printBlock(e.then, ind)}`;
+        s = `@spin for $${e.forVar ?? "_"} in ${printCond(e.forIter!, ind)} ${printBlock(e.then, ind)}`;
       }
       break;
     }
@@ -497,6 +500,8 @@ function printStmt(stmt: Stmt, ind: string): string {
       return `${ind}${printLValue(stmt.target, ind)} ${stmt.op} ${printExpr(stmt.value, 0, ind)}`;
     case "DropStmt":
       return `${ind}drop ${printExpr(stmt.target, BP_POSTFIX, ind)}`;
+    case "SpinErrorStmt":
+      return `${ind}@spin error(${stmt.message})`;
     case "AnnotatedStmt":
       return `${ind}${printAttrs([stmt.attr]).trimEnd()}\n${printStmt(stmt.stmt, ind)}`;
     case "GuardStmt":
@@ -634,7 +639,7 @@ function printLoopClauses(
 
 /** FnHeader（含契约与 decreases 换行布局）+ 可选块体；trait 方法无块 = 纯签名 */
 function printFnDecl(d: Extract<TopDecl, { kind: "FnDecl" }>, ind: string): string {
-  let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${d.isConst ? "const " : ""}${d.isIter ? "iter " : ""}${d.isAsync ? "async " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
+  let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${d.isSpin ? "@spin " : ""}${d.isConst ? "const " : ""}${d.isIter ? "iter " : ""}${d.isAsync ? "async " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
   head += `(${printParams(d.params, d.variadic, ind)})`;
   if (d.ret !== null) head += ` -> ${printReturnSpec(d.ret)}`;
   if (d.mask !== null) head += ` mask [${d.mask.join(", ")}]`;
@@ -726,13 +731,6 @@ function printTopDecl(d: TopDecl, ind: string): string {
     }
     case "StaticDecl":
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}static ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
-    case "SpinFnDecl": {
-      let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}@spin fn ${d.name}${printTypeParams(d.typeParams)}(${printParams(d.params, d.variadic, ind)})`;
-      if (d.ret !== null) head += ` -> ${printReturnSpec(d.ret)}`;
-      const lines = [head, ...d.contracts.map((c) => printContract(c, `${ind}    `))];
-      lines[lines.length - 1] += ` ${printBlock(d.body, lines.length > 1 ? `${ind}    ` : ind)}`;
-      return lines.join("\n");
-    }
     case "SpinIfDecl":
       return printSpinIfDecl(d, ind);
     case "BlueprintAssert": {

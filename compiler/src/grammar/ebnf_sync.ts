@@ -176,9 +176,6 @@ const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["NewHead", "heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）"],
   ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
   ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],
-  ["SpinDecl", "@spin fn 模板函数 deferred（留待 S3-Spin-4 放开）；TopSpinIf 现行"],
-  ["SpinExpr", "@spin for 编译期循环展开 deferred（留待 S3-Spin-4 放开）；SpinIfExpr 静态/平台现行"],
-  ["SpinIfExpr", "第二类泛型谓词 T is <Pred> deferred（留待 S3-Spin-2 放开）；第一类静态/平台现行"],
 ]);
 
 /**

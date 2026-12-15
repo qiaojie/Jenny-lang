@@ -1,13 +1,13 @@
 // case: E0109-N18
-// spec: R19 §4、R14 附录 A
+// spec: R19 §2.5（2026-12-15 S3-Spin-4 放开 @spin fn 后，本例改测仍受门禁的 @spin if typeid<T>() 条件）
 // expect: E0109
 // mode: run
 // milestone: M5
 
-pub @spin fn exported_add(a: i64, b: i64) -> i64 {
-    return a + b
-}
-
 pub fn r1() -> i64 {
-    return 0
+    @spin if typeid<i64>() == 0 {
+        return 1
+    } else {
+        return 0
+    }
 }

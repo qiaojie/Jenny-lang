@@ -1,10 +1,10 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；
-> 真值源：`docs/design/specs/reference/14_grammar_reference.md`（sha256 前 12 位: 0a240f478c87）。
+> 真值源：`docs/design/specs/reference/14_grammar_reference.md`（sha256 前 12 位: 3da024e128f5）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。
 
-- 产生式总数：**155**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
+- 产生式总数：**157**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
 - vnext（整个 deferred）产生式：`DelegateClause`、`NewHeadRecovery`
 - 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：
   - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；
@@ -191,11 +191,13 @@
 
 | 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `SpinDecl` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `SpinDecl` | mvp | — | ✅ | — | — | — |
+| `SpinFnDecl` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TopSpinIf` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TopDeclBlock` | mvp | — | ✅ | ✅ | ✅ | — |
-| `SpinExpr` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `SpinExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `SpinIfExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `SpinErrorStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 | `BlueprintTest` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.8 词法元素（示意）
@@ -221,8 +223,6 @@
 - `NewHead`（部分）：`new` 的 shared 类型头 deferred（随 next/02 卷回归）
 - `NewHeadRecovery`（整个）：弱引用 / guard / 外来指针不能经 new 创建（new 提案 §2.3）
 - `PostfixOp`（部分）：`.await` 后缀 deferred（随 next/02 并发卷回归）
-- `SpinDecl`（部分）：`@spin fn` 编译期过程宏暂未在当前版本开放（R19 §4，留待 S3-Spin-4）
-- `SpinExpr`（部分）：`@spin for` 编译期循环暂未在当前版本开放（R19 §4，留待 S3-Spin-4）
 
 ## 规范注释与门禁对照
 
@@ -237,9 +237,6 @@
 - `NewHead`：规范注释“heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）”；有门禁规则
 - `PostfixOp`：规范注释“".await" 后缀 deferred（行内注释）”；有门禁规则
 - `ScalarType`：规范注释“i128 / u128 / f16 deferred（尾注）”；**没有门禁规则**
-- `SpinDecl`：规范注释“@spin fn 模板函数 deferred（留待 S3-Spin-4 放开）；TopSpinIf 现行”；有门禁规则
-- `SpinExpr`：规范注释“@spin for 编译期循环展开 deferred（留待 S3-Spin-4 放开）；SpinIfExpr 静态/平台现行”；有门禁规则
-- `SpinIfExpr`：规范注释“第二类泛型谓词 T is <Pred> deferred（留待 S3-Spin-2 放开）；第一类静态/平台现行”；**没有门禁规则**
 
 ## 已知留白与白名单（ebnf_sync 内置，附规范出处）
 

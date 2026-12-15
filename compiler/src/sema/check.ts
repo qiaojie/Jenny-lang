@@ -8,8 +8,8 @@
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
-import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
-import type { CallInst, ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import { moduleKeyOf, pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
+import type { CallInst, FnDecl, ModuleFile as CoreModuleFile, SpunFnOrigin } from "../core/ast.ts";
 import { NON_CHILD_KEYS, withStampRollback } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
@@ -20,11 +20,13 @@ import { skipMark, skipRollback } from "../verify/skip_audit.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls, checkPrivateInBlueprint } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
+import { buildIndex } from "../verify/decl_check/decl_index.ts";
+import { FIX, W0309 } from "../verify/decl_check/codes.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
-import { buildVisibleImplFilter, checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
+import { buildVisibleImplFilter, checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type ImplVisibilityFilter, type LoadedModule, type LoadedPackage } from "../module/package.ts";
 import { inferEffects, inferSingle, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
 import { checkSpecPurity, hasSpecClauses } from "../verify/spec_purity.ts";
 import { resolve as resolvePath } from "node:path";
@@ -39,6 +41,9 @@ import {
 import { checkUnsafeBoundary } from "../verify/ffi/index.ts";
 import { assertNoUnprunedSpinIf, checkSpinIfInBlueprint, hasAnySpinIf, pruneSpinModule } from "./spin_prune.ts";
 import { resolveTargetConfig, type TargetConfigOverrides } from "./target_config.ts";
+import { attachSpunRelatedSpans, weaveSpinModule, type SpunFileOutput } from "./spin_weaver.ts";
+import { resolveImplTargetType } from "./type_subst.ts";
+import { nomName } from "./type_names.ts";
 
 export type { GcPolicyOptions, SemaDiagnostic, TargetConfigOverrides };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
@@ -67,6 +72,21 @@ export interface CheckReport {
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
   /** 有包图时本次检查的效果推导结果（D133：含 dropCalls / typeDropEff，单测读它） */
   readonly effects?: EffectReport;
+  /** S3-Spin-4：编织 `.spun` 具体实例后的入口模块 Core AST（无实例时同原 core） */
+  readonly wovenCore?: CoreModuleFile;
+  /** S3-Spin-4：依赖模块/同包模块编织 `.spun` 后的 Core AST 覆写表（供 jrt / C99 / 效果推导消费） */
+  readonly wovenDepCores?: ReadonlyMap<LoadedModule, CoreModuleFile>;
+  /** S3-Spin-4：本次编织产出的 `.spun` 文件清单 */
+  readonly spunFiles?: readonly SpunFileOutput[];
+  /** S3-Spin-4：内存态 `.spun` 源码表（供未落盘场景诊断行渲染） */
+  readonly spunSourcesByPath?: ReadonlyMap<string, string>;
+}
+
+export interface SpinWeaveOptions {
+  /** 是否将 `.spun/` 产物落盘（进程内 API 默认 false；`jenny build` 默认 true；`check`/`run`/`test` 经 `--emit-spun` 开启） */
+  readonly emitSpunToDisk?: boolean;
+  /** 落盘项目根目录（有清单时默认 `pkg.rootDir`） */
+  readonly projectRoot?: string;
 }
 
 export function checkModule(
@@ -79,8 +99,9 @@ export function checkModule(
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
   preSemaDiags?: readonly SemaDiagnostic[],
+  spinWeaveOpts?: SpinWeaveOptions,
 ): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes, targetOverrides, preSemaDiags).diagnostics;
+  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes, targetOverrides, preSemaDiags, spinWeaveOpts).diagnostics;
 }
 
 export function checkModuleReport(
@@ -93,6 +114,7 @@ export function checkModuleReport(
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
   preSemaDiags?: readonly SemaDiagnostic[],
+  spinWeaveOpts?: SpinWeaveOptions,
 ): CheckReport {
   const effectiveTarget =
     pkg?.targetConfig ??
@@ -185,8 +207,79 @@ export function checkModuleReport(
   // 入口模块的事实来自主遍与本模块蓝图默认体那一遍（被检文件另解析的物理坐标语法树），按位置键对到包内入口语法树（§10.2 v2 修订）
   const entryFacts: FnDropFacts[] = [];
   const harvested: LoadedModule[] = [];
+  // S3-Spin-4：跨模块 `.spun` 编织产物、全包实例化计数（W0309）、诊断回指与内存态源码
+  const wovenDepCores = new Map<LoadedModule, CoreModuleFile>();
+  const allInstantiatedTemplates = new Set<string>();
+  const spunFiles: SpunFileOutput[] = [];
+  const allSpunOriginsByPath = new Map<string, readonly SpunFnOrigin[]>();
+  const allSpunSourcesByPath = new Map<string, string>();
+  const emitSpunToDisk = spinWeaveOpts?.emitSpunToDisk === true;
+  const effectiveProjectRoot = spinWeaveOpts?.projectRoot ?? pkg?.rootDir;
+  const entryPkgId = pkg?.entry?.pkgId ?? "";
+  let pkgW0309Incomplete = false;
+
+  const modByKeyMap = new Map<string, LoadedModule>();
+  if (pkg !== null) {
+    for (const m of pkg.modules) {
+      modByKeyMap.set(m.pkgModKey, m);
+      modByKeyMap.set(moduleKeyOf(coreOf(m.file)), m);
+    }
+  }
+  const implFilterForMod = (mk: string): ImplVisibilityFilter | undefined => {
+    if (pkg === null) return undefined;
+    const hit = modByKeyMap.get(mk);
+    return hit !== undefined ? buildVisibleImplFilter(pkg, hit) : undefined;
+  };
+  const mergeSpunMeta = (w: ReturnType<typeof weaveSpinModule>): void => {
+    for (const k of w.instantiatedTemplateKeys) allInstantiatedTemplates.add(k);
+    if (w.spunFile !== null) spunFiles.push(w.spunFile);
+    for (const [p, os] of w.spunOriginsByPath) allSpunOriginsByPath.set(p, os);
+    for (const [p, s] of w.spunSourcesByPath) allSpunSourcesByPath.set(p, s);
+  };
+  const probeBpTestInstantiations = (
+    bpTest: CoreModuleFile,
+    bpDecls: readonly CoreModuleFile[],
+    subMods: readonly CoreModuleFile[],
+    loadedForTest: readonly CoreModuleFile[],
+    implFiles: readonly CoreModuleFile[],
+    filter: ImplVisibilityFilter | undefined,
+  ): void => {
+    const mark = skipMark();
+    try {
+      withStampRollback(() => {
+        const tExt = [...bpDecls, ...subMods];
+        const tRes = resolveModule(bpTest, bpDecls, loadedForTest, scope, true);
+        const tDecl = checkDeclRulesWithIndex(bpTest, tExt, null, tRes.diagnostics, tRes.declRefs, pkgLabels, [bpTest, ...tExt], allowVnext, filter, effectivePtrBytes, implFiles);
+        const tWeave = weaveSpinModule({
+          core: bpTest,
+          blueprints: bpDecls,
+          allExternalDecls: tExt,
+          loadedModules: loadedForTest,
+          templateImplFiles: implFiles,
+          idx: tDecl.idx,
+          declRefs: tRes.declRefs,
+          target: effectiveTarget,
+          scope,
+          pkgLabels,
+          nameFiles: [bpTest, ...tExt],
+          allowVnext,
+          emitSpunToDisk: false,
+          entryImplFilter: filter,
+          implFilterForMod,
+          allVisibleFiles: allPkgCores.length > 0 ? allPkgCores : [bpTest, ...tExt],
+        });
+        for (const k of tWeave.instantiatedTemplateKeys) allInstantiatedTemplates.add(k);
+      });
+    } finally {
+      skipRollback(mark);
+    }
+  };
+
   for (const dep of depMods) {
-    if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) continue;
+    if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) {
+      if (dep.pkgId === entryPkgId) pkgW0309Incomplete = true;
+      continue;
+    }
     harvested.push(dep);
     const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
     const depImplFilter = buildVisibleImplFilter(pkg!, dep);
@@ -213,15 +306,53 @@ export function checkModuleReport(
       // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
       // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
       const depSubImpls = collectImportedModules(pkg!, dep).flatMap((m) => (m.implFile != null ? [coreOf(m.implFile)] : []));
-      const depIdx = !typedCore.has(depImpl)
-        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes, depSubImpls).idx
+      const depDeclRes = !typedCore.has(depImpl)
+        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes, depSubImpls)
         : undefined;
+      if (dep.pkgId === entryPkgId && depDeclRes !== undefined && depDeclRes.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) {
+        pkgW0309Incomplete = true;
+      }
+      const depIdxForWeave = depDeclRes?.idx ?? buildIndex([depImpl, ...depExtDecls], pkgLabels, nameFiles, depImplFilter, effectivePtrBytes, depSubImpls);
+      // step0_notes #3：依赖模块内部调用自己的 `@spin fn` 时同样先纺纱再推导 FlowImpl、析构事实与效果
+      const depWeave = weaveSpinModule({
+        core: depImpl,
+        blueprints: depBp,
+        allExternalDecls: depExtDecls,
+        loadedModules: depLoaded,
+        templateImplFiles: [depImpl, ...depSubImpls],
+        idx: depIdxForWeave,
+        declRefs: depRes.declRefs,
+        target: effectiveTarget,
+        scope,
+        pkgLabels,
+        nameFiles,
+        allowVnext: false,
+        emitSpunToDisk,
+        projectRoot: effectiveProjectRoot,
+        moduleDiskName: dep.module || undefined,
+        entryImplFilter: depImplFilter,
+        implFilterForMod,
+        allVisibleFiles: allPkgCores,
+      });
+      mergeSpunMeta(depWeave);
+      const activeDepImpl = depWeave.didWeave ? depWeave.wovenCore : depImpl;
+      const activeDepRes = depWeave.didWeave ? depWeave.wovenResolved! : depRes;
+      const activeDepIdx = depWeave.didWeave ? depWeave.wovenDeclRes!.idx : depDeclRes?.idx;
+      if (depWeave.didWeave) {
+        wovenDepCores.set(dep, activeDepImpl);
+        for (const d of depWeave.diagnostics) depSpinDiags.push(d);
+      }
       const depOwn = checkOwnership(
-        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
+        buildBorrowCfg(activeDepImpl, activeDepRes.opaque, depExtDecls, activeDepRes.declRefs, nameFiles, pkgLabels, activeDepIdx, depImplFilter),
         externalImpls,
+        undefined,
+        depWeave.w0203ExemptSpans,
       );
       for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
       dropFacts.push(...depOwn.dropFacts);
+      if (dep.pkgId === entryPkgId && dep.bpTestFile != null) {
+        probeBpTestInstantiations(coreOf(dep.bpTestFile), depBp, depSubMods, depLoaded, [depImpl, ...depSubImpls], depImplFilter);
+      }
     }
   }
   const entryImplFilter = pkg !== null && pkg.entry !== null ? buildVisibleImplFilter(pkg, pkg.entry) : undefined;
@@ -247,8 +378,13 @@ export function checkModuleReport(
   if (pkg !== null) {
     for (const m of pkg.modules) {
       if (harvested.includes(m) || m === pkg.entry) continue;
-      if (m.parseDiags !== undefined && m.parseDiags.length > 0) { moduleStatus.push({ module: m, status: "reported" }); continue; }
+      if (m.parseDiags !== undefined && m.parseDiags.length > 0) {
+        if (m.pkgId === entryPkgId) pkgW0309Incomplete = true;
+        moduleStatus.push({ module: m, status: "reported" });
+        continue;
+      }
       if ([m.file, m.implFile, m.bpFile].some((f) => f != null && moduleGateDiags(f).length > 0)) {
+        if (m.pkgId === entryPkgId) pkgW0309Incomplete = true;
         moduleStatus.push({ module: m, status: "gated" });
         continue;
       }
@@ -256,8 +392,9 @@ export function checkModuleReport(
       const bpRaw = m.bpFile != null ? coreOf(m.bpFile) : null;
       const runImpl = implCore !== null;
       const runBp = bpRaw !== null && hasTraitDefaultBody(bpRaw);
-      if (!runImpl && !runBp) continue;
+      if (!runImpl && !runBp && m.bpTestFile == null) continue;
       const subMods = collectImportedModules(pkg, m).map((x) => coreOf(x.file));
+      const subImpls = collectImportedModules(pkg, m).flatMap((x) => (x.implFile != null ? [coreOf(x.implFile)] : []));
       const mImplFilter = buildVisibleImplFilter(pkg, m);
       const loaded = allPkgCores.filter((f) => f !== coreOf(m.file));
       const mark = skipMark();
@@ -278,15 +415,47 @@ export function checkModuleReport(
             const ext = [...bp, ...subMods];
             const names = [implCore!, ...ext];
             const res = resolveModule(implCore!, bp, loaded, scope);
-            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter, effectivePtrBytes) : undefined;
+            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter, effectivePtrBytes, subImpls) : undefined;
             if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
-            dropFacts.push(...checkOwnership(buildBorrowCfg(implCore!, res.opaque, ext, res.declRefs, names, pkgLabels, dr?.idx, mImplFilter), new Map(externalImpls)).dropFacts);
+            const mIdxForWeave = dr?.idx ?? buildIndex([implCore!, ...ext], pkgLabels, names, mImplFilter, effectivePtrBytes, subImpls);
+            // step0_notes #3 & #6：补齐遍同样纺纱，确保析构事实/效果完整并统计同包其他模块对入口 pub @spin fn 的实例化
+            const mWeave = weaveSpinModule({
+              core: implCore!,
+              blueprints: bp,
+              allExternalDecls: ext,
+              loadedModules: loaded,
+              templateImplFiles: [implCore!, ...subImpls],
+              idx: mIdxForWeave,
+              declRefs: res.declRefs,
+              target: effectiveTarget,
+              scope,
+              pkgLabels,
+              nameFiles: names,
+              allowVnext: false,
+              emitSpunToDisk: false,
+              entryImplFilter: mImplFilter,
+              implFilterForMod,
+              allVisibleFiles: allPkgCores,
+            });
+            for (const k of mWeave.instantiatedTemplateKeys) allInstantiatedTemplates.add(k);
+            const activeMCore = mWeave.didWeave ? mWeave.wovenCore : implCore!;
+            const activeMRes = mWeave.didWeave ? mWeave.wovenResolved! : res;
+            const activeMIdx = mWeave.didWeave ? mWeave.wovenDeclRes!.idx : dr?.idx;
+            if (mWeave.didWeave) wovenDepCores.set(m, activeMCore);
+            dropFacts.push(...checkOwnership(buildBorrowCfg(activeMCore, activeMRes.opaque, ext, activeMRes.declRefs, names, pkgLabels, activeMIdx, mImplFilter), new Map(externalImpls), undefined, mWeave.w0203ExemptSpans).dropFacts);
+          }
+          if (m.pkgId === entryPkgId && m.bpTestFile != null) {
+            const bp = bpRaw !== null ? [bpRaw] : [];
+            probeBpTestInstantiations(coreOf(m.bpTestFile), bp, subMods, loaded, [...(implCore !== null ? [implCore] : []), ...subImpls], mImplFilter);
           }
         });
       } finally {
         skipRollback(mark);
       }
-      if (reported) moduleStatus.push({ module: m, status: "reported" });
+      if (reported) {
+        if (m.pkgId === entryPkgId) pkgW0309Incomplete = true;
+        moduleStatus.push({ module: m, status: "reported" });
+      }
     }
   }
   const resolved = resolveModule(core, coreBps, loadedModules, scope);
@@ -307,7 +476,64 @@ export function checkModuleReport(
   }
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
   const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes, constFnImplFiles);
-  const declDiags = declRes.diagnostics;
+  // S3-Spin-4（第 4 步）：展开主模块/jenny_test 的 `@spin fn` 调用点与函数作值点，二次解析与单次定型 `.spun` 具体实例
+  const entryWeave = weaveSpinModule({
+    core,
+    blueprints: coreBps,
+    allExternalDecls,
+    loadedModules,
+    templateImplFiles: constFnImplFiles,
+    idx: declRes.idx,
+    declRefs: resolved.declRefs,
+    target: effectiveTarget,
+    scope,
+    pkgLabels,
+    nameFiles,
+    allowVnext,
+    emitSpunToDisk,
+    projectRoot: effectiveProjectRoot,
+    moduleDiskName: (() => {
+      const base = pkg?.entry?.module || fileStem || undefined;
+      if (base === undefined) return undefined;
+      return isJniFile ? `${base}_test` : base;
+    })(),
+    entryImplFilter,
+    implFilterForMod,
+    allVisibleFiles: allPkgCores.length > 0 ? allPkgCores : [core, ...allExternalDecls],
+  });
+  mergeSpunMeta(entryWeave);
+  if (!isJniFile && pkg !== null && pkg.entry !== null && pkg.entry.bpTestFile != null) {
+    // step0_notes #6：统计配对 `.jni` `jenny_test` 中的 `pub @spin fn` 实例化，避免对仅有蓝图测试实例的模板误报 W0309
+    probeBpTestInstantiations(
+      coreOf(pkg.entry.bpTestFile),
+      [core, ...coreBps],
+      externalDecls,
+      loadedModules,
+      [core, ...constFnImplFiles],
+      entryImplFilter,
+    );
+  }
+  const activeCore = entryWeave.didWeave ? entryWeave.wovenCore : core;
+  const activeResolved = entryWeave.didWeave ? entryWeave.wovenResolved! : resolved;
+  const activeDeclIdx = entryWeave.didWeave ? entryWeave.wovenDeclRes!.idx : declRes.idx;
+  const activeNameFiles = entryWeave.didWeave ? [activeCore, ...allExternalDecls] : nameFiles;
+  if (entryWeave.didWeave && pkg !== null && pkg.entry !== null) {
+    wovenDepCores.set(pkg.entry, activeCore);
+  }
+  // 合并第 3 步（严格调用方 implFilter）与第 4 步（`.spun` 展开体）诊断并去重
+  const declDiags: SemaDiagnostic[] = [...declRes.diagnostics, ...entryWeave.diagnostics];
+  const resolvedDiags: SemaDiagnostic[] = [...resolved.diagnostics];
+  if (entryWeave.didWeave) {
+    const diagKey = (d: SemaDiagnostic): string => `${d.code}|${d.span.file}|${d.span.startLine}:${d.span.startCol}|${d.message}`;
+    const seenRes = new Set(resolvedDiags.map(diagKey));
+    for (const d of activeResolved.diagnostics) {
+      if (!seenRes.has(diagKey(d))) { seenRes.add(diagKey(d)); resolvedDiags.push(d); }
+    }
+    const seenDecl = new Set(declDiags.map(diagKey));
+    for (const d of entryWeave.wovenDeclRes!.diagnostics) {
+      if (!seenDecl.has(diagKey(d))) { seenDecl.add(diagKey(d)); declDiags.push(d); }
+    }
+  }
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
@@ -317,25 +543,31 @@ export function checkModuleReport(
     spinDiags.some((d) => d.code.startsWith("E0109")) ||
     blueprints.some((b) => moduleGateDiags(b).length > 0) ||
     featureGate(file).length > 0 ||
-    checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
+    checkTypeWellformed(activeCore).some((d) => d.code !== null && d.code.startsWith("E0109"));
   // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
-  const preFiltered = applySafeSuppressions(core, [...spinDiags, ...depSpinDiags, ...resolved.diagnostics, ...declDiags], { enableStmt: true, emitUnused: false });
+  const preFiltered = applySafeSuppressions(activeCore, [...spinDiags, ...depSpinDiags, ...resolvedDiags, ...declDiags], { enableStmt: true, emitUnused: false });
   if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
-    for (const f of [core, ...allExternalDecls]) {
+    for (const f of [activeCore, ...allExternalDecls]) {
       for (const it of f.items) {
         if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") typeNames.add(it.name);
       }
     }
-    assertTyCoverage(core, resolved.opaque, typeNames);
+    assertTyCoverage(activeCore, activeResolved.opaque, typeNames);
   }
-  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx, entryImplFilter), externalImpls);
+  const ownership = checkOwnership(
+    buildBorrowCfg(activeCore, activeResolved.opaque, allExternalDecls, activeResolved.declRefs, activeNameFiles, pkgLabels, activeDeclIdx, entryImplFilter),
+    externalImpls,
+    undefined,
+    entryWeave.w0203ExemptSpans,
+  );
   entryFacts.push(...ownership.dropFacts);
   // 被检文件自身有错误时，入口模块的事实可能不全：按 reported 归类（FC-2 / FC-3）；命中门禁的入口本遍已报门禁错误，同样按 reported，
   // 只有放开 vNext 检查时（门禁不报）才按 gated
   const isErr = (d: SemaDiagnostic): boolean => d.code !== null && !isWarningCode(d.code);
+  const entryHasErr = preFiltered.some(isErr) || resolvedDiags.some(isErr) || ownership.diagnostics.some(isErr);
   if (pkg !== null && pkg.entry !== null) {
-    if (preFiltered.some(isErr) || resolved.diagnostics.length > 0 || ownership.diagnostics.some(isErr)) moduleStatus.push({ module: pkg.entry, status: "reported" });
+    if (entryHasErr) moduleStatus.push({ module: pkg.entry, status: "reported" });
     else if (moduleGated) moduleStatus.push({ module: pkg.entry, status: allowVnext ? "gated" : "reported" });
   }
   const posKey = (s: SourceSpan): string => `${resolvePath(s.file)}:${s.startLine}:${s.startCol}`;
@@ -345,7 +577,7 @@ export function checkModuleReport(
     byPos.set(k, [...(byPos.get(k) ?? []), f]);
   }
   // 本遍覆盖的入口函数体：落在被检文件或其配对蓝图某个顶层声明的行区间内
-  const coveredItems = [core, ...coreBps].flatMap((f) => f.items.map((it) => ({ file: resolvePath(it.span.file), span: it.span })));
+  const coveredItems = [activeCore, ...coreBps].flatMap((f) => f.items.map((it) => ({ file: resolvePath(it.span.file), span: it.span })));
   const covered = (s: SourceSpan): boolean => {
     const fp = resolvePath(s.file);
     return coveredItems.some((c) => c.file === fp && c.span.startLine <= s.startLine && s.endLine <= c.span.endLine);
@@ -364,7 +596,7 @@ export function checkModuleReport(
     if (ci !== undefined && rec.span !== undefined && !instByPos.has(spanKey(rec.span))) instByPos.set(spanKey(rec.span), ci);
     for (const [k, x] of Object.entries(rec)) if (!NON_CHILD_KEYS.has(k)) collectInst(x);
   };
-  if (pkg !== null && pkg.entry !== null) for (const f of [core, ...coreBps]) collectInst(f);
+  if (pkg !== null && pkg.entry !== null) for (const f of [activeCore, ...coreBps]) collectInst(f);
   const instAt = (s: SourceSpan): CallInst | undefined => instByPos.get(spanKey(s));
   const sigma: DropSigma = {
     facts: dropFacts,
@@ -374,10 +606,10 @@ export function checkModuleReport(
   const pkgDiags: SemaDiagnostic[] = [];
   let effects: EffectReport | undefined;
   if (pkg !== null) {
-    effects = inferEffects(pkg, sigma);
+    effects = inferEffects(pkg, sigma, wovenDepCores.size > 0 ? wovenDepCores : undefined);
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
     // 跨文件落点由 paired 通道用目标文件行渲染）
-    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg, (m) => coreOf(m.file).items), ...effects.diags]) {
+    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg, (m) => (wovenDepCores.get(m) ?? coreOf(m.file)).items), ...effects.diags]) {
       pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
     }
     // R9-M3：IT-4 不相交判定按包（同一 pkg_id 下的全部模块）
@@ -411,62 +643,112 @@ export function checkModuleReport(
       pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
     }
   }
+  // R19 §5.3 / step0_notes #6：W0309_UNINSTANTIATED_PUB_SPIN_FN（全包无任何实例的 pub @spin fn 警告；包内有模块异常/门禁中断时抑制）
+  const w0309Diags: SemaDiagnostic[] = [];
+  if (!isJniFile && !pkgW0309Incomplete && !moduleGated && !entryHasErr) {
+    const curModKey = moduleKeyOf(core);
+    const bpPubFns = new Set<string>();
+    const bpPubMethods = new Set<string>();
+    for (const bp of coreBps) {
+      if (moduleKeyOf(bp) !== curModKey) continue;
+      for (const it of bp.items) {
+        if (it.kind === "FnDecl" && it.isSpin === true && it.vis === "pub") bpPubFns.add(it.name);
+        else if (it.kind === "ImplDecl" && it.forType === null) {
+          const ot = resolveImplTargetType(it, activeDeclIdx.typeAliases);
+          const ok = ot.kind === "TypeName" ? nomName(ot) : nomName(it.target);
+          for (const m of it.members) {
+            if (m.kind === "FnDecl" && m.isSpin === true && m.vis === "pub") bpPubMethods.add(`${ok}.${m.name}`);
+          }
+        }
+      }
+    }
+    const checkPubSpinFn = (fn: FnDecl, key: string, label: string, isPub: boolean): void => {
+      if (!isPub || allInstantiatedTemplates.has(key)) return;
+      w0309Diags.push({
+        code: W0309,
+        message: `公开模板 \`pub @spin fn ${label}\` 在当前包内未产生任何实例化，其展开体未经全量安全检查（R19 §5.3）`,
+        fixRecipe: FIX[W0309],
+        span: fn.span,
+      });
+    };
+    for (const it of core.items) {
+      if (it.kind === "FnDecl" && it.isSpin === true) {
+        checkPubSpinFn(it, `free:${curModKey}:${it.name}`, it.name, it.vis === "pub" || bpPubFns.has(it.name));
+      } else if (it.kind === "ImplDecl" && it.forType === null) {
+        const ot = resolveImplTargetType(it, activeDeclIdx.typeAliases);
+        const ok = ot.kind === "TypeName" ? nomName(ot) : nomName(it.target);
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && m.isSpin === true) {
+            checkPubSpinFn(m, `method:${curModKey}:${ok}:${m.name}`, `${ok}.${m.name}`, m.vis === "pub" || bpPubMethods.has(`${ok}.${m.name}`));
+          }
+        }
+      }
+    }
+  }
   // S2.4-2（next/03 §13、P-04 第 1 步）：gc_policy 有效策略、forbid 禁令（E0520）与强引用类型图 G_S SCC（W0308）
   const resolvedGcPolicy = resolveEffectiveGcPolicy(pkg, gcOpts);
-  const gcForbidDiags = checkGcForbidPolicy(core, coreBps, pkg, resolvedGcPolicy);
+  const gcForbidDiags = checkGcForbidPolicy(activeCore, coreBps, pkg, resolvedGcPolicy);
   const gcCycleDiags = checkGcStrongCycles({
-    core,
+    core: activeCore,
     coreBps,
     pkg,
-    declIdx: declRes.idx,
+    declIdx: activeDeclIdx,
     pkgLabels,
-    nameFiles,
+    nameFiles: activeNameFiles,
     policy: resolvedGcPolicy,
   }).diagnostics;
 
   // FFI-1（P-02 §4.1/§4.4/§5.4）：块级 mask [Unsafe]、@unsafe_api 与 E0610/E0611/E0612 唯一负责模块
   const entryPkgGrant = pkg !== null && pkg.entry !== null ? (pkg.grants.get(packageOf(pkg.entry)) ?? new Set<string>()) : null;
   const ffiUnsafeDiags = checkUnsafeBoundary({
-    file: core,
+    file: activeCore,
     pairedBlueprints: coreBps,
-    idx: declRes.idx,
-    declRefs: resolved.declRefs,
+    idx: activeDeclIdx,
+    declRefs: activeResolved.declRefs,
     hasUnsafeGrant: entryPkgGrant?.has("Unsafe") ?? false,
     checkSingleFileMaskGrant: pkg === null,
   });
 
   // FVM-1（P-41 / R01 §3.1 / R05 §2.2）：循环 invariant / decreases 与函数 decreases 纯度检查（E0801）
-  const specPurityEffects = effects ?? (hasSpecClauses(core) ? inferSingle(core) : undefined);
+  const specPurityEffects = effects ?? (hasSpecClauses(activeCore) ? inferSingle(activeCore) : undefined);
   const specPurityDiags = checkSpecPurity({
-    file: core,
-    idx: declRes.idx,
-    declRefs: resolved.declRefs,
+    file: activeCore,
+    idx: activeDeclIdx,
+    declRefs: activeResolved.declRefs,
     effects: specPurityEffects,
     pkg,
   });
 
-  const rawDiags: SemaDiagnostic[] = [
-    ...spinDiags,
-    ...depSpinDiags,
-    ...resolved.diagnostics,
-    ...depBpOwnDiags,
-    ...ownership.diagnostics,
-    ...checkForbiddenTypes(file),
-    ...checkTypeWellformed(core, allowVnext),
-    ...declDiags,
-    ...ffiUnsafeDiags,
-    ...specPurityDiags,
-    ...checkMissingEnsures(file, blueprints),
-    ...checkBounds(core),
-    ...pkgDiags,
-    ...depGateDiags,
-    ...gcForbidDiags,
-    ...gcCycleDiags,
-  ];
+  const rawDiags: SemaDiagnostic[] = attachSpunRelatedSpans(
+    [
+      ...spinDiags,
+      ...depSpinDiags,
+      ...resolvedDiags,
+      ...depBpOwnDiags,
+      ...ownership.diagnostics,
+      ...checkForbiddenTypes(file),
+      ...checkTypeWellformed(activeCore, allowVnext),
+      ...declDiags,
+      ...ffiUnsafeDiags,
+      ...specPurityDiags,
+      ...checkMissingEnsures(file, blueprints),
+      ...checkBounds(activeCore),
+      ...pkgDiags,
+      ...depGateDiags,
+      ...gcForbidDiags,
+      ...gcCycleDiags,
+      ...w0309Diags,
+    ],
+    allSpunOriginsByPath,
+  );
   return {
-    diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: true, emitUnused: true }),
+    diagnostics: applySafeSuppressions(activeCore, rawDiags, { enableStmt: true, emitUnused: true }),
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
     ...(effects !== undefined ? { effects } : {}),
+    wovenCore: activeCore,
+    ...(wovenDepCores.size > 0 ? { wovenDepCores } : {}),
+    ...(spunFiles.length > 0 ? { spunFiles } : {}),
+    ...(allSpunSourcesByPath.size > 0 ? { spunSourcesByPath: allSpunSourcesByPath } : {}),
   };
 }

@@ -1,0 +1,17 @@
+// case: E0356-N1
+// spec: R19 §4.4、P-30 F.6 #5：@spin fn 中被选中的 @spin error("...") 分支在实例化期报 E0356
+// expect: E0356
+// mode: run
+// milestone: M5
+
+@spin fn only_i64<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return x
+    } else {
+        @spin error("仅支持 i64")
+    }
+}
+
+pub fn r1() -> i64 {
+    return only_i64(true)
+}

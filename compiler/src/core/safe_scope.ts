@@ -126,7 +126,7 @@ function walkAstForStmtSafe(node: unknown, scopes: SafeScopeInfo[]): void {
 }
 
 function collectFnSafeScope(fn: FnDecl, scopes: SafeScopeInfo[], enableStmt: boolean): void {
-  if (fn.body === null) return;
+  if (fn.body === null || fn.isSpin === true) return;
   const safeAttr = fn.attrs.find(isValidSafeAttr);
   if (safeAttr !== undefined) {
     // P-35 Q10：函数级 `@safe` 与语句级一致，不进入内部嵌套的 `ClosureExpr.body`
@@ -157,7 +157,7 @@ export function collectSafeScopes(core: CoreModuleFile, enableStmt = true): Safe
       for (const m of item.members) {
         if (m.kind === "FnDecl") collectFnSafeScope(m, scopes, enableStmt);
       }
-    } else if (item.kind === "BlueprintTestBlock" || item.kind === "SpinFnDecl") {
+    } else if (item.kind === "BlueprintTestBlock") {
       if (enableStmt) walkAstForStmtSafe(item.body, scopes);
     } else if (item.kind === "ConstDecl" || item.kind === "StaticDecl") {
       if (enableStmt) walkAstForStmtSafe(item.value, scopes);

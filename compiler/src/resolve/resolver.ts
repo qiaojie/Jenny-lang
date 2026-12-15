@@ -12,12 +12,12 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey, STD_PKG_ID, stdMemIntrinsicName } from "../core/ast.ts";
+import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, SPUN_MOD_PREFIX, stampDeclKey, stampFieldKey, stampIdentKey, STD_PKG_ID, stdMemIntrinsicName } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, SpinFnDecl, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
-import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../sema/predicates.ts";
+import { DEFERRED_ERRORS, DEFERRED_HOSTS, SPIN_GENERIC_PREDICATE_BIT } from "../sema/predicates.ts";
 import { expandAliasWithMap, resolveImplTargetType } from "../sema/type_subst.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
@@ -62,6 +62,7 @@ export function stampTypes(file: ModuleFile, loaded: readonly ModuleFile[], scop
 export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
 export const E0317 = "E0317_DUPLICATE_NAME";
 export const E0318 = "E0318_GENERIC_ARGS_ON_MODULE";
+export const E0344 = "E0344_NON_CONST_EXPR";
 export const E0347 = "E0347_UNDECLARED_NAME";
 const E0339 = "E0339_UNKNOWN_MEMBER_OR_METHOD";
 const MEMBER_TEXT: Record<MemberKind, string> = { fn: "函数", const: "常量", static: "静态变量", type: "类型", module: "模块" };
@@ -116,6 +117,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   let diagCount = 0;
   const unstamped: TypeName[] = [];
   const visitedTypes = new Set<object>();
+  let activeSpunDefModKey: string | null = null;
+  let inSpinFn = false;
+  const metaVarStack: string[] = [];
   const variants = new Map<string, Set<string>>(); // 枚举 / 错误类型 → 变体名
   for (const err of BUILTIN_ERRORS_ACTIVE) {
     variants.set(err.name, new Set(err.variants));
@@ -420,6 +424,13 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
    */
   const stampTypeName = (stack: readonly Scope[], t: TypeName): void => {
     const head = t.path[0]!;
+    if (head.startsWith(SPUN_MOD_PREFIX) && t.path.length > 1) {
+      const r = paths.resolveSpunAbsolute(t.path, activeSpunDefModKey);
+      if (r.kind === "member" && r.member.kind === "type") {
+        stampDeclKey(t, paths.keyOfMember(r.member), t.path.length - r.rest.length);
+      }
+      return;
+    }
     let owner: Scope | undefined;
     for (let i = stack.length - 1; i >= 0; i--) {
       if (stack[i].names.has(head)) { owner = stack[i]; break; }
@@ -453,9 +464,20 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const checkTypeName = (stack: readonly Scope[], t: TypeName, inTypeArg = false): void => {
     const d0 = diagCount;
     visitedTypes.add(t);
+    const head = t.path[0]!;
+    if (head.startsWith(SPUN_MOD_PREFIX)) {
+      const r = paths.resolveSpunAbsolute(t.path, activeSpunDefModKey);
+      if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, t.span);
+      else if (r.kind === "module") diag(E0347, `\`${t.path.join(".")}\` 是模块路径，不是类型`, FIX_E0347, t.span);
+      else if (r.kind === "member" && r.member.kind !== "type") {
+        diag(E0347, `\`${t.path.slice(0, t.path.length - r.rest.length).join(".")}\` 是${MEMBER_TEXT[r.member.kind]}，不是类型`, FIX_E0347, t.span);
+      }
+      if (diagCount === d0) stampTypeName(stack, t);
+      for (const args of t.segArgs) walkTypeArgList(stack, args as TypeExpr[]);
+      return;
+    }
     // 台账 D29：类型 / 构造位置的首段必须在可见作用域里（本模块或蓝图的声明、泛型形参、`Self`、prelude、成员导入、
     // 已导入的模块和导入路径的首段，台账 D47）。不再有"未声明的裸名算外部成员"的特例
-    const head = t.path[0]!;
     const hit = lookupWithOwner(stack, head);
     if (hit === null && !TYPE_POSITION_BUILTINS.has(head)) undeclared(head, t.span);
     if (t.path.length > 1 && hit?.kind === "module") {
@@ -578,6 +600,29 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     const root = cur.kind === "IdentExpr" ? cur.name : cur.kind === "SelfExpr" ? "self" : null;
     if (root === null) return; // 非纯链（调用结果等）：首段不是名字，交给普通遍历
     handled.add(cur);
+    if (root.startsWith(SPUN_MOD_PREFIX)) {
+      const segs = [root, ...links.map((l) => l.name)];
+      for (const l of links) opaque.add(l);
+      const r = paths.resolveSpunAbsolute(segs, activeSpunDefModKey);
+      if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, outer.span);
+      else if (r.kind === "module") diag(E0347, `\`${segs.join(".")}\` 是模块路径，不是值`, FIX_E0347, outer.span);
+      else if (r.kind === "member") {
+        if (r.member.kind === "fn" && r.rest.length > 0) diag(E0339, `函数 \`${r.member.name}\` 没有成员 \`${r.rest[0]}\``, "函数不是带成员的值", outer.span);
+        else if (r.member.kind === "type" && r.rest.length === 0) diag(E0347, `\`${segs.join(".")}\` 是类型，不是值`, FIX_E0347, outer.span);
+        const memberIdx = segs.length - 1 - r.rest.length;
+        for (let j = memberIdx; j < segs.length; j++) declRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
+        if (r.member.kind === "fn" || r.member.kind === "const" || r.member.kind === "static" || (r.member.kind === "type" && r.rest.length > 0)) {
+          stampFieldKey(links[memberIdx - 1]!, paths.keyOfMember(r.member));
+        }
+        for (let j = 1; j < memberIdx; j++) {
+          const pr = paths.resolveSpunAbsolute(segs.slice(0, j + 1), activeSpunDefModKey);
+          declRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modKey: pr.kind === "module" && pr.modKey !== null ? pr.modKey : segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
+        }
+      }
+      chains.set(outer, "module-member");
+      for (const l of links) handled.add(l);
+      return;
+    }
     if (cur.kind === "IdentExpr") stampIdent(stack, cur);
     const kind = lookup(stack, root);
     const first = links[0];
@@ -652,6 +697,16 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           if (lookup(stack, e.name) === "module") diag(E0347, `\`${e.name}\` 是模块名，不是值`, FIX_E0347, e.span);
           // 类型名当值用（成员导入的 `IoError` 之类，台账 D58）；合法的值位置用法（`T.V`、`T.f()`、`T { … }`、`typeid<T>()`）都不是独立的 IdentExpr
           else if (lookup(stack, e.name) === "type") diag(E0347, `\`${e.name}\` 是类型，不是值`, FIX_E0347, e.span);
+        }
+        return;
+      case "MetaIdentExpr":
+        if (!metaVarStack.includes(e.name)) {
+          diag(
+            E0344,
+            `编译期元变量 \`$${e.name}\` 未在任何外层 \`@spin for\` 中绑定（R19 §5.3）`,
+            `请在 \`@spin for $${e.name} in lo..hi { ... }\` 体内使用 \`$${e.name}\`。`,
+            e.span,
+          );
         }
         return;
       case "SelfExpr":
@@ -732,20 +787,24 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         if (e.form === "if") {
           const walkSpinPredCond = (c: Expr | null): void => {
             if (c === null) return;
-            if (c.kind === "UnaryExpr" && c.op === "!") {
+            if (c.kind === "UnaryExpr" && (c.op === "!" || c.op === "-" || c.op === "~")) {
               walkSpinPredCond(c.operand);
               return;
             }
-            if (c.kind === "BinaryExpr" && (c.op === "&&" || c.op === "||")) {
+            if (c.kind === "BinaryExpr") {
               walkSpinPredCond(c.left);
               walkSpinPredCond(c.right);
               return;
             }
+            if (c.kind === "FieldExpr" && c.target.kind === "IdentExpr" && c.target.name === "spin" && lookup(stack, "spin") === undefined) {
+              // `@spin fn` 模板体内的 `spin.*` 平台/配置属性保留至展开期求值，不报 E0347
+              handled.add(c);
+              handled.add(c.target);
+              return;
+            }
             if (c.kind === "IsTestExpr") {
-              // 泛型类型谓词 `T is <Pred>`：左操作数若为已声明标识符（类型形参/类型/值）放行由 decl_check 精检 E0344，
-              // 消除 `E0347: T 是类型，不是值`；未声明名照常报 E0347；右操作数谓词名不绑定局部名、不误报 E0347（FC-5）。
-              // 注意：`rd_parser.ts` 在 `{` 之前将裸标识符解析为 `PatternVariant(type: TypeName)`，须标记其中的 TypeName 为已访问，
-              // 避免 `assertTypeKeys` 把谓词名当作未盖戳用户类型名。
+              // 泛型类型谓词 `T is <Pred>` / `@spin fn` 中的 `T is ConcreteType | AnyTrait`：
+              // 左操作数若为已声明标识符（类型形参/类型/值）放行由 decl_check 精检 E0344；未声明名照常报 E0347。
               if (c.target.kind === "IdentExpr") {
                 if (lookup(stack, c.target.name) === undefined) {
                   undeclared(c.target.name, c.target.span);
@@ -760,7 +819,30 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
                 if (rec.kind === "TypeName") visitedTypes.add(rec);
                 for (const k of Object.keys(rec)) if (!NON_CHILD_KEYS.has(k)) markPatternTypesVisited(rec[k]);
               };
-              markPatternTypesVisited(c.pattern);
+              if (inSpinFn) {
+                // `@spin fn` 模板支持 `T is ConcreteType` 与 `T is AnyTrait`（R19 §5.2）：非内建 10 谓词的类型/trait 正常盖 declKey，未声明名报 E0347
+                if (c.pattern.kind === "PatternVariant") {
+                  const tn = c.pattern.type;
+                  const isSinglePred = tn.path.length === 1 && (tn.segArgs[0]?.length ?? 0) === 0 && SPIN_GENERIC_PREDICATE_BIT.has(tn.path[0]!);
+                  if (isSinglePred) {
+                    visitedTypes.add(tn);
+                  } else {
+                    checkTypeName(stack, tn);
+                  }
+                } else if (c.pattern.kind === "PatternBinding") {
+                  if (
+                    !SPIN_GENERIC_PREDICATE_BIT.has(c.pattern.name) &&
+                    lookup(stack, c.pattern.name) === undefined &&
+                    !TYPE_POSITION_BUILTINS.has(c.pattern.name)
+                  ) {
+                    undeclared(c.pattern.name, c.pattern.span);
+                  }
+                } else {
+                  markPatternTypesVisited(c.pattern);
+                }
+              } else {
+                markPatternTypesVisited(c.pattern);
+              }
               return;
             }
             walkExpr(stack, c);
@@ -774,7 +856,24 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           }
           return;
         }
-        walkChildren(stack, e);
+        // `@spin for $k in iter { ... }`（R19 §5.3）：检查同名嵌套遮蔽（E0316）并推入 metaVarStack
+        if (e.forIter !== undefined) walkExpr(stack, e.forIter);
+        const mv = e.forVar;
+        const shadowed = mv !== undefined && metaVarStack.includes(mv);
+        if (shadowed) {
+          diag(
+            E0316,
+            `编译期元变量 \`$${mv}\` 与外层 \`@spin for\` 同名（R19 §5.3）`,
+            `请为内层 \`@spin for\` 更换不同的元变量名（例如 \`$${mv}2\`）。`,
+            e.span,
+          );
+        }
+        if (mv !== undefined) metaVarStack.push(mv);
+        try {
+          walkBlock(stack, e.then);
+        } finally {
+          if (mv !== undefined) metaVarStack.pop();
+        }
         return;
       }
       case "CatchExpr": {
@@ -925,13 +1024,25 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         return;
       }
       case "AssignStmt": {
-        checkValueName(stack, s.target.base, s.target.span);
-        const baseKind = lookup(stack, s.target.base);
         const leadFields: string[] = [];
         for (const seg of s.target.path) {
           if (seg.kind !== "field") break;
           leadFields.push(seg.name);
         }
+        if (s.target.base.startsWith(SPUN_MOD_PREFIX)) {
+          const segs = [s.target.base, ...leadFields];
+          const r = paths.resolveSpunAbsolute(segs, activeSpunDefModKey);
+          if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, s.target.span);
+          else if (r.kind === "module") diag(E0347, `\`${segs.join(".")}\` 是模块路径，不是值`, FIX_E0347, s.target.span);
+          else if (r.kind === "member") {
+            declRefs.set(s.target, { member: r.member, rest: r.rest });
+          }
+          walkChildren(stack, s.target);
+          walkExpr(stack, s.value);
+          return;
+        }
+        checkValueName(stack, s.target.base, s.target.span);
+        const baseKind = lookup(stack, s.target.base);
         // 台账 D245 ② 返工 F1（设计卡 FC-7）：赋值目标经同一 paths / declRefs 按声明身份解析模块限定与顶层/导入静态根
         if (baseKind === "module") {
           const segs = [s.target.base, ...leadFields];
@@ -961,6 +1072,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "YieldStmt":
         walkExpr(stack, s.value);
         return;
+      case "SpinErrorStmt":
+        return;
       default:
         walkChildren(stack, s);
     }
@@ -985,47 +1098,63 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
   };
 
-  const walkFn = (stack: Scope[], fn: FnDecl | SpinFnDecl): void => {
-    const inner: Scope[] = [...stack, { names: new Map() }];
-    bindTypeParams(inner, fn.typeParams);
-    for (const p of fn.params) {
-      walkType(inner, p.type);
-      bind(inner, p.name, "value", p.span);
-      walkExpr(inner, p.default);
-    }
-    if (fn.variadic !== null) {
-      walkType(inner, fn.variadic.type);
-      bind(inner, fn.variadic.name, "value", fn.variadic.span);
-    }
-    if (fn.ret !== null) walkReturn(inner, fn.ret);
-    for (const c of fn.contracts) {
-      walkExpr(inner, c.expr);
-      if (c.kind === "RequiresClause") walkExpr(inner, c.elseExpr);
-    }
-    if (fn.kind === "FnDecl") {
+  const walkFn = (stack: Scope[], fn: FnDecl): void => {
+    const prevSpin = inSpinFn;
+    const prevDefMod = activeSpunDefModKey;
+    inSpinFn = fn.isSpin === true;
+    activeSpunDefModKey = fn.spunOrigin?.defModKey ?? null;
+    try {
+      const inner: Scope[] = [...stack, { names: new Map() }];
+      bindTypeParams(inner, fn.typeParams);
+      for (const p of fn.params) {
+        walkType(inner, p.type);
+        bind(inner, p.name, "value", p.span);
+        walkExpr(inner, p.default);
+      }
+      if (fn.variadic !== null) {
+        walkType(inner, fn.variadic.type);
+        bind(inner, fn.variadic.name, "value", fn.variadic.span);
+      }
+      if (fn.ret !== null) walkReturn(inner, fn.ret);
+      for (const c of fn.contracts) {
+        walkExpr(inner, c.expr);
+        if (c.kind === "RequiresClause") walkExpr(inner, c.elseExpr);
+      }
       for (const dec of fn.decreases ?? []) walkExpr(inner, dec);
+      if (fn.body !== null) walkBlock(inner, fn.body);
+    } finally {
+      inSpinFn = prevSpin;
+      activeSpunDefModKey = prevDefMod;
     }
-    if (fn.body !== null) walkBlock(inner, fn.body);
   };
 
   const walkTop = (stack: Scope[], d: TopDecl): void => {
     switch (d.kind) {
       case "FnDecl":
-      case "SpinFnDecl":
         walkFn(stack, d);
         return;
       case "ImplDecl": {
-        const inner: Scope[] = [...stack, { names: new Map([["Self", "type" as NameKind]]) }];
-        bindTypeParams(inner, d.typeParams);
-        checkTypeName(inner, d.target);
-        walkType(inner, d.forType);
-        for (const m of d.members) {
-          if (m.kind === "FnDecl") walkFn(inner, m);
-          else if (m.kind === "ConstDecl") {
-            // D419 / FC-10：impl 关联常量初值与顶层/struct 常量同口径走 walkExpr，写入 DeclKey 与 declRefs
-            walkType(inner, m.type);
-            walkExpr(inner, m.value);
-          } else walkLooseTypes(inner, m);
+        const spunContainerDefMod =
+          d.members.length > 0 && d.members.every((m) => m.kind === "FnDecl" && m.spunOrigin !== undefined)
+            ? (d.members[0] as FnDecl).spunOrigin!.defModKey
+            : null;
+        const prevDefMod = activeSpunDefModKey;
+        if (spunContainerDefMod !== null) activeSpunDefModKey = spunContainerDefMod;
+        try {
+          const inner: Scope[] = [...stack, { names: new Map([["Self", "type" as NameKind]]) }];
+          bindTypeParams(inner, d.typeParams);
+          checkTypeName(inner, d.target);
+          walkType(inner, d.forType);
+          for (const m of d.members) {
+            if (m.kind === "FnDecl") walkFn(inner, m);
+            else if (m.kind === "ConstDecl") {
+              // D419 / FC-10：impl 关联常量初值与顶层/struct 常量同口径走 walkExpr，写入 DeclKey 与 declRefs
+              walkType(inner, m.type);
+              walkExpr(inner, m.value);
+            } else walkLooseTypes(inner, m);
+          }
+        } finally {
+          activeSpunDefModKey = prevDefMod;
         }
         return;
       }

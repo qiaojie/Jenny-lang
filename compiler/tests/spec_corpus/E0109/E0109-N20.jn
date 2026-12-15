@@ -1,13 +1,15 @@
 // case: E0109-N20
-// spec: R19 §4、R14 附录 A
+// spec: R19 §2.5（2026-12-15 S3-Spin-4 放开 @spin for 后，本例改测仍受门禁的顶层 @spin if spin.feature(...) 条件）
 // expect: E0109
 // mode: run
 // milestone: M5
 
+@spin if spin.feature("simd") {
+    const K: i64 = 1
+} else {
+    const K: i64 = 0
+}
+
 pub fn r1() -> i64 {
-    var acc: i64 = 0
-    @spin for i in 0..4 {
-        acc += 1
-    }
-    return acc
+    return 0
 }

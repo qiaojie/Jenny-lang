@@ -225,6 +225,8 @@ function scanExprFacts(e: Expr, facts: BodyScanFacts, typeIndex: ProgramTypeInde
     case "TupleExpr":
       for (const it of e.items) scanExprFacts(it, facts, typeIndex);
       return;
+    case "MetaIdentExpr":
+      return;
     case "SpinExpr":
       if (e.cond !== null) scanExprFacts(e.cond, facts, typeIndex);
       scanBlockFacts(e.then, facts, typeIndex);
@@ -289,6 +291,7 @@ function scanStmtFacts(st: Stmt, facts: BodyScanFacts, typeIndex: ProgramTypeInd
       return;
     case "BreakStmt":
     case "ContinueStmt":
+    case "SpinErrorStmt":
       return;
   }
 }

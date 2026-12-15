@@ -112,6 +112,7 @@ import {
   undetMaskOf,
   putCallParamModes,
   putCallCallee,
+  writeCallInst,
   resolveTypeName,
   unknownTypeName,
   type DeclCheckCtx,
@@ -1823,6 +1824,53 @@ export function checkRulesAt(
         if (sig?.overlappingProviders === true) return;
         if (sig?.paramModes !== undefined) putCallParamModes(e, sig.paramModes);
         if (sig?.callee !== undefined) putCallCallee(e, sig.callee);
+        // R19 §5.1：普通泛型函数内禁止向 `@spin fn` 转发未具体化的外层类型/常量形参（报 E0344）
+        if (
+          sig?.callee?.kind === "fn" &&
+          sig.callee.fn.isSpin === true &&
+          (dc.state.ctx.typeParams.size > 0 || dc.state.ctx.constParams.size > 0)
+        ) {
+          const usesOuterGeneric = (t: TypeExpr): boolean => {
+            if (t.kind === "TypeName") {
+              const n = nomName(t);
+              if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && (dc.state.ctx.typeParams.has(n) || dc.state.ctx.constParams.has(n))) {
+                return true;
+              }
+              return t.segArgs.some((seg) => seg.some(usesOuterGeneric));
+            }
+            if (t.kind === "TypeNullable" || t.kind === "TypeRef") return usesOuterGeneric(t.inner);
+            if (t.kind === "TypeArray" || t.kind === "TypeSlice") return usesOuterGeneric(t.elem);
+            if (t.kind === "TypeTuple") return t.items.some(usesOuterGeneric);
+            if (t.kind === "TypeFn") return t.params.some(usesOuterGeneric) || usesOuterGeneric(t.ret.type);
+            if (t.kind === "TypeResult") return usesOuterGeneric(t.ok);
+            if (t.kind === "TypeConstArg") {
+              const hasConstP = (node: unknown): boolean => {
+                if (node === null || typeof node !== "object") return false;
+                if (Array.isArray(node)) return node.some(hasConstP);
+                const rec = node as Record<string, unknown>;
+                if (rec.kind === "IdentExpr" && typeof rec.name === "string" && dc.state.ctx.constParams.has(rec.name)) return true;
+                return Object.entries(rec).some(([k, v]) => !NON_CHILD_KEYS.has(k) && hasConstP(v));
+              };
+              return hasConstP(t.expr);
+            }
+            return false;
+          };
+          const ci = e.inst?.call;
+          const allArgs: TypeExpr[] = [
+            ...(ci?.dictArgs ?? []),
+            ...(ci?.implArgs ?? []),
+            ...(ci?.recvTy != null ? [ci.recvTy] : []),
+            ...(e.typeArgs ?? []),
+          ];
+          if (allArgs.some(usesOuterGeneric)) {
+            diag(
+              dc,
+              E0344,
+              `普通泛型函数内不能将未具体化的类型或常量形参转发给 \`@spin fn ${sig.callee.fn.name}\`（请将外层函数也声明为 \`@spin fn\`，R19 §5.1）`,
+              e.span,
+            );
+          }
+        }
         if (sig !== null && sig.ret !== null && !tyHasOpaque(sig.ret) && sig.retHasUndet !== true && (e.ty === undefined || tyHasOpaque(e.ty))) {
           commitTy(dc, e, sig.ret);
         }
@@ -2271,6 +2319,10 @@ export function checkRulesAt(
           diag(dc, E0345, `泛型函数 \`${e.name}\` 作值须进入 fn 类型位置，由期望类型确定类型实参`, e.span);
           return;
         }
+        if (modGfd !== null && modGfd.isSpin === true && modGfd.typeParams.length === 0 && e.inst?.call === undefined) {
+          writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [], recvDicts: false });
+          putCallCallee(e, { kind: "fn", fn: modGfd });
+        }
         // 泛型枚举的单元变体 `O.N` 单趟按期望类型直写 e.inst.ctor 与 e.ty（已在 leafCompat 写入则不重复）
         const ceHost = e.kind === "FieldExpr" ? hostNameOf(dc, e.target) : null;
         const v = ceHost !== null && dc.in.idx.enums.has(ceHost)
@@ -2307,6 +2359,10 @@ export function checkRulesAt(
         }
         if (gfd !== undefined && gfd.typeParams.length > 0 && e.inst?.call === undefined && !errReportedAt(dc, e.span)) {
           diag(dc, E0345, `泛型函数 \`${e.name}\` 作值须进入 fn 类型位置，由期望类型确定类型实参`, e.span);
+        }
+        if (gfd !== undefined && gfd.isSpin === true && gfd.typeParams.length === 0 && e.inst?.call === undefined) {
+          writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [], recvDicts: false });
+          putCallCallee(e, { kind: "fn", fn: gfd });
         }
       }
       return;
@@ -3248,6 +3304,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       return;
     }
     case "DropStmt": check(dc, s.target, null, env, "drop 目标"); return;
+    case "SpinErrorStmt": return;
     case "ExprStmt": {
       checkWithDiscard(dc, s.expr, null, env, "表达式语句", true);
       commitDiscardedTy(dc, s.expr, env);

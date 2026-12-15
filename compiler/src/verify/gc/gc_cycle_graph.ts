@@ -1019,6 +1019,7 @@ export function checkGcStrongCycles(input: GcCycleCheckInput): GcCycleCheckResul
 
   // 2) 扫描全部可达模块的非泛型顶层声明（收集具体实例、泛型调用、闭包捕获点与擦除点）
   const scanFnDeclConcrete = (fn: FnDecl, selfTy: TypeExpr | null, selfTraitKey: string | null): void => {
+    if (fn.isSpin === true) return;
     if (fn.typeParams.filter((tp) => tp.isConst !== true).length > 0) return;
     const env = new Map<string, TypeExpr>();
     for (const p of fn.params) {

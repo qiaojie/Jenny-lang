@@ -1,0 +1,17 @@
+// case: E0344-N26
+// spec: R19 §4.3：@spin for 区间边界为运行期参数而非编译期常量报 E0344
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub fn sum_to(n: i64) -> i64 {
+    var acc: i64 = 0
+    @spin for $k in 0..n {
+        acc += $k
+    }
+    return acc
+}
+
+pub fn r1() -> i64 {
+    return sum_to(3)
+}

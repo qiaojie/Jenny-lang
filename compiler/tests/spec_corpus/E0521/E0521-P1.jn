@@ -1,0 +1,25 @@
+// case: E0521-P1
+// spec: R19 §4.1：模块私有 @spin fn 允许引用本模块私有函数与私有常量
+// expect: -
+// mode: run
+// milestone: M5
+
+const LOCAL_K: i64 = 10
+
+fn local_helper(x: i64) -> i64 {
+    return x + LOCAL_K
+}
+
+@spin fn wrap<T>(x: T) -> i64 {
+    @spin if T is i64 {
+        return local_helper(x)
+    } else {
+        return 0
+    }
+}
+
+pub fn r1() -> i64 {
+    val v: i64 = wrap(32)
+    assert(v == 42)
+    return v
+}

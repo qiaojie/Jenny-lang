@@ -1,0 +1,15 @@
+// case: E0316-N4
+// spec: R19 §4.3、R15：嵌套 @spin for 重名元变量 $k 遮蔽外层 $k 报 E0316
+// expect: E0316
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for $k in 0..2 {
+        @spin for $k in 0..2 {
+            acc += $k
+        }
+    }
+    return acc
+}

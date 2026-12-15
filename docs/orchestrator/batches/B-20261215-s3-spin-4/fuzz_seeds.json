@@ -5,5 +5,12 @@
     1003334000,
     1003335000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 1003334000,
+      "task_id": "T-20261215-s3-spin-4-spin-fn-for-spun-pipeline",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-15T19:33:00+09:00"
+    }
+  ]
 }

@@ -241,6 +241,7 @@ function exprMayFailOrCall(e: Expr): boolean {
       return false;
     case "AwaitExpr":
     case "SpinExpr":
+    case "MetaIdentExpr":
       return true;
   }
 }
@@ -639,6 +640,8 @@ class CleanupBuilder {
         this.walkExpr(s.value);
         return false;
       }
+      case "SpinErrorStmt":
+        return true;
     }
   }
 
@@ -1219,14 +1222,14 @@ export function lowerModuleCleanup(input: CleanupLoweringInput): LoweredCleanupP
 
   for (const file of input.files) {
     for (const it of file.items) {
-      if (it.kind === "FnDecl" && it.body !== null) {
+      if (it.kind === "FnDecl" && it.body !== null && it.isSpin !== true) {
         const b = new CleanupBuilder(input, env, null, plans);
         plans.set(it, b.buildFn(it, false));
       } else if (it.kind === "ImplDecl") {
         const selfTy = resolveImplTargetType(it, input.rawTypeAliases ?? new Map());
         const host = hostOfImpl(it);
         for (const m of it.members) {
-          if (m.kind === "FnDecl" && m.body !== null) {
+          if (m.kind === "FnDecl" && m.body !== null && m.isSpin !== true) {
             const b = new CleanupBuilder(input, env, selfTy, plans);
             plans.set(m, b.buildFn(m, isDropHook(m, host)));
           }

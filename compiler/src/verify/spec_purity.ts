@@ -130,6 +130,7 @@ function blockHasSpecClauses(b: Block): boolean {
 }
 
 function fnHasSpecClauses(fn: FnDecl): boolean {
+  if (fn.isSpin === true) return false;
   if (fn.decreases !== undefined && fn.decreases.length > 0) return true;
   return fn.body !== null && blockHasSpecClauses(fn.body);
 }
@@ -708,6 +709,7 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
   };
 
   const walkFn = (fn: FnDecl): void => {
+    if (fn.isSpin === true) return;
     for (const dec of fn.decreases ?? []) checkExpr(dec, "函数 decreases");
     if (fn.body !== null) walkBlockForLoops(fn.body);
   };

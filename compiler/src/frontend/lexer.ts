@@ -31,6 +31,7 @@ import { makeSpan, type SourceSpan } from "./span.ts";
 export type TokenKind =
   | "keyword" // §1.2 保留字（含 try/Self，词法层不做语义区分）
   | "ident"
+  | "meta_ident" // 编译期元变量 `$ident`（R19 §5.3，仅限 `@spin for`）
   | "int"
   | "float"
   | "string"
@@ -69,6 +70,11 @@ export interface LexDiagnostic {
 export interface LexResult {
   readonly tokens: readonly Token[];
   readonly diagnostics: readonly LexDiagnostic[];
+}
+
+export interface LexOptions {
+  /** `.spun/` 内部重解析模式：允许标识符内部出现 `$`（`__jn_spin$...` / `__jn_mod$...` / `x$s0`），用户源码模式恒为 false */
+  readonly spunMode?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,10 +161,12 @@ class Scanner {
 
   private readonly src: string;
   private readonly file: string;
+  private readonly spunMode: boolean;
 
-  constructor(src: string, file: string) {
+  constructor(src: string, file: string, spunMode = false) {
     this.src = src;
     this.file = file;
+    this.spunMode = spunMode;
   }
 
   private peek(offset = 0): string {
@@ -227,6 +235,10 @@ class Scanner {
       }
       if (isIdentStart(c)) {
         this.scanIdentOrKeyword();
+        continue;
+      }
+      if (c === "$") {
+        this.scanMetaIdent();
         continue;
       }
       if (c === '"') {
@@ -334,7 +346,19 @@ class Scanner {
     const sl = this.line;
     const sc = this.col;
     const start = this.pos;
-    while (this.pos < this.src.length && isIdentPart(this.peek())) this.advance();
+    if (this.spunMode) {
+      while (this.pos < this.src.length && (isIdentPart(this.peek()) || this.peek() === "$")) this.advance();
+    } else {
+      while (this.pos < this.src.length && isIdentPart(this.peek())) this.advance();
+      if (this.peek() === "$") {
+        while (this.pos < this.src.length && (isIdentPart(this.peek()) || this.peek() === "$")) this.advance();
+        const bad = this.src.slice(start, this.pos);
+        const span = this.spanFrom(sl, sc);
+        this.error(`用户源码标识符 \`${bad}\` 不允许包含 \`$\`（\`$\` 保留给编译期元变量 \`$k\` 与编译器内部 .spun 符号）`, span);
+        this.push("ident", bad, span);
+        return;
+      }
+    }
     const word = this.src.slice(start, this.pos);
     // P-06 v2.2 §3.1.2 #1：零新增保留字——仅当 `f` 紧贴 `"` 或 `` ` ``（零空白）时触发插值串
     if (word === "f" && (this.peek() === '"' || this.peek() === "`")) {
@@ -342,6 +366,37 @@ class Scanner {
       return;
     }
     this.push(KEYWORD_SET.has(word) ? "keyword" : "ident", word, this.spanFrom(sl, sc));
+  }
+
+  /** 扫描 `$ident` 编译期元变量记号（R19 §5.3）；用户源码禁止 `$` 出现在其它位置 */
+  private scanMetaIdent(): void {
+    const sl = this.line;
+    const sc = this.col;
+    const start = this.pos;
+    this.advance(); // 消费 `$`
+    if (this.spunMode) {
+      while (this.pos < this.src.length && (isIdentPart(this.peek()) || this.peek() === "$")) this.advance();
+      const span = this.spanFrom(sl, sc);
+      this.error(`.spun 展开产物不允许出现未展开的元变量记号 \`${this.src.slice(start, this.pos)}\``, span);
+      this.push("meta_ident", this.src.slice(start, this.pos), span);
+      return;
+    }
+    if (!isIdentStart(this.peek())) {
+      const span = this.spanFrom(sl, sc);
+      this.error("无效的 `$` 记号：编译期元变量必须以 `$` 紧跟标识符（例如 `$k`）", span);
+      return;
+    }
+    while (this.pos < this.src.length && isIdentPart(this.peek())) this.advance();
+    if (this.peek() === "$") {
+      while (this.pos < this.src.length && (isIdentPart(this.peek()) || this.peek() === "$")) this.advance();
+      const bad = this.src.slice(start, this.pos);
+      const span = this.spanFrom(sl, sc);
+      this.error(`编译期元变量 \`${bad}\` 内部不允许再次出现 \`$\``, span);
+      this.push("meta_ident", bad, span);
+      return;
+    }
+    const word = this.src.slice(start, this.pos);
+    this.push("meta_ident", word, this.spanFrom(sl, sc));
   }
 
   /**
@@ -429,6 +484,10 @@ class Scanner {
         }
         if (isIdentStart(c)) {
           this.scanIdentOrKeyword();
+          continue;
+        }
+        if (c === "$") {
+          this.scanMetaIdent();
           continue;
         }
         if (c === '"') {
@@ -1007,8 +1066,8 @@ function applyAsi(raw: readonly Token[], file: string): Token[] {
 // 入口
 // ---------------------------------------------------------------------------
 
-export function lex(source: string, file: string): LexResult {
-  const scanner = new Scanner(source, file);
+export function lex(source: string, file: string, options?: LexOptions): LexResult {
+  const scanner = new Scanner(source, file, options?.spunMode === true);
   scanner.run();
   return { tokens: applyAsi(scanner.tokens, file), diagnostics: scanner.diagnostics };
 }

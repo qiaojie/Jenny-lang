@@ -13,7 +13,7 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
-import { keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
+import { decodeSpunModPrefix, keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, SPUN_MOD_PREFIX } from "../core/ast.ts";
 import { isDropHook } from "../core/drop_hook.ts";
 import { skip } from "./skip_audit.ts";
 import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
@@ -226,10 +226,14 @@ function extractOperatorSymbol(decl: FnDecl, traitDecl: TraitDecl | null = null)
 }
 
 /** 收集模块里的全部函数节点（顶层 fn + impl/trait 成员 + static 初始化伪节点） */
-function collectNodes(pkg: LoadedPackage): {
+function collectNodes(
+  pkg: LoadedPackage,
+  wovenOverrides?: ReadonlyMap<LoadedModule, ModuleFile>,
+): {
   nodes: FnNode[];
   modCtx: Map<LoadedModule, ModCtx>;
 } {
+  const coreFor = (m: LoadedModule): ModuleFile => wovenOverrides?.get(m) ?? coreOf(m.file);
   const nodes: FnNode[] = [];
   const modCtx = new Map<LoadedModule, ModCtx>();
   const allMethods = new Map<string, FnNode[]>();
@@ -371,10 +375,11 @@ function collectNodes(pkg: LoadedPackage): {
       nodes.push(n);
       return n;
     };
-    const modKey2 = moduleKeyOf(coreOf(m.file));
+    const modKey2 = moduleKeyOf(coreFor(m));
     const dk2 = (name: string): string => declKeyOfDecl(modKey2, name);
-    for (const it of coreOf(m.file).items) {
+    for (const it of coreFor(m).items) {
       if (it.kind === "FnDecl") {
+        if (it.isSpin === true) continue;
         const n = mk(it, null, []);
         ctx.fns.set(it.name, n);
         ctx.fnByName.set(it.name, n);
@@ -387,7 +392,7 @@ function collectNodes(pkg: LoadedPackage): {
         const implArgNames = implTargetArgNames(resolvedTarget);
         const members: FnNode[] = [];
         for (const mem of it.members) {
-          if (mem.kind !== "FnDecl") continue;
+          if (mem.kind !== "FnDecl" || mem.isSpin === true) continue;
           const n = mk(mem, ownerType || null, implTps, it.typeParams.filter((tp) => !tp.isConst), implArgNames, it);
           members.push(n);
           pushMap(ctx.methods, mem.name, n);
@@ -987,7 +992,26 @@ function scanExpr(
         if (cal.declKey !== undefined && ctx.tls.has(cal.declKey)) site("AccessDomainLocal", x.span);
       } else if (cal.kind === "FieldExpr") {
         const root = rootIdent(cal.target);
-        if (root !== null && ctx.cAliases.has(root)) {
+        if (root !== null && root.startsWith(SPUN_MOD_PREFIX)) {
+          const targetModKey = decodeSpunModPrefix(root);
+          const targetMod = targetModKey !== null
+            ? pkg.modules.find((m) => m.pkgModKey === targetModKey || moduleKeyOf(coreOf(m.file)) === targetModKey)
+            : undefined;
+          if (targetMod !== undefined) {
+            if (cal.target.kind === "IdentExpr") {
+              const target = memberOf(pkg, all, targetMod, cal.name, 0);
+              if (target !== undefined) {
+                addFullEdge(node, target, x.span);
+                recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
+              }
+            } else if (cal.target.kind === "FieldExpr") {
+              for (const t of modTypeAssocIn(pkg, all, targetMod, cal.target.name, cal.name, 0) ?? []) {
+                addFullEdge(node, t, x.span);
+                recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
+              }
+            }
+          }
+        } else if (root !== null && ctx.cAliases.has(root)) {
           siteC(root, x.span);
         } else if (root !== null && ctx.aliases.has(root) && (ctx.aliases.get(root)!.kind === "std" || cal.target.kind === "IdentExpr")) {
           const a = ctx.aliases.get(root)!;
@@ -1840,9 +1864,13 @@ export interface EffectReport {
   readonly typeDropEff: Map<string, ReadonlySet<string>>;
 }
 
-export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SIGMA): EffectReport {
+export function inferEffects(
+  pkg: LoadedPackage,
+  sigma: DropSigma | typeof NO_SIGMA,
+  wovenOverrides?: ReadonlyMap<LoadedModule, ModuleFile>,
+): EffectReport {
   stampPackage(pkg); // 表按类型身份建、按身份查（S2.1b-4 D56）：节点上要有 declKey，不依赖谁先跑了检查
-  const { nodes, modCtx } = collectNodes(pkg);
+  const { nodes, modCtx } = collectNodes(pkg, wovenOverrides);
   for (const n of nodes) scanNode(n, modCtx.get(n.module)!, modCtx, pkg);
   if (sigma !== NO_SIGMA && sigma.entry !== undefined) backfillEntryInst(nodes, sigma.entry);
   // D133：析构点事实（σ）按函数体身份并进图：钩子成调用边，类型形参成 dropCalls

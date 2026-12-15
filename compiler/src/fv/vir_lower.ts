@@ -1404,6 +1404,7 @@ function lowerExprRaw(e: Expr, out: VirStmt[], ctx: FnLowerCtx): VirExpr {
     case "ClosureExpr":
     case "NewExpr":
     case "SpinExpr":
+    case "MetaIdentExpr":
     case "ConstBlockExpr":
     case "InterpStringExpr":
     case "ErrorExpr":
@@ -1735,6 +1736,7 @@ function collectTrustedWrites(
     case "UncheckStmt":
     case "RcheckStmt":
     case "DropStmt":
+    case "SpinErrorStmt":
       throw new FvLowerError(
         "FV_UNSUPPORTED_CONSTRUCT",
         `FVM-3a 暂不支持在语句级 @trusted 中包含控制流或域语句 \`${stmt.kind}\``,
@@ -1843,6 +1845,7 @@ function checkTrustedExpr(
     case "MatchExpr":
     case "ArrayLitExpr":
     case "SpinExpr":
+    case "MetaIdentExpr":
     case "ConstBlockExpr":
     case "InterpStringExpr":
     case "ErrorExpr":
@@ -2069,6 +2072,7 @@ function lowerStmt(st: Stmt, out: VirStmt[], ctx: FnLowerCtx): void {
     case "UncheckStmt":
     case "RcheckStmt":
     case "DropStmt":
+    case "SpinErrorStmt":
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `FVM-3a 暂不支持语句 \`${st.kind}\``, st.span);
   }
 }
@@ -2456,8 +2460,8 @@ export function lowerPlannedTarget(
     if (implFn.variadic !== null) {
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持变参函数 \`${entry.displayName}\``, span);
     }
-    if (implFn.isAsync || implFn.isIter) {
-      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持 async/iter 函数 \`${entry.displayName}\``, span);
+    if (implFn.isAsync || implFn.isIter || implFn.isSpin === true) {
+      throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持 async/iter/@spin 函数 \`${entry.displayName}\``, span);
     }
     if (implFn.mask !== null && implFn.mask.length > 0) {
       throw new FvLowerError("FV_UNSUPPORTED_CONSTRUCT", `Phase 1 暂不支持带 mask 能力围栏的函数 \`${entry.displayName}\``, span);

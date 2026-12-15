@@ -553,6 +553,7 @@ function exprMayHitSafepoint(u: UnitRootCtx, e: Expr): boolean {
     case "TypeQueryExpr":
     case "ConstBlockExpr":
     case "ErrorExpr":
+    case "MetaIdentExpr":
       return false;
     case "InterpStringExpr":
       return e.slots.length > 0;
@@ -583,7 +584,8 @@ function stmtMayHitSafepoint(u: UnitRootCtx, s: Stmt): boolean {
     case "UncheckStmt":
     case "RcheckStmt": return blockMayHitSafepoint(u, s.body);
     case "BreakStmt":
-    case "ContinueStmt": return false;
+    case "ContinueStmt":
+    case "SpinErrorStmt": return false;
   }
 }
 
@@ -1576,7 +1578,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
 
   for (const f of input.files) {
     for (const it of f.items) {
-      if (it.kind === "FnDecl" && it.body !== null) {
+      if (it.kind === "FnDecl" && it.body !== null && it.isSpin !== true) {
         const plan = lowerUnitRoots(mod, it, it.name, it.params, it.ret?.type ?? null, it.body, null, it, [], null, [], false);
         mod.fnPlans.set(it, plan);
       } else if (it.kind === "ImplDecl") {
@@ -1589,7 +1591,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
         const host = hostOfImpl(it);
         const overridden = new Set<string>();
         for (const m of it.members) {
-          if (m.kind !== "FnDecl") continue;
+          if (m.kind !== "FnDecl" || m.isSpin === true) continue;
           overridden.add(m.name);
           if (m.body === null) continue;
           const hook = isDropHook(m, host);

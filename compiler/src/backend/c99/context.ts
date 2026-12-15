@@ -706,6 +706,7 @@ export class C99CodegenCtx {
       const bmk = modKeyIn(bp, this.headKey);
       for (const it of bp.items) {
         if (it.kind === "FnDecl") {
+          if (it.isSpin === true) continue;
           // 关闭 D443（设计卡 FC-5）：自由函数仅按声明唯一身份键登记，严禁再写裸名键致跨模块串挂；同时保留 .jni 上的 @std_fmt_sink 声明供双后端单源判定
           if (it.contracts.length > 0 || stdFmtSinkKindOf(it, null, bp.pkgId) !== null) {
             const k = blueprintContractKey({ modKey: bmk, fnName: it.name });
@@ -719,7 +720,7 @@ export class C99CodegenCtx {
           if (!this.traits.has(it.name)) this.traits.set(it.name, merged);
         } else if (it.kind === "ImplDecl") {
           for (const m of it.members) {
-            if (m.kind === "FnDecl" && (m.contracts.length > 0 || m.vis === "pub")) {
+            if (m.kind === "FnDecl" && m.isSpin !== true && (m.contracts.length > 0 || m.vis === "pub")) {
               const k = blueprintContractKey({
                 modKey: bmk,
                 fnName: m.name,
@@ -746,8 +747,6 @@ export class C99CodegenCtx {
         switch (it.kind) {
           case "ImportCDecl":
             throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "import c", "v0.3", "C FFI 留待 v0.3", it.span);
-          case "SpinFnDecl":
-            throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "@spin fn", "v0.3", "编译期 @spin 函数暂不支持 C99 生成", it.span);
           case "SpinIfDecl":
             throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "@spin if", "v0.3", "未裁剪的顶层 @spin if 不可进入 C99 生成", it.span);
           case "StaticDecl":
@@ -824,6 +823,7 @@ export class C99CodegenCtx {
             break;
           }
           case "FnDecl": {
+            if (it.isSpin === true) break;
             if (it.body !== null) {
               if (it.isAsync) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "async fn", "v0.4", "异步函数留待 v0.4", it.span);
               if (it.variadic !== null) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "variadic fn", "v0.3", "可变参数函数暂不支持", it.span);
@@ -853,6 +853,7 @@ export class C99CodegenCtx {
                 continue;
               }
               if (m.kind === "FnDecl") {
+                if (m.isSpin === true) continue;
                 if (m.body !== null) {
                   if (m.isAsync) throw new C99UnsupportedError("C99_UNSUPPORTED_FN", "async fn", "v0.4", "异步方法留待 v0.4", m.span);
                 }
@@ -979,7 +980,7 @@ export class C99CodegenCtx {
         if (bpSet.has(f)) continue;
         if (modKeyIn(f, this.headKey) !== this.headKey) continue;
         for (const it of f.items) {
-          if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0) {
+          if (it.kind === "FnDecl" && it.body !== null && !it.isIter && it.isSpin !== true && it.spunOrigin === undefined && it.typeParams.length === 0) {
             explicitSeeds.push({ fnName: it.name, typeArgs: [] });
           }
         }
@@ -1180,6 +1181,11 @@ export class C99CodegenCtx {
 
   /** 判定单态化函数是否需要外部链接并进入所属模块 .h 防火墙（私有自由函数一律 static 隔离在各自 .c 内） */
   isExternalFn(inst: MonoFnInst): boolean {
+    // S3-Spin-4（R19 §6.4）：.spun 实例函数在构建与运行模式一律 static 私有隔离在本模块 TU，永不进公共 .h 防火墙；
+    // 仅 tests 模式且入口模块蓝图测试直接调用时放开链接给 jn_entry.c
+    if (inst.decl.spunOrigin !== undefined) {
+      return this.entryMode.kind === "tests" && inst.modKey === this.headKey;
+    }
     if (inst.decl.vis === "pub") return true;
     if (inst.ownerTypeKey !== null) {
       // P-23b §3.5：仅因跨模块 pub iter fn 原位展开而提升的私有固有方法不得进入公共 <mod>.h，转入 <mod>.iter.internal.h

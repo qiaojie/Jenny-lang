@@ -1,0 +1,24 @@
+// case: E0355-P5
+// spec: R19 §4.3：@spin for 内嵌运行期 while 循环中的 break/continue 合法，不跨越 @spin for 边界
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for $k in 0..3 {
+        var i: i64 = 0
+        while i < 5 {
+            i += 1
+            if i == 2 {
+                continue
+            }
+            if i == 4 {
+                break
+            }
+            acc += $k + i
+        }
+    }
+    assert(acc == 18)
+    return acc
+}

@@ -1,0 +1,16 @@
+// case: E0316-P3
+// spec: R19 §4.3：嵌套 @spin for 使用不同名元变量 $i 与 $j 合法展开
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for $i in 0..3 {
+        @spin for $j in 1..=2 {
+            acc += $i * 10 + $j
+        }
+    }
+    assert(acc == 69)
+    return acc
+}

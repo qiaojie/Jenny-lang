@@ -195,10 +195,10 @@ TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeP
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , "{" ,
-                  { DelegateClause | FnDecl | ConstFnDecl | IterFnDecl | AssocTypeBinding | ConstDecl } , "}"
+                  { DelegateClause | FnDecl | ConstFnDecl | IterFnDecl | SpinFnDecl | AssocTypeBinding | ConstDecl } , "}"
                 | "impl" , [ TypeParams ] , TypePath , "for" , TypeExpr , "{" ,
                   { DelegateClause | FnDecl | AssocTypeBinding | ConstDecl } , "}" ;
-                (* 注：目标是模式而非类型头——良构/匹配/不相交/提供者次序见 R03 §1.5；trait impl 仅允许普通 FnDecl，不允许 ConstFnDecl 与 IterFnDecl *)
+                (* 注：目标是模式而非类型头——良构/匹配/不相交/提供者次序见 R03 §1.5；trait impl 仅允许普通 FnDecl，不允许 ConstFnDecl、IterFnDecl 与 SpinFnDecl *)
 AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* impl 内关联类型绑定 *)
 
 (* ==================== A.3 函数、参数与契约 ==================== *)
@@ -271,7 +271,7 @@ ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
 Block           = "{" , { Stmt , [ ";" | "\n" ] } , [ Expr , [ ";" ] ] , "}" ;   (* 尾表达式即块值，仅值位置有意义，R01 §2；非块语句同一行相邻须以 ";" 分隔，块结尾 "}" 语句同行可省 ";"；缺分隔报 E0105 *)
 Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
-                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | AnnotatedStmt | ExprStmt ;
+                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | SpinErrorStmt | AnnotatedStmt | ExprStmt ;
 AnnotatedStmt   = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;   (* 语句级属性，如 @safe、@trusted *)
 ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注位复用 TypeArg：TypeExpr ("!" ErrorSpec)?，允许 val r: T ! E *)
 VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
@@ -343,7 +343,7 @@ PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名�
                 | "." , "await" ;                        (* deferred，见 C01 §1 *)
 ArgList         = Arg , { "," , Arg } ;
 Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三态 f(mut x) / f(own x)，R08 §2.1；实参中的 own 按本修饰符解析，UnaryExpr 的前缀 own 只用于值位置 *)
-PrimaryExpr     = Literal | InterpStringExpr | Ident | "self" | "result" | "null"
+PrimaryExpr     = Literal | InterpStringExpr | Ident | MetaIdent | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
                 | TypeQueryExpr
                 | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr | ConstBlockExpr
@@ -392,14 +392,15 @@ FieldPattern    = [ "val" | "own" ] , Ident              (* { field } 简写，�
                 | Ident , ":" , Pattern ;
 
 (* ==================== A.7 @spin 元编程与 .jni 验收测试 ==================== *)
-SpinDecl        = TopSpinIf
-                | [ AttributeList ] , [ Visibility ] , "@spin" , "fn" , Ident , [ TypeParams ] ,
-                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] , { ContractClause } , Block ;   (* @spin fn 为 deferred，留待 S3-Spin-4 放开，见 R19 §4 *)
+SpinDecl        = TopSpinIf | SpinFnDecl ;
+SpinFnDecl      = [ AttributeList ] , [ Visibility ] , "@spin" , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] , { ContractClause } , [ Block ] ;   (* 无约束编译期模板函数，.jni 仅声明无体签名、.jn 必带函数体，见 R19 §5 *)
 TopSpinIf       = "@spin" , "if" , Expr , TopDeclBlock , [ "else" , ( TopSpinIf | TopDeclBlock ) ] ;   (* 顶层条件裁剪，不引入模块作用域，语义见 R19 §2 *)
 TopDeclBlock    = "{" , { ImportDecl | TopLevelDecl } , "}" ;
 SpinExpr        = SpinIfExpr
-                | "@spin" , "for" , MetaIdent , "in" , Expr , Block ;   (* @spin for 为 deferred，留待 S3-Spin-4 放开，见 R19 §4 *)
-SpinIfExpr      = "@spin" , "if" , Expr , Block , [ "else" , ( SpinIfExpr | Block ) ] ;   (* 第一类静态/平台条件见 R19 §2；第二类 T is <Pred> 为 deferred，留待 S3-Spin-2 放开 *)
+                | "@spin" , "for" , MetaIdent , "in" , Expr , Block ;   (* 编译期循环展开，每轮独立块作用域，见 R19 §5 *)
+SpinIfExpr      = "@spin" , "if" , Expr , Block , [ "else" , ( SpinIfExpr | Block ) ] ;   (* 第一类静态/平台条件与第二类泛型内建谓词见 R19 §2；模板内支持具体类型与任意 Trait 谓词见 R19 §5 *)
+SpinErrorStmt   = "@spin" , "error" , "(" , StringLit , ")" ;   (* 编译期主动报错语句，选中分支命中报 E0356 并附三段回指，见 R19 §5.5 *)
 BlueprintTest   = Expr , "=>" , ( "err" , "(" , TypePath , ")" | Expr )
                 | "test" , StringLit , Block ;
 
@@ -412,5 +413,5 @@ RawStringLit    = "`" , { CharNoBacktick | "``" } , "`" ;   (* 单/多行免转�
 CharLit         = "'" , ( CharNoQuote | EscapeSeq ) , "'" ;
 EscapeSeq       = "\" , ( "\" | '"' | "'" | "n" | "t" | "r" | "0" ) ;   (* 转义全集见 §1.6 *)
 Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
-MetaIdent       = "$" , Ident ;   (* 编译期元变量标识符，随 @spin for 留待 S3-Spin-4 放开 *)
+MetaIdent       = "$" , Ident ;   (* 编译期元变量标识符，仅用于 @spin for 绑定与体内引用，见 R19 §5.2 *)
 ```

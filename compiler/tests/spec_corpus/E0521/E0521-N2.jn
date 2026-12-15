@@ -1,0 +1,15 @@
+// case: E0521-N2
+// spec: R19 §4.1：pub @spin fn 模板体内引用私有常量，定义处报 E0521
+// expect: E0521
+// mode: run
+// milestone: M5
+
+const SECRET_K: i64 = 7
+
+pub @spin fn exposed<T>(x: T) -> i64 {
+    return SECRET_K
+}
+
+pub fn r1() -> i64 {
+    return exposed(0)
+}

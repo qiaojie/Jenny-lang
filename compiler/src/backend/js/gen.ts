@@ -139,6 +139,8 @@ export interface GenInput {
   readonly ast: SurfaceModuleFile;
   /** 来源围栏种类（.jni 分 jenny_decl / jenny_test / jenny；.jn 恒 "jn"） */
   readonly fenceKind?: string;
+  /** S3-Spin-4：经 `.spun/` 编织后的 Core AST（传入时优先消费，零重复解析） */
+  readonly coreAst?: ModuleFile;
 }
 
 /** 生成内部用的输入：同一模块的 Core 形态 */
@@ -585,6 +587,7 @@ export class JsGen {
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly filePkgIds = new Map<string, string>();
+  private readonly emittedSpunFns = new Set<string>();
   private readonly unsupported: string[] = [];
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
@@ -681,8 +684,8 @@ export class JsGen {
   }
 
   generate(surfaceInputs: readonly GenInput[], pkg: LoadedPackage | null = null): GenResult {
-    // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点
-    const inputs: readonly CoreGenInput[] = surfaceInputs.map((i) => ({ ...i, ast: coreOf(i.ast) }));
+    // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点；S3-Spin-4 优先使用编织后的 coreAst
+    const inputs: readonly CoreGenInput[] = surfaceInputs.map((i) => ({ ...i, ast: i.coreAst ?? coreOf(i.ast) }));
     this.allCoreFiles = inputs.map((i) => i.ast);
     // 类型身份（S2.1b-4 D56）：`jenny run` 不经检查器，生成自己保证输入写过键；键只取决于声明所在模块，经检查器写过的写的是同一个值。
     // 运行期标签 = 唯一名：声明名在这次生成的全部用户类型（输入里声明的 + 输入里引用到的外部类型）里只对应一个键就取声明名，
@@ -811,7 +814,14 @@ export class JsGen {
       this.file = inp.file;
       this.curModKey = modKeyIn(inp.ast, modHead);
       for (const it of inp.ast.items) {
-        if (it.kind === "FnDecl" && !it.isIter && it.body !== null) this.emitFn(it, null);
+        if (it.kind === "FnDecl" && !it.isIter && it.isSpin !== true && it.body !== null) {
+          if (it.spunOrigin !== undefined) {
+            const sk = this.declNames.get(it) ?? it.name;
+            if (this.emittedSpunFns.has(sk)) continue;
+            this.emittedSpunFns.add(sk);
+          }
+          this.emitFn(it, null);
+        }
         if (it.kind === "ImplDecl") this.emitImpl(it);
       }
     }
@@ -1017,6 +1027,7 @@ export class JsGen {
           }
           break;
         case "FnDecl":
+          if (it.isSpin === true) break;
           if (it.body === null) this.contracts.set(un, it);
           else this.fns.set(un, { decl: it, owner: null, js: this.claimJs(`F_${ident(un)}`, un), key: un });
           break;
@@ -1049,7 +1060,7 @@ export class JsGen {
         this.implConstList.push({ impl: it, decl: m });
         continue;
       }
-      if (m.kind !== "FnDecl") continue;
+      if (m.kind !== "FnDecl" || m.isSpin === true) continue;
       if (m.isIter) continue;
       if (m.body === null) {
         // 关闭 D443（设计卡 FC-5）：双后端共用中立层 blueprintContractKey，按目标类型形状与 traitKey 建键
@@ -2300,8 +2311,13 @@ export class JsGen {
         );
         continue;
       }
-      if (m.kind !== "FnDecl") continue;
+      if (m.kind !== "FnDecl" || m.isSpin === true) continue;
       if (m.isIter) continue;
+      if (m.spunOrigin !== undefined) {
+        const mk = `${owner}.${m.name}`;
+        if (this.emittedSpunFns.has(mk)) continue;
+        this.emittedSpunFns.add(mk);
+      }
       if (m.body === null) {
         // 纯 .jni 外部蓝图方法无实现体时登记不可执行桩（记 unrunnable 而非 illtyped，与外部自由函数同口径）
         const hasImpl = (this.methods.get(owner)?.get(m.name)?.length ?? 0) > 0;
@@ -3478,6 +3494,9 @@ export class JsGen {
         // P-07 §3.4：语句级属性标注不影响代码生成与运行期检查，直接穿透到 s.stmt（门禁由 E0109 把守）
         this.stmt(s.stmt);
         break;
+      }
+      case "SpinErrorStmt": {
+        throw new Unsupported("未展开的 @spin error 语句", s.span);
       }
       default: {
         const _exhaustive: never = s;
@@ -5741,6 +5760,9 @@ export class JsGen {
         this.emit(`let ${out};`);
         this.spinIfExpr(e, out, want);
         return { code: out, isPlace: false };
+      }
+      case "MetaIdentExpr": {
+        return { code: this.unr(`未展开的编译期元变量 $${e.name}（${this.site(e.span)}）`), isPlace: false };
       }
       case "ConstBlockExpr": {
         if (e.constVal === undefined) {

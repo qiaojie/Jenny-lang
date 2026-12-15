@@ -1452,6 +1452,7 @@ function runJrtStructuredAllFns(
     readonly goldenOutPath?: string;
     readonly targetPtrBytes?: 4 | 8;
     readonly targetOverrides?: TargetConfigOverrides;
+    readonly wovenByFileSeg?: ReadonlyMap<string, import("../src/core/ast.ts").ModuleFile>;
   } = {},
 ): Map<string, FnDiffOutcome> {
   const ptrBytes: 4 | 8 = opts.targetPtrBytes ?? 8;
@@ -1463,7 +1464,7 @@ function runJrtStructuredAllFns(
   const ownFiles = pairedJni !== null && existsSync(pairedJni) ? [entryFile, pairedJni] : [entryFile];
   const deps = dependencyInputs(entryFile, ownFiles, ptrBytes, overrides);
   const effTarget = deps.pkg.targetConfig ?? resolveTargetConfig(ptrBytes, overrides, undefined, true);
-  const ownInputs = [];
+  const ownInputs: import("../src/backend/js/gen.ts").GenInput[] = [];
   for (const f of ownFiles) {
     const p = parseSource(readFileSync(f, "utf8"), f, effTarget);
     if (p.parseErrors.length > 0) {
@@ -1471,7 +1472,14 @@ function runJrtStructuredAllFns(
     }
     ownInputs.push(...p.inputs);
   }
-  const allInputs = [...ownInputs, ...deps.extra];
+  const allInputs = [...ownInputs, ...deps.extra].map((inp) => {
+    if (opts.wovenByFileSeg === undefined) return inp;
+    const absF = resolve(inp.file);
+    const segIdx = ownInputs.filter((x) => resolve(x.file) === absF).indexOf(inp);
+    const idx = segIdx >= 0 ? segIdx : deps.extra.filter((x) => resolve(x.file) === absF).indexOf(inp);
+    const w = opts.wovenByFileSeg.get(`${absF}#${idx >= 0 ? idx : 0}`);
+    return w !== undefined ? { ...inp, coreAst: w } : inp;
+  });
   const ld = load(
     allInputs,
     500_000,
@@ -1865,7 +1873,8 @@ type DiffTask =
         | "generic_own_join_and_gc"
         | "const_fn_and_primitives"
         | "const_fn_cross_module_pkg"
-        | "const_fn_systematic_parity";
+        | "const_fn_systematic_parity"
+        | "spin_template";
       readonly tmpRoot: string;
       readonly has32: boolean;
     };
@@ -2037,14 +2046,14 @@ function diffSingleFileAllFns(
       return { group, id, status: "fail", detail: `前端 check 失败（${prep.totalErrors} 错误）`, elapsedMs: Date.now() - t0 };
     }
     const zeroFns = prep.coreFiles[0]!.items
-      .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && !it.isIter && it.typeParams.length === 0 && it.params.length === 0)
+      .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && !it.isIter && it.isSpin !== true && it.spunOrigin === undefined && it.typeParams.length === 0 && it.params.length === 0)
       .map((f) => f.name);
     const targetFns = fnFilter !== undefined ? zeroFns.filter((n) => fnFilter.includes(n)) : zeroFns;
     if (targetFns.length === 0) {
       return { group, id, status: "fail", detail: `无可执行 0 参入口函数`, elapsedMs: Date.now() - t0 };
     }
 
-    const jrtRes64 = runJrtStructuredAllFns(filePath, targetFns, { ...jrtExtraOpts, targetPtrBytes: 8 });
+    const jrtRes64 = runJrtStructuredAllFns(filePath, targetFns, { ...jrtExtraOpts, targetPtrBytes: 8, wovenByFileSeg: prep.wovenByFileSeg });
     const runAndCompare = (targetPtrBytes: 4 | 8, sanitizers: readonly string[]): string | null => {
       const p =
         targetPtrBytes === 8
@@ -2055,7 +2064,7 @@ function diffSingleFileAllFns(
               targetOverrides: jrtExtraOpts.targetOverrides,
             });
       if (p.totalErrors > 0) return `32 位前端 check 失败（${p.totalErrors} 错误）`;
-      const jrtRes = targetPtrBytes === 8 ? jrtRes64 : runJrtStructuredAllFns(filePath, targetFns, { ...jrtExtraOpts, targetPtrBytes: 4 });
+      const jrtRes = targetPtrBytes === 8 ? jrtRes64 : runJrtStructuredAllFns(filePath, targetFns, { ...jrtExtraOpts, targetPtrBytes: 4, wovenByFileSeg: p.wovenByFileSeg });
       const cg = generateC99Program(
         { files: p.coreFiles, blueprintFiles: p.blueprintFiles, entryBlueprintFiles: p.entryBlueprintFiles, entryFile: filePath, targetPtrBytes },
         {
@@ -2124,12 +2133,16 @@ function diffBlueprintModule(
 ): CaseResult {
   const t0 = Date.now();
   try {
-    // 1. jrt 侧跑全部蓝图测试（同时加载配对 .jn 与包依赖闭包，与 jenny_cli.ts cmdRun 同口径）
+    // 1. 先跑 64 位前端检查与 .spun 编织，同时提供编织后 AST 给 jrt 蓝图测试与 C99
+    const prep64 = prepareCheckedCoreProgram(jniPath, { targetPtrBytes: 8 });
+    if (prep64.totalErrors > 0) {
+      return { group, id, status: "fail", detail: `64 位 check 失败（${prep64.totalErrors} 错误）`, elapsedMs: Date.now() - t0 };
+    }
     const pairedJn = jniPath.endsWith(".jni") ? jniPath.replace(/\.jni$/, ".jn") : null;
     const ownFiles = pairedJn !== null && existsSync(pairedJn) ? [jniPath, pairedJn] : [jniPath];
     const deps = dependencyInputs(jniPath, ownFiles, 8);
     const effTarget64 = deps.pkg.targetConfig ?? resolveTargetConfig(8);
-    const ownInputs = [];
+    const ownInputs: import("../src/backend/js/gen.ts").GenInput[] = [];
     for (const f of ownFiles) {
       const p = parseSource(readFileSync(f, "utf8"), f, effTarget64);
       if (p.parseErrors.length > 0) {
@@ -2137,8 +2150,15 @@ function diffBlueprintModule(
       }
       ownInputs.push(...p.inputs);
     }
+    const allBpInputs = [...ownInputs, ...deps.extra].map((inp) => {
+      const absF = resolve(inp.file);
+      const segIdx = ownInputs.filter((x) => resolve(x.file) === absF).indexOf(inp);
+      const idx = segIdx >= 0 ? segIdx : deps.extra.filter((x) => resolve(x.file) === absF).indexOf(inp);
+      const w = prep64.wovenByFileSeg.get(`${absF}#${idx >= 0 ? idx : 0}`);
+      return w !== undefined ? { ...inp, coreAst: w } : inp;
+    });
     const ld = load(
-      [...ownInputs, ...deps.extra],
+      allBpInputs,
       2_000_000,
       deps.pkg,
       { gcPolicy: "cyclic" },
@@ -2154,10 +2174,6 @@ function diffBlueprintModule(
     }
 
     // 2. C99 64 位（开启 --sanitize 时加 ASan+UBSan+LSan）
-    const prep64 = prepareCheckedCoreProgram(jniPath, { targetPtrBytes: 8 });
-    if (prep64.totalErrors > 0) {
-      return { group, id, status: "fail", detail: `64 位 check 失败（${prep64.totalErrors} 错误）`, elapsedMs: Date.now() - t0 };
-    }
     const sanitizers = opts.sanitize && process.platform === "linux" ? ["address", "undefined", "leak"] : [];
     const c99Res = runC99BlueprintTests(
       { files: prep64.coreFiles, blueprintFiles: prep64.blueprintFiles, entryBlueprintFiles: prep64.entryBlueprintFiles, entryFile: jniPath, targetPtrBytes: 8 },
@@ -3724,7 +3740,8 @@ function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boole
     | "generic_own_join_and_gc"
     | "const_fn_and_primitives"
     | "const_fn_cross_module_pkg"
-    | "const_fn_systematic_parity",
+    | "const_fn_systematic_parity"
+    | "spin_template",
     string,
   ])[] = [
     ["top_stmt_expr", "G8:spin_if:top_stmt_expr"],
@@ -3735,6 +3752,7 @@ function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boole
     ["const_fn_and_primitives", "G8:const_fn:const_fn_and_primitives"],
     ["const_fn_cross_module_pkg", "G8:const_fn:const_fn_cross_module_pkg"],
     ["const_fn_systematic_parity", "G8:const_fn:const_fn_systematic_parity"],
+    ["spin_template", "G8:spin_template:all_features"],
   ];
   const tasks: DiffTask[] = [];
   for (const [subKind, id] of specs) {
@@ -4384,6 +4402,84 @@ pub fn run_const_eq_runtime() -> i64 {
         elapsedMs: Date.now() - t0,
       },
     };
+  }
+
+  if (task.subKind === "spin_template") {
+    const fPath = join(dir, "spin_template.jn");
+    writeFileSync(
+      fPath,
+      `trait Weight {
+    fn weight(self) -> i64
+}
+
+pub struct Boxed {
+    pub w: i64,
+}
+
+impl Weight for Boxed {
+    fn weight(self) -> i64 {
+        return self.w * 3
+    }
+}
+
+impl Boxed {
+    @spin fn combine<T>(self, other: T) -> i64 {
+        @spin if T is i64 {
+            return self.w + other
+        } else @spin if T is Weight {
+            return self.w + other.weight()
+        } else {
+            @spin error("unsupported combine arg")
+        }
+    }
+}
+
+@spin fn unroll_acc<const N: usize>(step: i64) -> i64
+    requires step >= 0
+    ensures result >= 0
+{
+    var acc: i64 = 0
+    @spin for $k in 0..N {
+        val part: i64 = ($k + 1) * step
+        acc += part
+    }
+    return acc
+}
+
+@spin fn dispatch_ptr<T>(x: T) -> i64 {
+    @spin if spin.target_pointer_width == 64 {
+        @spin if T is i64 {
+            return x + 64
+        } else {
+            return 64
+        }
+    } else {
+        @spin if T is i64 {
+            return x + 32
+        } else {
+            return 32
+        }
+    }
+}
+
+pub fn run_spin_template() -> i64 {
+    val b = Boxed { w: 10 }
+    val c1: i64 = b.combine(5)
+    val c2: i64 = b.combine(Boxed { w: 4 })
+    val u1: i64 = unroll_acc<4>(2)
+    val p1: i64 = dispatch_ptr(1)
+    var s: i64 = 0
+    @spin for $i in 1..=3 {
+        val h = new heap Boxed { w: $i }
+        s += h.w
+    }
+    return c1 + c2 + u1 + p1 + s
+}
+`,
+      "utf8",
+    );
+    const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_spin_template"], {}, task.has32);
+    return { result: r };
   }
 
   // gc_policy_modes：同一源码分别以 forbid（裁剪 gc T 零 E0520）、rc_only、cyclic 跑双端对拍

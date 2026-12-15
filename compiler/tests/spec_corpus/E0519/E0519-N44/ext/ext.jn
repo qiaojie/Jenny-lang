@@ -1,0 +1,5 @@
+module ext
+
+pub @spin fn steal<T>(x: T) -> i64 {
+    return x.secret
+}

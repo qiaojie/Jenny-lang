@@ -2059,7 +2059,7 @@ function collectModuleGuardSites(analysis: GuardAnalysisCtx): void {
   const input = analysis.input;
   for (const f of input.files) {
     for (const it of f.items) {
-      if (it.kind === "FnDecl" && it.body !== null) {
+      if (it.kind === "FnDecl" && it.body !== null && it.isSpin !== true) {
         const s0 = new Map<string, TypeExpr | null>();
         for (const p of it.params) s0.set(p.name, p.type);
         analyzeGuardBody(analysis, it, it.name, [s0], new Set(), it, [], null, it.body);
@@ -2072,7 +2072,7 @@ function collectModuleGuardSites(analysis: GuardAnalysisCtx): void {
             : nomName(it.target);
         const overridden = new Set<string>();
         for (const m of it.members) {
-          if (m.kind !== "FnDecl") continue;
+          if (m.kind !== "FnDecl" || m.isSpin === true) continue;
           overridden.add(m.name);
           if (m.body === null) continue;
           const s0 = new Map<string, TypeExpr | null>();

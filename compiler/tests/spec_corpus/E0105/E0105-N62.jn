@@ -1,0 +1,12 @@
+// case: E0105-N62
+// spec: R14、R19 §4.4：@spin error(...) 仅允许双引号 StringLit，反引号原始字符串报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    @spin if true {
+        @spin error(`raw not allowed`)
+    }
+    return 0
+}

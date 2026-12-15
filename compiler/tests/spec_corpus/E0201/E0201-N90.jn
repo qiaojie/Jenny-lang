@@ -1,0 +1,24 @@
+// case: E0201-N90
+// spec: R19 §6.1、R02：@spin fn 展开后对 UniqueMove 参数重复 own 移交，经 .spun/ 管线检出 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct BoxVal {
+    v: i64,
+}
+
+fn consume(own b: heap BoxVal) -> i64 {
+    return b.v
+}
+
+@spin fn double_move<T>(own x: T) -> i64 {
+    val a: i64 = consume(own x)
+    val b: i64 = consume(own x)
+    return a + b
+}
+
+pub fn r1() -> i64 {
+    val h = new heap BoxVal { v: 1 }
+    return double_move(own h)
+}
