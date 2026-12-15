@@ -299,13 +299,21 @@
 
 ```json impact-predict
 {
-  "expected_new_reject": [],
-  "expected_new_accept": [],
+  "expected_new_reject": [
+    "docs/tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn"
+  ],
+  "expected_new_accept": [
+    "docs/tests/2026-12-11_p06_p23b_review_probes/b2.jn",
+    "docs/tests/2026-12-14_p06_1_backtick_raw_multiline_string_acceptance_probes/neg/n07_fstring_not_yet.jn"
+  ],
   "expected_other_change": []
 }
 ```
 
-> 说明：本单仅新增新语法（`f"..."`/`` f`...` ``）、新内建类型/协议（`StringBuf`/`FmtError`/`FmtWrite`/`Display`/`Debug`）、新故障名（`FORMAT_ERROR_IN_MEMORY`）与新内部属性（`@builtin(builtin_default)`/`@std_fmt_sink`），不收紧也不放宽既有合法或非法语料（保持 `[]T`/`mut []T`/`Vec<T>` 固有 `to_string` 兼容、`f64` 规范形不变、既有 373 键内建全保留）。
+> 说明：本单除上述 3 份历史探针外，不收紧也不放宽既有语料（保持 `[]T`/`mut []T`/`Vec<T>` 固有 `to_string` 兼容、`f64` 规范形不变、既有 373 键内建全保留）：
+> - `docs/tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn`（预期新增拒绝 `E0317`）：P-06 落地前的历史探针（文件内显式注释 `P-06 has not landed builtin Display for primitives yet`），在顶层手动定义了 `pub error FmtError`、`pub trait FmtWrite`、`pub trait Display`；本单落地内建同名协议后按 `R01`/`R17` 禁止遮蔽报 `E0317_DUPLICATE_NAME`；
+> - `docs/tests/2026-12-11_p06_p23b_review_probes/b2.jn`（预期新增接受 `0` 错）：P-06 评审期历史探针 `pub fn demo(x: i64) -> String { return f"hi {x}" }`，原基线因尚未支持 `f"..."` 报 `E0105`，本单落地后合法通过；
+> - `docs/tests/2026-12-14_p06_1_backtick_raw_multiline_string_acceptance_probes/neg/n07_fstring_not_yet.jn`（预期新增接受 `0` 错）：P06-1 验收留出反例 `pub fn f() -> literal { return f`x` }`（文件内显式注释 `P06-2 的 f`...` 本单不落地`），本单落地 0 槽 `` f`x` ``（静态类型 `literal`）后合法通过。
 
 ---
 

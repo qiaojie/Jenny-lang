@@ -245,10 +245,11 @@ export const checkErasureLeaf = (dc: DeclCheckCtx, want: TypeExpr, leaf: Expr, a
   const dynPass = eraseTy.kind === "TypeDyn"
     || (eraseTy.kind === "TypeName" && (nomName(eraseTy) === "dyn" || nomName(eraseTy) === "mutdyn"));
   const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(dc, nomName(eraseTy)) && !dc.state.ctx.typeParams.has(nomName(eraseTy))));
+  const isBareTypeParam = eraseTy.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(eraseTy));
   const hasTraitImpl =
     traitImplFor(dc, traitName0, eraseTy) !== null ||
-    satisfiesTrait(dc, eraseTy, traitName0, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets) ||
-    (traitName0 === "Debug" && act !== eraseTy && satisfiesTrait(dc, act, "Debug", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets));
+    (!isBareTypeParam && satisfiesTrait(dc, eraseTy, traitName0, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets)) ||
+    (!isBareTypeParam && traitName0 === "Debug" && act !== eraseTy && satisfiesTrait(dc, act, "Debug", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets));
   if (!dynPass && !unknown && !hasTraitImpl) {
     // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
     const byPattern = traitImplMatch(dc.in.idx, traitName0, eraseTy, null);
