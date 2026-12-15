@@ -1,0 +1,9 @@
+struct H { v: i64 }
+@spin fn bad<T>(own x: T) -> heap fn(i64) -> i64 {
+    val a: T = own x
+    val b: T = own x
+    return new heap fn(z: i64) -> i64 { return z }
+}
+pub fn main() -> i64 {
+    return bad(new heap H { v: 1 })(2)
+}

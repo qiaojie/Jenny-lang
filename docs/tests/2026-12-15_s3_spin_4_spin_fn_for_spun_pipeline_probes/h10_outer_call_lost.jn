@@ -1,0 +1,12 @@
+fn check_pos(n: i64) -> i64 { assert(n > 100)
+    return n }
+@spin fn size_of_tag<T>(x: T) -> i64 {
+    @spin if T is i64 { return 8 } else { return 1 }
+}
+@spin fn guard_size<T>(x: T) {
+    check_pos(size_of_tag(x));
+}
+pub fn main() -> i64 {
+    guard_size(5)
+    return 0
+}

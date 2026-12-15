@@ -1,0 +1,9 @@
+@spin fn f<T>(own x: T) -> T {
+    val y: T = own x
+    return own y
+}
+pub fn main() -> i64 {
+    val r: i64 = f(5)
+    assert(r == 5)
+    return r
+}

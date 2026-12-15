@@ -1,0 +1,13 @@
+@spin fn kind<T>(x: T) -> i64 {
+    @spin if T is i64 { return 1 } else { return 2 }
+}
+@spin fn outer<T>(x: T) -> i64 {
+    val f: fn(i64) -> i64 = kind
+    val g: fn(bool) -> i64 = kind
+    return f(5) * 10 + g(true)
+}
+pub fn main() -> i64 {
+    val r: i64 = outer('c')
+    assert(r == 12)
+    return r
+}

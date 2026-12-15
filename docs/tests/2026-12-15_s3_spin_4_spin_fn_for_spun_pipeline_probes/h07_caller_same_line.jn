@@ -1,0 +1,8 @@
+@spin fn sz<T>() -> i64 {
+    @spin if T is i64 { return 1 } else @spin if T is bool { return 2 } else { return 3 }
+}
+pub fn main() -> i64 {
+    val r: i64 = sz<i64>() * 100 + sz<bool>() * 10 + sz<char>()
+    assert(r == 123)
+    return r
+}

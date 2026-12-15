@@ -1,0 +1,8 @@
+@spin fn f<T>(x: T) -> i64 {
+    val (a, b): (i64, bool) = (3, true)
+    if b { return a }
+    return 0
+}
+pub fn main() -> i64 { 
+    assert(f(1) == 3)
+    return 0 }

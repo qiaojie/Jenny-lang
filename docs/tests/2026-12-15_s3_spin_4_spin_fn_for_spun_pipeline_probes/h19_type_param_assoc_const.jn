@@ -1,0 +1,7 @@
+@spin fn mx<T>() -> T { return T.MAX }
+@spin fn mb<T>(x: T) -> bool { return x < T.MAX }
+pub fn main() -> i64 {
+    assert(mx<i32>() == i32.MAX)
+    assert(mb(3))
+    return 0
+}

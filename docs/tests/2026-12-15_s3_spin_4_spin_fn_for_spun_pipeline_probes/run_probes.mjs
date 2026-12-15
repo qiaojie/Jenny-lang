@@ -1,0 +1,34 @@
+// 用法：node run_probes.mjs <compiler 目录>；期望值是规范要求的正确行为，不是首轮实测值。
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+const here = dirname(fileURLToPath(import.meta.url));
+const J = join(process.argv[2] ?? join(here, "../../../compiler"), "src/jenny.ts");
+const sh = (a) => spawnSync(process.execPath, [J, ...a], { cwd: here, encoding: "utf8" });
+const neg = { // 期望拒绝：必含码；only=true 时不得有其他错误码
+  "h11_warn_bypass_move.jn": ["E0201"], "h12_warn_bypass_view.jn": ["E0207"], "h13_warn_bypass_type.jn": ["E0345"],
+  "h14_callee_position_bypass.jn": ["E0201"], "h25_e0521_private_method.jn": ["E0521"], "h26_e0521_private_assoc.jn": ["E0521"],
+  "h27_unroll_257_no_cascade.jn": ["E0355", "only"], "h10_outer_call_lost.jn": "fault",
+  "p07_break_label_neg.jn": ["E0355"], "p08_generic_forward_neg.jn": ["E0344"], "p09_trait_neg.jn": ["E0105"],
+  "h30_related_template_line.jn": ["E0201", "line", 6],
+};
+const pos = ["h01_two_nested_explicit.jn","h02_nested_meta_constarg.jn","h03_plain_for_constarg.jn","h04_nested_implicit.jn","h05_nested_in_if_block.jn","h06_nested_separate_stmts.jn","h07_caller_same_line.jn","h08_self_two_method.jn","h09_nested_fnvalue.jn","h15_callee_position_ok.jn","h16_nullable_ref_print.jn","h17_nullable_slice_print.jn","h18_type_param_assoc_call.jn","h19_type_param_assoc_const.jn","h20_min_check_destructure.jn","h21_min_check_guard_narrow.jn","h22_min_check_annotated.jn","h23_min_check_tuple_t.jn","h24_w0203_local_exempt.jn","h28_optional_chain_print.jn","h29_interp_if_slot.jn","h31_alpha_closure/h31_alpha_closure.jn","p01_generic_impl_method.jn","p02_static_assoc_alias.jn","p03_nested_spin_for.jn","p04_return_in_spin_for.jn","p05_call_positions.jn","p06_heap_string.jn","p10_modules/p10_modules.jn","p11_member_import/p11_member_import.jn"];
+const codesOf = (r) => [...new Set([...(r.stdout + r.stderr).matchAll(/\[([EW]\d{4})[A-Z_0-9]*\]/g)].map((m) => m[1]))].sort();
+let ok = 0, bad = 0;
+const rep = (f, pass, d) => { pass ? ok++ : bad++; console.log(`${pass ? "ok  " : "FAIL"} ${f}  ${d}`); };
+for (const f of pos) {
+  const c = sh(["check", f]); const cs = codesOf(c);
+  if (c.status !== 0 || cs.length > 0) { rep(f, false, `期望零诊断，实得 rc=${c.status} ${cs}`); continue; }
+  const js = sh(["run", f, "--fn", "main"]).status, c99 = sh(["run", f, "--fn", "main", "--backend=c99"]).status;
+  rep(f, js === 0 && c99 === 0, `check 零诊断；jrt rc=${js} C99 rc=${c99}`);
+}
+for (const [f, e] of Object.entries(neg)) {
+  const c = sh(["check", f]); const cs = codesOf(c);
+  if (e === "fault") { const js = sh(["run", f, "--fn", "main"]).status, c99 = sh(["run", f, "--fn", "main", "--backend=c99"]).status; rep(f, c.status === 0 && js !== 0 && c99 !== 0, `期望断言故障，实得 check rc=${c.status} jrt rc=${js} C99 rc=${c99}`); continue; }
+  let pass = c.status !== 0 && cs.includes(e[0]);
+  if (e[1] === "only") pass &&= cs.filter((x) => x[0] === "E").length === 1;
+  if (e[1] === "line") { const j = JSON.parse(sh(["check", f, "--ai-json"]).stdout); const d = [...j.pairedDiagnostics, ...j.segments.flatMap((s) => s.diagnostics)].find((x) => x.code?.startsWith(e[0])); const l = d?.related?.[0]?.span.startLine; pass &&= l === e[2]; cs.push(`模板行 期望 ${e[2]} 实得 ${l}`); }
+  rep(f, pass, `期望 ${e[0]}，实得 rc=${c.status} ${cs}`);
+}
+console.log(`合计 ${ok + bad}：符合 ${ok}，不符 ${bad}`);
+process.exit(bad ? 1 : 0);

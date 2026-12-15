@@ -1,0 +1,8 @@
+module p10_modules.a
+pub fn helper() -> i64 { return 1 }
+pub @spin fn tag<T>(x: T) -> i64 { return 100 }
+pub @spin fn useh<T>(x: T) -> i64 {
+    val helperx: i64 = helper() + K
+    val total: i64 = helperx + tag(x)
+    return total
+}

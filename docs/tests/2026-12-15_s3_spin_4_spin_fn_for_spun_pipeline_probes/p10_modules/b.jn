@@ -1,0 +1,2 @@
+module p10_modules.b
+pub @spin fn tag<T>(x: T) -> i64 { return 200 }

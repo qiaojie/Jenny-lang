@@ -1,0 +1,7 @@
+```jenny_decl
+module p10_modules.a
+pub @spin fn tag<T>(x: T) -> i64
+pub fn helper() -> i64
+pub const K: i64 = 5
+pub @spin fn useh<T>(x: T) -> i64
+```

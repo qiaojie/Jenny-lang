@@ -1,0 +1,10 @@
+fn kind<T>(x: T) -> i64 { return 2 }
+@spin fn f4<T>(own p: (T, T)) -> i64 {
+    val (own a, own b) = own p
+    val r: i64 = kind(a)
+    return r
+}
+pub fn main() -> i64 {
+    assert(f4((true, false)) == 2)
+    return 0
+}

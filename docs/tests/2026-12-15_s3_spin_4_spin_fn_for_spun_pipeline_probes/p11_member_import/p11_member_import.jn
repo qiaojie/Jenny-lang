@@ -1,0 +1,14 @@
+module p11_member_import
+import p11_member_import.a.{tag, P}
+type Q = P
+struct R { v: i64 }
+pub fn main() -> i64 {
+    val r: i64 = tag(Q { v: 1 }) * 100 + tag(P { v: 1 }) * 10 + tag(R { v: 1 })
+    assert(r == 112)
+    val p = P { v: 5 }
+    assert(p.get(P { v: 6 }) == 11)
+    assert(p.get(1) == 5)
+    val f: fn(i64) -> i64 = tag
+    assert(f(1) == 2)
+    return r
+}

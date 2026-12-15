@@ -1,0 +1,8 @@
+fn idd<T>(x: T) -> T { return x }
+@spin fn f<T>(x: T, o: i64?) -> i64 {
+    guard o != null else { return 0 }
+    return idd(o)
+}
+pub fn main() -> i64 { 
+    assert(f(1, 4) == 4)
+    return 0 }

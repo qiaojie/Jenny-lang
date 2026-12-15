@@ -1,0 +1,14 @@
+@spin fn f<T>(x: T) -> i64 { return 1 }
+fn g<U>(own u: U) -> i64 {
+    val c = fn(a: (U, i64)) -> i64 { return f(a) }
+    return 1
+}
+struct B<U> { v: U }
+impl<U> B<U> {
+    fn m(self) -> i64 { return f(self.v) }
+}
+fn h<U>() -> i64 { 
+    val q: fn(U) -> i64 = f
+    return 1 
+}
+pub fn main() -> i64 { return g(1) + h<i64>() }

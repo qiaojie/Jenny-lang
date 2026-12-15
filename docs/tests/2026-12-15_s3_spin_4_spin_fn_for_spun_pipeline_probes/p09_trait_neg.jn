@@ -1,0 +1,2 @@
+trait Q { @spin fn f<T>(self, x: T) -> i64 }
+pub fn main() -> i64 { return 1 }

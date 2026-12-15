@@ -160,3 +160,18 @@
   - 6 刀强制撤回变异（导出副本 `/tmp` 逐刀实测）：**6 / 6 KILLED**（M1 自由名限定、M2 跨模块字段 `E0519`、M3 深度 32 上限、M4 `@spin for` `break` 屏障、M5 定义处 `E0521`、M6 C99 `static` 内部链接）；
   - `E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check`：**PASS**（`3582 条 × 5 遍 + CLI 壳抽检 16 条差异 0`，耗时 471.0s）；仓库 `.spun/` 残留目录 **0**。
 - **台账与详细日志**：无需更新台账；完整实施记录、`FnDecl` 全量审计表与验证明细见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)。
+
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方与对象：** `claude-acceptance`，2026-12-15，首轮；待验提交 `c34702c6`。
+- **报告：** [`docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_acceptance.md`](../tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_acceptance.md)；探针目录 `docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/`（42 格，符合 14，不符 28）。
+- **主控门禁：** 全绿（`regress --full` 52 / 52，`impact_scan` 预测外 0，两枚新种子 fuzz 健全性缺陷 0 / 0）。
+- **退回原因（本单引入的 4 类健全性缺陷）：**
+  - **S1：** 模板内同一语句有多个调用时串实例，甚至吞掉外层调用，`check` 零诊断、双后端算错。
+  - **S2：** 普通函数 `@spin for` 各轮共用同一个实例，静默算错。
+  - **S3：** 模板含 `[]? T` 时编织中止，`check` 只报一条 `W0304` 就通过，实例体的 `E0201` / `E0207` / `E0345` 全部漏检。
+  - **S4：** `tpl(x)(y)` 的模板调用没被发现，实例体不检查。
+- **其他必改：** F1～F10 与 4 处漏测，逐条见报告 §2.2、§3，返工清单见报告 §6（共 11 项）。
+- **返工要求：** 先在任务日志写一节简短结构方案（重绑身份与打印器收口），再编码；完成后在本文末尾追加 `## 完成情况汇总（返工）`。

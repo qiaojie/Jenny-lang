@@ -1,0 +1,19 @@
+module h31_alpha_closure.t
+pub struct Pt { pub kk: i64, pub nn: i64 }
+pub @spin fn f<T>(x: T, kk: i64) -> i64
+    requires kk > 0
+{
+    val nn: i64 = kk + 1
+    val c = fn[nn](z: i64) -> i64 => z + nn
+    val msg: String = f"{kk}-{nn}"
+    val p = Pt { kk: kk, nn: nn }
+    var tot: i64 = c(1) + msg.len().as<i64>() + p.kk + p.nn
+    for ii in 0..3 { tot += ii.as<i64>() }
+    @spin for $q in 0..2 {
+        val ww: i64 = $q + nn
+        tot += ww
+    }
+    val arr: [2]i64 = [kk, nn]
+    for ee in arr { tot += ee }
+    return tot
+}

@@ -1,0 +1,6 @@
+pub struct Pub { pub v: i64 }
+impl Pub { fn pm(self) -> i64 { return 1 }
+  fn ps() -> i64 { return 1 } }
+fn pf() -> i64 { return 1 }
+pub @spin fn a6<T>(x: T, p: Pub) -> i64 { return p.pm() }
+pub fn main() -> i64 { return a6(1, Pub { v: 1 }) }

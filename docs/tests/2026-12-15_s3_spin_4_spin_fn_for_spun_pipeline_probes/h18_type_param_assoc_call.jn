@@ -1,0 +1,10 @@
+trait Mk { fn mk() -> i64 }
+struct S { v: i64 }
+impl Mk for S { fn mk() -> i64 { return 6 } }
+fn a<T: Mk>() -> i64 { return T.mk() }
+@spin fn b<T: Mk>() -> i64 { return T.mk() }
+pub fn main() -> i64 {
+    assert(a<S>() == 6)
+    assert(b<S>() == 6)
+    return 0
+}

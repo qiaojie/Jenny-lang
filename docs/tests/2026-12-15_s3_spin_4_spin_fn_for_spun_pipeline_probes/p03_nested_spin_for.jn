@@ -1,0 +1,20 @@
+@spin fn f<T>(x: T) -> i64 {
+    var s: i64 = 0
+    @spin for $i in 0..3 {
+        @spin for $j in $i..3 {
+            @spin if $i == $j { s += 100 } else { s += 1 }
+        }
+    }
+    return s
+}
+pub fn main() -> i64 {
+    var s: i64 = 0
+    @spin for $i in 0..3 {
+        @spin for $j in $i..3 {
+            @spin if $i == $j { s += 100 } else { s += 1 }
+        }
+    }
+    assert(f(true) == 303)
+    assert(s == 303)
+    return s
+}

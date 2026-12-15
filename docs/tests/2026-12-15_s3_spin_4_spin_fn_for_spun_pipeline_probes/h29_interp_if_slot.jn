@@ -1,0 +1,8 @@
+@spin fn f<T>(x: T) -> isize {
+    val g: String = f"{if true { 1 } else { 2 }}"
+    return g.len()
+}
+pub fn main() -> i64 {
+    assert(f(1) == 1)
+    return 0
+}

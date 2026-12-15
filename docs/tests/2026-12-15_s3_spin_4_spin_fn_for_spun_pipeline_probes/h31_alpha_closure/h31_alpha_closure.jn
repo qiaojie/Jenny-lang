@@ -1,0 +1,19 @@
+module h31_alpha_closure
+import h31_alpha_closure.t
+const kk: i64 = 1000
+const nn: i64 = 2000
+fn c() -> i64 { return 1 }
+fn msg() -> i64 { return 1 }
+struct p { v: i64 }
+fn tot() -> i64 { return 1 }
+const ii: i64 = 4
+const ww: i64 = 5
+const ee: i64 = 5
+const z: i64 = 5
+const arr: i64 = 5
+pub fn main() -> i64 {
+    val r: i64 = t.f(true, 2)
+    // nn=3 c(1)=4 msg=3 kk+nn=5 => 12; +3 =15; +3+4=22; +5=27
+    assert(r == 27)
+    return r
+}

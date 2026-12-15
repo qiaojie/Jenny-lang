@@ -1,0 +1,15 @@
+struct S { v: i64 }
+impl S {
+    @spin fn k<T>(self) -> i64 {
+        @spin if T is i64 { return self.v + 1 } else { return self.v + 2 }
+    }
+    @spin fn both<T>(self, x: T) -> i64 {
+        return self.k<i64>() * 10 + self.k<bool>()
+    }
+}
+pub fn main() -> i64 {
+    val s = S { v: 0 }
+    val r: i64 = s.both(true)
+    assert(r == 12)
+    return r
+}

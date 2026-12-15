@@ -1,0 +1,13 @@
+struct S { x: i64 }
+error EA { X(i64) }
+fn mkn(v: i64) -> S? ! EA {
+    if v < 0 { raise EA.X(v) }
+    if v == 0 { return null }
+    return S { x: v }
+}
+@spin fn f<T>(x: T, v: i64) -> i64? ! EA { return mkn(v)?.x }
+pub fn main() -> i64 {
+    val a: i64? = f(true, 3) catch null
+    assert((a ?? -9) == 3)
+    return 0
+}

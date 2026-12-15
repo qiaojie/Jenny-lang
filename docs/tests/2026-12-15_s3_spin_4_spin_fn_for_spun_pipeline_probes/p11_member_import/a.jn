@@ -1,0 +1,10 @@
+module p11_member_import.a
+pub struct P { pub v: i64 }
+impl P {
+    pub @spin fn get<T>(self, x: T) -> i64 {
+        @spin if T is P { return self.v + x.v } else { return self.v }
+    }
+}
+pub @spin fn tag<T>(x: T) -> i64 { 
+    @spin if T is P { return 1 } else { return 2 } 
+}

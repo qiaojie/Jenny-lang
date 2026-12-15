@@ -1,0 +1,8 @@
+@spin fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+pub fn main() -> i64 {
+  val r: i64 = mk(5)(2)
+  assert(r == 7)
+  return r
+}

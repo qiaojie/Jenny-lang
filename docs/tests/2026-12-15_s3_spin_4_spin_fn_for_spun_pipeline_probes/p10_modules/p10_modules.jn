@@ -1,0 +1,14 @@
+module p10_modules
+import p10_modules.a
+import p10_modules.b
+const K: i64 = 77
+fn helper() -> i64 { return 9999 }
+fn total() -> i64 { return 8888 }
+fn helperx() -> i64 { return 7777 }
+pub fn main() -> i64 {
+    val r: i64 = a.tag(1) + b.tag(1)
+    assert(r == 300)
+    val s: i64 = a.useh(1)
+    assert(s == 106)
+    return r
+}

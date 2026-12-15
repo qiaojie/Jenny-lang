@@ -1,0 +1,14 @@
+struct S { v: i64 }
+impl S {
+    @spin fn mk<T>(x: T) -> i64 {
+        @spin if T is i64 { return 7 } else { return 8 }
+    }
+}
+type AS = S
+pub fn main() -> i64 {
+    val q: i64 = S.mk(1) * 10 + S.mk(true)
+    assert(q == 78)
+    val z: i64 = AS.mk(1) * 10 + AS.mk(true)
+    assert(z == 78)
+    return q
+}

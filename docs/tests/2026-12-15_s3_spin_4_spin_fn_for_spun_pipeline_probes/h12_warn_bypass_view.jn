@@ -1,0 +1,10 @@
+@spin fn bad<T>(x: T, o: []? i64) -> []i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(3)
+    return v.as_slice()
+}
+pub fn main() -> i64 {
+    val o: []? i64 = null
+    val r: []i64 = bad(1, o)
+    return r[0]
+}

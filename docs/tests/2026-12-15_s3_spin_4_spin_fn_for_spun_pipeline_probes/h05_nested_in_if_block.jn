@@ -1,0 +1,17 @@
+@spin fn sz<T>() -> i64 {
+    @spin if T is i64 { return 1 } else @spin if T is bool { return 2 } else { return 3 }
+}
+@spin fn outer<T>(x: T, c: bool) -> i64 {
+    if c {
+        val a: i64 = sz<i64>()
+        val b: i64 = sz<bool>()
+        val d: i64 = sz<T>()
+        return a * 100 + b * 10 + d
+    }
+    return 0
+}
+pub fn main() -> i64 {
+    val r: i64 = outer('c', true)
+    assert(r == 123)
+    return r
+}

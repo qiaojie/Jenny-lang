@@ -1,0 +1,11 @@
+struct H { v: i64 }
+fn eat<T>(own x: T) -> i64 { return 1 }
+@spin fn bad<T>(own x: T, o: []? i64) -> i64 {
+    val a: T = own x
+    val b: T = own x
+    return 1
+}
+pub fn main() -> i64 {
+    val o: []? i64 = null
+    return bad(new heap H { v: 1 }, o)
+}

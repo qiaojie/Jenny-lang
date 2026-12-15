@@ -1,0 +1,13 @@
+@spin fn f<T>(x: T) -> i64 {
+    var s: i64 = 0
+    @spin for $i in 0..=256 { s += 1 }
+    return s
+}
+@spin fn d<const N: usize>() -> i64 {
+    @spin if N == 0 { return 0 } else { return d<(N - 1)>() + 1 }
+}
+pub fn main() -> i64 {
+    assert(f(1) == 256)
+    assert(d<31>() == 31)
+    return 0
+}

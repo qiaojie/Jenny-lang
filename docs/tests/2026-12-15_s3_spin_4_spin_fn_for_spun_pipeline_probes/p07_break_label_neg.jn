@@ -1,0 +1,13 @@
+@spin fn f<T>(x: T) -> i64 {
+    var s: i64 = 0
+    :outer while s < 10 {
+        @spin for $i in 0..2 {
+            for j in 0..3 {
+                break :outer
+            }
+        }
+        s += 1
+    }
+    return s
+}
+pub fn main() -> i64 { return f(1) }

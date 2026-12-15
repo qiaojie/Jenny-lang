@@ -1,0 +1,22 @@
+struct N { v: i64 }
+@spin fn pick<T>(own a: T, own b: T, first: bool) -> T {
+    if first { return own a }
+    return own b
+}
+@spin fn mk3<T>(own x: T) -> i64 {
+    var s: i64 = 0
+    @spin for $i in 0..3 {
+        val h = new heap N { v: $i + 1 }
+        s += h.v
+        if s > 2 { return s }
+    }
+    return s
+}
+pub fn main() -> i64 {
+    val r: heap N = pick(new heap N { v: 1 }, new heap N { v: 2 }, false)
+    assert(r.v == 2)
+    val s: String = pick(String.from_str("a"), String.from_str("bc"), true)
+    assert(s.len() == 1)
+    assert(mk3(new heap N { v: 1 }) == 3)
+    return 0
+}

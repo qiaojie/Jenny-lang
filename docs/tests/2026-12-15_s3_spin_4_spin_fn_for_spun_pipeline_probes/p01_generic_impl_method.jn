@@ -1,0 +1,13 @@
+struct B<U> { v: U }
+impl<U> B<U> {
+    @spin fn m<T>(self, x: T) -> i64 {
+        @spin if U is i64 { return 1 } else @spin if T is i64 { return 2 } else { return 3 }
+    }
+}
+pub fn main() -> i64 {
+    val a = B { v: 1 }
+    val b = B { v: true }
+    val r: i64 = a.m(true) * 100 + b.m(1) * 10 + b.m(true)
+    assert(r == 123)
+    return r
+}

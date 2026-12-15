@@ -1,0 +1,13 @@
+struct H { v: i64 }
+@spin fn f<T>(own x: T, c: bool) -> i64 {
+    val a: T = own x
+    if c {
+        val n: i64 = 1
+        val b: T = own x
+        return n
+    }
+    return 0
+}
+pub fn main() -> i64 {
+    return f(new heap H { v: 1 }, true)
+}
