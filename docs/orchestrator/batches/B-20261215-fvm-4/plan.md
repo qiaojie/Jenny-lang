@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
+| T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单（T-20261215-fvm-4）的探针编号与 GoalKind 名称（cs01 | 低 | 已处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
 | P02 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 种子 278148000 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
-| P03 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 验收线退回：E52 (`compiler/tests/fv/z3_soundness_tests.ts`): add three branch-wf negat | 高 | 待处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
+| P03 | T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout | 验收线退回：E52 (`compiler/tests/fv/z3_soundness_tests.ts`): add three branch-wf negat | 高 | 已处理 | [issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](issues/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -98,6 +98,12 @@
 - **做了什么**：返工轮已逐项补齐独立验收指出的全部 5 条意见：在 Z3 健全性套件中补上了三条分支良构性负例锁以及 i64 最小值除以负一的除法位宽锁，并在导出副本上验证新增 4 刀撤回变异全部击杀（累计 14 刀全杀）。同时恢复了 P-41 提案总表里既有的分段已验收轨迹、微调了写作技能手册措辞，并重跑全量 52 项回归和预检全部通过入账，可再次进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m34s · 测试耗时 16m48s · Token 77.9k（in 60.7k / out 17.2k / think 4.1k / cache 8.16M） · 3 轮
 - **相关产出**：提交 `182f7bca` · [docs/log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](../../../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [docs/handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
+
+#### 步骤 8：主控预检（复用上一轮回归结果）（2026-12-15 16:00:37 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 541ee6a8 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+- **相关产出**：提交 `6a6a9562`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -105,8 +111,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout · FVM-4：规约两类分层 spec_wf/动态位宽 mathOnly（根治 D479）、Fm2/Fm6、RB3 锁、E51+E52 常驻门禁与 Skill 刷新
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h58m（Agent 1h30m + 测试 27m38s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h58m（Agent 1h30m + 测试 27m44s）
 - **累计 Token 与费用**：agy 2.22M · claude 19.80M ($9.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [交接单](../../../handoff/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md) · [详细流水](runs/T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout.md)
 - **需你留意的任务事项（共 4 项）**：
