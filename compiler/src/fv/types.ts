@@ -28,7 +28,29 @@ export type FvErrorCode =
   | "FV_INVALID_ARGS"
   | "FV_TARGET_NOT_FOUND";
 
-/** `jenny verify` CLI 选项（对齐 formal_verifier_mvp_design §6.2） */
+/** 报告层空洞警告码（FVH-Q7 = b：归属报告层，不修改诊断规范参考卷 15 编译器诊断表） */
+export type FvWarningCode =
+  | "FV_VACUOUS_REQUIRES"
+  | "FV_VACUOUS_NO_RETURN"
+  | "FV_VACUOUS_LOOP_BODY";
+
+/** 空洞检测豁免归因（RC5） */
+export type FvVacuityExemptReason = "explicit_divergence_contracts";
+
+/** 报告层结构化警告条目 */
+export interface FvWarning {
+  readonly code: FvWarningCode;
+  readonly span: SourceSpan;
+  readonly message: string;
+  readonly fnKey?: string;
+  readonly exemptReason?: FvVacuityExemptReason;
+  readonly tcbAttribution?: readonly TcbEntry[];
+}
+
+/** 单函数空洞检测状态 */
+export type VacuityStatus = "checked" | "vacuous" | "inconclusive" | "skipped";
+
+/** `jenny verify` CLI 选项（对齐 formal_verifier_mvp_design §6.2 + FVM-5） */
 export interface VerifyOptions {
   readonly target: string | null;
   readonly level?: VerifyLevel;
@@ -39,6 +61,7 @@ export interface VerifyOptions {
   readonly rlimit?: number;
   readonly z3Bin?: string;
   readonly tcbReport?: boolean;
+  readonly denyVacuous?: boolean;
   readonly json?: boolean;
   readonly parseError?: string;
 }
@@ -163,19 +186,23 @@ export interface FunctionVerifyReport {
   readonly elapsedMs: number;
   readonly goals: readonly GoalReport[];
   readonly errors: readonly FvDiagnostic[];
+  readonly warnings?: readonly FvWarning[];
+  readonly vacuityStatus?: VacuityStatus;
+  readonly vacuityElapsedMs?: number;
   readonly inlinedHelpers?: readonly InlineRecord[];
 }
 
-/** 顶层验证状态 */
+/** 顶层验证状态（--deny-vacuous 触发阻断项且无更高优先级失败时为 "vacuous"） */
 export type VerificationStatus =
   | "verified"
+  | "vacuous"
   | "falsified"
   | "inconclusive"
   | "unsupported"
   | "static_error"
   | "solver_error";
 
-/** 机器可读 `VerificationReport` JSON Schema（向后兼容 FVM-2，补全 FVM-3a `tcb` 与 `structs`） */
+/** 机器可读 `VerificationReport` JSON Schema（向后兼容 FVM-2/3a/4，增量扩展 FVM-5 空洞告警） */
 export interface VerificationReport {
   readonly schemaVersion: 1;
   readonly target: string | null;
@@ -189,10 +216,15 @@ export interface VerificationReport {
   readonly unknownCount: number;
   readonly unsupportedCount: number;
   readonly trustedCount: number;
+  readonly warningCount?: number;
+  readonly vacuousCount?: number;
+  readonly vacuousDeniedCount?: number;
+  readonly denyVacuous?: boolean;
   readonly elapsedMs: number;
   readonly functions: readonly FunctionVerifyReport[];
   readonly tcb_assumptions: readonly TcbEntry[];
   readonly tcb: TcbSummary;
   readonly structs?: readonly StructVerifyReport[];
+  readonly warnings?: readonly FvWarning[];
   readonly errors: readonly FvDiagnostic[];
 }

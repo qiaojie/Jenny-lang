@@ -1,0 +1,105 @@
+@verify("contracts")
+struct Ctr {
+    v: i64,
+    invariant self.v >= 0
+}
+impl Ctr {
+    // H11 仅 pub fn 出口不变式（无 ensures），正常 → checked（证明触发器走 pub 出口标签）
+    @verify("contracts")
+    pub fn make(v: i64) -> Ctr
+        requires v >= 0 && v < 100
+    {
+        return Ctr { v: v }
+    }
+    // H12 仅出口不变式 + 永假 requires → REQUIRES
+    @verify("contracts")
+    pub fn bad(v: i64) -> Ctr
+        requires v >= 0 && v < 0
+    {
+        return Ctr { v: v }
+    }
+}
+
+// H13 panic_free 档永假 requires → skipped（按 FVH-Q2 口径不跑）
+@verify("panic_free")
+fn h13_pf(x: i64) -> i64
+    requires x > 0 && x < 0
+{
+    return x
+}
+
+// H14 full 档永假 requires → REQUIRES
+@verify("full")
+fn h14_full(x: i64) -> i64
+    requires x > 0 && x < 0
+    ensures result == 3
+{
+    return x
+}
+
+// H15 私有无契约助手有界内联，助手内多 return，调用方正常 → checked
+fn helper_abs(x: i64) -> i64 {
+    if x < 0 {
+        return 0 - x
+    }
+    return x
+}
+@verify("contracts")
+fn h15_inline(x: i64) -> i64
+    requires x > -100 && x < 100
+    ensures result >= 0
+{
+    return helper_abs(x)
+}
+
+// H16 函数体首句 @trusted 语句（havoc，不注入 assume），正常 → checked，无 TCB 归因
+@verify("contracts")
+fn h16_trusted_stmt(x: i64) -> i64
+    requires x >= 0
+    ensures result >= 0
+{
+    var y: i64 = 0
+    @trusted("set y") y = x
+    if y < 0 {
+        return 0
+    }
+    return y
+}
+
+// H17 无 ensures 的 contracts 函数含 invariant⇒!cond 循环 → skipped
+@verify("contracts")
+fn h17_noens(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    var j: i64 = n
+    while j < n
+        invariant j >= n
+    {
+        j = j + 1
+    }
+    return j
+}
+
+// H18 while 常量界（while 0 < 0）带 invariant → 不报 LOOP_BODY
+@verify("contracts")
+fn h18_const(n: i64) -> i64
+    requires n >= 0
+    ensures result == n
+{
+    var k: i64 = n
+    while 0 < 0
+        invariant k == n
+    {
+        k = k + 1
+    }
+    return k
+}
+
+// H19 BitVec 档 + 永假 requires（位运算触发 bitvec）
+@verify("contracts")
+fn h19_bv(x: u32) -> u32
+    requires (x & 1) == 1 && (x & 1) == 0
+    ensures result == 0
+{
+    return x ^ x
+}

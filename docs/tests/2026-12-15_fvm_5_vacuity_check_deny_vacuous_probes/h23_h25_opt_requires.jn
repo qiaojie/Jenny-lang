@@ -1,0 +1,24 @@
+// H23 requires 含 ?? （可能产生非直线前缀）→ 应为 checked 或如实 inconclusive，绝不误报 REQUIRES
+@verify("contracts")
+fn h23_opt(x: i64?) -> i64
+    requires (x ?? 0) > 0 && (x ?? 0) < 100
+    ensures result > 0
+{
+    return x ?? 1
+}
+// H24 同上但永假
+@verify("contracts")
+fn h24_opt_bad(x: i64?) -> i64
+    requires (x ?? 0) > 0 && (x ?? 0) < 0
+    ensures result > 0
+{
+    return x ?? 1
+}
+// H25 requires 含 match 不支持？用 if 表达式
+@verify("contracts")
+fn h25_ifreq(x: i64, f: bool) -> i64
+    requires (if f { x } else { 0 - x }) > 0 && x > -50 && x < 50
+    ensures result != 0
+{
+    return x
+}

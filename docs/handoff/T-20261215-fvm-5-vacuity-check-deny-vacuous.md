@@ -107,3 +107,61 @@
    - 任务日志 `docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md` 逐项标明“根本解决 / 临时补丁”，如实记录 `E51`/`E52` 实测数字与空洞检测额外耗时实测；
    - 在 `docs/design/tools/fv_hardening_and_contract_audit_design.md` §3 `FVM-5` 行标注自检通过、待独立验收（严禁改写附录 A～D）；
    - 完成后在本文末追加“## 完成情况汇总”（实施方只写到“🔎 自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 FVM-5 第 0 步全仓触点扫描与设计卡落盘（0aa24b96c），但实测发现现行 fv/adt.ts 尚不支持）
+
+- **选择：** A（(推荐) 允许本单增量改动 compiler/src/fv/adt.ts（约 25 行），端到端支持顶层 -> never 返回类型并在 E52 跑真实 .jn 用例）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-15 18:20:55 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-fvm-5/decisions/T-20261215-fvm-5-vacuity-check-deny-vacuous_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-15）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：采纳 "vacuous"】同意在 VerificationStatus 里增加 "vacuous"，只在传了 --deny-vacuous、存在阻断项（FV_VACUOUS_REQUIRES 或非豁免 FV_VACUOUS_NO_RETURN）且没有 falsified / unsupported / inconclusive 时输出 status="vacuous"、exitCode=1。优先级固定为 falsified(1) > unsupported(1) > inconclusive(2) > vacuous(1) > verified(0)。不传开关时绝不出现该值。不论顶层 status 取什么，函数级与顶层 warnings 都要照常输出；vacuityStatus="inconclusive" 不进阻断集。E51 要锁住这张优先级表。
+- 【确认项 2 答复与触发口径裁定】按 v2.1 组件 1D#2 与 FVH-Q2 拍板行（交接单自带“以上位正文为准”条款），整个空洞检测（查询①、查询②、循环体查询）只在函数满足两点时运行：全部 VirGoal 证毕；函数含后置或出口不变式（取设计卡的并集：fn.ensures 非空、含 fn_ensures 目标、含 pub fn 出口 struct_invariant 目标三者任一，排除 panic_free）。因此“无后置目标、只跑循环体查询”的路径不存在，循环体查询前一定已经跑过查询①：查询① 为 unsat 或未决时跳过循环体查询（设计卡已有此逻辑），所以不需要另加入口守卫。E52 的 FV_VACUOUS_LOOP_BODY 正例改用带 ensures 的函数，另补一条“无 ensures 的 contracts 函数含 invariant⇒!cond 循环 → 不报、vacuityStatus=skipped”的反例。
+- 【零目标路径不得新增 Z3 硬依赖】现行 index.ts 的 smt.goals.length===0 分支不调用 ensureZ3。触发条件含 fn.ensures 后，零目标函数（如不带 invariant 的 -> never 函数）也要开会话。规定：只在需要跑空洞查询时才探测 Z3；Z3 不可用时该函数记 vacuityStatus="inconclusive"，不能把整份报告改成 solver_error/exit 2，也不能改变既有零目标函数的默认 status 与退出码。E51 在无 Z3 环境下必须保持全绿；补一条单元用例锁住这一点。
+- 【RC5 守卫需留痕】“循环体起始可达为 sat”是对 1D#3 机械判据的细化（排除循环本身不可达被当成发散）。在任务日志“需留意事项（告知）”写明这是解释性细化、依据是 1D#3 的“显式发散归因”、它影响 --deny-vacuous 的哪类情形；对应 E52 用例（循环前 @trusted assume(false) 加正常循环 → 非豁免并带 TCB 归因）要在用例注释里标明依据。同时把“调用 contracts 档已证毕的 ensures false 被调方、调用方自身没有循环 → 非豁免”作为符合 RC5 字面的已知行为写进日志，并加 1 条 E52 用例锁定当前行为。
+- 【TCB 归因措辞】设计卡把函数内全部 unverified_ensures / trusted_stmt 条目都挂到 tcbAttribution，没有做依赖判定。规范要求的是“不可达依赖了 TCB assume 时归因”。二选一：(a) 实现机械依赖判据，例如对每个 TCB 注入的 assume，检查其前一个可达变量为 sat、后一个为 unsat，只挂这类条目；(b) 保留现方案，但把字段和文本输出明确标成“候选 TCB 条目（未做依赖判定）”，不能写成“由 TCB 导致”。所选方案写进任务日志。
+- 【validateNeverReturnOnly 覆盖面】lowerTypeToVir 接受 never 后，vir_call.ts:406/419、vir_ctx.ts:512/518/585、vir_pat.ts:403、vir_lower.ts:1896/2227/2599 等所有调用点都可能产出 never 类型，必须靠事后扫描兜底。扫描至少覆盖：fn.params 与 roots 元素类型；decl / assign / havoc 的 ty；cast 目标类型；uf_call 的 ty 与 argTys（smt_emit.ts:612 会对 UF 返回类型调 sortOfType）；inline_scope.retTy；for_range.itemTy；-> never 函数里带值的 return（vir_lower.ts:2832–2835 在尾表达式非空时会发射 return typedTail）。E52 补探针：-> never 函数体以表达式结尾；局部 val/var 标注 never（若 jenny check 接受）。所有情形都要报干净的 FV_UNSUPPORTED_CONSTRUCT，不能出现内部断言崩溃。
+- 【入口前缀切分防线】cutLoopsToCfg 切完前缀后，要断言当前块仍是 cfg.entry、切分过程没有新建块；不满足时失败关闭，该函数记 vacuityStatus="inconclusive"，不能退化成 entryAfterRequiresOpCount=0 后去跑查询①（否则会把矛盾 requires 漏报或错归为 NO_RETURN）。E51 锁定以下前缀组合：切片形参描述符、mut 快照、pub fn 入口不变式 assume、带 spec_wf 与 localAssumes 的 requires；另加反例“函数体首句 @trusted 调用的 assume 不被吞入前缀”。
+- 【跨文件耦合加锁】vacuity.ts 用标签前缀“pub fn 出口”识别出口 struct_invariant 目标，对应 vir_lower.ts:2314/2327 的文本，本单不能改该文件。在 E51 加一条锁：真实降级产物里出口不变式目标的标签以该前缀开头，避免以后改标签时静默漏触发。
+- 【实测回填】查询①、查询②、RC5 附加查询、循环体查询的额外耗时，按 Int 与 BitVec 两档在 G4 实测后写进任务日志；没测到的继续写“目标值（待实测）”。E43 扫描文件数会因新增 vacuity.ts 变化（基线 158），按实测写，不要沿用基线数字。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-15）
+- **实现提交**：`1c7edde12`（另附后续 `docs(tasks)` 文档闭环提交）；严格不触碰 `compiler/src/fv/vir_lower.ts`、`compiler/src/fv/call_graph.ts` 及任何 `fv/` 外编译器源码/规范卷，与并行批 `B-20261215-s3-spin-4` 物理 0 文件重叠。
+- **核心交付**：
+  1. 在 `compiler/src/fv/{vir,loop_cut,vcgen,solver_proc}.ts` 落地专用顶层正常返回锚点 `isFnNormalReturn`（严排 `latchBlock` / 循环外 `break`/`continue` / `topoSortBlocks` 兜底与 `inline_scope` 内部 `goto`）、4 段入口前缀切分防线、`VirLoopMeta` 编译期常量界判定、基本块起始可达表、`unverified_ensures` 转移表与同会话 `Z3IncrementalSession#querySat`；
+  2. 新增独立无状态叶子模块 `compiler/src/fv/vacuity.ts`（318 行），实现组件 1D 两步增量空洞检测（`FV_VACUOUS_REQUIRES` / `FV_VACUOUS_NO_RETURN` / `FV_VACUOUS_LOOP_BODY`）、`RC5` CFG 割集发散豁免判据（含活跃发散守卫 `reach(bodyBlock)=sat`）、选项 (a) TCB 机械依赖归因（`before=sat && after=unsat`）、顶层状态优先级表与未决态 `inconclusive` 如实上浮；
+  3. 按用户决策 `Q1`（选 A）增量更新 `compiler/src/fv/adt.ts`、`smt_emit.ts` 与 `index.ts#validateNeverReturnOnly`（`FC-10`），端到端支持顶层 `-> never` 返回类型豁免查询 ② 并对非顶层返回位严格失败关闭；
+  4. 在 `compiler/src/fv/{types,index}.ts` 向后兼容扩展报告层 Schema（零 `R15` 改动，`FVH-Q7 = b`）、`--deny-vacuous` CLI 开关与退出码契约（含零目标无 Z3 仅记 `inconclusive` 防线）。
+- **提交态实测结果（`node tools/orchestrator.ts verify` 锚定 `1c7edde12`，耗时 237.6s）**：
+  - `preflight`：通过（`impact_scan` 0 差异、`patch_census` 7 项指标全 `+0`）；
+  - `regress --only E8,E19,E37,E38,E43,E51,E52`：**7 / 7 全绿**（`E8` 39/39、`E19` `tsc` 0 错、`E37` 9/9、`E38` 5/5、`E43` 159 文件 0 违规 47/47、`E51` **30/30**、`E52` **75/75** 无 `SKIPPED`）；
+  - `regress --catalog`：314/314 一致；`docs_audit.ts`：退出码 `0`；
+  - 同会话空洞检测额外耗时实测：`Int` / `BitVec` 双档均为 **0–3 ms/函数**；
+  - 导出副本 5 刀撤回变异（`M1`–`M5`）：**5 / 5 全部击杀**。
+- **详细记录与交接说明**：见任务日志 [`docs/log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md`](../log/tasks/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)（含全部 10 项 `FC` 代码落点、`RC5` 细化留痕、TCB 选项 (a) 说明与逐项耗时实测表）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`（2026-12-15）
+- **验收对象**：`210b73f0`（实现 `1c7edde12`）
+- **报告**：[`2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md`](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md)
+- **留出探针**：[`2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/`](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/README.md)
+- **门禁（主控实测）**：`regress --only E8,E19,E37,E38,E43,E51,E52` 7/7（`E51` 30/30，`E52` 75/75）；`--catalog` 一致；`patch_census` 全 `+0`；`impact_scan` 没有预测外变化；fuzz 种子 `1055767000` 健全性缺陷 0/0。
+- **撤回变异**：验收线另做 5 刀（前缀吞首句 `assume`、RC5 活跃发散守卫、TCB 归因不查 `after=unsat`、常量界把 `var` 当常量、`never` 函数体扫描），全部被 `E52` 击杀。
+- **修法性质**：全部是根本修法，没有临时措施。
+- **新登记台账**：[`D481`](../ledger/compiler.md#d481)（`jenny verify` 跨模块调用失败关闭为 `unsupported`；能力缺口，基线既有，与本单无关）。
+- **需留意事项**：RC5 按字面判定，死早退分支不豁免；`FV_VACUOUS_LOOP_BODY` 对死分支里的循环也会提示；RC5 子查询未决时按非豁免报警。详见报告“需留意事项（告知）”。
