@@ -482,10 +482,13 @@ export function resolveImplTargetType(
 // impl 目标头键、唯一 TypeExpr 级模式匹配器（设计卡 R3）与多跳具体关联投影归约器
 // ============================================================================
 
-/** 统一所有 `ImplDecl` 目标模式与接收者/虚表/关联类型索引的宿主头键。 */
-export function implTargetHeadKey(t: TypeExpr): string {
+/** 统一所有 `ImplDecl` 目标模式与接收者/虚表/关联类型索引的宿主头键；传入 `targetPtrBytes` 时按字长规范化 `isize`/`usize`。 */
+export function implTargetHeadKey(t: TypeExpr, targetPtrBytes?: 4 | 8): string {
   switch (t.kind) {
-    case "TypeName": return nomName(t);
+    case "TypeName": {
+      const name = nomName(t);
+      return targetPtrBytes !== undefined ? canonScalarForMatch(name, targetPtrBytes) : name;
+    }
     case "TypeSlice": return t.mutable ? "mut []" : "[]";
     case "TypeArray": return "[N]";
     case "TypeTuple": return `tuple#${t.items.length}`;
