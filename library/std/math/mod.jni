@@ -1,30 +1,267 @@
-# `std.math` —— 纯计算数学原语（`Pure` 零能力域）
+<!-- std_test: max_allocs=0, tier=Frozen-Blueprint -->
+# `std.math` -- Mathematical Constants, Generic Primitives & Extension Traits (`Pure`)
+
+Public two-level facade (`import std.math`) providing standard `f64` and `f32` mathematical constants, re-exporting all generic integer and floating-point primitives from internal package submodules (`std.math.int`, `std.math.float`), and exposing ergonomic dot-call extension traits (`IntMathExt`, `SignedMathExt`, `UnsignedMathExt`, `FloatMathExt`) on all built-in numeric scalars.
+
+> Transparent target aliases `isize` and `usize` automatically inherit the trait implementations of their underlying fixed-width integer types (`i32`/`i64` and `u32`/`u64`) on both 32-bit and 64-bit targets.
 
 ```jenny_decl
 module std.math
 
-pub fn abs_i64(x: i64) -> i64
-  ensures result >= 0
+pub import std.math.int.{ div_euclid, rem_euclid, gcd, gcd_signed, lcm, midpoint, checked_pow, ilog2, is_power_of_two, next_power_of_two, is_power_of_two_signed, next_power_of_two_signed, clamp }
 
-pub fn min_i64(a: i64, b: i64) -> i64
-  ensures result <= a && result <= b
+pub import std.math.float.{ lerp, to_radians, to_degrees, signum, midpoint_float, approx_eq, expm1, ln_1p }
 
-pub fn max_i64(a: i64, b: i64) -> i64
-  ensures result >= a && result >= b
+pub const PI: f64 = 3.14159265358979323846
+pub const TAU: f64 = 6.28318530717958647692
+pub const E: f64 = 2.71828182845904523536
+pub const SQRT_2: f64 = 1.41421356237309504880
+pub const FRAC_1_SQRT_2: f64 = 0.70710678118654752440
+pub const FRAC_PI_2: f64 = 1.57079632679489661923
+pub const FRAC_PI_4: f64 = 0.78539816339744830962
+pub const LN_2: f64 = 0.69314718055994530942
+pub const LN_10: f64 = 2.30258509299404568402
+pub const LOG2_E: f64 = 1.44269504088896340736
+pub const LOG10_E: f64 = 0.43429448190325182765
 
-pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64
-  requires lo <= hi
-  ensures result >= lo && result <= hi
+pub const PI_F32: f32 = 3.1415927
+pub const TAU_F32: f32 = 6.2831855
+pub const E_F32: f32 = 2.7182817
+pub const SQRT_2_F32: f32 = 1.4142135
+pub const FRAC_1_SQRT_2_F32: f32 = 0.70710677
+pub const FRAC_PI_2_F32: f32 = 1.5707964
+pub const FRAC_PI_4_F32: f32 = 0.7853982
+pub const LN_2_F32: f32 = 0.6931472
+pub const LN_10_F32: f32 = 2.3025851
+pub const LOG2_E_F32: f32 = 1.442695
+pub const LOG10_E_F32: f32 = 0.4342945
+
+pub trait IntMathExt {
+  fn midpoint(self, other: Self) -> Self
+
+  fn checked_pow(self, exp: u32) -> Self?
+
+  fn clamp(self, lo: Self, hi: Self) -> Self
+}
+
+pub trait SignedMathExt {
+  fn div_euclid(self, rhs: Self) -> Self
+
+  fn rem_euclid(self, rhs: Self) -> Self
+
+  fn gcd_signed(self, other: Self) -> Self?
+
+  fn is_power_of_two(self) -> bool
+
+  fn next_power_of_two(self) -> Self?
+}
+
+pub trait UnsignedMathExt {
+  fn gcd(self, other: Self) -> Self
+
+  fn lcm(self, other: Self) -> Self?
+
+  fn ilog2(self) -> isize
+
+  fn is_power_of_two(self) -> bool
+
+  fn next_power_of_two(self) -> Self?
+}
+
+pub trait FloatMathExt {
+  fn lerp(self, end: Self, t: Self) -> Self
+
+  fn to_radians(self) -> Self
+
+  fn to_degrees(self) -> Self
+
+  fn signum(self) -> Self
+
+  fn midpoint(self, other: Self) -> Self
+
+  fn approx_eq(self, other: Self, eps: Self) -> bool
+
+  fn expm1(self) -> Self
+
+  fn ln_1p(self) -> Self
+}
+
+impl IntMathExt for i8 {
+  pub fn midpoint(self, other: i8) -> i8
+  pub fn checked_pow(self, exp: u32) -> i8?
+  pub fn clamp(self, lo: i8, hi: i8) -> i8
+}
+
+impl IntMathExt for i16 {
+  pub fn midpoint(self, other: i16) -> i16
+  pub fn checked_pow(self, exp: u32) -> i16?
+  pub fn clamp(self, lo: i16, hi: i16) -> i16
+}
+
+impl IntMathExt for i32 {
+  pub fn midpoint(self, other: i32) -> i32
+  pub fn checked_pow(self, exp: u32) -> i32?
+  pub fn clamp(self, lo: i32, hi: i32) -> i32
+}
+
+impl IntMathExt for i64 {
+  pub fn midpoint(self, other: i64) -> i64
+  pub fn checked_pow(self, exp: u32) -> i64?
+  pub fn clamp(self, lo: i64, hi: i64) -> i64
+}
+
+impl IntMathExt for u8 {
+  pub fn midpoint(self, other: u8) -> u8
+  pub fn checked_pow(self, exp: u32) -> u8?
+  pub fn clamp(self, lo: u8, hi: u8) -> u8
+}
+
+impl IntMathExt for u16 {
+  pub fn midpoint(self, other: u16) -> u16
+  pub fn checked_pow(self, exp: u32) -> u16?
+  pub fn clamp(self, lo: u16, hi: u16) -> u16
+}
+
+impl IntMathExt for u32 {
+  pub fn midpoint(self, other: u32) -> u32
+  pub fn checked_pow(self, exp: u32) -> u32?
+  pub fn clamp(self, lo: u32, hi: u32) -> u32
+}
+
+impl IntMathExt for u64 {
+  pub fn midpoint(self, other: u64) -> u64
+  pub fn checked_pow(self, exp: u32) -> u64?
+  pub fn clamp(self, lo: u64, hi: u64) -> u64
+}
+
+impl SignedMathExt for i8 {
+  pub fn div_euclid(self, rhs: i8) -> i8
+  pub fn rem_euclid(self, rhs: i8) -> i8
+  pub fn gcd_signed(self, other: i8) -> i8?
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> i8?
+}
+
+impl SignedMathExt for i16 {
+  pub fn div_euclid(self, rhs: i16) -> i16
+  pub fn rem_euclid(self, rhs: i16) -> i16
+  pub fn gcd_signed(self, other: i16) -> i16?
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> i16?
+}
+
+impl SignedMathExt for i32 {
+  pub fn div_euclid(self, rhs: i32) -> i32
+  pub fn rem_euclid(self, rhs: i32) -> i32
+  pub fn gcd_signed(self, other: i32) -> i32?
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> i32?
+}
+
+impl SignedMathExt for i64 {
+  pub fn div_euclid(self, rhs: i64) -> i64
+  pub fn rem_euclid(self, rhs: i64) -> i64
+  pub fn gcd_signed(self, other: i64) -> i64?
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> i64?
+}
+
+impl UnsignedMathExt for u8 {
+  pub fn gcd(self, other: u8) -> u8
+  pub fn lcm(self, other: u8) -> u8?
+  pub fn ilog2(self) -> isize
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> u8?
+}
+
+impl UnsignedMathExt for u16 {
+  pub fn gcd(self, other: u16) -> u16
+  pub fn lcm(self, other: u16) -> u16?
+  pub fn ilog2(self) -> isize
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> u16?
+}
+
+impl UnsignedMathExt for u32 {
+  pub fn gcd(self, other: u32) -> u32
+  pub fn lcm(self, other: u32) -> u32?
+  pub fn ilog2(self) -> isize
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> u32?
+}
+
+impl UnsignedMathExt for u64 {
+  pub fn gcd(self, other: u64) -> u64
+  pub fn lcm(self, other: u64) -> u64?
+  pub fn ilog2(self) -> isize
+  pub fn is_power_of_two(self) -> bool
+  pub fn next_power_of_two(self) -> u64?
+}
+
+impl FloatMathExt for f32 {
+  pub fn lerp(self, end: f32, t: f32) -> f32
+  pub fn to_radians(self) -> f32
+  pub fn to_degrees(self) -> f32
+  pub fn signum(self) -> f32
+  pub fn midpoint(self, other: f32) -> f32
+  pub fn approx_eq(self, other: f32, eps: f32) -> bool
+  pub fn expm1(self) -> f32
+  pub fn ln_1p(self) -> f32
+}
+
+impl FloatMathExt for f64 {
+  pub fn lerp(self, end: f64, t: f64) -> f64
+  pub fn to_radians(self) -> f64
+  pub fn to_degrees(self) -> f64
+  pub fn signum(self) -> f64
+  pub fn midpoint(self, other: f64) -> f64
+  pub fn approx_eq(self, other: f64, eps: f64) -> bool
+  pub fn expm1(self) -> f64
+  pub fn ln_1p(self) -> f64
+}
 ```
 
 ```jenny_test
-test "std.math integer primitives" {
-  assert(abs_i64(-42) == 42)
-  assert(abs_i64(0) == 0)
-  assert(min_i64(3, 9) == 3)
-  assert(max_i64(3, 9) == 9)
-  assert(clamp_i64(15, 0, 10) == 10)
-  assert(clamp_i64(-5, 0, 10) == 0)
-  assert(clamp_i64(5, 0, 10) == 5)
+test "mathematical constants consistency" {
+  assert(approx_eq(TAU, 2.0 * PI, 1e-15))
+  assert(approx_eq(FRAC_PI_2, PI / 2.0, 1e-15))
+  assert(approx_eq(FRAC_PI_4, PI / 4.0, 1e-15))
+  assert(approx_eq(SQRT_2 * FRAC_1_SQRT_2, 1.0, 1e-15))
+  assert(approx_eq(LN_2 * LOG2_E, 1.0, 1e-15))
+  assert(approx_eq(LN_10 * LOG10_E, 1.0, 1e-15))
+  assert(approx_eq(TAU_F32, f32 { 2.0 } * PI_F32, f32 { 1e-6 }))
+  assert(approx_eq(SQRT_2_F32 * FRAC_1_SQRT_2_F32, f32 { 1.0 }, f32 { 1e-6 }))
+}
+
+test "facade re-exports and dot-call extension traits across numeric scalars" {
+  val a: i64 = -7
+  assert(a.div_euclid(4) == -2)
+  assert(a.rem_euclid(4) == 1)
+  assert(a.midpoint(5) == -1)
+  assert(a.clamp(-5, 5) == -5)
+  assert(i64 { 2 }.checked_pow(u32 { 10 }) == 1024)
+  assert(i64 { 12 }.gcd_signed(-18) == 6)
+  assert(isize { 16 }.is_power_of_two())
+  assert(isize { 17 }.next_power_of_two() == 32)
+
+  val u: u64 = 48
+  assert(u.gcd(18) == u64 { 6 })
+  assert(u.lcm(18) == u64 { 144 })
+  assert(u64 { 1024 }.ilog2() == 10)
+  assert(u32 { 64 }.is_power_of_two())
+  assert(u32 { 65 }.next_power_of_two() == u32 { 128 })
+
+  val f: f64 = 10.0
+  assert(f.lerp(20.0, 0.25) == 12.5)
+  assert(f.midpoint(20.0) == 15.0)
+  assert(f64 { 180.0 }.to_radians().approx_eq(PI, 1e-14))
+  assert(PI.to_degrees().approx_eq(180.0, 1e-12))
+  assert(f64 { -0.0 }.signum() == -1.0)
+  assert(f64 { 1e-12 }.expm1().approx_eq(1e-12, 1e-20))
+  assert(f64 { 1e-12 }.ln_1p().approx_eq(1e-12, 1e-20))
+
+  val f32v: f32 = 0.0
+  assert(f32v.lerp(f32 { 8.0 }, f32 { 0.5 }) == f32 { 4.0 })
+  assert(f32 { 90.0 }.to_radians().approx_eq(FRAC_PI_2_F32, f32 { 1e-5 }))
 }
 ```

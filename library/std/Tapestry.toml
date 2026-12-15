@@ -17,4 +17,5 @@ slice = { vis = "pub" }
 "std.slice.search" = { vis = "pkg" }
 "std.slice.sort" = { vis = "pkg" }
 "std.cmp" = { vis = "pub" }
-"std.math.int" = { vis = "pub" }
+"std.math.int" = { vis = "pkg" }
+"std.math.float" = { vis = "pkg" }

@@ -1,0 +1,102 @@
+<!-- std_test: max_allocs=0, tier=Frozen-Blueprint -->
+# `std.math.float` -- Generic Floating-Point Utilities (`pkg`)
+
+Internal package submodule (`vis = "pkg"`) re-exported publicly by `std.math`. Provides zero-duplication, zero-allocation (`max_allocs = 0`, `effects = []`, `--gc-policy=forbid` clean) floating-point helpers over `<T: Float>` (`f32` and `f64`).
+
+> Note: Core IEEE-754 scalar methods (`abs`, `copysign`, `min`, `max`, `clamp`, `floor`, `ceil`, `trunc`, `round`, `round_ties_even`, `mul_add`, `fract`, `sqrt`, `cbrt`, `hypot`, `exp`, `exp2`, `ln`, `log2`, `log10`, `powf`, `powi`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`) are built directly into `f32`/`f64` (`library/builtin/scalars.jni`) and are intentionally not duplicated here.
+
+## API Contract & Numerical Guarantees
+
+| Function | `const fn` | Worst-Case Time | Contract & Numerical Semantics |
+| :--- | :---: | :---: | :--- |
+| `lerp<T: Float>(a: T, b: T, t: T) -> T` | Yes | $O(1)$ | Linear interpolation via FMA (`mul_add`): exact endpoints (`t == 0 => a`, `t == 1 => b` for finite values), monotonic on `t in [0, 1]`, avoids overflow when `a` and `b` have opposite signs. |
+| `to_radians<T: Float>(deg: T) -> T` | Yes | $O(1)$ | Converts degrees to radians (`deg * (pi / 180)`). |
+| `to_degrees<T: Float>(rad: T) -> T` | Yes | $O(1)$ | Converts radians to degrees (`rad * (180 / pi)`). |
+| `signum<T: Float>(x: T) -> T` | Yes | $O(1)$ | IEEE-754 signum matching Rust `f64::signum`: returns `NaN` for `NaN`, `+1.0` for positive / `+0.0`, `-1.0` for negative / `-0.0` (via `copysign`). |
+| `midpoint_float<T: Float>(a: T, b: T) -> T` | Yes | $O(1)$ | Overflow-free and subnormal-safe midpoint `(a + b) / 2` matching Rust `f64::midpoint`: commutative, handles `MAX`/`MIN` without overflow to `Inf`, and preserves subnormals. |
+| `approx_eq<T: Float>(a: T, b: T, eps: T) -> bool` | Yes | $O(1)$ | `requires eps >= 0.0`. Returns `false` if `a` or `b` is `NaN`; returns `true` if `a == b` (including equal infinities); otherwise `(a - b).abs() <= eps`. |
+| `expm1<T: Float>(x: T) -> T` | No | $O(1)$ | Accurate $e^x - 1$ near `x == 0` without catastrophic cancellation; preserves `-0.0`, `+Inf`, `-1.0` at `-Inf`, and `NaN`. |
+| `ln_1p<T: Float>(x: T) -> T` | No | $O(1)$ | Accurate $\ln(1 + x)$ near `x == 0` without catastrophic cancellation; returns `-Inf` at `x == -1.0`, `NaN` for `x < -1.0`, preserves `-0.0` and `+Inf`. |
+
+```jenny_decl
+module std.math.float
+
+pub const fn lerp<T: Float>(a: T, b: T, t: T) -> T
+
+pub const fn to_radians<T: Float>(deg: T) -> T
+
+pub const fn to_degrees<T: Float>(rad: T) -> T
+
+pub const fn signum<T: Float>(x: T) -> T
+
+pub const fn midpoint_float<T: Float>(a: T, b: T) -> T
+
+pub const fn approx_eq<T: Float>(a: T, b: T, eps: T) -> bool
+  requires eps >= 0.0
+
+pub fn expm1<T: Float>(x: T) -> T
+
+pub fn ln_1p<T: Float>(x: T) -> T
+```
+
+```jenny_test
+test "lerp exact endpoints, FMA stability, and f32/f64 parity" {
+  assert(lerp(2.0, 10.0, 0.0) == 2.0)
+  assert(lerp(2.0, 10.0, 1.0) == 10.0)
+  assert(lerp(2.0, 10.0, 0.25) == 4.0)
+  assert(lerp(f64.MIN, f64.MAX, 0.5) == 0.0)
+  assert(lerp(f32 { 0.0 }, f32 { 4.0 }, f32 { 0.5 }) == f32 { 2.0 })
+  assert(lerp(f32 { -1.0e38 }, f32 { 1.0e38 }, f32 { 0.5 }) == f32 { 0.0 })
+}
+
+test "to_radians, to_degrees, signum, and approx_eq" {
+  assert(approx_eq(to_radians(180.0), 3.141592653589793, 1e-14))
+  assert(approx_eq(to_degrees(3.141592653589793), 180.0, 1e-12))
+  assert(approx_eq(to_radians(f32 { 90.0 }), f32 { 1.5707964 }, f32 { 1e-5 }))
+  assert(approx_eq(to_degrees(f32 { 1.5707964 }), f32 { 90.0 }, f32 { 1e-4 }))
+
+  assert(signum(42.0) == 1.0)
+  assert(signum(-42.0) == -1.0)
+  assert(signum(0.0) == 1.0)
+  assert(signum(-0.0) == -1.0)
+  assert(signum(f64.NAN).is_nan())
+  assert(signum(f32 { -0.0 }) == f32 { -1.0 })
+  assert(signum(f32.NAN).is_nan())
+
+  assert(!approx_eq(f64.NAN, 0.0, 1.0))
+  assert(!approx_eq(f64.NAN, f64.NAN, 1.0))
+  assert(approx_eq(f64.INFINITY, f64.INFINITY, 0.0))
+  assert(!approx_eq(f64.INFINITY, f64.NEG_INFINITY, 1.0))
+}
+
+test "midpoint_float overflow safety and special values" {
+  assert(midpoint_float(1.0, 3.0) == 2.0)
+  assert(midpoint_float(f64.MAX, f64.MAX) == f64.MAX)
+  assert(midpoint_float(f64.MIN, f64.MIN) == f64.MIN)
+  assert(midpoint_float(f64.MIN, f64.MAX) == 0.0)
+  assert(midpoint_float(f32.MAX, f32.MAX) == f32.MAX)
+  assert(midpoint_float(f32.MIN, f32.MAX) == f32 { 0.0 })
+  assert(midpoint_float(f64.INFINITY, f64.NEG_INFINITY).is_nan())
+  assert(midpoint_float(f64.NAN, 1.0).is_nan())
+}
+
+test "expm1 and ln_1p high accuracy near zero and boundary values" {
+  assert(expm1(0.0) == 0.0 && expm1(0.0).is_sign_positive())
+  assert(expm1(-0.0) == 0.0 && expm1(-0.0).is_sign_negative())
+  assert(approx_eq(expm1(1e-12), 1e-12 + 5e-25, 1e-24))
+  assert(approx_eq(expm1(1.0), 1.718281828459045, 1e-14))
+  assert(expm1(f64.NEG_INFINITY) == -1.0)
+  assert(expm1(f64.INFINITY).is_infinite() && expm1(f64.INFINITY).is_sign_positive())
+  assert(expm1(f64.NAN).is_nan())
+  assert(approx_eq(expm1(f32 { 1e-6 }), f32 { 1.0000005e-6 }, f32 { 1e-11 }))
+
+  assert(ln_1p(0.0) == 0.0 && ln_1p(0.0).is_sign_positive())
+  assert(ln_1p(-0.0) == 0.0 && ln_1p(-0.0).is_sign_negative())
+  assert(approx_eq(ln_1p(1e-12), 1e-12 - 5e-25, 1e-24))
+  assert(approx_eq(ln_1p(1.0), 0.6931471805599453, 1e-14))
+  assert(ln_1p(-1.0) == f64.NEG_INFINITY)
+  assert(ln_1p(-2.0).is_nan())
+  assert(ln_1p(f64.INFINITY) == f64.INFINITY)
+  assert(approx_eq(ln_1p(f32 { 1e-6 }), f32 { 9.999995e-7 }, f32 { 1e-11 }))
+}
+```
