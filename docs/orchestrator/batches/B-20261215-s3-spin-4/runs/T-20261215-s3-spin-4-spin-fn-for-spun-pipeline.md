@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：54bda3da
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 4h17m（Agent 2h14m + 测试 2h3m）；消耗：agy 4.91M · claude 1.81M ($2.79)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：0f1c6401
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 5h14m（Agent 3h1m + 测试 2h13m）；消耗：agy 4.91M · claude 11.02M ($8.49)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-12-15 21:48:01 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；原会话续跑 |
 | 2026-12-15 22:21:32 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 287acdf8 |
 | 2026-12-15 22:56:17 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
+| 2026-12-15 23:53:41 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 4 个，自主返工） |
 
 ## 主控实测
 
@@ -28,7 +29,13 @@
 - verify：通过 @b273fd96（第 1 次，1446.9s；regress 52/52）
 - 预检分步耗时：preflight 11m7s · regress 23m27s · regress --catalog 0s；合计 34m34s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 7m42s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m29s · fuzz --gc-fault 39s；合计 9m55s
+- regress --full：52/52（全量复用 PREFLIGHT 在 54bda3da 上的实测；E16x --full 本次实跑通过）
+- patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
+- impact_scan：可比 6289 个，预测外 0 处
+- fuzz：种子 1003334001，健全性缺陷 0/0
+- fuzz_gc_fault：种子 1003334002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
