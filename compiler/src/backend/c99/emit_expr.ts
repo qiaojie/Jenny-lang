@@ -30,7 +30,7 @@ import type {
   UnaryExpr,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import { evalSpinGenericCond, isRetainedGenericSpinIf, sharedValueType } from "../../sema/predicates.ts";
+import { evalSpinGenericCond, isRetainedGenericSpinIf, isViewType, sharedValueType } from "../../sema/predicates.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   C99CodegenCtx,
@@ -775,7 +775,9 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr, expectedTy?: TypeExpr
       ctx.emitLine(`${outExpr} = ${ownedR};`);
       if (outAlive !== null) ctx.emitLine(`${outAlive} = true;`);
     }
-    emitTempDropsSince(ctx, mark);
+    if (isVoid || isViewType(ctx.predIndex, ctx.substType(coalResTy)) === "no") {
+      emitTempDropsSince(ctx, mark);
+    }
     ctx.activeFn!.indent -= 1;
     ctx.emitLine(`}`);
     return { expr: outExpr, ty: coalResTy, tempAliveFlag: outAlive, addrExpr: isVoid ? null : `&(${outExpr})`, sourceLocalAliveFlag: null };

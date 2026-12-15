@@ -3192,15 +3192,22 @@ export class JsGen {
     if (fence !== null) this.emit(`rt.fenceEnter([${fence.join(", ")}], ${this.site(b.span)});`);
     this.pushScope();
     for (const s of b.stmts) this.stmt(s);
+    let keepViewTemps = false;
     if (b.tail !== null) {
-      const m = `$m${this.tmpN++}`;
-      this.emit(`const ${m} = rt.tmark();`);
-      if (out !== null) this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
-      else this.exprStmt(b.tail);
-      this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
+      const tailTy = out !== null ? (tailWant ?? this.tyOf(b.tail)) : null;
+      keepViewTemps = tailTy !== null && this.isViewExprType(tailTy);
+      if (keepViewTemps) {
+        this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
+      } else {
+        const m = `$m${this.tmpN++}`;
+        this.emit(`const ${m} = rt.tmark();`);
+        if (out !== null) this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
+        else this.exprStmt(b.tail);
+        this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
+      }
     }
     this.popScope();
-    this.emit(`rt.exit(${this.site(b.span)});`);
+    this.emit(`rt.exit(${this.site(b.span)}${keepViewTemps ? ", true" : ""});`);
   }
 
   /** 循环体的“语句 + 尾表达式”共用发射（R7-B1）：分号可选、末位裸表达式解析成
@@ -5347,7 +5354,8 @@ export class JsGen {
         }, null);
       } else body();
       this.popScope();
-      this.emit(`rt.exit(${st});`);
+      const keepViewTemps = out !== null && armWant !== null && this.isViewExprType(armWant);
+      this.emit(`rt.exit(${st}${keepViewTemps ? ", true" : ""});`);
       this.close();
     }
     this.emitReleaseExclFrom(scrutMark);
@@ -5707,10 +5715,12 @@ export class JsGen {
           const errVal = inPlaceDyn ? `rt.copy(rt.unwrap(${v}, ${st}), ${st})` : `rt.unwrap(${v}, ${st})`;
           this.emit(`const ${js} = rt.decl(${JSON.stringify(e.binder)}, ${errVal}, true, ${st});`);
         }
-        if (e.body.kind === "Block") this.block(e.body, out);
-        else this.emit(`${out} = ${this.armTail(e.body)};`);
+        const catchWant = want ?? this.tyOf(e);
+        if (e.body.kind === "Block") this.block(e.body, out, null, catchWant);
+        else this.emit(`${out} = ${this.armTail(e.body, catchWant)};`);
         this.popScope();
-        this.emit(`rt.exit(${st});`);
+        const keepCatchViewTemps = catchWant !== null && this.isViewExprType(catchWant);
+        this.emit(`rt.exit(${st}${keepCatchViewTemps ? ", true" : ""});`);
         this.close(" else {");
         this.indent++;
         if (inPlaceDyn) this.emit(`${out} = rt.dynOf(rt.unwrapLoc(${v}, ${st}), ${st}${this.dynHintArg(e.inner)});`);

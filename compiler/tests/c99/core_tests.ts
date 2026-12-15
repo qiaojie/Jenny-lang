@@ -1101,7 +1101,7 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
           "    val f5: f64 = 0.000001",
           "    assert(f5.to_string() == \"0.000001\")",
           "    val f6: f32 = 1.1",
-          "    assert(f6.to_string().len() == 17)",
+          "    assert(f6.to_string() == \"1.1\")",
           "    assert(f64.NAN.to_string() == \"NaN\")",
           "    assert(f64.INFINITY.to_string() == \"Infinity\")",
           "    assert(f64.NEG_INFINITY.to_string() == \"-Infinity\")",

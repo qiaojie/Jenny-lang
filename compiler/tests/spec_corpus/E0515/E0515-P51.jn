@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M2
+// exec: driver 含泛型辅助函数（ok_run 已真执行）
 
 struct SecretConn {
   pub host: String,
@@ -38,5 +39,12 @@ fn ok_traits(c: SecretConn, n: Node, pc: PubChoice, pr: PrivChoice) -> void ! Fm
   val s: String = need_disp(sb)
   val _h: u32 = need_all_sb(sb)
   val _len: isize = s.len()
+  return
+}
+
+fn ok_run() -> void ! FmtError {
+  val c: SecretConn = SecretConn { host: String.from_str("h"), arena: BumpArena.new(64) }
+  val n: Node = Node { val_n: 7, next: null }
+  ok_traits(c, n, PubChoice.A(1), PrivChoice.Secret(2))?
   return
 }

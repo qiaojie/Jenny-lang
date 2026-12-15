@@ -2050,7 +2050,7 @@ export function ensureFmtDispatchHelpers(ctx: C99CodegenCtx): { readonly fmtResC
     `  .m_write_char = __jn_strbuf_vt_write_char`,
     `};`,
     `${fmtResC} __jn_fmt_write_str(jn_dyn_t* out, jn_str_t s) {`,
-    `  return ((const ${vtStruct}*)out->vtable)->m_write_str(out->data_ptr, s);`,
+    `  return ((${cConstPtr(vtStruct)})out->vtable)->m_write_str(out->data_ptr, s);`,
     `}`,
     `${fmtResC} __jn_fmt_write_cstr(jn_dyn_t* out, const char* s, size_t len) {`,
     `  jn_str_t v; v.ptr = (const uint8_t*)s; v.meta = JN_STR_IS_ASCII_MASK | (uintptr_t)len;`,
@@ -2158,7 +2158,7 @@ export function ensureDisplayFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
 
   if (ty.kind === "TypeDyn" && nomName(ty.target) === "Display") {
     const dispVt = ensureTraitVTableStruct(ctx, "Display");
-    body.push(`  return ((const ${dispVt}*)p->vtable)->m_fmt_display(p->data_ptr, *out);`);
+    body.push(`  return ((${cConstPtr(dispVt)})p->vtable)->m_fmt_display(p->data_ptr, *out);`);
   } else if (ty.kind === "TypeName") {
     const n = nomName(ty);
     if (n === "String" || n === "str" || n === "literal") {
@@ -2473,7 +2473,7 @@ export function ensureDebugFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         if (ty.inner.kind === "TypeDyn") {
           if (nomName(ty.inner.target) === "Debug") {
             const dbgVt = ensureTraitVTableStruct(ctx, "Debug");
-            body.push(`  return ((const ${dbgVt}*)p->vtable)->m_fmt_debug(p->data_ptr, *out);`);
+            body.push(`  return ((${cConstPtr(dbgVt)})p->vtable)->m_fmt_debug(p->data_ptr, *out);`);
           } else {
             body.push(`  return ${writeLit("dyn(..)")};`);
           }
@@ -2490,7 +2490,7 @@ export function ensureDebugFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         } else if (ty.inner.kind === "TypeDyn") {
           if (nomName(ty.inner.target) === "Debug") {
             const dbgVt = ensureTraitVTableStruct(ctx, "Debug");
-            body.push(`  return ((const ${dbgVt}*)p->vtable)->m_fmt_debug(p->data_ptr, *out);`);
+            body.push(`  return ((${cConstPtr(dbgVt)})p->vtable)->m_fmt_debug(p->data_ptr, *out);`);
           } else {
             body.push(`  return ${writeLit("dyn(..)")};`);
           }
@@ -2522,7 +2522,7 @@ export function ensureDebugFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     case "TypeDyn":
       if (nomName(ty.target) === "Debug") {
         const dbgVt = ensureTraitVTableStruct(ctx, "Debug");
-        body.push(`  return ((const ${dbgVt}*)p->vtable)->m_fmt_debug(p->data_ptr, *out);`);
+        body.push(`  return ((${cConstPtr(dbgVt)})p->vtable)->m_fmt_debug(p->data_ptr, *out);`);
       } else {
         body.push(`  return ${writeLit("dyn(..)")};`);
       }

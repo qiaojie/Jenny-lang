@@ -2635,6 +2635,13 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(s, "byte_at", [rt.int(3n, "isize")], S);
       },
     },
+    "StringBuf.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const sb = rt.loc(rt.decl("sb", rt.stringBufFromStr(rt.literal("éa"), S), true, S), [], S);
+        rt.call(sb, "byte_at", [rt.int(3n, "isize")], S);
+      },
+    },
     "str.byte_at": {
       fault: "INDEX_OUT_OF_BOUNDS",
       run: (rt) => {
@@ -2717,6 +2724,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
   const arenaMutRef = rt.arenaAt(mutSlice, rt.int(0n, "isize"), S);
   const arenaStr = rt.call(aLoc, "alloc_str", [rt.literal("hi")], S);
   const sLoc = rt.loc(rt.decl("s", rt.string("hi", S), true, S), [], S);
+  const sbufLoc = rt.loc(rt.decl("sbuf", rt.stringBufFromStr(rt.literal("hi"), S), true, S), [], S);
   const strView = rt.asStr(sLoc, S);
   const lit = rt.literal("hi");
 
@@ -2734,6 +2742,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
     "arena []T": { val: roSlice },
     "arena(mut) []T": { val: mutSlice },
     "String": { val: rt.val(sLoc, S) },
+    "StringBuf": { val: rt.val(sbufLoc, S) },
     "str": { val: strView },
     "literal": { val: lit },
     "f32": { val: 1.5, hint: "f32" },

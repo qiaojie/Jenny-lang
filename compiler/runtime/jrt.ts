@@ -4832,27 +4832,29 @@ export class Runtime {
     markInFlightTeardownFault(this.gcDomain, err);
   }
 
-  /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
-  exit(site: string): void {
+  /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根；preserveTemps=true 时将尾表达式产出的视图宿主 Temp_stmt 留给外层语句 rt.tend 释放 */
+  exit(site: string, preserveTemps = false): void {
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：exit 无对应 enter");
     if (this.prof !== null) this.prof.onScopeExiting(this.scopes.length);
     let firstFault: Fault | null = null;
     try {
-      try {
-        this.tend(top.tmp0, site);
-      } catch (err) {
-        if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
-        if (this.isSecondRecoverableTeardownFault(err, firstFault)) {
-          throw new Fault(
-            "FAULT_DURING_TEARDOWN",
-            `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
-            site,
-          );
+      if (!preserveTemps) {
+        try {
+          this.tend(top.tmp0, site);
+        } catch (err) {
+          if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
+          if (this.isSecondRecoverableTeardownFault(err, firstFault)) {
+            throw new Fault(
+              "FAULT_DURING_TEARDOWN",
+              `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
+              site,
+            );
+          }
+          if (top.cells.length === 0) throw err;
+          firstFault = err;
+          this.markInFlightTeardownFault(err);
         }
-        if (top.cells.length === 0) throw err;
-        firstFault = err;
-        this.markInFlightTeardownFault(err);
       }
       while (top.cells.length > 0) {
         const c = top.cells[top.cells.length - 1]!;
