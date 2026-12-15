@@ -144,6 +144,7 @@
 | [**D478**](#d478) | `sema/const_eval.ts#buildConstIntIndex` 独立维护第三份 `explicitEqTypes`（不识别 trait 默认体织入与带引号 `@operator("==")`），尚未收敛至 `sema/user_eq.ts` | `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步核对（R4） | `compiler/src/sema/const_eval.ts` + `compiler/tools/lower_import_guard.ts` | ⚪ 结构债 | 开放 | 待将 `src/sema/user_eq.ts` 纳入 `LOWER_ALLOWED_SEMA_FILES` / `NEUTRAL_SEMA_GUARDED_FILES` 后统一收敛 |
 | [**D479**](#d479) | `fv` 规约表达式跳过良定义性检查且 `vir_call.ts` 按调用方编码档位（`Int` vs `BitVec`）重译被调方契约：`BitVec` 档被调方证毕的回绕契约（`x == MAX ⟹ x + 1 < 0`）被 `Int` 档调用方 `assume` 为无界整数假前提，在 **TCB = 0** 下直接证出 `ensures false`（反方向 `p05` 与 `requires` 方向 `p07` 同理，单函数内亦静默放行 `ensures x / 0 == x / 0` `p02`） | `T-20261214-fv-hardening-and-audit-review` 独立红队评审 `FB1`（`claude-acceptance` 在 `develop @ 5986b05e1` 实测复现，探针 `p02`–`p05`/`p07`） | `compiler/src/fv/{vir_lower,vir_call,loop_cut,smt_emit}.ts` | 🔴 Major | 已验收 | `T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout`（`FVM-4`）经组件 1B + `RC2`/`RC3` 根治，自检通过，待独立验收 |
 | [**D480**](#d480) | 调用实参内的块式表达式（`if` / `match` 臂块）对同一调用中已被兄弟实参借出视图或 `mut` 预约的位置**赋值**（`g2(v.as_mut_slice(), if c { v = Vec.new(); 1 } else { 0 })`、`hd.v = …`、`hd = Hd { … }`）零诊断放行：赋值语句不查外层调用预约，被调方经旧视图写入已释放缓冲（C99 ASan heap-use-after-free，`jrt` `EXCLUSIVE_VIOLATION`） | `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工复核留出探针（[报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework.md)，`sound/s04_block_assign_in_arg.jn`），merge-base `498ef641` 基线 1:1 复现 | `compiler/src/verify/ownership/bind.ts`（`checkAssign` 未对 `callReserve` 链做冲突检查） | 🔴 Major | 已验收 | 本单返工提交 `4be704c20` 在 `checkAssign` 增加外层调用预约冲突检查已顺手修复，返工 2 提交 `204e27d59` 已补齐 `E0106-N112`～`N116` 5 条反例锁并击杀撤回变异 V4，待独立验收 |
+| [**D481**](#d481) | `jenny verify` 跨模块调用一律失败关闭：同包 `import pkg.mod.{f}` 成员导入调用 `f()` 与 `import pkg.mod` 后模块限定调用 `mod.f()` 均报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数 `f` 的模块索引记录”，调用方整函数 `unsupported`（即使以目录为目标、被调模块同批纳入验证）；与 `formal_verifier_mvp_design.md` §1.2 `Tier V-Core-MVP`“模块内与跨模块纯函数/方法调用”口径不符 | `T-20261215-fvm-5-vacuity-check-deny-vacuous` 独立验收留出探针（[报告](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md)，`pkg/src/main.jn`），merge-base `2b829d49` 基线 1:1 复现 | `compiler/src/fv/vir_call.ts`（`lowerCallExpr` 按 `resolved.fn` 对象查 `callPlan.fnByDecl`）+ `compiler/src/fv/call_graph.ts`（`fnByDecl` 建表） | ⚪ 能力缺口 | 开放 | 待排期（Phase 2 `std` 验证前） |
 
 ## 条目详情
 
@@ -1966,6 +1967,19 @@
   - 开放（2026-12-15 `claude-acceptance` 返工复核登记；本单返工已顺手修复，待补锁测试后随本单验收关闭）
   - → **已修，待独立验收**（2026-12-15 `agy-code` 于 `T-20261215-p06-2-stringbuf-fmt-interp-literals` 返工 `4be704c20` 在 `bind.ts#checkAssign` 顺手根本修复，返工 2 提交 `204e27d59` 补齐 `E0106-N112`～`N116` 5 条单分支反例锁并经撤回变异 V4 击杀自证，主控 `verify` 52/52 全绿）
   - → **已验收（根本，报告 2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md）**（2026-12-15 `claude-acceptance`：撤回变异 V4 被 `E0106-N112`～`N116` 击杀；留出探针 `sound/s04`、`rework/r03`、`rework/r05` 全部报 `E0106`）
+
+### D481
+
+> **`jenny verify` 跨模块函数调用找不到被调方模块索引，调用方整函数失败关闭为 `unsupported`（能力缺口，基线既有，非健全性）**
+
+- **来源**：[`T-20261215-fvm-5-vacuity-check-deny-vacuous`](../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md) 独立验收五维留出探针（[报告](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_acceptance.md)，[`pkg/src/main.jn`](../tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/pkg/src/main.jn)，维度 2 成员导入 / 维度 3 模块限定）
+- **归属**：`compiler/src/fv/vir_call.ts`（`lowerCallExpr` `case "fn"`：`ctx.callPlan.fnByDecl.get(resolved.fn)` 未命中即抛 `FV_UNSUPPORTED_CONSTRUCT`）、`compiler/src/fv/call_graph.ts`（`fnByDecl` 以本次模块索引中的 `implFn` / `bpFn` 对象为键）
+- **运行违例**：否（失败关闭：调用方报 `unsupported`、退出码 `1`，不会误判 `verified`）
+- **现象**：包 `vacpkg` 内 `src/axioms.{jni,jn}` 声明 `pub fn bogus()`（`@trusted`）、`pub fn fine(x)`（`@trusted`）、`pub fn calc(x)`（`@verify`）；`src/main.jn` 以 `import vacpkg.axioms.{bogus}` 调 `bogus()`、以 `import vacpkg.axioms` 调 `axioms.fine(x)` / `axioms.bogus()` / `axioms.calc(x)`，`jenny check` 零诊断；`jenny verify src/main.jn` 与 `jenny verify src`（被调模块同批纳入）均报“找不到被调函数 `bogus` / `fine` / `calc` 的模块索引记录”，调用方全部 `unsupported`。merge-base `2b829d49` 基线输出逐行一致，与 `FVM-5` 改动无关。推测前端决议出的被调 `FnDecl` 与 `call_graph.ts` 模块索引里登记的 `FnDecl` 不是同一对象（未定位确认）。
+- **复现**：`node compiler/src/jenny.ts verify docs/tests/2026-12-15_fvm_5_vacuity_check_deny_vacuous_probes/pkg/src --json`（或用同目录 `run.mjs`）
+- **修法 / 关闭条件**：定位跨模块调用的被调 `FnDecl` 身份失配根因，让 `fnByDecl` 以决议符号身份（而非解析实例对象）命中被导入模块函数；补 `E52` 跨模块成员导入、模块限定、`@trusted` 被调方 TCB 归因与 `@verify` 被调方契约复用正反例后关闭。
+- **状态轨迹**：
+  - 开放（2026-12-15 `claude-acceptance` 于 `T-20261215-fvm-5-vacuity-check-deny-vacuous` 验收登记；基线既有、与本单根因独立，不阻塞本单）
 
 ## 临时措施
 
