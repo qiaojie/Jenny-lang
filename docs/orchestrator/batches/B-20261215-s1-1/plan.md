@@ -14,7 +14,7 @@
 | T-20261215-s1-1-cmp-mod | 批次 S1-1（frozen_jni）第 1 单：盲写 library/std/cmp/mod.jn（Reverse + 极值/比较 + pub const fn then_ordering + 单次键求值） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-cmp-mod | [交接单](../../../handoff/T-20261215-s1-1-cmp-mod.md) · [流水](runs/T-20261215-s1-1-cmp-mod.md) |
 | T-20261215-s1-1-math-int | 批次 S1-1（frozen_jni）第 2 单：盲写 library/std/math/int.jn（13 个全 const fn 泛型整数原语 + O(1) 内建位指令） | T-20261215-s1-1-cmp-mod | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-int | [交接单](../../../handoff/T-20261215-s1-1-math-int.md) · [流水](runs/T-20261215-s1-1-math-int.md) |
 | T-20261215-s1-1-math-float | 批次 S1-1（frozen_jni）第 3 单：盲写 library/std/math/float.jn（6 个 const fn 浮点辅助 + 高精度 expm1/ln_1p） | T-20261215-s1-1-math-int | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261215-s1-1-math-float | [交接单](../../../handoff/T-20261215-s1-1-math-float.md) · [流水](runs/T-20261215-s1-1-math-float.md) |
-| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
+| T-20261215-s1-1-math-mod | 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收） | T-20261215-s1-1-math-float | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261215-s1-1-math-mod | [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [流水](runs/T-20261215-s1-1-math-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -39,7 +39,7 @@
 | P13 | T-20261215-s1-1-math-mod | [SPEC_FRICTION] C99 backend lacks lowering for trait extension method calls on p | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 | P14 | T-20261215-s1-1-math-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-agy-gemini-4-neon-high-pfret | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 | P15 | T-20261215-s1-1-math-mod | library/std/math/mod.jni 磁盘字节与 merge-base(217392c6) 不一致（可能存在上次 SIGKILL 残留的脱敏 .jn | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
-| P16 | T-20261215-s1-1-math-mod | FC-3 入口硬拦截：目标蓝图与基准字节不一致：进入打包编码环读取 originalJniBuf 前检测到工作树 library/std/math/mod.jn | 低 | 待处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
+| P16 | T-20261215-s1-1-math-mod | FC-3 入口硬拦截：目标蓝图与基准字节不一致：进入打包编码环读取 originalJniBuf 前检测到工作树 library/std/math/mod.jn | 低 | 已处理 | [issues/T-20261215-s1-1-math-mod.md](issues/T-20261215-s1-1-math-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -252,6 +252,12 @@
 - **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45s · 测试耗时 0s · Token 48.3k（in 41.9k / out 6.4k / think 3.5k） · 1 轮
 - **相关产出**：提交 `c1ad7e2c` · [library/std/math/mod.jn](../../../../library/std/math/mod.jn) · [docs/log/tasks/T-20261215-s1-1-math-mod.md](../../../log/tasks/T-20261215-s1-1-math-mod.md)
+
+#### 步骤 11：std_factory 轻量预检通过（2026-12-16 02:48:02 +09:00）
+
+- **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=2/2，std_test_cmd=0(5s)，已推送分支等待独立验收。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
+- **相关产出**：提交 `a4b56fb5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -315,8 +321,8 @@
 
 #### T-20261215-s1-1-math-mod · 批次 S1-1（frozen_jni）第 4 单：盲写 library/std/math/mod.jn（4 组标量扩展 Trait 薄转发与门面验收）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3m59s（Agent 3m47s + 测试 12s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 4m11s（Agent 3m47s + 测试 24s）
 - **累计 Token 与费用**：agy 245.4k
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-agy-gemini-4-neon-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-agy-gemini-4-neon-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s1-1-math-mod.md) · [交接单](../../../handoff/T-20261215-s1-1-math-mod.md) · [详细流水](runs/T-20261215-s1-1-math-mod.md)
