@@ -133,3 +133,12 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-15 18:34:56 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q1.md`
+
+---
+
+## 人工决策记录（Q2：agy 调用超时（7200 秒（含宽限 30m 无操作）））
+
+- **选择：** A（A（推荐）：用原 sessionId 续跑（retry））；动作：resume（→ IMPLEMENTING）
+- **说明：** 原会话续跑
+- **拍板人与时间：** human，2026-12-15 21:48:01 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q2.md`
