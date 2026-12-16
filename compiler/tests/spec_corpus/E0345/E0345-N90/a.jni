@@ -1,0 +1,11 @@
+```jenny_decl
+module case.a
+
+pub struct W<T> {
+    v: T
+}
+
+pub fn mi(v: i64) -> W<i64>
+
+pub fn mb(v: bool) -> W<bool>
+```

@@ -20,7 +20,7 @@ impl Peek for C {
     }
 }
 
-pub fn bad(d: dyn Peek, n: i64) -> i64 {
+fn bad(d: dyn Peek, n: i64) -> i64 {
     var i: i64 = 0
     while i < n
         invariant d.peek()

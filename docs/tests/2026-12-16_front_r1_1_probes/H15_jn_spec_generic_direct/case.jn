@@ -1,0 +1,8 @@
+module case
+import lib.{Res, scratch}
+
+pub fn go(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n invariant scratch<Res>(i) >= 0 { i = i + 1 }
+  return i
+}

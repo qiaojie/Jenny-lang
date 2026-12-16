@@ -1,0 +1,11 @@
+```jenny_decl
+module lib.a
+
+pub type AM = i64
+
+pub type V<T> = Vec<T>
+
+pub struct Box {
+    pub w: i64
+}
+```

@@ -1,0 +1,9 @@
+```jenny_decl
+module json
+
+import victim_json.{Safe}
+
+impl Safe for i64 {
+    fn ok(self) -> i64
+}
+```

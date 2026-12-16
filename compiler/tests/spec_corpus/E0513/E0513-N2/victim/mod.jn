@@ -1,2 +1,1 @@
 module json
-pub trait Safe { fn ok(self) -> i64 }

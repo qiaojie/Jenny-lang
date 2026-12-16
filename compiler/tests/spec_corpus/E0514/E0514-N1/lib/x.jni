@@ -1,0 +1,5 @@
+```jenny_decl
+module lib.x
+
+pub fn x() -> i64
+```

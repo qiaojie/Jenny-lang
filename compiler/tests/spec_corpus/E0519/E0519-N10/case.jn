@@ -9,4 +9,4 @@ module case
 import case.a
 
 type Alias = a.S
-pub fn bad(s: Alias) -> i64 { return s.priv_v }
+fn bad(s: Alias) -> i64 { return s.priv_v }

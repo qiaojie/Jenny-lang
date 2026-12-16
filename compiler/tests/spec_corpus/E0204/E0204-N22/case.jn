@@ -12,7 +12,7 @@ fn may(c: bool) -> i64 ! Bad {
   if c { raise Bad.X }
   return 1
 }
-pub fn root(c: bool) -> Res ! Bad {
+fn root(c: bool) -> Res ! Bad {
   val r: Res = mk()
   val n: i64 = may(c)?
   return own r

@@ -1,0 +1,7 @@
+module case
+import lib.{Res, mk}
+
+pub fn pred(x: i64) -> bool {
+  val r: Res = mk()
+  return x >= 0
+}

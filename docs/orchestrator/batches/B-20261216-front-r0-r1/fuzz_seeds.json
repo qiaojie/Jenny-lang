@@ -11,6 +11,42 @@
       "task_id": "T-20261216-front-r0-ledger-stdmath",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-16T10:12:31.887Z"
+    },
+    {
+      "seed": 889837001,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-16T12:28:00.000Z"
+    },
+    {
+      "seed": 889837002,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-16T13:10:12.636Z"
+    },
+    {
+      "seed": 889837003,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-16T13:47:00.000Z"
+    },
+    {
+      "seed": 889837004,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-16T14:22:46.210Z"
+    },
+    {
+      "seed": 889837005,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-16T14:52:00.000Z"
+    },
+    {
+      "seed": 889837006,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-16T15:37:55.246Z"
     }
   ]
 }

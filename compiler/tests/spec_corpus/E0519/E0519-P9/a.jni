@@ -1,0 +1,14 @@
+```jenny_decl
+module case.a
+
+pub struct Secret {
+    pub tag: i64
+    val_priv: i64
+}
+
+impl Secret {
+    pub fn reveal(self) -> i64
+}
+
+pub fn make_secret() -> Secret
+```

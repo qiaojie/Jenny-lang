@@ -1,0 +1,13 @@
+```jenny_decl
+module json
+
+pub struct Value {
+    pub a: i64
+}
+
+pub fn parse() -> Value
+
+pub fn consume(v: Value) -> i64
+
+pub fn pick(x: []u8, y: []u8) -> []u8
+```

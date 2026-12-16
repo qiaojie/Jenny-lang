@@ -155,6 +155,10 @@
 | [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 开放 | 待排期 |
 | [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D497**](#d497) | `.jni` / `.jn` 签名比对的类型序列化有歧义：`[]? i64`（可空切片）与 `[](i64?)`（元素可空）序列化后相同，漏报 `E0114` | `S3-Spin-4` 第 4 轮复核（基线既有） | frontend/blueprint_signature.ts | 🔴 Major | 开放 | 待排期 |
+| [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts + sema/check.ts + check_file.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q1=A + Q2=A 结构修法根治，待独立验收） |
+| [**D499**](#d499) | `.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果（`DropEff`）不可见，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H06`（基线既有） | sema/check.ts、check_file.ts、verify/spec_purity.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q2=A 结构修法覆盖 `jenny_decl` 与 `jenny_test`，待独立验收） |
+| [**D500**](#d500) | `.jn` 内循环规约调用本模块已在 `.jni` 声明的 `pub` 函数时查不到该函数的效果集，漏报 `E0801`（改成私有函数即正常报出） | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H07`（基线既有） | verify/spec_purity.ts（`effectTagsOf` 查键） | 🟡 Minor | 开放 | 待排期 |
+| [**D501**](#d501) | 循环规约内直接调用泛型函数并给出带析构钩子的类型实参（`invariant scratch<Res>(i) >= 0`）时，实例化后的析构效果不计入，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 复核探针 `H15`（基线既有） | verify/spec_purity.ts（`checkFnDeclPure` 只读 `sets`，不实例化 `dropCalls`） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2149,6 +2153,65 @@
   - 开放（2026-12-16 `claude-acceptance` 登记）
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
+### D498
+
+> **配对模块双侧检查时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts` 误按缺失 `tyMapping` 触发 FC-5 假报 `E0204`**
+
+- **来源**：`T-20261216-front-r1-1-pkg-jni-stubs` 实施期 `verify` 实测（`E49` T12 `p1a_lower_tests` → `E0204-P32/sub.jn`）及 525 例对拍（`E0506-P2/case.jn`）；基线既有缺陷（此前因该两文件无配对 `.jni` 未触发 `checkPairedSide`）
+- **归属**：`compiler/src/verify/effect_inferencer.ts`（`applyNodeDropFacts` 已以 `sigma.entry.covered(body.span)` 跳过未覆盖入口函数体，但 `backfillEntryInst`、`instantiateDropCalls` 与 `linkTraitDefault` 遗漏同一守卫）
+- **运行违例**：否（保守误拒：对无副作用的纯 `Cell<i64>` 算符调用或无钩子 `WP` 继承默认体假报 `E0204_EFFECT_GRANT_VIOLATION`）
+- **现象**：对配对模块运行 `jenny check sub.jn`（经 `check_file.ts#checkPairedSide` 复查 `sub.jni`）或直接运行 `jenny check sub.jni` 时，`.jni` 遍的 `instByPos` 不含 `.jn` 函数体内的 `inst.call`/`inst.opCall`；`inferEffects` 仍对 `pkg.entry` 的 `.jn` 函数体执行 `instantiateDropCalls`，命中 `mapped === undefined` 后走 FC-5 保守展开 `eff.any = true`，将同包依赖中无关类型（如 `lib.io.Res.drop`）的 `IO` 副作用错误归罪于 `sub.jn:7:24`（`a + b`）
+- **复现**：`cd compiler && node src/jenny.ts check tests/spec_corpus/E0204/E0204-P32/sub.jn` 与 `sub.jni`（修复前双方向均报 `E0204`，`E49` T12 `p1a_lower_tests` 62/63 失败）
+- **修法 / 关闭条件**：在 `compiler/src/verify/effect_inferencer.ts` 抽取单一守卫 `isUncoveredEntryNode(node, sigma)`，统一对齐 `applyNodeDropFacts`、`backfillEntryInst`、`instantiateDropCalls` 与 `linkTraitDefault` 对未覆盖入口函数体的跳过口径（覆盖该体的 `.jn` 遍照常以完整 `instByPos` 检查并保留真实 FC-5 兜底）；在 `compiler/tests/sema/dropeff_tests.ts` 补齐泛型算符与 trait 默认体双方向（`.jn` / `.jni`）正反例回归锁，全量回归与撤回变异通过后关闭；【返工补充】为保证 `EffectReport` 的两个消费方均消费完整效果集，在 `compiler/src/sema/check.ts#checkModuleReport` 顺带记录带默认方法体且含规约的配对 `coreBps`（`bpSpecTargets`），在 `.jn` 遍 `inferEffects` 产出完整效果集后对 `core` 与 `bpSpecTargets` 一并执行 `checkSpecPurity`，并清理 `effect_inferencer.ts` 中 `backfillEntryInst` 与 `linkTraitDefault` 两处冗余守卫（仅保留 `applyNodeDropFacts` 与 `instantiateDropCalls` 两处实效守卫）。效果集两消费方分工：① `E0204`/`E0506`（效果配额/掩码）：由覆盖 `.jn` 函数体与 `.jni` trait 默认体的 `.jn` 遍以完整 `entryFacts` + `instByPos` 负责，`.jni` 遍对未覆盖 `.jn` 体跳过析构事实与泛型析构实例化、不触发假 FC-5；② `E0801`（规约纯度）：`.jn` 自身规约由 `.jn` 遍查 `core`，配对 `.jni` trait 默认体规约由 `.jn` 遍用同一完整效果集查 `bpSpecTargets`（`.jni` 遍仍查 `core` 负责独立蓝图及非效果类纯度错误，重复跨文件 `E0801` 由 `check_file.ts#recordSemaDiag` 去重）；【返工 2 结构修法（Q2=A）】删除上述仅覆盖 trait 默认体的 `bpSpecTargets` 补查，改为在 `compiler/src/sema/check.ts#checkModuleReport` 增加 `deferSpecPurity` 选项并回传 `runSpecPurity(overrideEffects?)` 闭包，由 `compiler/src/check_file.ts#runFrontendCore` 将全部 `.jni` 围栏段（`jenny_decl` 与 `jenny_test`）的规约纯度检查统一推迟至 `.jn`/`.jni` 两侧查完后，以 `.jn` 遍产出的完整 `jnEffects` 统一执行（无配对 `.jn` 或 `.jn` 阻断时自动退回该 `.jni` 段自身效果集），`H01`～`H06`、`H08`～`H14` 全符合
+- **状态轨迹**：
+  - 开放（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 实测发现并依 `ledger_seq.ts alloc` 领号；用户决策 Q1 选 A 批准随本单根治）
+  - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 在 `compiler/src/verify/effect_inferencer.ts` 统一 `isUncoveredEntryNode` 根本解决，补齐 `dropeff_tests.ts` 双方向正反例锁）
+  - → **返工闭合 F1，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工：在 `compiler/src/sema/check.ts#checkModuleReport` 对配对 `coreBps` 规约用本遍完整效果集执行 `checkSpecPurity`，移除 `effect_inferencer.ts` 两处冗余守卫，补齐 `dropeff_tests.ts` `D498/D499 返工锁` 锁定 `H01`/`H02`/`H06` 双入口对称；`H01`～`H06` 全符合）
+  - → **返工 2 结构修法（Q2=A），待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工 2：删除 `bpSpecTargets`，改在 `sema/check.ts` + `check_file.ts` 将 `.jni` 各段（`jenny_decl` 与 `jenny_test`）规约纯度检查推迟至两侧查完后统一消费 `.jn` 遍完整 `EffectReport`，补齐 `H10`～`H12` 常驻锁与撤回变异；`H01`～`H06`、`H08`～`H14` 全符合）
+  - → **已验收（根本，报告 2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework2.md）**
+
+### D499
+
+> **`.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果不可见，漏报 `E0801`**
+
+- **来源**：[`2026-12-16_front_r1_1_pkg_jni_stubs_acceptance.md`](../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance.md) 探针 `H06_jni_spec_hook_only`；merge-base `4999cbd3` 基线副本同样零诊断
+- **归属**：`compiler/src/sema/check.ts`（`checkSpecPurity` 只传 `core`，`.jni` 的循环规约只在 `.jni` 遍检查）与 `compiler/src/verify/effect_inferencer.ts#applyNodeDropFacts`（`.jni` 遍对未覆盖的 `.jn` 体不计析构点事实）
+- **运行违例**：否（规约纯度漏报；不产生内存不安全）
+- **现象**：`.jni` 的 trait 默认体写 `while i < n invariant pred(i)`，`pred` 的 `.jn` 体持有带 `IO` 析构钩子的 `Res`。按 `R04 §5.4` 与 `R05 §2.2`，`pred` 的 `EffectSummary` 非空，应报 `E0801`，实际零诊断
+- **复现**：`node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs`，看 `H06` 行
+- **修法 / 关闭条件**：规约纯度检查必须消费完整的效果集（例如由覆盖 `.jn` 体的一遍连同 `coreBps` 的规约一起检查）；`H06` 从 `case.jn`、`case.jni` 两个入口均报 `E0801`，`H02` 保持零诊断；【返工 2 结构修法（Q2=A）】在 `compiler/src/sema/check.ts#checkModuleReport` + `compiler/src/check_file.ts#runFrontendCore` 将全部 `.jni` 围栏段（`jenny_decl` 与 `jenny_test`）的规约纯度检查统一推迟至两侧查完后消费 `.jn` 遍完整 `EffectReport`，同步闭合 `H06`（`jenny_decl` 默认体）与 `H12`（`jenny_test` 测试块）两处同源漏报，`H02`/`H11` 保持零诊断
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 验收发现，基线既有；与该单引入的 `E0801` 回归（`H01`、`H03`～`H05`）是同一消费点，建议随返工一并闭合）
+  - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工随 `D498` 同触点根本修复：`compiler/src/sema/check.ts#checkModuleReport` 在 `.jn` 遍用完整效果集对配对 `coreBps` 执行 `checkSpecPurity`，`H06` 双入口均报 `E0801`、`H02` 零诊断，已写入 `compiler/tests/sema/dropeff_tests.ts` `D498/D499 返工锁`）
+  - → **返工 2 补齐 `jenny_test` 位置（`H12`），待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工 2 按 Q2=A 结构修法：删除 `bpSpecTargets`，改在 `check_file.ts` 推迟全部 `.jni` 段规约纯度检查至两侧查完后统一消费 `.jn` 遍完整 `EffectReport`，`H06` 与 `H12` 双入口均报 `E0801`、`H02`/`H11` 零诊断，已扩充写入 `dropeff_tests.ts` `D498/D499 返工锁`）
+  - → **已验收（根本，报告 2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework2.md）**
+
+### D500
+
+> **`.jn` 内循环规约调用本模块已在 `.jni` 声明的 `pub` 函数时查不到该函数的效果集，漏报 `E0801`**
+
+- **来源**：[`2026-12-16_front_r1_1_pkg_jni_stubs_acceptance.md`](../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance.md) 探针 `H07_jn_spec_paired_callee`（对照 `H08_jn_spec_private_callee`）；merge-base `4999cbd3` 基线副本同样零诊断
+- **归属**：`compiler/src/verify/spec_purity.ts`（`effectTagsOf` 按 `FnDecl` 对象或声明位置查效果集；`module/package.ts#mergePairedAst` 合并出的函数声明沿用 `.jni` 侧位置，`.jn` 遍的被调声明是 `.jn` 侧位置，两个键都对不上时按“无记录”放行）
+- **运行违例**：否（规约纯度漏报；不产生内存不安全）
+- **现象**：配对模块的 `pub fn pred` 直接调用 `io.println`，同一 `.jn` 内 `while i < n invariant pred(i)` 零诊断；把 `pred` 改成私有（`H08`）立即报 `E0801`。包内模块补齐 `.jni` 后，这种写法更常见
+- **复现**：`node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs`，看 `H07`、`H08` 行
+- **修法 / 关闭条件**：效果集按声明身份查询（配对两侧归到同一键），查不到时失败关闭而不是放行；`H07` 两个入口均报 `E0801`，补入规范语料
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 验收发现，基线既有、与该单根因独立）
+
+### D501
+
+> **循环规约内直接调用泛型函数并给出带析构钩子的类型实参时，实例化后的析构效果不计入，漏报 `E0801`**
+
+- **来源**：[`2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md`](../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md) 探针 `H15_jn_spec_generic_direct`；merge-base `4999cbd3` 基线副本同样零诊断
+- **归属**：`compiler/src/verify/spec_purity.ts`（`checkFnDeclPure` 只读取 `EffectReport.sets`；依赖类型形参的析构效果记在 `EffectReport.dropCalls`，没有按调用点实参实例化）
+- **运行违例**：否（规约纯度漏报；规约在运行期擦除，不产生内存不安全）
+- **现象**：`lib.scratch<T>` 内有 `Vec<T>` 局部量，`Res` 的析构钩子有 `IO`。`.jn` 内 `while i < n invariant scratch<Res>(i) >= 0` 零诊断；把同一调用包进普通函数再由规约调用（`H01`）则应报 `E0801`
+- **复现**：`node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs`，看 `H15` 行
+- **修法 / 关闭条件**：规约纯度检查对泛型被调按调用点实参实例化 `dropCalls` 后再判空；`H15` 两个入口均报 `E0801`，实参为 `i64` 的对照保持零诊断，补入规范语料
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工复核发现，基线既有、与该单根因独立）
 
 ## 临时措施
 

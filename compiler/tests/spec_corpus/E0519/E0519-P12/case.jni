@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+import case.a
+
+impl a.S {
+    pub fn read_pub(self) -> i64
+}
+
+pub fn good() -> i64
+```

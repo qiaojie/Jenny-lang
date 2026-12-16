@@ -1,8 +1,6 @@
 module lib.logger
 import std.io
 
-pub struct Logger { n: i64 }
-
 impl Logger {
   pub fn log(mut self) {
     io.println("x")

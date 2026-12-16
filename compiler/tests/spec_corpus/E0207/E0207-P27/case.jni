@@ -4,6 +4,9 @@ pub trait Tr {
   fn get(self) -> str
   fn tag(self) -> str { return "ok" }
 }
+impl Tr for OwnedBuf {
+  fn get(self) -> str
+}
 pub fn ok() -> i64
   ensures true
 ```

@@ -1741,6 +1741,22 @@ function applyDropEff(node: FnNode, eff: DropEff, span: SourceSpan, what: string
   return grew;
 }
 
+/**
+ * D498 / D499：入口模块中未被本遍 `[core, ...coreBps]` 覆盖的函数体（如配对单元检查 `.jni` 侧时的 `.jn` 实现体）：
+ * 本遍未对其做定型与所有权检查，既无析构点事实也无 `instAt(gc.span)`，
+ * 不得在本遍按缺失 `tyMapping` 触发 FC-5 伪保守展开；完整的 `E0204`/`E0506` 由覆盖 `.jn` 体的 `.jn` 遍负责，
+ * 配对 `.jni` 各段（`jenny_decl` 与 `jenny_test`）的 `E0801` 由 `check_file.ts` 推迟至两侧查完后统一消费 `.jn` 遍完整效果集。
+ */
+function isUncoveredEntryNode(node: FnNode, sigma: DropSigma | typeof NO_SIGMA): boolean {
+  return (
+    sigma !== NO_SIGMA &&
+    sigma.entry !== undefined &&
+    node.module === sigma.entry.module &&
+    node.decl.body !== null &&
+    !sigma.entry.covered(node.decl.body.span)
+  );
+}
+
 /** 节点的析构点事实并进图（scanNode 之后、实例化之前）；FC-1 / FC-2 / FC-3 */
 function applyNodeDropFacts(node: FnNode, sigma: DropSigma | typeof NO_SIGMA, tables: DropTables): void {
   const body = node.decl.body;
@@ -1752,7 +1768,7 @@ function applyNodeDropFacts(node: FnNode, sigma: DropSigma | typeof NO_SIGMA, ta
   const atEntry = own.length === 0 && sigma.entry !== undefined && sigma.entry.module === node.module;
   const entries = atEntry ? (sigma.entry!.byPos.get(sigma.entry!.posKey(body.span)) ?? []) : own;
   if (entries.length === 0) {
-    if (atEntry && !sigma.entry!.covered(body.span)) return;
+    if (atEntry && isUncoveredEntryNode(node, sigma)) return;
     if (status !== null) { skip("E0204-dropeff", status, `${site} [${gatedOwner(status)}模块未取到析构点事实]`); return; }
     throw new Error(`内部错误：函数 ${node.decl.name} 有函数体却没有析构点事实（D133 FC-2，${site}）`);
   }
@@ -1873,11 +1889,12 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
     bcChanged = false;
     for (const n of nodes) {
       const ctx = modCtx.get(n.module)!;
+      const uncoveredEntry = isUncoveredEntryNode(n, sigma);
       // 实例化会给 n 追加泛型钩子边（genericCalls），按下标遍历让新边在本轮就参与
       for (let gi = 0; gi < n.genericCalls.length; gi++) {
         const gc = n.genericCalls[gi]!;
-        // D133 设计卡 §10.4：dropCalls 只读 TypeExpr 映射实例化
-        if (instantiateDropCalls(n, gc, dropTables)) bcChanged = true;
+        // D133 设计卡 §10.4 / D498：dropCalls 只读 TypeExpr 映射实例化；未被本遍覆盖的入口体无 instByPos，留待覆盖侧处理
+        if (!uncoveredEntry && instantiateDropCalls(n, gc, dropTables)) bcChanged = true;
         for (const bc of gc.target.boundCalls) {
           const mapped = gc.tpMapping.get(bc.tpName);
           if (mapped?.kind === "concrete") {

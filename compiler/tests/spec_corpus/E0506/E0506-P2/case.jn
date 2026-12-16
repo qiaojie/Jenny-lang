@@ -10,7 +10,7 @@ import tr.{Sink}
 
 struct WP { n: i64 }
 impl Sink for WP {}
-pub fn root() -> void {
+fn root() -> void {
   val w: WP = WP { n: 1 }
   w.consume()
 }

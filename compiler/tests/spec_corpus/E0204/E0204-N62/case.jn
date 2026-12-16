@@ -8,6 +8,6 @@ module case
 import lib.{Res, mk}
 
 struct Hd { r: Res }
-pub fn root(h: handle Hd) -> void ! HandleError {
+fn root(h: handle Hd) -> void ! HandleError {
   h.get_mut()?.r = mk()
 }

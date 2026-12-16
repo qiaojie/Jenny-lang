@@ -1,0 +1,14 @@
+```jenny_decl
+module pkga
+
+pub struct Doc {
+    pub n: i64
+    pub v: Vec<i64>
+}
+
+impl Doc {
+    pub fn get(self) -> i64
+}
+
+@tls pub static T_DOC: Doc = Doc { n: 11, v: Vec.new() }
+```

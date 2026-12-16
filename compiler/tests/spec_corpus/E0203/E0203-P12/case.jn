@@ -6,7 +6,6 @@
 // exec: skip 多包跨依赖检查正例
 module case
 import lib2
-pub struct Node { pub n: i64 }
 pub fn ok() -> i64 {
   var a: Node = Node { n: 1 }
   var b: lib2.Node = lib2.mk(2)

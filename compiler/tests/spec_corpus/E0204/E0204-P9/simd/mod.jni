@@ -1,0 +1,15 @@
+```jenny_decl
+module json
+
+pub struct Value {
+    pub b: bool
+}
+
+pub fn parse() -> Value
+
+pub fn consume(v: Value) -> i64
+
+impl Value {
+    pub fn enc(self) -> i64
+}
+```

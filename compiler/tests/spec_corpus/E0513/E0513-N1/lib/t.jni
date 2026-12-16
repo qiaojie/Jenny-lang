@@ -1,0 +1,7 @@
+```jenny_decl
+module lib.t
+
+pub trait Show {
+
+}
+```

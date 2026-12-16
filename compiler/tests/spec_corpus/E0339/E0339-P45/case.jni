@@ -1,0 +1,17 @@
+```jenny_decl
+module case
+
+import pa
+
+import pa.{IntoIter}
+
+import pb
+
+pub fn via_member<T: IntoIter>(t: T) -> T.It.Item
+
+pub fn via_qual<T: pa.IntoIter>(t: T) -> T.It.Item
+
+pub fn via_pkg_tc<T: pa.Gt>(x: T) -> T.Item
+
+pub fn via_pkg_move<T: pb.Gt>(x: T) -> T.Item
+```

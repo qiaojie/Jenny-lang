@@ -359,12 +359,20 @@ function runFrontendCore(
         });
       }
     };
+    // D498 / D499：.jni 各段（jenny_decl 与 jenny_test）的规约纯度检查推迟到两侧都查完，
+    // 统一用 .jn 遍产出的完整 EffectReport 执行（无 .jn 遍时自动退回该 .jni 段自身效果集）
+    let jnEffects: EffectReport | undefined;
+    const deferredSpecPurity: {
+      readonly run: (overrideEffects?: EffectReport) => SemaDiagnostic[];
+      readonly preferredSeg: SegmentOutcome | null;
+    }[] = [];
     const checkPairedSide = (
       side: LoadedFile,
       sideAsts: readonly ModuleFile[],
       fileStem: string,
     ): void => {
       const sideSegInputs = side.segs.map((s, i) => ({ fenceKind: s.segment.fenceKind, ast: sideAsts[i]! }));
+      const isJni = side === jniSide;
       for (let i = 0; i < side.segs.length; i++) {
         const seg = side.segs[i]!;
         if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
@@ -372,7 +380,9 @@ function runFrontendCore(
         // 共用 segBlueprints（设计卡 FC-4）：.jni 测试区仅看同文件 jenny_decl，绝不暴露 .jn 私有项；.jn 侧取配对 jniBlueprintFileAsts
         const segBps = segBlueprints(side.file, sideSegInputs, segAst, jniBlueprintFileAsts);
         const sideSpinDiags = side === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, sideSpinDiags);
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, sideSpinDiags, isJni);
+        if (side === jnSide && rep.effects !== undefined) jnEffects = rep.effects;
+        if (rep.runSpecPurity !== undefined) deferredSpecPurity.push({ run: rep.runSpecPurity, preferredSeg: null });
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, null);
@@ -397,6 +407,7 @@ function runFrontendCore(
     const depParseBlocked = depParseDiags.some((d) => !isWarningCode(d.code));
     if (!depParseBlocked) {
       const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
+      const currentIsJni = current === jniSide;
       // 循环前快照各段解析/门禁阻断状态，避免跨段归属写入的语义错误反向阻断后续段检查
       const segBlocked = current.segs.map((s) => s.diagnostics.some((d) => blocksSema(d.code)));
       for (let i = 0; i < current.segs.length; i++) {
@@ -406,7 +417,9 @@ function runFrontendCore(
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
         const curSpinDiags = current === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags);
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags, currentIsJni);
+        if (current === jnSide && rep.effects !== undefined) jnEffects = rep.effects;
+        if (rep.runSpecPurity !== undefined) deferredSpecPurity.push({ run: rep.runSpecPurity, preferredSeg: seg });
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, seg);
@@ -422,6 +435,12 @@ function runFrontendCore(
       ) {
         const sibAsts = sibling === jniSide ? jniFileAsts : jnFileAsts;
         checkPairedSide(sibling, sibAsts, fileStem);
+      }
+      // 两侧均已检查完毕：用 .jn 遍产出的完整效果集统一补跑全部 .jni 段（jenny_decl 与 jenny_test）的 E0801 纯度检查
+      for (const item of deferredSpecPurity) {
+        for (const s of item.run(jnEffects)) {
+          recordSemaDiag(s, item.preferredSeg);
+        }
       }
     }
     if (!depParseBlocked && jniSide !== null && fileClean(jniSide)) {

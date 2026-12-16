@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+pub fn pred(x: i64) -> bool
+pub trait Loop {
+  fn go(self, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant pred(i) {
+      i = i + 1
+    }
+    return i
+  }
+}
+```

@@ -11,7 +11,7 @@ import roapi
 
 struct LocalW { s: []i64, n: i64 }
 
-pub fn run_five_dims() -> i64 {
+fn run_five_dims() -> i64 {
   var v1: Vec<i64> = Vec.new()
   v1.push(1)
   if true {

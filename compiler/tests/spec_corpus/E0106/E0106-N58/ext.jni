@@ -1,0 +1,18 @@
+```jenny_decl
+module case.ext
+
+pub struct Doc {
+    pub n: i64
+    pub v: Vec<i64>
+}
+
+impl Doc {
+    pub fn get(self) -> i64
+    pub fn inc(mut self) -> void
+    pub fn take(own self) -> i64
+}
+
+@tls pub static T_DOC: Doc = Doc { n: 11, v: Vec.new() }
+
+pub static G: shared(mutex) i64 = new shared(mutex) 1
+```

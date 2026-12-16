@@ -8,7 +8,7 @@ module case
 import lib.{Res, mk}
 
 struct Hd { r: Res }
-pub fn root(h: handle(own) Hd) -> void ! HandleError {
+fn root(h: handle(own) Hd) -> void ! HandleError {
   var g: borrow(mut) Hd = h.get_mut()?
   *g = Hd { r: mk() }
 }

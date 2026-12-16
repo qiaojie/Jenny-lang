@@ -11,7 +11,7 @@ import aj
 fn gid<T>(x: T) -> u64 { return typeid<T>() }
 fn gid0<T>() -> u64 { return typeid<T>() }
 
-pub fn main() -> i64 {
+fn main() -> i64 {
   assert(typeid<aj.Box>() == aj.tid())
   val b: aj.Box = aj.Box.make(3)
   assert(b.v == 3)

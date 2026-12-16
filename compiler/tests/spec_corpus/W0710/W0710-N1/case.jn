@@ -7,11 +7,6 @@
 
 import c "libaudit.so" as audit
 
-pub struct Account {
-  pub id: i64
-  pub balance: i64
-  pub name: String
-}
 fn bad(a: shared(mutex) Account) -> void ! SyncError {
   mask [Lock] {
     a.lock(fn(mut x: Account) -> void { mask [Unsafe] { audit.log(x.id) } })?

@@ -1,0 +1,9 @@
+```jenny_decl
+module lib.a
+
+pub struct A {
+    pub s: String
+}
+
+pub type HA = heap A
+```

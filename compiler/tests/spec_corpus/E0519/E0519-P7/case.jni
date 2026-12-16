@@ -1,0 +1,23 @@
+```jenny_decl
+module case
+
+import case.a
+
+pub fn rd_heap(h: heap a.S) -> i64
+
+pub fn wr_heap(mut h: heap a.S) -> void
+
+pub fn rd_guard(g: borrow a.S) -> i64
+
+pub fn wr_guard(h: handle a.S) -> void ! HandleError
+
+pub fn rd_arena(p: arena a.S) -> i64
+
+pub fn wr_arena(p: arena(mut) a.S) -> void
+
+pub fn rd_opt(o: a.S?) -> i64?
+
+pub fn rd_handle(h: handle a.S) -> i64 ! HandleError
+
+pub fn wr_handle(h: handle a.S) -> void ! HandleError
+```

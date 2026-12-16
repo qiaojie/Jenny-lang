@@ -1,7 +1,6 @@
 module util
 import lib.{Res, mk}
 
-pub struct Cell<T> { v: i64 }
 impl<T: NonView> Cell<T> {
   @operator("==") pub fn eq(self, o: Cell<T>) -> bool { val w: Vec<T> = Vec.new()
     return true }

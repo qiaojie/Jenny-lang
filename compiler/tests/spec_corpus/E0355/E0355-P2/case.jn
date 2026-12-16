@@ -9,7 +9,7 @@ import lib
 
 const LOCAL_C: i64 = lib.calc(5)
 
-pub fn r1() -> i64 {
+fn r1() -> i64 {
     val v: i64 = const { lib.calc(9) }
     return lib.PRECOMPUTED + LOCAL_C + v
 }

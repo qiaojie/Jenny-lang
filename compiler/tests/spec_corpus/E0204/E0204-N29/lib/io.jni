@@ -1,0 +1,57 @@
+```jenny_decl
+module lib.io
+
+pub struct Res {
+    fd: i64
+}
+
+impl Res {
+    pub fn drop(own self) -> void
+}
+
+pub struct Plain {
+    n: i64
+    s: String
+}
+
+pub struct Box1<T> {
+    inner: T
+}
+
+pub struct Wrap {
+    r: Res
+}
+
+pub enum Slot {
+    Full(Res)
+    Empty
+}
+
+pub struct GRes<T> {
+    v: T
+}
+
+impl<T> GRes<T> {
+    pub fn drop(own self) -> void
+}
+
+pub fn mk() -> Res
+
+pub fn mkplain() -> Plain
+
+pub fn mkbox() -> Box1<Res>
+
+pub fn mkwrap() -> Wrap
+
+pub fn mkslot() -> Slot
+
+pub fn mkg() -> GRes<i64>
+
+pub trait Tag {
+    fn tag(self) -> i64
+}
+
+impl Tag for Res {
+    fn tag(self) -> i64
+}
+```

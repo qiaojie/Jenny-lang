@@ -1,0 +1,7 @@
+```jenny_decl
+module midb
+
+import j_right
+
+pub fn take(v: j_right.Value) -> i64
+```

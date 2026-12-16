@@ -12,8 +12,8 @@ const K: i64 = 5
 struct Gn<const N: i64> { d: [N]u8 }
 struct Lim2 { x: i64 }
 impl Lim2 {
-  pub const A: i64 = K + 2
-  pub const B: i64 = a.K + K
+  const A: i64 = K + 2
+  const B: i64 = a.K + K
 }
 
 fn good() -> i64 {

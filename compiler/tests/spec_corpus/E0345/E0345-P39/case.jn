@@ -8,7 +8,7 @@ module case
 import mida
 import midb
 
-pub fn main() -> i64 {
+fn main() -> i64 {
   val r: i64 = midb.take(mida.make())
   assert(r == 42)
   return r

@@ -1,0 +1,8 @@
+module case
+import lib.{Res, scratch, mk}
+
+impl S {
+  pub fn make(n: i64) -> S { return S { n: n } }
+  pub fn ok(self, x: i64) -> bool { return scratch<Res>(x) >= 0 }
+  pub fn sok(x: i64) -> bool { return scratch<Res>(x) >= 0 }
+}

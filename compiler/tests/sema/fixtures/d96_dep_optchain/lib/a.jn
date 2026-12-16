@@ -1,6 +1,4 @@
 module lib.a
-pub struct S { pub x: i64 }
-pub error EA { X(i64) }
 impl S {
   pub fn m(self) -> i64 { return self.x * 10 }
   pub fn again(self) -> S ! EA { return S { x: self.x + 1 } }

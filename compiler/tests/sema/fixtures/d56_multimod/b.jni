@@ -1,0 +1,16 @@
+```jenny_decl
+module case.b
+
+pub struct Msg {
+    pub w: i64
+    pub v: i64
+}
+
+pub fn mk() -> Msg
+
+pub fn get(m: Msg) -> i64
+
+impl Msg {
+    pub fn total(self) -> i64
+}
+```

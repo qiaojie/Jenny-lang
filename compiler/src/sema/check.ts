@@ -67,6 +67,12 @@ export interface CheckReport {
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
   /** 有包图时本次检查的效果推导结果（D133：含 dropCalls / typeDropEff，单测读它） */
   readonly effects?: EffectReport;
+  /**
+   * D498 / D499：调用方传 `deferSpecPurity = true`（如配对 `.jni` 各段）时，暂缓就地执行 `checkSpecPurity`
+   * 并回传本闭包，供调用方在配对 `.jn` 遍产出完整 `EffectReport` 后统一补跑；若无配对 `.jn` 效果集，
+   * 传 `undefined` 即退回本遍效果集（单 `.jni` 或 `.jn` 解析阻断兜底）。
+   */
+  readonly runSpecPurity?: (overrideEffects?: EffectReport) => SemaDiagnostic[];
 }
 
 export function checkModule(
@@ -93,6 +99,7 @@ export function checkModuleReport(
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
   preSemaDiags?: readonly SemaDiagnostic[],
+  deferSpecPurity = false,
 ): CheckReport {
   const effectiveTarget =
     pkg?.targetConfig ??
@@ -435,15 +442,19 @@ export function checkModuleReport(
     checkSingleFileMaskGrant: pkg === null,
   });
 
-  // FVM-1（P-41 / R01 §3.1 / R05 §2.2）：循环 invariant / decreases 与函数 decreases 纯度检查（E0801）
-  const specPurityEffects = effects ?? (hasSpecClauses(core) ? inferSingle(core) : undefined);
-  const specPurityDiags = checkSpecPurity({
-    file: core,
-    idx: declRes.idx,
-    declRefs: resolved.declRefs,
-    effects: specPurityEffects,
-    pkg,
-  });
+  // FVM-1 / D498 / D499（P-41 / R01 §3.1 / R05 §2.2）：循环 invariant / decreases 与函数 decreases 纯度检查（E0801）；
+  // 若调用方要求推迟（配对 .jni 各段，含 jenny_decl 与 jenny_test），返回 runSpecPurity 供其在 .jn 遍产出完整效果集后统一执行
+  const hasSpecs = hasSpecClauses(core);
+  const specPurityEffects = effects ?? (hasSpecs ? inferSingle(core) : undefined);
+  const runSpecPurity = (overrideEffects?: EffectReport): SemaDiagnostic[] =>
+    checkSpecPurity({
+      file: core,
+      idx: declRes.idx,
+      declRefs: resolved.declRefs,
+      effects: overrideEffects ?? specPurityEffects,
+      pkg,
+    });
+  const specPurityDiags = deferSpecPurity ? [] : runSpecPurity();
 
   const rawDiags: SemaDiagnostic[] = [
     ...spinDiags,
@@ -468,5 +479,6 @@ export function checkModuleReport(
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
     ...(effects !== undefined ? { effects } : {}),
+    ...(deferSpecPurity && hasSpecs ? { runSpecPurity } : {}),
   };
 }

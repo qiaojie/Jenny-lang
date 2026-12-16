@@ -1,0 +1,21 @@
+```jenny_decl
+module util
+
+import lib.{Res}
+
+pub struct Cell<T> {
+    v: i64
+}
+
+impl<T: NonView> Cell<T> {
+    @operator("==") pub fn eq(self, o: Cell<T>) -> bool
+    @operator("+") pub fn add(self, o: Cell<T>) -> Cell<T>
+    @operator("-") pub fn neg(self) -> Cell<T>
+    @operator("[]") pub fn get(self, i: i64) -> i64
+    @operator("[]=") pub fn set(mut self, i: i64, x: i64) -> void
+}
+
+pub fn mkc() -> Cell<Res>
+
+pub fn mki() -> Cell<i64>
+```

@@ -1,0 +1,31 @@
+```jenny_decl
+module lib.acts
+
+pub trait Act {
+    fn act(self) -> i64
+}
+
+pub struct IoA {
+    pub v: i64
+}
+
+impl Act for IoA {
+    pub fn act(self) -> i64
+}
+
+impl IoA {
+    pub fn raw(self) -> i64
+}
+
+pub struct Pure {
+    pub v: i64
+}
+
+impl Act for Pure {
+    pub fn act(self) -> i64
+}
+
+impl Pure {
+    pub fn raw(self) -> i64
+}
+```

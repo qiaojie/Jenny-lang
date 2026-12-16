@@ -9,5 +9,5 @@ import lib.{W}
 
 type LocalAlias = W
 impl LocalAlias {
-  pub fn evil(self) -> i64 { return 1 }
+  fn evil(self) -> i64 { return 1 }
 }

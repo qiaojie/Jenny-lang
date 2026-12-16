@@ -7,8 +7,6 @@
 module case
 import case.cmap.{DualBox}
 
-pub struct NoClone { pub x: i64 }
-
 pub fn good() -> i64 {
   val b1: DualBox<i64, i64> = DualBox.mk(1, 42)
   val r1: i64 = b1.tag_base() + b1.tag_clone() + b1.clone_val()

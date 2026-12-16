@@ -1,0 +1,20 @@
+```jenny_decl
+module case
+
+pub fn pred(x: i64) -> bool
+pub fn measure(x: i64) -> i64
+pub trait Loop {
+  fn go(self, n: i64) -> i64 {
+    var i: i64 = 0
+    if n > 0 {
+      while i < n decreases measure(i) {
+        i = i + 1
+      }
+    }
+    for k in 0..n invariant pred(k) {
+      i = i + k
+    }
+    return i
+  }
+}
+```

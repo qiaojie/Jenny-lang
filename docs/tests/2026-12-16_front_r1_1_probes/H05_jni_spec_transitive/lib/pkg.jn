@@ -1,0 +1,15 @@
+module lib
+import std.io
+
+impl Res {
+  pub fn drop(own self) -> void { io.println("x") }
+}
+pub fn mk() -> Res { return Res { fd: 1 } }
+pub fn scratch<T: NonView>(x: i64) -> i64 {
+  val w: Vec<T> = Vec.new()
+  return x
+}
+pub fn say(x: i64) -> bool {
+  io.println("s")
+  return x >= 0
+}

@@ -1,0 +1,4 @@
+module other
+import lib.{Res, scratch}
+
+pub fn pred(x: i64) -> bool { return scratch<Res>(x) >= 0 }

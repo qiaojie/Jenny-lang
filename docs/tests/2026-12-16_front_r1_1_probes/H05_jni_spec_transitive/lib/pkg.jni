@@ -1,0 +1,9 @@
+```jenny_decl
+module lib
+
+pub struct Res { fd: i64 }
+impl Res { pub fn drop(own self) -> void }
+pub fn mk() -> Res
+pub fn scratch<T: NonView>(x: i64) -> i64
+pub fn say(x: i64) -> bool
+```

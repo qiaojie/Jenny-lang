@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+import case.a
+
+pub fn bad(o: a.S?) -> i64?
+```

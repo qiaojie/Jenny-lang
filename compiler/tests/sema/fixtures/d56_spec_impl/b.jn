@@ -1,5 +1,4 @@
 module case.b
-pub struct W<T> { pub v: T }
 impl W<i64> {
   pub fn k(self) -> i64 { return 11 }
 }

@@ -9,4 +9,4 @@ module case
 import case.a
 
 type H = a.S
-pub fn bad(h: heap H) -> i64 { return h.priv_v }
+fn bad(h: heap H) -> i64 { return h.priv_v }

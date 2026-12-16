@@ -1,0 +1,23 @@
+```jenny_decl
+module lib.a
+
+pub struct Box {
+    v: i64
+}
+
+pub enum Sh {
+    Circle(i64)
+    Dot
+}
+
+pub fn twice(x: i64) -> i64
+
+impl Box {
+    pub fn make(v: i64) -> Box
+    pub fn get(self) -> i64
+}
+
+impl Sh {
+    pub fn area(self) -> i64
+}
+```

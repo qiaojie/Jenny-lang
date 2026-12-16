@@ -7,8 +7,6 @@
 module case
 import case.cmap.{MyMap}
 
-pub struct BoxVal { pub v: i64 }
-
 pub fn good() -> i64 {
   var m1: MyMap<i64, i64> = MyMap.new()
   m1.insert(1, 100)

@@ -1,0 +1,7 @@
+```jenny_decl
+module pkgb
+
+pub struct Doc {
+    pub s: String
+}
+```
