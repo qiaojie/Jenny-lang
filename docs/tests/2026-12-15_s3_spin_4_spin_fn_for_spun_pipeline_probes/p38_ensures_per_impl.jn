@@ -1,0 +1,11 @@
+// ensures 契约也须按 impl 区分；own self 析构
+struct S<T> { v: T }
+impl S<i64> {
+    @spin fn g(self) -> i64 ensures result == 1 { return 1 }
+}
+impl S<bool> {
+    @spin fn g(self) -> i64 ensures result == 2 { return 3 }
+}
+pub fn main() -> i64 {
+    return S<bool> { v: true }.g()
+}

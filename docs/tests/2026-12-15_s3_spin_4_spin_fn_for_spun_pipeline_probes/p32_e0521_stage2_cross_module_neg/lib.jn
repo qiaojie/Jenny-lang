@@ -1,0 +1,8 @@
+module p32_e0521_stage2_cross_module_neg.lib
+impl Box<i64> {
+    pub fn pm(self) -> i64 { return 1 }
+}
+impl Box<bool> {
+    fn pm(self) -> i64 { return 2 }
+}
+pub @spin fn via<T>(x: Box<T>) -> i64 { return x.pm() }

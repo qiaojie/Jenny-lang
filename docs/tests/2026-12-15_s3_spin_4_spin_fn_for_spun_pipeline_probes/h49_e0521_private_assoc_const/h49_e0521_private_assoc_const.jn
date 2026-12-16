@@ -1,0 +1,5 @@
+module h49_e0521_private_assoc_const.h49_e0521_private_assoc_const
+import h49_e0521_private_assoc_const.lib
+pub fn main() -> i64 {
+    return lib.viac(lib.P { v: 1 })
+}

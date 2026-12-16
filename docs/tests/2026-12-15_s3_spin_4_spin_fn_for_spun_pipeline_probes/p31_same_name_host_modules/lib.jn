@@ -1,0 +1,8 @@
+module p31_same_name_host_modules.lib
+impl Box<bool> {
+    pub @spin fn tag(self) -> i64 { return 2 }
+}
+impl Box<i64> {
+    pub @spin fn tag(self) -> i64 { return 1 }
+}
+pub @spin fn via<T>(x: Box<T>) -> i64 { return x.tag() }

@@ -1,0 +1,8 @@
+// 算符模板体：私有 @operator
+pub struct P { pub v: i64 }
+impl P {
+    @operator("+")
+    fn add(self, o: P) -> P { return P { v: self.v + o.v } }
+}
+pub @spin fn plus<T>(a: T, b: T) -> T { return a + b }
+pub fn main() -> i64 { return plus(P { v: 1 }, P { v: 2 }).v }

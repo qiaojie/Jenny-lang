@@ -1,0 +1,14 @@
+struct Arr<const N: usize> { v: i64 }
+impl<const N: usize> Arr<N> {
+    @spin fn n(self) -> i64 { return N.as<i64>() }
+    @spin fn mk(x: i64) -> Arr<N> { return Arr<N> { v: x } }
+    @spin fn both(self) -> i64 { return self.n() * 10 + self.v }
+}
+type A3 = Arr<3>
+pub fn main() -> i64 {
+    val a: Arr<3> = A3.mk(7)
+    val b: Arr<5> = Arr<5> { v: 1 }
+    assert(a.both() == 37)
+    assert(b.both() == 51)
+    return 0
+}

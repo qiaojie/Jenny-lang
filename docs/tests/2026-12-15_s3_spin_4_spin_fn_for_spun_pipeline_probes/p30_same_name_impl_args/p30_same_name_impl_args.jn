@@ -1,0 +1,10 @@
+module p30_same_name_impl_args.p30_same_name_impl_args
+import p30_same_name_impl_args.a
+import p30_same_name_impl_args.b
+import p30_same_name_impl_args.lib.{Box}
+pub fn main() -> i64 {
+    val x: Box<a.P> = Box<a.P> { v: a.P { v: 1 } }
+    val y: Box<b.P> = Box<b.P> { v: b.P { v: 1 } }
+    assert(x.tag<i64>(0, 500) * 10 + y.tag<i64>(0, 5) == 12)
+    return 0
+}

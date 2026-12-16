@@ -1,0 +1,5 @@
+```jenny_decl
+module h49_e0521_private_assoc_const.lib
+pub struct P { pub v: i64 }
+pub @spin fn viac<T>(x: T) -> i64
+```

@@ -1,0 +1,13 @@
+struct Box<T> { v: i64 }
+impl Box<[]? i64> {
+    @spin fn tag(self) -> i64 { return 1 }
+}
+impl Box<[](i64?)> {
+    @spin fn tag(self) -> i64 { return 2 }
+}
+pub fn main() -> i64 {
+    val a: Box<[]? i64> = Box<[]? i64> { v: 5 }
+    val b: Box<[](i64?)> = Box<[](i64?)> { v: 5 }
+    assert(a.tag() * 10 + b.tag() == 12)
+    return 0
+}

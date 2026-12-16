@@ -1,0 +1,2 @@
+module h44_generic_rename_swap_type.lib
+pub @spin fn f<B, A>(a: B, b: A) -> i64 { @spin if B is i64 { return 1 } else { return 2 } }

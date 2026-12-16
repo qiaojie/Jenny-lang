@@ -1,0 +1,11 @@
+```jenny_decl
+module p31_same_name_host_modules.lib
+pub struct Box<T> { pub v: T }
+impl Box<i64> {
+    pub @spin fn tag(self) -> i64
+}
+impl Box<bool> {
+    pub @spin fn tag(self) -> i64
+}
+pub @spin fn via<T>(x: Box<T>) -> i64
+```

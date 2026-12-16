@@ -1,0 +1,12 @@
+struct S<T> { v: T }
+impl S<i64> {
+    @spin fn f<const N: usize>(self) -> i64 { @spin if N == 0 { return 0 } else { return 1 + self.f<(N - 1)>() } }
+}
+impl S<bool> {
+    @spin fn f<const N: usize>(self) -> i64 { @spin if N == 0 { return 0 } else { return 10 + self.f<(N - 1)>() } }
+}
+pub fn main() -> i64 {
+    assert(S<i64> { v: 1 }.f<3>() == 3)
+    assert(S<bool> { v: true }.f<3>() == 30)
+    return 0
+}

@@ -1,0 +1,14 @@
+```jenny_decl
+module p30_same_name_impl_args.lib
+import p30_same_name_impl_args.a
+import p30_same_name_impl_args.b
+pub struct Box<T> { pub v: T }
+impl Box<a.P> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64
+        requires n > 100
+}
+impl Box<b.P> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64
+        requires n < 100
+}
+```

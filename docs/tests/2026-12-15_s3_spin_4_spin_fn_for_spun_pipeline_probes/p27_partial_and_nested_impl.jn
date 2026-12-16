@@ -1,0 +1,24 @@
+struct V2<A, B> { a: A, b: B }
+impl<A> V2<A, i64> {
+    @spin fn k(self) -> i64 { return 1 }
+}
+impl<A> V2<A, bool> {
+    @spin fn k(self) -> i64 { return 2 }
+}
+struct S<T> { v: T }
+impl<T> S<V2<T, T>> {
+    @spin fn d(self) -> i64 { return 3 }
+}
+impl S<i64> {
+    @spin fn d(self) -> i64 { return 4 }
+}
+fn thru(h: V2<i64, bool>) -> i64 { return h.k() }
+pub fn main() -> i64 {
+    val p: V2<bool, i64> = V2<bool, i64> { a: true, b: 1 }
+    val h: heap V2<i64, bool> = new heap V2<i64, bool> { a: 1, b: true }
+    val s: S<V2<i64, i64>> = S<V2<i64, i64>> { v: V2<i64, i64> { a: 1, b: 2 } }
+    val t: S<i64> = S<i64> { v: 1 }
+    assert(p.k() * 10 + h.k() == 12)
+    assert(s.d() * 10 + t.d() == 34)
+    return 0
+}

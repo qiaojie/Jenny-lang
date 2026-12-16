@@ -1,0 +1,8 @@
+const N: usize = 9
+@spin fn g<const M: usize>() -> i64 { return M.as<i64>() }
+@spin fn h<const M: usize>() -> i64 { return g<(M + 1)>() * 10 + g<M>() }
+pub fn main() -> i64 {
+    assert(h<3>() == 43)
+    assert(h<N>() == 109)
+    return 0
+}

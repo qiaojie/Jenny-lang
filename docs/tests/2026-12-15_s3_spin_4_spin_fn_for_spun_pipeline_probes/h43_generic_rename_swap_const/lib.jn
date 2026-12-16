@@ -1,0 +1,2 @@
+module h43_generic_rename_swap_const.lib
+pub @spin fn f<const B: usize, const A: usize>(n: i64) -> i64 { return B.as<i64>() * 10 + A.as<i64>() }

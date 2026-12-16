@@ -1,0 +1,8 @@
+module h45_generic_rename_impl_param.h45_generic_rename_impl_param
+import h45_generic_rename_impl_param.lib
+type Z = lib.S<i64>
+pub fn main() -> i64 {
+    val s: lib.S<i64> = Z.mk(3)
+    assert(s.all() == 6)
+    return 0
+}

@@ -1,0 +1,6 @@
+```jenny_decl
+module h47_contract_generic_rename_swap
+pub @spin fn f<const A: usize, const B: usize>(n: i64) -> i64
+    requires A < B
+pub fn main() -> i64
+```

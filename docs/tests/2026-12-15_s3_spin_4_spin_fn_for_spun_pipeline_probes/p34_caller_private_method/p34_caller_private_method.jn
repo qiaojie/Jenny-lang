@@ -1,0 +1,10 @@
+module p34_caller_private_method.p34_caller_private_method
+import p34_caller_private_method.lib
+struct M { v: i64 }
+impl M {
+    fn go(self) -> i64 { return 8 }
+}
+pub fn main() -> i64 {
+    assert(lib.call(M { v: 1 }) == 8)
+    return 0
+}

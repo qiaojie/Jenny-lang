@@ -1,0 +1,4 @@
+```jenny_decl
+module p34_caller_private_method.lib
+pub @spin fn call<T>(x: T) -> i64
+```

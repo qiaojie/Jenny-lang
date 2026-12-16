@@ -1,0 +1,19 @@
+struct W<T> { f: T }
+enum E<T> { V(T), N }
+fn eat<T>(own x: T) -> i64 { return 1 }
+@spin fn t1<T>(own a: T, own b: T, own c: T, own d: T, own e: T, own f: T, own g: T) -> T {
+    val arr: [1]T = [own a]
+    val tup: (T, i64) = (own b, 1)
+    var y: T = own c
+    y = own d
+    val w: W<T> = W<T> { f: own e }
+    val v: E<T> = E.V(own f)
+    val k: i64 = eat(own g)
+    val z: T = own y
+    return own z
+}
+pub fn main() -> i64 {
+    val r: i64 = t1<i64>(1, 2, 3, 4, 5, 6, 7)
+    assert(r == 4)
+    return r
+}

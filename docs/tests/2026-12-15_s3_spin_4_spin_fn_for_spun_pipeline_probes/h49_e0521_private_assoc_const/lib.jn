@@ -1,0 +1,5 @@
+module h49_e0521_private_assoc_const.lib
+impl P {
+    const C: i64 = 77
+}
+pub @spin fn viac<T>(x: T) -> i64 { return T.C }

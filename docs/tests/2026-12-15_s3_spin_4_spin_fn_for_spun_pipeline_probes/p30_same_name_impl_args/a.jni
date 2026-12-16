@@ -1,0 +1,4 @@
+```jenny_decl
+module p30_same_name_impl_args.a
+pub struct P { pub v: i64 }
+```

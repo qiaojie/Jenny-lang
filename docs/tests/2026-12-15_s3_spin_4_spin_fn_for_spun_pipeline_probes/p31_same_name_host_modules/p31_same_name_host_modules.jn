@@ -1,0 +1,16 @@
+module p31_same_name_host_modules.p31_same_name_host_modules
+import p31_same_name_host_modules.lib
+struct Box<T> { w: T }
+impl Box<i64> {
+    @spin fn tag(self) -> i64 { return 3 }
+}
+impl Box<bool> {
+    @spin fn tag(self) -> i64 { return 4 }
+}
+pub fn main() -> i64 {
+    val a: i64 = lib.Box<i64> { v: 1 }.tag() * 1000 + lib.Box<bool> { v: true }.tag() * 100
+    val b: i64 = Box<i64> { w: 1 }.tag() * 10 + Box<bool> { w: true }.tag()
+    assert(a + b == 1234)
+    assert(lib.via(lib.Box<bool> { v: true }) == 2)
+    return 0
+}

@@ -1,0 +1,2 @@
+module h46_generic_rename_free_fn.lib
+pub @spin fn f<const M: usize>(n: i64) -> i64 { return n + M.as<i64>() }

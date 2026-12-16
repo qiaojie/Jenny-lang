@@ -1,0 +1,18 @@
+const K: usize = 2
+struct A<const N: usize> { v: i64 }
+impl A<1> {
+    @spin fn t(self) -> i64 { return 1 }
+}
+impl A<K> {
+    @spin fn t(self) -> i64 { return 2 }
+}
+impl A<(K + 1)> {
+    @spin fn t(self) -> i64 { return 3 }
+}
+pub fn main() -> i64 {
+    val a: A<1> = A<1> { v: 1 }
+    val b: A<2> = A<2> { v: 1 }
+    val c: A<3> = A<3> { v: 1 }
+    assert(a.t() * 100 + b.t() * 10 + c.t() == 123)
+    return 0
+}

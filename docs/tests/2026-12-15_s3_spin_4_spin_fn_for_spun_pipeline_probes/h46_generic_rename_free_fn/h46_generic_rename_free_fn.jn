@@ -1,0 +1,6 @@
+module h46_generic_rename_free_fn.h46_generic_rename_free_fn
+import h46_generic_rename_free_fn.lib
+pub fn main() -> i64 {
+    assert(lib.f<3>(10) == 13)
+    return 0
+}

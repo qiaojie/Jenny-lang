@@ -14,11 +14,17 @@ const neg = { // 期望拒绝：必含码；only=true 时不得有其他错误�
   // 复核轮新增
   "h35_jni_contract_swapped/h35_jni_contract_swapped.jn": "fault", "h36_contract_wrong_impl.jn": "fault",
   "h41_e0521_missed_disjoint_impl.jn": ["E0521"], "p22_one_bad_instance_neg.jn": ["E0201"], "p23_nested_spin_error_neg.jn": ["E0356"],
+  // 第 3 轮新增
+  "h47_contract_generic_rename_swap/h47_contract_generic_rename_swap.jn": "fault", "p38_ensures_per_impl.jn": "fault",
+  "h49_e0521_private_assoc_const/h49_e0521_private_assoc_const.jn": ["E0521"], "p32_e0521_stage2_cross_module_neg/p32_e0521_stage2_cross_module_neg.jn": ["E0521"], "p33_e0521_private_operator_neg.jn": ["E0521"], "p40_generic_method_forward_neg.jn": ["E0344"],
 };
 const pos = ["h01_two_nested_explicit.jn","h02_nested_meta_constarg.jn","h03_plain_for_constarg.jn","h04_nested_implicit.jn","h05_nested_in_if_block.jn","h06_nested_separate_stmts.jn","h07_caller_same_line.jn","h08_self_two_method.jn","h09_nested_fnvalue.jn","h15_callee_position_ok.jn","h16_nullable_ref_print.jn","h17_nullable_slice_print.jn","h18_type_param_assoc_call.jn","h19_type_param_assoc_const.jn","h20_min_check_destructure.jn","h21_min_check_guard_narrow.jn","h22_min_check_annotated.jn","h23_min_check_tuple_t.jn","h24_w0203_local_exempt.jn","h28_optional_chain_print.jn","h29_interp_if_slot.jn","h31_alpha_closure/h31_alpha_closure.jn","p01_generic_impl_method.jn","p02_static_assoc_alias.jn","p03_nested_spin_for.jn","p04_return_in_spin_for.jn","p05_call_positions.jn","p06_heap_string.jn","p10_modules/p10_modules.jn","p11_member_import/p11_member_import.jn",
   // 复核轮新增
   "h32_disjoint_impl_wrong_body.jn","h33_disjoint_impl_both_called.jn","h34_disjoint_const_generic_impl.jn","h37_generic_impl_no_own_param.jn","h38_generic_impl_nested_self_call.jn","h39_generic_impl_static_assoc.jn","h40_multi_level_projection.jn","h42_e0521_false_same_method_name/h42_e0521_false_same_method_name.jn",
-  "p12_nested_fnvalue_three.jn","p13_spin_for_closure_nested.jn","p14_index_match_interp.jn","p15_method_chain.jn","p16_mutual_recursion.jn","p17_error_propagate.jn","p18_generic_impl_nested_method.jn","p19_same_name_modules/p19_same_name_modules.jn","p20_alpha_all_binders/p20_alpha_all_binders.jn","p21_def_site_names/p21_def_site_names.jn","p24_bounded_impl.jn","p25_fnvalue_fields_args.jn"];
+  "p12_nested_fnvalue_three.jn","p13_spin_for_closure_nested.jn","p14_index_match_interp.jn","p15_method_chain.jn","p16_mutual_recursion.jn","p17_error_propagate.jn","p18_generic_impl_nested_method.jn","p19_same_name_modules/p19_same_name_modules.jn","p20_alpha_all_binders/p20_alpha_all_binders.jn","p21_def_site_names/p21_def_site_names.jn","p24_bounded_impl.jn","p25_fnvalue_fields_args.jn",
+  // 第 3 轮新增
+  "h43_generic_rename_swap_const/h43_generic_rename_swap_const.jn","h44_generic_rename_swap_type/h44_generic_rename_swap_type.jn","h45_generic_rename_impl_param/h45_generic_rename_impl_param.jn","h46_generic_rename_free_fn/h46_generic_rename_free_fn.jn","h48_nullable_slice_key_collision.jn",
+  "p26_named_const_impl_target.jn","p27_partial_and_nested_impl.jn","p28_const_generic_impl.jn","p29_disjoint_recursive.jn","p30_same_name_impl_args/p30_same_name_impl_args.jn","p31_same_name_host_modules/p31_same_name_host_modules.jn","p34_caller_private_method/p34_caller_private_method.jn","p35_w0203_all_own_slots.jn","p36_nested_spin_for_matrix.jn","p37_trait_and_inherent_mix.jn","p39_const_name_collision.jn"];
 const codesOf = (r) => [...new Set([...(r.stdout + r.stderr).matchAll(/\[([EW]\d{4})[A-Z_0-9]*\]/g)].map((m) => m[1]))].sort();
 let ok = 0, bad = 0;
 const rep = (f, pass, d) => { pass ? ok++ : bad++; console.log(`${pass ? "ok  " : "FAIL"} ${f}  ${d}`); };

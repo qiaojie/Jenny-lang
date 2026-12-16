@@ -1,0 +1,5 @@
+module h45_generic_rename_impl_param.lib
+impl<E> S<E> {
+    pub @spin fn all(self) -> i64 { return 6 }
+    pub @spin fn mk(own v: E) -> S<E> { return S<E> { v: own v } }
+}

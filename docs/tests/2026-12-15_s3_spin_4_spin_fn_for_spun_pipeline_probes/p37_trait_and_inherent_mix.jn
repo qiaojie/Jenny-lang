@@ -1,0 +1,11 @@
+trait Tg { fn tag(self) -> i64 }
+struct Box<T> { v: T }
+impl Tg for Box<i64> { fn tag(self) -> i64 { return 7 } }
+impl Box<bool> {
+    @spin fn tag(self) -> i64 { return 2 }
+}
+@spin fn call<T>(x: T) -> i64 { return x.tag() }
+pub fn main() -> i64 {
+    assert(call(Box<i64> { v: 1 }) * 10 + call(Box<bool> { v: true }) == 72)
+    return 0
+}

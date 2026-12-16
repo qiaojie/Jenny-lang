@@ -1,0 +1,14 @@
+@spin fn mat<const R: usize, const C: usize>(a: [R][C]i64) -> i64 {
+    var s: i64 = 0
+    @spin for $i in 0..R {
+        @spin for $j in 0..C {
+            s = s * 10 + a[$i][$j]
+        }
+    }
+    return s
+}
+pub fn main() -> i64 {
+    assert(mat<2, 3>([[1, 2, 3], [4, 5, 6]]) == 123456)
+    assert(mat<3, 2>([[1, 2], [3, 4], [5, 6]]) == 123456)
+    return 0
+}

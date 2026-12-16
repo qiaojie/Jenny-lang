@@ -1,0 +1,6 @@
+module h43_generic_rename_swap_const.h43_generic_rename_swap_const
+import h43_generic_rename_swap_const.lib
+pub fn main() -> i64 {
+    assert(lib.f<1, 2>(0) == 12)
+    return 0
+}

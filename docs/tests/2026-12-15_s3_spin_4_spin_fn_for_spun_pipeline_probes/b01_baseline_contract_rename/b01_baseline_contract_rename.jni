@@ -1,0 +1,6 @@
+```jenny_decl
+module b01_baseline_contract_rename
+pub fn f<const A: isize, const B: isize>(n: i64) -> i64
+    requires A < B
+pub fn main() -> i64
+```
