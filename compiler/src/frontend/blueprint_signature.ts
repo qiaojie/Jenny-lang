@@ -54,7 +54,13 @@ import { E0317 } from "../resolve/resolver.ts";
 import type { SourceSpan } from "./span.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../verify/decl_check/decl_index.ts";
 import { isUnresolvedConcreteProj, substSelf } from "../verify/decl_check/type_utils.ts";
-import { concreteAssocProjDeclSegs, substTypeParamsStatic } from "../sema/type_subst.ts";
+import {
+  canonicalImplTargetKey,
+  collectModuleAliases,
+  concreteAssocProjDeclSegs,
+  substTypeParamsStatic,
+  type ModuleAliasView,
+} from "../sema/type_subst.ts";
 import { getActiveNames, setActiveNames } from "../sema/type_names.ts";
 
 export interface SigMismatch {
@@ -69,9 +75,7 @@ export const FIX_E0114 = "让 .jn 的声明、签名、属性、可见性与类�
 export const FIX_E0115 = "在配对的 .jni 蓝图中声明这个 pub 项，或去掉 .jn 中的 pub 修饰使其成为模块内私有项。";
 export const FIX_E0317_PAIRED = "删去 .jn 中重述的 const / static 声明，直接使用 .jni 蓝图里已声明的同名常量或静态变量。";
 
-interface AliasIndex {
-  readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
-  readonly byName: ReadonlyMap<string, TypeAliasDecl>;
+interface AliasIndex extends ModuleAliasView {
   readonly boundCtx: BoundAliasContext;
   readonly allFiles: readonly ModuleFile[];
 }
@@ -243,28 +247,38 @@ const printRet = (f: FnDecl): string => (f.ret === null ? "void" : printType(f.r
 const paramMode = (p: Param): string => (p.mode === null ? "只读" : p.mode);
 
 function buildAliases(bp: ModuleFile, im: ModuleFile, allModules: readonly ModuleFile[]): AliasIndex {
-  const byKey = new Map<string, TypeAliasDecl>();
-  const byName = new Map<string, TypeAliasDecl>();
   const allFiles = [...allModules, bp, im];
-  for (const f of allFiles) {
-    const mk = moduleKeyOf(f);
-    for (const it of f.items) {
-      if (it.kind === "TypeAliasDecl") {
-        byKey.set(declKeyOf(mk, it.name), it);
-      }
-    }
-  }
-  for (const f of [bp, im]) {
-    for (const it of f.items) {
-      if (it.kind === "TypeAliasDecl") byName.set(it.name, it);
-    }
-  }
+  const view = collectModuleAliases([bp, im], allFiles);
   const boundCtx = buildBoundAliasContextFromFiles(allFiles);
-  return { byKey, byName, boundCtx, allFiles };
+  return { ...view, boundCtx, allFiles };
 }
 
-/** impl 实体的规范配对键：按解析后的类型身份 + 展开别名序列化，impl 形参按位置归一 */
+/** impl 实体的规范配对键：复用 sema/type_subst.ts 单一真值源 canonicalImplTargetKey（E0114 口径保持 isize/usize 字面与 D265/D266 投影） */
 function implKeyOf(d: ImplDecl, aliases: AliasIndex, assocIdx?: DeclIndex): string {
+  const assocResolver = assocIdx === undefined
+    ? undefined
+    : (t: TypeName): TypeExpr | null => {
+        if (!isUnresolvedConcreteProj(t)) return null;
+        const concSegs = concreteAssocProjDeclSegs(t);
+        const pSegs = concSegs ?? 1;
+        if (!t.segArgs.slice(pSegs).every((a) => a.length === 0)) return null;
+        const rawHost: TypeName = {
+          ...t,
+          path: t.path.slice(0, pSegs),
+          segArgs: t.segArgs.slice(0, pSegs),
+          declKey: concSegs !== null ? t.declKey : undefined,
+          declSegs: concSegs ?? undefined,
+          projTrait: undefined,
+        };
+        return resolveAssocChain(assocIdx, rawHost, t.path.slice(pSegs), t.projTrait);
+      };
+  const r = canonicalImplTargetKey(d, {
+    aliases,
+    targetPtrBytes: undefined,
+    assocResolver,
+    customConstExprSerializer: (e, bind) => serAny(e, { bind, aliases, assocIdx }),
+  });
+  if (r.ok) return r.key;
   const bind = new Map<string, string>();
   d.typeParams.forEach((tp, i) => bind.set(tp.name, `?${i}`));
   const env: Env = { bind, aliases, assocIdx };

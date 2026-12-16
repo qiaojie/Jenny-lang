@@ -1,0 +1,19 @@
+// case: E0521-N7
+// spec: R19 §5.3：零实例化时定义处预检按固有 impl 完整目标模式拦截私有方法，不被同名公开 impl 掩盖（F12 阶段 1 / MB6）
+// expect: E0521
+// mode: run
+// milestone: M5
+
+pub struct Box<T> { pub v: T }
+
+impl Box<i64> {
+    pub fn pm(self) -> i64 { return 1 }
+}
+
+impl Box<bool> {
+    fn pm(self) -> i64 { return 2 }
+}
+
+pub @spin fn leak_uninstantiated<U>(b: Box<bool>, u: U) -> i64 {
+    return b.pm()
+}

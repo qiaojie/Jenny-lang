@@ -1,0 +1,23 @@
+// case: E0355-P9
+// spec: R03 §1.5、R19 §5.3：互不重叠的固有 impl 同名 @spin fn 按完整目标模式区分实体与符号，双实例互不串体（S5 / F11）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Box<T> { v: T }
+
+impl Box<i64> {
+    @spin fn tag<U>(self, u: U) -> i64 { return 1 }
+}
+
+impl Box<bool> {
+    @spin fn tag<U>(self, u: U) -> i64 { return 2 }
+}
+
+pub fn r1() -> i64 {
+    val a: Box<i64> = Box<i64> { v: 5 }
+    val b: Box<bool> = Box<bool> { v: true }
+    val r: i64 = a.tag<i64>(0) * 10 + b.tag<i64>(0)
+    assert(r == 12)
+    return r
+}

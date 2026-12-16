@@ -1,0 +1,24 @@
+// case: E0521-N4
+// spec: R19 §5.3（裁定 R5=A）：裸类型头静态关联函数存在公私候选并存时，实例化选中私有候选 Box<bool>.ps 后复查报 E0521
+// expect: E0521
+// mode: run
+// milestone: M5
+
+pub struct Box<T> { pub v: T }
+
+impl Box<i64> {
+    pub fn ps() -> Box<i64> { return Box<i64> { v: 1 } }
+}
+
+impl Box<bool> {
+    fn ps() -> Box<bool> { return Box<bool> { v: true } }
+}
+
+pub @spin fn make_box<T>(x: T) -> Box<T> {
+    return Box.ps()
+}
+
+pub fn r1() -> i64 {
+    val b: Box<bool> = make_box<bool>(true)
+    return if b.v { 1 } else { 0 }
+}

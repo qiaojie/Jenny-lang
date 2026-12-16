@@ -5,6 +5,7 @@
 // ============================================================================
 
 import {
+  declKeyOf,
   lastTypeArgs,
   moduleKeyOf,
   type AssocTypeBinding,
@@ -2062,4 +2063,687 @@ export function resolveEffectiveFnContracts(
     }
   }
   return inherited.length === 0 ? implContracts : [...implContracts, ...inherited];
+}
+
+// ============================================================================
+// 统一 impl 目标规范键与 @spin 模板身份键（设计卡 R1/R2/R3/R5/FC-R1a/FC-R1b，单一真值源）
+//
+// 约束：禁止引入 sema/const_eval.ts（避免与 const_eval.ts 环依赖），常量求值由调用方经 evalConstKey 注入；
+// 禁止调用 nomName / activeNames 全局表，全部名义类型统一按 @${declKey} 编码。
+// ============================================================================
+
+export interface ModuleAliasView {
+  readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
+  readonly byName: ReadonlyMap<string, TypeAliasDecl>;
+  /** 定义模块自身声明的裸名 → declKey 映射（补齐未跑 resolveModule 的跨模块 .jni 声明） */
+  readonly localDeclKeys: ReadonlyMap<string, string>;
+}
+
+/** 收集定义模块专属的别名视图（byKey 覆盖全模块，byName/localDeclKeys 严格限定在 defModFiles，涵盖私有别名） */
+export function collectModuleAliases(
+  defModFiles: readonly ModuleFile[],
+  allFiles: readonly ModuleFile[],
+): ModuleAliasView {
+  const byKey = new Map<string, TypeAliasDecl>();
+  const byName = new Map<string, TypeAliasDecl>();
+  const localDeclKeys = new Map<string, string>();
+  const seen = new Set<ModuleFile>();
+  for (const f of [...allFiles, ...defModFiles]) {
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const mk = moduleKeyOf(f);
+    for (const it of f.items) {
+      if (it.kind === "TypeAliasDecl") {
+        byKey.set(declKeyOf(mk, it.name), it);
+      }
+    }
+  }
+  for (const f of defModFiles) {
+    const mk = moduleKeyOf(f);
+    for (const it of f.items) {
+      if (it.kind === "TypeAliasDecl") {
+        byName.set(it.name, it);
+        localDeclKeys.set(it.name, declKeyOf(mk, it.name));
+      } else if (
+        it.kind === "StructDecl" ||
+        it.kind === "EnumDecl" ||
+        it.kind === "ErrorDecl" ||
+        it.kind === "TraitDecl"
+      ) {
+        localDeclKeys.set(it.name, declKeyOf(mk, it.name));
+      }
+    }
+  }
+  return { byKey, byName, localDeclKeys };
+}
+
+/** 使用定义模块别名视图展开 TypeExpr（不依赖 activeNames，支持私有别名与泛型别名） */
+export function expandTypeWithModuleAliases(
+  t: TypeExpr,
+  aliases: ModuleAliasView,
+  seen: ReadonlySet<string> = new Set(),
+): TypeExpr {
+  const errSpec = (s: ErrorSpec): ErrorSpec => {
+    const one = (n: TypeName): TypeName => {
+      const x = expandTypeWithModuleAliases(n, aliases, seen);
+      return x.kind === "TypeName" ? x : n;
+    };
+    if (s.kind === "ErrorSingle") return { ...s, target: one(s.target) };
+    if (s.kind === "ErrorUnion") return { ...s, targets: s.targets.map(one) };
+    return s;
+  };
+  switch (t.kind) {
+    case "TypeName": {
+      const segArgs = t.segArgs.map((sa) => sa.map((a) => expandTypeWithModuleAliases(a, aliases, seen)));
+      const segs = t.declKey !== undefined ? (t.declSegs ?? t.path.length) : t.path.length;
+      const isWholeAlias = t.path.length === 1 || (t.declKey !== undefined && segs === t.path.length);
+      const hostArgs = segArgs[segs - 1] ?? [];
+      const alias = isWholeAlias
+        ? (t.declKey !== undefined ? aliases.byKey.get(t.declKey) : undefined) ??
+          (t.path.length === 1 ? aliases.byName.get(t.path[0]!) : undefined)
+        : undefined;
+      const seenKey = t.declKey ?? (t.path.length === 1 ? t.path[0]! : t.path.join("."));
+      if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === hostArgs.length) {
+        const nextSeen = new Set(seen);
+        nextSeen.add(seenKey);
+        let body = alias.targets[0]!;
+        if (alias.typeParams.length > 0) {
+          body = substTypeParamsStatic(body, alias.typeParams, hostArgs, undefined, { substConstArgs: true });
+        }
+        return expandTypeWithModuleAliases(body, aliases, nextSeen);
+      }
+      if (segArgs.every((sa, i) => sa.every((a, j) => a === t.segArgs[i]![j]))) return t;
+      return { ...t, segArgs };
+    }
+    case "TypeNullable":
+      return { ...t, inner: expandTypeWithModuleAliases(t.inner, aliases, seen) };
+    case "TypeRef":
+      return { ...t, inner: expandTypeWithModuleAliases(t.inner, aliases, seen) };
+    case "TypeArray":
+    case "TypeSlice":
+      return { ...t, elem: expandTypeWithModuleAliases(t.elem, aliases, seen) };
+    case "TypeTuple":
+      return { ...t, items: t.items.map((x) => expandTypeWithModuleAliases(x, aliases, seen)) };
+    case "TypeResult":
+      return { ...t, ok: expandTypeWithModuleAliases(t.ok, aliases, seen), error: errSpec(t.error) };
+    case "TypeFn":
+      return {
+        ...t,
+        params: t.params.map((p) => expandTypeWithModuleAliases(p, aliases, seen)),
+        ret: {
+          ...t.ret,
+          type: expandTypeWithModuleAliases(t.ret.type, aliases, seen),
+          error: t.ret.error === null ? null : errSpec(t.ret.error),
+        },
+      };
+    case "TypeDyn": {
+      const target = expandTypeWithModuleAliases(t.target, aliases, seen);
+      return target.kind === "TypeName" ? { ...t, target } : t;
+    }
+    case "TypeConstArg":
+      return t;
+  }
+}
+
+/** 将泛型实参位解析为裸 TypeName 的命名常量（如 `Arr<K>`）规范化为 `TypeConstArg(LiteralExpr)` */
+export function normalizeBareConstTypeArg(
+  t: TypeExpr,
+  evalConstInt?: (e: Expr) => number | bigint | null,
+  tpNames?: ReadonlySet<string>,
+): TypeExpr {
+  if (evalConstInt === undefined) return t;
+  const intExpr = (v: number | bigint, span: SourceSpan): Expr => {
+    const bv = typeof v === "bigint" ? v : BigInt(Math.trunc(v));
+    return bv < 0n
+      ? { kind: "UnaryExpr", op: "-", operand: { kind: "LiteralExpr", litKind: "int", value: (-bv).toString(), span }, span }
+      : { kind: "LiteralExpr", litKind: "int", value: bv.toString(), span };
+  };
+  const go = (x: TypeExpr): TypeExpr => {
+    switch (x.kind) {
+      case "TypeName": {
+        if (x.path.length === 1 && (x.segArgs[0]?.length ?? 0) === 0 && !tpNames?.has(x.path[0]!)) {
+          const idExpr: Expr = {
+            kind: "IdentExpr",
+            name: x.path[0]!,
+            ...(x.declKey !== undefined ? { declKey: x.declKey } : {}),
+            span: x.span,
+          };
+          const v = evalConstInt(idExpr);
+          if (v !== null) return { kind: "TypeConstArg", expr: intExpr(v, x.span), span: x.span };
+        }
+        let changed = false;
+        const nextSegArgs = x.segArgs.map((sa) =>
+          sa.map((a) => {
+            const na = go(a);
+            if (na !== a) changed = true;
+            return na;
+          }),
+        );
+        return changed ? { ...x, segArgs: nextSegArgs } : x;
+      }
+      case "TypeNullable": {
+        const inner = go(x.inner);
+        return inner === x.inner ? x : { ...x, inner };
+      }
+      case "TypeRef": {
+        const inner = go(x.inner);
+        return inner === x.inner ? x : { ...x, inner };
+      }
+      case "TypeArray":
+      case "TypeSlice": {
+        const elem = go(x.elem);
+        return elem === x.elem ? x : { ...x, elem };
+      }
+      case "TypeTuple": {
+        const items = x.items.map(go);
+        return items.every((it, i) => it === x.items[i]) ? x : { ...x, items };
+      }
+      case "TypeFn": {
+        const params = x.params.map(go);
+        const retTy = go(x.ret.type);
+        return params.every((p, i) => p === x.params[i]) && retTy === x.ret.type
+          ? x
+          : { ...x, params, ret: { ...x.ret, type: retTy } };
+      }
+      case "TypeResult": {
+        const ok = go(x.ok);
+        return ok === x.ok ? x : { ...x, ok };
+      }
+      case "TypeConstArg": {
+        const v = evalConstInt(x.expr);
+        return v !== null ? { kind: "TypeConstArg", expr: intExpr(v, x.span), span: x.span } : x;
+      }
+      case "TypeDyn":
+        return x;
+    }
+  };
+  return go(t);
+}
+
+export interface CanonicalImplTargetOptions {
+  readonly aliases?: ModuleAliasView;
+  readonly evalConstKey?: (e: Expr) => string | null;
+  /** undefined 时 isize/usize 保持字面（blueprint_signature E0114 口径）；4/8 时按指针位宽归一 */
+  readonly targetPtrBytes?: 4 | 8;
+  /** true 时遇 trait impl（d.forType !== null）直接抛 ICE（设计卡 FC-R1a） */
+  readonly inherentOnly?: boolean;
+  /** 可选：具体关联类型投影单源解析回调（供 blueprint_signature 保留 D265/D266 行为） */
+  readonly assocResolver?: (t: TypeName) => TypeExpr | null;
+  /** 可选：不受支持的常量表达式自定义序列化（仅 blueprint_signature 传 serAny；spin 侧不传以触发 FC-R1b） */
+  readonly customConstExprSerializer?: (e: Expr, bind: ReadonlyMap<string, string>) => string;
+}
+
+export type CanonicalImplTargetResult =
+  | { readonly ok: true; readonly key: string }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * 统一 `impl` 目标规范键（设计卡 R1/R2/R3/FC-R1a/FC-R1b，单一真值源）：
+ * - 按 `impl` 类型/常量形参位置做 α 等价归一（`?i` / `#?i`）；
+ * - 严格按 `@${declKey}` 区分同名异源名义类型，不读 `nomName` / `activeNames`；
+ * - 使用定义模块别名视图展开别名（含私有别名）；
+ * - 不拼约束后缀（设计卡 R2）；
+ * - 对裸命名常量实参与复合常量表达式按 `evalConstKey` + 结构化位置归约，无法规范化时返回 `{ ok: false }` 失败关闭。
+ */
+export function canonicalImplTargetKey(
+  d: ImplDecl,
+  opts: CanonicalImplTargetOptions = {},
+): CanonicalImplTargetResult {
+  // 设计卡 FC-R1a：inherentOnly 模式下禁止 trait impl 进入固有模板键体系
+  if (opts.inherentOnly === true && d.forType !== null) {
+    throw new Error(`内部错误：canonicalImplTargetKey(inherentOnly=true) 收到 trait impl（${d.span.file}:${d.span.startLine}）`);
+  }
+
+  const bind = new Map<string, string>();
+  d.typeParams.forEach((tp, i) => {
+    bind.set(tp.name, tp.isConst === true ? `#?${i}` : `?${i}`);
+  });
+
+  const serErr = (e: ErrorSpec | null, curBind: ReadonlyMap<string, string>, seen: ReadonlySet<string>): CanonicalImplTargetResult => {
+    if (e === null) return { ok: true, key: "-" };
+    if (e.kind === "ErrorAny") return { ok: true, key: "any" };
+    if (e.kind === "ErrorSingle") {
+      const r = serType(e.target, curBind, seen);
+      if (!r.ok) return r;
+      return { ok: true, key: r.key === "AnyError" ? "any" : r.key };
+    }
+    const parts: string[] = [];
+    for (const tg of e.targets) {
+      const r = serType(tg, curBind, seen);
+      if (!r.ok) return r;
+      parts.push(r.key);
+    }
+    return { ok: true, key: parts.sort().join("|") };
+  };
+
+  const canonicalConstAstWithPos = (
+    e: Expr,
+    curBind: ReadonlyMap<string, string>,
+    seen: ReadonlySet<string>,
+  ): string | null => {
+    if (e.kind === "IdentExpr") {
+      const b = curBind.get(e.name);
+      if (b !== undefined) return b;
+      if (opts.evalConstKey !== undefined) {
+        const v = opts.evalConstKey(e);
+        if (v !== null) return v;
+      }
+      return null;
+    }
+    if (e.kind === "LiteralExpr") {
+      if (e.litKind === "int") {
+        const iv = intLitValue(e.value);
+        return `#${iv !== null ? iv.toString() : e.value}`;
+      }
+      if (e.litKind === "bool") return `#b:${e.value}`;
+      if (e.litKind === "char") return `#c:${e.value}`;
+      if (e.litKind === "string") return `#s:${e.value}`;
+      return null;
+    }
+    if (opts.evalConstKey !== undefined) {
+      const v = opts.evalConstKey(e);
+      if (v !== null) return v;
+    }
+    if (e.kind === "UnaryExpr") {
+      const inner = canonicalConstAstWithPos(e.operand, curBind, seen);
+      return inner !== null ? `#(${e.op}${inner})` : null;
+    }
+    if (e.kind === "BinaryExpr") {
+      const left = canonicalConstAstWithPos(e.left, curBind, seen);
+      const right = canonicalConstAstWithPos(e.right, curBind, seen);
+      return left !== null && right !== null ? `#(${left}${e.op}${right})` : null;
+    }
+    if (e.kind === "CastExpr") {
+      const target = canonicalConstAstWithPos(e.target, curBind, seen);
+      const to = serType(e.toType, curBind, seen);
+      return target !== null && to.ok ? `#(cast:${target}:${to.key})` : null;
+    }
+    return null;
+  };
+
+  const serType = (
+    t: TypeExpr,
+    curBind: ReadonlyMap<string, string>,
+    seen: ReadonlySet<string>,
+  ): CanonicalImplTargetResult => {
+    switch (t.kind) {
+      case "TypeName": {
+        const single = t.path.length === 1;
+        const firstArgs = t.segArgs[0] ?? [];
+        if (t.declKey === undefined && single && firstArgs.length === 0) {
+          const b = curBind.get(t.path[0]!);
+          if (b !== undefined) return { ok: true, key: b };
+        }
+        // 裸命名常量实参（如 `impl A<K>` / `impl A<m.K>` 解析为 TypeName）优先经 evalConstKey 归一
+        if (opts.evalConstKey !== undefined && t.segArgs.every((sa) => sa.length === 0)) {
+          let expr: Expr = {
+            kind: "IdentExpr",
+            name: t.path[0]!,
+            ...(t.path.length === 1 && t.declKey !== undefined ? { declKey: t.declKey } : {}),
+            span: t.span,
+          };
+          for (let i = 1; i < t.path.length; i += 1) {
+            expr = { kind: "FieldExpr", target: expr, name: t.path[i]!, span: t.span };
+          }
+          const cv = opts.evalConstKey(expr);
+          if (cv !== null) return { ok: true, key: cv };
+        }
+        if (opts.assocResolver !== undefined) {
+          const resolved = opts.assocResolver(t);
+          if (resolved !== null) {
+            const rk = `assoc:${t.declKey ?? t.path.join(".")}`;
+            if (!seen.has(rk)) {
+              return serType(resolved, curBind, new Set([...seen, rk]));
+            }
+          }
+        }
+        const renderTailFrom = (start: number): CanonicalImplTargetResult => {
+          const segsOut: string[] = [];
+          for (let i = start; i < t.path.length; i += 1) {
+            const a = t.segArgs[i] ?? [];
+            if (a.length === 0) {
+              segsOut.push(t.path[i]!);
+            } else {
+              const ak: string[] = [];
+              for (const x of a) {
+                const xr = serType(x, curBind, seen);
+                if (!xr.ok) return xr;
+                ak.push(xr.key);
+              }
+              segsOut.push(`${t.path[i]!}<${ak.join(",")}>`);
+            }
+          }
+          return { ok: true, key: segsOut.join(".") };
+        };
+        const idKey = t.declKey ?? (single ? opts.aliases?.localDeclKeys.get(t.path[0]!) : undefined);
+        const segs = t.declKey !== undefined ? (t.declSegs ?? t.path.length) : t.path.length;
+        const isConcreteProj = t.declKey !== undefined && segs < t.path.length;
+        const hostArgs = t.segArgs[segs - 1] ?? [];
+        const alias =
+          (idKey !== undefined ? opts.aliases?.byKey.get(idKey) : undefined) ??
+          (single && t.declKey === undefined ? opts.aliases?.byName.get(t.path[0]!) : undefined);
+        const seenKey = idKey ?? (single ? t.path[0]! : t.path.join("."));
+        const finishHost = (base: string): CanonicalImplTargetResult => {
+          if (!isConcreteProj) return { ok: true, key: base };
+          const tr = renderTailFrom(segs);
+          return tr.ok ? { ok: true, key: `${base}.${tr.key}` } : tr;
+        };
+        if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === hostArgs.length) {
+          const nextSeen = new Set([...seen, seenKey]);
+          if (alias.typeParams.length === 0) {
+            const baseR = serType(alias.targets[0]!, new Map(), nextSeen);
+            return baseR.ok ? finishHost(baseR.key) : baseR;
+          }
+          const subTarget = substTypeParamsStatic(alias.targets[0]!, alias.typeParams, hostArgs, undefined, { substConstArgs: true });
+          const baseR = serType(subTarget, curBind, nextSeen);
+          return baseR.ok ? finishHost(baseR.key) : baseR;
+        }
+        if (idKey !== undefined) {
+          const ak: string[] = [];
+          for (const x of hostArgs) {
+            const xr = serType(x, curBind, seen);
+            if (!xr.ok) return xr;
+            ak.push(xr.key);
+          }
+          const base = ak.length === 0 ? `@${idKey}` : `@${idKey}<${ak.join(",")}>`;
+          return finishHost(base);
+        }
+        if (single && firstArgs.length === 0 && opts.targetPtrBytes !== undefined) {
+          return { ok: true, key: canonScalarForMatch(t.path[0]!, opts.targetPtrBytes) };
+        }
+        const segsOut: string[] = [];
+        for (let i = 0; i < t.path.length; i += 1) {
+          const s = t.path[i]!;
+          const a = t.segArgs[i] ?? [];
+          const head = i === 0 && a.length === 0 ? (curBind.get(s) ?? s) : s;
+          if (a.length === 0) {
+            segsOut.push(head);
+          } else {
+            const ak: string[] = [];
+            for (const x of a) {
+              const xr = serType(x, curBind, seen);
+              if (!xr.ok) return xr;
+              ak.push(xr.key);
+            }
+            segsOut.push(`${head}<${ak.join(",")}>`);
+          }
+        }
+        return { ok: true, key: segsOut.join(".") };
+      }
+      case "TypeNullable": {
+        const inner = serType(t.inner, curBind, seen);
+        return inner.ok ? { ok: true, key: `${inner.key}?` } : inner;
+      }
+      case "TypeRef": {
+        const inner = serType(t.inner, curBind, seen);
+        return inner.ok
+          ? { ok: true, key: `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${inner.key}` }
+          : inner;
+      }
+      case "TypeConstArg": {
+        const ck = canonicalConstAstWithPos(t.expr, curBind, seen);
+        if (ck !== null) return { ok: true, key: ck };
+        if (opts.customConstExprSerializer !== undefined) {
+          return { ok: true, key: `#${opts.customConstExprSerializer(t.expr, curBind)}` };
+        }
+        return { ok: false, reason: `impl 目标含无法规范化的常量泛型实参（${t.expr.kind}）` };
+      }
+      case "TypeArray": {
+        const elem = serType(t.elem, curBind, seen);
+        if (!elem.ok) return elem;
+        let lenKey: string;
+        if (t.lenExpr !== undefined) {
+          const lk = canonicalConstAstWithPos(t.lenExpr, curBind, seen);
+          if (lk !== null) {
+            lenKey = lk.startsWith("#") && /^-?\d+$/.test(lk.slice(1)) ? lk.slice(1) : lk;
+          } else if (opts.customConstExprSerializer !== undefined) {
+            lenKey = `#${opts.customConstExprSerializer(t.lenExpr, curBind)}`;
+          } else {
+            return { ok: false, reason: `impl 目标数组长度含无法规范化的常量表达式（${t.lenExpr.kind}）` };
+          }
+        } else {
+          const b = curBind.get(t.len);
+          if (b !== undefined) {
+            lenKey = b;
+          } else {
+            const iv = intLitValue(t.len);
+            lenKey = iv !== null ? iv.toString() : t.len;
+          }
+        }
+        return { ok: true, key: `[${lenKey}]${elem.key}` };
+      }
+      case "TypeSlice": {
+        const elem = serType(t.elem, curBind, seen);
+        return elem.ok ? { ok: true, key: `${t.mutable ? "mut " : ""}[]${elem.key}` } : elem;
+      }
+      case "TypeDyn": {
+        const target = serType(t.target, curBind, seen);
+        return target.ok ? { ok: true, key: `${t.mode !== null ? "mut " : ""}dyn ${target.key}` } : target;
+      }
+      case "TypeTuple": {
+        const parts: string[] = [];
+        for (const x of t.items) {
+          const xr = serType(x, curBind, seen);
+          if (!xr.ok) return xr;
+          parts.push(xr.key);
+        }
+        return { ok: true, key: `(${parts.join(",")})` };
+      }
+      case "TypeFn": {
+        const ps: string[] = [];
+        for (let i = 0; i < t.params.length; i += 1) {
+          const pr = serType(t.params[i]!, curBind, seen);
+          if (!pr.ok) return pr;
+          ps.push(`${t.paramModes[i] ?? ""} ${pr.key}`);
+        }
+        const rr = serType(t.ret.type, curBind, seen);
+        if (!rr.ok) return rr;
+        const er = serErr(t.ret.error, curBind, seen);
+        if (!er.ok) return er;
+        return { ok: true, key: `fn(${ps.join(",")})->${rr.key}${er.key}` };
+      }
+      case "TypeResult": {
+        const okR = serType(t.ok, curBind, seen);
+        if (!okR.ok) return okR;
+        const er = serErr(t.error, curBind, seen);
+        if (!er.ok) return er;
+        return { ok: true, key: `${okR.key}!${er.key}` };
+      }
+    }
+  };
+
+  if (d.forType !== null) {
+    const tr = serType(d.target, bind, new Set());
+    if (!tr.ok) return tr;
+    const fr = serType(d.forType, bind, new Set());
+    if (!fr.ok) return fr;
+    return { ok: true, key: `${tr.key}|${fr.key}` };
+  }
+  const tr = serType(d.target, bind, new Set());
+  if (!tr.ok) return tr;
+  return { ok: true, key: `|${tr.key}` };
+}
+
+/** 统一 `@spin fn` 模板实体身份键（设计卡 K1：自由函数 / 固有 impl 方法） */
+export function spinTemplateIdentityKey(
+  defModKey: string,
+  implTargetKey: string | null,
+  fnName: string,
+): string {
+  return implTargetKey === null
+    ? `free:${defModKey}:${fnName}`
+    : `method:${defModKey}:${implTargetKey}:${fnName}`;
+}
+
+export type SpinTemplateOwnerHost =
+  | { readonly kind: "free" }
+  | { readonly kind: "inherent"; readonly decl: ImplDecl }
+  | { readonly kind: "trait"; readonly decl: ImplDecl };
+
+/**
+ * 唯一 `@spin fn` 有效可见性推导（供 `decl_rules.ts` 与 `spin_weaver.ts` 共用，设计卡 R5 / F12）：
+ * 按自由函数或固有 `impl` 规范目标键精确匹配同模块 `.jni` 蓝图，绝不跨宿主只按方法名合并（根治 h42）。
+ */
+export function effectiveSpinTemplateVis(
+  fn: FnDecl,
+  ownerHost: SpinTemplateOwnerHost,
+  curModKey: string,
+  sameModBlueprints: readonly ModuleFile[],
+  keyOpts: CanonicalImplTargetOptions = {},
+): "pub" | "pkg" | "private" {
+  const rank = (v: string | null | undefined): number => (v === "pub" ? 2 : v === "pkg" ? 1 : 0);
+  let eff: "pub" | "pkg" | "private" = fn.vis === "pub" ? "pub" : fn.vis === "pkg" ? "pkg" : "private";
+  if (ownerHost.kind === "trait") return eff;
+  const ownImplKey =
+    ownerHost.kind === "inherent"
+      ? canonicalImplTargetKey(ownerHost.decl, { ...keyOpts, inherentOnly: true })
+      : null;
+  for (const b of sameModBlueprints) {
+    if (moduleKeyOf(b) !== curModKey) continue;
+    for (const it of b.items) {
+      if (ownerHost.kind === "free") {
+        if (it.kind === "FnDecl" && it.name === fn.name && rank(it.vis) > rank(eff)) {
+          eff = it.vis === "pub" ? "pub" : it.vis === "pkg" ? "pkg" : "private";
+        }
+      } else if (
+        ownerHost.kind === "inherent" &&
+        ownImplKey !== null &&
+        ownImplKey.ok &&
+        it.kind === "ImplDecl" &&
+        it.forType === null
+      ) {
+        const bpKey = canonicalImplTargetKey(it, { ...keyOpts, inherentOnly: true });
+        if (!bpKey.ok || bpKey.key !== ownImplKey.key) continue;
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && m.name === fn.name && m.isSpin === true && rank(m.vis) > rank(eff)) {
+            eff = m.vis === "pub" ? "pub" : m.vis === "pkg" ? "pkg" : "private";
+          }
+        }
+      }
+    }
+  }
+  return eff;
+}
+
+/** 纯 TypeExpr 双向结构合一（供 decl_rules 定义处 E0521 在接收者含模板形参时匹配本模块候选 impl 目标） */
+export function unifyTypeExprBidir(
+  a0: TypeExpr,
+  b0: TypeExpr,
+  vars: ReadonlySet<string>,
+  subst: Map<string, TypeExpr>,
+  ptrBytes: 4 | 8,
+  evalConstInt?: (e: Expr) => number | bigint | null,
+): boolean {
+  const deref = (t: TypeExpr): TypeExpr => {
+    let cur = t;
+    const seen = new Set<string>();
+    while (cur.kind === "TypeName" && cur.path.length === 1 && (cur.segArgs[0]?.length ?? 0) === 0 && vars.has(cur.path[0]!)) {
+      const n = cur.path[0]!;
+      if (seen.has(n)) break;
+      const next = subst.get(n);
+      if (next === undefined) break;
+      seen.add(n);
+      cur = next;
+    }
+    return cur;
+  };
+  const isVar = (t: TypeExpr): string | null => {
+    if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && vars.has(t.path[0]!)) {
+      return t.path[0]!;
+    }
+    if (t.kind === "TypeConstArg" && t.expr.kind === "IdentExpr" && vars.has(t.expr.name)) {
+      return t.expr.name;
+    }
+    return null;
+  };
+  const canonHead = (t: TypeName): string => {
+    if (t.declKey !== undefined) return `@${t.declKey}`;
+    const raw = t.path.length === 1 ? t.path[0]! : t.path.join(".");
+    if (raw === "isize") return ptrBytes === 4 ? "i32" : "i64";
+    if (raw === "usize") return ptrBytes === 4 ? "u32" : "u64";
+    return raw;
+  };
+  const a = deref(a0);
+  const b = deref(b0);
+  const va = isVar(a);
+  const vb = isVar(b);
+  if (va !== null && vb !== null && va === vb) return true;
+  if (va !== null) { subst.set(va, b); return true; }
+  if (vb !== null) { subst.set(vb, a); return true; }
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "TypeName": {
+      const bn = b as TypeName;
+      if (canonHead(a) !== canonHead(bn)) return false;
+      const aArgs = a.segArgs[a.segArgs.length - 1] ?? [];
+      const bArgs = bn.segArgs[bn.segArgs.length - 1] ?? [];
+      if (aArgs.length !== bArgs.length) return false;
+      for (let i = 0; i < aArgs.length; i += 1) {
+        if (!unifyTypeExprBidir(aArgs[i]!, bArgs[i]!, vars, subst, ptrBytes, evalConstInt)) return false;
+      }
+      return true;
+    }
+    case "TypeConstArg": {
+      const bc = b as Extract<TypeExpr, { kind: "TypeConstArg" }>;
+      const av = evalConstInt?.(a.expr) ?? null;
+      const bv = evalConstInt?.(bc.expr) ?? null;
+      if (av !== null && bv !== null) return av === bv;
+      return true;
+    }
+    case "TypeNullable":
+      return unifyTypeExprBidir(a.inner, (b as Extract<TypeExpr, { kind: "TypeNullable" }>).inner, vars, subst, ptrBytes, evalConstInt);
+    case "TypeRef": {
+      const br = b as Extract<TypeExpr, { kind: "TypeRef" }>;
+      return a.ctor === br.ctor && unifyTypeExprBidir(a.inner, br.inner, vars, subst, ptrBytes, evalConstInt);
+    }
+    case "TypeArray": {
+      const ba = b as Extract<TypeExpr, { kind: "TypeArray" }>;
+      return unifyTypeExprBidir(a.elem, ba.elem, vars, subst, ptrBytes, evalConstInt);
+    }
+    case "TypeSlice": {
+      const bs = b as Extract<TypeExpr, { kind: "TypeSlice" }>;
+      return a.mutable === bs.mutable && unifyTypeExprBidir(a.elem, bs.elem, vars, subst, ptrBytes, evalConstInt);
+    }
+    case "TypeTuple": {
+      const bt = b as Extract<TypeExpr, { kind: "TypeTuple" }>;
+      return a.items.length === bt.items.length &&
+        a.items.every((x, i) => unifyTypeExprBidir(x, bt.items[i]!, vars, subst, ptrBytes, evalConstInt));
+    }
+    case "TypeResult":
+      return unifyTypeExprBidir(a.ok, (b as Extract<TypeExpr, { kind: "TypeResult" }>).ok, vars, subst, ptrBytes, evalConstInt);
+    case "TypeFn": {
+      const bf = b as Extract<TypeExpr, { kind: "TypeFn" }>;
+      return a.params.length === bf.params.length &&
+        a.params.every((x, i) => unifyTypeExprBidir(x, bf.params[i]!, vars, subst, ptrBytes, evalConstInt)) &&
+        unifyTypeExprBidir(a.ret.type, bf.ret.type, vars, subst, ptrBytes, evalConstInt);
+    }
+    case "TypeDyn":
+      return a.mode === (b as Extract<TypeExpr, { kind: "TypeDyn" }>).mode &&
+        canonHead(a.target) === canonHead((b as Extract<TypeExpr, { kind: "TypeDyn" }>).target);
+  }
+}
+
+/** 判断 TypeExpr 内是否出现指定名字集合中的任意形参名 */
+export function typeExprMentionsAnyName(t: TypeExpr, names: ReadonlySet<string>): boolean {
+  switch (t.kind) {
+    case "TypeName":
+      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && names.has(t.path[0]!)) return true;
+      return t.segArgs.some((sa) => sa.some((x) => typeExprMentionsAnyName(x, names)));
+    case "TypeNullable":
+    case "TypeRef":
+      return typeExprMentionsAnyName(t.inner, names);
+    case "TypeArray":
+    case "TypeSlice":
+      return typeExprMentionsAnyName(t.elem, names);
+    case "TypeTuple":
+      return t.items.some((x) => typeExprMentionsAnyName(x, names));
+    case "TypeFn":
+      return t.params.some((x) => typeExprMentionsAnyName(x, names)) || typeExprMentionsAnyName(t.ret.type, names);
+    case "TypeResult":
+      return typeExprMentionsAnyName(t.ok, names);
+    case "TypeDyn":
+      return typeExprMentionsAnyName(t.target, names);
+    case "TypeConstArg":
+      return t.expr.kind === "IdentExpr" && names.has(t.expr.name);
+  }
 }

@@ -1,0 +1,25 @@
+// case: E0355-P10
+// spec: R19 §5.1：泛型固有 impl 内不带自身类型参数的 @spin fn 方法与别名静态关联调用正确恢复 impl 实参（F13 / R6 / R7）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S<T> { v: T }
+type SI = S<i64>
+
+impl<T> S<T> {
+    @spin fn all(self) -> i64 {
+        @spin if T is i64 { return 1 } else { return 2 }
+    }
+    @spin fn mk<U>(own v: T, u: U) -> S<T> {
+        return S<T> { v: own v }
+    }
+}
+
+pub fn r1() -> i64 {
+    val a: S<i64> = SI.mk(4, true)
+    val b: S<bool> = S<bool> { v: true }
+    val r: i64 = a.all() * 10 + b.all() + a.v
+    assert(r == 16)
+    return r
+}

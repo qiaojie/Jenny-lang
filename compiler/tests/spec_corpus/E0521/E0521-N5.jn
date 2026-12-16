@@ -1,0 +1,23 @@
+// case: E0521-N5
+// spec: R19 §5.3（裁定 R5=A）：pub @spin fn 实例化后经 @operator("+") 命中本模块私有算符方法报 E0521
+// expect: E0521
+// mode: run
+// milestone: M5
+
+pub struct Num { pub v: i64 }
+
+impl Num {
+    @operator("+")
+    fn add(self, o: Num) -> Num {
+        return Num { v: self.v + o.v }
+    }
+}
+
+pub @spin fn add_two<T>(a: T, b: T) -> T {
+    return a + b
+}
+
+pub fn r1() -> i64 {
+    val r: Num = add_two<Num>(Num { v: 1 }, Num { v: 2 })
+    return r.v
+}

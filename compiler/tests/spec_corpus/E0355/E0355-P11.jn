@@ -1,0 +1,51 @@
+// case: E0355-P11
+// spec: R19 §5.1：@spin fn 内多级关联类型投影 T.It.Item 在存在同名歧义 trait 时沿约束链逐跳消歧（F14 / R9）
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Noise {
+    type Item: TrivialCopy
+    fn getn(self) -> Self.Item
+}
+
+trait B {
+    type Item: TrivialCopy
+    fn getb(self) -> Self.Item
+}
+
+trait O {
+    type It: B
+    fn it(self) -> Self.It
+}
+
+struct I { v: i64 }
+
+impl Noise for I {
+    type Item = bool
+    fn getn(self) -> bool { return true }
+}
+
+impl B for I {
+    type Item = i64
+    fn getb(self) -> i64 { return self.v }
+}
+
+struct W { i: I }
+
+impl O for W {
+    type It = I
+    fn it(self) -> I { return I { v: self.i.v } }
+}
+
+@spin fn read_nested<T: O>(x: T) -> i64 {
+    val it: T.It = x.it()
+    val a: T.It.Item = it.getb()
+    return 1
+}
+
+pub fn r1() -> i64 {
+    val r: i64 = read_nested<W>(W { i: I { v: 3 } })
+    assert(r == 1)
+    return r
+}

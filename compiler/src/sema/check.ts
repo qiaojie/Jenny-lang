@@ -41,9 +41,9 @@ import {
 import { checkUnsafeBoundary } from "../verify/ffi/index.ts";
 import { assertNoUnprunedSpinIf, checkSpinIfInBlueprint, hasAnySpinIf, pruneSpinModule } from "./spin_prune.ts";
 import { resolveTargetConfig, type TargetConfigOverrides } from "./target_config.ts";
-import { attachSpunRelatedSpans, findUnwovenSpinSites, weaveSpinModule, type SpunFileOutput } from "./spin_weaver.ts";
-import { resolveImplTargetType } from "./type_subst.ts";
-import { nomName } from "./type_names.ts";
+import { attachSpunRelatedSpans, findUnwovenSpinSites, makeEvalConstKeyForIdx, weaveSpinModule, type SpunFileOutput } from "./spin_weaver.ts";
+import { canonicalImplTargetKey, collectModuleAliases, spinTemplateIdentityKey } from "./type_subst.ts";
+import { printType } from "../frontend/ast_printer.ts";
 
 export type { GcPolicyOptions, SemaDiagnostic, TargetConfigOverrides };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
@@ -340,8 +340,9 @@ export function checkModuleReport(
       const activeDepIdx = depWeave.didWeave ? depWeave.wovenDeclRes!.idx : depDeclRes?.idx;
       if (depWeave.didWeave) {
         wovenDepCores.set(dep, activeDepImpl);
-        for (const d of depWeave.diagnostics) depSpinDiags.push(d);
       }
+      // 设计卡 §3.1：依赖模块编织诊断无条件并入 depSpinDiags，即使 didWeave === false（如 FC-R1b/FC-R2/FC-R3/上限中止）也不得静默丢弃
+      for (const d of depWeave.diagnostics) depSpinDiags.push(d);
       const depOwn = checkOwnership(
         buildBorrowCfg(activeDepImpl, activeDepRes.opaque, depExtDecls, activeDepRes.declRefs, nameFiles, pkgLabels, activeDepIdx, depImplFilter),
         externalImpls,
@@ -546,8 +547,9 @@ export function checkModuleReport(
     checkTypeWellformed(activeCore).some((d) => d.code !== null && d.code.startsWith("E0109"));
   // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
   let preFiltered = applySafeSuppressions(activeCore, [...spinDiags, ...depSpinDiags, ...resolvedDiags, ...declDiags], { enableStmt: true, emitUnused: false });
-  // S3 + S4 编织后失败关闭断言：无错误级诊断且未命中门禁时，非模板体内若仍有指向 `@spin fn` 模板的调用点或作值点，直接报错
-  if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
+  // 设计卡 FC-R8：编织后失败关闭断言——本模块尚无错误级诊断且未命中门禁时，非模板体内若仍残留指向 `isSpin === true` 模板的调用点或作值点，直接报 E0355；
+  // 不再用 `fn.body !== null` 豁免跨模块 `.jni` 声明，仅对纯 `.jni` 无配对实现体检查放行
+  if (!(isJniFile && constFnImplFiles.length === 0) && !moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
     const unwoven = findUnwovenSpinSites(activeCore, activeResolved.declRefs);
     if (unwoven.length > 0) {
       for (const u of unwoven) {
@@ -658,21 +660,31 @@ export function checkModuleReport(
       pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
     }
   }
-  // R19 §5.3 / step0_notes #6：W0309_UNINSTANTIATED_PUB_SPIN_FN（全包无任何实例的 pub @spin fn 警告；包内有模块异常/门禁中断时抑制）
+  // R19 §5.3 / step0_notes #6 / 设计卡 K1：W0309_UNINSTANTIATED_PUB_SPIN_FN（全包无任何实例的 pub @spin fn 警告，统一使用 spinTemplateIdentityKey；包内有模块异常/门禁中断时抑制）
   const w0309Diags: SemaDiagnostic[] = [];
   if (!isJniFile && !pkgW0309Incomplete && !moduleGated && !entryHasErr) {
     const curModKey = moduleKeyOf(core);
-    const bpPubFns = new Set<string>();
-    const bpPubMethods = new Set<string>();
-    for (const bp of coreBps) {
-      if (moduleKeyOf(bp) !== curModKey) continue;
+    const sameModBps = coreBps.filter((b) => moduleKeyOf(b) === curModKey);
+    const w0309Aliases = collectModuleAliases([core, ...sameModBps], [core, ...allExternalDecls]);
+    const w0309EvalConstKey = makeEvalConstKeyForIdx(activeDeclIdx);
+    const w0309KeyOpts = {
+      aliases: w0309Aliases,
+      evalConstKey: w0309EvalConstKey,
+      targetPtrBytes: effectivePtrBytes,
+      inherentOnly: true,
+    } as const;
+    const bpPubKeys = new Set<string>();
+    for (const bp of sameModBps) {
       for (const it of bp.items) {
-        if (it.kind === "FnDecl" && it.isSpin === true && it.vis === "pub") bpPubFns.add(it.name);
-        else if (it.kind === "ImplDecl" && it.forType === null) {
-          const ot = resolveImplTargetType(it, activeDeclIdx.typeAliases);
-          const ok = ot.kind === "TypeName" ? nomName(ot) : nomName(it.target);
+        if (it.kind === "FnDecl" && it.isSpin === true && it.vis === "pub") {
+          bpPubKeys.add(spinTemplateIdentityKey(curModKey, null, it.name));
+        } else if (it.kind === "ImplDecl" && it.forType === null) {
+          const ik = canonicalImplTargetKey(it, w0309KeyOpts);
+          if (!ik.ok) continue;
           for (const m of it.members) {
-            if (m.kind === "FnDecl" && m.isSpin === true && m.vis === "pub") bpPubMethods.add(`${ok}.${m.name}`);
+            if (m.kind === "FnDecl" && m.isSpin === true && m.vis === "pub") {
+              bpPubKeys.add(spinTemplateIdentityKey(curModKey, ik.key, m.name));
+            }
           }
         }
       }
@@ -688,13 +700,16 @@ export function checkModuleReport(
     };
     for (const it of core.items) {
       if (it.kind === "FnDecl" && it.isSpin === true) {
-        checkPubSpinFn(it, `free:${curModKey}:${it.name}`, it.name, it.vis === "pub" || bpPubFns.has(it.name));
+        const key = spinTemplateIdentityKey(curModKey, null, it.name);
+        checkPubSpinFn(it, key, it.name, it.vis === "pub" || bpPubKeys.has(key));
       } else if (it.kind === "ImplDecl" && it.forType === null) {
-        const ot = resolveImplTargetType(it, activeDeclIdx.typeAliases);
-        const ok = ot.kind === "TypeName" ? nomName(ot) : nomName(it.target);
+        const ik = canonicalImplTargetKey(it, w0309KeyOpts);
+        if (!ik.ok) continue;
+        const targetDisp = printType(it.target);
         for (const m of it.members) {
           if (m.kind === "FnDecl" && m.isSpin === true) {
-            checkPubSpinFn(m, `method:${curModKey}:${ok}:${m.name}`, `${ok}.${m.name}`, m.vis === "pub" || bpPubMethods.has(`${ok}.${m.name}`));
+            const key = spinTemplateIdentityKey(curModKey, ik.key, m.name);
+            checkPubSpinFn(m, key, `${targetDisp}.${m.name}`, m.vis === "pub" || bpPubKeys.has(key));
           }
         }
       }

@@ -29,6 +29,7 @@ import {
   classifyTypeAliases,
   collectUserTraitSupertraits,
   expandTypeParamConstraints,
+  resolveAssocProjBounds,
   type BoundAliasContext,
   type ResolvedBoundAlias,
 } from "../../sema/bound_alias.ts";
@@ -744,7 +745,7 @@ function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>)
 
 /** 具体关联类型投影单跳/链式归一的三态结果（next/01 §1.1 第 3 条单源真值，台账 D265/D266） */
 export type AssocResolveResult =
-  | { readonly kind: "ok"; readonly type: TypeExpr }
+  | { readonly kind: "ok"; readonly type: TypeExpr; readonly traitKey?: string }
   | { readonly kind: "ambiguous"; readonly assocName: string; readonly count: number }
   | { readonly kind: "missing" };
 
@@ -763,7 +764,7 @@ export function resolveAssocBindingResult(
     ...(idx.assocCands.get(`*.${assocName}`) ?? []),
   ];
   const lookup = assocTraitLookup(idx);
-  const resolved: TypeExpr[] = [];
+  const resolved: { readonly type: TypeExpr; readonly traitKey?: string }[] = [];
   const seenPaired = new Set<string>();
   for (const c of cands) {
     if (traitKey !== undefined && c.entity.trait !== traitKey) continue;
@@ -782,9 +783,12 @@ export function resolveAssocBindingResult(
       if (seenPaired.has(dedupKey)) continue;
       seenPaired.add(dedupKey);
     }
-    resolved.push(ty);
+    resolved.push({ type: ty, ...(c.entity.trait !== null ? { traitKey: c.entity.trait } : {}) });
   }
-  if (resolved.length === 1) return { kind: "ok", type: resolved[0]! };
+  if (resolved.length === 1) {
+    const hit = resolved[0]!;
+    return { kind: "ok", type: hit.type, ...(hit.traitKey !== undefined ? { traitKey: hit.traitKey } : {}) };
+  }
   if (resolved.length > 1) return { kind: "ambiguous", assocName, count: resolved.length };
   return { kind: "missing" };
 }
@@ -799,9 +803,40 @@ export function resolveAssocChainResult(
 ): AssocResolveResult {
   if (depth > 8 || assocSegs.length === 0) return { kind: "missing" };
   let cur: TypeExpr = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
+  let firstTraitKey: string | undefined;
+  let curTraitKeys: readonly string[] = traitKey !== undefined ? [traitKey] : [];
   for (let i = 0; i < assocSegs.length; i++) {
-    const next = resolveAssocBindingResult(idx, cur, assocSegs[i]!, i === 0 ? traitKey : undefined);
+    const seg = assocSegs[i]!;
+    let next: AssocResolveResult;
+    if (curTraitKeys.length === 1) {
+      next = resolveAssocBindingResult(idx, cur, seg, curTraitKeys[0]!);
+    } else {
+      next = resolveAssocBindingResult(idx, cur, seg);
+      if (next.kind !== "ok" && curTraitKeys.length > 1) {
+        const hits: { readonly type: TypeExpr; readonly traitKey?: string }[] = [];
+        for (const tk of curTraitKeys) {
+          const h = resolveAssocBindingResult(idx, cur, seg, tk);
+          if (h.kind === "ok") hits.push({ type: h.type, traitKey: h.traitKey ?? tk });
+        }
+        if (hits.length === 1) next = { kind: "ok", type: hits[0]!.type, ...(hits[0]!.traitKey !== undefined ? { traitKey: hits[0]!.traitKey } : {}) };
+        else if (hits.length > 1) next = { kind: "ambiguous", assocName: seg, count: hits.length };
+      }
+    }
     if (next.kind !== "ok") return next;
+    if (i === 0 && next.traitKey !== undefined) firstTraitKey = next.traitKey;
+    // 沿当前命中的 trait 声明推导下一跳的关联类型约束（解决多级投影 T.A.B.C 尾段同名歧义）
+    if (i + 1 < assocSegs.length && next.traitKey !== undefined) {
+      const td = idx.traits.get(next.traitKey);
+      const ad = td?.members.find((m) => m.kind === "AssocTypeDecl" && m.name === seg);
+      if (ad !== undefined && ad.kind === "AssocTypeDecl") {
+        const nextBounds = resolveAssocProjBounds(new Set([next.traitKey]), [seg], idx.traits, idx.boundAliasCtx, next.traitKey);
+        curTraitKeys = nextBounds.resolved ? [...nextBounds.traitKeys] : [];
+      } else {
+        curTraitKeys = [];
+      }
+    } else {
+      curTraitKeys = [];
+    }
     const exp = expandAliasWithMap(next.type, idx.typeAliases) ?? next.type;
     const expSegs = concreteAssocProjDeclSegs(exp);
     if (exp.kind === "TypeName" && expSegs !== null) {
@@ -819,7 +854,7 @@ export function resolveAssocChainResult(
       cur = exp;
     }
   }
-  return { kind: "ok", type: cur };
+  return { kind: "ok", type: cur, ...(firstTraitKey !== undefined ? { traitKey: firstTraitKey } : {}) };
 }
 
 /** 连续解析多段关联类型投影链（供 decl_check、borrow_cfg.coreType 与 blueprint_signature 共用，唯一真值源） */

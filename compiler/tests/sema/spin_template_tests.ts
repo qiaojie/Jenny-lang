@@ -35,6 +35,11 @@ import { collectDecls, driveRet, load, parseSource } from "../../src/backend/js/
 import { buildC99Binary, generateC99Program, runC99Binary } from "../../src/backend/c99/index.ts";
 import { runJennySync } from "../../src/jenny_cli.ts";
 import { resolveTargetConfig } from "../../src/sema/target_config.ts";
+import { findUnwovenSpinSites } from "../../src/sema/spin_weaver.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import type { CallExpr, FnDecl } from "../../src/core/ast.ts";
 import { lowerProgramToVir } from "../../src/fv/vir_lower.ts";
 
 const COMPILER_DIR = fileURLToPath(new URL("../..", import.meta.url));
@@ -90,11 +95,11 @@ function runDualBackendMain(entryFile: string, expectedStdout: string, targetPtr
   // 也装入依赖模块
   const extraInputs: typeof inputs = [];
   if (prep.pkg !== null) {
+    const seenExtra = new Set<string>([entryFile]);
     for (const m of prep.pkg.modules) {
-      if (m === prep.pkg.entry) continue;
       for (const fp of [m.implPath, m.bpPath, m.path]) {
-        if (fp == null || !existsSync(fp)) continue;
-        if (fp === entryFile) continue;
+        if (fp == null || !existsSync(fp) || seenExtra.has(fp)) continue;
+        seenExtra.add(fp);
         const dp = parseSource(readFileSync(fp, "utf8"), fp, effTarget);
         dp.inputs.forEach((inp, idx) => {
           const w = prep.wovenByFileSeg.get(`${fp}#${idx}`);
@@ -1201,6 +1206,533 @@ pub fn main() -> i64 {
     assert.equal(gFns.length, 1, `g<M> 与 g<3> 应归一为 1 份实例，实得 ${gFns.length}：\n${gFns.join("\n")}`);
     assert.equal(gFns[0]!.includes("IdentExpr"), false, `符号名不得含未求值 AST JSON：${gFns[0]}`);
     runDualBackendMain(entry, "16", 8);
+  });
+});
+
+// ============================================================================
+// 13. 返工 2 补强：S5/S6/F11-F14、R1/R3-R10、N1/N2 与击杀 MB1/MB3/MB6/MB8
+// ============================================================================
+
+test("19. S5 + S6 + F11 + R1：互不重叠固有 impl（含常量泛型与同名异模块实参）按完整目标模式区分体、契约与 W0309", () => {
+  withTempDir((dir) => {
+    // 19a: 同名异模块类型作 impl 实参（R1）+ 双后端等价
+    const r1Dir = join(dir, "r1pkg");
+    mkdirSync(r1Dir, { recursive: true });
+    writeFileSync(join(r1Dir, "Tapestry.toml"), `[package]\nname = "r1pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(join(r1Dir, "ma.jn"), `module r1pkg.ma\npub struct Tag { pub x: i64 }\n`, "utf8");
+    writeFileSync(join(r1Dir, "mb.jn"), `module r1pkg.mb\npub struct Tag { pub x: i64 }\n`, "utf8");
+    const r1Entry = join(r1Dir, "r1pkg.jn");
+    writeFileSync(
+      r1Entry,
+      `module r1pkg
+import r1pkg.ma
+import r1pkg.mb
+struct Box<T> { v: T }
+impl Box<ma.Tag> {
+    @spin fn id<U>(self, u: U) -> i64 { return 11 }
+}
+impl Box<mb.Tag> {
+    @spin fn id<U>(self, u: U) -> i64 { return 22 }
+}
+pub fn main() -> i64 {
+    val a: Box<ma.Tag> = Box<ma.Tag> { v: ma.Tag { x: 1 } }
+    val b: Box<mb.Tag> = Box<mb.Tag> { v: mb.Tag { x: 2 } }
+    val r: i64 = a.id<i64>(0) * 100 + b.id<i64>(0)
+    assert(r == 1122)
+    return r
+}
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(r1Entry, false)), []);
+    runDualBackendMain(r1Entry, "1122", 8);
+
+    // 19b: .jni 配对契约互不串用（S6）且违约时双后端故障
+    const s6Dir = join(dir, "s6pkg");
+    mkdirSync(s6Dir, { recursive: true });
+    writeFileSync(
+      join(s6Dir, "s6.jni"),
+      "```jenny_decl\nmodule s6\npub struct Box<T> { pub v: T }\nimpl Box<i64> {\n    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 requires n > 100\n}\nimpl Box<bool> {\n    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 requires n < 100\n}\npub fn main() -> i64\n```\n",
+      "utf8",
+    );
+    const s6Entry = join(s6Dir, "s6.jn");
+    writeFileSync(
+      s6Entry,
+      `module s6
+impl Box<i64> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 { return n }
+}
+impl Box<bool> {
+    pub @spin fn tag<U>(self, u: U, n: i64) -> i64 { return 0 - n }
+}
+pub fn main() -> i64 {
+    val a: Box<i64> = Box<i64> { v: 5 }
+    return a.tag<i64>(0, 5)
+}
+`,
+      "utf8",
+    );
+    assert.equal(runCli(["check", s6Entry]).status, 0);
+    assert.notEqual(runCli(["run", s6Entry, "--fn", "main"]).status, 0, "jrt 应命中 Box<i64>.tag requires n > 100 故障");
+    assert.notEqual(runCli(["run", s6Entry, "--fn", "main", "--backend=c99"]).status, 0, "C99 应命中 Box<i64>.tag requires n > 100 故障");
+
+    // 19c: W0309 按完整目标模式分别统计（只实例化 Box<i64>.tag 时，Box<bool>.tag 仍报 W0309 且提示含 Box<bool>.tag）
+    const wDir = join(dir, "w309disj");
+    mkdirSync(wDir, { recursive: true });
+    const wEntry = join(wDir, "w.jn");
+    writeFileSync(
+      wEntry,
+      `pub struct Box<T> { pub v: T }
+impl Box<i64> {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return 1 }
+}
+impl Box<bool> {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return 2 }
+}
+pub fn main() -> i64 {
+    val a: Box<i64> = Box<i64> { v: 1 }
+    return a.tag<i64>(0)
+}
+`,
+      "utf8",
+    );
+    const wDiags = allDiags(checkFile(wEntry, false)).filter((d) => d.code === "W0309_UNINSTANTIATED_PUB_SPIN_FN");
+    assert.equal(wDiags.length, 1, `仅未实例化的 Box<bool>.tag 应报 1 条 W0309，实得：${wDiags.map((d) => d.message).join(" | ")}`);
+    assert.ok(wDiags[0]!.message.includes("Box<bool>.tag"), `W0309 应展示完整目标类型 Box<bool>.tag，实得：${wDiags[0]!.message}`);
+  });
+});
+
+test("20. R3 + N1：定义模块私有别名 impl SI 跨模块展开 + 配对依赖与包模式入口双正例", () => {
+  withTempDir((dir) => {
+    // 20a: R3 定义模块私有别名
+    const r3Dir = join(dir, "r3pkg");
+    mkdirSync(r3Dir, { recursive: true });
+    writeFileSync(join(r3Dir, "Tapestry.toml"), `[package]\nname = "r3pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(r3Dir, "libm.jn"),
+      `module r3pkg.libm
+pub struct S<T> { pub v: T }
+type SI = S<i64>
+type SB = S<bool>
+impl SI {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return 101 }
+}
+impl SB {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return 202 }
+}
+`,
+      "utf8",
+    );
+    const r3Entry = join(r3Dir, "r3pkg.jn");
+    writeFileSync(
+      r3Entry,
+      `module r3pkg
+import r3pkg.libm
+pub fn main() -> i64 {
+    val a: libm.S<i64> = libm.S<i64> { v: 5 }
+    val b: libm.S<bool> = libm.S<bool> { v: true }
+    return a.tag<i64>(0) + b.tag<i64>(0)
+}
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(r3Entry, false)), []);
+    runDualBackendMain(r3Entry, "303", 8);
+
+    // 20b: N1 配对依赖 + 包模式入口（无误报 FC-R3 E0317）
+    const n1Dir = join(dir, "n1pkg");
+    mkdirSync(n1Dir, { recursive: true });
+    writeFileSync(join(n1Dir, "Tapestry.toml"), `[package]\nname = "n1pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(n1Dir, "dep.jni"),
+      "```jenny_decl\nmodule n1pkg.dep\npub struct Box<T> { pub v: T }\nimpl Box<i64> {\n    pub @spin fn tag<U>(self, u: U) -> i64\n}\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(n1Dir, "dep.jn"),
+      `module n1pkg.dep
+impl Box<i64> {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return self.v + 10 }
+}
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(n1Dir, "n1pkg.jni"),
+      "```jenny_decl\nmodule n1pkg\npub struct LocalBox<T> { pub v: T }\nimpl LocalBox<i64> {\n    pub @spin fn tag<U>(self, u: U) -> i64\n}\npub fn main() -> i64\n```\n",
+      "utf8",
+    );
+    const n1Entry = join(n1Dir, "n1pkg.jn");
+    writeFileSync(
+      n1Entry,
+      `module n1pkg
+import n1pkg.dep
+impl LocalBox<i64> {
+    pub @spin fn tag<U>(self, u: U) -> i64 { return self.v + 20 }
+}
+pub fn main() -> i64 {
+    val a: dep.Box<i64> = dep.Box<i64> { v: 1 }
+    val b: LocalBox<i64> = LocalBox<i64> { v: 2 }
+    return a.tag<bool>(true) + b.tag<bool>(false)
+}
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(n1Entry, false)), []);
+    runDualBackendMain(n1Entry, "33", 8);
+  });
+});
+
+test("21. F12 + R5=A + N2 + MB6：两阶段精确 E0521（h41/h42/公私并存/全私定义处/@operator/同模块与跨模块嵌套私有模板）", () => {
+  withTempDir((dir) => {
+    // 21a: h41 / MB6：私有 Box<bool>.pm 不被公开 Box<i64>.pm 掩盖
+    const f41 = join(dir, "h41.jn");
+    writeFileSync(
+      f41,
+      `pub struct Box<T> { pub v: T }
+impl Box<i64> { pub fn pm(self) -> i64 { return 1 } }
+impl Box<bool> { fn pm(self) -> i64 { return 2 } }
+pub @spin fn leak<U>(b: Box<bool>, u: U) -> i64 { return b.pm() }
+pub fn main() -> i64 { return leak<i64>(Box<bool> { v: true }, 1) }
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(f41, false)).includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), "h41 必报 E0521");
+
+    // 21b: h42：A.tag 公开不得污染 B.tag 私有有效可见性
+    const f42Dir = join(dir, "h42");
+    mkdirSync(f42Dir, { recursive: true });
+    writeFileSync(
+      join(f42Dir, "m.jni"),
+      "```jenny_decl\nmodule m\npub struct A { pub v: i64 }\npub struct B { pub v: i64 }\nimpl A {\n    pub @spin fn tag<U>(self, u: U) -> i64\n}\npub fn main() -> i64\n```\n",
+      "utf8",
+    );
+    const f42 = join(f42Dir, "m.jn");
+    writeFileSync(
+      f42,
+      `module m
+fn secret() -> i64 { return 5 }
+impl A { pub @spin fn tag<U>(self, u: U) -> i64 { return 1 } }
+impl B { @spin fn tag<U>(self, u: U) -> i64 { return secret() } }
+pub fn main() -> i64 {
+    val a: A = A { v: 1 }
+    val b: B = B { v: 1 }
+    return a.tag(1) * 10 + b.tag(1)
+}
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(f42, false)), []);
+
+    // 21c: R5=A 裸头公私并存：调私报 E0521、调公零诊断、全私定义处无实例化即报 E0521
+    const r5Priv = join(dir, "r5_priv.jn");
+    writeFileSync(
+      r5Priv,
+      `pub struct Box<T> { pub v: T }
+impl Box<i64> { pub fn ps() -> Box<i64> { return Box<i64> { v: 1 } } }
+impl Box<bool> { fn ps() -> Box<bool> { return Box<bool> { v: true } } }
+pub @spin fn f<T>(x: T) -> Box<T> { return Box.ps() }
+pub fn main() -> i64 { val b: Box<bool> = f<bool>(true); return if b.v { 1 } else { 0 } }
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(r5Priv, false)).includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), "R5 裸头调私必报 E0521");
+
+    const r5Pub = join(dir, "r5_pub.jn");
+    writeFileSync(
+      r5Pub,
+      `pub struct Box<T> { pub v: T }
+impl Box<i64> { pub fn ps() -> Box<i64> { return Box<i64> { v: 1 } } }
+impl Box<bool> { fn ps() -> Box<bool> { return Box<bool> { v: true } } }
+pub @spin fn f<T>(x: T) -> Box<T> { return Box.ps() }
+pub fn main() -> i64 { val b: Box<i64> = f<i64>(1); return b.v }
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(r5Pub, false)), []);
+
+    const r5AllPriv = join(dir, "r5_allpriv.jn");
+    writeFileSync(
+      r5AllPriv,
+      `pub struct Box<T> { pub v: T }
+impl Box<i64> { fn ps() -> Box<i64> { return Box<i64> { v: 1 } } }
+impl Box<bool> { fn ps() -> Box<bool> { return Box<bool> { v: true } } }
+pub @spin fn f<T>(x: T) -> Box<T> { return Box.ps() }
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(r5AllPriv, false)).includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), "R5 全私定义处立报 E0521");
+
+    // 21d: R5 @operator 私有算符实例化后报 E0521
+    const r5Op = join(dir, "r5_op.jn");
+    writeFileSync(
+      r5Op,
+      `pub struct Num { pub v: i64 }
+impl Num {
+    @operator("+")
+    fn add(self, o: Num) -> Num { return Num { v: self.v + o.v } }
+}
+pub @spin fn add2<T>(a: T, b: T) -> T { return a + b }
+pub fn main() -> i64 { val r: Num = add2<Num>(Num { v: 1 }, Num { v: 2 }); return r.v }
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(r5Op, false)).includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), "私有 @operator 实例化后必报 E0521");
+
+    // 21e: N2 跨模块“同头公私并存”嵌套私有 @spin fn 报 E0521
+    const n2Dir = join(dir, "n2pkg");
+    mkdirSync(n2Dir, { recursive: true });
+    writeFileSync(join(n2Dir, "Tapestry.toml"), `[package]\nname = "n2pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(n2Dir, "libm.jni"),
+      "```jenny_decl\nmodule n2pkg.libm\npub struct Box<T> { pub v: T }\nimpl Box<i64> {\n    pub @spin fn mk<U>(u: U) -> Box<i64>\n}\npub @spin fn wrap<T>(x: T) -> Box<T>\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(n2Dir, "libm.jn"),
+      `module n2pkg.libm
+impl Box<i64> { pub @spin fn mk<U>(u: U) -> Box<i64> { return Box<i64> { v: 1 } } }
+impl Box<bool> { @spin fn mk<U>(u: U) -> Box<bool> { return Box<bool> { v: true } } }
+pub @spin fn wrap<T>(x: T) -> Box<T> { return Box.mk<i64>(0) }
+`,
+      "utf8",
+    );
+    const n2Entry = join(n2Dir, "n2pkg.jn");
+    writeFileSync(
+      n2Entry,
+      `module n2pkg
+import n2pkg.libm
+pub fn main() -> i64 { val b: libm.Box<bool> = libm.wrap<bool>(true); return if b.v { 1 } else { 0 } }
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(n2Entry, false)).includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), "N2 跨模块嵌套私有模板必报 E0521");
+  });
+});
+
+test("22. F13 + R6 + R7 + R8：泛型 impl 无自身形参、常量泛型 impl 与特化无参 impl 静态关联调用双后端等价", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "f13.jn");
+    writeFileSync(
+      f,
+      `struct S<T> { v: T }
+type SI = S<i64>
+impl<T> S<T> {
+    @spin fn all(self) -> i64 { @spin if T is i64 { return 1 } else { return 2 } }
+    @spin fn nested<U>(self, u: U) -> i64 { return self.all() + 10 }
+    @spin fn mk<U>(own v: T, u: U) -> S<T> { return S<T> { v: own v } }
+}
+struct Arr<const N: usize> { v: i64 }
+const K: usize = 4
+type AK = Arr<K>
+impl<const N: usize> Arr<N> {
+    @spin fn get_n(self) -> i64 { return N.as<i64>() }
+    @spin fn mk(v: i64) -> Arr<N> { return Arr<N> { v: v } }
+}
+struct Box<T> { v: T }
+type BB = Box<bool>
+impl Box<bool> {
+    @spin fn mk() -> Box<bool> { return Box<bool> { v: true } }
+}
+pub fn main() -> i64 {
+    val s1: S<i64> = SI.mk(4, true)
+    val s2: S<bool> = S<bool> { v: true }
+    val a: AK = AK.mk(7)
+    val b: BB = BB.mk()
+    val r: i64 = s1.nested(0) + s2.all() + s1.v + a.get_n() + a.v + (if b.v { 9 } else { 0 })
+    assert(r == 37)
+    return r
+}
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(f, false)), []);
+    runDualBackendMain(f, "37", 8);
+  });
+});
+
+test("23. F14 + R9：多级关联类型投影（T.A.B.C 3 级投影、Self.It.Item 与歧义失败关闭 FC-R6 E0345）", () => {
+  withTempDir((dir) => {
+    const f3 = join(dir, "r9_3level.jn");
+    writeFileSync(
+      f3,
+      `trait Noise { type C: TrivialCopy }
+trait L3 { type C: TrivialCopy; fn getc(self) -> Self.C }
+trait L2 { type B: L3; fn getb(self) -> Self.B }
+trait L1 { type A: L2; fn geta(self) -> Self.A }
+struct Z { v: i64 }
+impl Noise for Z { type C = bool }
+impl L3 for Z { type C = i64; fn getc(self) -> i64 { return self.v } }
+struct Y { z: Z }
+impl L2 for Y { type B = Z; fn getb(self) -> Z { return self.z } }
+struct X { y: Y }
+impl L1 for X { type A = Y; fn geta(self) -> Y { return self.y } }
+@spin fn go<T: L1>(x: T) -> T.A.B.C {
+    val b: T.A.B = x.geta().getb()
+    val c: T.A.B.C = b.getc()
+    return c
+}
+pub fn main() -> i64 { return go<X>(X { y: Y { z: Z { v: 42 } } }) }
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(f3, false)), []);
+    runDualBackendMain(f3, "42", 8);
+
+    const fSelf = join(dir, "r9_self.jn");
+    writeFileSync(
+      fSelf,
+      `trait Noise { type Item: TrivialCopy }
+trait B { type Item: TrivialCopy; fn getb(self) -> Self.Item }
+trait O { type It: B; fn it(self) -> Self.It }
+struct I { v: i64 }
+impl Noise for I { type Item = bool }
+impl B for I { type Item = i64; fn getb(self) -> i64 { return self.v } }
+struct W { i: I }
+impl O for W { type It = I; fn it(self) -> I { return self.i } }
+impl W {
+    @spin fn read_self(self) -> Self.It.Item { return self.it().getb() }
+}
+pub fn main() -> i64 { val w: W = W { i: I { v: 77 } }; return w.read_self() }
+`,
+      "utf8",
+    );
+    assert.deepEqual(allDiagCodes(checkFile(fSelf, false)), []);
+    runDualBackendMain(fSelf, "77", 8);
+
+    // FC-R6：两 trait 约束均有同名关联类型且无法唯一消歧时，模板展开失败关闭报 E0345
+    const fAmbig = join(dir, "r9_ambig.jn");
+    writeFileSync(
+      fAmbig,
+      `trait A { type Item: TrivialCopy }
+trait B { type Item: TrivialCopy }
+struct S { v: i64 }
+impl A for S { type Item = i64 }
+impl B for S { type Item = bool }
+@spin fn bad<T: A + B>(x: T) -> i64 {
+    val v: T.Item = 1
+    return 1
+}
+pub fn main() -> i64 { return bad<S>(S { v: 1 }) }
+`,
+      "utf8",
+    );
+    assert.ok(allDiagCodes(checkFile(fAmbig, false)).includes("E0345_TYPE_MISMATCH"), "FC-R6 歧义投影必报 E0345");
+  });
+});
+
+test("24. R10：删除 local: 局部名兜底后，8 种依赖 T 的 own 形态全部经节点级豁免保持零 W0203", () => {
+  const cases: readonly [string, string][] = [
+    ["g(own x)", `pub struct Box { pub v: i64 }\nfn consume<T>(own a: T) -> i64 { return 1 }\n@spin fn f<T>(own x: T) -> i64 { return consume<T>(own x) }\npub fn main() -> i64 { return f<i64>(1) + f<Box>(Box { v: 2 }) }\n`],
+    ["g(v: own x)", `pub struct Box { pub v: i64 }\nfn consume<T>(own v: T) -> i64 { return 1 }\n@spin fn f<T>(own x: T) -> i64 { return consume<T>(v: own x) }\npub fn main() -> i64 { return f<i64>(1) + f<Box>(Box { v: 2 }) }\n`],
+    ["E.V(own x)", `pub struct Box { pub v: i64 }\nenum E<T> { V(T) }\n@spin fn f<T>(own x: T) -> i64 { val e: E<T> = E.V(own x); return 1 }\npub fn main() -> i64 { return f<i64>(1) + f<Box>(Box { v: 2 }) }\n`],
+    ["val own y = x", `pub struct Box { pub v: i64 }\n@spin fn f<T>(own x: T) -> i64 { val own y: T = x; return 1 }\npub fn main() -> i64 { return f<i64>(1) + f<Box>(Box { v: 2 }) }\n`],
+    ["return own x", `pub struct Box { pub v: i64 }\n@spin fn f<T>(own x: T) -> T { return own x }\npub fn main() -> i64 { val a: i64 = f<i64>(1); val b: Box = f<Box>(Box { v: 2 }); return a + b.v }\n`],
+    ["match arm own x", `pub struct Box { pub v: i64 }\n@spin fn f<T>(own x: T) -> T { return match true { true -> own x\n false -> own x } }\npub fn main() -> i64 { val a: i64 = f<i64>(1); val b: Box = f<Box>(Box { v: 2 }); return a + b.v }\n`],
+    ["if arm own x", `pub struct Box { pub v: i64 }\n@spin fn f<T>(c: bool, own x: T) -> T { return if c { own x } else { own x } }\npub fn main() -> i64 { val a: i64 = f<i64>(true, 1); val b: Box = f<Box>(false, Box { v: 2 }); return a + b.v }\n`],
+    ["S { f: own x }", `pub struct Box { pub v: i64 }\npub struct S<T> { pub f: T }\n@spin fn f<T>(own x: T) -> S<T> { return S<T> { f: own x } }\npub fn main() -> i64 { val a: S<i64> = f<i64>(1); val b: S<Box> = f<Box>(Box { v: 2 }); return a.f + b.f.v }\n`],
+  ];
+  withTempDir((dir) => {
+    for (const [label, src] of cases) {
+      const fp = join(dir, `${label.replace(/[^A-Za-z0-9]/g, "_")}.jn`);
+      writeFileSync(fp, src, "utf8");
+      const codes = allDiagCodes(checkFile(fp, false));
+      assert.deepEqual(codes, [], `R10 形态 ${label} 应零诊断（零 W0203），实得：${codes.join(", ")}`);
+    }
+  });
+});
+
+test("25. MB1 击杀：.spun 回读触发 W0304 警告时不得中止编织，后续 E0201 所有权检查仍必须命中", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "mb1_warn_no_abort.jn");
+    writeFileSync(
+      f,
+      `pub struct H { pub v: i64 }
+@spin fn bad<T>(own x: heap H) -> i64 {
+    val arr: [2](T) = [2]T { null, null }
+    val a = own x
+    val b = own x
+    return a.v + b.v
+}
+pub fn main() -> i64 {
+    return bad<i64?>(new heap H { v: 1 })
+}
+`,
+      "utf8",
+    );
+    const codes = allDiagCodes(checkFile(f, false));
+    assert.ok(codes.includes("E0201_USE_AFTER_OWN"), `回读遇 W0304 不得中止编织，必报 E0201，实得：${codes.join(", ")}`);
+    assert.equal(codes.includes("E0355_SPIN_EVAL_ERROR"), false, `回读遇 W0304 不得误报 E0355，实得：${codes.join(", ")}`);
+  });
+});
+
+test("26. MB3 + FC-R8 击杀：findUnwovenSpinSites 直接单测（覆盖有体模板与跨模块无体 .jni 声明及作值点）", () => {
+  const src = `pub fn main() -> i64 { return ext_spin(1) }`;
+  const lx = lex(src, "mb3.jn");
+  const ps = parseTokens(lx.tokens, "mb3.jn");
+  const core = coreOf(ps.file);
+  const mainFn = core.items[0] as FnDecl;
+  const retStmt = mainFn.body!.stmts[0] as { kind: "ReturnStmt"; value: CallExpr };
+  // 1. 跨模块无体 .jni 声明（body: null）也必须被 FC-R8 捕获
+  const bodylessSpinDecl: FnDecl = {
+    kind: "FnDecl",
+    attrs: [],
+    vis: "pub",
+    isSpin: true,
+    isIter: false,
+    isAsync: false,
+    name: "ext_spin",
+    typeParams: [],
+    params: [],
+    variadic: null,
+    ret: null,
+    mask: null,
+    contracts: [],
+    body: null,
+    span: retStmt.value.span,
+  };
+  (retStmt.value as { inst?: unknown }).inst = { callee: { kind: "fn", fn: bodylessSpinDecl } };
+  const hits1 = findUnwovenSpinSites(core, new Map());
+  assert.equal(hits1.length, 1, "未编织跨模块无体 .jni @spin fn 调用点必须被 findUnwovenSpinSites 捕获");
+  assert.equal(hits1[0]!.fnName, "ext_spin");
+
+  // 2. 函数作值点未编织也必须被捕获
+  const src2 = `pub fn main() -> i64 { val g = ext_spin; return 0 }`;
+  const core2 = coreOf(parseTokens(lex(src2, "mb3_val.jn").tokens, "mb3_val.jn").file);
+  const fn2 = core2.items[0] as FnDecl;
+  const valStmt = fn2.body!.stmts[0] as { kind: "ValStmt"; value: { inst?: unknown } };
+  valStmt.value.inst = { callee: { kind: "fn", fn: bodylessSpinDecl } };
+  const hits2 = findUnwovenSpinSites(core2, new Map());
+  assert.equal(hits2.length, 1, "未编织 @spin fn 作值点必须被 findUnwovenSpinSites 捕获");
+});
+
+test("27. MB8 击杀：失败实例过滤（超 256 次 @spin for 仅报 E0355，绝不级联泄漏 E0347 __jn_spin$）", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "mb8_no_cascade.jn");
+    writeFileSync(
+      f,
+      `@spin fn ok_fn<T>(x: T) -> i64 {
+    return 1
+}
+@spin fn too_many<T>(x: T) -> i64 {
+    var s: i64 = 0
+    @spin for $k in 0..257 {
+        s = s + 1
+    }
+    return s
+}
+pub fn main() -> i64 {
+    val a: i64 = ok_fn(1)
+    return a + too_many(1)
+}
+`,
+      "utf8",
+    );
+    const diags = allDiags(checkFile(f, false));
+    const codes = diags.map((d) => d.code).filter((c): c is string => c !== null);
+    assert.ok(codes.includes("E0355_SPIN_EVAL_ERROR"), `超限必报 E0355，实得：${codes.join(", ")}`);
+    assert.equal(codes.includes("E0347_UNDECLARED_NAME"), false, `失败实例不得级联报 E0347，实得：${diags.map((d) => d.message).join(" | ")}`);
+    assert.equal(diags.some((d) => d.message.includes("__jn_spin$")), false, "诊断不得泄漏内部 __jn_spin$ 符号");
   });
 });
 

@@ -1,0 +1,23 @@
+// case: E0521-N3
+// spec: R19 §5.3：不同固有 impl 目标的同名方法按完整目标模式分别记录可见性，私有 Box<bool>.pm 不被公开 Box<i64>.pm 掩盖（F12 / MB6）
+// expect: E0521
+// mode: run
+// milestone: M5
+
+pub struct Box<T> { pub v: T }
+
+impl Box<i64> {
+    pub fn pm(self) -> i64 { return 1 }
+}
+
+impl Box<bool> {
+    fn pm(self) -> i64 { return 2 }
+}
+
+pub @spin fn leak<U>(b: Box<bool>, u: U) -> i64 {
+    return b.pm()
+}
+
+pub fn r1() -> i64 {
+    return leak<i64>(Box<bool> { v: true }, 1)
+}

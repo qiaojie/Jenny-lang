@@ -1148,6 +1148,8 @@ export interface SpunFnOrigin {
   readonly templateSpan: SourceSpan;
   /** 原始 `@spin fn` 模板所在模块的包级模块键（跨模块字段可见性、跨包 impl 可见性与 E0521 边界） */
   readonly defModKey: string;
+  /** 原始 `@spin fn` 模板的有效可见性（取 .jn 与同模块配对 .jni 同实体键的较高者；供实例化后 E0521 复查，必填） */
+  readonly templateVis: "pub" | "pkg" | "private";
   /** 原始 `@spin fn` 模板名（或 `Owner.method`） */
   readonly templateName: string;
   /** 触发本次实例化的代表调用点（或函数值点）位置 */

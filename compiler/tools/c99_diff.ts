@@ -4577,6 +4577,38 @@ fn wrap_add100(n: i64) -> i64 {
     return a + b + c
 }
 
+struct SBox<T> {
+    v: T
+}
+
+impl SBox<i64> {
+    @spin fn tag<U>(self, u: U, n: i64) -> i64
+        requires n > 10
+    {
+        return self.v + n
+    }
+}
+
+impl SBox<bool> {
+    @spin fn tag<U>(self, u: U, n: i64) -> i64
+        requires n < 10
+    {
+        return if self.v { 200 + n } else { 100 + n }
+    }
+}
+
+struct ArrTag<const N: usize> {
+    v: i64
+}
+
+impl ArrTag<1> {
+    @spin fn code(self) -> i64 { return 11 + self.v }
+}
+
+impl ArrTag<2> {
+    @spin fn code(self) -> i64 { return 22 + self.v }
+}
+
 pub fn run_spin_template() -> i64 {
     val b = Boxed { w: 10 }
     val c1: i64 = b.combine(5)
@@ -4593,12 +4625,23 @@ pub fn run_spin_template() -> i64 {
     @spin for $i in 1..4 {
         s2 = s2 * 10 + digit_val<($i)>()
     }
-    return c1 + c2 + u1 + p1 + s + s1 + s2
+    val bi = SBox<i64> { v: 5 }
+    val bb = SBox<bool> { v: true }
+    val s5a: i64 = bi.tag<i64>(0, 20) + bb.tag<i64>(0, 3)
+    val a1 = ArrTag<1> { v: 1 }
+    val a2 = ArrTag<2> { v: 2 }
+    val s5b: i64 = a1.code() + a2.code()
+    return c1 + c2 + u1 + p1 + s + s1 + s2 + s5a + s5b
+}
+
+pub fn run_spin_s6_fault() -> i64 {
+    val bb = SBox<bool> { v: true }
+    return bb.tag<i64>(0, 50)
 }
 `,
       "utf8",
     );
-    const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_spin_template"], {}, task.has32);
+    const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_spin_template", "run_spin_s6_fault"], {}, task.has32);
     return { result: r };
   }
 

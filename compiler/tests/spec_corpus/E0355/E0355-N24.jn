@@ -1,0 +1,22 @@
+// case: E0355-N24
+// spec: R19 §5.2：同模块并存存活实例与超 256 次失败实例时，仅报 E0355，失败实例过滤绝不级联泄漏 E0347 __jn_spin$（F8 / MB8）
+// expect: E0355
+// mode: run
+// milestone: M5
+
+@spin fn ok_fn<T>(x: T) -> i64 {
+    return 1
+}
+
+@spin fn too_many<T>(x: T) -> i64 {
+    var s: i64 = 0
+    @spin for $k in 0..257 {
+        s = s + 1
+    }
+    return s
+}
+
+pub fn r1() -> i64 {
+    val a: i64 = ok_fn(1)
+    return a + too_many(1)
+}

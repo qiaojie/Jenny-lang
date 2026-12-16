@@ -25,12 +25,11 @@ export function redundantOwn(ctx: OwnershipCtx, cur: BcExpr, span: SourceSpan): 
   // 须交由 ownPlace 报 E0208，不能降级成 W0203 空操作（core/02 §2.3.1 第 3 条、next/03 §9 第 5 条）
   if (cur.kind === "deref" && isStrongGcCore(tyOf(ctx, cur.inner))) return false;
   if (hasProjection(ctx, cur) && gcCrossesEdge(ctx, cur)) return false;
-  // P-30 F.6 #2：`.spun` 展开体中依赖模板类型形参 T 的 `own` 实例化为 TrivialCopy 时豁免 W0203（仍按空操作放行）
+  // P-30 F.6 #2（设计卡 R10）：`.spun` 展开体中依赖模板类型形参 T 的 `own` 节点实例化为 TrivialCopy 时豁免 W0203（仍按空操作放行）
   const exempt = ctx.in.w0203ExemptSpans;
   if (exempt !== undefined && exempt.size > 0) {
     const sk = `${span.file}:${span.startLine}:${span.startCol}`;
-    const fnName = ctx.fn.curFn?.name ?? "";
-    if (exempt.has(sk) || (cur.kind === "ident" && exempt.has(`local:${fnName}:${cur.name}`))) {
+    if (exempt.has(sk)) {
       return true;
     }
   }
