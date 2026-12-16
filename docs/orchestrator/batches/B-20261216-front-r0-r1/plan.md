@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
@@ -71,6 +71,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r0-ledger-stdmath_Q1.md](decisions/T-20261216-front-r0-ledger-stdmath_Q1.md)
+
+#### 步骤 3：编码与自检（2026-12-16 19:08:51 +09:00）
+
+- **做了什么**：前端重构 R0 已经全部完成并通过了全量回归门禁：按您的拍板，我们顺手把那条在 x86_64 机器上被 D488 卡住的 D491 32 位双端用例一并纳入了临时绕过 T25，随后重新跑了主控 verify，全部 52 项回归和目录核对都顺利转绿。连同先前修好的 std.math max_i64 契约缺陷、迁回的 D493 到 D497 五条台账与复现探针、以及留给后续步骤的 Q8/Q3 诊断口径，都已经整理进任务日志和交接汇总提交完毕，可以进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m8s · 测试耗时 22m19s · Token 229.3k（in 215.3k / out 14.0k / think 2.6k / cache 1.73M） · 2 轮
+- **相关产出**：提交 `5cdd6eaa` · [docs/log/tasks/T-20261216-front-r0-ledger-stdmath.md](../../../log/tasks/T-20261216-front-r0-ledger-stdmath.md) · [docs/handoff/T-20261216-front-r0-ledger-stdmath.md](../../../handoff/T-20261216-front-r0-ledger-stdmath.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -78,11 +84,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-front-r0-ledger-stdmath · 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 38m46s（Agent 6m4s + 测试 32m42s）
-- **累计 Token 与费用**：agy 217.1k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h4m（Agent 9m12s + 测试 55m1s）
+- **累计 Token 与费用**：agy 446.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r0-ledger-stdmath.md) · [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [详细流水](runs/T-20261216-front-r0-ledger-stdmath.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - 按用户决策 Q1 选 A，已将 compiler/tools/c99_diff.ts:3396 的 G5:D491-const-recv-method 纳入既有临时措施 T25（alsoBits32Native 暂改为 false 并标 // TEMP(T25)，同步追加 docs/ledger/compiler.md T25 行），与 G5:D487 一并绑定开放台账 D488 退役；64 位双端差分与 E49 T23 32 位代码生成门禁继续有效。
+  - 迁回 D493–D497 卡片到 develop 的 docs/ledger/compiler.md 时，原卡片指向暂停分支报告文件的 Markdown 相对链接在 develop 中不存在，已改为反引号字面量引用并注明所属暂停分支，保证 docs_audit 0 失效链接。
 
 #### T-20261216-front-r1-1-pkg-jni-stubs · 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍
 
