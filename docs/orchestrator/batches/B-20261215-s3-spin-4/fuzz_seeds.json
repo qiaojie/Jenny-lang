@@ -47,6 +47,18 @@
       "task_id": "T-20261215-s3-spin-4-spin-fn-for-spun-pipeline",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-16T01:26:01.125Z"
+    },
+    {
+      "seed": 1003334007,
+      "task_id": "T-20261215-s3-spin-4-spin-fn-for-spun-pipeline",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-16T04:06:47.035Z"
+    },
+    {
+      "seed": 1003334008,
+      "task_id": "T-20261215-s3-spin-4-spin-fn-for-spun-pipeline",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-16T04:08:26.131Z"
     }
   ]
 }
