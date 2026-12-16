@@ -1,0 +1,4 @@
+[package]
+name = "p56_unsafe_api_masked"
+version = "0.1.0"
+allow_effects = ["Unsafe"]

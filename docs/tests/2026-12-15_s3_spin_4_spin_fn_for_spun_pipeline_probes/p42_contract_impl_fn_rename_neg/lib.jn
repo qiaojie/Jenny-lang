@@ -1,0 +1,4 @@
+module p42_contract_impl_fn_rename_neg.lib
+impl<U, const K: i64> B2<U, K> {
+    pub @spin fn g<T, const N: i64>(self, u: T) -> i64 { return K * 100 + N }
+}

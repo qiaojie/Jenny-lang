@@ -1,0 +1,6 @@
+module h60_ffi_alias_def_site.lib
+import c "libc.so" as c
+pub @spin fn pid<T>(x: T, go: bool) -> i64 {
+    if go { mask [Unsafe] { c.puts("k") } }
+    return 5
+}

@@ -1,0 +1,10 @@
+```jenny_decl
+module h53_unsafe_api_jni.lib
+@unsafe_api("caller checks")
+pub @spin fn w<T>(x: T) -> i64
+pub struct Q { pub v: i64 }
+impl Q {
+    @unsafe_api("caller checks")
+pub @spin fn me<T>(self, x: T) -> i64
+}
+```

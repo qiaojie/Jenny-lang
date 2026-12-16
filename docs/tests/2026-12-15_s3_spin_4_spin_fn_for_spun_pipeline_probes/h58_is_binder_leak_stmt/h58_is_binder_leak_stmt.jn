@@ -1,0 +1,7 @@
+module h58_is_binder_leak_stmt
+@spin fn f<const K: i64>(o: i64?) -> i64 {
+    val r: bool = o is some(K) && K > 4 || K > 0
+    if r { return K }
+    return 0
+}
+pub fn main() -> i64 { assert(f<2>(5) == 2); return 0 }

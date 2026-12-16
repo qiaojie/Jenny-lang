@@ -1,0 +1,5 @@
+```jenny_decl
+module p51_contract_fnvalue_neg.lib
+pub @spin fn w<T>(x: T) -> T
+    requires x > 10
+```

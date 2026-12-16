@@ -1,0 +1,4 @@
+[package]
+name = "h57_unsafe_api_self_paired"
+version = "0.1.0"
+allow_effects = ["Unsafe"]

@@ -1,0 +1,6 @@
+[package]
+name = "h61_effect_generic_impl_false"
+version = "0.1.0"
+allow_effects = []
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }

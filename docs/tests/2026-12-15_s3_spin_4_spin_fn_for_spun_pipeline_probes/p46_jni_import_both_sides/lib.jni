@@ -1,0 +1,6 @@
+```jenny_decl
+module p46_jni_import_both_sides.lib
+import p46_jni_import_both_sides.ma
+pub @spin fn w<T>(x: T) -> i64
+    requires ma.K == 10
+```

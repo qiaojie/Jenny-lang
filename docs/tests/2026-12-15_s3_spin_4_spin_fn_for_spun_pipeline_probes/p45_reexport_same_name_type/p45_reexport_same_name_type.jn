@@ -1,0 +1,5 @@
+module p45_reexport_same_name_type
+import p45_reexport_same_name_type.lib
+import p45_reexport_same_name_type.ma
+import p45_reexport_same_name_type.mb
+pub fn main() -> i64 { assert(lib.w(ma.P { x: 1 }) == 12); assert(lib.w(mb.P { x: 1 }) == 0 - 1); return 0 }

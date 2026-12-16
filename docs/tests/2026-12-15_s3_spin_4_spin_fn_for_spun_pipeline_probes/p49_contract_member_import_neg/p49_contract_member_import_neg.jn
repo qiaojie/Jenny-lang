@@ -1,0 +1,3 @@
+module p49_contract_member_import_neg
+import p49_contract_member_import_neg.lib.{ V }
+pub fn main() -> i64 { var q = V<i64> { v: 1 }; assert(q.h<1, 2>(7) == 1); return 0 }

@@ -1,0 +1,9 @@
+module h59_is_binder_leak_else
+@spin fn f<const K: i64>(o: i64?) -> i64 {
+    var s: i64 = 0
+    while o is some(K) && s < K { s = s + 1 }
+    val c: fn(i64) -> i64 = fn[](K: i64) -> i64 { return K * 2 }
+    if o is some(K) { s = s + K } else { s = s + K }
+    return s + c(1) + K
+}
+pub fn main() -> i64 { assert(f<100>(7) == 116); assert(f<100>(null) == 202); return 0 }

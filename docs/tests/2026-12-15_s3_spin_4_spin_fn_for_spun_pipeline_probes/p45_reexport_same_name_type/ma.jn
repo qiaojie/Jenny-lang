@@ -1,0 +1,4 @@
+module p45_reexport_same_name_type.ma
+pub struct P { pub x: i64 }
+pub const K: i64 = 10
+pub fn g(x: i64) -> i64 { return x + 1 }

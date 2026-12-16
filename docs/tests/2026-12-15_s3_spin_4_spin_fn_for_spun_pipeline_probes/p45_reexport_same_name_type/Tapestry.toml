@@ -1,0 +1,3 @@
+[package]
+name = "p45_reexport_same_name_type"
+version = "0.1.0"

@@ -1,0 +1,5 @@
+module h63_invariant_lost.lib
+impl S {
+    pub fn mk(x: i64) -> S { return S { v: x } }
+    pub @spin fn set<T>(mut self, x: i64, t: T) -> i64 { self.v = x; return x }
+}

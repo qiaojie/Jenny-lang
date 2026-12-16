@@ -1,0 +1,2 @@
+module p51_contract_fnvalue_neg.lib
+pub @spin fn w<U>(x: U) -> U { return x }

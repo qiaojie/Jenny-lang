@@ -1,0 +1,4 @@
+module h50_contract_both_sides.lib
+pub @spin fn f<T>(x: i64, t: T) -> i64
+    requires x < 100
+{ return x }

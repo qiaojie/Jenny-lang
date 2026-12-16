@@ -1,0 +1,4 @@
+[package]
+name = "h53_unsafe_api_jni"
+version = "0.1.0"
+allow_effects = ["Unsafe"]

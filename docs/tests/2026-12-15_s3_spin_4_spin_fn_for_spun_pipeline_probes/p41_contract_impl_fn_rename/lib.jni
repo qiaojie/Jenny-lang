@@ -1,0 +1,8 @@
+```jenny_decl
+module p41_contract_impl_fn_rename.lib
+pub struct B2<T, const N: i64> { pub v: T }
+impl<T, const N: i64> B2<T, N> {
+    pub @spin fn g<U, const K: i64>(self, u: U) -> i64
+        requires N < K
+}
+```

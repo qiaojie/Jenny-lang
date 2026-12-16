@@ -1,0 +1,7 @@
+module p41_contract_impl_fn_rename.lib
+impl<U, const K: i64> B2<U, K> {
+    pub @spin fn g<T, const N: i64>(self, u: T) -> i64 {
+        @spin if U is i64 { return K * 100 + N }
+        else { return 0 - 1 }
+    }
+}

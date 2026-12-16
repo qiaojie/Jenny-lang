@@ -1,0 +1,6 @@
+module p45_reexport_same_name_type.lib
+import p45_reexport_same_name_type.re.{ P, K, g }
+pub @spin fn w<T>(x: T) -> i64 {
+    @spin if T is P { return g(x.x) + K }
+    else { return 0 - 1 }
+}

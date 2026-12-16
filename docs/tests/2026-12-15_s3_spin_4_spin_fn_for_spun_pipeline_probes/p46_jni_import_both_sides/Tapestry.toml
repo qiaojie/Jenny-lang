@@ -1,0 +1,3 @@
+[package]
+name = "p46_jni_import_both_sides"
+version = "0.1.0"

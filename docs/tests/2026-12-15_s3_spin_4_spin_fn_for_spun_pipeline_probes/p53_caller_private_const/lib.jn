@@ -1,0 +1,4 @@
+module p53_caller_private_const.lib
+pub struct P { pub v: i64 }
+impl P { const C: i64 = 3 }
+pub @spin fn viac<T>(x: T) -> i64 { return T.C }

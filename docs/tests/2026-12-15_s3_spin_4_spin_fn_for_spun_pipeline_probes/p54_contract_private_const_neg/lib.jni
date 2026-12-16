@@ -1,0 +1,6 @@
+```jenny_decl
+module p54_contract_private_const_neg.lib
+pub struct P { pub v: i64 }
+pub @spin fn viac<T>(x: T) -> i64
+    requires T.C > 0
+```

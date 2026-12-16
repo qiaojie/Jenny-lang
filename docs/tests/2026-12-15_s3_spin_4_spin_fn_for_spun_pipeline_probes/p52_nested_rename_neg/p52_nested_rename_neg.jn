@@ -1,0 +1,3 @@
+module p52_nested_rename_neg
+import p52_nested_rename_neg.lib
+pub fn main() -> i64 { assert(lib.w<1, 2>(5) == 5); return 0 }

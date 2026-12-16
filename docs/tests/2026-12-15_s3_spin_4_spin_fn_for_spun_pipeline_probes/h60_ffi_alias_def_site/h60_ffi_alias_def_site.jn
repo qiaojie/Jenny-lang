@@ -1,0 +1,3 @@
+module h60_ffi_alias_def_site
+import h60_ffi_alias_def_site.lib
+pub fn main() -> i64 { assert(lib.pid(true, false) == 5); return 0 }

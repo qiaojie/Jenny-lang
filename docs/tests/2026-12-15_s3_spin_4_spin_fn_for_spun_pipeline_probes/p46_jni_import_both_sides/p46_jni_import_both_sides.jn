@@ -1,0 +1,5 @@
+module p46_jni_import_both_sides
+import p46_jni_import_both_sides.lib
+import p46_jni_import_both_sides.ma
+import p46_jni_import_both_sides.mb
+pub fn main() -> i64 { assert(lib.w(ma.P { x: 1 }) == 22); assert(lib.w(mb.P { x: 1 }) == 13); assert(lib.w(3) == 0 - 1); return 0 }

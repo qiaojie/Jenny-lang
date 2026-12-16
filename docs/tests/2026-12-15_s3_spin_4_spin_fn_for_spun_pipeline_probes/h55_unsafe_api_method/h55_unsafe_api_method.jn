@@ -1,0 +1,3 @@
+module h55_unsafe_api_method
+import h55_unsafe_api_method.lib
+pub fn main() -> i64 { val q: lib.Q = lib.Q { v: 1 }; val r: i64 = q.me(true); return r - 5 }

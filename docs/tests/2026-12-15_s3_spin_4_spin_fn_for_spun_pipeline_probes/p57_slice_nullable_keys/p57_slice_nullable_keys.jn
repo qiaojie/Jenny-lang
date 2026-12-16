@@ -1,0 +1,12 @@
+module p57_slice_nullable_keys
+
+struct W<T> { v: i64 }
+impl W<[][]? i64> { @spin fn tag<U>(self, x: U) -> i64 { return 10 } }
+impl W<[]? []i64> { @spin fn tag<U>(self, x: U) -> i64 { return 20 } }
+pub fn main() -> i64 {
+    val a: W<[][]? i64> = W<[][]? i64> { v: 1 }
+    val b: W<[]? []i64> = W<[]? []i64> { v: 2 }
+    assert(a.tag(0) == 10)
+    assert(b.tag(0) == 20)
+    return 0
+}

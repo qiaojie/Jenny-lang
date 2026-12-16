@@ -1,0 +1,6 @@
+```jenny_decl
+module p44_contract_call_jni_import_neg.lib
+import p44_contract_call_jni_import_neg.h
+pub @spin fn f<const N: i64>(x: i64) -> i64
+    requires h.ck(x, N)
+```

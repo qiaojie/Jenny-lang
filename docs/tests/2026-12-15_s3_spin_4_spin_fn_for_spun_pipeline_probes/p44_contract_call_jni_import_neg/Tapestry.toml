@@ -1,0 +1,3 @@
+[package]
+name = "p44_contract_call_jni_import_neg"
+version = "0.1.0"

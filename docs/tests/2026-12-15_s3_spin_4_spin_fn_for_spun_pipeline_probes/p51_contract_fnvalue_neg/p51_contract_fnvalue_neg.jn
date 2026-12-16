@@ -1,0 +1,3 @@
+module p51_contract_fnvalue_neg
+import p51_contract_fnvalue_neg.lib
+pub fn main() -> i64 { val f: fn(i64) -> i64 = lib.w; assert(f(5) == 5); return 0 }

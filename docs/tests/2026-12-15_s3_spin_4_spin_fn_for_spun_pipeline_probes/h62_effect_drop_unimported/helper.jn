@@ -1,0 +1,5 @@
+module helper
+import lib.{Res, mk}
+pub fn hold() -> void {
+    val r: Res = mk()
+}

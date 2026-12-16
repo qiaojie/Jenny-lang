@@ -1,0 +1,3 @@
+module h54_unsafe_api_cross_module
+import h54_unsafe_api_cross_module.lib
+pub fn main() -> i64 { val r: i64 = lib.w(true); return r - 5 }

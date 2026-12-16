@@ -1,0 +1,5 @@
+module p56_unsafe_api_masked.lib
+pub @spin fn w<T>(x: T) -> i64 { return 5 }
+impl Q {
+    pub @spin fn me<T>(self, x: T) -> i64 { return 5 }
+}

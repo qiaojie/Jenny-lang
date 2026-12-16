@@ -1,0 +1,4 @@
+[package]
+name = "h56_unsafe_api_fnvalue"
+version = "0.1.0"
+allow_effects = ["Unsafe"]

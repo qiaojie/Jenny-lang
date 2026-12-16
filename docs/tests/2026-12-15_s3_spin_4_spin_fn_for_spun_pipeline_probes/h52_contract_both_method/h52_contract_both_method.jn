@@ -1,0 +1,7 @@
+module h52_contract_both_method
+impl S {
+    pub @spin fn g<T>(self, t: T) -> i64
+        ensures result > 0
+    { return self.v }
+}
+pub fn main() -> i64 { val s = S { v: 5 }; assert(s.g(true) == 5); return 0 }

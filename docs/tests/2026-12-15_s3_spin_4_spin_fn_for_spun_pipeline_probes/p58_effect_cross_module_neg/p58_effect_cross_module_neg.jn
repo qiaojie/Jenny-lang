@@ -1,0 +1,3 @@
+module p58_effect_cross_module_neg
+import p58_effect_cross_module_neg.hp
+pub fn main() -> i64 { return hp.hold() - 5 }

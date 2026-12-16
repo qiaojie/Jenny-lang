@@ -1,0 +1,3 @@
+module p58_effect_cross_module_neg.hp
+import p58_effect_cross_module_neg.lib
+pub fn hold() -> i64 { val r: lib.R = lib.w(true); return r.v }

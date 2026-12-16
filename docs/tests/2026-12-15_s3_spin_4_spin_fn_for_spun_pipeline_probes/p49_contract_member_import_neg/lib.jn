@@ -1,0 +1,4 @@
+module p49_contract_member_import_neg.lib
+impl<E> V<E> {
+    pub @spin fn h<const B: i64, const A: i64>(mut self, x: E) -> i64 { self.v = x; return B }
+}

@@ -1,0 +1,2 @@
+module p45_reexport_same_name_type.re
+pub import p45_reexport_same_name_type.ma.{ P, K, g }

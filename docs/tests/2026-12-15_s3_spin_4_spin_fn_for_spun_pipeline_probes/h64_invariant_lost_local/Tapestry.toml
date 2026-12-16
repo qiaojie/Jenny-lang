@@ -1,0 +1,3 @@
+[package]
+name = "h64_invariant_lost_local"
+version = "0.1.0"

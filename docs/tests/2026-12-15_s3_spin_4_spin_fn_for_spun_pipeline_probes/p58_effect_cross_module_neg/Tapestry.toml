@@ -1,0 +1,4 @@
+[package]
+name = "p58_effect_cross_module_neg"
+version = "0.1.0"
+allow_effects = []

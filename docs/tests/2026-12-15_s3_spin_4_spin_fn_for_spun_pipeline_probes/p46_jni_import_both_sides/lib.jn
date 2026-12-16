@@ -1,0 +1,7 @@
+module p46_jni_import_both_sides.lib
+import p46_jni_import_both_sides.mb
+pub @spin fn w<U>(x: U) -> i64 {
+    @spin if U is ma.P { return ma.g(x.x) + mb.K }
+    else @spin if U is mb.P { return mb.g(x.x) + ma.K }
+    else { return 0 - 1 }
+}

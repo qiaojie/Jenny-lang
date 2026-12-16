@@ -1,0 +1,9 @@
+```jenny_decl
+module p49_contract_member_import_neg.lib
+pub struct V<T> { pub v: T }
+impl<T> V<T> {
+    pub @spin fn h<const A: i64, const B: i64>(mut self, x: T) -> i64
+        requires A < B
+        ensures result > A
+}
+```

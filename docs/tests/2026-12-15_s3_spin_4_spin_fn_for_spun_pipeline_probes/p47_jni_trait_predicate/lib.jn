@@ -1,0 +1,5 @@
+module p47_jni_trait_predicate.lib
+pub @spin fn w<U>(x: U) -> i64 {
+    @spin if U is Show2 { return x.sh() }
+    else { return 4 }
+}

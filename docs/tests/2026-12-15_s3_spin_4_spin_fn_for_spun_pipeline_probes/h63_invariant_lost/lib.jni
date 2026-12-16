@@ -1,0 +1,12 @@
+```jenny_decl
+module h63_invariant_lost.lib
+pub struct S {
+    pkg v: i64
+    invariant self.v > 0
+}
+impl S {
+    pub fn mk(x: i64) -> S
+    pub @spin fn set<T>(mut self, x: i64, t: T) -> i64
+        ensures result == x
+}
+```

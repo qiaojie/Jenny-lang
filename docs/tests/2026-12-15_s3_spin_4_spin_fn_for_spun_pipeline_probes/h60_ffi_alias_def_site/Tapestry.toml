@@ -1,0 +1,6 @@
+[package]
+name = "h60_ffi_alias_def_site"
+version = "0.1.0"
+allow_effects = ["Unsafe"]
+[ffi]
+c = { headers = ["libc.so"], effects = [] }

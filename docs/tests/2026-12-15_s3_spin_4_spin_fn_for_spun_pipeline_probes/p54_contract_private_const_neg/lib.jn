@@ -1,0 +1,3 @@
+module p54_contract_private_const_neg.lib
+impl P { const C: i64 = 3 }
+pub @spin fn viac<U>(x: U) -> i64 { return 1 }

@@ -1,0 +1,5 @@
+```jenny_decl
+module p47_jni_trait_predicate.lib
+pub trait Show2 { fn sh(self) -> i64 }
+pub @spin fn w<T>(x: T) -> i64
+```

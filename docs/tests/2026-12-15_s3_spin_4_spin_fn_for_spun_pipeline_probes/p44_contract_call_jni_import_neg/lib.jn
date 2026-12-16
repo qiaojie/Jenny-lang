@@ -1,0 +1,2 @@
+module p44_contract_call_jni_import_neg.lib
+pub @spin fn f<const Q: i64>(x: i64) -> i64 { return x + Q }

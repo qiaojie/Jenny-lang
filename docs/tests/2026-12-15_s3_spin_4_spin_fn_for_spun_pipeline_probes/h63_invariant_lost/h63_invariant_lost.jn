@@ -1,0 +1,3 @@
+module h63_invariant_lost
+import h63_invariant_lost.lib
+pub fn main() -> i64 { var s: lib.S = lib.S.mk(3); assert(s.set(0 - 5, true) == 0 - 5); return 0 }

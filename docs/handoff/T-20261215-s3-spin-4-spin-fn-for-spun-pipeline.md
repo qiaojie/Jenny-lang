@@ -313,3 +313,21 @@
   - 18 格返工三新增探针（改前基线 `eb5a14a6c` 实测 `14/18` 红灯，改后 **`18 / 18` PASS**）；`spin_template_tests.ts`：**`32 / 32` PASS**；`c99_diff --filter spin_template`：**`runtimeDiffPassed=2, failed=0`**（含新增 `G8:spin_template:paired_pkg` S7/S8 双端 64/32 对拍）；`E0114,E0115` `92/92`、`E0355,E0521` `48/48`、`E0104` `5/5`、`tsc --noEmit` 0 错、`bound_entry_guard` / `lower_import_guard` 0 违规；
   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**PASS**（`3602 条 × 5 遍 + CLI 抽检 16 条差异 0`，耗时 `562.6s`）；仓库 `.spun/` 残留目录 **`0`**；
   - 台账无需更新（`D493`、`buildTraitContractRebindOptions` 常量形参、`blueprint_signature.ts` `ser` 复合类型歧义均依 Q5 登记于任务日志需留意事项）；详述与 `FC-R9`～`FC-R11` 实测行号回填见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) §18。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收方与日期：** `claude-acceptance`，2026-12-16（第 4 轮，待验提交 `05024000`）
+- **报告：** [`2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md`](../tests/2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md)
+- **上轮问题：** S7、S8、F15～F17、B1～B3 都已修好，旧探针 89 格全部符合。
+- **新探针：** 新增 33 格，符合 18，不符 15；合计 122 格，符合 107。
+- **健全性缺陷 3 类（零诊断放行，普通 `fn` 对照都正常）：**
+  - **S9：** `.jn` 自己写了任意契约时，`.jni` 的公开契约整份失效。
+  - **S10：** `@unsafe_api` 的调用限制在跨模块或配对声明时失效，不报 `E0611`。
+  - **S11：** 结构体 `invariant` 在 `pub @spin fn` 方法上从不检查。
+- **其他必改：** F18（`is` 绑定越界遮蔽，误报 `E0347`）、F19（模板体用不了 C 导入别名）、F20（误报 `E0204`）、F21（未导入模块的析构效果漏报 `E0204`）；另有 1 处修法没有测试锁住（契约改写后传播 `declRefs`）。
+- **本轮改坏的部分：** 模板来源改为原始 `.jn` 后，原先由合并文件带来的属性和公开契约没有接上，`h50`、`h51`、`h55` 在上一轮提交上的表现与现在不同（详见报告 §3.1）。
+- **新登记台账：** `D494`～`D497`，均为基线既有，与本单独立。
+- **返工要求：** 先写结构方案，经用户确认后再编码。核心是一次性合并出完整的模板声明，实例只从它派生，并列出 `FnDecl` 每个字段的来源与合并规则。逐条清单见报告 §7。

@@ -1,0 +1,4 @@
+[package]
+name = "h55_unsafe_api_method"
+version = "0.1.0"
+allow_effects = ["Unsafe"]

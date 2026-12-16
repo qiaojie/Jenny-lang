@@ -1,0 +1,8 @@
+module p47_jni_trait_predicate
+import p47_jni_trait_predicate.lib
+struct S { v: i64 }
+impl lib.Show2 for S { fn sh(self) -> i64 { return self.v } }
+trait Show2 { fn sh(self) -> i64 }
+struct R { v: i64 }
+impl Show2 for R { fn sh(self) -> i64 { return self.v } }
+pub fn main() -> i64 { assert(lib.w(S { v: 9 }) == 9); assert(lib.w(R { v: 8 }) == 4); return 0 }

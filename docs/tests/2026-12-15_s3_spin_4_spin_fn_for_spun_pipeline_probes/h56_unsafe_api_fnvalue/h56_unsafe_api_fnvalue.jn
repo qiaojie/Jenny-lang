@@ -1,0 +1,3 @@
+module h56_unsafe_api_fnvalue
+import h56_unsafe_api_fnvalue.lib
+pub fn main() -> i64 { val f: fn(bool) -> i64 = lib.w; val r: i64 = f(true); return r - 5 }

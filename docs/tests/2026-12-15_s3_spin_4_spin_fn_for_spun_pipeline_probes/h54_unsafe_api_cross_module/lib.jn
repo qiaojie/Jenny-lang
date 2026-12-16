@@ -1,0 +1,8 @@
+module h54_unsafe_api_cross_module.lib
+pub struct Q { pub v: i64 }
+@unsafe_api("caller checks")
+pub @spin fn w<T>(x: T) -> i64 { return 5 }
+impl Q {
+    @unsafe_api("caller checks")
+pub @spin fn me<T>(self, x: T) -> i64 { return 5 }
+}

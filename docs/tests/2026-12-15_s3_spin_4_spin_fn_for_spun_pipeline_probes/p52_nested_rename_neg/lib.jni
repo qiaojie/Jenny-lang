@@ -1,0 +1,4 @@
+```jenny_decl
+module p52_nested_rename_neg.lib
+pub @spin fn w<const A: i64, const B: i64>(x: i64) -> i64
+```

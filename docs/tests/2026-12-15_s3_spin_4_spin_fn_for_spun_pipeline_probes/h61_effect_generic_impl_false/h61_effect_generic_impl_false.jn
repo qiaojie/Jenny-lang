@@ -1,0 +1,7 @@
+module h61_effect_generic_impl_false
+import lib.{Act, Pure}
+struct W<T> { inner: T }
+impl<T: Act> W<T> {
+    @spin fn run(self) -> i64 { return self.inner.act() }
+}
+pub fn main() -> i64 { val w: W<Pure> = W<Pure> { inner: Pure { v: 0 } }; return w.run() }

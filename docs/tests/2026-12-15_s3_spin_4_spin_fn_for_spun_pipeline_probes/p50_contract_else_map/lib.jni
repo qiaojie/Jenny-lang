@@ -1,0 +1,6 @@
+```jenny_decl
+module p50_contract_else_map.lib
+pub error E9 { Bad }
+pub @spin fn w<const A: i64, const B: i64>(x: i64) -> i64 ! E9
+    requires A < B else E9.Bad
+```

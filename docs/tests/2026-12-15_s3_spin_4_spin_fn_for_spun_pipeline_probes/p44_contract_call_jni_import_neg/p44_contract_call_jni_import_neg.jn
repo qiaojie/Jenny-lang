@@ -1,0 +1,3 @@
+module p44_contract_call_jni_import_neg
+import p44_contract_call_jni_import_neg.lib
+pub fn main() -> i64 { assert(lib.f<9>(5) == 14); return 0 }

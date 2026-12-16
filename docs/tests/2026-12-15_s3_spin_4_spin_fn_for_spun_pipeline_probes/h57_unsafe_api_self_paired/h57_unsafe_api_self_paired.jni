@@ -1,0 +1,6 @@
+```jenny_decl
+module h57_unsafe_api_self_paired
+@unsafe_api("caller checks")
+pub @spin fn w<T>(x: T) -> i64
+pub fn main() -> i64
+```

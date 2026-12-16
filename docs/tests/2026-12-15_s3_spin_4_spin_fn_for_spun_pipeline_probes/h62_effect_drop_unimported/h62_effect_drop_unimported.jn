@@ -1,0 +1,2 @@
+module h62_effect_drop_unimported
+pub fn main() -> i64 { return 0 }

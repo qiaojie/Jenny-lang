@@ -1,0 +1,8 @@
+[package]
+name = "h62_effect_drop_unimported"
+version = "0.1.0"
+allow_effects = []
+[modules]
+helper = { path = "helper.jn", vis = "pkg" }
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }

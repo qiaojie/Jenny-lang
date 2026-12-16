@@ -1,0 +1,3 @@
+module p56_unsafe_api_masked
+import p56_unsafe_api_masked.lib
+pub fn main() -> i64 { var r: i64 = 0; mask [Unsafe] { r = lib.w(true) }; return r - 5 }

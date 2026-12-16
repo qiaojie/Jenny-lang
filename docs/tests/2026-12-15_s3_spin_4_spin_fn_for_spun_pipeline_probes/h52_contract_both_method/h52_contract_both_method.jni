@@ -1,0 +1,9 @@
+```jenny_decl
+module h52_contract_both_method
+pub struct S { pub v: i64 }
+impl S {
+    pub @spin fn g<T>(self, t: T) -> i64
+        requires self.v > 10
+}
+pub fn main() -> i64
+```

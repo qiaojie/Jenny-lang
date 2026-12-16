@@ -1,0 +1,5 @@
+module p58_effect_cross_module_neg.lib
+import std.io
+pub struct R { pub v: i64 }
+impl R { pub fn drop(own self) -> void { io.println("d") } }
+pub @spin fn w<T>(x: T) -> R { return R { v: 5 } }
