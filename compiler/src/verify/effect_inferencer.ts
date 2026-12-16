@@ -1742,9 +1742,10 @@ function applyDropEff(node: FnNode, eff: DropEff, span: SourceSpan, what: string
 }
 
 /**
- * D498：入口模块中未被本遍 `[core, ...coreBps]` 覆盖的函数体（如配对单元检查 `.jni` 侧时的 `.jn` 实现体）：
+ * D498 / D499：入口模块中未被本遍 `[core, ...coreBps]` 覆盖的函数体（如配对单元检查 `.jni` 侧时的 `.jn` 实现体）：
  * 本遍未对其做定型与所有权检查，既无析构点事实也无 `instAt(gc.span)`，
- * 须由覆盖该体的一侧（`.jn` 遍）负责实例化，不得在本遍因缺失 `tyMapping` 触发 FC-5 伪保守展开。
+ * 不得在本遍按缺失 `tyMapping` 触发 FC-5 伪保守展开；完整的 `E0204`/`E0506` 与配对 `.jni` 默认体 `E0801`
+ * 均由覆盖 `.jn` 体的那一遍（`core = .jn, coreBps = [.jni]`）以完整效果集统一负责。
  */
 function isUncoveredEntryNode(node: FnNode, sigma: DropSigma | typeof NO_SIGMA): boolean {
   return (
@@ -1788,7 +1789,6 @@ function applyNodeDropFacts(node: FnNode, sigma: DropSigma | typeof NO_SIGMA, ta
 function backfillEntryInst(nodes: readonly FnNode[], entry: NonNullable<DropSigma["entry"]>): void {
   for (const n of nodes) {
     if (n.module !== entry.module) continue;
-    if (n.decl.body !== null && !entry.covered(n.decl.body.span)) continue;
     n.genericCalls.forEach((gc, i) => {
       if (gc.tyMapping !== undefined) return;
       const m = instTyMapping(gc.target, entry.instAt(gc.span));
@@ -1903,8 +1903,8 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
               const prevLen = n.full.length;
               addFullEdge(n, im, gc.span);
               if (n.full.length > prevLen) bcChanged = true;
-              // 返工 B3 / D498：选中的是继承的默认体——`Self` = 该类型形参的实参（未覆盖入口体无 tyMapping，留待覆盖侧处理）
-              if (!uncoveredEntry && linkTraitDefault(n, im, gc.span, gc.tyMapping?.get(bc.tpName))) bcChanged = true;
+              // 返工 B3：选中的是继承的默认体——`Self` = 该类型形参的实参
+              if (linkTraitDefault(n, im, gc.span, gc.tyMapping?.get(bc.tpName))) bcChanged = true;
             }
           } else if (mapped?.kind === "typeParam") {
             if (!n.boundCalls.some((x) => x.tpName === mapped.tpName && x.method === bc.method)) {

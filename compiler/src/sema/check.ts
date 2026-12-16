@@ -13,6 +13,7 @@ import type { CallInst, ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { NON_CHILD_KEYS, withStampRollback } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
+import type { DeclRef } from "../resolve/module_paths.ts";
 import { pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import { checkOwnership, type FlowImpl, type FnDropFacts } from "../verify/ownership_checker.ts";
@@ -20,6 +21,7 @@ import { skipMark, skipRollback } from "../verify/skip_audit.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls, checkPrivateInBlueprint } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
+import { buildIndex, type DeclIndex } from "../verify/decl_check/decl_index.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
@@ -225,7 +227,9 @@ export function checkModuleReport(
     }
   }
   const entryImplFilter = pkg !== null && pkg.entry !== null ? buildVisibleImplFilter(pkg, pkg.entry) : undefined;
-  // 本模块配对 .jni 中带默认方法体的 TraitDecl（仅抽取 TraitDecl 默认体检查 K1-I0 与推导 FlowImpl，不泄漏也不重报 .jni 其余声明诊断）
+  // 本模块配对 .jni 中带默认方法体的 TraitDecl（仅抽取 TraitDecl 默认体检查 K1-I0 与推导 FlowImpl，不泄漏也不重报 .jni 其余声明诊断；
+  // 含循环/函数规约的配对蓝图同时记录其解析与声明索引，在下方 inferEffects 产出本遍完整效果集后一并做 E0801 纯度检查，关 D498/D499）
+  const bpSpecTargets: { readonly bp: CoreModuleFile; readonly idx: DeclIndex; readonly declRefs: ReadonlyMap<object, DeclRef> }[] = [];
   for (const bp of coreBps) {
     if (!hasTraitDefaultBody(bp)) continue;
     const bpRes = resolveModule(bp, [], loadedModules, scope);
@@ -239,6 +243,13 @@ export function checkModuleReport(
     for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
     for (const d of bpOwn.diagnostics) depBpOwnDiags.push(d);
     entryFacts.push(...bpOwn.dropFacts);
+    if (hasSpecClauses(bp)) {
+      bpSpecTargets.push({
+        bp,
+        idx: bpIdx ?? buildIndex([bp, ...externalDecls], pkgLabels, nameFiles, entryImplFilter, effectivePtrBytes),
+        declRefs: bpRes.declRefs,
+      });
+    }
   }
   // D133 设计卡 §10.2：补齐遍——导入闭包之外的模块（清单登记未导入的、未导入的 std 子模块）各取一遍析构点事实。
   // 诊断丢弃、skip() 回滚、FlowImpl 写进副本。模块状态供推导器把缺事实的节点归类（FC-2 / FC-3）。
@@ -435,15 +446,27 @@ export function checkModuleReport(
     checkSingleFileMaskGrant: pkg === null,
   });
 
-  // FVM-1（P-41 / R01 §3.1 / R05 §2.2）：循环 invariant / decreases 与函数 decreases 纯度检查（E0801）
-  const specPurityEffects = effects ?? (hasSpecClauses(core) ? inferSingle(core) : undefined);
-  const specPurityDiags = checkSpecPurity({
-    file: core,
-    idx: declRes.idx,
-    declRefs: resolved.declRefs,
-    effects: specPurityEffects,
-    pkg,
-  });
+  // FVM-1 / D498 / D499（P-41 / R01 §3.1 / R05 §2.2）：循环 invariant / decreases 与函数 decreases 纯度检查（E0801）；
+  // 对带默认方法体的配对 .jni 蓝图同样以本遍完整 effects 检查纯度（.jn 遍同时覆盖 .jn 实现体与 .jni 默认体，避免 .jni 遍效果集缺析构事实而漏报）
+  const specPurityEffects = effects ?? (hasSpecClauses(core) || bpSpecTargets.length > 0 ? inferSingle(core) : undefined);
+  const specPurityDiags = [
+    ...checkSpecPurity({
+      file: core,
+      idx: declRes.idx,
+      declRefs: resolved.declRefs,
+      effects: specPurityEffects,
+      pkg,
+    }),
+    ...bpSpecTargets.flatMap((t) =>
+      checkSpecPurity({
+        file: t.bp,
+        idx: t.idx,
+        declRefs: t.declRefs,
+        effects: specPurityEffects,
+        pkg,
+      }),
+    ),
+  ];
 
   const rawDiags: SemaDiagnostic[] = [
     ...spinDiags,
