@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：abc59793
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 12h29m（Agent 7h5m + 测试 5h23m）；消耗：agy 8.43M · claude 20.99M ($19.40)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：54b2ac39
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 14h21m（Agent 8h46m + 测试 5h35m）；消耗：agy 8.43M · claude 31.64M ($28.64)
 
 ## 状态迁移
 
@@ -39,6 +39,7 @@
 | 2026-12-16 12:08:05 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q6：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-16 12:56:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 70f7940d |
 | 2026-12-16 12:57:19 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
+| 2026-12-16 15:25:29 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md |
 
 ## 主控实测
 
@@ -46,13 +47,13 @@
 - verify：通过 @e01385f1（第 1 次，2185.9s；regress 52/52）
 - 预检分步耗时：preflight 29s · regress --catalog 1s；合计 29s
 - preflight：退出码 0；regress 52/52（复用 e01385f1）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 7m53s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m27s · fuzz --gc-fault 40s；合计 10m5s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 9m13s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m39s · fuzz --gc-fault 47s；合计 11m44s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
-- impact_scan：可比 6312 个，预测外 0 处
-- fuzz：种子 1003334005，健全性缺陷 0/0
-- fuzz_gc_fault：种子 1003334006，健全性缺陷 0/0
-- regress --full：52/52（全量复用 PREFLIGHT 在 35c3eb45 上的实测；E16x --full 本次实跑通过）
+- impact_scan：可比 6311 个，预测外 0 处
+- fuzz：种子 1003334007，健全性缺陷 0/0
+- fuzz_gc_fault：种子 1003334008，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 e01385f1 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -79,3 +80,4 @@
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗时在逐格起进程。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】单文件蜕变测试照不出“声明信息没跟到实例”这类缺陷，因为它们多数只在 .jni/.jn 配对或跨模块时出现。已补多文件版脚本 meta_spin_pkg.ts，建议涉及展开、合并的切片从首轮就跑。
