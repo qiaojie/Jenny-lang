@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
@@ -23,7 +23,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261216-front-r0-ledger-stdmath | R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e：本单 T-20261216-front | 低 | 待处理 | [issues/T-20261216-front-r0-ledger-stdmath.md](issues/T-20261216-front-r0-ledger-stdmath.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261216-front-r0-ledger-stdmath | 范围变更：R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e | 待拍板 | — | [decisions/T-20261216-front-r0-ledger-stdmath_Q1.md](decisions/T-20261216-front-r0-ledger-stdmath_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -58,7 +58,13 @@
 ### 附 3：实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261216-front-r0-ledger-stdmath · 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷
+
+#### 步骤 1：编码与自检（待用户裁定）（2026-12-16 18:21:16 +09:00）
+
+- **做了什么**：前端重构 R0 本单要做的事已经全部完成：std.math 里 max_i64 写反的契约已先红后绿修好并双端跑通，D493 到 D497 五条台账和复现探针也已全部迁回并核实复现。不过在跑主控全量回归 verify 时，52 项里过了 51 项，唯一卡住的是主干原本就带的一条老毛病——D491 留下的 32 位双端用例在这台 x86_64 机器上撞上了还没修的 D488（之前 T25 临时绕过了 D487，但漏掉了同样写法的新增用例 D491），我们在未改动的 develop 基线上也百分百复现了同一报错。因为去改回归测试脚本或加临时绕过超出了本单范围，我先按规矩停下来请您拍板：是在本单里顺手把这条用例一并纳入临时绕过直接推过去，还是先暂停本单、单独把主干这条基线卡点清掉再继续。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m4s · 测试耗时 32m42s · Token 217.1k（in 186.7k / out 30.4k / think 13.0k / cache 3.78M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261216-front-r0-ledger-stdmath.md](../../../log/tasks/T-20261216-front-r0-ledger-stdmath.md) · [docs/handoff/T-20261216-front-r0-ledger-stdmath.md](../../../handoff/T-20261216-front-r0-ledger-stdmath.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -66,9 +72,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-front-r0-ledger-stdmath · 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（范围变更：R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e）。
+- **总耗时拆解**：总 38m46s（Agent 6m4s + 测试 32m42s）
+- **累计 Token 与费用**：agy 217.1k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r0-ledger-stdmath.md) · [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [详细流水](runs/T-20261216-front-r0-ledger-stdmath.md)
 - **需你留意的任务事项**：无。
 
