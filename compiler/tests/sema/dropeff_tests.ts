@@ -434,9 +434,12 @@ test("D498 配对模块双侧检查：未被本遍覆盖的入口 .jn 函数体�
   assert.deepEqual(allCodesOf(join(corpus, "E0204/E0204-P32/sub.jni")), [], "E0204-P32/sub.jni 不应假报 E0204");
   assert.deepEqual(allCodesOf(join(corpus, "E0204/E0204-P32/case.jn")), [], "E0204-P32/case.jn 应零诊断");
 
-  // 2) 自建配对 trait 默认体 + 泛型算符正反例（覆盖 .jn 与 .jni 双入口方向）
-  const dir = mkdtempSync(join(tmpdir(), "jenny-d498-"));
-  try {
+  // 2) 自建配对 trait 默认体 + 泛型算符正反例（独立包目录隔离，覆盖 .jn 与 .jni 双入口方向）
+  const makePkg = (
+    name: string,
+    extraFiles: Record<string, string>,
+  ): string => {
+    const dir = mkdtempSync(join(tmpdir(), `jenny-d498-${name}-`));
     const libDir = join(dir, "lib");
     const trDir = join(dir, "tr");
     writeFileSync(
@@ -459,49 +462,48 @@ test("D498 配对模块双侧检查：未被本遍覆盖的入口 .jn 函数体�
       join(trDir, "pkg.jni"),
       "```jenny_decl\nmodule tr\npub trait Sink { fn consume(own self) -> void { } }\n```\n",
     );
+    for (const [k, v] of Object.entries(extraFiles)) writeFileSync(join(dir, k), v);
+    return dir;
+  };
 
-    // 2a) 正例：配对的 ok.jni + ok.jn，WP 无钩子调用 trait 默认体 w.consume()，双方向均零错误
-    const okJn = join(dir, "ok.jn");
-    const okJni = join(dir, "ok.jni");
-    writeFileSync(okJni, "```jenny_decl\nmodule ok\npub fn root() -> void\n```\n");
-    writeFileSync(
-      okJn,
-      `module ok\nimport lib.{Res, mk}\nimport tr.{Sink}\nstruct WP { n: i64 }\nimpl Sink for WP {}\npub fn root() -> void {\n  val w: WP = WP { n: 1 }\n  w.consume()\n}\n`,
-    );
-    assert.deepEqual(allCodesOf(okJn), [], "配对 ok.jn 继承默认体且 Self=WP 无钩子不应假报 E0204");
-    assert.deepEqual(allCodesOf(okJni), [], "配对 ok.jni 继承默认体且 Self=WP 无钩子不应假报 E0204");
-
-    // 2b) 反例（健全性守卫）：配对的 bad.jni + bad.jn，WR 含带 IO 析构钩子的 Res，调用 w.consume() 双方向都必须报 E0204/E0506
-    const badJn = join(dir, "bad.jn");
-    const badJni = join(dir, "bad.jni");
-    writeFileSync(badJni, "```jenny_decl\nmodule bad\npub fn root() -> void\n```\n");
-    writeFileSync(
-      badJn,
-      `module bad\nimport lib.{Res, mk}\nimport tr.{Sink}\nstruct WR { r: Res }\nimpl Sink for WR {}\npub fn root() -> void {\n  val w: WR = WR { r: mk() }\n  w.consume()\n}\n`,
-    );
-    assert.ok(allCodesOf(badJn).some((c) => c.startsWith("E0204") || c.startsWith("E0506")), "配对 bad.jn 真实 IO 析构违例必须报错");
-    assert.ok(allCodesOf(badJni).some((c) => c.startsWith("E0204") || c.startsWith("E0506")), "配对 bad.jni 真实 IO 析构违例必须报错");
-
-    // 2c) 泛型算符反例（健全性守卫）：配对的 bad_op.jni + bad_op.jn 实例化 Cell<Res> 算符 +，双方向都必须报 E0204
-    writeFileSync(
-      join(dir, "util.jni"),
-      "```jenny_decl\nmodule util\nimport lib.{Res}\npub struct Cell<T> { v: i64 }\nimpl<T: NonView> Cell<T> { @operator(\"+\") pub fn add(self, o: Cell<T>) -> Cell<T> }\npub fn mkc() -> Cell<Res>\n```\n",
-    );
-    writeFileSync(
-      join(dir, "util.jn"),
-      `module util\nimport lib.{Res}\nimpl<T: NonView> Cell<T> {\n  @operator("+") pub fn add(self, o: Cell<T>) -> Cell<T> { val w: Vec<T> = Vec.new()\n    return Cell { v: 1 } }\n}\npub fn mkc() -> Cell<Res> { return Cell { v: 1 } }\n`,
-    );
-    const badOpJn = join(dir, "bad_op.jn");
-    const badOpJni = join(dir, "bad_op.jni");
-    writeFileSync(badOpJni, "```jenny_decl\nmodule bad_op\npub fn go() -> i64\n```\n");
-    writeFileSync(
-      badOpJn,
-      `module bad_op\nimport lib.{Res}\nimport util.{Cell, mkc}\npub fn go() -> i64 {\n  val a: Cell<Res> = mkc()\n  val b: Cell<Res> = mkc()\n  val c: Cell<Res> = a + b\n  return c.v\n}\n`,
-    );
-    assert.ok(allCodesOf(badOpJn).some((c) => c.startsWith("E0204")), "配对 bad_op.jn 真实 Cell<Res> 算符违例必须报 E0204");
-    assert.ok(allCodesOf(badOpJni).some((c) => c.startsWith("E0204")), "配对 bad_op.jni 真实 Cell<Res> 算符违例必须报 E0204");
+  // 2a) 正例：配对的 ok.jni + ok.jn，WP 无钩子调用 trait 默认体 w.consume()，双方向均零错误
+  const okDir = makePkg("ok", {
+    "ok.jni": "```jenny_decl\nmodule ok\npub fn root() -> void\n```\n",
+    "ok.jn": `module ok\nimport lib.{Res, mk}\nimport tr.{Sink}\nstruct WP { n: i64 }\nimpl Sink for WP {}\npub fn root() -> void {\n  val w: WP = WP { n: 1 }\n  w.consume()\n}\n`,
+  });
+  try {
+    assert.deepEqual(allCodesOf(join(okDir, "ok.jn")), [], "配对 ok.jn 继承默认体且 Self=WP 无钩子不应假报 E0204");
+    assert.deepEqual(allCodesOf(join(okDir, "ok.jni")), [], "配对 ok.jni 继承默认体且 Self=WP 无钩子不应假报 E0204");
   } finally {
     resetCompilerState();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(okDir, { recursive: true, force: true });
+  }
+
+  // 2b) 反例（健全性守卫）：配对的 bad.jni + bad.jn，WR 含带 IO 析构钩子的 Res，调用 w.consume() 双方向都必须报 E0204/E0506
+  const badDir = makePkg("bad", {
+    "bad.jni": "```jenny_decl\nmodule bad\npub fn root() -> void\n```\n",
+    "bad.jn": `module bad\nimport lib.{Res, mk}\nimport tr.{Sink}\nstruct WR { r: Res }\nimpl Sink for WR {}\npub fn root() -> void {\n  val w: WR = WR { r: mk() }\n  w.consume()\n}\n`,
+  });
+  try {
+    assert.ok(allCodesOf(join(badDir, "bad.jn")).some((c) => c.startsWith("E0204") || c.startsWith("E0506")), "配对 bad.jn 真实 IO 析构违例必须报错");
+    assert.ok(allCodesOf(join(badDir, "bad.jni")).some((c) => c.startsWith("E0204") || c.startsWith("E0506")), "配对 bad.jni 真实 IO 析构违例必须报错");
+  } finally {
+    resetCompilerState();
+    rmSync(badDir, { recursive: true, force: true });
+  }
+
+  // 2c) 泛型算符反例（健全性守卫）：独立包配对 bad_op.jni + bad_op.jn 实例化 Cell<Res> 算符 +，双方向都必须报 E0204
+  const badOpDir = makePkg("badop", {
+    "util.jni": "```jenny_decl\nmodule util\nimport lib.{Res}\npub struct Cell<T> { v: i64 }\nimpl<T: NonView> Cell<T> { @operator(\"+\") pub fn add(self, o: Cell<T>) -> Cell<T> }\npub fn mkc() -> Cell<Res>\n```\n",
+    "util.jn": `module util\nimport lib.{Res}\nimpl<T: NonView> Cell<T> {\n  @operator("+") pub fn add(self, o: Cell<T>) -> Cell<T> { val w: Vec<T> = Vec.new()\n    return Cell { v: 1 } }\n}\npub fn mkc() -> Cell<Res> { return Cell { v: 1 } }\n`,
+    "bad_op.jni": "```jenny_decl\nmodule bad_op\npub fn go() -> i64\n```\n",
+    "bad_op.jn": `module bad_op\nimport lib.{Res}\nimport util.{Cell, mkc}\npub fn go() -> i64 {\n  val a: Cell<Res> = mkc()\n  val b: Cell<Res> = mkc()\n  val c: Cell<Res> = a + b\n  return c.v\n}\n`,
+  });
+  try {
+    assert.ok(allCodesOf(join(badOpDir, "bad_op.jn")).some((c) => c.startsWith("E0204")), "配对 bad_op.jn 真实 Cell<Res> 算符违例必须报 E0204");
+    assert.ok(allCodesOf(join(badOpDir, "bad_op.jni")).some((c) => c.startsWith("E0204")), "配对 bad_op.jni 真实 Cell<Res> 算符违例必须报 E0204");
+  } finally {
+    resetCompilerState();
+    rmSync(badOpDir, { recursive: true, force: true });
   }
 });
