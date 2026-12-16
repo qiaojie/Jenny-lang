@@ -2,7 +2,7 @@
 // 走 checkModuleReport 真实路径：入口按 CLI 同口径另解析一份语法树（与包内入口语法树不是同一对象），σ 按位置键对上
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
@@ -416,4 +416,92 @@ pub fn use_clock() -> i64 {
   const pkgWide = buildStdMemPkg(src, ["IO"], ["IO"]);
   const effWide = inferEffects(pkgWide, NO_SIGMA);
   assert.deepEqual(effWide.diags, []);
+});
+
+test("D498 配对模块双侧检查：未被本遍覆盖的入口 .jn 函数体不因缺 instByPos 触发 FC-5 假报 E0204，且真实违例双方向均照报", () => {
+  const corpus = join(dirname(fileURLToPath(import.meta.url)), "..", "spec_corpus");
+  const allCodesOf = (filePath: string): string[] => {
+    resetCompilerState();
+    const r = checkFile(filePath, false);
+    const out: string[] = [];
+    for (const s of r.current.segs) for (const d of s.diagnostics) if (d.code !== null) out.push(d.code);
+    for (const p of r.paired) if (p.diag.code !== null) out.push(p.diag.code);
+    return out;
+  };
+
+  // 1) E0204-P32/sub.jn 与 sub.jni 双向直检：Cell<i64> 算符调用均须零错误（修复前两方向均假报 E0204）
+  assert.deepEqual(allCodesOf(join(corpus, "E0204/E0204-P32/sub.jn")), [], "E0204-P32/sub.jn 不应假报 E0204");
+  assert.deepEqual(allCodesOf(join(corpus, "E0204/E0204-P32/sub.jni")), [], "E0204-P32/sub.jni 不应假报 E0204");
+  assert.deepEqual(allCodesOf(join(corpus, "E0204/E0204-P32/case.jn")), [], "E0204-P32/case.jn 应零诊断");
+
+  // 2) 自建配对 trait 默认体 + 泛型算符正反例（覆盖 .jn 与 .jni 双入口方向）
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d498-"));
+  try {
+    const libDir = join(dir, "lib");
+    const trDir = join(dir, "tr");
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\nallow_effects = []\n\n[dependencies]\nlib = { path = "lib", allow_effects = ["IO"] }\ntr = { path = "tr", allow_effects = [] }\n`,
+    );
+    mkdirSync(libDir, { recursive: true });
+    mkdirSync(trDir, { recursive: true });
+    writeFileSync(join(libDir, "Tapestry.toml"), `[package]\nname = "lib"\nallow_effects = ["IO"]\n`);
+    writeFileSync(
+      join(libDir, "pkg.jni"),
+      "```jenny_decl\nmodule lib\npub struct Res { fd: i64 }\nimpl Res { pub fn drop(own self) -> void }\npub fn mk() -> Res\n```\n",
+    );
+    writeFileSync(
+      join(libDir, "pkg.jn"),
+      `module lib\nimport std.io\nimpl Res {\n  pub fn drop(own self) -> void { io.println("x") }\n}\npub fn mk() -> Res { return Res { fd: 1 } }\n`,
+    );
+    writeFileSync(join(trDir, "Tapestry.toml"), `[package]\nname = "tr"\nallow_effects = []\n`);
+    writeFileSync(
+      join(trDir, "pkg.jni"),
+      "```jenny_decl\nmodule tr\npub trait Sink { fn consume(own self) -> void { } }\n```\n",
+    );
+
+    // 2a) 正例：配对的 ok.jni + ok.jn，WP 无钩子调用 trait 默认体 w.consume()，双方向均零错误
+    const okJn = join(dir, "ok.jn");
+    const okJni = join(dir, "ok.jni");
+    writeFileSync(okJni, "```jenny_decl\nmodule ok\npub fn root() -> void\n```\n");
+    writeFileSync(
+      okJn,
+      `module ok\nimport lib.{Res, mk}\nimport tr.{Sink}\nstruct WP { n: i64 }\nimpl Sink for WP {}\npub fn root() -> void {\n  val w: WP = WP { n: 1 }\n  w.consume()\n}\n`,
+    );
+    assert.deepEqual(allCodesOf(okJn), [], "配对 ok.jn 继承默认体且 Self=WP 无钩子不应假报 E0204");
+    assert.deepEqual(allCodesOf(okJni), [], "配对 ok.jni 继承默认体且 Self=WP 无钩子不应假报 E0204");
+
+    // 2b) 反例（健全性守卫）：配对的 bad.jni + bad.jn，WR 含带 IO 析构钩子的 Res，调用 w.consume() 双方向都必须报 E0204/E0506
+    const badJn = join(dir, "bad.jn");
+    const badJni = join(dir, "bad.jni");
+    writeFileSync(badJni, "```jenny_decl\nmodule bad\npub fn root() -> void\n```\n");
+    writeFileSync(
+      badJn,
+      `module bad\nimport lib.{Res, mk}\nimport tr.{Sink}\nstruct WR { r: Res }\nimpl Sink for WR {}\npub fn root() -> void {\n  val w: WR = WR { r: mk() }\n  w.consume()\n}\n`,
+    );
+    assert.ok(allCodesOf(badJn).some((c) => c.startsWith("E0204") || c.startsWith("E0506")), "配对 bad.jn 真实 IO 析构违例必须报错");
+    assert.ok(allCodesOf(badJni).some((c) => c.startsWith("E0204") || c.startsWith("E0506")), "配对 bad.jni 真实 IO 析构违例必须报错");
+
+    // 2c) 泛型算符反例（健全性守卫）：配对的 bad_op.jni + bad_op.jn 实例化 Cell<Res> 算符 +，双方向都必须报 E0204
+    writeFileSync(
+      join(dir, "util.jni"),
+      "```jenny_decl\nmodule util\nimport lib.{Res}\npub struct Cell<T> { v: i64 }\nimpl<T: NonView> Cell<T> { @operator(\"+\") pub fn add(self, o: Cell<T>) -> Cell<T> }\npub fn mkc() -> Cell<Res>\n```\n",
+    );
+    writeFileSync(
+      join(dir, "util.jn"),
+      `module util\nimport lib.{Res}\nimpl<T: NonView> Cell<T> {\n  @operator("+") pub fn add(self, o: Cell<T>) -> Cell<T> { val w: Vec<T> = Vec.new()\n    return Cell { v: 1 } }\n}\npub fn mkc() -> Cell<Res> { return Cell { v: 1 } }\n`,
+    );
+    const badOpJn = join(dir, "bad_op.jn");
+    const badOpJni = join(dir, "bad_op.jni");
+    writeFileSync(badOpJni, "```jenny_decl\nmodule bad_op\npub fn go() -> i64\n```\n");
+    writeFileSync(
+      badOpJn,
+      `module bad_op\nimport lib.{Res}\nimport util.{Cell, mkc}\npub fn go() -> i64 {\n  val a: Cell<Res> = mkc()\n  val b: Cell<Res> = mkc()\n  val c: Cell<Res> = a + b\n  return c.v\n}\n`,
+    );
+    assert.ok(allCodesOf(badOpJn).some((c) => c.startsWith("E0204")), "配对 bad_op.jn 真实 Cell<Res> 算符违例必须报 E0204");
+    assert.ok(allCodesOf(badOpJni).some((c) => c.startsWith("E0204")), "配对 bad_op.jni 真实 Cell<Res> 算符违例必须报 E0204");
+  } finally {
+    resetCompilerState();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

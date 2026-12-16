@@ -155,6 +155,7 @@
 | [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 开放 | 待排期 |
 | [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D497**](#d497) | `.jni` / `.jn` 签名比对的类型序列化有歧义：`[]? i64`（可空切片）与 `[](i64?)`（元素可空）序列化后相同，漏报 `E0114` | `S3-Spin-4` 第 4 轮复核（基线既有） | frontend/blueprint_signature.ts | 🔴 Major | 开放 | 待排期 |
+| [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts（`isUncoveredEntryNode` 守卫） | 🟡 Minor | 待验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（按 Q1=A 根治，待独立验收） |
 
 ## 条目详情
 
@@ -2149,6 +2150,20 @@
   - 开放（2026-12-16 `claude-acceptance` 登记）
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
+### D498
+
+> **配对模块双侧检查时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts` 误按缺失 `tyMapping` 触发 FC-5 假报 `E0204`**
+
+- **来源**：`T-20261216-front-r1-1-pkg-jni-stubs` 实施期 `verify` 实测（`E49` T12 `p1a_lower_tests` → `E0204-P32/sub.jn`）及 525 例对拍（`E0506-P2/case.jn`）；基线既有缺陷（此前因该两文件无配对 `.jni` 未触发 `checkPairedSide`）
+- **归属**：`compiler/src/verify/effect_inferencer.ts`（`applyNodeDropFacts` 已以 `sigma.entry.covered(body.span)` 跳过未覆盖入口函数体，但 `backfillEntryInst`、`instantiateDropCalls` 与 `linkTraitDefault` 遗漏同一守卫）
+- **运行违例**：否（保守误拒：对无副作用的纯 `Cell<i64>` 算符调用或无钩子 `WP` 继承默认体假报 `E0204_EFFECT_GRANT_VIOLATION`）
+- **现象**：对配对模块运行 `jenny check sub.jn`（经 `check_file.ts#checkPairedSide` 复查 `sub.jni`）或直接运行 `jenny check sub.jni` 时，`.jni` 遍的 `instByPos` 不含 `.jn` 函数体内的 `inst.call`/`inst.opCall`；`inferEffects` 仍对 `pkg.entry` 的 `.jn` 函数体执行 `instantiateDropCalls`，命中 `mapped === undefined` 后走 FC-5 保守展开 `eff.any = true`，将同包依赖中无关类型（如 `lib.io.Res.drop`）的 `IO` 副作用错误归罪于 `sub.jn:7:24`（`a + b`）
+- **复现**：`cd compiler && node src/jenny.ts check tests/spec_corpus/E0204/E0204-P32/sub.jn` 与 `sub.jni`（修复前双方向均报 `E0204`，`E49` T12 `p1a_lower_tests` 62/63 失败）
+- **修法 / 关闭条件**：在 `compiler/src/verify/effect_inferencer.ts` 抽取单一守卫 `isUncoveredEntryNode(node, sigma)`，统一对齐 `applyNodeDropFacts`、`backfillEntryInst`、`instantiateDropCalls` 与 `linkTraitDefault` 对未覆盖入口函数体的跳过口径（覆盖该体的 `.jn` 遍照常以完整 `instByPos` 检查并保留真实 FC-5 兜底）；在 `compiler/tests/sema/dropeff_tests.ts` 补齐泛型算符与 trait 默认体双方向（`.jn` / `.jni`）正反例回归锁，全量回归与撤回变异通过后关闭
+- **状态轨迹**：
+  - 开放（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 实测发现并依 `ledger_seq.ts alloc` 领号；用户决策 Q1 选 A 批准随本单根治）
+  - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 在 `compiler/src/verify/effect_inferencer.ts` 统一 `isUncoveredEntryNode` 根本解决，补齐 `dropeff_tests.ts` 双方向正反例锁）
 
 ## 临时措施
 

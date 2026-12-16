@@ -11,6 +11,12 @@
       "task_id": "T-20261216-front-r0-ledger-stdmath",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-16T10:12:31.887Z"
+    },
+    {
+      "seed": 889837001,
+      "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-16T12:28:00.000Z"
     }
   ]
 }
