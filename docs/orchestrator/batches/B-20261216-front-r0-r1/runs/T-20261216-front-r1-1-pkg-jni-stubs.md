@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-front-r0-r1
-- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：afd79733
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h48m（Agent 1h18m + 测试 1h29m）；消耗：agy 1.44M · claude 3.01M ($2.96)
+- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：b78328fc
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h49m（Agent 1h18m + 测试 1h30m）；消耗：agy 1.44M · claude 3.01M ($2.96)
 
 ## 状态迁移
 
@@ -20,14 +20,15 @@
 | 2026-12-16 22:06:43 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r1-1-pkg-jni-stubs |
 | 2026-12-16 22:37:57 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-16 23:18:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 265d83ec |
+| 2026-12-16 23:19:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r1-1-pkg-jni-stubs |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m5s · regress 23m21s · regress --catalog 0s；合计 28m26s
 - verify：通过 @b38d79af（第 1 次，1706.6s；regress 52/52）
-- 预检分步耗时：preflight 23s · regress --catalog 0s；合计 24s
-- preflight：退出码 0；regress 52/52（复用 36606792）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 22s · regress --catalog 0s；合计 23s
+- preflight：退出码 0；regress 52/52（复用 b38d79af）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full --fast） 3m16s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m21s；合计 4m42s
 - regress --full --fast：52/52（全量复用 PREFLIGHT 在 36606792 上的实测；E16x --full --fast 本次实跑通过）
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
