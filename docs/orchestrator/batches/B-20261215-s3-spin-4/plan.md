@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -44,7 +44,7 @@
 | Q03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f） | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md) |
 | Q04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 2 轮验收仍有健全性缺陷（2 个） | 已拍板 | 选 A：已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_s | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md) |
 | Q05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 3 轮验收仍有健全性缺陷（2 个） | 已拍板 | 选 A：已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_revi | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md) |
-| Q06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md) |
+| Q06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -210,6 +210,12 @@
 - **做了什么**：返工三所有 @spin fn 改动已完成，89 个独立留出探针、32 项专项测试和双端 C99 64/32 对拍已全部通过，patch_census 七列全零增量。但在提交态 verify 预检中，F17 修复复合类型键碰撞后，因为蓝图签名检查复用了同一个键生成函数，顺带修掉了既有语料 E0104-N2 里原本漏报的一条 E0115（.jn 多写的 pub fn 未在 .jni 声明），导致 impact_scan 拦截了这 1 组预测外变化。推荐选 A 认可该正确修复并更新 E0104-N2 期望后一次收官，或选 B 暂留兼容开关保持既有语料不动。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m38s · 测试耗时 7m53s · Token 476.0k（in 372.3k / out 103.7k / think 40.6k / cache 14.64M） · 8 轮
 - **相关产出**：[docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 25：人工决策 Q6（选 A）（2026-12-16 12:08:05 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -217,7 +223,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：当前等待你拍板（预测外影响：完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 11h40m（Agent 6h53m + 测试 4h46m）
 - **累计 Token 与费用**：agy 8.36M · claude 20.99M ($19.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
