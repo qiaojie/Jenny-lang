@@ -508,7 +508,7 @@ test("D498 配对模块双侧检查：未被本遍覆盖的入口 .jn 函数体�
   }
 });
 
-test("D498/D499 返工锁：.jni trait 默认体循环规约在 .jn 遍按完整效果集查 E0801（泛型析构 H01 / 纯泛型对照 H02 / 直接钩子 H06 双入口对称）", () => {
+test("D498/D499 返工锁：.jni 各段（jenny_decl 默认体与 jenny_test 测试块）循环规约统一按 .jn 遍完整效果集查 E0801（H01/H02/H06/H10/H11/H12 双入口对称）", () => {
   const shortCodesOf = (filePath: string): string[] => {
     resetCompilerState();
     const r = checkFile(filePath, false);
@@ -518,8 +518,46 @@ test("D498/D499 返工锁：.jni trait 默认体循环规约在 .jn 遍按完整
     return [...new Set(out)].sort();
   };
 
+  const defaultBodyJni = [
+    "```jenny_decl",
+    "module case",
+    "",
+    "pub fn pred(x: i64) -> bool",
+    "pub trait Loop {",
+    "  fn go(self, n: i64) -> i64 {",
+    "    var i: i64 = 0",
+    "    while i < n invariant pred(i) {",
+    "      i = i + 1",
+    "    }",
+    "    return i",
+    "  }",
+    "}",
+    "```",
+    "",
+  ].join("\n");
+
+  const testBlockJni = [
+    "```jenny_decl",
+    "module case",
+    "",
+    "pub fn pred(x: i64) -> bool",
+    "```",
+    "",
+    "```jenny_test",
+    'test "loop spec" {',
+    "  var i: i64 = 0",
+    "  while i < 3 invariant pred(i) {",
+    "    i = i + 1",
+    "  }",
+    "  assert(i == 3)",
+    "}",
+    "```",
+    "",
+  ].join("\n");
+
   const runCase = (
     name: string,
+    caseJni: string,
     caseJn: string,
     allowEffects: string,
   ): { readonly jn: string[]; readonly jni: string[] } => {
@@ -542,26 +580,7 @@ test("D498/D499 返工锁：.jni trait 默认体循环规约在 .jn 遍按完整
       );
       const jniPath = join(dir, "case.jni");
       const jnPath = join(dir, "case.jn");
-      writeFileSync(
-        jniPath,
-        [
-          "```jenny_decl",
-          "module case",
-          "",
-          "pub fn pred(x: i64) -> bool",
-          "pub trait Loop {",
-          "  fn go(self, n: i64) -> i64 {",
-          "    var i: i64 = 0",
-          "    while i < n invariant pred(i) {",
-          "      i = i + 1",
-          "    }",
-          "    return i",
-          "  }",
-          "}",
-          "```",
-          "",
-        ].join("\n"),
-      );
+      writeFileSync(jniPath, caseJni);
       writeFileSync(jnPath, caseJn);
       return { jn: shortCodesOf(jnPath), jni: shortCodesOf(jniPath) };
     } finally {
@@ -570,30 +589,51 @@ test("D498/D499 返工锁：.jni trait 默认体循环规约在 .jn 遍按完整
     }
   };
 
-  // 1) H01 形态（泛型实参带 IO 析构钩子 Res）：双入口在 ["IO"] 报 E0801，在 [] 报 E0204+E0801
-  const h01Jn = `module case\nimport lib.{Res, scratch}\npub fn pred(x: i64) -> bool {\n  val r: i64 = scratch<Res>(x)\n  return r >= 0\n}\n`;
-  const h01Io = runCase("h01-io", h01Jn, '["IO"]');
+  const genericDropJn = `module case\nimport lib.{Res, scratch}\npub fn pred(x: i64) -> bool {\n  val r: i64 = scratch<Res>(x)\n  return r >= 0\n}\n`;
+  const genericPlainJn = `module case\nimport lib.{scratch}\npub fn pred(x: i64) -> bool {\n  val r: i64 = scratch<i64>(x)\n  return r >= 0\n}\n`;
+  const hookOnlyJn = `module case\nimport lib.{Res, mk}\npub fn pred(x: i64) -> bool {\n  val r: Res = mk()\n  return x >= 0\n}\n`;
+
+  // 1) jenny_decl trait 默认体（H01 / H02 / H06）
+  const h01Io = runCase("h01-io", defaultBodyJni, genericDropJn, '["IO"]');
   assert.deepEqual(h01Io.jn, ["E0801"], "H01 [IO] case.jn 必报 E0801");
   assert.deepEqual(h01Io.jni, ["E0801"], "H01 [IO] case.jni 必报 E0801");
-  const h01Empty = runCase("h01-empty", h01Jn, "[]");
+  const h01Empty = runCase("h01-empty", defaultBodyJni, genericDropJn, "[]");
   assert.deepEqual(h01Empty.jn, ["E0204", "E0801"], "H01 [] case.jn 必报 E0204+E0801");
   assert.deepEqual(h01Empty.jni, ["E0204", "E0801"], "H01 [] case.jni 必报 E0204+E0801");
 
-  // 2) H02 形态（泛型实参纯 i64）：双入口在 ["IO"] 与 [] 均零诊断（不得退回 FC-5 保守误报）
-  const h02Jn = `module case\nimport lib.{scratch}\npub fn pred(x: i64) -> bool {\n  val r: i64 = scratch<i64>(x)\n  return r >= 0\n}\n`;
-  const h02Io = runCase("h02-io", h02Jn, '["IO"]');
+  const h02Io = runCase("h02-io", defaultBodyJni, genericPlainJn, '["IO"]');
   assert.deepEqual(h02Io.jn, [], "H02 [IO] case.jn 不应误报");
   assert.deepEqual(h02Io.jni, [], "H02 [IO] case.jni 不应误报");
-  const h02Empty = runCase("h02-empty", h02Jn, "[]");
+  const h02Empty = runCase("h02-empty", defaultBodyJni, genericPlainJn, "[]");
   assert.deepEqual(h02Empty.jn, [], "H02 [] case.jn 不应误报");
   assert.deepEqual(h02Empty.jni, [], "H02 [] case.jni 不应误报");
 
-  // 3) H06 形态（D499，直接持有带 IO 析构钩子的 Res）：双入口均报 E0801
-  const h06Jn = `module case\nimport lib.{Res, mk}\npub fn pred(x: i64) -> bool {\n  val r: Res = mk()\n  return x >= 0\n}\n`;
-  const h06Io = runCase("h06-io", h06Jn, '["IO"]');
+  const h06Io = runCase("h06-io", defaultBodyJni, hookOnlyJn, '["IO"]');
   assert.deepEqual(h06Io.jn, ["E0801"], "H06/D499 [IO] case.jn 必报 E0801");
   assert.deepEqual(h06Io.jni, ["E0801"], "H06/D499 [IO] case.jni 必报 E0801");
-  const h06Empty = runCase("h06-empty", h06Jn, "[]");
+  const h06Empty = runCase("h06-empty", defaultBodyJni, hookOnlyJn, "[]");
   assert.deepEqual(h06Empty.jn, ["E0204", "E0801"], "H06/D499 [] case.jn 必报 E0204+E0801");
   assert.deepEqual(h06Empty.jni, ["E0204", "E0801"], "H06/D499 [] case.jni 必报 E0204+E0801");
+
+  // 2) jenny_test 测试块（H10 / H11 / H12）
+  const h10Io = runCase("h10-io", testBlockJni, genericDropJn, '["IO"]');
+  assert.deepEqual(h10Io.jn, ["E0801"], "H10 [IO] case.jn 必报 E0801");
+  assert.deepEqual(h10Io.jni, ["E0801"], "H10 [IO] case.jni 必报 E0801");
+  const h10Empty = runCase("h10-empty", testBlockJni, genericDropJn, "[]");
+  assert.deepEqual(h10Empty.jn, ["E0204", "E0801"], "H10 [] case.jn 必报 E0204+E0801");
+  assert.deepEqual(h10Empty.jni, ["E0204", "E0801"], "H10 [] case.jni 必报 E0204+E0801");
+
+  const h11Io = runCase("h11-io", testBlockJni, genericPlainJn, '["IO"]');
+  assert.deepEqual(h11Io.jn, [], "H11 [IO] case.jn 不应误报");
+  assert.deepEqual(h11Io.jni, [], "H11 [IO] case.jni 不应误报");
+  const h11Empty = runCase("h11-empty", testBlockJni, genericPlainJn, "[]");
+  assert.deepEqual(h11Empty.jn, [], "H11 [] case.jn 不应误报");
+  assert.deepEqual(h11Empty.jni, [], "H11 [] case.jni 不应误报");
+
+  const h12Io = runCase("h12-io", testBlockJni, hookOnlyJn, '["IO"]');
+  assert.deepEqual(h12Io.jn, ["E0801"], "H12/D499 [IO] case.jn 必报 E0801");
+  assert.deepEqual(h12Io.jni, ["E0801"], "H12/D499 [IO] case.jni 必报 E0801");
+  const h12Empty = runCase("h12-empty", testBlockJni, hookOnlyJn, "[]");
+  assert.deepEqual(h12Empty.jn, ["E0204", "E0801"], "H12/D499 [] case.jn 必报 E0204+E0801");
+  assert.deepEqual(h12Empty.jni, ["E0204", "E0801"], "H12/D499 [] case.jni 必报 E0204+E0801");
 });

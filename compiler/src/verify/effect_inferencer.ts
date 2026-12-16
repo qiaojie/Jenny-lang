@@ -1744,8 +1744,8 @@ function applyDropEff(node: FnNode, eff: DropEff, span: SourceSpan, what: string
 /**
  * D498 / D499：入口模块中未被本遍 `[core, ...coreBps]` 覆盖的函数体（如配对单元检查 `.jni` 侧时的 `.jn` 实现体）：
  * 本遍未对其做定型与所有权检查，既无析构点事实也无 `instAt(gc.span)`，
- * 不得在本遍按缺失 `tyMapping` 触发 FC-5 伪保守展开；完整的 `E0204`/`E0506` 与配对 `.jni` 默认体 `E0801`
- * 均由覆盖 `.jn` 体的那一遍（`core = .jn, coreBps = [.jni]`）以完整效果集统一负责。
+ * 不得在本遍按缺失 `tyMapping` 触发 FC-5 伪保守展开；完整的 `E0204`/`E0506` 由覆盖 `.jn` 体的 `.jn` 遍负责，
+ * 配对 `.jni` 各段（`jenny_decl` 与 `jenny_test`）的 `E0801` 由 `check_file.ts` 推迟至两侧查完后统一消费 `.jn` 遍完整效果集。
  */
 function isUncoveredEntryNode(node: FnNode, sigma: DropSigma | typeof NO_SIGMA): boolean {
   return (
