@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
-| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
+| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
@@ -26,7 +26,7 @@
 | P01 | T-20261216-front-r0-ledger-stdmath | R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e：本单 T-20261216-front | 低 | 已处理 | [issues/T-20261216-front-r0-ledger-stdmath.md](issues/T-20261216-front-r0-ledger-stdmath.md) | — |
 | P02 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐，：本单 T-20261216-front | 中 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
 | P03 | T-20261216-front-r1-1-pkg-jni-stubs | 验收线退回（含健全性缺陷 1 个，自主返工）：修复 F1：.jni 内的循环规约（trait 默认体的 invariant / decreases）必须按完整效 | 高 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
-| P04 | T-20261216-front-r1-1-pkg-jni-stubs | 返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10，：本单按决策 Q1 选项 A 修复 D4 | 高 | 待处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
+| P04 | T-20261216-front-r1-1-pkg-jni-stubs | 返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10，：本单按决策 Q1 选项 A 修复 D4 | 高 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -162,6 +162,12 @@
 - **做了什么**：已按您拍板的 Q2 方案 A 完成结构修法：去掉了上一轮只补查接口默认方法的局部补丁，改为把蓝图文件所有段落（包括声明区和测试区）的循环规约纯度检查统一推迟到蓝图与实现两侧都查完后，再用实现侧产出的完整效果集一次检查。这样 H10 和 H12 从两个入口都能正常拦住违规规约，纯函数对照 H11 保持零误报，前面已经修好的 H01～H06、H08、H09、H13、H14 全部没有回退，独立老问题 H07 和 H15 按约定不动。已把 H10～H12 补进常驻测试并通过五组撤回变异检验，主控自检 52/52 全量回归、五遍交叉验证、影响扫描和新种子模糊测试全部零缺陷通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m45s · 测试耗时 28m58s · Token 181.8k（in 142.6k / out 39.2k / think 10.4k / cache 5.07M） · 4 轮
 - **相关产出**：提交 `10e79045` · [docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md](../../../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md) · [docs/handoff/T-20261216-front-r1-1-pkg-jni-stubs.md](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md)
+
+#### 步骤 11：主控预检（复用上一轮回归结果）（2026-12-17 00:32:51 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 1a415849 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-1-pkg-jni-stubs。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 25s
+- **相关产出**：提交 `fa922102`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -183,8 +189,8 @@
 
 #### T-20261216-front-r1-1-pkg-jni-stubs · 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h56m（Agent 1h52m + 测试 2h3m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h57m（Agent 1h52m + 测试 2h4m）
 - **累计 Token 与费用**：agy 1.62M · claude 5.20M ($4.25)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md) · [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [详细流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md)
 - **需你留意的任务事项（共 9 项）**：

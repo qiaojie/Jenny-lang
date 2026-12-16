@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-front-r0-r1
-- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：51d20c56
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h56m（Agent 1h52m + 测试 2h3m）；消耗：agy 1.62M · claude 5.20M ($4.25)
+- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：fa922102
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h57m（Agent 1h52m + 测试 2h4m）；消耗：agy 1.62M · claude 5.20M ($4.25)
 
 ## 状态迁移
 
@@ -24,14 +24,15 @@
 | 2026-12-16 23:37:17 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md |
 | 2026-12-16 23:42:24 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTargets补丁并补齐H10-H12常驻测试 |
 | 2026-12-17 00:32:15 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 10e79045 |
+| 2026-12-17 00:32:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r1-1-pkg-jni-stubs |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m13s · regress 23m43s · regress --catalog 0s；合计 28m57s
 - verify：通过 @1a415849（第 1 次，1737.6s；regress 52/52）
-- 预检分步耗时：preflight 22s · regress --catalog 0s；合计 23s
-- preflight：退出码 0；regress 52/52（复用 b38d79af）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 25s · regress --catalog 0s；合计 25s
+- preflight：退出码 0；regress 52/52（复用 1a415849）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full --fast） 3m19s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m20s；合计 4m44s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 5957 个，预测外 0 处
