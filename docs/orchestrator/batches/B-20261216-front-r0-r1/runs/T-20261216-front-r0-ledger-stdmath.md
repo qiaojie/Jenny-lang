@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-front-r0-ledger-stdmath.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-front-r0-r1
-- 工作分支：orch/T-20261216-front-r0-ledger-stdmath；最新提交：2ad031db
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h4m（Agent 9m12s + 测试 55m1s）；消耗：agy 446.4k
+- 工作分支：orch/T-20261216-front-r0-ledger-stdmath；最新提交：bd877dac
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h4m（Agent 9m12s + 测试 55m24s）；消耗：agy 446.4k
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-16 18:21:16 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r0-ledger-stdmath_Q1.md |
 | 2026-12-16 18:43:16 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-16 19:08:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5cdd6eaa |
+| 2026-12-16 19:09:25 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r0-ledger-stdmath |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 23s · regress 21m55s · regress --catalog 0s；合计 22m18s
 - verify：通过 @28c537cc（第 1 次，1338.8s；regress 52/52）
+- 预检分步耗时：preflight 22s · regress --catalog 0s；合计 23s
+- preflight：退出码 0；regress 52/52（复用 28c537cc）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
