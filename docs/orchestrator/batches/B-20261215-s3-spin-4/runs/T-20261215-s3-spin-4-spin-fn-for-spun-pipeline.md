@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：3fa52ef8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 8h58m（Agent 4h52m + 测试 4h5m）；消耗：agy 6.55M · claude 14.46M ($14.54)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：c1cee2dd
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 10h1m（Agent 5h33m + 测试 4h28m）；消耗：agy 7.88M · claude 14.46M ($14.54)
 
 ## 状态迁移
 
@@ -31,11 +31,12 @@
 | 2026-12-16 02:53:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
 | 2026-12-16 03:58:13 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md |
 | 2026-12-16 09:12:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md，评审记录见同目录 2026-12-16_s3_spin_4_rework2_design_review.md，请随本单提交并写入任务日志）。用户裁定 R5=A（2026-12-16）：pub/pkg @spin fn 模板内裸头静态关联成员（如 Box.ps()）采用两阶段 E0521 精确检查——定义处全部候选不可见立报 E0521，公私候选并存时定义处放行、实例化后对所有带 inst.callee.fn 的节点（含嵌套 @spin fn 与 @operator）复查可见性报 E0521；同批修订 R19 §5.3 与 R15 E0521 条文并跑 diag-sync；decl_index.ts constMethodBodies 不扩本单，在日志需留意事项登记待核查。请严格按设计卡 v3 全量实施：先在 3fa52ef84 上建探针锁绿（R10 8形态+N1）与跑红（h32-h42+R1/R3-R9/N2），改后原67格+新增探针全过，在导出副本自证击杀 MB1/MB3/MB6/MB8，订正日志 §16.1 实测行数与首轮 F4 修法性质，逐号回填 FC-R1a～FC-R8 文件:行号。 |
+| 2026-12-16 10:15:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3a574273 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 15s · regress 16m32s · regress --catalog 0s；合计 16m48s
-- verify：通过 @58c1b7c2（第 1 次，1008.1s；regress 52/52）
+- 自检分步耗时：preflight 4m26s · regress 18m11s · regress --catalog 0s；合计 22m37s
+- verify：通过 @35c3eb45（第 1 次，1357.1s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 58c1b7c2）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -60,6 +61,10 @@
 - 已合入 develop 的临时措施 T25（G5:D487 暂闭 x86_64 32 位原生双端以避开 D488 阻塞）并在 58c1b7c2d 上完成 52/52 主控自检入账。
 - 返工轮同步向 corpus.ts、ref_exec_lib.ts、corpus_bundle_lib.ts 与 fuzz.ts 透传 wovenCores，使 E23 与 E24 对含 @spin fn 正例语料执行真实的 .spun 编织体。
 - 因触及 E16X_FULL_TRIGGERS 文件，已在返工代码态额外实跑 spec_corpus --cross-check（3588 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
+- 按用户决策 Q4 裁定 R5=A 落地 pub/pkg @spin fn 裸类型头静态关联成员两阶段精确 E0521（含 @operator 与嵌套私有 @spin fn），已同批修订 R19 §5.3 与 R15 E0521 并通过 diag-sync/diag-check 零漂移校验。
+- 按用户决策 Q4 口径，本单不扩展 decl_index.ts 中 constMethodBodies 的建键方式，已在任务日志需留意事项登记为后续待核查项。
+- 结构设计卡 v3 与验收线独立评审记录已随代码提交 35c3eb45c 入库，并订正任务日志 §16.1 的 spin_weaver.ts 实测行数（首轮 2850 / 返工 1 3232 / 返工 2 3563）与首轮 F4 修法性质，同时逐号回填 FC-R1a～FC-R8 精确行号。
+- 因本单累计触及 E16X_FULL_TRIGGERS 敏感文件，已在验证态 35c3eb45c 额外完成 spec_corpus --cross-check（3598 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
 
 ## 流程摩擦
 

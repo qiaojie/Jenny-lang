@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -176,6 +176,12 @@
 - **做了什么**：用户拍板选择 A（resume）：已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md，评审记录见同目录 2026-12-16_s3_spin_4_rework2_design_review.md，请随本单提交并写入任务日志）。用户裁定 R5=A（2026-12-16）：pub/pkg @spin fn 模板内裸头静态关联成员（如 Box.ps()）采用两阶段 E0521 精确检查——定义处全部候选不可见立报 E0521，公私候选并存时定义处放行、实例化后对所有带 inst.callee.fn 的节点（含嵌套 @spin fn 与 @operator）复查可见性报 E0521；同批修订 R19 §5.3 与 R15 E0521 条文并跑 diag-sync；decl_index.ts constMethodBodies 不扩本单，在日志需留意事项登记待核查。请严格按设计卡 v3 全量实施：先在 3fa52ef84 上建探针锁绿（R10 8形态+N1）与跑红（h32-h42+R1/R3-R9/N2），改后原67格+新增探针全过，在导出副本自证击杀 MB1/MB3/MB6/MB8，订正日志 §16.1 实测行数与首轮 F4 修法性质，逐号回填 FC-R1a～FC-R8 文件:行号。。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md)
+
+#### 步骤 20：返工修改（第 2 轮）（2026-12-16 10:15:53 +09:00）
+
+- **做了什么**：已按用户确认的结构设计卡 v3 与 R5=A 裁定完成本轮全部根治改造：把固有实现和模板的身份键统一改为基于完整目标模式与模块实体身份的单一真值源，彻底消除互不重叠实现间串函数体与串契约的问题，并落地两阶段精确 E0521 检查、泛型实现实参恢复、多级关联投影逐跳消歧以及纯节点级 W0203 豁免。改前已先锁定 8 种 W0203 与配对依赖基线并复现全部红灯，改后 67 格验收留出探针、22 格新增探针与 27 项专项测试全部转绿，4 类撤回变异在导出副本上全部击杀，蜕变测试也由 326 升至 327/332（剩余 5 份均为规范拒收）。主控自检 52/52 全绿、补丁普查七列全零增长、跨遍交叉核验 3598 条零差异，已回填日志订正与交接汇总，进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 40m30s · 测试耗时 22m37s · Token 1.33M（in 1.14M / out 198.6k / think 55.0k / cache 41.89M） · 7 轮
+- **相关产出**：提交 `3a574273` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -183,11 +189,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 8h58m（Agent 4h52m + 测试 4h5m）
-- **累计 Token 与费用**：agy 6.55M · claude 14.46M ($14.54)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 10h1m（Agent 5h33m + 测试 4h28m）
+- **累计 Token 与费用**：agy 7.88M · claude 14.46M ($14.54)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
-- **需你留意的任务事项（共 12 项）**：
+- **需你留意的任务事项（共 16 项）**：
   - 按 Q1 选 A 拍板在普通函数内开放常量区间 @spin for $k 展开，并按核对线意见订正了设计卡 §8 第 5 条关于 p19 宿主的描述。
   - 同批订正了 P-30 提案两处旧措辞：§3.4.3 跨层遮蔽码号由旧号 E0111 改为现行 E0316，F.6 #5 旧报码描述由 E0109 改为 E0105。
   - 历史探针 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn 因 @spin error 正式可解析，预期报错由 E0105 转为未声明名 E0347（已在 impact-predict 登记，impact_scan 预期外变化为 0）。
@@ -200,6 +206,10 @@
   - 已合入 develop 的临时措施 T25（G5:D487 暂闭 x86_64 32 位原生双端以避开 D488 阻塞）并在 58c1b7c2d 上完成 52/52 主控自检入账。
   - 返工轮同步向 corpus.ts、ref_exec_lib.ts、corpus_bundle_lib.ts 与 fuzz.ts 透传 wovenCores，使 E23 与 E24 对含 @spin fn 正例语料执行真实的 .spun 编织体。
   - 因触及 E16X_FULL_TRIGGERS 文件，已在返工代码态额外实跑 spec_corpus --cross-check（3588 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
+  - 按用户决策 Q4 裁定 R5=A 落地 pub/pkg @spin fn 裸类型头静态关联成员两阶段精确 E0521（含 @operator 与嵌套私有 @spin fn），已同批修订 R19 §5.3 与 R15 E0521 并通过 diag-sync/diag-check 零漂移校验。
+  - 按用户决策 Q4 口径，本单不扩展 decl_index.ts 中 constMethodBodies 的建键方式，已在任务日志需留意事项登记为后续待核查项。
+  - 结构设计卡 v3 与验收线独立评审记录已随代码提交 35c3eb45c 入库，并订正任务日志 §16.1 的 spin_weaver.ts 实测行数（首轮 2850 / 返工 1 3232 / 返工 2 3563）与首轮 F4 修法性质，同时逐号回填 FC-R1a～FC-R8 精确行号。
+  - 因本单累计触及 E16X_FULL_TRIGGERS 敏感文件，已在验证态 35c3eb45c 额外完成 spec_corpus --cross-check（3598 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗时在逐格起进程。
 <!-- ORCH:END:human_summary -->
