@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub struct M<A, B> { pub a: A, pub b: B }
+impl<A, B> M<A, B> {
+  pub fn n(self) -> i64
+}
+```

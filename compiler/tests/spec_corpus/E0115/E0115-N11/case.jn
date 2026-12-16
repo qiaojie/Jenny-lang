@@ -1,0 +1,13 @@
+// case: E0115-N11
+// spec: R05 §1（Q6=6A+6A-2）：包模式下无配对 .jni 的 .jn 在 impl 内声明 pub fn 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+struct S { x: i64 }
+impl S {
+  pub fn get(self) -> i64 { return self.x }
+}
+fn main() -> i64 { return 0 }

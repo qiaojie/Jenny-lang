@@ -1,0 +1,13 @@
+// case: E0114-N62
+// spec: R05 §1（Q2=2B）：配对 trait impl 方法 .jn 新增 ensures 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl Check for S {
+  fn check(self, x: i64) -> i64
+    ensures result >= 0
+  { return self.v + x }
+}

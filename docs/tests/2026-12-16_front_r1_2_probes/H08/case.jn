@@ -1,0 +1,9 @@
+module case
+impl Tr for S {
+  fn g(self, n: i64) -> i64 { return self.x + n }
+}
+fn priv(n: i64) -> i64
+  requires n > 0
+  ensures result > 0
+{ return n }
+pub fn f() -> i64 { return priv(2) }

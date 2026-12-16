@@ -13,22 +13,21 @@
 | 修饰符 | 可见性 | `.jni`（`jenny_decl`） | `.jn` |
 | :--- | :--- | :--- | :--- |
 | 无（`fn` / `struct` / `enum` / `error` / `trait` / `type` / `const` / `static`） | 模块内私有 | **严禁出现**（报 `E0118_PRIVATE_ITEM_IN_BLUEPRINT`；`@builtin` 内建蓝图项豁免；`struct` 内部私有字段可写在 `.jni` 布局中，见 §1.1） | 直接定义实现（内部符号） |
-| `pkg` | 包内跨模块 | 声明于包内共享蓝图 | 实现函数体 |
-| `pub` | 公开导出 | **必须声明完整签名与契约** | 实现函数体；`.jn` 出现未在 `.jni` 声明的 `pub` 项报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT` |
+| `pkg` | 包内跨模块 | **必须声明完整签名与契约**（包内共享蓝图） | 实现函数体；`.jn` 出现未在 `.jni` 声明的 `pkg` 项（含无配对 `.jni` 的包内 `.jn`）报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT` |
+| `pub` | 公开导出 | **必须声明完整签名与契约** | 实现函数体；`.jn` 出现未在 `.jni` 声明的 `pub` 项或 `pub import`（含无配对 `.jni` 的包内 `.jn`）报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT` |
 
 - **签名与声明一致（`E0114_BLUEPRINT_SIGNATURE_MISMATCH`）**：`.jn` 的实现与同键 `.jni` 声明必须逐成分一致，任一成分不同报 `E0114`：
-  - **函数与方法签名**：函数名；`const` 修饰符（`.jni` 允许声明无体 `pub const fn` / `pkg const fn` 签名，配对 `.jn` 必须带函数体且两侧 `const` 修饰符必须一致，不一致报 `E0114`；`.jni` 蓝图任意位置禁止编写 `const fn` 函数体或 `const { ... }` 块，违者报 `E0105_JNI_PARSE_ERROR`，见 [`R19 §3`](./19_comptime_and_spin.md)）；`iter` 修饰符（`.jni` 仅声明无体 `pub iter fn` / `pkg iter fn` 签名，配对 `.jn` 两侧 `iter` 修饰符必须一致，不一致报 `E0114`，见 [`R01 §6.2`](./01_declarations_expressions_and_control_flow.md)）；类型形参与常量形参（个数、顺序、约束；泛型约束位中的约束别名按展开后的规范约束集合比较，忽略顺序并按内建超 trait 闭包，一侧写别名一侧写展开形算一致）；接收者模态（`self` / `mut self` / `own self`）；形参个数与顺序，以及每个形参的**名字**、模态（默认只读 / `mut` / `own`）、类型；返回类型；错误域 `! E`。形参名必须一致以便织入按名引用形参的 `requires` / `ensures` 契约。类型按**展开别名后解析到的声明身份**比较（同名别名一致，跨模块同名异源类型不一致）；模态必须完全相同；类型形参与 `impl` 形参按位置对应，改名不算不一致；`impl` 方法中的 `Self` 与 `Self.Name` 关联类型投影按本 `impl` 的目标类型与关联类型绑定展开后比较；trait `impl` 中省略 `pub` / `pkg` 的方法同样参与签名一致性比较；
-  - **属性**（类别以 [`R16 §2`](./16_attributes_registry.md) 为准）：**声明属性**（如 `@operator`、`@repr`、`@non_suspendable`、`@tls`、`@verify`）在 `.jn` 可省略以沿用 `.jni`，两侧都写须一致（`@verify` 与 `@verify()` 归一化为 `@verify("contracts")` 后比较档位），`.jni` 未写而 `.jn` 同键声明新增报 `E0114`（仅存于 `.jn` 的私有函数/结构体允许直接标 `@verify`）；**实现属性**（如 `@safe`、`@trusted`）只写在 `.jn` 上、不参与配对比较、合并时保留，写在 `.jni` 蓝图上报 `E0112_UNKNOWN_ATTRIBUTE`；函数实现侧的 `decreases` 停机测度子句只允许写在有函数体的 `.jn` 函数上（写于 `.jni`、无体 `trait` 方法或 `const fn` 报 `E0105`），不参与 `E0114` 配对比较；
+  - **函数与方法签名**：函数名；`const` 修饰符（`.jni` 允许声明无体 `pub const fn` / `pkg const fn` 签名，配对 `.jn` 必须带函数体且两侧 `const` 修饰符必须一致，不一致报 `E0114`；`.jni` 蓝图任意位置禁止编写 `const fn` 函数体或 `const { ... }` 块，违者报 `E0105_JNI_PARSE_ERROR`，见 [`R19 §3`](./19_comptime_and_spin.md)）；`iter` 修饰符（`.jni` 仅声明无体 `pub iter fn` / `pkg iter fn` 签名，配对 `.jn` 两侧 `iter` 修饰符必须一致，不一致报 `E0114`，见 [`R01 §6.2`](./01_declarations_expressions_and_control_flow.md)）；`async` 修饰符（两侧 `async` 修饰符必须一致，不一致报 `E0114`）；类型形参、常量形参与 `...T` 类型参数包形参（个数、顺序、约束与**逐位名字**均须严格一致，改名即报 `E0114`；泛型约束位中的约束别名按展开后的规范约束集合比较，忽略顺序并按内建超 trait 闭包，一侧写别名一侧写展开形算一致）；接收者模态（`self` / `mut self` / `own self`）；形参个数与顺序，以及每个形参的**名字**、模态（默认只读 / `mut` / `own`）、类型；可变参数 `...args: T` 的有无、**名字**与类型（改名或类型不符报 `E0114`）；返回类型；错误域 `! E`。值形参与模板形参名均须严格一致，以便 `.jni` 契约直接按名共享作用域织入 `.jn` 函数体。类型按**展开别名后解析到的声明身份**比较（同名别名一致，跨模块同名异源类型不一致；全部复合类型序列化加括号消歧）；模态必须完全相同；`impl` 方法中的 `Self` 与 `Self.Name` 关联类型投影按本 `impl` 的目标类型与关联类型绑定展开后比较；trait `impl` 中省略 `pub` / `pkg` 的方法同样参与签名一致性比较；
+  - **函数霍尔契约（`requires` / `ensures`）**：已在 `.jni` 声明的公开/包内函数（含自由函数、固有 `impl` 方法与 trait `impl` 方法），其 `requires` / `ensures` 契约**仅允许写在 `.jni`**；配对 `.jn` 中重复书写或单方面新增 `requires` / `ensures` 一律报 `E0114`（仅存于 `.jn` 的私有函数与 trait 继承契约规则不变）；
+  - **属性与实现侧子句**（类别以 [`R16 §2`](./16_attributes_registry.md) 为准）：**声明属性**（如 `@operator`、`@non_suspendable`、`@tls`、`@verify`、`@unsafe_api`）在 `.jn` 可省略以沿用 `.jni`，两侧都写须一致（`@verify` 与 `@verify()` 归一化为 `@verify("contracts")` 后比较档位），`.jni` 未写而 `.jn` 同键声明新增报 `E0114`（仅存于 `.jn` 的私有函数/结构体允许直接标 `@verify`）；**实现属性**（如 `@safe`、`@trusted`）只写在 `.jn` 上、不参与配对比较、合并时保留，写在 `.jni` 蓝图上报 `E0112_UNKNOWN_ATTRIBUTE`；函数实现侧的 `mask [...]` 效果消解子句与 `decreases` 停机测度子句均归属 `.jn` 实现侧、不参与 `E0114` 配对比较——写于 `.jni` 蓝图一律在解析期报 `E0105_JNI_PARSE_ERROR`（其中 `.jni` 函数头写 `mask [Unsafe]` 先由 `.jni` 禁令报 `E0105`，不与 `E0611` 双报；`decreases` 亦禁写于无体 `trait` 方法或 `const fn`）；
   - **可见性**：`.jn` 可省略以沿用 `.jni`；两侧都写须一致，否则报 `E0114`；
-  - **类型体与特征 / 别名**（`struct` 字段、`enum` 变体、`error` 变体、`trait` 成员与签名、`type` 别名）：`.jn` 可重述 `.jni` 已声明项，但必须与 `.jni` 完全一致（按声明身份口径，类型形参按位置归一，约束别名按展开规范集合比较），否则报 `E0114`；配对合并方向统一以 `.jni` 为准（函数与方法保留 `.jn` 上的实现属性）。对重述的 `struct` 特别规定：
-    - **字段可见性**：`.jn` 可省略字段修饰符以沿用 `.jni`，两侧都写须一致，不可在 `.jni` 无修饰符（私有）字段上单方面加 `pub` / `pkg`（违者 `E0114`）；
-    - **字段默认值**：`.jn` 可省略以沿用 `.jni`，两侧都写须一致，不可在 `.jni` 无默认值字段上单方面新增默认值（违者 `E0114`）；
-    - **`invariant`**：`.jn` 可省略以沿用 `.jni`，两侧都写须一致，不可在 `.jni` 无 `invariant` 时单方面新增（违者 `E0114`）；
+  - **无体声明禁重述（`struct` / `enum` / `error` / `trait` / `type` / `const` / `static`）**：配对模块中 `.jn` 严禁重述 `.jni` 已声明的 `struct` / `enum` / `error` / `trait` / `type`、顶层 `const` / `static` 或 `impl` 关联常量，无论内容是否一致，违者一律在 `.jn` 重述处报 `E0317_DUPLICATE_NAME`（**本条明确取代既有 `D196` / `D197` / `D211` 允许 `.jn` 一致重述类型体、`trait` 与类型别名的裁定**）；字段可见性、字段默认值与 `invariant` 均唯一定义于 `.jni`（仅存于 `.jn` 的私有类型不受限）；
   - **`impl` 关联类型绑定**：配对 `impl` 实体中 `.jni` 与 `.jn` 两侧都写了同一 `type Name = Type` 绑定时，须解析到同一类型身份，否则在 `.jn` 处报 `E0114`（`.jn` 省略绑定由 `E0511` 报告，不叠报 `E0114`）；
-  - **`const` / `static` 禁重述**：配对模块中 `.jn` 不得重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量，违者一律在 `.jn` 重述处报 `E0317_DUPLICATE_NAME`；`.jn` 中未在 `.jni` 声明的 `pub const` / `pub static`（含 `impl` 内 `pub const`）报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`，私有项留在 `.jn` 不报；
-  - **未在蓝图声明的 `pub` 项**：配对模块中 `.jn` 声明未在 `.jni` 出现的 `pub` 项（`pub fn`、`impl` 中 `pub fn`、`pub struct` / `enum` / `error` / `trait` / `type` / `const` / `static`）报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`；私有项留在 `.jn` 不报；
-- **契约免重复**：`jenny_decl` 中的 `requires` / `ensures` / `invariant` 无需在 `.jn` 重写，编译器自动织入 `.jn` 函数入口与出口；
-- **`impl` 按完整目标模式配对**：`.jn` 的 `impl` 块与 `.jni` 声明按完整目标模式配对（trait 维度 + 泛型实参；形参按位置归一），`impl W<i32>` 与 `impl W<u8>`、固有 `impl` 与 trait `impl` 互不为配对（匹配与不相交规则见 [`R03 §1.5`](./03_traits_and_generics.md)）；
+  - **未在蓝图声明的导出项与包模式无 `.jni` 禁令（`E0115` / `E0501`）**：
+    - 配对模块中 `.jn` 声明未在 `.jni` 出现的 `pub` / `pkg` 项（顶层 `fn` / `struct` / `enum` / `error` / `trait` / `type` / `const` / `static`，`impl` 内 `pub`/`pkg` 方法与关联常量）或未在 `.jni` 声明的 `pub import` 重导出（按导入路径与成员名逐项比对，两侧相同允许通过），一律报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`；私有项留在 `.jn` 不报；
+    - **包模式（存在 `Tapestry.toml`）下无配对 `.jni` 的 `.jn` 文件**：禁止声明任何顶层或 `impl` 内的 `pub` / `pkg` 项及 `pub import`（违者报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`），且不可被同包或跨包其他模块 `import`（违者报 `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`）；包内无 `.jni` 的入口脚本应写私有 `fn main()`（私有结构体内的字段可见性标注不受限）；**无清单单文件模式**（无 `Tapestry.toml`）豁免本条，允许直接写 `pub`；
+- **契约唯一定义于 `.jni`**：公开/包内函数的 `requires` / `ensures` 不得在配对 `.jn` 中重写（违者 `E0114`），`struct` 的 `invariant` 随 `struct` 禁重述（违者 `E0317`），编译器统一以 `.jni` 契约自动织入 `.jn` 函数入口与出口；
+- **`impl` 按完整目标模式配对与形参严格同名**：`.jn` 的 `impl` 块与 `.jni` 声明按完整目标模式（trait 维度 + 泛型实参；配对键计算仍按位置归一以确保精确落点）配对，`impl W<i32>` 与 `impl W<u8>`、固有 `impl` 与 trait `impl` 互不为配对（匹配与不相交规则见 [`R03 §1.5`](./03_traits_and_generics.md)）；配对后 `impl` 块自身的类型形参、常量形参及包形参须逐位严格同名且约束一致，改名报 `E0114`；
 - **杜绝“为测试而 `pub`”**：私有辅助函数留在 `.jn`；测试写在同模块的 `.jni` `jenny_test` 区（§2.1），天然与 `.jn` 属于同一模块。
 
 ### 1.1 结构体字段可见性（`FV-1`–`FV-6`）
@@ -81,7 +80,7 @@
 - **`invariant <cond>` / `invariant { <cond1> <cond2> ... }`**：`struct` 内声明（块形式等于各表达式之合取），构造完成时与任何 `pub fn` 调用前后恒成立；
 - **出口契约纯只读逻辑观察豁免（`D394`）**：在返回点与 `raise` 出口校验 `ensures` 或 `invariant` 契约表达式时，契约表达式对宿主与形参执行的**纯只读观察**（如返回 `mut []T` 视图的方法在其 `ensures result.len() == self.len()` 中读取 `self.len()`，或局部存在尚存活的 `mut` 视图时于出口检查宿主 `invariant`）豁免活跃独占视图读冲突检查（不触发 `jrt` 参考执行预言机故障 `EXCLUSIVE_VIOLATION`）；该豁免严格限定于纯只读访问，对已失效标签（`!alive`）的观测以及契约体内的任何写入冲突仍按原规则严格拦截。
 - **`@verify` / `@trusted` 与函数 `decreases`（形式化验证规约面）**：
-  - `@verify`（`声明` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `FnDecl` 或 `StructDecl`，可选档位 `"panic_free"` / `"contracts"`（缺省）/ `"full"`；在配对 `.jni`/`.jn` 中按声明属性参与 `E0114` 比较，仅存于 `.jn` 的私有函数/结构体允许直接标注；
+  - `@verify`（`声明` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `FnDecl` 或 `StructDecl`，可选档位 `"panic_free"` / `"contracts"`（缺省）/ `"full"`；在配对 `.jni`/`.jn` 中仅 `FnDecl` 按声明属性参与 `E0114` 比较（`StructDecl` 依 §1 禁在配对 `.jn` 重述，违者报 `E0317`），仅存于 `.jn` 的私有函数/结构体允许直接标注；
   - `@trusted("非空理由")`（`实现` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `.jn` 的 `FnDecl` 或 6 类简单语句，用于声明形式化验证 TCB 信任边界，禁写于 `.jni` 与控制流/块尾表达式（违者报 `E0112`），不触发 `W0307`；
   - 函数头 `decreases <expr>, ...` 仅允许写于有函数体的 `.jn` 函数实现（至多一条，不参与 `E0114` 配对），列表每项须定型为整型（否则报 `E0345_TYPE_MISMATCH`）；
   - 函数 `decreases` 与循环 `invariant` / `decreases` 须为纯表达式（禁止赋值、控制流跳转、`drop`、堆/域分配、`mut`/`own` 实参、调用含 `mut`/`own` 形参或非空 `EffectSummary` 的函数或用户重载算符、间接调用未知函数值，亦禁止使用仅限函数 `ensures` 的 `result` / `old(...)`；对经 Trait 约束泛型（`T: Tr`）或 `dyn Tr` 分派调用的只读方法，若 `Tr` 声明包的 `allow_effects` 允许效果集非空，静态无法保证实现无副作用，一律按非纯拒收，无清单单文件模式与内建 Trait 隐式为空集；违者均报 `E0801_IMPURE_SPEC_EXPR`）；在普通 `jenny check` / `run` / `build` 的 `jrt` 与 C99 后端中，`@verify`、`@trusted`、循环 `invariant` / `decreases` 与函数 `decreases` 均完全透明擦除、不改变运行期语义。
@@ -105,7 +104,7 @@
 - **显式模块映射表 `[modules]`**：`Tapestry.toml` 可声明模块逻辑路径、物理相对路径与模块级可见性 `vis = "pub" | "pkg"`（路径不存在、重复键、两键指向同一模块文件或 `vis` 非法报 `E0514_INVALID_PACKAGE_MANIFEST`；文件顶部 `module` 头与 `[modules]` 逻辑名既不等于 `<键>` 也不等于 `<pkg>.<键>` 报 `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`）；
 - **缺省约定映射**：未列入 `[modules]` 的模块按包根目录树扫描 `.jni` / `.jn`——包根下的 `mod.jni` / `pkg.jni` 映射为根模块 `<pkg>`，子路径 `<a>/<b>.jni`（或 `src/<a>/<b>.jni`）映射为 `<pkg>.<a>.<b>`（根包内亦兼容省略 `<pkg>.` 前缀的相对模块名 `<a>.<b>`）；
 - **模块级可见性缺省规则**：根模块 `<pkg>` 缺省 `vis = "pub"`；子模块 `<pkg>.<a>.<b>` 缺省 `vis = "pkg"`（包内可见、包外不可直接 `import`）。子模块对外可见仅有两种合法途径：① 在 `[modules]` 显式声明 `vis = "pub"`；② 由根模块通过 `pub import` 门面重导出。外部包直接导入未导出子模块报 `E0504_UNEXPORTED_MODULE`；
-- **模块依赖图禁环与禁通配符**：包内与跨包的 `import` 依赖图须为 DAG，含环报 `E0502_CIRCULAR_DEPENDENCY`；禁止通配符导入 `import a.*`（报 `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`）。
+- **模块依赖图禁环、禁通配符与导入目标须具配对 `.jni`**：包内与跨包的 `import` 依赖图须为 DAG，含环报 `E0502_CIRCULAR_DEPENDENCY`；禁止通配符导入 `import a.*`（报 `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`）；包模式下禁止 `import` 缺少配对 `.jni` 的本包或本地依赖包模块（违者报 `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`，见 §1）。
 
 ### 3.3 `Tapestry.toml` 清单规范与能力授予边界
 

@@ -6,9 +6,6 @@
 
 module case
 
-pub struct Node {
-  pub kind: i64
-}
 
 @safe("调用方保证 arena 存活")
 pub fn read_kind(p: arena Node) -> i64 {

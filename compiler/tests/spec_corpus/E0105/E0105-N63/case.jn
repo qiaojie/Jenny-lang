@@ -1,0 +1,9 @@
+// case: E0105-N63
+// spec: R05 §1、R04 §5.3（Q3=A）：.jni 自由函数头写 mask [Unsafe] 唯一报 E0105，不与 E0611 双报
+// expect: E0105
+// mode: run
+// milestone: M5
+// exec: skip 报 E0105 的反例，不执行
+
+module case
+pub fn f() -> i64 { return 1 }

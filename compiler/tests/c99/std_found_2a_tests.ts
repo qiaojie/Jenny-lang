@@ -256,6 +256,11 @@ fn entry() -> i64 {
       mkdirSync(join(dir, "foo", "bar"), { recursive: true });
       writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "demo"\nversion = "0.1.0"\n', "utf8");
       writeFileSync(
+        join(dir, "foo", "bar", "mod.jni"),
+        "```jenny_decl\nmodule demo.foo.bar\n\npub fn id<T>(own x: T) -> T\npub fn pick_min<T: Ord>(own a: T, own b: T) -> T\npub fn dbl<T: Int>(x: T) -> T\n```\n",
+        "utf8",
+      );
+      writeFileSync(
         join(dir, "foo", "bar", "mod.jn"),
         `module demo.foo.bar
 
@@ -769,17 +774,7 @@ impl Inspect for Pos {
       );
       writeFileSync(
         jn,
-        `pub error PosErr { Bad }
-
-pub trait Inspect {
-  fn peek(self) -> i64
-}
-
-pub struct Pos {
-  pub x: i64,
-}
-
-impl Pos {
+        `impl Pos {
   fn internal_break(mut self) {
     self.x = -5
   }
@@ -897,24 +892,35 @@ pub fn shift(d: i64) -> i64 {
 `,
         "utf8",
       );
+      writeFileSync(
+        join(dir, "demo5.jni"),
+        `\`\`\`jenny_decl
+module demo5
+
+pub struct Pt2 {
+  pub x: i64,
+  invariant self.x > 0
+}
+
+impl Pt2 {
+  pub fn dip(mut self) -> i64
+    ensures self.x == old(self.x)
+}
+\`\`\`
+`,
+        "utf8",
+      );
       const entry = join(dir, "demo5.jn");
       writeFileSync(
         entry,
         `module demo5
 import demo5.lib
 
-struct Pt2 {
-  pub x: i64,
-  invariant self.x > 0
-}
-
 impl Pt2 {
   fn shift(mut self, d: i64) {
     self.x = self.x - d
   }
-  pub fn dip(mut self) -> i64
-    ensures self.x == old(self.x)
-  {
+  pub fn dip(mut self) -> i64 {
     self.shift(100)
     val r: i64 = self.x
     self.shift(-100)

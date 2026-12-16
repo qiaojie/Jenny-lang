@@ -1,0 +1,9 @@
+// case: E0114-N70
+// spec: R05 §1（D497 TypeFn 可空位置）：fn() -> i64? vs (fn() -> i64)? 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn f(cb: (fn() -> i64)?) -> i64 { return 0 }

@@ -493,10 +493,6 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
         [
           "module ring",
           "",
-          "pub struct Ring {",
-          "  data: Vec<i64>,",
-          "}",
-          "",
           "fn secret_scale(x: i64, f: i64) -> i64 {",
           "  return x * f + 1",
           "}",
@@ -809,16 +805,32 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
       const dir = mkdtempSync(join(rootTmp, "t20_11_"));
       writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "p23b_t20_11"\n`, "utf8");
       writeFileSync(
+        join(dir, "lib.jni"),
+        [
+          "```jenny_decl",
+          "module lib",
+          "",
+          "pub struct Ring {",
+          "  data: Vec<i64>,",
+          "}",
+          "",
+          "impl Ring {",
+          "  pub fn make() -> Ring",
+          "  pub iter fn iterate(self) -> i64",
+          "}",
+          "",
+          "pub iter fn twice_each(r: Ring) -> i64",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
         join(dir, "lib.jn"),
         [
           "module lib",
           "",
           "iter fn base(n: i64) -> i64 {",
           "  yield n",
-          "}",
-          "",
-          "pub struct Ring {",
-          "  data: Vec<i64>,",
           "}",
           "",
           "impl Ring {",

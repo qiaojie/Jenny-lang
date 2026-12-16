@@ -1450,7 +1450,13 @@ export class Parser {
           mask.push(this.expectIdent("mask 能力名").value);
         }
         const closeMask = this.expect("]");
-        if (isConst) {
+        if (this.file.endsWith(".jni")) {
+          this.noteParseError(
+            "函数头 `mask [...]` 子句属于 `.jn` 实现侧效果消解，禁止写在 `.jni` 蓝图声明中（R05 §1 / R04 §5.3）",
+            "请将 `mask [...]` 移至配对 `.jn` 实现文件（注意 `mask [Unsafe]` 仅允许块级写法 `mask [Unsafe] { ... }`）。",
+            mergeSpans(maskTok.span, closeMask.span),
+          );
+        } else if (isConst) {
           this.noteParseError("`const fn` 不允许带 `mask [...]` 子句（R14 ConstFnDecl）", "删除 `mask [...]` 子句。", mergeSpans(maskTok.span, closeMask.span));
         }
       } else if (this.at("requires") || this.at("ensures")) {

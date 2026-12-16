@@ -1,0 +1,2 @@
+module case.o
+pub fn z() -> i64 { return 1 }

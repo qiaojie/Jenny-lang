@@ -1,0 +1,2 @@
+module case.helper
+fn secret() -> i64 { return 1 }

@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+pub import case.sub
+pub import case.sub.{a, b}
+pub fn good() -> i64
+```

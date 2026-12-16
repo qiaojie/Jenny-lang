@@ -1,0 +1,10 @@
+// case: E0115-N10
+// spec: R05 §1（Q6=6A+6A-2）：包模式下无配对 .jni 的 .jn 声明顶层 pub struct 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pub struct S { pub x: i64 }
+fn main() -> i64 { return 0 }

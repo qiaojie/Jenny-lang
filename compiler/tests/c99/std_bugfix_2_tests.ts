@@ -217,6 +217,10 @@ pub fn check_both() -> i64 {
       );
       mkdirSync(join(dir, "helper"), { recursive: true });
       writeFileSync(
+        join(dir, "helper", "mod.jni"),
+        "```jenny_decl\nmodule pk.helper\npub fn pub_bump(x: i64) -> i64\n```\n",
+      );
+      writeFileSync(
         join(dir, "helper", "mod.jn"),
         `module pk.helper
 fn secret(x: i64) -> i64 { return x + 999 }
@@ -235,7 +239,7 @@ fn id_val<T>(x: T) -> T { return x }
 
 fn run_i64(f: fn(i64) -> i64, v: i64) -> i64 { return f(v) }
 
-pub fn main_check() -> i64 {
+fn main_check() -> i64 {
   val a: i64 = run_i64(secret, 5)
   val b: i64 = run_i64(id_val, 30)
   return a + b
@@ -352,11 +356,7 @@ pub fn dyn_req_bad() -> isize
       );
       writeFileSync(
         jn,
-        `struct Meter {
-  v: isize,
-}
-
-impl Scale for Meter {
+        `impl Scale for Meter {
   fn scale(self, k: isize) -> isize {
     return self.v * k
   }
@@ -517,21 +517,31 @@ pub fn ok_ens_violation() -> isize {
       );
       mkdirSync(join(dir, "iface"), { recursive: true });
       writeFileSync(
-        join(dir, "iface", "mod.jn"),
-        `module xm.iface
+        join(dir, "iface", "mod.jni"),
+        "```jenny_decl\n" +
+          `module xm.iface
 
-fn is_valid_input(v: isize) -> bool {
-  return v >= 10
-}
-
-fn is_valid_output(v: isize) -> bool {
-  return v <= 100
-}
+pkg fn is_valid_input(v: isize) -> bool
+pkg fn is_valid_output(v: isize) -> bool
 
 pub trait Checker {
   fn run(self, x: isize) -> isize
     requires is_valid_input(x)
     ensures is_valid_output(result)
+}
+` +
+          "```\n",
+      );
+      writeFileSync(
+        join(dir, "iface", "mod.jn"),
+        `module xm.iface
+
+pkg fn is_valid_input(v: isize) -> bool {
+  return v >= 10
+}
+
+pkg fn is_valid_output(v: isize) -> bool {
+  return v <= 100
 }
 `,
       );
@@ -541,28 +551,28 @@ pub trait Checker {
         `module xm
 import xm.iface.{Checker}
 
-pub struct Worker {
+struct Worker {
   pub offset: isize,
 }
 
 impl Checker for Worker {
-  pub fn run(self, n: isize) -> isize {
+  fn run(self, n: isize) -> isize {
     return self.offset + n
   }
 }
 
-pub fn ok_case() -> isize {
+fn ok_case() -> isize {
   val w: Worker = Worker { offset: 20 }
   return w.run(15)
 }
 
-pub fn req_bad() -> isize {
+fn req_bad() -> isize {
   val w: Worker = Worker { offset: 20 }
   var small: isize = 5
   return w.run(small)
 }
 
-pub fn ens_bad() -> isize {
+fn ens_bad() -> isize {
   val w: Worker = Worker { offset: 95 }
   return w.run(15)
 }
@@ -634,10 +644,7 @@ pub fn h05_inv_bad() -> i64
       );
       writeFileSync(
         jn,
-        `struct S {
-  x: i64,
-}
-impl S {
+        `impl S {
   fn bump(mut self, d: i64) -> i64 {
     self.x = self.x + d
     return self.x

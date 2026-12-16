@@ -1232,6 +1232,7 @@ async function main(): Promise<void> {
     ].join("\n");
     const closureCheckDir = join(tmpRoot, "shr_closure_check");
     writeRel(closureCheckDir, "Tapestry.toml", '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2026"\n');
+    writeRel(closureCheckDir, "closure_shr.jni", "```jenny_decl\nmodule demo.closure_shr\n\npub fn compute(n: i64) -> i64\n```\n");
     const closureJnAbs = writeRel(closureCheckDir, "closure_shr.jn", closureValidJn);
     const closureCheck = spawnSync(
       process.execPath,

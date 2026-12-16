@@ -157,6 +157,10 @@ pub fn f() -> i64 {
         `[package]\nname = "spin_imp"\nversion = "0.1.0"\n`,
       );
       writeFileSync(
+        join(dir, "linux_impl.jni"),
+        "```jenny_decl\nmodule spin_imp.linux_impl\npub fn plat_code() -> i64\n```\n",
+      );
+      writeFileSync(
         join(dir, "linux_impl.jn"),
         `module spin_imp.linux_impl\npub fn plat_code() -> i64 { return 101 }\n`,
       );
@@ -166,7 +170,7 @@ pub fn f() -> i64 {
         `module spin_imp
 @spin if spin.target_os == "linux" {
     import spin_imp.linux_impl
-    pub fn pick() -> i64 {
+    fn pick() -> i64 {
         return linux_impl.plat_code()
     }
 } else {
@@ -623,7 +627,7 @@ pub fn ptr_bits() -> i64 {
         mainPath,
         `module spin_gc
 struct Boxed { v: i64 }
-pub fn mode_code() -> i64 {
+fn mode_code() -> i64 {
     @spin if spin.gc_policy == "forbid" {
         val h: heap Boxed = new heap Boxed { v: 10 }
         return h.v

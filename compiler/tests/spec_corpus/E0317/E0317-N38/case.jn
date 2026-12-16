@@ -1,0 +1,11 @@
+// case: E0317-N38
+// spec: R05 §1（Q4=4A，原 E0114-N19 归位）：重述 struct（字段类型不同）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+struct S { pub n: bool }
+pub fn id(s: S) -> S { return s }
+

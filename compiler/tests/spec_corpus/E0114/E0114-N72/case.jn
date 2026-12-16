@@ -1,0 +1,9 @@
+// case: E0114-N72
+// spec: R05 §1（D497 TypeDyn + TypeRef + TypeSlice 可空位置）：[]? (heap dyn Tr) vs [](heap? dyn Tr) 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn f(x: [](heap? dyn Tr)) -> i64 { return 0 }

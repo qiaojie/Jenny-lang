@@ -633,7 +633,6 @@ export function runStdBugfix1Tests(quiet = false): StdBugfix1TestSummary {
         [
           "module demo_d443.util",
           "",
-          "pub struct Bag { pub v: i64 }",
           "impl Bag {",
           "  pub fn take(self, dest: i64) -> i64 {",
           "    return self.v + dest",
@@ -710,8 +709,6 @@ export function runStdBugfix1Tests(quiet = false): StdBugfix1TestSummary {
       writeFileSync(
         jn,
         [
-          "pub trait TraitA { fn check_val(self) -> i64 }",
-          "pub trait TraitB { fn check_val(self) -> i64 }",
           "impl TraitA for []i64 {",
           "  fn check_val(self) -> i64 { return 10 }",
           "}",

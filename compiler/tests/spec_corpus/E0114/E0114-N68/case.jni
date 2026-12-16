@@ -1,0 +1,4 @@
+```jenny_decl
+module case
+pub fn f(x: heap? [4]i64) -> i64
+```

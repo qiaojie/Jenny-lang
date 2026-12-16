@@ -30,6 +30,13 @@ import {
   parseSummaries,
   serializeSummaries,
 } from "../../src/verify/flow_summary.ts";
+import { splitPairedFixture } from "../test_jni_stub.ts";
+
+function writePairedJn(jnPath: string, src: string): void {
+  const { jni, jn } = splitPairedFixture(src, jnPath);
+  if (jni !== null) writeFileSync(jnPath.slice(0, -3) + ".jni", jni);
+  writeFileSync(jnPath, jn);
+}
 
 function diags(src: string): { code: string; message: string }[] {
   const lx = lex(src, "test.jn");
@@ -357,7 +364,7 @@ function checkFileInPkg(entryPath: string, src: string): { code: string; message
 test("T26 向上搜索 Tapestry.toml：从子目录入口定位根包并解析同包模块", () => {
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n`);
-    writeFileSync(join(dir, "helper.jn"), `module helper\npub fn add1(x: i64) -> i64 { return x + 1 }\n`);
+    writePairedJn(join(dir, "helper.jn"), `module helper\npub fn add1(x: i64) -> i64 { return x + 1 }\n`);
     mkdirSync(join(dir, "sub"));
     const entry = join(dir, "sub", "main.jn");
     const mainSrc = `module sub.main\nimport helper.{add1}\nfn run() -> i64 { return add1(41) }\n`;
@@ -386,8 +393,8 @@ test("T28 [modules] 显式模块可见性（vis = pub | pkg）与非法配置 E0
       join(dir, "lib", "Tapestry.toml"),
       `[package]\nname = "lib"\n\n[modules]\npub_mod = { path = "pub_mod.jn", vis = "pub" }\npkg_mod = { path = "pkg_mod.jn", vis = "pkg" }\n`,
     );
-    writeFileSync(join(dir, "lib", "pub_mod.jn"), `module lib.pub_mod\npub fn ok_fn() -> i64 { return 1 }\n`);
-    writeFileSync(join(dir, "lib", "pkg_mod.jn"), `module lib.pkg_mod\npub fn hidden_fn() -> i64 { return 2 }\n`);
+    writePairedJn(join(dir, "lib", "pub_mod.jn"), `module lib.pub_mod\npub fn ok_fn() -> i64 { return 1 }\n`);
+    writePairedJn(join(dir, "lib", "pkg_mod.jn"), `module lib.pkg_mod\npub fn hidden_fn() -> i64 { return 2 }\n`);
 
     const entryOk = join(dir, "ok.jn");
     const okSrc = `module ok\nimport lib.pub_mod.{ok_fn}\nfn run() -> i64 { return ok_fn() }\n`;
@@ -410,7 +417,7 @@ test("T29 pkg_id 唯一性：不同路径包同名 [package].name 不得互相�
       join(dir, "dep", "Tapestry.toml"),
       `[package]\nname = "spoof"\n\n[modules]\napi = { path = "api.jn", vis = "pub" }\n`,
     );
-    writeFileSync(
+    writePairedJn(
       join(dir, "dep", "api.jn"),
       `module spoof.api\npkg fn secret() -> i64 { return 7 }\npub trait ForeignTrait {}\npub struct ForeignType { v: i64 }\n`,
     );
@@ -429,7 +436,7 @@ test("T30 pub import 门面重导出：结构体伴随 impl 方法与枚举变�
     mkdirSync(join(dir, "lib"));
     writeFileSync(join(dir, "lib", "Tapestry.toml"), `[package]\nname = "lib"\n`);
     writeFileSync(join(dir, "lib", "mod.jni"), "```jenny_decl\nmodule lib\npub import lib.inner.{Boxed}\n```\n");
-    writeFileSync(
+    writePairedJn(
       join(dir, "lib", "inner.jn"),
       `module lib.inner\npub struct Boxed { n: i64 }\nimpl Boxed {\n  pub fn get(self) -> i64 { return self.n }\n}\n`,
     );
@@ -591,16 +598,16 @@ test("T36 全包 [package] allow_effects 与 A -> B -> C 传递依赖双重门�
       join(dir, "b", "c", "Tapestry.toml"),
       `[package]\nname = "c"\nallow_effects = ["Net"]\n\n[modules]\nnet_op = { path = "net_op.jn", vis = "pub" }\n`,
     );
-    writeFileSync(
+    writePairedJn(
       join(dir, "b", "c", "net_op.jn"),
       `module c.net_op\nimport std.net\npub fn ping() {\n  net.dial("127.0.0.1")\n}\n`,
     );
-    writeFileSync(
+    writePairedJn(
       join(dir, "b", "api.jn"),
       `module b.api\nimport c.net_op.{ping}\npub fn call_c() {\n  ping()\n}\n`,
     );
     const entryA = join(dir, "main.jn");
-    const srcA = `module a\nimport b.api.{call_c}\npub fn run() {\n  call_c()\n}\n`;
+    const srcA = `module a\nimport b.api.{call_c}\nfn run() {\n  call_c()\n}\n`;
     writeFileSync(entryA, srcA);
     const ds = checkFileInPkg(entryA, srcA);
     assert.ok(
@@ -772,7 +779,7 @@ test("T40 D72：跨模块 ToDyn 擦除返回视图须在已定型 depImpl 上推
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "demo"\n`);
     const depPath = join(dir, "dep.jn");
-    writeFileSync(
+    writePairedJn(
       depPath,
       `module demo.dep
 pub trait Tr { fn get(self) -> i64 }
@@ -827,7 +834,7 @@ test("T41 D72：传递依赖 a -> b 视图流与带 std 依赖零 capability ski
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "chain"\nallow_effects = ["Net", "Process", "IO"]\n`);
     const bPath = join(dir, "b.jn");
-    writeFileSync(
+    writePairedJn(
       bPath,
       `module chain.b
 pub trait ViewT { fn val_of(self) -> i64 }
@@ -837,7 +844,7 @@ pub fn mk_dyn(r: Rec) -> dyn ViewT { return r }
 `,
     );
     const aPath = join(dir, "a.jn");
-    writeFileSync(
+    writePairedJn(
       aPath,
       `module chain.a
 import chain.b.{Rec, ViewT, mk_dyn}
@@ -896,7 +903,7 @@ fn bad() -> i64 {
 test("T42 D72：入口与双依赖声明同名类型 / impl 方法时唯一名与 FlowImpl 键不串", () => {
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "same"\n`);
-    writeFileSync(
+    writePairedJn(
       join(dir, "dep1.jn"),
       `module same.dep1
 pub struct Holder { pub s: str }
@@ -906,7 +913,7 @@ impl Holder {
 pub fn wrap(h: Holder) -> str { return h.get() }
 `,
     );
-    writeFileSync(
+    writePairedJn(
       join(dir, "dep2.jn"),
       `module same.dep2
 pub struct Holder { pub s: str }
@@ -922,9 +929,9 @@ pub fn wrap(h: Holder) -> str { return h.get() }
       `module same.ok
 import same.dep1
 import same.dep2
-pub struct Holder { pub s: str }
+struct Holder { pub s: str }
 impl Holder {
-  pub fn get(self) -> str { return self.s }
+  fn get(self) -> str { return self.s }
 }
 fn ok(mut buf: String) -> i64 {
   val v2: str = dep2.wrap(dep2.Holder { s: buf.as_str() })
@@ -945,9 +952,9 @@ fn ok(mut buf: String) -> i64 {
       `module same.bad
 import same.dep1
 import same.dep2
-pub struct Holder { pub s: str }
+struct Holder { pub s: str }
 impl Holder {
-  pub fn get(self) -> str { return self.s }
+  fn get(self) -> str { return self.s }
 }
 fn bad(mut buf: String) -> i64 {
   val v1: str = dep1.wrap(dep1.Holder { s: buf.as_str() })
@@ -965,7 +972,7 @@ fn bad(mut buf: String) -> i64 {
 test("T43 D72：依赖模块自身不相关语义错误不泄漏到调用方，同时保留视图流拦截", () => {
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "leak"\n`);
-    writeFileSync(
+    writePairedJn(
       join(dir, "dep.jn"),
       `module leak.dep
 pub fn pick(s: str) -> str { return s }
@@ -1102,7 +1109,7 @@ test("T46 D226：边界隔离——未导入兄弟模块不误伤、依赖 W0304
   // 1) 未导入兄弟模块（同目录与子目录）坏掉不误伤当前文件
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
-    writeFileSync(join(dir, "good.jn"), `module case.good\npub fn ok() -> i64 { return 5 }\n`);
+    writePairedJn(join(dir, "good.jn"), `module case.good\npub fn ok() -> i64 { return 5 }\n`);
     writeFileSync(join(dir, "unused_broken.jni"), "```jenny_decl\nmodule case.unused_broken\npub fn bad( -> i64\n```\n");
     mkdirSync(join(dir, "other"));
     writeFileSync(join(dir, "other", "bad.jn"), "module case.other.bad\npub fn x( {\n");
@@ -1115,7 +1122,7 @@ test("T46 D226：边界隔离——未导入兄弟模块不误伤、依赖 W0304
   // 2) 被导入依赖仅含解析期警告 W0304，不阻断入口文件
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
-    writeFileSync(join(dir, "w.jn"), `module case.w\npub fn ok(xs: []u8?) -> i64 { return 1 }\n`);
+    writePairedJn(join(dir, "w.jn"), `module case.w\npub fn ok(xs: []u8?) -> i64 { return 1 }\n`);
     const mainPath = join(dir, "case.jn");
     writeFileSync(mainPath, `module case\nimport case.w\nfn run() -> i64 { return 2 }\n`);
     const r = checkFile(mainPath, false);
@@ -1125,7 +1132,7 @@ test("T46 D226：边界隔离——未导入兄弟模块不误伤、依赖 W0304
   // 3) 循环依赖 case <-> a 且 case.jn 自身有语法错：入口错不经闭包重复报出
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
-    writeFileSync(join(dir, "a.jn"), `module case.a\nimport case\npub fn fa() -> i64 { return 1 }\n`);
+    writePairedJn(join(dir, "a.jn"), `module case.a\nimport case\npub fn fa() -> i64 { return 1 }\n`);
     const mainPath = join(dir, "case.jn");
     writeFileSync(mainPath, `module case\nimport case.a\nfn broken( -> i64 { return 1 }\n`);
     const r = checkFile(mainPath, false);
@@ -1139,7 +1146,7 @@ test("T47 D72（M2 锁死）：入口与依赖声明同名泛型结构且依赖�
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "same"\n`);
     const depPath = join(dir, "dep.jn");
-    writeFileSync(
+    writePairedJn(
       depPath,
       `module same.dep
 pub struct Box<T> { pub s: str, pub tag: T }
@@ -1168,7 +1175,7 @@ pub fn wrap_static(a: str) -> str {
       badPath,
       `module same.bad
 import same.dep.{wrap_borrow}
-pub struct Box<T> { pub v: T }
+struct Box<T> { pub v: T }
 fn bad(mut buf: String) -> i64 {
   val v: str = wrap_borrow(buf.as_str())
   buf = String.from_str("changed")
@@ -1185,7 +1192,7 @@ fn bad(mut buf: String) -> i64 {
       okPath,
       `module same.ok
 import same.dep.{wrap_static}
-pub struct Box<T> { pub v: T }
+struct Box<T> { pub v: T }
 fn ok(mut buf: String) -> i64 {
   val v: str = wrap_static(buf.as_str())
   buf = String.from_str("changed")
@@ -1820,7 +1827,6 @@ test("T63 D386：跨模块常量泛型 ConstBuf<T, const N> FlowImpl 精确命�
     writeFileSync(
       join(dir, "buf.jn"),
       `module buf
-pub struct ConstBuf<T: NonView, const N: isize> { pub backing: Vec<T> }
 impl<T: NonView, const N: isize> ConstBuf<T, N> {
   pub fn clear(mut self) { self.backing.clear() }
   pub fn as_slice(self) -> []T { return self.backing.as_slice() }
@@ -1833,7 +1839,7 @@ impl<T: NonView, const N: isize> ConstBuf<T, N> {
       okPath,
       `module ok_main
 import buf.{ConstBuf}
-pub fn run() -> i64 {
+fn run() -> i64 {
   var b: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
   b.backing.push(11)
   val t: str = b.tag()
@@ -1850,7 +1856,7 @@ pub fn run() -> i64 {
       badPath,
       `module bad_main
 import buf
-pub fn bad_freeze() -> i64 {
+fn bad_freeze() -> i64 {
   var b: buf.ConstBuf<i64, 4> = buf.ConstBuf<i64, 4> { backing: Vec.new() }
   b.backing.push(11)
   val s: []i64 = b.as_slice()
@@ -1888,7 +1894,6 @@ pub fn bad_freeze() -> i64 {
       join(depDir, "dep.jn"),
       `module dep
 import c "clib.h" as clib
-pub struct ConstRes<const N: isize, T: NonView> { pub x: T }
 impl<const N: isize, T: NonView> ConstRes<N, T> {
   fn drop(own self) { clib.log() }
 }
@@ -1903,7 +1908,7 @@ impl<const N: isize, T: NonView> ConstRes<N, T> {
       mainPath,
       `module main
 import dep.{ConstRes}
-pub fn touch() -> i64 {
+fn touch() -> i64 {
   val r: ConstRes<4, i64> = ConstRes<4, i64> { x: 1 }
   return r.x
 }
@@ -2143,7 +2148,7 @@ test("T67 D453（成对同构回归）：同名本模块函数 vs 导入模块�
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\nallow_effects = []\n`);
     mkdirSync(join(dir, "util"), { recursive: true });
-    writeFileSync(
+    writePairedJn(
       join(dir, "util", "mod.jn"),
       `module pk.util
 pub struct Box { pub v: heap i64 }
@@ -2266,11 +2271,11 @@ struct CB<T: NonView, const N: isize> {
   v: Vec<T>
 }
 impl<T: NonView> CB<T, 4> {
-  pub fn mut_touch(mut self) {
+  fn mut_touch(mut self) {
     self.v.clear()
   }
 }
-pub fn probe_cross() {
+fn probe_cross() {
   var b_mod: CB<i64, m.K> = CB { v: Vec.new() }
   b_mod.mut_touch()
 }

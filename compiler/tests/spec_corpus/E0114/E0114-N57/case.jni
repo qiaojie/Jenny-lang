@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+pub fn f<const A: isize, const B: isize>(n: i64) -> i64
+  requires A < B
+```

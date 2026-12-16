@@ -284,6 +284,7 @@ pub fn writeln(out: mut dyn FmtWrite, s: str) -> void ! FmtError {
     ]),
     depGrants: new Map(),
     rootPkgName: "app",
+    isManifestLess: true,
     manifestDiags: [],
     pkgNames: new Map([
       ["/fake_app", "app"],
@@ -741,7 +742,7 @@ struct BoundedSink {
 }
 
 impl FmtWrite for BoundedSink {
-  pub fn write_str(mut self, s: str) -> void ! FmtError {
+  fn write_str(mut self, s: str) -> void ! FmtError {
     if self.buf.len() + s.len() > self.limit {
       raise FmtError.CapacityExceeded
     }
@@ -821,7 +822,7 @@ import std.fmt.{write}
 
 struct FailDisp { pub tag: i32 }
 impl Display for FailDisp {
-  pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+  fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
     out.write_str("pre:")?
     raise FmtError.SinkFailed
   }
@@ -914,7 +915,7 @@ pub fn run_paired_sink() -> i64 {
           [
             "f\"{dbg_wrap(sb)}\"",
             "E0106",
-            `module app\nimport std.fmt\nstruct DbgWrap { pub v: dyn Debug }\nimpl Display for DbgWrap { pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError { return self.v.fmt_debug(out) } }\nfn dbg_wrap(x: dyn Debug) -> DbgWrap { return DbgWrap { v: x } }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{dbg_wrap(sb)}")\n}\n`,
+            `module app\nimport std.fmt\nstruct DbgWrap { pub v: dyn Debug }\nimpl Display for DbgWrap { fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError { return self.v.fmt_debug(out) } }\nfn dbg_wrap(x: dyn Debug) -> DbgWrap { return DbgWrap { v: x } }\nfn bad() -> void ! FmtError {\n  var sb: StringBuf = StringBuf.from_str("x")\n  return fmt.write(mut sb, f"{dbg_wrap(sb)}")\n}\n`,
           ],
           [
             "f\"{bump(mut sb)}\" (槽内 mut 宿主)",

@@ -1,0 +1,10 @@
+// case: E0115-N17
+// spec: R05 §1（决策 Q1=A）：配对模块 .jn 的 pub import 成员 b 超出 .jni 声明集合报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pub import case.sub.{a, b}
+pub fn good() -> i64 { return a() + b() }

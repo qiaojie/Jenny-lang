@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { computeTypeId64, fnv1a32 } from "../../src/sema/type_id.ts";
 import { runJennyInProcess } from "../cli_inproc.ts";
+import { splitPairedFixture } from "../test_jni_stub.ts";
 
 const COMPILER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -25,13 +26,25 @@ function test(name: string, fn: () => void): void {
   }
 }
 
-/** 在临时目录里按 `{相对路径: 内容}` 搭工程，跑 fn，再删 */
+/** 在临时目录里按 `{相对路径: 内容}` 搭工程（自动按 R05 §1 Q4/Q6 为未显式提供 .jni 的 .jn 拆分 .jni 存根），跑 fn，再删 */
 function withProject(files: Record<string, string>, fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), "jenny-t3b-"));
   try {
+    const fileSet = new Set(Object.keys(files));
     for (const [rel, text] of Object.entries(files)) {
       const p = join(dir, rel);
       mkdirSync(dirname(p), { recursive: true });
+      if (rel.endsWith(".jn")) {
+        const jniRel = rel.replace(/\.jn$/, ".jni");
+        if (!fileSet.has(jniRel)) {
+          const split = splitPairedFixture(text, rel);
+          if (split.jni !== null) {
+            writeFileSync(join(dir, jniRel), split.jni);
+            writeFileSync(p, split.jn);
+            continue;
+          }
+        }
+      }
       writeFileSync(p, text);
     }
     fn(dir);
@@ -586,7 +599,7 @@ pub error Err { Bad }
 function matrixBody(q: string): string {
   return `fn gid<T>(x: T) -> u64 { return typeid<T>() }
 fn gid0<T>() -> u64 { return typeid<T>() }
-pub fn main() -> i64 {
+fn main() -> i64 {
   assert(typeid<${q}.Box>() == ${q}.tid())
   val b: ${q}.Box = ${q}.Box.make(3)
   assert(b.v == 3)
@@ -669,10 +682,10 @@ test("T6 D90：测试块里 `?` 作用于 T ! E 合法（AnyError 通道），�
   const decl = (testBody: string): string =>
     "```jenny_decl\nmodule tb\n\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad\npub fn opt(n: i64) -> i64?\n```\n\n" +
     "```jenny_test\ntest \"t\" {\n" + testBody + "}\n```\n";
-  withProject({ "tb.jni": decl("    val a: i64 = may(1)?\n    assert(a == a)\n"), "tb.jn": "module tb\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
+  withProject({ "tb.jni": decl("    val a: i64 = may(1)?\n    assert(a == a)\n"), "tb.jn": "module tb\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
     assert.deepEqual(checkCodes(join(dir, "tb.jni")).codes, []);
   });
-  withProject({ "tb.jni": decl("    val b: i64 = opt(1)?\n    assert(b == b)\n"), "tb.jn": "module tb\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
+  withProject({ "tb.jni": decl("    val b: i64 = opt(1)?\n    assert(b == b)\n"), "tb.jn": "module tb\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
     assert.deepEqual(checkCodes(join(dir, "tb.jni")).codes, ["E0345"]);
   });
 });

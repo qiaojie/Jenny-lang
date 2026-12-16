@@ -1,0 +1,4 @@
+module case
+impl<B, A> M<B, A> {
+  pub fn n(self) -> i64 { return 1 }
+}

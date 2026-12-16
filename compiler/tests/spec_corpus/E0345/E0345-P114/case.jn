@@ -1,14 +1,14 @@
 // case: E0345-P114
-// spec: surface/02 §1（形参按位置归一；台账 D320 / 撤回变异 #3 锚点）：.jni 写 impl<T> Boxy<T>、.jn 改名 impl<U> Boxy<U> 时配对收敛仍生效，Boxy.new() 零诊断且区分 sizeof<U>()
+// spec: R05 §1（台账 D320 / Q1=A）：配对泛型 impl 同名形参下 Boxy<T>.new() 零诊断且区分 sizeof<T>()
 // expect: -
 // mode: run
 // milestone: M5
 
 module case
 
-impl<U: NonView> Boxy<U> {
-  pub fn new() -> Boxy<U> {
-    return Boxy<U> { sz: sizeof<U>() }
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
   }
 }
 

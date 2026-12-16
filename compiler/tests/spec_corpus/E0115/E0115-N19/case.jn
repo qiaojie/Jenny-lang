@@ -1,0 +1,11 @@
+// case: E0115-N19
+// spec: R05 §1（决策 Q1=A，返工 F1 / H01g 形态）：.jni 同时写整模块与 {h}，.jn 写 {h, k} 多出成员 k 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pub import case.sub
+pub import case.sub.{h, k}
+pub fn good() -> i64 { return h() + k() }

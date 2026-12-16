@@ -1,0 +1,10 @@
+// case: E0317-N44
+// spec: R05 §1（Q4=4A，原 E0114-N36 归位）：重述 struct（.jni 私有字段 .jn 单方面加 pub）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+pub struct S { pub x: i64 }
+

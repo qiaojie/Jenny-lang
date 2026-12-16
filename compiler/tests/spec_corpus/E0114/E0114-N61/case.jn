@@ -1,0 +1,16 @@
+// case: E0114-N61
+// spec: R05 §1（Q2=2B）：配对固有 impl 方法 .jn 重复写 ensures 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl Counter {
+  pub fn bump(mut self) -> i64
+    ensures self.n == old(self.n) + 1
+  {
+    self.n = self.n + 1
+    return self.n
+  }
+}

@@ -1,0 +1,2 @@
+module case
+pub fn f() -> i64 mask [Unsafe] { return 1 }

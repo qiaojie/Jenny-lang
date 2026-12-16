@@ -1,0 +1,5 @@
+module case
+@spin if true {
+  pub struct S { pub x: i64 }
+}
+pub fn f() -> i64 { return 1 }

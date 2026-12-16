@@ -1226,11 +1226,6 @@ pub fn bump_pair(mut c: BoundedCounter) -> (BoundedCounter, i64)?
       "counter.jn": `
 module counter
 
-pub struct BoundedCounter {
-    cur: i64
-    cap: i64
-}
-
 impl BoundedCounter {
     fn make(cap: i64) -> BoundedCounter {
         return BoundedCounter { cur: 0, cap: cap }
@@ -1592,10 +1587,6 @@ impl SpanP {
 `,
       "x16_pair.jn": `
 module x16_pair
-pub struct SpanP {
-    lo: i64
-    hi: i64
-}
 impl SpanP {
     pub fn width(self) -> i64 {
         return self.hi - self.lo
@@ -2243,9 +2234,6 @@ fn q() -> bool
         "src/dep_eq.jn": [
           "module dep_eq",
           "",
-          "pub struct Imp {",
-          "    pub x: i64",
-          "}",
           "impl Eq for Imp {",
           "    fn eq(self, other: Imp) -> bool {",
           "        return true",

@@ -1901,7 +1901,7 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
     }
   }
 
-  // E0504：对可达模块（含入口模块、门面 pub import 链与 std 跨包边，设计卡 FC-3）做两级可见性判定
+  // E0501（Q6=6A，设计卡 FC-7）与 E0504：对可达模块（含入口模块、门面 pub import 链与 std 跨包边，设计卡 FC-3）先判目标具配对 .jni，再判两级可见性
   const toCheck = [pkg.entry, ...reachableModules(pkg)];
   const checkedMods = new Set<LoadedModule>();
   for (const src of toCheck) {
@@ -1909,6 +1909,19 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
     checkedMods.add(src);
     for (const e of pkg.edges.get(src) ?? []) {
       if (e.target === null) continue;
+      if (
+        e.target.pkgId !== STD_PKG_ID &&
+        e.target.bpPath == null &&
+        e.target.bpFile == null
+      ) {
+        diags.push({
+          code: E0501,
+          message: `import ${e.decl.path.join(".")}：包模式下禁止导入缺少配对 .jni 蓝图的模块 \`${basename(e.target.path)}\`（R05 §1 Q6）`,
+          fixRecipe: "为被导入模块新建配对的 .jni 蓝图文件并声明对外接口，或移除该导入。",
+          span: e.decl.span,
+        });
+        continue;
+      }
       checkImportEdgeVisibility(pkg, src, e, diags);
     }
   }

@@ -1,0 +1,11 @@
+// case: E0114-N59
+// spec: R05 §1（Q2=2B）：配对自由函数 .jn 重复写与 .jni 相同的 requires 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn pos(x: i64) -> i64
+  requires x > 0
+{ return x }

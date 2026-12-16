@@ -8,7 +8,7 @@
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
-import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
+import { pkgModKeyOf, stampModuleIdentity, STD_PKG_ID } from "../core/ast.ts";
 import type { CallInst, ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { NON_CHILD_KEYS, withStampRollback } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
@@ -22,7 +22,7 @@ import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts
 import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
-import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
+import { blueprintSignatureMismatches, unpairedModulePubItemDiags } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
 import { buildVisibleImplFilter, checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
 import { inferEffects, inferSingle, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
@@ -398,9 +398,21 @@ export function checkModuleReport(
       if (m.bpFile != null && (m !== pkg.entry || !file.span.file.endsWith(".jni"))) {
         for (const d of checkPrivateInBlueprint(m.bpFile)) pkgDiags.push(d);
       }
-      // 台账 D199 / D194～D198：配对一致性（E0114 / E0115）在名字解析与 stampPackage 之后按类型身份比较
+      // 台账 D199 / D194～D198：配对一致性（E0114 / E0115 / E0317）在名字解析与 stampPackage 之后按类型身份比较
       if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
         for (const mm of blueprintSignatureMismatches(coreOf(m.bpFile), coreOf(m.implFile), allModCores)) {
+          pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
+        }
+      } else if (
+        !pkg.isManifestLess &&
+        m.pkgId !== STD_PKG_ID &&
+        m.bpPath == null &&
+        m.bpFile == null &&
+        m.implFile != null &&
+        (m.parseDiags?.length ?? 0) === 0
+      ) {
+        // R05 §1 Q6=6A+6A-2（设计卡 FC-6）：包模式下无配对 .jni 的 .jn 文件禁止声明 pub / pkg 项与 pub import
+        for (const mm of unpairedModulePubItemDiags(coreOf(m.implFile))) {
           pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
         }
       }

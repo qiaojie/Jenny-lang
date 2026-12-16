@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +27,10 @@
 | P02 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐，：本单 T-20261216-front | 中 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
 | P03 | T-20261216-front-r1-1-pkg-jni-stubs | 验收线退回（含健全性缺陷 1 个，自主返工）：修复 F1：.jni 内的循环规约（trait 默认体的 invariant / decreases）必须按完整效 | 高 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
 | P04 | T-20261216-front-r1-1-pkg-jni-stubs | 返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10，：本单按决策 Q1 选项 A 修复 D4 | 高 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
+| P05 | T-20261216-front-r1-2-r05-checks-d497 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 只列 R05/R15/R04 三卷，而 spec_change_sop | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
+| P06 | T-20261216-front-r1-2-r05-checks-d497 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把“配对模块新增 E0115 报错”放进“请验收线确认项”，但 acceptanc | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
+| P07 | T-20261216-front-r1-2-r05-checks-d497 | 第 0 步设计卡结构合格：触点完整，无平行状态表，10 条失败关闭防线齐全，impact-predict 的 279+6：请裁定：.jni 与 .jn 都存在的 | 中 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
+| P08 | T-20261216-front-r1-2-r05-checks-d497 | 验收线退回：compiler/src/frontend/blueprint_signature.ts 的 blueprintSignatureMismatche | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -39,6 +43,7 @@
 | Q01 | T-20261216-front-r0-ledger-stdmath | 范围变更：R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e | 已拍板 | 选 A：按推荐 | [decisions/T-20261216-front-r0-ledger-stdmath_Q1.md](decisions/T-20261216-front-r0-ledger-stdmath_Q1.md) |
 | Q02 | T-20261216-front-r1-1-pkg-jni-stubs | 预测外影响：前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐， | 已拍板 | 选 A：按推荐 | [decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md) |
 | Q03 | T-20261216-front-r1-1-pkg-jni-stubs | 健全性红线：返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10， | 已拍板 | 选 A：按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTarg | [decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md) |
+| Q04 | T-20261216-front-r1-2-r05-checks-d497 | 规范裁定：第 0 步设计卡结构合格：触点完整，无平行状态表，10 条失败关闭防线齐全，impact-predict 的 279+6 | 已拍板 | 选 A：按推荐 | [decisions/T-20261216-front-r1-2-r05-checks-d497_Q1.md](decisions/T-20261216-front-r1-2-r05-checks-d497_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -180,6 +185,56 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（3110ff71，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `3110ff71`
+
+#### 任务 T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-17 00:58:48 +09:00）
+
+- **做了什么**：已经完成前端重构 R1-2 的开工前全仓摸底并提交第 0 步设计卡，未改动任何实现代码。本次梳理清楚了 R05/R15/R04 规范同步方案、检查器收紧规则、D497 括号消歧根治以及标准库 6 处重复契约和 5 处重述类型体的清理清单，并确认无需新增平行状态表。另外全仓扫描还提前查出 29 个其他语料目录的重述清理、26 个测试脚本里的临时包夹具同步，以及 340 个历史只读探针文件的预期诊断变化，均已准确记入预测清单，现可直接提交核对线评审。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m58s · 测试耗时 0s · Token 431.4k（in 355.2k / out 76.2k / think 36.0k / cache 7.36M） · 1 轮
+- **相关产出**：提交 `ffc26ccd` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-12-17 01:02:18 +09:00）
+
+- **做了什么**：这一步只审设计方案，没有改代码。方案主体合格，Q1–Q4、Q6 和 D497 的改法都对得上你之前的拍板。停下来是因为实施方想顺手多加一条报错：蓝图和实现都有的模块里，实现文件写了蓝图没声明的“包内可见”项或转手导出，也要报错。我实测这两种写法现在都能通过，规范也没写明要报错，所以请你定。我建议同意，这和你定的“对外接口全部写在蓝图里”一致，仓库现有代码也不受影响；选定后可直接进编码，不用重写设计卡。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m20s · 测试耗时 0s · Token 1.22M（in 20 / out 21.6k / think 9.8k / cache 1.02M） · $2.13 · 30 轮
+- **相关产出**：[docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-12-17 01:03:39 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-2-r05-checks-d497_Q1.md](decisions/T-20261216-front-r1-2-r05-checks-d497_Q1.md)
+
+#### 步骤 4：编码与自检（2026-12-17 03:12:26 +09:00）
+
+- **做了什么**：本单已按拍板结论完成了蓝图与实现一致性规则的四卷规范同步、编译器检查收紧、标准库清理和缺陷根治：所有包内模块都强制配对蓝图并禁止在实现文件里重复声明结构体等无体定义或重写契约，泛型形参也改为强制同名，同时修复了可空切片等复合类型签名碰撞问题并精简了约一百七十行旧比对代码。全部五十二项全量回归、三千五百多条规范语料、三千轮新种子模糊测试以及二十四刀逐分支撤回变异均已实测通过，零健全性缺陷、零预测外影响，现已提交并准备进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h1m · 测试耗时 1h7m · Token 1.27M（in 1.05M / out 220.5k / think 58.3k / cache 77.70M） · 2 轮
+- **相关产出**：提交 `d7c0f1a0` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 5：主控预检（复用上一轮回归结果）（2026-12-17 03:13:22 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 8dc92582 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-2-r05-checks-d497。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 47s
+- **相关产出**：提交 `483b09dc`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-17 03:31:15 +09:00）
+
+- **做了什么**：这一单让实现文件必须严格照着蓝图来写，并修好了“可空切片”和“元素可空的切片”分不清的老问题，这些我都验过，合格。退回是因为您拍板要收紧的“转手导出”检查还留了一个口子：蓝图里只写转出整个模块，实现文件就能再偷偷多转出其中某个函数，别的模块能用上，编译器却不报错。这不是内存安全问题，以前就有，但属于本单答应要堵的范围。修法很小，我在临时副本上试过有效，相关的 259 条用例仍全部通过，可以直接交回实施方改。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m33s · 测试耗时 3m7s · Token 2.54M（in 30 / out 27.5k / think 6.3k / cache 2.28M） · $2.84 · 31 轮
+- **相关产出**：提交 `97eba39b` · [docs/tests/2026-12-16_front_r1_2_probes/README.md](../../../tests/2026-12-16_front_r1_2_probes/README.md)（共 125 个探针文件） · [docs/tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance.md](../../../tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-17 03:59:12 +09:00）
+
+- **做了什么**：本轮返工已按验收清单修好成员重导出漏报问题：实现文件里按成员写法重导出时不再因蓝图写过整模块重导出而被放行，现在整模块只比整模块、成员只比成员，验收探针中应报错的三组场景均已准确拦截，而两侧一致的场景和标准库根模块继续零诊断通过。同时补齐了三条对应的正反规范语料并用撤回变异验证双反例均会变红，同步更新了回归目录和任务日志里对历史缺陷去向的描述，全量五十二项回归与预检全部通过，已提交等待复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m26s · 测试耗时 21m22s · Token 135.6k（in 119.4k / out 16.2k / think 6.6k / cache 4.64M） · 3 轮
+- **相关产出**：提交 `44aa909b` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 8：主控预检（复用上一轮回归结果）（2026-12-17 04:00:05 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 68b2cd25 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-2-r05-checks-d497。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 44s
+- **相关产出**：提交 `4de46a60`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -222,9 +277,16 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h10m（Agent 1h37m + 测试 1h33m）
+- **累计 Token 与费用**：agy 1.83M · claude 3.77M ($4.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 批次新种子模糊测试（seed=889837007，3000 轮）0 健全性缺陷，命中 1 例检查器已拒变异体的基线既有开放台账 D384（GC_AUDIT_MISSED_ROOT），非本单回归。
+  - 外围单测 tools/tests/std_test_test.ts 适配 R05 后 45/46 通过，唯一失败用例 4c 为基线既有的 32 位目标字长下 Vec.with_capacity(i64) 夹具问题，与本单无关。
+  - 实施期将 8 处经核查属预期内诊断变化的伴生语料路径（E0104-N2/case.jni、E0317-N22/case.{jn,jni} 及 5 处已清理 .jn 的未改动伴生文件）补入 impact-predict，impact_scan 预测外变化为 0。
+  - exec_tests.ts 原直接运行只读历史探针目录 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/{mod,pair}，已改为内建等价临时目录夹具以在遵守 docs/tests/ 只读铁律的同时保持测试覆盖。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 只列 R05/R15/R04 三卷，而 spec_change_sop.md 第 3 步要求受影响的全部规范卷同批切换；Q4 实际还影响 R16 的附注。实施方因此不敢改 R16，只能提确认项；本次按 SOP 建议同批改文字，并写进裁定单请用户一并知情。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把“配对模块新增 E0115 报错”放进“请验收线确认项”，但 acceptance_sop.md §6.1 规定扩大报错须转 NEED_HUMAN，这类事项应直接写进“待用户裁定项”；本次由核对线转为裁定单。
 <!-- ORCH:END:human_summary -->

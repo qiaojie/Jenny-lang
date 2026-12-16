@@ -67,7 +67,7 @@
 | `ParamList` | mvp | — | ✅ | ✅ | ✅ | — |
 | `Param` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ParamMode` | mvp | — | ✅ | ✅ | ✅ | — |
-| `VariadicParam` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `VariadicParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ReturnSpec` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ErrorSpec` | mvp | — | ✅ | ✅ | ✅ | — |
 | `MaskClause` | mvp | — | ✅ | ⬜ | ⬜ | — |

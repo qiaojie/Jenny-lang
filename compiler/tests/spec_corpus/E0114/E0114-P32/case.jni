@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+pub struct Counter { pub n: i64 }
+impl Counter {
+  pub fn bump(mut self) -> i64
+    ensures self.n == old(self.n) + 1
+}
+pub fn good() -> i64
+  ensures result == 11
+```

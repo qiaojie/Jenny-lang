@@ -1,0 +1,4 @@
+module case
+impl S { pub fn g(self) -> i64 { return 1 } }
+pub fn f() -> i64 { return 1 }
+pub const fn c() -> i64 { return 1 }

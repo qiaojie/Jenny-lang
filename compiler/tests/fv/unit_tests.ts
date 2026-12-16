@@ -774,9 +774,6 @@ impl Eq for W<i64> {
         [
           "module dep",
           "",
-          "pub struct U1Type {",
-          "    pub x: i64",
-          "}",
           "impl U1Type {",
           "    pub fn eq(self, other: U1Type) -> bool {",
           "        return true",

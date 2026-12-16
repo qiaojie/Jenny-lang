@@ -586,12 +586,12 @@ test("P06-1 E0119 全链路透传：checkFile(.jn/.jni)、run(parseSource) 阻�
     const pairJn = join(dir, "pair.jn");
     writeFileSync(
       pairJni,
-      "```jenny_decl\nmodule pair\n@verify(\"contracts\")\npub struct N {\n  pub v: i64,\n}\nimpl N {\n  @operator(\"+\")\n  pub fn add(self, rhs: N) -> N\n}\n```\n",
+      "```jenny_decl\nmodule pair\npub struct N {\n  pub v: i64,\n}\nimpl N {\n  @operator(\"+\")\n  @verify(\"contracts\")\n  pub fn add(self, rhs: N) -> N\n}\n```\n",
       "utf8",
     );
     writeFileSync(
       pairJn,
-      "module pair\n@verify(`contracts`)\npub struct N {\n  pub v: i64,\n}\nimpl N {\n  @operator(`+`)\n  pub fn add(self, rhs: N) -> N {\n    return N { v: self.v + rhs.v }\n  }\n}\n",
+      "module pair\nimpl N {\n  @operator(`+`)\n  @verify(`contracts`)\n  pub fn add(self, rhs: N) -> N {\n    return N { v: self.v + rhs.v }\n  }\n}\n",
       "utf8",
     );
     const rPair = checkFiles([pairJni, pairJn], false);

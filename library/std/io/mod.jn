@@ -1,11 +1,5 @@
 module std.io
 
-pub error IoError {
-  BrokenPipe = "broken pipe",
-  UnexpectedEof = "unexpected end of file",
-  WriteZero = "write returned zero bytes",
-}
-
 pub fn print(s: str) {
   val _n: i64 = s.len()
 }

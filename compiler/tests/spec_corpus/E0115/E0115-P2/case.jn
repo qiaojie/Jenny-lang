@@ -1,0 +1,16 @@
+// case: E0115-P2
+// spec: R05 §1（Q6=6A+6A-2 正例）：包模式下无配对 .jni 的入口脚本写私有 fn main() 与私有 struct { pub x } 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+struct S { pub x: i64 }
+impl S {
+  fn get(self) -> i64 { return self.x }
+}
+fn main() -> i64 {
+  val s: S = S { x: 42 }
+  assert(s.get() == 42)
+  return s.get()
+}

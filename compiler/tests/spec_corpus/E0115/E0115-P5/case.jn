@@ -1,0 +1,13 @@
+// case: E0115-P5
+// spec: R05 §1（决策 Q1=A，返工 F1 / H01f 形态）：门面模块 .jni 与 .jn 均声明整模块与成员 pub import 且完全一致，三模块门面导入零诊断并运行通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.fac.{h}
+fn main() -> i64 {
+  val v: i64 = h()
+  assert(v == 1)
+  return v
+}

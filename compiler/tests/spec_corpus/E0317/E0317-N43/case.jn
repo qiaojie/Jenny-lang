@@ -1,0 +1,14 @@
+// case: E0317-N43
+// spec: R05 §1（Q4=4A，原 E0114-N24 归位）：重述约束别名 type EH（展开不同）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+module case
+
+type EH = Eq + Ord
+
+pub fn check<T: EH>(a: T, b: T) -> bool {
+  return a == b
+}
+

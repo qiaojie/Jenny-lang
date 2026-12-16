@@ -1,5 +1,5 @@
 // case: E0114-P27
-// spec: surface/02 §1（台账 D340 #1 核对补充 #5）：配对双固有 impl 中 .jni 写跨模块约束别名 EH、.jn 写展开形 Hash + Eq（含形参改名与顺序互换），规范化约束键逐字节一致，不报 E0114 且 run 区分两个 impl 块
+// spec: R05 §1（台账 D340 #1 / Q1=A）：配对双固有 impl 同名形参下 .jni 写跨模块约束别名 EH、.jn 写展开形 Hash + Eq（顺序互换），规范化约束键一致不报 E0114 且 run 区分两个 impl 块
 // expect: -
 // mode: run
 // milestone: M5

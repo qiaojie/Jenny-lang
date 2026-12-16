@@ -1,0 +1,11 @@
+// case: E0317-N51
+// spec: R05 §1（Q4=4A，取代 D211）：.jn 完全一致重述 .jni 的 pub trait / pub type 一律报 E0317 且不叠报 E0115
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 的反例，不执行
+
+module case
+pub trait Val { fn val_of(self) -> i64 }
+pub type AliasBox = Box
+pub fn good() -> i64 { return 1 }

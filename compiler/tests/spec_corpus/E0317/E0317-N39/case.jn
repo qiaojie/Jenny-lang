@@ -1,0 +1,11 @@
+// case: E0317-N39
+// spec: R05 §1（Q4=4A，原 E0114-N20 归位）：重述 struct（多出字段 m）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+struct S { pub n: i64, pub m: i64 }
+pub fn id(s: S) -> S { return s }
+

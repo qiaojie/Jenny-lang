@@ -1271,8 +1271,6 @@ pub fn run_cb(cb: fn() -> void) -> i64
 `,
     depJn: `
 module dep
-pub struct Node { pub kind: i64 }
-pub struct Doc { pub arena: BumpArena, pub root: arena(mut) Node }
 pub fn run_cb(cb: fn() -> void) -> i64 {
   cb()
   return 1
@@ -1282,7 +1280,7 @@ pub fn run_cb(cb: fn() -> void) -> i64 {
 module app
 import dep
 @safe("cx01 跨模块重建宿主")
-pub fn run() -> i64 {
+fn run() -> i64 {
   val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 11 }
   var d = dep.Doc { arena: own a, root: p }
@@ -1306,8 +1304,6 @@ pub type MutNode = arena(mut) Node
 `,
     depJn: `
 module dep
-pub struct Node { pub kind: i64, pub opt: i64? }
-pub type MutNode = arena(mut) Node
 `,
     mainJn: `
 module app
@@ -1317,7 +1313,7 @@ fn f(p: dep.MutNode, q: dep.MutNode) -> i64 ! ArenaError {
   q.set(dep.Node { kind: 2, opt: null })?
   return g.opt ?? -1
 }
-pub fn run() -> i64 ! ArenaError {
+fn run() -> i64 ! ArenaError {
   val a: BumpArena = BumpArena.new(64)
   val p: dep.MutNode = new arena(a) dep.Node { kind: 1, opt: 42 }
   return f(p, p)
@@ -1337,13 +1333,12 @@ pub fn invoke(cb: fn() -> void) -> void
 `,
     depJn: `
 module dep
-pub struct Node { pub kind: i64 }
 pub fn invoke(cb: fn() -> void) -> void { cb() }
 `,
     mainJn: `
 module app
 import dep
-pub fn run() -> i64 ! ArenaError {
+fn run() -> i64 ! ArenaError {
   val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 5 }
   val cb = fn[p]() -> void {
@@ -1370,15 +1365,13 @@ pub fn replace_doc<T>(mut dst: T, own src: T) -> void
 `,
     depJn: `
 module dep
-pub struct Node { pub kind: i64 }
-pub struct Doc { pub arena: BumpArena, pub root: arena(mut) Node }
 pub fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
 `,
     mainJn: `
 module app
 import dep
 @safe("T1 跨模块泛型 replace_doc")
-pub fn run() -> i64 {
+fn run() -> i64 {
   val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 7 }
   var d = dep.Doc { arena: own a, root: p }
@@ -1402,14 +1395,12 @@ pub type RoNode = arena Node
 `,
     depJn: `
 module dep
-pub struct Node { pub kind: i64 }
-pub type RoNode = arena Node
 `,
     mainJn: `
 module app
 import dep
 @safe("T3 跨模块类型闭包重绑")
-pub fn run() -> i64 {
+fn run() -> i64 {
   var a: BumpArena = BumpArena.new(64)
   val p: dep.RoNode = new arena(a) dep.Node { kind: 1 }
   val pre: i64 = p.kind

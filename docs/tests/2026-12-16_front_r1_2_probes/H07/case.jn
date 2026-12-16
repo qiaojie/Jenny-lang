@@ -1,0 +1,7 @@
+module case
+import case.a
+struct S { pub y: i64 }
+fn main() -> i64 {
+  val p = S { y: 4 }
+  return p.y + a.mk().x
+}

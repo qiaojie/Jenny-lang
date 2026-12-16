@@ -1,8 +1,5 @@
 module dep
 
-pub struct Counter {
-    pub n: i64
-}
 
 impl Counter {
     pub fn get(self) -> i64 {

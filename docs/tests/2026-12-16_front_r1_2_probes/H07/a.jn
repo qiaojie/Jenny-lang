@@ -1,0 +1,2 @@
+module case.a
+pub fn mk() -> S { return S { x: 3 } }

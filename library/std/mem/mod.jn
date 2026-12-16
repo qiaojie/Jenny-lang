@@ -8,8 +8,6 @@ pub fn replace<T>(mut dest: T, own src: T) -> T {
   return __jn_mem_replace(mut dest, own src)
 }
 
-pub fn take<T>(mut dest: T?) -> T?
-  ensures dest == null
-{
+pub fn take<T>(mut dest: T?) -> T? {
   return __jn_mem_take(mut dest)
 }

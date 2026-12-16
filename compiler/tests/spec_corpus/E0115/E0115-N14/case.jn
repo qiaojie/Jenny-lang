@@ -1,0 +1,10 @@
+// case: E0115-N14
+// spec: R05 §1（决策 Q1=A）：配对模块 .jn 声明未在 .jni 出现的顶层 pkg struct 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pkg struct Extra { pub x: i64 }
+pub fn f() -> i64 { return 1 }

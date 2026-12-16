@@ -1,14 +1,10 @@
 // case: E0114-P21
-// spec: surface/02 §1：.jn 重述结构体时合法省略 .jni 已声明的字段 pub、默认值与 invariant（零诊断且 jrt 实跑）
+// spec: R05 §1（Q4=4A 正例）：.jn 不重述结构体，直接使用 .jni 声明的字段 pub、默认值与 invariant（零诊断且 jrt 实跑）
 // expect: -
 // mode: run
 // milestone: M5
 
 module case
-struct S {
-  x: i64,
-  priv_y: i64,
-}
 pub fn good() -> i64 {
   val s: S = S { x: 5, priv_y: 3 }
   assert(s.x + s.priv_y == 8)

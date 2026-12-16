@@ -1,0 +1,10 @@
+// case: E0105-N66
+// spec: R05 §1、Q6 防级联：被 import 模块 .jni 存在但解析失败时只报 E0105，不得叠报 Q6 的 E0501 或 E0115
+// expect: E0105
+// mode: run
+// milestone: M5
+// exec: skip 报 E0105 的反例，不执行
+
+module case
+import case.a
+pub fn go() -> i64 { return a.bad() }

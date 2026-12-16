@@ -1,0 +1,3 @@
+module case
+pub import case.b.{h}
+pub fn f() -> i64 { return h() }

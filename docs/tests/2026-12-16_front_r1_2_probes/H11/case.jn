@@ -1,0 +1,7 @@
+module case
+impl<A, B> M<A, B> {
+  pub fn n(self) -> i64 { return self.q() }
+}
+impl<X, Y> M<X, Y> {
+  fn q(self) -> i64 { return 1 }
+}
