@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -29,7 +29,7 @@
 | P04 | T-20261216-front-r1-1-pkg-jni-stubs | 返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10，：本单按决策 Q1 选项 A 修复 D4 | 高 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
 | P05 | T-20261216-front-r1-2-r05-checks-d497 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 只列 R05/R15/R04 三卷，而 spec_change_sop | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
 | P06 | T-20261216-front-r1-2-r05-checks-d497 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把“配对模块新增 E0115 报错”放进“请验收线确认项”，但 acceptanc | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
-| P07 | T-20261216-front-r1-2-r05-checks-d497 | 第 0 步设计卡结构合格：触点完整，无平行状态表，10 条失败关闭防线齐全，impact-predict 的 279+6：请裁定：.jni 与 .jn 都存在的 | 中 | 待处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
+| P07 | T-20261216-front-r1-2-r05-checks-d497 | 第 0 步设计卡结构合格：触点完整，无平行状态表，10 条失败关闭防线齐全，impact-predict 的 279+6：请裁定：.jni 与 .jn 都存在的 | 中 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -210,6 +210,12 @@
 - **做了什么**：本单已按拍板结论完成了蓝图与实现一致性规则的四卷规范同步、编译器检查收紧、标准库清理和缺陷根治：所有包内模块都强制配对蓝图并禁止在实现文件里重复声明结构体等无体定义或重写契约，泛型形参也改为强制同名，同时修复了可空切片等复合类型签名碰撞问题并精简了约一百七十行旧比对代码。全部五十二项全量回归、三千五百多条规范语料、三千轮新种子模糊测试以及二十四刀逐分支撤回变异均已实测通过，零健全性缺陷、零预测外影响，现已提交并准备进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h1m · 测试耗时 1h7m · Token 1.27M（in 1.05M / out 220.5k / think 58.3k / cache 77.70M） · 2 轮
 - **相关产出**：提交 `d7c0f1a0` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 5：主控预检（复用上一轮回归结果）（2026-12-17 03:13:22 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 8dc92582 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-2-r05-checks-d497。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 47s
+- **相关产出**：提交 `483b09dc`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -252,8 +258,8 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h23m（Agent 1h16m + 测试 1h7m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h24m（Agent 1h16m + 测试 1h7m）
 - **累计 Token 与费用**：agy 1.70M · claude 1.22M ($2.13)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
 - **需你留意的任务事项（共 4 项）**：
