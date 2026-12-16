@@ -715,7 +715,7 @@ export function blueprintSignatureMismatches(
             fixRecipe: FIX_E0115,
           });
         }
-      } else if (!bpPubImportWhole.has(mp)) {
+      } else {
         const allowed = bpPubImportMembers.get(mp);
         const extra = it.names.filter((n) => !allowed?.has(n));
         if (extra.length > 0) {

@@ -1,0 +1,10 @@
+// case: E0115-N18
+// spec: R05 §1（决策 Q1=A，返工 F1 / H01 形态）：.jni 仅声明整模块 pub import case.sub，.jn 写成员 pub import case.sub.{h} 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pub import case.sub.{h}
+pub fn good() -> i64 { return h() }
