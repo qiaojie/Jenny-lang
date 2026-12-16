@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -235,6 +235,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 68b2cd25 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-2-r05-checks-d497。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 44s
 - **相关产出**：提交 `4de46a60`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-12-17 04:06:48 +09:00）
+
+- **做了什么**：上一轮退回的口子已经堵住：蓝图只写转出整个模块时，实现文件再偷偷多转出某个函数，编译器现在会报错。实施方只改了一行判断，并补了三个用例；我把旧写法放回去试，相关用例会立刻变红，说明以后改坏了能被发现。我又加测了九种相近写法，没有发现新的漏报；全部回归和随机测试也都通过，所以这一单可以合入。这一批三张单至此全部验收完。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m26s · 测试耗时 3m7s · Token 1.55M（in 12 / out 8.5k / think 726 / cache 1.50M） · $0.79 · 9 轮
+- **相关产出**：提交 `1b25801f` · [docs/tests/2026-12-16_front_r1_2_probes/README.md](../../../tests/2026-12-16_front_r1_2_probes/README.md)（共 55 个探针文件） · [docs/tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance_rework.md](../../../tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance_rework.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 10：合入本地 develop 并关闭（2026-12-17 04:06:50 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f2ee06f6，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f2ee06f6`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -277,15 +289,19 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h10m（Agent 1h37m + 测试 1h33m）
-- **累计 Token 与费用**：agy 1.83M · claude 3.77M ($4.97)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 3h17m（Agent 1h41m + 测试 1h36m）
+- **累计 Token 与费用**：agy 1.83M · claude 5.31M ($5.76)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 批次新种子模糊测试（seed=889837007，3000 轮）0 健全性缺陷，命中 1 例检查器已拒变异体的基线既有开放台账 D384（GC_AUDIT_MISSED_ROOT），非本单回归。
   - 外围单测 tools/tests/std_test_test.ts 适配 R05 后 45/46 通过，唯一失败用例 4c 为基线既有的 32 位目标字长下 Vec.with_capacity(i64) 夹具问题，与本单无关。
   - 实施期将 8 处经核查属预期内诊断变化的伴生语料路径（E0104-N2/case.jni、E0317-N22/case.{jn,jni} 及 5 处已清理 .jn 的未改动伴生文件）补入 impact-predict，impact_scan 预测外变化为 0。
   - exec_tests.ts 原直接运行只读历史探针目录 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/{mod,pair}，已改为内建等价临时目录夹具以在遵守 docs/tests/ 只读铁律的同时保持测试覆盖。
+  - pub import 按字面路径比对：同一模块在 .jni 写 case.sub、在 .jn 写省略包名的 sub 会报 E0115（探针 R09）；符合 R05 §1，只会多报不会漏报，R2a 合并声明时可考虑按解析后的模块比对。
+  - 包内没有被任何模块导入、也没有配对 .jni 的 .jn，只要写了 pub/pkg 也会报 E0115（探针 K09）；符合 Q6，但可能在没改过的文件上出现新错误。
+  - D497 已验收；D493 只追加本单范围已验收，条目仍开放，待 R2c 删除双侧契约合取后关闭。
+  - docs/plan/todo.md 的批 1 一行由 R0、R1-1、R1-2 共用，三单均已验收，本轮已勾选。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 只列 R05/R15/R04 三卷，而 spec_change_sop.md 第 3 步要求受影响的全部规范卷同批切换；Q4 实际还影响 R16 的附注。实施方因此不敢改 R16，只能提确认项；本次按 SOP 建议同批改文字，并写进裁定单请用户一并知情。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把“配对模块新增 E0115 报错”放进“请验收线确认项”，但 acceptance_sop.md §6.1 规定扩大报错须转 NEED_HUMAN，这类事项应直接写进“待用户裁定项”；本次由核对线转为裁定单。
