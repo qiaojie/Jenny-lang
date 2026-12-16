@@ -66,3 +66,41 @@
 4. `node compiler/tools/docs_audit.ts` 退出码 `0`（0 失效链接）；
 5. `node tools/preflight.ts --task T-20261216-front-r0-ledger-stdmath --base develop` 退出码 `0`；
 6. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施者**：`agy-code`（2026-12-16）
+- **任务日志**：[`docs/log/tasks/T-20261216-front-r0-ledger-stdmath.md`](../log/tasks/T-20261216-front-r0-ledger-stdmath.md)
+- **关键提交**：
+  - `ef8dbc93c`：迁回 `D493`–`D497` 台账卡片与 5 个复现探针至 `docs/tests/2026-12-16_baseline_d493_d497_probes/`；修复 `library/std/math/mod.jn:24` `max_i64` 错误契约并在 `mod.jni` 补充 `a > b` / `a == b` / 负数双向断言（先红后绿，根本解决）。
+  - `28c537ccc`：按用户决策 Q1（选 A）将 `x86_64` 宿主 `develop` 基线必红的 `compiler/tools/c99_diff.ts:3396` `G5:D491-const-recv-method` 纳入既有临时措施 **`T25`**（`alsoBits32Native: false` + `// TEMP(T25)`，绑定 `D488` 修复单退役），并同步追加 `docs/ledger/compiler.md` `T25` 表格状态列。
+- **提交态实测结果（`28c537ccc`）**：
+  - `std.math` 双后端测试：`jenny test library/std/math/mod.jni`（`jrt` 1/1 通过，`--backend=c99` 1/1 通过；修复前双后端均先红复现 `CONTRACT_VIOLATION`）；`G2:std.math` 双端差分 `2/2` 通过。
+  - `D493`–`D497` 复现探针：`b01`–`b05` 在当前 `develop` 基线 5/5 实测复现，现象与台账一致。
+  - Q8 与 Q3 口径留档：已在任务日志 §4 核定落盘（Q8 统一报 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`；Q3 `.jni` 函数头 `mask [...]` 统一报 `E0105_JNI_PARSE_ERROR` 不与 `E0611` 双报）。
+  - 主控 `node tools/orchestrator.ts verify`（提交 `28c537ccc`，耗时 `1338.8s`，已由主控入账）：`preflight` 通过、`impact_scan` 0 预期外差异、`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`（未改动 `compiler/src/`）、`formal_check` 跳过、`regress` **`52/52`**、`regress --catalog` **一致**。
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`（0 失效链接）。
+
+---
+
+## 人工决策记录（Q1：R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e）
+
+- **选择：** A（授权在 R0 本单顺手将 G5:D491-const-recv-method 纳入临时措施 T25（或新领号登记临时措施），把 compiler/tools/c99_diff.ts:3395 的 alsoBits32Native 暂改为 false 并绑定 D488 退役，随后重跑 verify 完成本单）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-16 18:43:16 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r0-ledger-stdmath_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-12-16；验收对象 `b3d433416`
+- **报告：** [`2026-12-16_front_r0_ledger_stdmath_acceptance.md`](../tests/2026-12-16_front_r0_ledger_stdmath_acceptance.md)
+- **修法性质：** `max_i64` 契约修复为根本；`G5:D491` 纳入 `T25` 为临时措施（用户 Q1 选 A，随 `D488` 修复单退役）。
+- **实测：** 留出探针 H01～H04 在待验树双后端全过，基线全部 `CONTRACT_VIOLATION`；撤回变异均按预期变红；`D493`–`D497` 五个探针在待验树与基线均复现；主控 `regress --full --fast` 52/52。
+- **台账：** `D493`–`D497` 只迁回、仍开放；`T25` 仍在用。
+- **后续留意：** 见报告“需留意事项（告知）”。

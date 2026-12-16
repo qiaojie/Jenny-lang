@@ -1,0 +1,5 @@
+```jenny_decl
+module b05_signature_nullable_slice
+pub fn f(x: []? i64) -> i64
+pub fn main() -> i64
+```

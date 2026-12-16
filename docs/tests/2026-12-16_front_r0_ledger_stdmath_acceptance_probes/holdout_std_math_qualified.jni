@@ -1,0 +1,20 @@
+# `std.math` 独立验收留出探针（模块限定与同名遮蔽对照）
+
+```jenny_decl
+import std.math
+```
+
+```jenny_test
+test "H03 module qualified max_i64" {
+  assert(math.max_i64(9, 3) == 9)
+  assert(std.math.max_i64(-3, -9) == -3)
+  assert(std.math.max_i64(5, 5) == 5)
+}
+
+test "H04 local binding named like the function" {
+  val max_i64: i64 = 1
+  val other: i64 = 1
+  assert(math.max_i64(8, max_i64) == 8)
+  assert(math.max_i64(8, other) == 8)
+}
+```

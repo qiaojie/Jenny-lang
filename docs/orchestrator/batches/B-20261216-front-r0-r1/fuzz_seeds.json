@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261216-front-r0-r1",
+  "seed_range": [
+    889837000,
+    889838000
+  ],
+  "allocations": [
+    {
+      "seed": 889837000,
+      "task_id": "T-20261216-front-r0-ledger-stdmath",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-16T10:12:31.887Z"
+    }
+  ]
+}

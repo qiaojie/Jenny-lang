@@ -150,6 +150,11 @@
 | [**D489**](#d489) | C99 后端：`dyn Trait` 擦除时，若 Trait 含签名提及 `Self` 的方法（返回 `Self` / `Self?`，或静态关联函数 `fn mk(v: Self) -> Self`），即使只经 `dyn` 调用不涉 `Self` 的方法，也编译失败关闭 `LAYOUT_UNRESOLVED`“无法解析类型 `Self` 的物理布局”；`check` 与 `jrt` 均通过 | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f2_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线以 `u64` / `i64` 1:1 复现（与 `isize` 无关） | `compiler/src/backend/lower/mono.ts`（`recordVTable` 方法槽收集）+ `backend/c99` 虚表布局 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；需先按 `R03` 确认含 `Self` 方法的 `dyn` 兼容口径） |
 | [**D490**](#d490) | 标量构造表达式直接擦除进栈 `dyn` 绑定（`val d: dyn E = u64 { 64 }`）检查器零诊断放行，`jrt` 随后经 `d` 调用报 `[UAF] 位置 <临时> 的存储已释放`，C99（含 ASan/UBSan/LSan）正常；同形的结构体构造 `val d: dyn E = P { v: 64 }` 检查器报 `E0207` | `T-20261215-d487-mono-isize-headkey` 独立验收留出探针 `defect/f3_*.jn`（[`2026-12-15_d487_mono_isize_headkey_acceptance.md`](../tests/2026-12-15_d487_mono_isize_headkey_acceptance.md)），merge-base `80ee7103` 基线 1:1 复现（与 `isize` 无关） | `compiler/src/verify/ownership`（栈 `dyn` 擦除临时判定）或 `compiler/src/backend/js/gen.ts`（标量构造擦除落语句临时） | 🟡 Minor | 开放 | 待排期（基线既有；需按 `P-25 §3` 判定标量构造是否按字面量取静态头，再定检查器补 `E0207` 还是 `jrt` 去临时） |
 | [**D491**](#d491) | C99 后端 `emit_call.ts` `2b` 静态类型头分支拦截模块常量（`PI.to_degrees()` / `mod.PI.to_degrees()`）、关联常量（`f64.MAX.to_degrees()` / `S.K.m()`）与枚举/错误无载变体（`Ordering.Less.m()`）等非局部变量值接收者，且 L842 `tryFindMonoMethod` 未过滤 `isSelf` 实例方法直接传 `recv = null` 触发 `[MISSING_SELF_RECV]` 崩溃；同分支 L850–853 在未确认命中内建静态方法前即求值 `e.args`，落空回退 `2c` 会二次求值实参（阻塞 `std.math` 批次 S1-1 `T-20261215-s1-1-math-mod`） | `B-20261215-s1-1` `T-20261215-s1-1-math-mod` 合入 `D487` 后实测（`std/s1-1-cmp-math` 分支 `library/std/math/mod.jni:258` `PI.to_degrees().approx_eq(180.0, 1e-12)` 在 C99 报 `MISSING_SELF_RECV`） | `compiler/src/backend/c99/emit_call.ts`（L771–884 `2b` 静态/实例分流与实参求值时机）+ `compiler/src/backend/c99/emit_agg.ts`（L152–246 同类 `staticPath` 入口守卫复核） | 🟡 Minor | 已验收 | `B-20261216-d491-c99-const-recv-method`（`T-20261216-d491-c99-const-recv-method`，阻塞 `S1-1 std.math` 收尾） |
+| [**D493**](#d493) | `.jni` / `.jn` 两侧常量泛型形参改名（尤其互换名）时，蓝图 `requires` / `ensures` 按名字而非位置织入，普通 `fn` 违约调用静默通过 | `S3-Spin-4` 第 3 轮复核（基线既有） | sema/type_subst.ts | 🔴 Major | 开放 | 待排期 |
+| [**D494**](#d494) | 经“指向已实例化泛型的别名”作类型头访问静态成员时丢掉类型实参：`type B = Bx<bool>` 后 `B.C` 会取到 `impl Bx<i64>` 的常量 | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check / jrt / C99 类型头解析 | 🔴 Major | 开放 | 待排期 |
+| [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 开放 | 待排期 |
+| [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D497**](#d497) | `.jni` / `.jn` 签名比对的类型序列化有歧义：`[]? i64`（可空切片）与 `[](i64?)`（元素可空）序列化后相同，漏报 `E0114` | `S3-Spin-4` 第 4 轮复核（基线既有） | frontend/blueprint_signature.ts | 🔴 Major | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2070,6 +2075,81 @@
   - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-d491-c99-const-recv-method` 提交 `fe75b1c11` 根治：`emit_common.ts#tryExtractStaticTypeHead` 统一入口收口 `emit_call.ts` / `emit_agg.ts` + `tryFindMonoMethod` 静态/实例区分 + `tryEmitBumpArenaStaticCall` / `tryEmitBuiltinStaticCall` 惰性实参求值；`E49` T23 9/9 与 `E50` D491 Clang+ASan/GCC 1/1 全绿，撤回变异 4/4 击杀，`patch_census` 0 净增）
   - → **已验收（根本，报告 2026-12-15_d491_c99_const_recv_method_acceptance.md）**
 
+### D493
+
+> **`.jni` / `.jn` 两侧常量泛型形参改名（尤其互换名）时，蓝图契约按名字而非位置织入，普通 `fn` 的违约调用静默通过**
+
+- **来源**：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` 第 3 轮复核，报告 `2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework.md`（位于暂停分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`），探针 `b01_baseline_contract_rename`；在 merge-base `07e5ac1d` 的基线副本上实测复现，不是该单引入
+- **归属**：`compiler/src/sema/type_subst.ts` 的 `resolveEffectiveFnContracts`（`jrt` / C99 / 单态化共用）
+- **运行违例**：是（契约漏检：`check` 零诊断，`jrt` 与 C99 都不报违约；未见内存违例）
+- **现象**：`.jni` 写 `pub fn f<const A: isize, const B: isize>(n: i64) -> i64 requires A < B`，`.jn` 写 `pub fn f<const B: isize, const A: isize>(n: i64) -> i64`。`R05 §1` 规定类型形参按位置对应、改名不算不一致，因此 `f<2, 1>(0)` 应违反 `2 < 1`。实测按名字求值成 `1 < 2`，静默通过。两侧同名的对照程序正常报 `CONTRACT_VIOLATION`
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-16_baseline_d493_d497_probes/b01_baseline_contract_rename/b01_baseline_contract_rename.jn --fn main`（期望违约故障，实得通过；加 `--backend=c99` 相同）
+- **修法 / 关闭条件**：该函数对 trait 契约已按位置重绑定，对 `blueprintDecl.contracts` 则直接拼接。应在拼接前把蓝图侧类型 / 常量形参（含 `impl` 形参）按位置重绑定到实现侧名字；补“改名”“互换名”两种形态的双后端用例，并撤回变异击杀后关闭
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 登记；`@spin fn` 编织器里的同类问题由 `S3-Spin-4` 返工处理，不在本条范围）
+  - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
+  - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
+### D494
+
+> **经“指向已实例化泛型的别名”作类型头访问关联常量 / 关联函数时丢掉类型实参，选中别的 `impl`**
+
+- **来源**：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` 第 4 轮复核，报告 `2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md`（位于暂停分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`），探针 `b02_alias_head_drops_args`；在 merge-base `07e5ac1d` 的基线副本上实测复现，不是该单引入
+- **归属**：`compiler/src/verify/decl_check/` 类型头成员解析，以及 `jrt` / C99 的同名路径；与 `D454`（同样丢实参，但表现为误报 `E0345`）相邻，宜一并修
+- **运行违例**：是（取到不该可见的成员，程序静默算出错误的值；未见内存违例）
+- **现象**：只有 `impl Bx<i64> { pub const C: i64 = 77; pub fn tg() -> i64 { … } }` 时，`type B = Bx<bool>` 后 `B.C`、`B.tg()` 应报成员不存在，实测 `check` 零诊断。`B.C` 在 `jrt` 与 C99 都得 77；`B.tg()` 在 `jrt` 通过，C99 报 `UNKNOWN_STATIC_CALL`。另外 `impl<T> Bx<T> { pub const C … }` 经别名访问时 C99 正常，`jrt` 报“未定义的名字 `B`”。两个不相交 `impl` 都有 `C` 时报 `E0518`，属保守拒绝。`@spin fn` 体内 `T.C`（`T = Bx<bool>`）展开后走同一条路，表现相同
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-16_baseline_d493_d497_probes/b02_alias_head_drops_args/b02_alias_head_drops_args.jn --fn main`（期望报错，实得返回 77）
+- **修法 / 关闭条件**：类型头解析保留别名展开后的类型实参，并据此筛选 `impl`；`jrt` 与 C99 复用同一结果；补“唯一但不匹配的 `impl`”“两个不相交 `impl`”“泛型 `impl` 常量”三种形态的双后端用例后关闭
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 登记）
+  - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
+  - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
+### D495
+
+> **`impl` 目标重叠判定忽略函数类型的形参模态与错误域，误报 `E0317`**
+
+- **来源**：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` 第 4 轮复核，报告 `2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md`（位于暂停分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`），探针 `b03_fn_type_impl_overlap`；在 merge-base `07e5ac1d` 的基线副本上实测复现，不是该单引入
+- **归属**：`compiler/src/verify/decl_check/` 的 `impl` 目标合一与诊断打印（诊断里两个目标显示成同一串文字）
+- **运行违例**：否（误拒）
+- **现象**：`impl W<fn(i64) -> i64>` 与 `impl W<fn(mut i64) -> i64>`，或与 `impl W<fn(i64) -> i64 ! E1>`，是不同的目标类型，各自提供同名方法应当允许；实测报“目标 `W<fn(i64) -> i64>` 与 `W<fn(i64) -> i64>` 重叠”
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-16_baseline_d493_d497_probes/b03_fn_type_impl_overlap/b03_fn_type_impl_overlap.jn --fn main`（期望零诊断，实得 `E0317`）
+- **修法 / 关闭条件**：合一时比较 `paramModes` 与错误域，诊断打印补全这两项；补模态、有无错误域、不同错误域三组正例后关闭
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 登记）
+  - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
+  - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
+### D496
+
+> **Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的契约仍引用旧名，程序通过检查却不可执行**
+
+- **来源**：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` 第 4 轮复核，报告 `2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md`（位于暂停分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`），探针 `b04_trait_contract_const_rename`；在 merge-base `07e5ac1d` 的基线副本上实测复现，不是该单引入
+- **归属**：`compiler/src/sema/type_subst.ts` 的 `buildTraitContractRebindOptions`（方法级常量形参只进 `typeParams`，没有进 `paramRename`，契约里值位置的名字因此没改）
+- **运行违例**：否（失败关闭）
+- **现象**：`trait Tr { fn f<const A: isize>(self) -> isize requires A > 5 }`，`impl` 写 `fn f<const B: isize>`。`s.f<9>()` 应当通过；实测 `check` 零诊断，`jrt` 报“未定义的名字 `A`”，C99 报 `UNRESOLVED_IDENT`。两侧同名的对照程序正常
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-16_baseline_d493_d497_probes/b04_trait_contract_const_rename/b04_trait_contract_const_rename.jn --fn main`（期望通过，实得不可执行）
+- **修法 / 关闭条件**：与 `@spin fn` 配对契约的重绑定（`buildPairedFnContractRebindOptions`）同口径，把常量形参同时写入 `paramRename`；补改名、互换名双后端用例后关闭。由 `S3-Spin-4` 返工 3 实施方发现，用户 Q5 裁定不扩入该单
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 登记）
+  - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
+  - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
+### D497
+
+> **`.jni` / `.jn` 签名比对的类型序列化有歧义，`[]? T` 与 `[](T?)` 不报 `E0114`**
+
+- **来源**：`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline` 第 4 轮复核，报告 `2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md`（位于暂停分支 `orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline`），探针 `b05_signature_nullable_slice`；在 merge-base `07e5ac1d` 的基线副本上实测复现，不是该单引入
+- **归属**：`compiler/src/frontend/blueprint_signature.ts` 的 `ser`（`TypeNullable` / `TypeSlice` / `TypeArray` / `TypeRef` 等复合类型不加括号）
+- **运行违例**：是（调用方按可空切片传值，实现按元素可空读取：`jrt` 报 illtyped，C99 取到错误的值）
+- **现象**：`.jni` 写 `pub fn f(x: []? i64) -> i64`，`.jn` 写 `pub fn f(x: [](i64?)) -> i64`，应报 `E0114`，实测 `check` 零诊断；对照 `[]i64` 与 `[](i64?)` 正常报 `E0114`
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-16_baseline_d493_d497_probes/b05_signature_nullable_slice/b05_signature_nullable_slice.jn --fn main`（期望 `E0114`，实得零诊断）
+- **修法 / 关闭条件**：复合类型序列化时加括号，与 `canonicalImplTargetKey` 在 `S3-Spin-4` 返工 3 的改法同口径；逐类补“可空在内 / 在外”成对反例后关闭。由 `S3-Spin-4` 返工 3 实施方发现，用户 Q5 裁定不扩入该单
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 登记）
+  - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
+  - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
@@ -2078,7 +2158,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
 | **T23** | `T-20261210-std-found-3-std-test-gates`（`Std-Found-3`，第 0 步核对补充 6） | `tools/std_test/c99_gate.ts`（`prepareHoldoutC99Input` 路径 3，约第 182–290 行） | 仓外无清单 `--holdout` 探针导入非 `std` 自定义包时，工具侧按物理行号重解析探针各段，借用目标包上下文逐段跑 `checkModuleReport` 注入类型标注，再与目标 `coreFiles` 合并送入 `runC99BlueprintTests`（`entryBlueprintFiles` 只放探针段） | `Std-Found-3` 并行红线禁改 `compiler/src/`，编译器 `prepareCheckedCoreProgram` 没有“借用指定包上下文”的官方入口，只能在工具侧复刻一段装配流程（平行装配路径） | `compiler/src/` 解禁后，`check_file.ts#prepareCheckedCoreProgram` 提供官方包覆盖入口（如 `pkgOverride`），`c99_gate.ts` 改为直接调用并删除路径 3 | `tools/tests/std_test_test.ts` `7b`（仓外 holdout C99 只跑探针 2 条且零分叉）；验收探针 `2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh` H09 | 在用（代码未挂 `// TEMP(T23)` 标注：本单红线与验收线可写范围都不允许回改 `tools/`，由退役单或下一张触碰 `c99_gate.ts` 的单补挂）；2026-12-10 `claude-acceptance` 登记（报告 2026-12-10_std_found_3_std_test_gates_acceptance_rework.md） |
 | **T24** | `T-20261210-std-found-3-std-test-gates`（`Std-Found-3`，第 0 步核对补充 3 / 6） | `tools/std_test/c99_gate.ts`（`normalizeCaseKey`，约第 51–70 行） | 双后端对拍时，把 `jrt` 裸蓝图断言用例名 `<file>:<line>` 与 C99 的 `assert#<n>@L<line>` 统一归一成 `assert@L<line>`，再按多重集合计数比较 | 两个后端对同一 `BlueprintAssert` 的命名不一致（`backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts`），并行红线禁改 `compiler/src/`，只能在工具侧按名字形状归一 | `compiler/src/` 解禁后，统一 `jrt` / C99 对 `BlueprintAssert` 的用例命名，`c99_gate.ts` 删除归一化、改为按原名比较 | `tools/tests/std_test_test.ts` `7e`（含同行多断言、计数分布不同反例）、`9b`（真实 `library/std/cmp/mod` 12/12 双端对齐） | 在用（代码未挂 `// TEMP(T24)` 标注，原因同 `T23`）；2026-12-10 `claude-acceptance` 登记（报告 2026-12-10_std_found_3_std_test_gates_acceptance_rework.md） |
-| **T25** | `T-20261216-temp-d487-bits32-gate`（`B-20261215-s3-spin-4` Q3 选 A 后用户拍板先用临时措施解除 `x86_64` 基线阻塞） | `compiler/tools/c99_diff.ts`（`G5:D487-isize-usize-headkey`，约第 3311 行） | 将 `G5:D487-isize-usize-headkey` 的 `alsoBits32Native` 由 `has32` 暂改为 `false`，保留 64 位 `jrt ↔ C99` 双端黄金差分，跳过 32 位原生双端运行 | 32 位 `jrt` 尚未按目标字长建模 `isize`/`usize`（开放台账 `D488`）；`D487` 在无 32 位链的 `aarch64` 验收跳过该路径，但在 `x86_64` 宿主触发 32 位 `jrt` 必报 `illtyped` 阻塞 `develop` 基线与后续批次 | `D488` 修复单（为 `jrt` 补齐 32 位 `isize`/`usize` 字长建模或明确 32 位 `jrt` 口径）合入时，将 `alsoBits32Native` 恢复为 `has32` 并移除 `// TEMP(T25)` | `cd compiler && node tools/c99_diff.ts --filter D487`（64 位双端通过）；32 位单态化/代码生成继续由 `E49` T22 7/7 守卫 | 在用（代码已挂 `// TEMP(T25)`）；2026-12-16 `agy-code` 登记（`T-20261216-temp-d487-bits32-gate`） |
+| **T25** | `T-20261216-temp-d487-bits32-gate`（`B-20261215-s3-spin-4` Q3 选 A 后用户拍板先用临时措施解除 `x86_64` 基线阻塞）；`T-20261216-front-r0-ledger-stdmath`（Q1 选 A 扩覆同源 `G5:D491`） | `compiler/tools/c99_diff.ts`（`G5:D487-isize-usize-headkey` 约第 3312 行、`G5:D491-const-recv-method` 约第 3396 行） | 将 `G5:D487-isize-usize-headkey` 与 `G5:D491-const-recv-method` 的 `alsoBits32Native` 由 `has32` 暂改为 `false`，保留 64 位 `jrt ↔ C99` 双端黄金差分，跳过 32 位原生双端运行 | 32 位 `jrt` 尚未按目标字长建模 `isize`/`usize`（开放台账 `D488`）；`D487` 与 `D491` 在无 32 位链的 `aarch64` 验收跳过该路径，但在 `x86_64` 宿主触发 32 位 `jrt` 必报 `illtyped` 阻塞 `develop` 基线与后续批次 | `D488` 修复单（为 `jrt` 补齐 32 位 `isize`/`usize` 字长建模或明确 32 位 `jrt` 口径）合入时，将两处 `alsoBits32Native` 恢复为 `has32` 并移除两处 `// TEMP(T25)` | `cd compiler && node tools/c99_diff.ts --filter D487` 与 `--filter D491`（64 位双端通过）；32 位单态化/代码生成继续由 `E49` T22/T23 守卫 | 在用（代码已挂 `// TEMP(T25)`）；2026-12-16 `agy-code` 登记（`T-20261216-temp-d487-bits32-gate`）；2026-12-16 `agy-code` 按用户决策 Q1 选 A 扩覆 `G5:D491-const-recv-method`（`T-20261216-front-r0-ledger-stdmath`）；→ `T-20261216-front-r0-ledger-stdmath` 扩覆 `G5:D491` 部分 **已验收（临时措施，报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md）**，仍在用，待 `D488` 修复单退役 |
 
 _（已退役的 `T1`～`T22` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
 
