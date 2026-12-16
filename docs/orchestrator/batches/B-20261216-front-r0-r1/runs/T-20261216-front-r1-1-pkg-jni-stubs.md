@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-front-r0-r1
-- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：3a2c5a05
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h36m（Agent 40m36s + 测试 56m11s）；消耗：agy 766.2k
+- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：a9a42de6
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h37m（Agent 40m36s + 测试 56m35s）；消耗：agy 766.2k
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-16 20:12:19 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（UNEXPECTED_IMPACT）；决策单 docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md |
 | 2026-12-16 21:21:59 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-16 22:06:10 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e0c287fa |
+| 2026-12-16 22:06:43 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r1-1-pkg-jni-stubs |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 22s · regress 23m30s · regress --catalog 1s；合计 23m52s
 - verify：通过 @36606792（第 2 次，1432.9s；regress 52/52）
+- 预检分步耗时：preflight 23s · regress --catalog 0s；合计 24s
+- preflight：退出码 0；regress 52/52（复用 36606792）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
