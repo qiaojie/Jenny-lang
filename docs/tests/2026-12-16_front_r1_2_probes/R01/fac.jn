@@ -1,0 +1,3 @@
+module case.fac
+pub import case.sub.{k, h}
+pub fn good() -> i64 { return 1 }
