@@ -443,11 +443,11 @@
 
 ## 16. 返工轮实施记录与提交态验证实测（验证态 `HEAD` = `6b0548fd7`）
 
-### 16.1 返工轮改动与根治性质（全部为根本解决，0 平行打印器、0 临时补丁）
+### 16.1 返工轮改动与根治性质（2026-12-16 返工 2 订正：订正行数与首轮 F4 修法性质）
 1. **S1 + S2 + F8（对象身份重绑，根本解决）**：删除 `bindTemplateCallSpanFallback` 与全部按 `span`/行号/名字匹配的路径；调用方（`callerRebinds`）与模板内嵌套调用点（`instRebinds`）统一改为 `Map<object, RebindTarget>`，共用单一 `rebindAstByNodeIdentity`；失败实例登记 `failedSymbols` 后过滤重绑条目，消除 `h27` 级联 `E0347 __jn_spin$...`。
-2. **F1 + F2 + F5 + F6 + F7 + F9（AST-to-AST 单源打印，根本解决）**：彻底删除 `spin_weaver.ts` 全部平行 `printSpun*` 打印函数（文件由 2850 行瘦身至约 1230 行），全部实例交 `frontend/ast_printer.ts` 的 `printTopDecl` 单源打印（**0 个不可复用节点**）；在 `ast_printer.ts` 补齐两项通用基础修复——① 插值槽 `{...}` 内 `inline=true` 单行打印（`h29`），② `FieldExpr`/`OptChainExpr`/`PropagateExpr` 遇裸 `PropagateExpr` 子节点自动补括号防 `?.`/`??` 词法粘连（`h28`）。代换阶段写入 `__jn_mod$` 绝对限定、闭包捕获简写 α-重命名（`h31`）、值位/类型位 `T.xxx` 与多 trait `extractBounds` 消歧（`h18`/`h19`）、依赖 `T` 局部绑定与 `own` 节点豁免（`h24`）、`canonicalConstExprKey` 先求值规范化（F9 `g<M>` ≡ `g<3>`）；放弃手算 `curLine`，改用 `pairAstNodes` 前序同步对齐最终展开 AST 与回读 `.spun` AST，精确生成嵌套语句级行号回指表（`h30` 模板行 6/6 命中）。
-3. **S3 + S4（失败关闭与全形态遍历，根本解决）**：`.spun` 回读仅对错误级诊断中止且必产错误级诊断；`discoverSpinSitesInRoot` 遍历 `CallExpr.callee` 全部形态（`h14`/`h15`）；`sema/check.ts` 编织后增 `findUnwovenSpinSites` 失败关闭断言，无错误级诊断时若非模板体仍指向带体 `isSpin` 模板直接报 `E0355`。
-4. **F3 + F4 + 重复收口 + F10（根本解决）**：`decl_rules.ts:checkSpinTemplateBodyMin` 改调单源 `stmtCheck` 延续完整环境并经 `collectSkippedStmtBindings` 将被跳过语句引入的全部绑定与窄化目标标为依赖（`h20`–`h23`）；`checkSpinTemplatePrivateRefs` 扩展覆盖本模块私有/`pkg` 固有方法、关联函数与关联常量（`h25`/`h26`）；合并 `check.ts` 与 `unprovable.ts` 重复的 `usesOuterGeneric` 为 `type_utils.ts:typeUsesOuterGeneric`；订正 `R19 §5.4` `E0356` 主位置条文及 `backend/c99/context.ts`（`§6.4→§5.3`）、`decl_rules.ts`/`resolver.ts`/`spin_meta`/`spin_prune.ts`/`spin_weaver.ts`/`codes.ts` 全部错指条款号。
+2. **F1 + F2 + F5 + F6 + F7 + F9（AST-to-AST 单源打印，根本解决；F2 仅部分解决，多级投影已于返工 2 §17 补齐）**：彻底删除 `spin_weaver.ts` 全部平行 `printSpun*` 打印函数（2026-12-16 实测行数订正：`c34702c6` 为 2850 行，`85d98fab1` 为 3233 行，`122d25e9`/`3fa52ef84` 为 3232 行，因由文本拼接转为 AST-to-AST 结构构造，返工 2 `35c3eb45c` 为 3563 行；此前误写“瘦身至约 1230 行”已在此更正），全部实例交 `frontend/ast_printer.ts` 的 `printTopDecl` 单源打印（**0 个不可复用节点**）；在 `ast_printer.ts` 补齐两项通用基础修复——① 插值槽 `{...}` 内 `inline=true` 单行打印（`h29`），② `FieldExpr`/`OptChainExpr`/`PropagateExpr` 遇裸 `PropagateExpr` 子节点自动补括号防 `?.`/`??` 词法粘连（`h28`）。代换阶段写入 `__jn_mod$` 绝对限定、闭包捕获简写 α-重命名（`h31`）、值位/类型位 `T.xxx` 与单级多 trait `extractBounds` 消歧（`h18`/`h19`）、依赖 `T` 局部绑定与 `own` 节点豁免（`h24`）、`canonicalConstExprKey` 先求值规范化（F9 `g<M>` ≡ `g<3>`）；放弃手算 `curLine`，改用 `pairAstNodes` 前序同步对齐最终展开 AST 与回读 `.spun` AST，精确生成嵌套语句级行号回指表（`h30` 模板行 6/6 命中）。
+3. **S3 + S4（失败关闭与全形态遍历，根本解决）**：`.spun` 回读仅对错误级诊断中止且必产错误级诊断；`discoverSpinSitesInRoot` 遍历 `CallExpr.callee` 全部形态（`h14`/`h15`）；`sema/check.ts` 编织后增 `findUnwovenSpinSites` 失败关闭断言，无错误级诊断时若非模板体仍指向带体 `isSpin` 模板直接报 `E0355`（注：对跨模块无体 `.jni` 声明的豁免已于返工 2 §17 按 `FC-R8` 移除）。
+4. **F3 + 重复收口 + F10（根本解决）；首轮 F4（补丁，已于返工 2 §17 根本解决）**：`decl_rules.ts:checkSpinTemplateBodyMin` 改调单源 `stmtCheck` 延续完整环境并经 `collectSkippedStmtBindings` 将被跳过语句引入的全部绑定与窄化目标标为依赖（`h20`–`h23`）；首轮 `checkSpinTemplatePrivateRefs` 以裸头名 `${ownerName}.${memberName}` 建表且 `effVis` 仅比方法名，属**补丁**（引入 `h41` 漏报与 `h42` 误报，已于返工 2 按结构设计卡 v3 与用户裁定 `R5=A` 重构为基于完整 `impl` 目标规范键的两阶段精确检查，根治）；合并 `check.ts` 与 `unprovable.ts` 重复的 `usesOuterGeneric` 为 `type_utils.ts:typeUsesOuterGeneric`；订正 `R19 §5.4` `E0356` 主位置条文及 `backend/c99/context.ts`（`§6.4→§5.3`）、`decl_rules.ts`/`resolver.ts`/`spin_meta`/`spin_prune.ts`/`spin_weaver.ts`/`codes.ts` 全部错指条款号。
 5. **参考执行管线同步透传 `wovenCores`（根本解决，顺手修复 E23 缺口）**：`backend/js/corpus.ts:checkerVerdict` 改调 `checkModuleReport` 返回 `wovenCores`，透传至 `ref_exec_lib.ts`、`ref_exec.ts`、`corpus_bundle_lib.ts` 与 `fuzz.ts`，使 `E23` / `E24` 对含 `@spin fn` 正例语料执行真实的 `.spun` 编织体（消除新增 `E0355-P7` 触发的 1 例 `illtyped` 假性类型缺陷）。
 6. **测试、语料与双后端差分补强**：`spin_template_tests.ts` 扩至 18 项（Test 8 断言 `related` 具体行号、Test 12 改为合法 `N.as<i64>()`、新增 Test 15–18 覆盖 MA1/MA4/MA7/F9/F2）；`c99_diff.ts` `G8:spin_template` 加入 S1/S2 形态；新增 6 份单分支 `spec_corpus` 语料（`E0355-P6..P8`、`E0201-N91..N92`、`E0344-N28`）。
 
@@ -479,14 +479,97 @@
 
 ---
 
+## 17. 返工 2（结构设计卡 v3 / Q4 裁定 `R5=A`）实施记录与提交态验证实测（验证态 `HEAD` = `35c3eb45c`）
+
+- **结构设计卡与评审文档（已随 `35c3eb45c` 同批入库）**：
+  - 结构设计卡 v3：[`docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md`](../../plan/2026-12-16_s3_spin_4_rework2_structural_design.md)
+  - 验收线独立设计复核（`PASS_WITH_NOTES`）：[`docs/plan/2026-12-16_s3_spin_4_rework2_design_review.md`](../../plan/2026-12-16_s3_spin_4_rework2_design_review.md)
+  - 人工决策单 Q4（选 A，裁定 `R5=A`）：[`docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md`](../../orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md)
+
+### 17.1 五大模块改动与修法性质（全部为根本解决，0 新增平行表，0 临时补丁）
+1. **模块 A（根治 S5 / S6 / F11 / R1–R4 / N1，根本解决）**：
+   - 在 `compiler/src/sema/type_subst.ts` 建立单一真值源 `collectModuleAliases`、`expandTypeWithModuleAliases`、`normalizeBareConstTypeArg`、`canonicalImplTargetKey`（零 `const_eval.ts` 导入、零 `nomName`/`activeNames`、无约束后缀、支持位置 α 等价与裸常量/复合常量归约、`inherentOnly` 守卫 `FC-R1a`）、`spinTemplateIdentityKey`、`effectiveSpinTemplateVis`；
+   - `compiler/src/frontend/blueprint_signature.ts#implKeyOf` 合入 `canonicalImplTargetKey`（`targetPtrBytes: undefined` 保持 `E0114` `isize ≠ i64`，保留 `D265/D266` 关联投影解析）；
+   - `compiler/src/sema/spin_weaver.ts` 全线改用 `TemplateDef.implTargetKey` 索引 `bpContractsByKey`、`byKey`、`makeSpunSymbol`、`idKey` 与 `instantiatedTemplateKeys`；彻底删除 `methodByOwnerAndName`、`resolveTemplateForFn` 两条按名字/头名匹配路径与 `freeByDeclKey` 的 `unameOfKey` 二级键；`collectTemplates` 兼容跨文件配对副本（`N1`）并对同文件重复带体 `ImplDecl` 触发 `FC-R3` `E0317`；
+   - `compiler/src/sema/check.ts` 无条件合并 `depWeave.diagnostics`，`W0309` 改用 `spinTemplateIdentityKey` 并展示完整目标类型（如 `Box<bool>.tag`）；`findUnwovenSpinSites` 移除 `fn.body !== null` 豁免（`FC-R8`），仅对纯 `.jni` 无配对实现体检查放行。
+2. **模块 B（根治 F12 / 裁定 `R5=A` / N2，根本解决）**：
+   - `compiler/src/core/ast.ts#SpunFnOrigin` 新增必填字段 `templateVis: "pub" | "pkg" | "private"`；
+   - `compiler/src/verify/decl_check/decl_rules.ts#visitFn` 增加显式三态 `ownerHost`（`free` / `inherent` / `trait`，更新全部调用点），共用 `effectiveSpinTemplateVis`（根治 `h42`）；`checkSpinTemplateBodyMin` 补齐非依赖 `body.tail` 检查（`void` 尾按丢弃位经 `stmtCheck`，非 `void` 按返回类型检查）；
+   - 实施两阶段精确 `E0521`：阶段 1 按 `(implTargetKey, memberName)` 建表（绝不跨 `implTargetKey` 掩盖可见性，根治 `h41`），经 `matchImplTargetPattern` 与 `unifyTypeExprBidir` 匹配接收者，裸类型头全候选不可见立报 `E0521`、公私并存延至阶段 2；阶段 2（`checkSpunInstancePrivateRefs`）在 `.spun` 展开体全量定型后扫描所有带 `inst.callee.fn` 节点（覆盖普通函数/方法、静态关联函数、`@operator` 算符与经 `calleeFn.spunOrigin.templateVis` 识别的同模块/跨模块嵌套私有 `@spin fn` `N2`）；
+   - 同批修订 [`R19 §5.3`](../../design/specs/reference/19_comptime_and_spin.md) 与 [`R15 E0521`](../../design/specs/reference/15_diagnostics_registry.md)，运行 `diag-sync` / `diag-check` 零漂移。
+3. **模块 C（根治 F13 / R6–R8 / FC-R4 / FC-R5，根本解决）**：
+   - 特化无参 `impl`（`typeParams.length === 0`）强制清空 `implTypeArgs`（纠正 `call_sig.ts` 写入宿主实参的 `R8`）；
+   - `recvDicts: true` 且 `implArgs: []` 时剥离引用/可空并展开定义模块与调用方别名、规范化裸常量实参后调 `matchImplTargetPattern` 恢复全部 `impl` 实参（失败立报 `FC-R4` `E0355`）；
+   - 统一经 `substTypeParamsStatic(..., { substConstArgs: true })` 求 `concreteSelfType` 并展开定义模块别名（根治 `h39` 与 `R3` 私有别名）；`hasUnresolvedTypeParamInType` 递归检查 `TypeConstArg` 与 `TypeArray.lenExpr`，外层非普通泛型调用点残留未解析形参立报 `FC-R5` `E0355`。
+4. **模块 D（根治 F14 / R9 / FC-R6，根本解决）**：
+   - `compiler/src/verify/decl_check/decl_index.ts#AssocResolveResult` `ok` 分支新增可选 `traitKey?: string`（保留首跳 `traitKey`，不被内层递归覆盖），`resolveAssocChainResult` 沿命中 trait 约束链向下跳传播；
+   - `spin_weaver.ts` 新增单源 `resolveTemplateAssocProjection`（供 `substTypeForEval` 与 `specializeTypeForSpun` 共用），第 1 跳按 `extractBounds`（E40 单源）或 `Self` 首跳 `traitKey`，第 2 跳起复用 `bound_alias.ts#resolveAssocProjBounds` 逐跳消歧（支持 `T.It.Item`、`Self.It.Item`、3 级投影 `T.A.B.C`），多 trait 歧义且无法唯一消歧时报 `FC-R6` `E0345`。
+5. **模块 E（R10 / MB1 / MB3 / MB6 / MB8，根本解决）**：
+   - 先在 `3fa52ef84` 锁定 8 种 `W0203` 形态 + `N1` 全绿基线，再将 `CallArg`、`ValStmt.value`（`patternHasOwnMode`）与 `FieldInit` 纳入 `w0203ExemptSpecNodes`，彻底删除 `w0203ExemptLocalNames` 与 `verify/ownership/move.ts` 的 `local:` 局部名分支（8/8 复测仍零 `W0203`）；
+   - `spin_template_tests.ts` 扩至 **27 项**（新增 Test 19–27 覆盖 S5/S6/F11–F14/R1/R3–R10/N1/N2 及 MB1/MB3/MB6/MB8 击杀），`c99_diff.ts` `G8:spin_template` 纳入 S5/S6（含 `run_spin_s6_fault` 违约故障双端对拍），新增 10 份单分支 `spec_corpus` 语料（`E0355-P9..P11`、`E0355-N24`、`E0521-N3..N7`、`E0521-P2`）。
+
+### 17.2 失败关闭防线逐号回填（`FC-R1a`～`FC-R8`，`35c3eb45c` 实测行号）
+
+| 编号 | 文件与精确行号 | 守护内容 |
+| :--- | :--- | :--- |
+| **FC-R1a** | `compiler/src/sema/type_subst.ts:2292` | `canonicalImplTargetKey(inherentOnly=true)` 收到 `d.forType !== null` 立即抛 ICE |
+| **FC-R1b** | `compiler/src/sema/spin_weaver.ts:689` | `impl` 目标含不可规范化常量表达式时 `collectTemplates` 立报 `E0355_SPIN_EVAL_ERROR` |
+| **FC-R2** | `compiler/src/sema/spin_weaver.ts:2527` | `discoverSpinSitesInRoot#resolveTemplateStrict` 删除按名路径，未在 `byFnObj` 登记立报 `E0355_SPIN_EVAL_ERROR` |
+| **FC-R3** | `compiler/src/sema/spin_weaver.ts:724` | 同文件内两个不同带体固有 `ImplDecl` 撞同一规范目标键与方法名立报 `E0317_DUPLICATE_NAME`（兼容跨文件配对副本 `N1`） |
+| **FC-R4** | `compiler/src/sema/spin_weaver.ts:2612` | `recvDicts=true` 无法从 `recvTy` 经 `matchImplTargetPattern` 恢复全部 `impl` 实参时立报 `E0355_SPIN_EVAL_ERROR` |
+| **FC-R5** | `compiler/src/sema/spin_weaver.ts:2681` | 非外层普通泛型场景下 `typeArgs`/`implTypeArgs`/`concreteSelfType` 仍残留未解析类型或常量形参时立报 `E0355_SPIN_EVAL_ERROR` |
+| **FC-R6** | `compiler/src/sema/spin_weaver.ts:888` | 多级关联投影多 trait 绑定歧义且约束无法唯一消歧时立报 `E0345_TYPE_MISMATCH` |
+| **FC-R7** | `compiler/src/sema/spin_weaver.ts:3085` | 不同 `idKey` 碰撞同一 `.spun` 符号名时保持强断言抛 ICE |
+| **FC-R8** | `compiler/src/sema/spin_weaver.ts:2742`、`compiler/src/sema/check.ts:550` | 编织后非模板体残留任何指向 `isSpin === true`（不再以 `body !== null` 豁免跨模块 `.jni` 声明，仅纯 `.jni` 无配对实现体检查放行）的调用/作值点立报 `E0355_SPIN_EVAL_ERROR` |
+
+### 17.3 返工 2 提交记录
+
+| 短哈希 | 提交说明 |
+| :--- | :--- |
+| `35c3eb45c` | `[agy-code] fix(spin): 按结构设计卡 v3 统一 impl/模板身份键、两阶段 E0521、impl 实参恢复、多级投影与节点级 W0203（根治 S5/S6/F11-F14）`（含设计卡 v3 与评审记录、规范修订、测试与 10 份语料） |
+| *(末次文档提交)* | 回填 `35c3eb45c` 提交态实测数据、订正 §16.1 行数与 F4 性质、逐号回填 `FC-R1a`～`FC-R8` 与交接汇总（仅中性文档，不改代码） |
+
+### 17.4 返工 2 基线对比与提交态验证实测（验证态 `HEAD` = `35c3eb45c`）
+1. **改前基线锁定（`3fa52ef84` / `c1cee2dda` 实测）**：
+   - 67 格留出探针：`合计 67：符合 56，不符 11`（`h32`–`h42` 11/11 红）；
+   - 防退步锁探针：R10 8 种 `W0203` 形态 **8/8 绿** + `N1` 配对依赖与包模式入口 **绿**（`9/9` 绿）；
+   - 新增缺陷探针：`R1`、`R3`、`R4`、`R5a`、`R5c`、`N2`（同模块与跨模块）、`R6/R7`、`R8`、`R9`（3 级与 `Self.It.Item`）全部复现红灯。
+2. **改后探针与专项实测（`35c3eb45c` 实测）**：
+   - **67 格独立验收留出探针（`run_probes.mjs`）**：**`合计 67：符合 67，不符 0`**（`h01`–`h42`、`p01`–`p25` 全绿，双端 `jrt` + `C99` 全通过）；
+   - **新增 22 格返工 2 专项探针（R1/R3–R10/N1/N2，含删 `local:` 兜底后 R10 8/8）**：**`22 / 22` PASS**；
+   - **专项单测 `cd compiler && node tests/sema/spin_template_tests.ts`**：**`27 / 27` PASS**；
+   - **双后端黄金差分 `cd compiler && node tools/c99_diff.ts --filter spin_template`**：**`runtimeDiffPassed=1, failed=0`**（64/32 位原生双端全过，含 S5/S6 正例与 `run_spin_s6_fault` 违约故障对拍）；
+   - **四方同步 `cd compiler && node src/jenny.ts diag-check`**：**PASS**（`注册表 166 码 / 29 别名 / 29 panic 名，生成物、编译器与规范引用一致`）；
+   - **`E40` / `E43` / `E0114,E0115`**：`bound_entry_guard` **0 违规**，`lower_import_guard` **0 违规（47/47）**，`spec_corpus --only=E0114,E0115` **92/92**；
+   - **蜕变测试 `meta_spin.ts`（导出副本实测）**：**`327 / 332`**（`E0211-P14` 与 `E0345-P102` 均已转绿；余 5 份均为规范要求的 `decreases` 2 份 + 普通泛型转发 3 份拒绝）；
+   - **专项撤回变异自证（`/tmp` 导出副本逐刀实测，含 `compiler/` + `library/` + `runtime/`）**：
+     - **MB1**（撤回 `.spun` 回读仅错误级中止）：**KILLED**（`spin_template_tests.ts` Test 25 `rc=1`，命中 `W0304` 导致漏报 `E0201`）；
+     - **MB3**（撤回 `findUnwovenSpinSites` 断言）：**KILLED**（`spin_template_tests.ts` Test 26 `rc=1`）；
+     - **MB6-stage1**（撤回 `decl_rules.ts` 阶段 1 固有成员 `FieldExpr` `E0521`）：**KILLED**（`spec_corpus --only=E0521` `rc=1`，`E0521-N7` 击杀）；
+     - **MB6-stage2**（撤回 `decl_rules.ts` 阶段 2 `checkSpunInstancePrivateRefs`）：**KILLED**（`spec_corpus --only=E0521` `rc=1`，`E0521-N4`/`N5`/`N6` 击杀）；
+     - **MB8**（撤回 `failedSymbols` 过滤）：**KILLED**（`spec_corpus --only=E0355` `rc=1`，`E0355-N24` 击杀）。
+3. **主控自检 `node tools/orchestrator.ts verify`（`35c3eb45`，耗时 1357.1s，已入账）**：
+   - **Preflight**：`PASS`（`6 impact_scan` 预期外变化 **0**；`8 patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，较基准七列全 **`+0`**；`9 formal_check` SKIP）；
+   - **`regress`**：**`52 / 52` PASS**；
+   - **`regress --catalog`**：**一致**。
+4. **`E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check` 与 `.spun/` 零污染核验（`35c3eb45c` 实测）**：
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**PASS**（`3598 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0，耗时 481.9 秒`）；
+   - 仓库 `.spun/` 残留目录：**`0`**；`docs_audit.ts`：**`失效链接 0 个（305 个文件）`**。
+5. **台账与提案**：无需更新台账；`P-30 v2` 与 `proposal/README.md` 维持 `🔎 自检通过，待独立验收`。
+
+---
+
 ## 需留意事项（告知）
 
+- **用户裁定 Q4 / `R5=A` 落盘与规范同步**：`pub`/`pkg @spin fn` 模板内裸类型头静态关联成员（如 `Box.ps()`）按两阶段精确 `E0521` 落地——定义处全候选不可见立报 `E0521`，公私候选并存时延至 `.spun` 展开体全量定型后对全部带 `inst.callee.fn` 节点（含 `@operator` 与嵌套私有 `@spin fn`）复查报 `E0521`；已同批修订 `R19 §5.3` 与 `R15 E0521` 并通过 `diag-sync`/`diag-check`。
+- **`decl_index.ts#constMethodBodies` 登记后续核查**：按用户决策 Q4 口径，本单不扩展 `compiler/src/verify/decl_check/decl_index.ts` 中 `constMethodBodies`（按 `owner.name` 建键），留待后续排期专题核查互不重叠固有 `impl` 同名 `const fn` 场景。
+- **依赖模块内部 `E0521` 口径**：遵循现行逐文件检查语义——独立 `jenny check` 依赖模块时即触发定义处 `E0521`；入口模块通过 `.spun` 展开该依赖模板时同时受阶段 2 `checkSpunInstancePrivateRefs` 复查守护。
 - **用户裁定 Q1 = A 落盘**：普通（非 `@spin`）函数内允许常量区间 `@spin for $k in lo..hi` / `lo..=hi` 展开，已写入 `R19` 权威正文与正反例覆盖；同时订正第 0 步设计卡 §8 第 5 条关于 `p19` 宿主的笔误。
 - **规范/提案旧编号与报码措辞订正**：同批将 `P-30 §3.4.3` 的旧编号 `E0111` 订正为现行 `E0316`，将 `P-30` F.6 #5 附录 K 指出的“之前报 `E0109`”订正为“此前解析期报 `E0105`”；返工轮订正 `R19 §5.4` `E0356` 主位置条文及编译器内错指的 `R19` 节号（`@spin for` → `§5.2`、`backend/c99/context.ts` `§6.4` → `§5.3`）。
 - **参考执行工具同步透传 `wovenCores`**：新增 `E0355-P6..P8` `@spin fn` 正例语料暴露 `corpus.ts`/`ref_exec_lib.ts`/`corpus_bundle_lib.ts`/`fuzz.ts` 此前向 `jrt` 传未编织 Surface AST，返工轮已同源补齐 `wovenCores` 透传，使 `E23` 与 `E24` 均可真正运行 `.spun` 编织体。
 - **历史探针预期变化**：`docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn` 因 `@spin error` 正式支持而由原 `E0105` 转为合法解析后的未声明名 `E0347`（已列入 `impact-predict`，`impact_scan` 预期外变化为 `0`）。
 - **并行批 `B-20261215-fvm-5` 零重叠边界**：`compiler/src/fv/` 仅改 `fv/call_graph.ts`（+3 行）与 `fv/vir_lower.ts`（+8/-2 行）最小失败关闭分支，其余 `fv/` 文件与 `compiler/tests/fv/` 物理 0 触碰。
-- **`E16X_FULL_TRIGGERS` 交叉核验**：因本单触及 `check_file.ts`、`jenny_cli.ts`、`spec_corpus.ts`、`corpus_bundle_lib.ts`，已在最终验证态 `6b0548fd7` 额外实跑 `spec_corpus.ts --cross-check`（3588×5 + CLI 抽检 16 差异 0）与仓库 `.spun/` 零残留核验。
+- **`E16X_FULL_TRIGGERS` 交叉核验**：因本单触及 `check_file.ts`、`jenny_cli.ts`、`spec_corpus.ts`、`corpus_bundle_lib.ts`，已在最终验证态 `35c3eb45c` 额外实跑 `spec_corpus.ts --cross-check`（3598×5 + CLI 抽检 16 差异 0）与仓库 `.spun/` 零残留核验。
 
 ---
 

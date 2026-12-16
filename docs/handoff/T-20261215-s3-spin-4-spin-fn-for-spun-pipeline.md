@@ -236,3 +236,24 @@
 - **说明：** 已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md，评审记录见同目录 2026-12-16_s3_spin_4_rework2_design_review.md，请随本单提交并写入任务日志）。用户裁定 R5=A（2026-12-16）：pub/pkg @spin fn 模板内裸头静态关联成员（如 Box.ps()）采用两阶段 E0521 精确检查——定义处全部候选不可见立报 E0521，公私候选并存时定义处放行、实例化后对所有带 inst.callee.fn 的节点（含嵌套 @spin fn 与 @operator）复查可见性报 E0521；同批修订 R19 §5.3 与 R15 E0521 条文并跑 diag-sync；decl_index.ts constMethodBodies 不扩本单，在日志需留意事项登记待核查。请严格按设计卡 v3 全量实施：先在 3fa52ef84 上建探针锁绿（R10 8形态+N1）与跑红（h32-h42+R1/R3-R9/N2），改后原67格+新增探针全过，在导出副本自证击杀 MB1/MB3/MB6/MB8，订正日志 §16.1 实测行数与首轮 F4 修法性质，逐号回填 FC-R1a～FC-R8 文件:行号。
 - **拍板人与时间：** human，2026-12-16 09:12:38 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：`🔎 自检通过，待独立验收`
+- **日期 / 执行方**：2026-12-16 / `agy-code`（返工 2，严格按用户决策 Q4 确认的[结构设计卡 v3](../plan/2026-12-16_s3_spin_4_rework2_structural_design.md)与[独立评审记录](../plan/2026-12-16_s3_spin_4_rework2_design_review.md)及裁定 `R5=A` 全量实施）
+- **核心改动（全部根本解决，0 新增平行表、0 临时补丁）**：
+  1. **模块 A（根治 S5 / S6 / F11 / R1–R4 / N1）**：在 `sema/type_subst.ts` 建立单一真值源 `collectModuleAliases`、`canonicalImplTargetKey`（零 `nomName`/`activeNames`、无约束后缀、位置 α 等价、裸常量/复合常量归约、`inherentOnly` 守卫 `FC-R1a`）、`spinTemplateIdentityKey`、`effectiveSpinTemplateVis`，合入 `frontend/blueprint_signature.ts#implKeyOf`；`spin_weaver.ts` 删除 `methodByOwnerAndName`、`resolveTemplateForFn` 按名兜底与 `freeByDeclKey` 二级键，全线改用 `implTargetKey` 区分互不重叠固有 `impl` 的体、契约、符号与 `W0309`；`check.ts` 无条件合并 `depWeave.diagnostics`，`findUnwovenSpinSites` 移除 `body !== null` 豁免（`FC-R8`）；
+  2. **模块 B（根治 F12 / 裁定 `R5=A` / N2）**：`core/ast.ts#SpunFnOrigin` 必填 `templateVis`；`decl_rules.ts#visitFn` 改显式三态 `ownerHost` 并共用 `effectiveSpinTemplateVis`（根治 `h42`）；`checkSpinTemplateBodyMin` 补齐 `body.tail` 检查；实施两阶段精确 `E0521`——阶段 1 按完整 `implTargetKey` 精确匹配本模块候选（根治 `h41`），裸头全私立报、公私并存延至阶段 2；阶段 2 在 `.spun` 展开体全量定型后扫描所有带 `inst.callee.fn` 节点（含 `@operator` 与同/跨模块嵌套私有 `@spin fn` `N2`）报 `E0521`；同批修订 `R19 §5.3` 与 `R15 E0521` 并过 `diag-sync`/`diag-check` 零漂移；
+  3. **模块 C（根治 F13 / R6–R8 / FC-R4 / FC-R5）**：特化无参 `impl` 强制清空 `implTypeArgs`；`recvDicts=true` 时从 `recvTy` 经 `matchImplTargetPattern` 恢复 `impl` 实参（失败报 `FC-R4` `E0355`）；统一经 `substTypeParamsStatic({ substConstArgs: true })` 求 `concreteSelfType` 并展开定义模块别名；
+  4. **模块 D（根治 F14 / R9 / FC-R6）**：`decl_index.ts#AssocResolveResult` 增加首跳 `traitKey`，`spin_weaver.ts` 经单源 `resolveTemplateAssocProjection` 复用 `resolveAssocProjBounds` + `resolveAssocChainResult` 逐跳消歧多级投影（`T.It.Item`、`Self.It.Item`、3 级 `T.A.B.C`），多 trait 歧义失败关闭报 `E0345`；
+  5. **模块 E（R10 / MB1 / MB3 / MB6 / MB8）**：先在 `3fa52ef84` 锁绿 R10 8 形态 + N1、跑红 h32–h42 + R1/R3–R9/N2，再补齐 `CallArg`/`ValStmt.value`/`FieldInit` 节点级 `W0203` 豁免并删除 `w0203ExemptLocalNames` 与 `move.ts` `local:` 分支；扩充 `spin_template_tests.ts` 至 27 项、新增 10 份单分支语料与 `c99_diff` `G8:spin_template` S5/S6 对拍，并随单提交结构设计卡 v3 与评审记录。
+- **返工 2 最终提交态实测（代码验证态 `HEAD` = `35c3eb45c`）**：
+  - `node tools/orchestrator.ts verify`：**PASS**（耗时 1357.1s，已入账；`preflight` 通过，`impact_scan` 预期外变化 **0**，`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13` 较基准七列全 **`+0`**，`regress` **`52 / 52` PASS**，`regress --catalog` **一致**）；
+  - 67 格验收留出探针（`run_probes.mjs`）：**`合计 67：符合 67，不符 0`**（`h01`–`h42`、`p01`–`p25` 全绿，双端 `jrt` + `C99` 全通过）；
+  - 新增 22 格返工 2 探针（含 R10 删 `local:` 后 8/8、N1、R1/R3–R9、N2）：**`22 / 22` PASS**；`spin_template_tests.ts`：**`27 / 27` PASS**；`c99_diff --filter spin_template`：**`runtimeDiffPassed=1, failed=0`**（64/32 位原生双端全过）；`diag-check`：**0 漂移**；
+  - 蜕变测试 `meta_spin.ts`：**`327 / 332`**（`E0211-P14` 与 `E0345-P102` 转绿，余 5 份为规范拒绝）；
+  - 撤回变异自证（`/tmp` 导出副本）：**MB1 / MB3 / MB6（阶段 1 与阶段 2）/ MB8 全部 KILLED**；
+  - `E16X_FULL_TRIGGERS` 增跑 `spec_corpus --cross-check`：**PASS**（`3598 条 × 5 遍 + CLI 抽检 16 条差异 0`，耗时 481.9s）；仓库 `.spun/` 残留目录 **`0`**；
+  - 台账无需更新；`decl_index.ts#constMethodBodies` 依 Q4 记入任务日志需留意事项待后续核查；详细记录、§16.1 实测行数与首轮 F4 性质订正及 `FC-R1a`～`FC-R8` 文件:行号回填见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) §16–§17。
