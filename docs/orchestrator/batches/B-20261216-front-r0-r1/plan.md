@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
@@ -83,6 +83,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 28c537cc 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r0-ledger-stdmath。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 23s
 - **相关产出**：提交 `bd877dac`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-16 19:19:08 +09:00）
+
+- **做了什么**：这一步修好了标准库里求较大值的函数：它的契约写反了，第一个数更大时程序会直接报错，现在两个后端都正常。五条主干老缺陷的记录和复现程序也已搬回主线，我逐条跑过，现象都与记录一致，但它们只是登记在案，还没有修。您拍板的那条 32 位测试临时绕过也已核实，确实是主干原有问题引起的，要等 D488 修好后恢复。本单没有发现新问题，可以合入。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m18s · 测试耗时 4m12s · Token 1.18M（in 20 / out 13.7k / think 2.1k / cache 1.02M） · $1.70 · 20 轮
+- **相关产出**：提交 `eb6bb55c` · [docs/tests/2026-12-16_front_r0_ledger_stdmath_acceptance.md](../../../tests/2026-12-16_front_r0_ledger_stdmath_acceptance.md) · [docs/tests/2026-12-16_front_r0_ledger_stdmath_acceptance_probes/holdout_std_math_member.jni](../../../tests/2026-12-16_front_r0_ledger_stdmath_acceptance_probes/holdout_std_math_member.jni) · [docs/tests/2026-12-16_front_r0_ledger_stdmath_acceptance_probes/holdout_std_math_qualified.jni](../../../tests/2026-12-16_front_r0_ledger_stdmath_acceptance_probes/holdout_std_math_qualified.jni) · [docs/handoff/T-20261216-front-r0-ledger-stdmath.md](../../../handoff/T-20261216-front-r0-ledger-stdmath.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-16 19:19:11 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（9d75c16b，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `9d75c16b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,13 +102,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-front-r0-ledger-stdmath · 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h4m（Agent 9m12s + 测试 55m24s）
-- **累计 Token 与费用**：agy 446.4k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h14m（Agent 14m30s + 测试 59m36s）
+- **累计 Token 与费用**：agy 446.4k · claude 1.18M ($1.70)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r0-ledger-stdmath.md) · [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [详细流水](runs/T-20261216-front-r0-ledger-stdmath.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 按用户决策 Q1 选 A，已将 compiler/tools/c99_diff.ts:3396 的 G5:D491-const-recv-method 纳入既有临时措施 T25（alsoBits32Native 暂改为 false 并标 // TEMP(T25)，同步追加 docs/ledger/compiler.md T25 行），与 G5:D487 一并绑定开放台账 D488 退役；64 位双端差分与 E49 T23 32 位代码生成门禁继续有效。
   - 迁回 D493–D497 卡片到 develop 的 docs/ledger/compiler.md 时，原卡片指向暂停分支报告文件的 Markdown 相对链接在 develop 中不存在，已改为反引号字面量引用并注明所属暂停分支，保证 docs_audit 0 失效链接。
+  - T25 现在跳过 G5:D491 整个用例的 32 位原生对拍，而实测触发 D488 的只有 isize.mk(isize { 6 }) 一项；D488 若短期不修，可把这一项拆成单独用例，先恢复其余部分的 32 位对拍。
+  - D493–D497 本单只迁回、不修复，仍全部开放；其中 D493、D494、D497 为 Major，修复归 R1-2 / R2c 与 B-20261216-baseline-d494-d495-d496。
+  - Q8 口径要把 E0115 用到 fn drop 与 impl Trait 上，而 R05 §1 与 R15 现行文字只写 pub 项，R1-2 交接单只扩到包模式；R2a 立单时须把这两类对象写进规范文字。
+  - docs/plan/todo.md 只有整批待办行，没有本单单独一行，因此未勾选。
 
 #### T-20261216-front-r1-1-pkg-jni-stubs · 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍
 
