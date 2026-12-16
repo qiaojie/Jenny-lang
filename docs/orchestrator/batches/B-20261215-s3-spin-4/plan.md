@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,7 +27,7 @@
 | P04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | regress 未全绿（退出码 1）： / \| E5 \| 文法自检 \| ✅ \| 1.6s \| 17 个自检用例全部通过。 \| / \| E6 \|  | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）：本单（S3-Spin-4）返工轮已完成 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗 | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
-| P07 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 2 轮验收仍有健全性缺陷（2 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P07 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 2 轮验收仍有健全性缺陷（2 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -182,6 +182,12 @@
 - **做了什么**：已按用户确认的结构设计卡 v3 与 R5=A 裁定完成本轮全部根治改造：把固有实现和模板的身份键统一改为基于完整目标模式与模块实体身份的单一真值源，彻底消除互不重叠实现间串函数体与串契约的问题，并落地两阶段精确 E0521 检查、泛型实现实参恢复、多级关联投影逐跳消歧以及纯节点级 W0203 豁免。改前已先锁定 8 种 W0203 与配对依赖基线并复现全部红灯，改后 67 格验收留出探针、22 格新增探针与 27 项专项测试全部转绿，4 类撤回变异在导出副本上全部击杀，蜕变测试也由 326 升至 327/332（剩余 5 份均为规范拒收）。主控自检 52/52 全绿、补丁普查七列全零增长、跨遍交叉核验 3598 条零差异，已回填日志订正与交接汇总，进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 40m30s · 测试耗时 22m37s · Token 1.33M（in 1.14M / out 198.6k / think 55.0k / cache 41.89M） · 7 轮
 - **相关产出**：提交 `3a574273` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 21：主控预检（复用上一轮回归结果）（2026-12-16 10:16:27 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 35c3eb45 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 23s
+- **相关产出**：提交 `4c2afc8d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -189,8 +195,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 10h1m（Agent 5h33m + 测试 4h28m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 10h2m（Agent 5h33m + 测试 4h28m）
 - **累计 Token 与费用**：agy 7.88M · claude 14.46M ($14.54)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项（共 16 项）**：
