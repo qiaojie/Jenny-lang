@@ -5,7 +5,7 @@
 - **工作分支**：`orch/T-20261216-front-r1-1-pkg-jni-stubs`（对照基准：`develop` @ `4999cbd3b`）
 - **实施方**：`agy-code`
 - **交接单**：[`docs/handoff/T-20261216-front-r1-1-pkg-jni-stubs.md`](../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md)
-- **决策单**：[`docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md`](../../orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md)（Q1 拍板选 A）
+- **决策单**：[`docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md`](../../orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md)（Q1 拍板选 A）、[`T-20261216-front-r1-1-pkg-jni-stubs_Q2.md`](../../orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md)（Q2 拍板选 A）
 - **当前状态**：🔎 自检通过，待独立验收
 
 ---
@@ -77,6 +77,28 @@
   - [`docs/ledger/compiler.md#d499`](../../ledger/compiler.md#d499)：同修法自然覆盖探针 `H06`，总览表状态由 `开放` 推进为 `待验收`，状态轨迹末尾追加 `→ 已修，待独立验收`；
   - `D500`（`H07`）：根因在 `spec_purity.ts#effectTagsOf` 键查表，与本单独立，保持 `开放` 未改动。
 
+### 1.5 返工 2：按用户决策 Q2 选 A 实施结构修法，彻底覆盖 `.jni` 全部围栏段（提交 `1a4158492`）
+
+返工复核（[`2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md`](../../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md)）指出首轮返工的 `bpSpecTargets` 仅覆盖 `jenny_decl` 中的 trait 默认体（判为补丁），循环规约写在 `.jni` 的 `jenny_test` 段时（探针 `H10` 与 `H12`）因 `.jn` 遍看不到 `jenny_test` 段仍漏报 `E0801`；用户决策 Q2 拍板选 **A**：按复核报告 §7 的结构修法，将 `.jni` 各段（`jenny_decl` 与 `jenny_test`）的规约纯度检查推迟到两侧都查完后统一用 `.jn` 遍完整效果集执行，删除 `bpSpecTargets`，并补齐 `H10`～`H12` 常驻测试与撤回变异。
+
+**最终效果集（`EffectReport`）两消费方在配对模块双遍检查中的统一结构分工**：
+
+| 消费方 | 负责时机与入口 | 消费的效果集 | 覆盖范围与兜底 |
+| :--- | :--- | :--- | :--- |
+| **`E0204` / `E0506`**（`effect_inferencer.ts`） | `.jn` 遍（`core = .jn, coreBps = [.jni]`） | `.jn` 遍产出的完整 `EffectReport`（同时覆盖 `.jn` 体与 `.jni` trait 默认体） | `.jni` 遍经 `applyNodeDropFacts` 与 `instantiateDropCalls` 两处 `isUncoveredEntryNode` 跳过未覆盖 `.jn` 体，不触发假 FC-5 |
+| **`E0801`**（`spec_purity.ts#checkSpecPurity`） | `.jn` 段就地执行；`.jni` 各段（`jenny_decl` 与 `jenny_test`）经 `checkModuleReport(..., deferSpecPurity = true)` 回传 `runSpecPurity` 闭包，由 `check_file.ts#runFrontendCore` 在两侧检查完成后统一执行 | `.jn` 遍产出的完整 `jnEffects` | 覆盖 `.jni` 全部合法围栏段（`jenny_decl` 默认体与 `jenny_test` 测试块，无论从 `.jn` 还是 `.jni` 入口）；无配对 `.jn` 或 `.jn` 解析阻断致 `jnEffects === undefined` 时自动退回本 `.jni` 段自身 `specPurityEffects`（`effects ?? inferSingle(core)`）；诊断按原段/配对通道经 `recordSemaDiag` 去重路由 |
+
+**返工 2 修复总表**：
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增回归锁 |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| `F1` 残留（`H10`）与 `D499` 在 `jenny_test` 段的同源漏报（`H12`），以及清理首轮 `bpSpecTargets` 补丁 | `.jni` 遍缺少 `.jn` 函数体的析构点与泛型实例化事实，却就地以不完整 `EffectReport` 执行 `checkSpecPurity`；首轮 `bpSpecTargets` 仅补查 trait 默认体，漏掉 `jenny_test` 段 | 配对 `.jni` 文件的全部围栏段（`jenny_decl` 与 `jenny_test`），以及独立 `.jni` 无配对 `.jn` 的兜底路径，无论入口是 `.jn` 还是 `.jni` | ① 删除 `compiler/src/sema/check.ts` 中的 `bpSpecTargets` 补查与多余导入，为 `checkModuleReport` 新增 `deferSpecPurity` 选项与 `CheckReport.runSpecPurity`；② 在 `compiler/src/check_file.ts#runFrontendCore` 收集 `.jn` 遍 `jnEffects`，将全部 `.jni` 段的 `runSpecPurity` 推迟至两侧查完后统一用 `jnEffects` 执行；③ 同步更新 `compiler/src/verify/effect_inferencer.ts` 注释 | **根本**（从消费时机根除“不完整效果集被当完整集消费”问题，覆盖 `.jni` 全段，零补丁分支，零新增模块级状态） | 扩充 `compiler/tests/sema/dropeff_tests.ts` `D498/D499 返工锁`，覆盖 `jenny_decl`（`H01`/`H02`/`H06`）与 `jenny_test`（`H10`/`H11`/`H12`）双入口 × `[IO]`/`[]` 全组合 |
+
+- **台账更新**：
+  - [`docs/ledger/compiler.md#d498`](../../ledger/compiler.md#d498)：修法说明末尾只追加 Q2=A 结构修法，状态轨迹末尾追加 `→ 返工 2 结构修法（Q2=A），待独立验收`；
+  - [`docs/ledger/compiler.md#d499`](../../ledger/compiler.md#d499)：修法说明末尾只追加 Q2=A 结构修法覆盖 `H06`+`H12`，状态轨迹末尾追加 `→ 返工 2 补齐 jenny_test 位置（H12），待独立验收`；
+  - `D500`（`H07`）与 `D501`（`H15`）：均根因独立、不在本单范围，保持 `开放` 未改动。
+
 ---
 
 ## 2. `impact_scan` 预测清单（`impact-predict`）
@@ -145,6 +167,8 @@
 - `36606792d`：`[agy-code] docs(tasks): T-20261216-front-r1-1-pkg-jni-stubs 补齐任务日志与 impact-predict 预测清单（待 verify 全量回填）`
 - `e0c287fa7`：`[agy-code] docs(tasks): T-20261216-front-r1-1-pkg-jni-stubs 回填 verify 全量实测与交接单完成情况汇总`
 - `b38d79af1`：`[agy-code] fix(sema): 返工闭合 F1/D499——配对 coreBps 规约按完整效果集查 E0801 并清理 D498 冗余守卫`
+- `265d83ec5`：`[agy-code] docs(tasks): T-20261216-front-r1-1-pkg-jni-stubs 返工回填 verify 实测与交接单完成情况汇总`
+- `1a4158492`：`[agy-code] fix(sema): 按 Q2=A 结构修法统一推迟 .jni 各段规约纯度检查至消费 .jn 遍完整效果集`
 
 ---
 
@@ -193,21 +217,50 @@
   - **`regress`**：**`52/52` 全绿**；
   - **`regress --catalog`**：**一致**。
 
+### 4.4 返工 2 验证实测（提交 `1a4158492`，含 `check_file.ts` 触发项补充核对）
+
+- **G2 先红后绿**：
+  - 改码前实跑 `node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs` 复现 **16 格不符**（`H07`×4、`H10`×4、`H12`×4、`H15`×4）；先将 `H10`～`H12` 写入 `compiler/tests/sema/dropeff_tests.ts` 改码前实跑确认 **变红**（`FAIL D498/D499 返工锁`：`H10 [IO] case.jn` 实得 `[]` 而非 `["E0801"]`，`14/15`）。
+  - 改码后实跑：
+    - `cd compiler && node tests/sema/dropeff_tests.ts`：**`15/15` 全过**；
+    - `node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs`：**52/60 格符合**——`H01`～`H06`、`H08`～`H14` 全部 4 格 100% 符合；仅余不在本单范围的 `H07`（`D500`）×4 与 `H15`（`D501`）×4 共 8 格不符；
+    - `cd compiler && npm run typecheck`：**0 错误**；
+    - `cd compiler && node tools/spec_corpus.ts --only=E0801,E0204,E0506`：**`128/128` 通过**（gap 0、known 0）；
+    - `cd compiler && node tests/c99/p1a_lower_tests.ts`：**`63/63` 通过**（`sanitize=true`）；
+    - `cd compiler && node tools/state_guard.ts`：**self-test 27/27 通过**（src 扫描 9 项与登记一致，零新增模块级可变状态）。
+- **撤回变异（导出副本 5 刀，`git archive HEAD` 于 `/tmp`，结束后已清理）**：
+  - Cut 1（`check_file.ts` 推迟补跑改传 `undefined` 不传 `jnEffects`）：`dropeff_tests.ts` 退出码 `1`，`FAIL D498/D499 返工锁`（`H01 [IO] case.jn` 实得 `[]` 而非 `["E0801"]`），击杀；
+  - Cut 2（撤回 `checkPairedSide` 的 `jnEffects` 收集，模拟 `.jni` 入口缺失 `.jn` 效果集）：`dropeff_tests.ts` 退出码 `1`，`FAIL D498/D499 返工锁`（`H01 [IO] case.jni` 实得 `[]` 而非 `["E0801"]`），击杀；
+  - Cut 3（撤回 `effect_inferencer.ts` 中 `instantiateDropCalls` 前的 `!uncoveredEntry`）：`dropeff_tests.ts` 退出码 `1`，`FAIL D498 配对模块双侧检查`（`E0204-P32/sub.jn` 假报 `E0204`）与 `FAIL D498/D499 返工锁`（`H02 [] case.jn` 假报 `E0204`）双双变红，击杀；
+  - Cut 4（过宽守卫：使 `isUncoveredEntryNode` 对入口模块恒返 `true`）：`dropeff_tests.ts` 退出码 `1`，`D133-4`/`D133-8`/`D498`/`D498/D499 返工锁` 全面变红，击杀；
+  - Cut 5（仅推迟 `jenny_decl` 段、不推迟 `jenny_test` 段）：`dropeff_tests.ts` 退出码 `1`，`H01`/`H02`/`H06` 均通过后精准在 `H10 [IO] case.jn`（实得 `[]` 而非 `["E0801"]`）变红，独立验证 `jenny_test` 段锁有效，击杀。
+- **补丁指标（`python3 docs/tests/patch_census.py compiler <develop>/compiler`）**：总计 `S=108 / F=45 / T=7 / R=214 / W=173 / K=39 / G=13`，相对 `develop` 全项净增均为 **0**。
+- **返工 2 新种子模糊测试**（批次号段登记于 `docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json`，`seed = 889837005`，`n = 3000`）：语料种子 3078、变异体 2054（跳过 946）、参考执行 191222 步；不可达语句变多 0；接受 297（干净 217，未验证 80），**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0，退出码 0。
+- **触及 `check_file.ts`（`E16X_FULL_TRIGGERS`）附加交叉验证**：`cd compiler && node tools/spec_corpus.ts --cross-check`：**3553 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条，差异 0**（耗时 `445.3s`）。
+- **提交态全量回归与预检（`node tools/orchestrator.ts verify` @ `1a415849`）**：**通过**（耗时 `1737.6s`，已由主控入账）：
+  - `preflight`：通过（已跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
+  - 第 6 项 `impact_scan` 预测比对：**通过**（预测外变化 **0**）；
+  - 第 8 项 `patch_census` 自动实跑：**通过**（合计 `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，全项净增 0）；
+  - 第 9 项形式化门禁：未触及 `formal/` 触发路径，跳过；
+  - **`regress`**：**`52/52` 全绿**；
+  - **`regress --catalog`**：**一致**。
+
 ---
 
 ## 5. 没做 / 交接
 
-- **提交号**：首轮实现与测试提交 `bc92a8873`、`849b219d6`、`0c8e2e6ee`；返工实现与测试提交 `b38d79af1`。
-- **修法性质汇总**：根本解决 2 项（`D498` / `F1` 与同触点基线缺陷 `D499`，规则分别收口于 `compiler/src/verify/effect_inferencer.ts#isUncoveredEntryNode` 与 `compiler/src/sema/check.ts#checkModuleReport` `bpSpecTargets`），补丁 0 项，临时措施 0 项；补丁指标全项净增 0。
-- **已知未做（范围外）**：静态测试夹具已 100% 配齐 `.jni`；`compiler/tests/` 下动态构造临时 `Tapestry.toml` 包的 `.ts` 测试脚本不在本单范围内（详见 §6 告知）；基线缺陷 `D500`（`H07`，`spec_purity.ts#effectTagsOf` 查键失配）根因独立，不在本单范围内，保持 `开放`。
+- **提交号**：首轮实现与测试提交 `bc92a8873`、`849b219d6`、`0c8e2e6ee`；返工 1 提交 `b38d79af1`；返工 2 结构修法提交 `1a4158492`。
+- **修法性质汇总**：根本解决 2 项（`D498` / `F1` 与基线缺陷 `D499` 的全部 `.jni` 位置，规则收口于 `compiler/src/verify/effect_inferencer.ts#isUncoveredEntryNode` + `compiler/src/sema/check.ts#checkModuleReport(deferSpecPurity)` + `compiler/src/check_file.ts#runFrontendCore` 统一推迟至两侧查完后消费 `jnEffects`，首轮 `bpSpecTargets` 补丁已删除），补丁 0 项，临时措施 0 项；补丁指标全项净增 0。
+- **已知未做（范围外）**：静态测试夹具已 100% 配齐 `.jni`；`compiler/tests/` 下动态构造临时 `Tapestry.toml` 包的 `.ts` 测试脚本不在本单范围内（详见 §6 告知）；基线缺陷 `D500`（`H07`，`spec_purity.ts#effectTagsOf` 查键失配）与 `D501`（`H15`，`spec_purity.ts` 未按调用点实参实例化 `dropCalls`）根因独立，不在本单范围内，保持 `开放`。
 
 ---
 
 ## 6. 需留意事项（告知）
 
-1. **根治基线缺陷 `D498` 并返工闭合 `F1` 与同触点基线缺陷 `D499`**：按用户决策 Q1 选 A 登记 `D498` 并在 `effect_inferencer.ts` 统一 `isUncoveredEntryNode` 守卫（返工移除 2 处冗余守卫）；返工在 `sema/check.ts#checkModuleReport` 用 `.jn` 遍完整效果集对含规约的配对 `coreBps` 执行 `checkSpecPurity`，一并闭合验收回归 `F1`（`H01`、`H03`～`H05`）与基线缺陷 `D499`（`H06`），[`docs/ledger/compiler.md`](../../ledger/compiler.md) 中 `D498`、`D499` 均推进为 `待验收`；独立基线缺陷 `D500`（`H07`）保持 `开放`。
-2. **供 `R1-2` 知情（`.ts` 动态内联包测试）**：全仓扫描发现 `compiler/tests/` 下除本次迁移的静态 `.jn` 夹具外，尚有 **26 个 `.ts` 测试脚本**在临时目录动态生成 `Tapestry.toml` 包（如 `sema/pkg_identity_tests.ts` 54 处、`sema/flow_summary_tests.ts` 44 处、`ffi/run_tests.ts` 15 处、`c99/p1a_lower_tests.ts`、`c99/domains_modules_tests.ts` 等），其中部分内联 `.jn` 含 `pub` 但未配 `.jni`；`R1-2` 开启 Q6（`E0115`/`E0501`）门禁时须同步核查并补齐这些脚本内的内联 `.jni`。
-3. **本批次新登记 fuzz 种子**：已在 `docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json` 追加登记首轮 `seed = 889837001` 与返工 `seed = 889837003`（`phase: "IMPLEMENTING"`），均 0 健全性缺陷。
+1. **按 Q1=A 与 Q2=A 结构修法根治 `D498`、`F1` 与 `D499`（全 `.jni` 段）**：删除首轮仅覆盖 trait 默认体的 `bpSpecTargets` 补查，改为在 `sema/check.ts` 与 `check_file.ts` 将 `.jni` 全部围栏段（`jenny_decl` 与 `jenny_test`）的 `E0801` 纯度检查推迟至两侧查完后统一消费 `.jn` 遍完整 `EffectReport`，`H01`～`H06`、`H08`～`H14` 双入口全符合，[`docs/ledger/compiler.md`](../../ledger/compiler.md) 中 `D498`、`D499` 均保持 `待验收` 并追加状态轨迹；独立基线缺陷 `D500`（`H07`）与 `D501`（`H15`）保持 `开放`。
+2. **触及 `check_file.ts` 的全量校验提醒**：本次结构修法触及 `compiler/src/check_file.ts`（`E16X_FULL_TRIGGERS`），实施侧已自跑 `spec_corpus.ts --cross-check`（3553×5 + CLI 16 差异 0）与 `state_guard.ts`（27/27 全过，零新增模块级状态），验收回归将自动升档为 `regress --full`。
+3. **供 `R1-2` 知情（`.ts` 动态内联包测试）**：全仓扫描发现 `compiler/tests/` 下除本次迁移的静态 `.jn` 夹具外，尚有 **26 个 `.ts` 测试脚本**在临时目录动态生成 `Tapestry.toml` 包（如 `sema/pkg_identity_tests.ts` 54 处、`sema/flow_summary_tests.ts` 44 处、`ffi/run_tests.ts` 15 处、`c99/p1a_lower_tests.ts`、`c99/domains_modules_tests.ts` 等），其中部分内联 `.jn` 含 `pub` 但未配 `.jni`；`R1-2` 开启 Q6（`E0115`/`E0501`）门禁时须同步核查并补齐这些脚本内的内联 `.jni`。
+4. **本批次新登记 fuzz 种子**：已在 `docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json` 依次追加登记 `seed = 889837001`（首轮）、`889837003`（返工 1）、`889837005`（返工 2，均为 `phase: "IMPLEMENTING"`），均 0 健全性缺陷。
 
 ---
 

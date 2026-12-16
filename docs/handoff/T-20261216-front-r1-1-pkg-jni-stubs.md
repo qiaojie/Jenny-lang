@@ -153,3 +153,21 @@
 - **说明：** 按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTargets补丁并补齐H10-H12常驻测试
 - **拍板人与时间：** human，2026-12-16 23:42:24 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md`
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工 2 代码/测试/台账提交**：`1a4158492`（工作分支 `orch/T-20261216-front-r1-1-pkg-jni-stubs`）
+- **任务日志**：[`docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md`](../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md)
+- **返工 2（Q2 选 A）逐项完成情况**：
+  1. **结构修法彻底解决 `F1` 与 `D499`（根本）**：删除 `compiler/src/sema/check.ts` 中只管 trait 默认体的 `bpSpecTargets` 补查；为 `checkModuleReport` 新增 `deferSpecPurity` 选项并在 `CheckReport` 回传 `runSpecPurity(overrideEffects?)` 闭包；在 `compiler/src/check_file.ts#runFrontendCore` 收集 `.jn` 遍完整 `jnEffects`，将全部 `.jni` 围栏段（`jenny_decl` 与 `jenny_test`）的规约纯度检查推迟至两侧查完后统一用 `jnEffects` 执行（无 `.jn` 遍时自动退回本遍效果集）。零新增模块级可变状态（`state_guard.ts` 27/27 全过）。
+  2. **留出探针全核对**：实跑 `node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs`——**52/60 格符合**，`H10`、`H12` 双入口均报 `E0801`，`H11` 双入口零诊断，`H01`～`H06`、`H08`、`H09`、`H13`、`H14` 全部符合零回退；仅余不在本单范围的 `H07`（`D500`）×4 与 `H15`（`D501`）×4。
+  3. **常驻测试与撤回变异**：扩充 `compiler/tests/sema/dropeff_tests.ts` `D498/D499 返工锁` 写入 `H10`～`H12`（双入口 × `[IO]`/`[]`），先红后绿，`dropeff_tests.ts` **`15/15` 全过**；在 `git archive HEAD` 导出副本上执行 5 组撤回变异（Cut 1 补跑不传 `jnEffects`、Cut 2 撤回 `checkPairedSide` `jnEffects` 收集、Cut 3 撤回 `instantiateDropCalls` 守卫、Cut 4 过宽守卫、Cut 5 仅推迟 `jenny_decl` 不推迟 `jenny_test` 精准击红 `H10`），全部击杀。
+  4. **台账与日志收尾**：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D498`、`D499` 均仅追加 Q2=A 结构修法说明与状态轨迹（`D500`、`D501` 未动），并在任务日志补齐全部实测记录。
+- **提交态实测（`1a415849`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 `1737.6s`，已由主控入账）——`preflight` 通过（第 6 项 `impact_scan` 0 预测外变化，第 8 项 `patch_census` 合计 `S=108 F=45 T=7 R=214 W=173 K=39 G=13` 相对 `develop` 全项净增 0），**`regress` `52/52` 全绿**，**`regress --catalog` 一致**；
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`（因触及 `check_file.ts` 另跑）：**3553 条 × 5 遍 + CLI 壳抽检 16 条，差异 0**（耗时 `445.3s`）；
+  - 返工 2 新种子模糊测试（`seed = 889837005`，已登记至批次 `fuzz_seeds.json`，`n = 3000`）：变异体 2054（参考执行 191222 步），**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
+  - `node compiler/tools/docs_audit.ts`：0 失效链接。
