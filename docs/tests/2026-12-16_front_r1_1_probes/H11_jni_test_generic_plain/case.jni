@@ -1,0 +1,15 @@
+```jenny_decl
+module case
+
+pub fn pred(x: i64) -> bool
+```
+
+```jenny_test
+test "loop spec" {
+  var i: i64 = 0
+  while i < 3 invariant pred(i) {
+    i = i + 1
+  }
+  assert(i == 3)
+}
+```

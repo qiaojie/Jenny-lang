@@ -20,6 +20,12 @@ const EXPECT = {
   H07_jn_spec_paired_callee: { spec: "E0801", empty: "E0204,E0801" },
   H08_jn_spec_private_callee: { spec: "E0801", empty: "E0204,E0801" },
   H09_jn_spec_imported_callee: { spec: "E0801", empty: "E0801" },
+  H10_jni_test_generic_drop: { spec: "E0801", empty: "E0204,E0801" },
+  H11_jni_test_generic_plain: { spec: "", empty: "" },
+  H12_jni_test_hook_only: { spec: "E0801", empty: "E0204,E0801" },
+  H13_jni_test_direct: { spec: "E0801", empty: "E0204,E0801" },
+  H14_jni_default_for_decreases: { spec: "E0801", empty: "E0204,E0801" },
+  H15_jn_spec_generic_direct: { spec: "E0801", empty: "E0801" },
 };
 const codes = (f) => {
   resetCompilerState();

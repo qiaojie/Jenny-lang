@@ -1,0 +1,7 @@
+module case
+import lib.{scratch}
+
+pub fn pred(x: i64) -> bool {
+  val r: i64 = scratch<i64>(x)
+  return r >= 0
+}

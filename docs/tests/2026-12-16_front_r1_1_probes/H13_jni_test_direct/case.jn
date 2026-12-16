@@ -1,0 +1,7 @@
+module case
+import std.io
+
+pub fn pred(x: i64) -> bool {
+  io.println("hi")
+  return x >= 0
+}

@@ -158,6 +158,7 @@
 | [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts（`isUncoveredEntryNode`）+ sema/check.ts（`coreBps` `checkSpecPurity`） | 🟡 Minor | 待验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（按 Q1=A 根治 + 返工闭合 F1 消费方分工，待独立验收） |
 | [**D499**](#d499) | `.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果（`DropEff`）不可见，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H06`（基线既有） | sema/check.ts、verify/spec_purity.ts | 🟡 Minor | 待验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（返工随 `D498` 同触点根治，待独立验收） |
 | [**D500**](#d500) | `.jn` 内循环规约调用本模块已在 `.jni` 声明的 `pub` 函数时查不到该函数的效果集，漏报 `E0801`（改成私有函数即正常报出） | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H07`（基线既有） | verify/spec_purity.ts（`effectTagsOf` 查键） | 🟡 Minor | 开放 | 待排期 |
+| [**D501**](#d501) | 循环规约内直接调用泛型函数并给出带析构钩子的类型实参（`invariant scratch<Res>(i) >= 0`）时，实例化后的析构效果不计入，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 复核探针 `H15`（基线既有） | verify/spec_purity.ts（`checkFnDeclPure` 只读 `sets`，不实例化 `dropCalls`） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2194,6 +2195,19 @@
 - **修法 / 关闭条件**：效果集按声明身份查询（配对两侧归到同一键），查不到时失败关闭而不是放行；`H07` 两个入口均报 `E0801`，补入规范语料
 - **状态轨迹**：
   - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 验收发现，基线既有、与该单根因独立）
+
+### D501
+
+> **循环规约内直接调用泛型函数并给出带析构钩子的类型实参时，实例化后的析构效果不计入，漏报 `E0801`**
+
+- **来源**：[`2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md`](../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md) 探针 `H15_jn_spec_generic_direct`；merge-base `4999cbd3` 基线副本同样零诊断
+- **归属**：`compiler/src/verify/spec_purity.ts`（`checkFnDeclPure` 只读取 `EffectReport.sets`；依赖类型形参的析构效果记在 `EffectReport.dropCalls`，没有按调用点实参实例化）
+- **运行违例**：否（规约纯度漏报；规约在运行期擦除，不产生内存不安全）
+- **现象**：`lib.scratch<T>` 内有 `Vec<T>` 局部量，`Res` 的析构钩子有 `IO`。`.jn` 内 `while i < n invariant scratch<Res>(i) >= 0` 零诊断；把同一调用包进普通函数再由规约调用（`H01`）则应报 `E0801`
+- **复现**：`node docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs`，看 `H15` 行
+- **修法 / 关闭条件**：规约纯度检查对泛型被调按调用点实参实例化 `dropCalls` 后再判空；`H15` 两个入口均报 `E0801`，实参为 `i64` 的对照保持零诊断，补入规范语料
+- **状态轨迹**：
+  - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工复核发现，基线既有、与该单根因独立）
 
 ## 临时措施
 
