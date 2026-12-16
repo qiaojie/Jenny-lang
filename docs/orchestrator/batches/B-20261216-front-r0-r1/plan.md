@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -223,6 +223,12 @@
 - **做了什么**：这一单让实现文件必须严格照着蓝图来写，并修好了“可空切片”和“元素可空的切片”分不清的老问题，这些我都验过，合格。退回是因为您拍板要收紧的“转手导出”检查还留了一个口子：蓝图里只写转出整个模块，实现文件就能再偷偷多转出其中某个函数，别的模块能用上，编译器却不报错。这不是内存安全问题，以前就有，但属于本单答应要堵的范围。修法很小，我在临时副本上试过有效，相关的 259 条用例仍全部通过，可以直接交回实施方改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m33s · 测试耗时 3m7s · Token 2.54M（in 30 / out 27.5k / think 6.3k / cache 2.28M） · $2.84 · 31 轮
 - **相关产出**：提交 `97eba39b` · [docs/tests/2026-12-16_front_r1_2_probes/README.md](../../../tests/2026-12-16_front_r1_2_probes/README.md)（共 125 个探针文件） · [docs/tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance.md](../../../tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-17 03:59:12 +09:00）
+
+- **做了什么**：本轮返工已按验收清单修好成员重导出漏报问题：实现文件里按成员写法重导出时不再因蓝图写过整模块重导出而被放行，现在整模块只比整模块、成员只比成员，验收探针中应报错的三组场景均已准确拦截，而两侧一致的场景和标准库根模块继续零诊断通过。同时补齐了三条对应的正反规范语料并用撤回变异验证双反例均会变红，同步更新了回归目录和任务日志里对历史缺陷去向的描述，全量五十二项回归与预检全部通过，已提交等待复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m26s · 测试耗时 21m22s · Token 135.6k（in 119.4k / out 16.2k / think 6.6k / cache 4.64M） · 3 轮
+- **相关产出**：提交 `44aa909b` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -265,9 +271,9 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h42m（Agent 1h31m + 测试 1h10m）
-- **累计 Token 与费用**：agy 1.70M · claude 3.77M ($4.97)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h10m（Agent 1h37m + 测试 1h32m）
+- **累计 Token 与费用**：agy 1.83M · claude 3.77M ($4.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
 - **需你留意的任务事项（共 4 项）**：
   - 批次新种子模糊测试（seed=889837007，3000 轮）0 健全性缺陷，命中 1 例检查器已拒变异体的基线既有开放台账 D384（GC_AUDIT_MISSED_ROOT），非本单回归。
