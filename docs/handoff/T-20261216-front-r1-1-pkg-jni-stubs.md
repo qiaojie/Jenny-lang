@@ -75,6 +75,24 @@
 
 ---
 
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-16）
+- **实现与测试提交**：`bc92a8873`（夹具机械迁移）、`849b219d6`（按 Q1=A 根治 `D498` 与台账登记）、`0c8e2e6ee`（`D498` 独立包隔离回归锁）、`36606792d`（任务日志与 `impact-predict`）
+- **核心产出**：
+  1. 扫描 `compiler/tests/` 全部 979 个包模式 `.jn` 文件，新增 **623** 个合规 `.jni` 存根（提前满足 Q1–Q4 / Q8 口径），将 **43** 个未导入包入口 / 未使用兄弟 `.jn` 改为私有声明，并补齐 **2** 处存量 Q8 蓝图（`E0203-N36/case.jni`、`E0207-P27/case.jni`）；复扫确认包内无 `.jni` 导出 `pub`/`pkg`/`pub import` 文件数 **659 → 0**、被跨模块 `import` 的无 `.jni` 文件数 **372 → 0**、全仓配对 Q8 缺口 **2 → 0**；
+  2. 525 条受影响用例（518 条包模式 `spec_corpus` + 2 处 Q8 + 5 组 `sema/fixtures`）迁移前后逐例对拍：**诊断码集合差异 0/525、`jrt` 执行差异 0/525**；
+  3. 依用户决策 Q1 选 A 登记台账 [`D498`](../ledger/compiler.md#d498) 并在 `compiler/src/verify/effect_inferencer.ts` 统一 `isUncoveredEntryNode` 守卫（根本解决），在 `compiler/tests/sema/dropeff_tests.ts` 补齐泛型算符与 trait 默认体双方向（`.jn`/`.jni`）正反例回归锁（`14/14` 通过，2 刀撤回变异全击杀，`patch_census` 净增 `0`）。
+- **提交态实测**：
+  - `node tools/orchestrator.ts verify`（提交 `36606792d`，耗时 `1432.9s`）：**通过**——`preflight` 通过（`impact_scan` 预测外变化 `0`、`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`）、`regress` **`52/52` 全绿**、`regress --catalog` **一致**；
+  - 新种子模糊测试（`seed = 889837001`，`n = 3000`，登记于批次 `fuzz_seeds.json`）：2068 变异体、健全性缺陷 **0（内存）/ 0（类型）**、审计缺陷 **0**；
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`（失效链接 `0` 个）。
+- **任务日志**：[`docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md`](../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md)
+
+
+---
+
 ## 人工决策记录（Q1：前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐，）
 
 - **选择：** A（（推荐）允许 R1-1 小幅扩单根治 check_file.ts / check.ts 配对侧空 instByPos 假报 E0204，并登记台账与回归锁）；动作：resume（→ IMPLEMENTING）

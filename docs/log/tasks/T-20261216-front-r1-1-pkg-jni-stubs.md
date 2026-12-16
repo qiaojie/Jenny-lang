@@ -6,7 +6,7 @@
 - **实施方**：`agy-code`
 - **交接单**：[`docs/handoff/T-20261216-front-r1-1-pkg-jni-stubs.md`](../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md)
 - **决策单**：[`docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md`](../../orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md)（Q1 拍板选 A）
-- **当前状态**：实施中（待 `verify` 全量回填实测）
+- **当前状态**：🔎 自检通过，待独立验收
 
 ---
 
@@ -119,6 +119,7 @@
 - `bc92a8873`：`[agy-code] test(corpus): 前端重构 R1-1——包内测试夹具机械补齐 623 个 .jni 存根、43 个入口去 pub、2 处 Q8 补齐（525/525 诊断与 jrt 零漂移）`
 - `849b219d6`：`[agy-code] feat(compiler): 按 Q1=A 根治 D498——effect_inferencer 统一 isUncoveredEntryNode 守卫消除配对侧空 instByPos 假报 E0204（dropeff 14/14、p1a 63/63、tsc 0 错）`
 - `0c8e2e6ee`：`[agy-code] test(corpus): D498 回归锁按独立包隔离 ok/bad/bad_op 夹具（dropeff 14/14，双向正反例与撤回变异全击杀）`
+- `36606792d`：`[agy-code] docs(tasks): T-20261216-front-r1-1-pkg-jni-stubs 补齐任务日志与 impact-predict 预测清单（待 verify 全量回填）`
 
 ---
 
@@ -133,9 +134,15 @@
 - **补丁指标（`python3 docs/tests/patch_census.py compiler <develop>/compiler`）**：总计 `S=108 / F=45 / T=7 / R=214 / W=173 / K=39 / G=13`，`verify/effect_inferencer.ts` 保持 `S=1, F=1, T=0, R=1, W=4, K=0, G=0`（相对 `develop` 全项净增均为 **0**）。
 - **新种子模糊测试**（批次号段登记于 `docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json`，`seed = 889837001`，`n = 3000`）：语料种子 3078、变异体 2068（跳过 932）、参考执行 434343 步；接受 315（干净 242，未验证 73），**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0，退出码 0。
 
-### 4.2 提交态全量回归与预检（`node tools/orchestrator.ts verify`）
+### 4.2 提交态全量回归与预检（`node tools/orchestrator.ts verify` @ `36606792d`）
 
-- 待执行并回填实测数字。
+- **`node tools/orchestrator.ts verify`**：**通过**（提交 `36606792d`，耗时 `1432.9s`，已由主控入账）：
+  - `preflight`：通过（第 1、3、4、5、6、7、8 项全过，第 9 项未触及 `formal/` 跳过，第 2 项三件套闭环随本文档提交由 `PREFLIGHT` 核对）；
+  - 第 6 项 `impact_scan` 预测比对：**通过**（预测外变化 **0**；43 项跨文件坐标位移与上文 `impact-predict` 100% 匹配，新增拒绝 0、新增接受 0）；
+  - 第 8 项 `patch_census` 自动实跑：**通过**（合计 `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，相对 `develop` 全项净增 0）；
+  - **`regress`**：**`52/52` 全绿**（含 `E16` 规范语料、`E19` `tsc` 0 错误、`E49` `c99_abi_lower_tests` 23/23、`E50` `c99_diff` Clang+GCC、`E51`/`E52` Z3）；
+  - **`regress --catalog`**：**一致**。
+- **`node compiler/tools/docs_audit.ts`**：退出码 `0`（失效链接 `0` 个）。
 
 ---
 
