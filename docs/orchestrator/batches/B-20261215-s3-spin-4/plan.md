@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,7 +28,8 @@
 | P05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f）：本单（S3-Spin-4）返工轮已完成 | 中 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗 | 低 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 | P07 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 2 轮验收仍有健全性缺陷（2 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
-| P08 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 3 轮验收仍有健全性缺陷（2 个）：已返工 2 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 3 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P08 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 第 3 轮验收仍有健全性缺陷（2 个）：已返工 2 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 3 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
+| P09 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a：返工第 3 轮已按用户 Q5 裁定与修 | 中 | 待处理 | [issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](issues/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -43,6 +44,7 @@
 | Q03 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：排查确认 PREFLIGHT 的 E50 唯一失败项为最新合并进来的 origin/develop（172c6f66f） | 已拍板 | 选 retry：人工 retry | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q3.md) |
 | Q04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 2 轮验收仍有健全性缺陷（2 个） | 已拍板 | 选 A：已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_s | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md) |
 | Q05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 3 轮验收仍有健全性缺陷（2 个） | 已拍板 | 选 A：已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_revi | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md) |
+| Q06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -202,6 +204,12 @@
 - **做了什么**：用户拍板选择 A（resume）：已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_review.md）吸收 B1～B3 统一蓝图视图修法与全部 10 条随单订正，落盘第 3 轮返工修复卡 v2 终稿（docs/plan/2026-12-16_s3_spin_4_rework3_scope_audit_and_fix.md，请随本单提交并写入任务日志）。用户裁定（2026-12-16）：严守本单边界，只修 @spin fn（S7/S8/F15/F16/F17 + B1～B3 + 随单订正 #1～#10），D493 与单外两项（buildTraitContractRebindOptions 常量形参、blueprint_signature ser []i64? 歧义）不扩本单、写入日志需留意事项。请严格按修复卡 v2 实施：先在 98e10a20e 上建齐 h43-h49 + B1～B3 跨模块红灯用例 + 随单订正 #2/#3/#4/#5/#6/#9 用例确认红灯，改后 89/89 旧探针与全部新增用例全过，S7/S8 进 c99_diff，MB3 如实锁定或订正口径，跑全量 verify 52/52 与 spec_corpus --cross-check，回填 FC-R9～FC-R11 实测行号，一次性收官！。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md)
+
+#### 步骤 24：返工修改（第 3 轮）（待用户裁定）（2026-12-16 12:07:09 +09:00）
+
+- **做了什么**：返工三所有 @spin fn 改动已完成，89 个独立留出探针、32 项专项测试和双端 C99 64/32 对拍已全部通过，patch_census 七列全零增量。但在提交态 verify 预检中，F17 修复复合类型键碰撞后，因为蓝图签名检查复用了同一个键生成函数，顺带修掉了既有语料 E0104-N2 里原本漏报的一条 E0115（.jn 多写的 pub fn 未在 .jni 声明），导致 impact_scan 拦截了这 1 组预测外变化。推荐选 A 认可该正确修复并更新 E0104-N2 期望后一次收官，或选 B 暂留兼容开关保持既有语料不动。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m38s · 测试耗时 7m53s · Token 476.0k（in 372.3k / out 103.7k / think 40.6k / cache 14.64M） · 8 轮
+- **相关产出**：[docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -209,9 +217,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 11h5m（Agent 6h26m + 测试 4h38m）
-- **累计 Token 与费用**：agy 7.88M · claude 20.99M ($19.40)
+- **结论**：当前等待你拍板（预测外影响：完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a）。
+- **总耗时拆解**：总 11h40m（Agent 6h53m + 测试 4h46m）
+- **累计 Token 与费用**：agy 8.36M · claude 20.99M ($19.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 - **需你留意的任务事项（共 16 项）**：
   - 按 Q1 选 A 拍板在普通函数内开放常量区间 @spin for $k 展开，并按核对线意见订正了设计卡 §8 第 5 条关于 p19 宿主的描述。
