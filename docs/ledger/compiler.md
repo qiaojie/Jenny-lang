@@ -155,8 +155,8 @@
 | [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 开放 | 待排期 |
 | [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D497**](#d497) | `.jni` / `.jn` 签名比对的类型序列化有歧义：`[]? i64`（可空切片）与 `[](i64?)`（元素可空）序列化后相同，漏报 `E0114` | `S3-Spin-4` 第 4 轮复核（基线既有） | frontend/blueprint_signature.ts | 🔴 Major | 开放 | 待排期 |
-| [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts + sema/check.ts + check_file.ts | 🟡 Minor | 待验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q1=A + Q2=A 结构修法根治，待独立验收） |
-| [**D499**](#d499) | `.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果（`DropEff`）不可见，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H06`（基线既有） | sema/check.ts、check_file.ts、verify/spec_purity.ts | 🟡 Minor | 待验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q2=A 结构修法覆盖 `jenny_decl` 与 `jenny_test`，待独立验收） |
+| [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts + sema/check.ts + check_file.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q1=A + Q2=A 结构修法根治，待独立验收） |
+| [**D499**](#d499) | `.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果（`DropEff`）不可见，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H06`（基线既有） | sema/check.ts、check_file.ts、verify/spec_purity.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q2=A 结构修法覆盖 `jenny_decl` 与 `jenny_test`，待独立验收） |
 | [**D500**](#d500) | `.jn` 内循环规约调用本模块已在 `.jni` 声明的 `pub` 函数时查不到该函数的效果集，漏报 `E0801`（改成私有函数即正常报出） | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H07`（基线既有） | verify/spec_purity.ts（`effectTagsOf` 查键） | 🟡 Minor | 开放 | 待排期 |
 | [**D501**](#d501) | 循环规约内直接调用泛型函数并给出带析构钩子的类型实参（`invariant scratch<Res>(i) >= 0`）时，实例化后的析构效果不计入，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 复核探针 `H15`（基线既有） | verify/spec_purity.ts（`checkFnDeclPure` 只读 `sets`，不实例化 `dropCalls`） | 🟡 Minor | 开放 | 待排期 |
 
@@ -2169,6 +2169,7 @@
   - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 在 `compiler/src/verify/effect_inferencer.ts` 统一 `isUncoveredEntryNode` 根本解决，补齐 `dropeff_tests.ts` 双方向正反例锁）
   - → **返工闭合 F1，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工：在 `compiler/src/sema/check.ts#checkModuleReport` 对配对 `coreBps` 规约用本遍完整效果集执行 `checkSpecPurity`，移除 `effect_inferencer.ts` 两处冗余守卫，补齐 `dropeff_tests.ts` `D498/D499 返工锁` 锁定 `H01`/`H02`/`H06` 双入口对称；`H01`～`H06` 全符合）
   - → **返工 2 结构修法（Q2=A），待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工 2：删除 `bpSpecTargets`，改在 `sema/check.ts` + `check_file.ts` 将 `.jni` 各段（`jenny_decl` 与 `jenny_test`）规约纯度检查推迟至两侧查完后统一消费 `.jn` 遍完整 `EffectReport`，补齐 `H10`～`H12` 常驻锁与撤回变异；`H01`～`H06`、`H08`～`H14` 全符合）
+  - → **已验收（根本，报告 2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework2.md）**
 
 ### D499
 
@@ -2184,6 +2185,7 @@
   - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 验收发现，基线既有；与该单引入的 `E0801` 回归（`H01`、`H03`～`H05`）是同一消费点，建议随返工一并闭合）
   - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工随 `D498` 同触点根本修复：`compiler/src/sema/check.ts#checkModuleReport` 在 `.jn` 遍用完整效果集对配对 `coreBps` 执行 `checkSpecPurity`，`H06` 双入口均报 `E0801`、`H02` 零诊断，已写入 `compiler/tests/sema/dropeff_tests.ts` `D498/D499 返工锁`）
   - → **返工 2 补齐 `jenny_test` 位置（`H12`），待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工 2 按 Q2=A 结构修法：删除 `bpSpecTargets`，改在 `check_file.ts` 推迟全部 `.jni` 段规约纯度检查至两侧查完后统一消费 `.jn` 遍完整 `EffectReport`，`H06` 与 `H12` 双入口均报 `E0801`、`H02`/`H11` 零诊断，已扩充写入 `dropeff_tests.ts` `D498/D499 返工锁`）
+  - → **已验收（根本，报告 2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework2.md）**
 
 ### D500
 

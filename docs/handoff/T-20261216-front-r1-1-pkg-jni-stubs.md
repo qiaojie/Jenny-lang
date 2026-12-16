@@ -171,3 +171,14 @@
   - `cd compiler && node tools/spec_corpus.ts --cross-check`（因触及 `check_file.ts` 另跑）：**3553 条 × 5 遍 + CLI 壳抽检 16 条，差异 0**（耗时 `445.3s`）；
   - 返工 2 新种子模糊测试（`seed = 889837005`，已登记至批次 `fuzz_seeds.json`，`n = 3000`）：变异体 2054（参考执行 191222 步），**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
   - `node compiler/tools/docs_audit.ts`：0 失效链接。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与对象：** `claude-acceptance`，2026-12-17，提交 `127565b0`（merge-base `4999cbd3`）
+- **报告：** [`2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework2.md`](../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework2.md)
+- **核对结果：** 按 Q2 选项 A 的结构修法落地。`H01`～`H06`、`H08`～`H20` 全部符合期望；五刀撤回变异全部被常驻测试击杀；夹具迁移合格结论不变。
+- **台账：** `D498`、`D499` 关闭（根本）；`D500`、`D501` 为基线既有，仍开放。
+- **留给 `R1-2`：** 26 个动态建包的 `.ts` 测试中，部分内联 `.jn` 含 `pub` 但没有 `.jni`，开启 Q6 门禁时须处理。

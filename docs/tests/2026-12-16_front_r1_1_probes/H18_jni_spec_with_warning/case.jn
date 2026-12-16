@@ -1,0 +1,5 @@
+module case
+import lib.{Res, scratch, mk}
+
+pub fn eat(own r: Res) -> void { }
+pub fn pred(x: i64) -> bool { return scratch<Res>(x) >= 0 }

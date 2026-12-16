@@ -1,0 +1,16 @@
+```jenny_decl
+module case
+
+import other
+pub fn pred(x: i64) -> bool
+```
+
+```jenny_test
+import other
+
+test "same name" {
+  var i: i64 = 0
+  while i < 3 invariant other.pred(i) { i = i + 1 }
+  assert(i == 3)
+}
+```

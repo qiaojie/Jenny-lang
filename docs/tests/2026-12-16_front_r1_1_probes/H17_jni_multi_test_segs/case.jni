@@ -1,0 +1,22 @@
+```jenny_decl
+module case
+
+pub fn clean(x: i64) -> bool
+pub fn pred(x: i64) -> bool
+```
+
+```jenny_test
+test "a" {
+  var i: i64 = 0
+  while i < 3 invariant clean(i) { i = i + 1 }
+  assert(i == 3)
+}
+```
+
+```jenny_test
+test "b" {
+  var i: i64 = 0
+  while i < 3 invariant pred(i) { i = i + 1 }
+  assert(i == 3)
+}
+```

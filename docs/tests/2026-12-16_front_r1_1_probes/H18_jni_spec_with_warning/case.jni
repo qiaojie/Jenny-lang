@@ -1,0 +1,16 @@
+```jenny_decl
+module case
+
+import lib.{Res, mk}
+pub fn pred(x: i64) -> bool
+pub fn eat(own r: Res) -> void
+```
+
+```jenny_test
+test "w" {
+  var i: i64 = 0
+  eat(own mk())
+  while i < 3 invariant pred(i) { i = i + 1 }
+  assert(i == 3)
+}
+```

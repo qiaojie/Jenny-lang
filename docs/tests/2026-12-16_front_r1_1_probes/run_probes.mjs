@@ -26,6 +26,11 @@ const EXPECT = {
   H13_jni_test_direct: { spec: "E0801", empty: "E0204,E0801" },
   H14_jni_default_for_decreases: { spec: "E0801", empty: "E0204,E0801" },
   H15_jn_spec_generic_direct: { spec: "E0801", empty: "E0801" },
+  H16_jni_test_method: { spec: "E0801", empty: "E0204,E0801" },
+  H17_jni_multi_test_segs: { spec: "E0801", empty: "E0204,E0801" },
+  H18_jni_spec_with_warning: { spec: "E0801", empty: "E0204,E0801" },
+  H19_jni_same_name: { spec: "", empty: "E0204" },
+  H20_jni_test_only_import: { spec: "E0801", empty: "E0204,E0801" },
 };
 const codes = (f) => {
   resetCompilerState();
