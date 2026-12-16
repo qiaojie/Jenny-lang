@@ -11,9 +11,9 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
-| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -204,6 +204,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-2-r05-checks-d497_Q1.md](decisions/T-20261216-front-r1-2-r05-checks-d497_Q1.md)
+
+#### 步骤 4：编码与自检（2026-12-17 03:12:26 +09:00）
+
+- **做了什么**：本单已按拍板结论完成了蓝图与实现一致性规则的四卷规范同步、编译器检查收紧、标准库清理和缺陷根治：所有包内模块都强制配对蓝图并禁止在实现文件里重复声明结构体等无体定义或重写契约，泛型形参也改为强制同名，同时修复了可空切片等复合类型签名碰撞问题并精简了约一百七十行旧比对代码。全部五十二项全量回归、三千五百多条规范语料、三千轮新种子模糊测试以及二十四刀逐分支撤回变异均已实测通过，零健全性缺陷、零预测外影响，现已提交并准备进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h1m · 测试耗时 1h7m · Token 1.27M（in 1.05M / out 220.5k / think 58.3k / cache 77.70M） · 2 轮
+- **相关产出**：提交 `d7c0f1a0` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -246,11 +252,15 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 15m19s（Agent 15m19s + 测试 0s）
-- **累计 Token 与费用**：agy 431.4k · claude 1.22M ($2.13)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h23m（Agent 1h16m + 测试 1h7m）
+- **累计 Token 与费用**：agy 1.70M · claude 1.22M ($2.13)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 批次新种子模糊测试（seed=889837007，3000 轮）0 健全性缺陷，命中 1 例检查器已拒变异体的基线既有开放台账 D384（GC_AUDIT_MISSED_ROOT），非本单回归。
+  - 外围单测 tools/tests/std_test_test.ts 适配 R05 后 45/46 通过，唯一失败用例 4c 为基线既有的 32 位目标字长下 Vec.with_capacity(i64) 夹具问题，与本单无关。
+  - 实施期将 8 处经核查属预期内诊断变化的伴生语料路径（E0104-N2/case.jni、E0317-N22/case.{jn,jni} 及 5 处已清理 .jn 的未改动伴生文件）补入 impact-predict，impact_scan 预测外变化为 0。
+  - exec_tests.ts 原直接运行只读历史探针目录 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/{mod,pair}，已改为内建等价临时目录夹具以在遵守 docs/tests/ 只读铁律的同时保持测试覆盖。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 只列 R05/R15/R04 三卷，而 spec_change_sop.md 第 3 步要求受影响的全部规范卷同批切换；Q4 实际还影响 R16 的附注。实施方因此不敢改 R16，只能提确认项；本次按 SOP 建议同批改文字，并写进裁定单请用户一并知情。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把“配对模块新增 E0115 报错”放进“请验收线确认项”，但 acceptance_sop.md §6.1 规定扩大报错须转 NEED_HUMAN，这类事项应直接写进“待用户裁定项”；本次由核对线转为裁定单。
