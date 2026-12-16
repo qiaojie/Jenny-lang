@@ -1,0 +1,7 @@
+```jenny_decl
+module lib.ty
+
+pub struct W {
+    n: i64
+}
+```

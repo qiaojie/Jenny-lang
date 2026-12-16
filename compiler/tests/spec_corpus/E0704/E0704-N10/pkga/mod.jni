@@ -1,0 +1,7 @@
+```jenny_decl
+module pkga
+
+pub struct Doc {
+    pub n: i64
+}
+```

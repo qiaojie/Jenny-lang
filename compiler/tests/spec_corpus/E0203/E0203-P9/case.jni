@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+import case.dep
+
+import case.dep.{NvGt}
+
+pub fn put_qual_ok<T: dep.NvGt>(t: T, mut dst: T.Item) -> void
+
+pub fn put_mem_ok<T: NvGt>(t: T, mut dst: T.Item) -> void
+```

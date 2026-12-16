@@ -1,0 +1,13 @@
+```jenny_decl
+module lib.a
+
+pub struct S {
+    pub v: i64
+}
+
+pub struct G {
+    pub g: borrow S
+}
+
+pub type AG = gc G
+```

@@ -9,7 +9,7 @@ import acme_json
 import mid
 import leaf
 
-pub fn main() -> i64 {
+fn main() -> i64 {
   val v: acme_json.Value = acme_json.parse()
   assert(acme_json.consume(v) == 42)
   assert(leaf.secret() + mid.m() == 14)

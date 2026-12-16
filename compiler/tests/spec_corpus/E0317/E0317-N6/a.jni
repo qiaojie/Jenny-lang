@@ -1,0 +1,11 @@
+```jenny_decl
+module a
+
+pub struct W<T> {
+    pub v: T
+}
+
+pub trait Tr {
+    fn t(self) -> i64
+}
+```

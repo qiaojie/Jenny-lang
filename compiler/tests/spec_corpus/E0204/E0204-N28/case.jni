@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+import lib.{Tag}
+
+pub fn root() -> heap dyn Tag
+```

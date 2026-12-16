@@ -1,0 +1,5 @@
+```jenny_decl
+module case.m
+
+pkg fn shared() -> i64
+```

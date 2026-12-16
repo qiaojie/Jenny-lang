@@ -1,3 +1,1 @@
 module lib.a
-pub struct S { pub id: i64 }
-pub struct Cache { pub g: borrow S }

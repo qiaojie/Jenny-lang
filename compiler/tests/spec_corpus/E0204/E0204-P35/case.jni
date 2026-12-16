@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+import lib.{Res}
+
+pub fn both_ret(c: bool) -> Res
+
+pub fn arm_local_ret(c: bool) -> Res
+```

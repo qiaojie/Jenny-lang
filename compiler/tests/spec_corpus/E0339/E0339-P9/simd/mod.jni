@@ -1,0 +1,17 @@
+```jenny_decl
+module json
+
+pub struct Value {
+    pub b: bool
+}
+
+pub fn parse() -> Value
+
+pub fn consume(v: Value) -> i64
+
+pub error Err {
+    Bad
+}
+
+pub fn mk_err() -> Err
+```

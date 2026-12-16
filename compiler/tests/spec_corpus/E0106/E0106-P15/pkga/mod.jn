@@ -1,6 +1,4 @@
 module pkga
-pub struct Doc { pub n: i64 }
 impl Doc {
   pub fn get(self) -> i64 { return self.n }
 }
-@tls pub static T_DOC: Doc = Doc { n: 11 }

@@ -1,0 +1,15 @@
+```jenny_decl
+module case
+
+import acme.{Box}
+
+import beta
+
+pub fn dim_local(xs: []i64) -> i64
+
+pub fn dim_member_import(mut b: Box) -> i64
+
+pub fn dim_module_qualified_same_name(mut b: beta.Box) -> i64
+
+pub fn dim_pure_jni(xs: []i64) -> i64
+```

@@ -6,15 +6,15 @@
 
 import std.net
 
-pub error StoreError {
+error StoreError {
   Full
 }
-pub trait StorageEngine {
+trait StorageEngine {
   fn put(mut self, key: str) -> void ! StoreError
 }
 struct NetStore { n: i64 }
 impl StorageEngine for NetStore {
-  pub fn put(mut self, key: str) -> void ! StoreError {
+  fn put(mut self, key: str) -> void ! StoreError {
     net.connect_timeout(key, 10)
     return
   }

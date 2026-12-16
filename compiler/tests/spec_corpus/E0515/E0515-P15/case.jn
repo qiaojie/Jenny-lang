@@ -10,9 +10,9 @@ import case.a.{Gn}
 
 struct Lim { x: i64 }
 impl Lim {
-  pub const MAX: i64 = 6
-  pub const A: i64 = 2
-  pub const B: i64 = 3
+  const MAX: i64 = 6
+  const A: i64 = 2
+  const B: i64 = 3
 }
 
 fn h<T: Gn<Lim.A> | Gn<Lim.B>>(a: T) -> usize { return sizeof<T>() }

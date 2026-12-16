@@ -1,0 +1,7 @@
+```jenny_decl
+pub struct Account {
+    pub id: i64
+    pub balance: i64
+    pub name: String
+}
+```

@@ -8,7 +8,7 @@ module case
 import lib.{Res, mk}
 
 struct Holder { r: Res, n: i64 }
-pub fn root() -> Holder {
+fn root() -> Holder {
   var h: Holder = Holder { r: mk(), n: 1 }
   h.r = mk()
   return own h

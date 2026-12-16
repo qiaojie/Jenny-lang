@@ -9,7 +9,7 @@ module case
 import c "libx.so" as m
 
 struct H { s: str, n: i64 }
-pub fn f(mut h: H, t: str) -> i64 {
+fn f(mut h: H, t: str) -> i64 {
     h.s = t
     mask [Unsafe] {
         h.n = m.count()

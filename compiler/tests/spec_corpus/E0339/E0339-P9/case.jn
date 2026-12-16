@@ -8,7 +8,7 @@ module case
 import acme_json
 import simd_json
 
-pub fn main() -> i64 {
+fn main() -> i64 {
   val ea: acme_json.Err = acme_json.mk_err()
   val es: simd_json.Err = simd_json.mk_err()
   assert(ea.error_code() != es.error_code())

@@ -1,3 +1,2 @@
 module case
-pub struct Node { pub n: i64 }
 pub fn mk(v: i64) -> Node { return Node { n: v } }

@@ -1,0 +1,23 @@
+```jenny_decl
+module case.b
+
+pub struct W<T> {
+    pub v: T
+}
+
+impl W<i64> {
+    pub fn k(self) -> i64
+}
+
+impl W<bool> {
+    pub fn k(self) -> i64
+}
+
+impl<T> W<T> {
+    pub fn g(self) -> i64
+}
+
+pub fn mi(v: i64) -> W<i64>
+
+pub fn mb(v: bool) -> W<bool>
+```

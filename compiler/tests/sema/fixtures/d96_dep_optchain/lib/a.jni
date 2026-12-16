@@ -1,0 +1,26 @@
+```jenny_decl
+module lib.a
+
+pub struct S {
+    pub x: i64
+}
+
+pub error EA {
+    X(i64)
+}
+
+impl S {
+    pub fn m(self) -> i64
+    pub fn again(self) -> S ! EA
+}
+
+pub fn mk(v: i64) -> S ! EA
+
+pub fn fld(v: i64) -> i64 ! EA
+
+pub fn call(v: i64) -> i64 ! EA
+
+pub fn chain(v: i64) -> i64 ! EA
+
+pub fn chainm(v: i64) -> i64 ! EA
+```

@@ -1,0 +1,29 @@
+```jenny_decl
+module lib.a
+
+pub error Msg {
+    X
+    Y
+}
+
+pub struct Box {
+    pub w: i64
+}
+
+impl Box {
+    pub fn make(w: i64) -> Box
+    pub fn get(self) -> i64
+}
+
+pub struct Res {
+    pub v: Vec<i64>
+}
+
+pub fn mk() -> Msg
+
+pub fn fail() -> i64 ! Msg
+
+pub fn noisy() -> i64
+
+pub fn take(m: Msg) -> i64
+```

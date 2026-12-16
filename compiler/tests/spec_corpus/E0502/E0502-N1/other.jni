@@ -1,0 +1,5 @@
+```jenny_decl
+module other
+
+pub fn g()
+```

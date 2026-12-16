@@ -11,7 +11,7 @@ import simd_json
 
 fn dyn_id<T>(x: T) -> u64 { return typeid<T>() }
 
-pub fn main() -> i64 {
+fn main() -> i64 {
   val av: acme_json.Value = acme_json.parse()
   val sv: simd_json.Value = simd_json.parse()
   assert(typeid<acme_json.Value>() != typeid<simd_json.Value>())

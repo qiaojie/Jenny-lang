@@ -1,0 +1,10 @@
+```jenny_decl
+module lib.b
+
+pub error Msg {
+    X
+    Y
+}
+
+pub fn take(m: Msg) -> i64
+```

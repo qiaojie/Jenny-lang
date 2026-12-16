@@ -5,15 +5,15 @@
 // milestone: traits
 // exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
-pub error StoreError {
+error StoreError {
   Full
 }
-pub trait StorageEngine {
+trait StorageEngine {
   fn put(mut self, key: str) -> void ! StoreError
 }
 struct MemStore { n: i64 }
 impl StorageEngine for MemStore {
-  pub fn put(mut self, key: str) -> void ! StoreError {
+  fn put(mut self, key: str) -> void ! StoreError {
     return
   }
 }

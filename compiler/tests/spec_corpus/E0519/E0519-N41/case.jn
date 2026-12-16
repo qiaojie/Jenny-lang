@@ -9,4 +9,4 @@ module case
 import case.a
 
 type AB = a.A | a.B
-pub fn bad<T: AB>(x: T) -> i64 { return x.mixed_v }
+fn bad<T: AB>(x: T) -> i64 { return x.mixed_v }

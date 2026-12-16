@@ -1,0 +1,9 @@
+```jenny_decl
+module lib.a
+
+pub struct S {
+    pub id: i64
+}
+
+pub type W = gc(weak) S
+```

@@ -1,0 +1,5 @@
+```jenny_decl
+module mid
+
+pub fn m() -> i64
+```

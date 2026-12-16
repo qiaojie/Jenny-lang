@@ -1,0 +1,7 @@
+```jenny_decl
+import a
+
+impl a.Tr for a.W<i32> {
+    fn t(self) -> i64
+}
+```

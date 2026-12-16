@@ -1,3 +1,2 @@
 module pkgb
-pub struct Node { pub kind: i64 }
 pub fn mk() -> Node { return Node { kind: 9 } }

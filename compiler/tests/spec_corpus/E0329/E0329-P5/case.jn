@@ -14,7 +14,7 @@ type PaPtr = arena Node
 type PbMutPtr = arena(mut) pb.Node
 
 @safe("跨包同名异源与类型别名直访测试")
-pub fn walk_cross(a: PaPtr, b: PbMutPtr) -> i64 {
+fn walk_cross(a: PaPtr, b: PbMutPtr) -> i64 {
   b.tag = a.v + (*a).get(2)
   return b.tag
 }

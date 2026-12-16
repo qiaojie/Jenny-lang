@@ -1,0 +1,7 @@
+```jenny_decl
+module midb
+
+import json
+
+pub fn take_b(v: json.Value) -> i64
+```

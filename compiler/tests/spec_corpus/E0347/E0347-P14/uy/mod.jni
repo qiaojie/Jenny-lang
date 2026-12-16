@@ -1,0 +1,5 @@
+```jenny_decl
+module uy
+
+pub fn f() -> i64
+```

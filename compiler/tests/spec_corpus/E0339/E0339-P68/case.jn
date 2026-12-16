@@ -12,12 +12,12 @@ struct CB<T: NonView, const N: isize> {
 }
 
 impl<T: NonView> CB<T, 4> {
-  pub fn tag(self) -> i64 {
+  fn tag(self) -> i64 {
     return 44
   }
 }
 
-pub fn good() -> i64 {
+fn good() -> i64 {
   val b: CB<i64, m.K> = CB { v: Vec.new() }
   return b.tag()
 }

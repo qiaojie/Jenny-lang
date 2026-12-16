@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+import pkga.{Foo}
+
+pub fn bad(f: Foo) -> i64
+```

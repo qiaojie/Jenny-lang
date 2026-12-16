@@ -8,7 +8,7 @@ module case
 import c "libm.so" as m
 
 struct T { v: i64 }
-pub fn f(v: Vec<T>, i: i64) -> i64 {
+fn f(v: Vec<T>, i: i64) -> i64 {
   mask [Unsafe] {
     rcheck(v) {
       val g: borrow T = v[i]

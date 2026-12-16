@@ -1,0 +1,5 @@
+```jenny_decl
+module sub.io
+
+pub fn println(msg: str)
+```

@@ -4,6 +4,9 @@ pub trait BadDef {
   fn get(self) -> str
   fn leak(self, mut dst: str) -> void { dst = self.get() }
 }
+impl BadDef for OwnedBuf {
+  fn get(self) -> str
+}
 pub fn run_bad() -> i64
   ensures true
 ```

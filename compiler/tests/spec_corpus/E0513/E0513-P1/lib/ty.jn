@@ -1,7 +1,3 @@
 module lib.ty
 import lib.t.{Show}
 
-pub struct W { pub n: i64 }
-
-impl Show for W {
-}

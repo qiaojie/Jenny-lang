@@ -1,0 +1,11 @@
+```jenny_decl
+module mid.ow
+
+import lib.{Res}
+
+pub struct OuterWrap {
+    inner: Res
+}
+
+pub fn mkow() -> OuterWrap
+```

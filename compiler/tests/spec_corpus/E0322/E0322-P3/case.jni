@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+import pa
+
+pub fn build_doc(mut out: Vec<arena pa.Node>) -> pa.Doc
+```

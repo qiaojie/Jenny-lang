@@ -1,6 +1,2 @@
 module lib.b
 import lib.a
-pub type AM = str
-pub type V<T> = Vec<T>
-pub type CM = a.AM
-pub struct Bx { pub v: i64 }

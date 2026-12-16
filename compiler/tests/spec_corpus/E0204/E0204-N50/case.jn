@@ -10,7 +10,7 @@ import lib.{Res, mk}
 struct Hold { fd: i64, r: Res }
 fn mkh() -> Hold { return Hold { fd: 1, r: mk() } }
 enum Pair { Two(i64, Res), One }
-pub fn root(own p: Pair) -> i64 {
+fn root(own p: Pair) -> i64 {
   return match own p {
     Pair.Two(x, _) -> x
     Pair.One -> 0

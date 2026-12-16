@@ -5,11 +5,6 @@
 // milestone: M6
 // vnext: true
 
-pub struct Account {
-  pub id: i64
-  pub balance: i64
-  pub name: String
-}
 fn good(a: shared(mutex) Account) -> void ! SyncError {
   mask [Lock] {
     a.lock(fn(mut x: Account) -> void { x.balance = 0 })?
