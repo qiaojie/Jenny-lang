@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -30,6 +30,7 @@
 | P05 | T-20261216-front-r1-2-r05-checks-d497 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 只列 R05/R15/R04 三卷，而 spec_change_sop | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
 | P06 | T-20261216-front-r1-2-r05-checks-d497 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把“配对模块新增 E0115 报错”放进“请验收线确认项”，但 acceptanc | 低 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
 | P07 | T-20261216-front-r1-2-r05-checks-d497 | 第 0 步设计卡结构合格：触点完整，无平行状态表，10 条失败关闭防线齐全，impact-predict 的 279+6：请裁定：.jni 与 .jn 都存在的 | 中 | 已处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
+| P08 | T-20261216-front-r1-2-r05-checks-d497 | 验收线退回：compiler/src/frontend/blueprint_signature.ts 的 blueprintSignatureMismatche | 低 | 待处理 | [issues/T-20261216-front-r1-2-r05-checks-d497.md](issues/T-20261216-front-r1-2-r05-checks-d497.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -216,6 +217,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 8dc92582 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-2-r05-checks-d497。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 47s
 - **相关产出**：提交 `483b09dc`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-17 03:31:15 +09:00）
+
+- **做了什么**：这一单让实现文件必须严格照着蓝图来写，并修好了“可空切片”和“元素可空的切片”分不清的老问题，这些我都验过，合格。退回是因为您拍板要收紧的“转手导出”检查还留了一个口子：蓝图里只写转出整个模块，实现文件就能再偷偷多转出其中某个函数，别的模块能用上，编译器却不报错。这不是内存安全问题，以前就有，但属于本单答应要堵的范围。修法很小，我在临时副本上试过有效，相关的 259 条用例仍全部通过，可以直接交回实施方改。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m33s · 测试耗时 3m7s · Token 2.54M（in 30 / out 27.5k / think 6.3k / cache 2.28M） · $2.84 · 31 轮
+- **相关产出**：提交 `97eba39b` · [docs/tests/2026-12-16_front_r1_2_probes/README.md](../../../tests/2026-12-16_front_r1_2_probes/README.md)（共 125 个探针文件） · [docs/tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance.md](../../../tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance.md) · [docs/handoff/T-20261216-front-r1-2-r05-checks-d497.md](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -258,9 +265,9 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h24m（Agent 1h16m + 测试 1h7m）
-- **累计 Token 与费用**：agy 1.70M · claude 1.22M ($2.13)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h42m（Agent 1h31m + 测试 1h10m）
+- **累计 Token 与费用**：agy 1.70M · claude 3.77M ($4.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
 - **需你留意的任务事项（共 4 项）**：
   - 批次新种子模糊测试（seed=889837007，3000 轮）0 健全性缺陷，命中 1 例检查器已拒变异体的基线既有开放台账 D384（GC_AUDIT_MISSED_ROOT），非本单回归。
