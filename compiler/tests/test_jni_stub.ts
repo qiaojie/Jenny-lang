@@ -39,9 +39,9 @@ export function splitPairedFixture(src: string, filePath = "fixture.jn", forceSt
   readonly jn: string;
 } {
   const lx = lex(src, filePath);
-  if (lx.diagnostics.some((d) => d.severity === "error")) return { jni: null, jn: src };
+  if (lx.diagnostics.some((d) => !d.code?.startsWith("W"))) return { jni: null, jn: src };
   const pr = parseTokens(lx.tokens, filePath);
-  if (pr.diagnostics.some((d) => d.severity === "error")) return { jni: null, jn: src };
+  if (pr.diagnostics.some((d) => !d.code?.startsWith("W"))) return { jni: null, jn: src };
 
   const bpItems: TopDecl[] = [];
   const jnItems: TopDecl[] = [];
