@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[编译器台账](../ledger/compiler.md)，规范缺口看[规范缺口台账](../ledger/spec_gap_ledger.md)，路线看[全局计划](./next_full_implementation_plan.md)。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾；整组完成后压成一行移入文末“已完成里程碑索引”。
-> **最后更新：** 2026-12-15（🎉 **Wave 2B 第 3 拍双单全线验收合入 `develop` `fc863d500`**，开放 🔴 Major 清零、形式化验证 Phase 1 MVP 5/5 收官、`regress` 扩至 52/52。**Wave 2B 第 4 拍零冲突并行双批已起草就绪、可立即并行起跑**：**`B-20261215-s3-spin-4`**（车道 B：`P-30 v2` 收官 `S3-Spin-4` `@spin fn<T>`/`@spin for $k`/`@spin error`/`.spun/` 五步管线 + F.6 五契约 + `R19` 收口）∥ **`B-20261215-fvm-5`**（车道 E：组件 1D 两步空洞契约检测 `FV_VACUOUS_*` + `RC5` 豁免 + `--deny-vacuous`，配置 `regress_only` 加速且与 `S3-Spin-4` 物理 0 重叠）！）
+> **最后更新：** 2026-12-16（✅ **前端声明统一与两阶段解析重构计划 v2 已评审拍板（`ede4aba3b`）**，已暂停原 `B-20261215-s3-spin-4` 旧分支并改为按 `R0 → R1-1 → R1-2 → R2a/R2b/R2c → R3（新开分支移植 S3-Spin-4）→ R2d` 分批推进；首批 **`B-20261216-front-r0-r1`**（R0+R1-1+R1-2）与 **`B-20261216-baseline-d494-d495-d496`**（3 条基线缺陷独立单）已起草就绪！）
 
 ---
 
@@ -22,8 +22,14 @@
 - [x] **`FVM-3b`（`B-20261214-fvm-3b`）**：视图别名描述符 `(root, off, len)` 与立即写穿、`Elem_T` 透明泛型、封闭 373 键 `R17`/`P-42` 内建建模表、`std.slice.ops` 副本 64/32 位实证与 F1/F3 加固（[复核报告](../tests/2026-12-14_fvm_3b_views_generics_std_slice_ops_acceptance_rework.md)，`soundness_defects = 0`）。 ✅ 2026-12-14 · 已验收合入（`fcb5c18d3` / `2cbd564ff`）
 - [x] **`FVM-4`（`B-20261215-fvm-4` · Phase 1 MVP 收官）**：组件 1B 规约两类分层 `spec_wf` + 动态位宽 `mathOnly`（`RC2`/`RC3`）根治 [`D479`](../ledger/compiler.md#d479)、`Fm2`/`Fm6`、固化 `RB3`/`p01`–`p12`/`cs01`–`cs04`、常驻门禁 `E51`（24/24）+`E52`（69/69）扩至 52/52 与 Skill `@verify` 刷新（[复核报告](../tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance_rework.md)，`soundness_defects = 0`）。 ✅ 2026-12-15 · 已验收合入（`ebe945c67` / `498ef6418`）
 - [x] **`P06-2`（`B-20261215-p06-2`）**：`StringBuf` 收缩冻结关闭 [`G-62`](../ledger/spec_gap_ledger.md#g-62)、顺手根治基线 UAF [`D480`](../ledger/compiler.md#d480) 与 `jrt` 控制流壳 `Temp_stmt` UAF、`FmtWrite`/`Display`/`pub`-only `Debug`、`@std_fmt_sink` 与 `f"..."`/`` f`...` `` 插值双后端落地（[复核 2 报告](../tests/2026-12-15_p06_2_stringbuf_fmt_interp_literals_acceptance_rework2.md)，**解锁 `P06-3` / `S2b std.fmt`**）。 ✅ 2026-12-15 · 已验收合入（`5002f82f5` / `fc863d500`）
-- [ ] **`v0.3` Wave 2A / Wave 2B 三车道并行（第 4 拍双单已起草就绪、零文件重叠可立即并行起跑）**（总调度见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)，FFI/容器详规见[六切片子计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：
-  - **车道 B（立即起跑 · 已起草）**：**`B-20261215-s3-spin-4`**（`S3-Spin-4`：`@spin fn<T>`/`@spin for $k`/`@spin error`/`.spun/` 两阶段管线 + F.6 五项共享契约 + `R19` 收口，**解锁 `P-16 v2` 与 `P-29b`**，[交接单](../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)）；
+- [ ] **前端声明统一与两阶段解析重构主线（2026-12-16 评审拍板 Q1–Q8，详见[重构计划 v2](./2026-12-16_frontend_decl_unification_refactor_plan.md)）**：
+  - [ ] **批 1（已起草 · 立即起跑）`B-20261216-front-r0-r1`**（串行 3 单：`R0` 迁回 `D493`–`D497` 台账/探针 + 修 `std.math` `max_i64` Bug → `R1-1` 包内 659 夹具机械补 `.jni` → `R1-2` `R05`/`R15`/`R04` 规范同步 + Q1–Q4/Q6 检查器 + `D497` 修复 + `std` 清理；[批次计划](../orchestrator/batches/B-20261216-front-r0-r1/plan.md)）；
+  - [ ] **批 2（已起草 · R0 合入后可与 R1 并行）`B-20261216-baseline-d494-d495-d496`**（串行 3 单，独立清理 `S3-Spin-4` 挖出的主干基线缺陷 `D494`/`D495`/`D496`；[批次计划](../orchestrator/batches/B-20261216-baseline-d494-d495-d496/plan.md)）；
+  - [ ] **批 3（待批 1 收尾后起草）`R2a → R2b → R2c`**：`CanonicalModule` 统一合并 + Q5/Q8（`R2a`，新旧管线影子对拍）→ Phase 3 五步顺序 + 毒化模块 + 内存派生表 `.jnsum` v3 Schema（`R2b`）→ 后端/FV 清理 `.jni` 回查与关闭 `D493`（`R2c`）；
+  - [ ] **批 4（待 R2c 后起草）`R3`**：从 R2c 后 `develop` **新开分支**移植并闭环 `S3-Spin-4`（取代已暂停的 `B-20261215-s3-spin-4` 旧分支，删除 `spin_weaver.ts` 自拼逻辑并接入 `SpinTemplateTable`）；
+  - [ ] **批 5（待 R3 后起草）`R2d`**：`.jnsum` v3 磁盘落盘、封闭指纹失效校验、本机缓存直接加载与外来包重推验真（同步收口 `D130`/`D345`）。
+- [ ] **`v0.3` Wave 2A / Wave 2B 三车道并行**（总调度见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)，FFI/容器详规见[六切片子计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：
+  - **车道 B（已暂停旧分支，转入上方重构批 4 `R3` 新分支收尾）**：`B-20261215-s3-spin-4`（`S3-Spin-4`：`@spin fn<T>`/`@spin for $k`/`@spin error`/`.spun/` 两阶段管线 + F.6 五项共享契约 + `R19` 收口，**解锁 `P-16 v2` 与 `P-29b`**，[原交接单](../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)）；
   - **车道 E（零冲突并行 · 已起草）**：**`B-20261215-fvm-5`**（Phase 2 前置小单 `FVM-5`：组件 1D 两步契约与循环空洞检测 `FV_VACUOUS_*` + `RC5` 豁免 + `--deny-vacuous`，零 `R15 §2` 改动，[交接单](../handoff/T-20261215-fvm-5-vacuity-check-deny-vacuous.md)）；
   - **车道 D（标准库 Wave 2A · 已解锁，可同步人工冻结）**：批次 **S1**（`std.cmp`/`std.math`/`std.hash`/`std.rand`/`std.time(Duration)`/`std.codec`）、**`S2a std.collections`** 与 **`S2b std.fmt`**（`P06-3`）底座均已解锁，随时人工冻结 `.jni` → `frozen_jni` 盲写 `.jn`；
   - **紧随接力**：**`P-16 v2.2`**（编译期反射 + `@meta`，解锁 `S2c std.json`）→ **`P-29b v1.2`**（用户变参包）→ `FFI-2`～`4`；

@@ -1,0 +1,58 @@
+# 批次 `B-20261216-front-r0-r1` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待开工 | 待执行 | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+*当前无问题登记。*
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+*当前无人工决策记录。*
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **总计划依据**：[`docs/plan/2026-12-16_frontend_decl_unification_refactor_plan.md`](../../../plan/2026-12-16_frontend_decl_unification_refactor_plan.md)（v2，2026-12-16 经独立评审并由用户拍板 Q1–Q8）。
+- **批内串行顺序**：
+  1. **`R0`**：迁回 `D493`–`D497` 台账与复现探针到 `develop`、立即修复 `library/std/math/mod.jn:24` `max_i64` 契约缺陷、核定 Q8/Q3 诊断留档；
+  2. **`R1-1`（前置 `R1-2`）**：不改任何编译器代码，用脚本机械补齐 `compiler/tests/` 中包内无 `.jni` 夹具的 `.jni` 存根并逐例对拍零漂移；
+  3. **`R1-2`**：同批切换 `R05`/`R15`/`R04` 规范正文，落实 Q1–Q4/Q6 检查器、根治 `D497`、清理 `library/std/` 重复声明与契约。
+- **后续衔接**：`R0` 合入本地 `develop` 后，独立清债批 `B-20261216-baseline-d494-d495-d496` 即可启动；本批全部合入后，进入 Wave 2（`R2a`→`R2b`→`R2c`）。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 3：实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未产生执行日志。*
+<!-- ORCH:END:human_log -->

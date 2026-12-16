@@ -1,0 +1,49 @@
+# 任务交接单：`T-20261216-d496-trait-const-param-rebind`（`D496`：Trait 继承契约补齐方法级常量泛型形参按位置重绑定）
+
+- **任务 ID**：`T-20261216-d496-trait-const-param-rebind`
+- **所属批次**：`B-20261216-baseline-d494-d495-d496`（第 3 单，依赖 `T-20261216-d495-fn-type-impl-overlap`）
+- **来自 / 交给**：`agy-design`（起草） → `agy-code`（实施） → `claude-acceptance`（独立验收）
+- **优先级**：P2（🟡 Minor 基线缺陷）
+- **基线分支**：`develop`（须以 `--base develop` 对照）
+- **结构设计卡**：不适用（`step0_required: false`——定向补全 `sema/type_subst.ts#buildTraitContractRebindOptions` 中 const 形参映射）
+- **必读与权威依据**：
+  - 缺陷卡片：[`docs/ledger/compiler.md`](../ledger/compiler.md)（`D496`）
+  - 复现探针：`docs/tests/2026-12-16_baseline_d493_d497_probes/b04_trait_contract_const_rename/b04_trait_contract_const_rename.jn`（由 `R0` 迁入）
+  - 工程规范：[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
+
+---
+
+## 1. 背景与根因
+
+在 `trait Tr { fn f<const A: isize>(self) -> isize requires A > 5 }` 而 `impl Tr for S` 写作 `fn f<const B: isize>(self) -> isize` 时（注意：`trait` 与 `impl Trait` 跨接口实现允许形参改名，不受 Q1 同模块 `.jni`/`.jn` 禁改名限制）：
+- `compiler/src/sema/type_subst.ts#buildTraitContractRebindOptions` 仅把方法级常量形参加入了 `typeParams`，未写入值表达式侧的 `paramRename`（及检查 trait 级 `const` 形参在 `impl` 处的对应替换）；
+- 导致继承下来的 `requires A > 5` 仍引用旧名 `A`，`check` 零诊断，但 `jrt` 报“未定义的名字 `A`”、C99 报 `UNRESOLVED_IDENT`。
+
+---
+
+## 2. 要做什么（根本解决，按 `plan → log → tests` 执行）
+
+1. 新建任务日志 `docs/log/tasks/T-20261216-d496-trait-const-param-rebind.md`，先跑红 `b04_trait_contract_const_rename` 确认复现。
+2. 在 `compiler/src/sema/type_subst.ts#buildTraitContractRebindOptions` 与 `rebindTraitContractExpr` 中：
+   - 将方法级 `const` 形参按位置同步写入 `paramRename`（并核查 trait 级 `const` 形参映射到 `impl` 形参/具体常量实参的情形）；
+   - 确保同时改名、**互换名**（`<const A, const B>` ↔ `<const B, const A>`，避免串行替换互相覆盖，必须并行单遍查表替换！）、以及 `requires` + `ensures` + `else` 表达式均正确重绑定，且不误替换同名局部阴影或结构体字段名。
+3. 补齐双后端回归用例（单 `const` 改名、`A`/`B` 互换名、满足与违约触发 `CONTRACT_VIOLATION` 对照、以及 `ensures` 场景），并完成撤回变异 100% 击杀自证。
+4. 更新 `docs/ledger/compiler.md` 中 `D496` 为 `待验收` 并追加状态轨迹。
+
+---
+
+## 3. 不做什么（范围边界）
+
+- **严禁修改** `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts`；
+- 不修改 `resolveEffectiveFnContracts` 的 `.jni`/`.jn` 双侧合取逻辑（由 `R2c` 统一清理关闭 `D493`）。
+
+---
+
+## 4. 完成标准（实施方提交态实测）
+
+1. `cd compiler && npm run typecheck`（`E19` 0 错误）；
+2. `cd compiler && node tools/regress.ts` 全量常驻门禁全绿（含新增 `E50` 双后端用例）；
+3. `node compiler/tools/docs_audit.ts` 退出码 `0`；
+4. `python3 docs/tests/patch_census.py compiler <基准副本>/compiler` 6 项指标无异常净增；
+5. `node tools/preflight.ts --task T-20261216-d496-trait-const-param-rebind --base develop` 退出码 `0`；
+6. 补全任务日志与本交接单末尾 `## 完成情况汇总`。

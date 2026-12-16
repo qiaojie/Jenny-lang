@@ -1,0 +1,47 @@
+{
+  "batch_id": "B-20261216-baseline-d494-d495-d496",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261216-d494-alias-head-args",
+      "title": "D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环）",
+      "handoff_path": "docs/handoff/T-20261216-d494-alias-head-args.md",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261216-d495-fn-type-impl-overlap",
+      "title": "D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域",
+      "handoff_path": "docs/handoff/T-20261216-d495-fn-type-impl-overlap.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261216-d494-alias-head-args"
+      ]
+    },
+    {
+      "id": "T-20261216-d496-trait-const-param-rebind",
+      "title": "D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定",
+      "handoff_path": "docs/handoff/T-20261216-d496-trait-const-param-rebind.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261216-d495-fn-type-impl-overlap"
+      ]
+    }
+  ]
+}

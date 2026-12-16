@@ -1,0 +1,74 @@
+# 任务交接单：`T-20261216-front-r1-1-pkg-jni-stubs`（前端重构 `R1-1`：包内无 `.jni` 测试夹具机械补齐 `.jni` 存根）
+
+- **任务 ID**：`T-20261216-front-r1-1-pkg-jni-stubs`
+- **所属批次**：`B-20261216-front-r0-r1`（第 2 单 `R1-1`，依赖 `T-20261216-front-r0-ledger-stdmath`，**前置 `T-20261216-front-r1-2-r05-checks-d497`**）
+- **来自 / 交给**：`agy-design`（起草） → `agy-code`（实施） → `claude-acceptance`（独立验收）
+- **优先级**：P0（解除 `R1-2` 开启 Q6 门禁的前置阻断）
+- **基线分支**：`develop`（须以 `--base develop` 对照）
+- **结构设计卡**：不适用（`step0_required: false`——纯测试夹具机械补 `.jni` 存根，严禁修改任何编译器源码与现行规范）
+- **必读与权威依据**：
+  - 总计划：[`docs/plan/2026-12-16_frontend_decl_unification_refactor_plan.md`](../plan/2026-12-16_frontend_decl_unification_refactor_plan.md)（§3 Q1–Q6/Q8、§5 `R1-1`）
+  - 规范依据：[`docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)（`R05 §1`–`§2`）
+  - 工程规范：[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
+
+---
+
+## 1. 背景与目标
+
+2026-12-16 用户已拍板 **Q6 = 6A + 6A-2**：在包模式（存在 `Tapestry.toml`）下，无配对 `.jni` 的 `.jn` 文件一律禁止导出 `pub`/`pkg` 声明（报 `E0115`）且不可被其他模块 `import`（报 `E0501`），由此让 Phase 1 实现 **100% 纯 `.jni` 解析**。
+
+全仓实测显示：`library/`（78/0）与 `benchmarks/`（25/0）已 100% 配齐 `.jni`，仅 `compiler/tests/` 下的包模式测试夹具存在约 659 个“写了 `pub`/`pkg` 但没建 `.jni`”的 `.jn` 文件（此外还有 2 个涉及 Q8 的 `impl Trait` 夹具 `E0203-N36`、`E0207-P27`）。
+
+本单**先于 `R1-2` 独立执行机械迁移**（不改任何编译器代码！）：给包模式测试夹具自动补齐合规的配对 `.jni` 存根，并逐例校验迁移前后诊断码、报错行号与运行结果 100% 一致，确保 `R1-2` 开启 Q1–Q4/Q6 检查器时全量回归可直接全绿。
+
+---
+
+## 2. 要做什么（纯夹具机械迁移 + 逐例对拍）
+
+### 2.1 编写一次性扫描与生成脚本（放临时目录或删清，不污染仓库工具链）
+1. 扫描 `compiler/tests/` 下所有位于 `Tapestry.toml` 包根目录（及其子目录）内的 `.jn` 文件，找出**无同茎配对 `.jni`** 且满足以下任一条件的文件：
+   - 顶层或 `impl` 内含 `pub` / `pkg` 声明；或
+   - 被同包/依赖包其他文件 `import`；或
+   - 含对外可见类型的 `fn drop` / 对外 `impl Trait`（确保兼容 Q8）。
+2. **明确排除清单（绝不误伤）**：
+   - **无清单单文件测试**（上级目录无 `Tapestry.toml` 的独立 `.jn` 用例，对应 `Q6=6A-2` 豁免）；
+   - **专门测试 `E0115` / `E0501` / 语法解析错误 `E0105` 的负例夹具**（若该 `.jn` 故意写成无法解析的语法错误 `E0105` 或专门测试缺蓝图/无配对模块，切勿强行生成坏 `.jni` 改变其预期错误码！须逐例识别并记录豁免清单）；
+   - 仅含私有 `fn main()` 与私有辅助项的包入口文件（不需要 `.jni`，保持纯 `.jn` 验证单文件入口路径）。
+3. **生成的 `.jni` 存根必须同时满足 Q1–Q4 / Q8 新口径**（避免 `R1-2` 二次返工）：
+   - 顶部保留原 `.jn` 的 `module ...` 与必要的 `import` / `pub import`；
+   - 将该 `.jn` 中的公开/包内无体声明（`pub`/`pkg` 的 `struct`/`enum`/`error`/`trait`/`type`/`const`/`static`）**搬移**到 `.jni`（不要在 `.jn` 保留重述！提前满足 `Q4=4A` 与 `E0317`）；
+   - 将 `pub`/`pkg` 函数、固有 `impl` 方法、对外可见 `impl Trait`（含 `type Assoc = ...` 关联类型绑定）的**签名、声明属性、可见性与 `requires`/`ensures` 契约**抽出写入 `.jni` `jenny_decl` 围栏（函数体留在 `.jn`，契约仅留 `.jni` 满足 `Q2=2B`，模板形参与值形参名保持原样满足 `Q1=A`，实现属性 `@safe`/`@trusted`、`mask`、`decreases` 留在 `.jn` 满足 `Q3=A`）；
+   - `.jni` 中**严禁出现 `@spin if`**（`R19 §2.1`）与私有顶层项（`E0118`）；若某 `.jn` 顶层用 `@spin if` 条件导出了 `pub`/`pkg` 函数，签名放在 `.jni`，条件实现留在 `.jn`；
+   - **特别核查 `E0519`（字段可见性）与 `E0114` / `E0115` 语料**：确保 `struct` 的私有字段正常留在 `.jni` 布局中（`R05 §1.1`），且每条 `E0519` 语料的诊断码与预期行为迁移前后完全不变！
+   - 若某些测试里 `case.jn` 作为入口仅含 `pub fn main()`（或仅作测试入口无跨模块导出），优先检查是否属于“可改私有 `fn main()`”还是测试框架按 `pub fn` 驱动（如 `corpus.ts` 按 `--fn` 调用——注意 `corpus.ts` 调用的函数是否要求 `pub` 或可私有，实测确认！）。
+
+### 2.2 逐例前后对拍自证（零漂移硬门禁）
+1. 在改动前，先保存全量基线输出（`spec_corpus`、`regress`、`c99_diff`、`fv`）；
+2. 迁移完成后，**逐例比对**全部受影响用例的：
+   - 诊断码集合（100% 相同，零新增/零消失）；
+   - 诊断落点与预期测试断言（100% 通过）；
+   - `jrt` / C99 运行返回值与退出码（100% 一致）；
+3. 同时核查两处 Q8 存量文件（`E0203-N36/case.jni`、`E0207-P27/case.jni`）：确认其 `.jni` 补齐 `impl BadDef for OwnedBuf` / `impl Tr for OwnedBuf` 声明后原有断言 100% 保持不变。
+4. 在任务日志 `docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md` 中完整记录：
+   - 扫描总数、新增 `.jni` 总数、豁免保留纯 `.jn` 的清单与逐类理由；
+   - 逐例对拍结果（实测数字，不估算）。
+
+---
+
+## 3. 不做什么（范围边界）
+
+- **严禁修改** `compiler/src/**`、`docs/design/specs/**`、`library/**`、`benchmarks/**`、`runtime/**`、`formal/**`、`docs/design/archive/**`；
+- 不把一次性迁移脚本留进仓库（放系统临时目录运行完毕即清理，或如确需留存，仅在日志记录逻辑不新增非必要工具）；
+- 不修改任何测试用例的预期语义（`// expect:` 不得擅自放宽或删除）。
+
+---
+
+## 4. 完成标准（实施方提交态实测）
+
+1. 再次运行包内无 `.jni` 导出扫描脚本，除日志登记的显式豁免负例（`E0105`/`E0115`/`E0501` 专测）外，**包内无 `.jni` 导出 `pub`/`pkg` 文件数 = 0**；
+2. `cd compiler && npm run typecheck`（`E19` 0 错误）；
+3. `cd compiler && node tools/regress.ts` 全量常驻门禁 100% 通过；
+4. `cd compiler && node tools/regress.ts --catalog` 一致；
+5. `node compiler/tools/docs_audit.ts` 退出码 `0`；
+6. `node tools/preflight.ts --task T-20261216-front-r1-1-pkg-jni-stubs --base develop` 退出码 `0`；
+7. 补全任务日志与本交接单末尾 `## 完成情况汇总`。

@@ -216,8 +216,8 @@ export interface BlueprintModuleDecl {
 | 阶段 | 内容 | 关键准出门禁 |
 | :--- | :--- | :--- |
 | **R0（前置清障）** | 1. 将 S3-Spin-4 工作树中的 `D493`–`D497` 台账与复现探针迁回 `develop`；<br>2. 立即修复 `library/std/math/mod.jn:24` Bug 并补断言；<br>3. 核定 Q8 诊断码归属（`E0115` 或 `E0114`）与 Q3 函数头 `mask [Unsafe]` 的 `E0611`/`E0105` 优先级 | `regress` 全绿、台账同步完成 |
-| **R1a（规范与检查器）** | 按 `spec_change_sop.md` 同步 `R05`/`R15`/`R04` 规范，落实 **Q1–Q4、Q6** 检查器逻辑，修复 **`D497`**，清理 `library/std/` 5 处类型重述与 6 处重复契约，同步受影响的 `E0114`/`E0317` 语料 | `regress --full`、`c99_diff`、`formal_check` 全绿；独立验收通过；关闭 `D497` |
-| **R1b（测试夹具机械迁移）** | 用一次性脚本为包内 659 个无 `.jni` 多文件测试夹具自动补齐 `.jni` 存根（单独提交，不与逻辑改动混杂） | 逐例比对迁移前后诊断码与落点（重点核查 `E0519` 语料），全量回归 100% 一致 |
+| **R1-1（测试夹具机械迁移，前置 R1-2）** | 用一次性脚本为包内 659 个无 `.jni` 多文件测试夹具自动补齐 `.jni` 存根（单独提交，不与逻辑改动混杂；**必须先于 R1-2 合入**，确保 R1-2 开启 Q6 检查器时全量回归直接绿） | 逐例比对迁移前后诊断码与落点（重点核查 `E0519` 语料），全量回归 100% 一致 |
+| **R1-2（规范与检查器）** | 按 `spec_change_sop.md` 同步 `R05`/`R15`/`R04` 规范，落实 **Q1–Q4、Q6** 检查器逻辑，修复 **`D497`**，清理 `library/std/` 5 处类型重述与 6 处重复契约，同步受影响的 `E0114`/`E0317` 语料 | `regress --full`、`c99_diff`、`formal_check` 全绿；独立验收通过；关闭 `D497` |
 | **并行独立单** | 独立修复 **`D494`**、**`D495`**、**`D496`**（按各自台账关闭条件），可与 R1a/R1b 并行 | 各自复现探针与回归全绿，验收即关闭对应台账 |
 | **R2a（统一装载与 `CanonicalModule`）** | 落地 Phase 1（100% 纯 `.jni` `GlobalDeclTable`）、Phase 2a/2b/2c、`canonical_merge.ts#buildCanonicalModule`、纯内存装载适配器、**Q5（关联类型绑定沿用）** 与 **Q8（对外类型 `drop`/`impl Trait` 须在 `.jni` 声明）**；删除旧 `mergePairedAst`、`check_file.ts` 重解析与 `buildImAssocView` | **新旧管线影子对拍**（诊断、`FlowImpl`、效果集逐项比对，差异全解释）；独立验收通过 |
 | **R2b（Phase 3 新顺序与内存派生表）** | 落地 Phase 3 正确五步顺序（先 `decl_check` 第 1 轮再纺纱）、全部已装载模块遍历 + 毒化状态（删 `withStampRollback` 补齐遍）、`trait` 默认体合并、`jenny_test` `TestUnit`、内存 `ModuleSummaryTable`（`.jnsum` v3 Schema + 稳定键 + `EffectSummary` 显式开放标记 + 16/64 轮修复）、`ComptimeFnTable`（含私有闭包） | `regress --full`、`formal_check`、新种子 fuzz、`patch_census`；**换入口 / 换模块顺序 / 换并行度结果确定性一致**；**3 GB 内存机器实测耗时与峰值内存**；独立验收通过 |
