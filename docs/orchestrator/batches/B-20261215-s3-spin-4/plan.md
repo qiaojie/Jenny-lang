@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -48,7 +48,7 @@
 | Q04 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 2 轮验收仍有健全性缺陷（2 个） | 已拍板 | 选 A：已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_s | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md) |
 | Q05 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 3 轮验收仍有健全性缺陷（2 个） | 已拍板 | 选 A：已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_revi | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md) |
 | Q06 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 预测外影响：完成返工三 S7/S8/F15-F17、B1-B3 与随单订正 #1-#10 编码与 89/89 探针验证（17747a | 已拍板 | 选 A：按推荐 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md) |
-| Q07 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 4 轮验收仍有健全性缺陷（3 个） | 待拍板 | — | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md) |
+| Q07 | T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | 健全性红线：第 4 轮验收仍有健全性缺陷（3 个） | 已拍板 | 选 A：继续 | [decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -243,6 +243,12 @@
 - **做了什么**：上轮指出的问题都修好了，但这次换了角度查，又发现模板函数会悄悄丢掉声明上写的约束：公开契约、“不安全接口”的调用限制、结构体不变式，三样都可能不生效，而且不报错。其中一部分是这轮修改带坏的，其余早就存在，是我前三轮漏测。根子在于模板声明是一项一项手工拼起来的，漏接一项就丢一项，所以建议先定一个统一合并的方案，请你确认后再改，不要继续逐个打补丁。另外登记了 4 个与本单无关的老问题，其中 2 个较重，需要另外排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1h40m · 测试耗时 11m44s · Token 10.29M（in 104 / out 89.4k / think 17.9k / cache 9.91M） · $6.43 · 69 轮
 - **相关产出**：提交 `54b2ac39` · [docs/tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/run_probes.mjs](../../../tests/2026-12-15_s3_spin_4_spin_fn_for_spun_pipeline_probes/run_probes.mjs)（共 139 个探针文件） · [docs/tests/2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md](../../../tests/2026-12-16_s3_spin_4_spin_fn_for_spun_pipeline_acceptance_rework2.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
+
+#### 步骤 30：人工决策 Q7（选 A）（2026-12-16 15:27:45 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -250,7 +256,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：当前等待你拍板（健全性红线：第 4 轮验收仍有健全性缺陷（3 个））。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 14h21m（Agent 8h46m + 测试 5h35m）
 - **累计 Token 与费用**：agy 8.43M · claude 31.64M ($28.64)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)

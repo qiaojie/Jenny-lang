@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：54b2ac39
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：8023f2ce
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 14h21m（Agent 8h46m + 测试 5h35m）；消耗：agy 8.43M · claude 31.64M ($28.64)
 
 ## 状态迁移
@@ -40,6 +40,7 @@
 | 2026-12-16 12:56:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 70f7940d |
 | 2026-12-16 12:57:19 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
 | 2026-12-16 15:25:29 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q7.md |
+| 2026-12-16 15:27:45 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q7：选 A，续跑（→ IMPLEMENTING）；继续 |
 
 ## 主控实测
 
