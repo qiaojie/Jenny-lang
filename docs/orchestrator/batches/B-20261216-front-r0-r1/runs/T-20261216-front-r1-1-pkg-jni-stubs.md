@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-front-r0-r1
-- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：fa922102
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h57m（Agent 1h52m + 测试 2h4m）；消耗：agy 1.62M · claude 5.20M ($4.25)
+- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：c13c3f46
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h10m（Agent 2h0m + 测试 2h9m）；消耗：agy 1.62M · claude 6.75M ($7.31)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-12-16 23:42:24 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTargets补丁并补齐H10-H12常驻测试 |
 | 2026-12-17 00:32:15 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 10e79045 |
 | 2026-12-17 00:32:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r1-1-pkg-jni-stubs |
+| 2026-12-17 00:46:35 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（3110ff71，未推送） |
 
 ## 主控实测
 
@@ -32,12 +33,12 @@
 - verify：通过 @1a415849（第 1 次，1737.6s；regress 52/52）
 - 预检分步耗时：preflight 25s · regress --catalog 0s；合计 25s
 - preflight：退出码 0；regress 52/52（复用 1a415849）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full --fast） 3m19s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m20s；合计 4m44s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 4m51s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 49s；合计 5m44s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 5957 个，预测外 0 处
-- fuzz：种子 889837004，健全性缺陷 0/0
-- regress --full --fast：52/52（全量复用 PREFLIGHT 在 b38d79af 上的实测；E16x --full --fast 本次实跑通过）
+- fuzz：种子 889837006，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 1a415849 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -50,3 +51,7 @@
 - 按 Q2=A 结构修法统一推迟 .jni 全部围栏段（jenny_decl 与 jenny_test）的 E0801 检查至消费 .jn 遍完整效果集，同步闭合 F1 残留（H10）与 D499 在 jenny_test 段的同源漏报（H12），并在 docs/ledger/compiler.md 追加 D498/D499 修法说明与状态轨迹；独立基线缺陷 D500（H07）与 D501（H15）保持开放。
 - 本轮结构修法触及 compiler/src/check_file.ts（E16X_FULL_TRIGGERS），实施侧已自跑 spec_corpus --cross-check（3553×5 + CLI 16 差异 0）与 state_guard（27/27 全过、零新增模块级状态），验收回归将自动升档为 regress --full。
 - 本轮返工 2 已在 docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json 追加登记新种子 889837005（IMPLEMENTING，0 健全性缺陷）。
+- D500、D501（均为基线既有、根因独立）仍开放，会在两种写法下漏报 E0801；D500 随 .jni 配齐更容易遇到，建议在 R1-2 或 R2a 前排期。
+- D498、D499 已按根本修复关闭，首次返工加的单点补查 bpSpecTargets 已删除。
+- 实施日志列出的 26 个动态建包 .ts 测试未由验收线复核，其中部分内联 .jn 含 pub 但没有 .jni，R1-2 开启 Q6 门禁时须处理。
+- docs/plan/todo.md 中本单与 R0、R1-2 共用一行待办，R1-2 未完成，因此没有勾选。
