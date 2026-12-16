@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
-| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
@@ -156,6 +156,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTargets补丁并补齐H10-H12常驻测试。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md)
+
+#### 步骤 10：返工修改（第 2 轮）（2026-12-17 00:32:15 +09:00）
+
+- **做了什么**：已按您拍板的 Q2 方案 A 完成结构修法：去掉了上一轮只补查接口默认方法的局部补丁，改为把蓝图文件所有段落（包括声明区和测试区）的循环规约纯度检查统一推迟到蓝图与实现两侧都查完后，再用实现侧产出的完整效果集一次检查。这样 H10 和 H12 从两个入口都能正常拦住违规规约，纯函数对照 H11 保持零误报，前面已经修好的 H01～H06、H08、H09、H13、H14 全部没有回退，独立老问题 H07 和 H15 按约定不动。已把 H10～H12 补进常驻测试并通过五组撤回变异检验，主控自检 52/52 全量回归、五遍交叉验证、影响扫描和新种子模糊测试全部零缺陷通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m45s · 测试耗时 28m58s · Token 181.8k（in 142.6k / out 39.2k / think 10.4k / cache 5.07M） · 4 轮
+- **相关产出**：提交 `10e79045` · [docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md](../../../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md) · [docs/handoff/T-20261216-front-r1-1-pkg-jni-stubs.md](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -177,17 +183,20 @@
 
 #### T-20261216-front-r1-1-pkg-jni-stubs · 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h6m（Agent 1h32m + 测试 1h34m）
-- **累计 Token 与费用**：agy 1.44M · claude 5.20M ($4.25)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h56m（Agent 1h52m + 测试 2h3m）
+- **累计 Token 与费用**：agy 1.62M · claude 5.20M ($4.25)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md) · [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [详细流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 新登记并根治基线缺陷 D498（docs/ledger/compiler.md#d498，状态待验收）：按用户决策 Q1 选 A 在 compiler/src/verify/effect_inferencer.ts 抽取唯一守卫 isUncoveredEntryNode，消除配对模块双侧检查（checkPairedSide 与直检 .jni）下未覆盖入口 .jn 函数体因缺 instByPos 触发 FC-5 假报 E0204，补齐独立包双方向正反例锁且 patch_census 净增为 0。
   - 供 R1-2 知情：compiler/tests/ 下除本次已 100% 迁移的静态 .jn 夹具外，尚有 26 个 .ts 测试脚本在临时目录动态构造 Tapestry.toml 包（如 sema/pkg_identity_tests.ts、sema/flow_summary_tests.ts、ffi/run_tests.ts、c99/p1a_lower_tests.ts 等），R1-2 开启 Q6（E0115/E0501）门禁时须同步核查并补齐这些脚本内的内联 .jni。
   - 本批次新登记 fuzz 种子 889837001（docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json，phase: IMPLEMENTING），实跑 n=3000 零健全性缺陷。
   - 同一修法（.jn 遍用完整效果集对配对 coreBps 执行 checkSpecPurity）自然覆盖基线缺陷 D499（探针 H06），已在 docs/ledger/compiler.md 将 D499 推进为待验收并追加状态轨迹；D498 亦已追加两消费方（E0204/E0801）分工说明，独立基线缺陷 D500（H07）保持开放。
   - 供 R1-2 知情：除本次已全部补齐的静态夹具外，compiler/tests/ 下尚有 26 个 .ts 测试脚本动态生成内联 Tapestry.toml 包，R1-2 启用 Q6 门禁时需同步核查内联 .jni。
   - 本单返工已按批次号段在 docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json 追加登记新种子 889837003（IMPLEMENTING，0 健全性缺陷）。
+  - 按 Q2=A 结构修法统一推迟 .jni 全部围栏段（jenny_decl 与 jenny_test）的 E0801 检查至消费 .jn 遍完整效果集，同步闭合 F1 残留（H10）与 D499 在 jenny_test 段的同源漏报（H12），并在 docs/ledger/compiler.md 追加 D498/D499 修法说明与状态轨迹；独立基线缺陷 D500（H07）与 D501（H15）保持开放。
+  - 本轮结构修法触及 compiler/src/check_file.ts（E16X_FULL_TRIGGERS），实施侧已自跑 spec_corpus --cross-check（3553×5 + CLI 16 差异 0）与 state_guard（27/27 全过、零新增模块级状态），验收回归将自动升档为 regress --full。
+  - 本轮返工 2 已在 docs/orchestrator/batches/B-20261216-front-r0-r1/fuzz_seeds.json 追加登记新种子 889837005（IMPLEMENTING，0 健全性缺陷）。
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
