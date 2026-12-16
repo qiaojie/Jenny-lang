@@ -269,14 +269,16 @@
 
 ## 7. 影响面预测（`impact-predict`）
 
-全仓扫描所有 `.jn`/`.jni`（排除 `docs/design/archive/`）后，内容不变且诊断会变化的文件仅 1 处：`docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn`（基线因 `@spin error("unsupported")` 未解析在 3:15 报 `E0105_JN_PARSE_ERROR`；落地后 `@spin error` 解析合法进入 `spin_prune`，在 2:14 因未声明 `os` 报 `E0347_UNDECLARED_NAME`，仍为拒绝态、诊断码变化）。`E0109-N18`～`N21` 将随本单内容迁移更新，在 `impact_scan` 中属内容变更文件而非未改文件差异。
+全仓扫描所有 `.jn`/`.jni`（排除 `docs/design/archive/`）后，诊断会变化的文件共 3 处：`docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn`（基线因 `@spin error("unsupported")` 未解析在 3:15 报 `E0105_JN_PARSE_ERROR`；落地后 `@spin error` 解析合法进入 `spin_prune`，在 2:14 因未声明 `os` 报 `E0347_UNDECLARED_NAME`，仍为拒绝态、诊断码变化），以及按用户决策 Q6=A 认可的 `compiler/tests/spec_corpus/E0104/E0104-N2/{case.jn,case.jni}`（F17 括号化消除 `canonicalImplTargetKey` 可空切片碰撞后，复用该单一真值源的 `blueprint_signature.ts#implKeyOf` 同源补齐 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`，由 `[E0104]` 变为 `[E0104, E0115]`）。`E0109-N18`～`N21` 将随本单内容迁移更新，在 `impact_scan` 中属内容变更文件而非未改文件差异。
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [],
   "expected_other_change": [
-    "docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn"
+    "docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn",
+    "compiler/tests/spec_corpus/E0104/E0104-N2/case.jn",
+    "compiler/tests/spec_corpus/E0104/E0104-N2/case.jni"
   ]
 }
 ```
