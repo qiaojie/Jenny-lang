@@ -66,3 +66,12 @@
 4. `node compiler/tools/docs_audit.ts` 退出码 `0`（0 失效链接）；
 5. `node tools/preflight.ts --task T-20261216-front-r0-ledger-stdmath --base develop` 退出码 `0`；
 6. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 人工决策记录（Q1：R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e）
+
+- **选择：** A（授权在 R0 本单顺手将 G5:D491-const-recv-method 纳入临时措施 T25（或新领号登记临时措施），把 compiler/tools/c99_diff.ts:3395 的 alsoBits32Native 暂改为 false 并绑定 D488 退役，随后重跑 verify 完成本单）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-16 18:43:16 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r0-ledger-stdmath_Q1.md`
