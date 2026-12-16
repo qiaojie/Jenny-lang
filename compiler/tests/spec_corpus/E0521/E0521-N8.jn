@@ -1,0 +1,18 @@
+// case: E0521-N8
+// spec: R19 §5.3：pub @spin fn 经类型形参 T.C 访问本模块 StructDecl 私有成员常量，实例化后阶段 2 报 E0521（F16）
+// expect: E0521
+// mode: run
+// milestone: M5
+
+pub struct P {
+    pub v: i64
+    const C: i64 = 42
+}
+
+pub @spin fn leak_struct_const<T>(x: T) -> i64 {
+    return T.C
+}
+
+pub fn main() -> i64 {
+    return leak_struct_const(P { v: 1 })
+}

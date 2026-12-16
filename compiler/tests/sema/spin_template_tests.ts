@@ -36,6 +36,7 @@ import { buildC99Binary, generateC99Program, runC99Binary } from "../../src/back
 import { runJennySync } from "../../src/jenny_cli.ts";
 import { resolveTargetConfig } from "../../src/sema/target_config.ts";
 import { findUnwovenSpinSites } from "../../src/sema/spin_weaver.ts";
+import { buildPairedFnContractRebindOptions } from "../../src/sema/type_subst.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -1733,6 +1734,278 @@ pub fn main() -> i64 {
     assert.ok(codes.includes("E0355_SPIN_EVAL_ERROR"), `超限必报 E0355，实得：${codes.join(", ")}`);
     assert.equal(codes.includes("E0347_UNDECLARED_NAME"), false, `失败实例不得级联报 E0347，实得：${diags.map((d) => d.message).join(" | ")}`);
     assert.equal(diags.some((d) => d.message.includes("__jn_spin$")), false, "诊断不得泄漏内部 __jn_spin$ 符号");
+  });
+});
+
+test("28. 返工三 S7/F15 + FC-R9：配对 .jni/.jn 泛型形参互换与改名（const/type/impl/free 四形态，跨模块与单模块双后端）", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "s7pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(dir, "lib.jni"),
+      "```jenny_decl\nmodule s7pkg.lib\npub struct Wrap<T> { pub v: T }\nimpl<T> Wrap<T> {\n    pub @spin fn swap_c<const A: i64, const B: i64>(self) -> i64\n    pub @spin fn swap_t<A, B>(self, a: A, b: B) -> i64\n    pub @spin fn tag(self) -> i64\n}\npub @spin fn free_id<T>(x: T) -> i64\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "lib.jn"),
+      `module s7pkg.lib
+impl<U> Wrap<U> {
+    pub @spin fn swap_c<const B: i64, const A: i64>(self) -> i64 {
+        return B * 10 + A
+    }
+    pub @spin fn swap_t<B, A>(self, a: B, b: A) -> i64 {
+        @spin if B is i64 { return 100 }
+        else { return 200 }
+    }
+    pub @spin fn tag(self) -> i64 {
+        @spin if U is i64 { return 7 }
+        else { return 3 }
+    }
+}
+pub @spin fn free_id<U>(x: U) -> i64 {
+    @spin if U is i64 { return 5 }
+    else { return 1 }
+}
+`,
+      "utf8",
+    );
+    const entry = join(dir, "s7pkg.jn");
+    writeFileSync(
+      entry,
+      `module s7pkg
+import s7pkg.lib
+pub fn main() -> i64 {
+    val w = lib.Wrap<i64> { v: 1 }
+    val c: i64 = w.swap_c<3, 4>()
+    val t: i64 = w.swap_t<i64, bool>(1, true)
+    val g: i64 = w.tag()
+    val f: i64 = lib.free_id(9)
+    return c + t + g + f
+}
+`,
+      "utf8",
+    );
+    // 3*10+4 = 34, swap_t -> 100, tag -> 7, free_id -> 5 => 146
+    runDualBackendMain(entry, "146");
+  });
+});
+
+test("29. 返工三 S8 + B1 + FC-R10/FC-R11：配对蓝图契约按位重绑定、跨模块 requires/ensures、长度失配与捕获失败关闭", () => {
+  const runJrtOutcome = (entry: string): string => {
+    const prep = prepareCheckedCoreProgram(entry, { targetPtrBytes: 8 });
+    assert.equal(prep.totalErrors, 0, `check 应零错`);
+    const effTarget = prep.targetConfig;
+    const seen = new Set<string>();
+    const allInps: ReturnType<typeof parseSource>["inputs"][number][] = [];
+    const addFile = (fp: string) => {
+      if (!existsSync(fp) || seen.has(fp)) return;
+      seen.add(fp);
+      const dp = parseSource(readFileSync(fp, "utf8"), fp, effTarget);
+      dp.inputs.forEach((inp, idx) => {
+        const w = prep.wovenByFileSeg.get(`${fp}#${idx}`);
+        allInps.push(w !== undefined ? { ...inp, coreAst: w } : inp);
+      });
+    };
+    addFile(entry);
+    if (prep.pkg !== null) {
+      for (const m of prep.pkg.modules) {
+        for (const fp of [m.implPath, m.bpPath, m.path]) if (fp != null) addFile(fp);
+      }
+    }
+    const ld = load(allInps, 1_000_000, prep.pkg, { gcPolicy: "cyclic" }, { targetPtrBytes: 8 });
+    const decls = collectDecls(allInps.map((i) => i.ast));
+    const mainFn = decls.fns.get("main")!;
+    return driveRet(ld, mainFn, decls).outcome.kind;
+  };
+
+  // 1. 跨模块 requires（同名与互换）+ ensures（改名）
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "b1pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(
+      join(dir, "lib.jni"),
+      "```jenny_decl\nmodule b1pkg.lib\npub @spin fn req_same<const N: usize>(x: i64) -> i64\n    requires x > N.as<i64>()\npub @spin fn req_swap<const A: usize, const B: usize>(x: i64) -> i64\n    requires A < B && x > 0\npub @spin fn ens_ren<const A: usize>(x: i64) -> i64\n    ensures result > A.as<i64>()\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "lib.jn"),
+      `module b1pkg.lib
+pub @spin fn req_same<const N: usize>(x: i64) -> i64 { return x }
+pub @spin fn req_swap<const B: usize, const A: usize>(x: i64) -> i64 { return B.as<i64>() + x }
+pub @spin fn ens_ren<const M: usize>(x: i64) -> i64 { return x }
+`,
+      "utf8",
+    );
+    const e1 = join(dir, "b1pkg.jn");
+    writeFileSync(e1, `module b1pkg\nimport b1pkg.lib\npub fn main() -> i64 { return lib.req_swap<5, 2>(1) }\n`, "utf8");
+    assert.equal(runJrtOutcome(e1), "fault", "跨模块互换 const 形参 requires 违约应触发 fault");
+
+    writeFileSync(e1, `module b1pkg\nimport b1pkg.lib\npub fn main() -> i64 { return lib.req_same<10>(2) }\n`, "utf8");
+    assert.equal(runJrtOutcome(e1), "fault", "跨模块同名 const 形参 requires 违约应触发 fault");
+
+    writeFileSync(e1, `module b1pkg\nimport b1pkg.lib\npub fn main() -> i64 { return lib.ens_ren<10>(3) }\n`, "utf8");
+    assert.equal(runJrtOutcome(e1), "fault", "跨模块改名 const 形参 ensures 违约应触发 fault");
+
+    writeFileSync(e1, `module b1pkg\nimport b1pkg.lib\npub fn main() -> i64 { return lib.req_swap<2, 5>(1) + lib.ens_ren<1>(10) }\n`, "utf8");
+    runDualBackendMain(e1, "13");
+  });
+
+  // 2. FC-R11：契约改名触发局部绑定捕获失败关闭报 E0355
+  withTempDir((dir) => {
+    writeFileSync(
+      join(dir, "cap.jni"),
+      "```jenny_decl\nmodule cap\npub @spin fn f<const N: usize>(o: i64?) -> i64\n    requires o is some(v) && v > N.as<i64>()\npub fn main() -> i64\n```\n",
+      "utf8",
+    );
+    const f = join(dir, "cap.jn");
+    writeFileSync(f, `module cap\npub @spin fn f<const v: usize>(o: i64?) -> i64 { return 1 }\npub fn main() -> i64 { return f<1>(5) }\n`, "utf8");
+    const codes = allDiagCodes(checkFile(f, false));
+    assert.ok(codes.includes("E0355_SPIN_EVAL_ERROR"), `契约改名捕获必报 E0355，实得：${codes.join(", ")}`);
+  });
+
+  // 3. FC-R10：buildPairedFnContractRebindOptions 长度失配失败关闭 + 嵌套同名遮蔽 Map 去重
+  const bpCore = coreOf(parseTokens(lex(`pub @spin fn f<const A: i64, const B: i64>(x: i64) -> i64 { return x }`, "bp.jn").tokens, "bp.jn").file);
+  const implCoreShort = coreOf(parseTokens(lex(`pub @spin fn f<const A: i64>(x: i64) -> i64 { return x }`, "im.jn").tokens, "im.jn").file);
+  const badRes = buildPairedFnContractRebindOptions({
+    bpFn: bpCore.items[0] as FnDecl,
+    implFn: implCoreShort.items[0] as FnDecl,
+  });
+  assert.equal(badRes.ok, false, "泛型形参数量不一致必须失败关闭");
+  if (!badRes.ok) assert.equal(badRes.code, "E0355_SPIN_EVAL_ERROR");
+});
+
+test("30. 返工三 B2 + B3：.jni-only import 在函数体与契约双可见 + .jni-only 类型与同名异源类型 T is 精确消歧", () => {
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "b23pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(join(dir, "ma.jn"), `module b23pkg.ma\npub const K: i64 = 10\npub fn g(x: i64) -> i64 { return x + 1 }\npub struct P { pub x: i64 }\n`, "utf8");
+    writeFileSync(join(dir, "mb.jn"), `module b23pkg.mb\npub struct P { pub x: i64 }\n`, "utf8");
+    writeFileSync(
+      join(dir, "lib.jni"),
+      "```jenny_decl\nmodule b23pkg.lib\nimport b23pkg.ma\nimport b23pkg.ma.{ P }\npub struct LocalP { pub v: i64 }\npub @spin fn h<T, const N: i64>(x: i64, t: T) -> i64\n    requires x > ma.K + N\npub @spin fn which<T>(x: T) -> i64\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "lib.jn"),
+      `module b23pkg.lib
+pub @spin fn h<U, const M: i64>(x: i64, t: U) -> i64 {
+    return ma.g(x) + ma.K + M
+}
+pub @spin fn which<U>(x: U) -> i64 {
+    @spin if U is LocalP { return 1 }
+    else @spin if U is P { return 2 }
+    else { return 3 }
+}
+`,
+      "utf8",
+    );
+    const entry = join(dir, "b23pkg.jn");
+    writeFileSync(
+      entry,
+      `module b23pkg
+import b23pkg.ma
+import b23pkg.mb
+import b23pkg.lib
+pub fn main() -> i64 {
+    val a: i64 = lib.which(lib.LocalP { v: 0 })
+    val b: i64 = lib.which(ma.P { x: 0 })
+    val c: i64 = lib.which(mb.P { x: 0 })
+    val d: i64 = lib.h<bool, 2>(20, true)
+    return a * 1000 + b * 100 + c * 10 + d
+}
+`,
+      "utf8",
+    );
+    // a=1, b=2, c=3, d=(20+1)+10+2=33 => 1230 + 33 = 1263
+    runDualBackendMain(entry, "1263");
+  });
+});
+
+test("31. 返工三 F16 + 随单订正 #3/#4/#5/#6：阶段 2 私有/pkg 关联常量与 StructDecl 常量 E0521 覆盖", () => {
+  // 1. .jn 省略 pub 靠 .jni 公开（随单订正 #3）+ 调用方别名 type SI = lib.P（随单订正 #4）
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "c34pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(join(dir, "lib.jni"), "```jenny_decl\nmodule c34pkg.lib\npub struct P { pub v: i64 }\npub @spin fn leak<T>(x: T) -> i64\n```\n", "utf8");
+    writeFileSync(join(dir, "lib.jn"), `module c34pkg.lib\nimpl P { const C: i64 = 9 }\n@spin fn leak<U>(x: U) -> i64 { return U.C }\n`, "utf8");
+    const entry = join(dir, "c34pkg.jn");
+    writeFileSync(entry, `module c34pkg\nimport c34pkg.lib\ntype SI = lib.P\npub fn main() -> i64 { val p: SI = lib.P { v: 1 }; return lib.leak<SI>(p) }\n`, "utf8");
+    const codes = allDiagCodes(checkFile(entry, false));
+    assert.ok(codes.includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), `应报 E0521，实得：${codes.join(", ")}`);
+  });
+
+  // 2. StructDecl 成员私有 const（随单订正 #5）
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "c5pkg"\nversion = "0.1.0"\n`, "utf8");
+    writeFileSync(join(dir, "lib.jn"), `module c5pkg.lib\npub struct P { pub v: i64; const C: i64 = 42 }\npub @spin fn viac<T>(x: T) -> i64 { return T.C }\n`, "utf8");
+    const entry = join(dir, "c5pkg.jn");
+    writeFileSync(entry, `module c5pkg\nimport c5pkg.lib\npub fn main() -> i64 { return lib.viac(lib.P { v: 1 }) }\n`, "utf8");
+    const codes = allDiagCodes(checkFile(entry, false));
+    assert.ok(codes.includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), `StructDecl 私有 const 应报 E0521，实得：${codes.join(", ")}`);
+  });
+
+  // 3. CallExpr.callee 位置私有 const T.F(1) 不得被排除（随单订正 #6）
+  withTempDir((dir) => {
+    const f = join(dir, "c6.jn");
+    writeFileSync(
+      f,
+      `pub struct P { pub v: i64 }
+fn helper(x: i64) -> i64 { return x + 1 }
+impl P { const F: fn(i64) -> i64 = helper }
+pub @spin fn callc<T>(x: T) -> i64 { return T.F(1) }
+pub fn main() -> i64 { return callc(P { v: 0 }) }
+`,
+      "utf8",
+    );
+    const codes = allDiagCodes(checkFile(f, false));
+    assert.ok(codes.includes("E0521_SPIN_TEMPLATE_PRIVATE_REF"), `CallExpr.callee 位置私有 const 应报 E0521，实得：${codes.join(", ")}`);
+  });
+});
+
+test("32. 返工三 F17 + 随单订正 #9：复合类型括号化消歧（[]? i64 vs [](i64?)）与 TypeFn ErrorSpec 独立实例化", () => {
+  // 1. Wrap<[]? i64> 与 Wrap<[](i64?)> 同名 @spin fn 共存
+  withTempDir((dir) => {
+    const f = join(dir, "f17.jn");
+    writeFileSync(
+      f,
+      `struct Wrap<T> { v: i64 }
+impl Wrap<[]? i64> {
+    @spin fn tag<U>(self, x: U) -> i64 { return 10 + self.v }
+}
+impl Wrap<[](i64?)> {
+    @spin fn tag<U>(self, x: U) -> i64 { return 20 + self.v }
+}
+pub fn main() -> i64 {
+    val a: Wrap<[]? i64> = Wrap<[]? i64> { v: 1 }
+    val b: Wrap<[](i64?)> = Wrap<[](i64?)> { v: 2 }
+    return a.tag(0) + b.tag(0)
+}
+`,
+      "utf8",
+    );
+    runDualBackendMain(f, "33");
+  });
+
+  // 2. fn(i64) -> i64 与 fn(i64) -> i64 ! E 实参不撞符号，产出 2 份独立实例
+  withTempDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "c9pkg"\nversion = "0.1.0"\n`, "utf8");
+    const f = join(dir, "c9pkg.jn");
+    writeFileSync(
+      f,
+      `module c9pkg
+error E { Boom }
+fn ok_fn(x: i64) -> i64 { return x + 1 }
+fn err_fn(x: i64) -> i64 ! E { return x + 2 }
+@spin fn tag_fn<F>(f: F) -> i64 { return 1 }
+pub fn main() -> i64 {
+    val a: i64 = tag_fn<fn(i64) -> i64>(ok_fn)
+    val b: i64 = tag_fn<fn(i64) -> i64 ! E>(err_fn)
+    return a + b
+}
+`,
+      "utf8",
+    );
+    const cr = runCli(["check", f, "--emit-spun"], dir);
+    assert.equal(cr.status, 0, `check 应零错，实得：${cr.stdout}${cr.stderr}`);
+    const spun = readFileSync(join(dir, ".spun", "c9pkg.spun.jn"), "utf8");
+    const instLines = spun.split("\n").filter((l) => l.startsWith("fn __jn_spin$"));
+    assert.equal(instLines.length, 2, `两类 ErrorSpec 函数类型应各生 1 份独立实例，实得 ${instLines.length}`);
   });
 });
 

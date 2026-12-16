@@ -1445,8 +1445,15 @@ export function mergeTraitDeclContracts(
   return changed ? { ...next, members } : next;
 }
 
+export interface ContractRenameCapture {
+  readonly oldName: string;
+  readonly newName: string;
+  readonly binderName: string;
+  readonly span: SourceSpan;
+}
+
 export interface TraitContractRebindOptions {
-  /** Trait 方法值形参名 → impl 方法值形参名（仅含确实改名的项） */
+  /** Trait / 配对蓝图方法值形参名 → impl 方法值形参名（仅含确实改名的项） */
   readonly paramRename?: ReadonlyMap<string, string>;
   /** impl 目标宿主类型（用于代换 Self / Self.Assoc） */
   readonly selfType?: TypeExpr | null;
@@ -1456,6 +1463,10 @@ export interface TraitContractRebindOptions {
   readonly typeParams?: readonly TypeParam[];
   /** 与 typeParams 逐位对应的实参类型 */
   readonly typeArgs?: readonly TypeExpr[];
+  /** 节点改写映射回调（供配对蓝图契约沿改写前后传播 declRefs） */
+  readonly onNodeMap?: (oldNode: object, newNode: object) => void;
+  /** 改名触发局部绑定捕获回调（设计卡 FC-R11） */
+  readonly onCapture?: (info: ContractRenameCapture) => void;
 }
 
 function collectPatternBindNames(p: Pattern, out: Set<string>): void {
@@ -1532,13 +1543,59 @@ export function rebindTraitContractExpr(
     (tps.length > 0 && targs.length > 0);
   if (rename0.size === 0 && !hasTypeSubst) return expr;
 
-  const subTy = (t: TypeExpr): TypeExpr => {
+  const onNodeMap = opts.onNodeMap;
+  const onCapture = opts.onCapture;
+  const EMPTY_BOUND: ReadonlySet<string> = new Set();
+
+  const mergeBound = (bound: ReadonlySet<string>, added: ReadonlySet<string>): ReadonlySet<string> => {
+    if (onCapture === undefined || added.size === 0) return bound;
+    const next = new Set(bound);
+    for (const k of added) next.add(k);
+    return next;
+  };
+
+  const renameName = (
+    name: string,
+    active: ReadonlyMap<string, string>,
+    bound: ReadonlySet<string>,
+    span: SourceSpan,
+  ): string => {
+    const nextName = active.get(name);
+    if (nextName === undefined || nextName === name) return name;
+    if (onCapture !== undefined && bound.has(nextName)) {
+      onCapture({ oldName: name, newName: nextName, binderName: nextName, span });
+    }
+    return nextName;
+  };
+
+  const checkTypeCapture = (
+    t: TypeExpr,
+    active: ReadonlyMap<string, string>,
+    bound: ReadonlySet<string>,
+  ): void => {
+    if (onCapture === undefined || bound.size === 0 || active.size === 0) return;
+    const riskNames = new Set<string>();
+    for (const [oldName, newName] of active) {
+      if (oldName !== newName && bound.has(newName)) riskNames.add(oldName);
+    }
+    if (riskNames.size === 0 || !typeExprMentionsAnyName(t, riskNames)) return;
+    for (const oldName of riskNames) {
+      if (typeExprMentionsAnyName(t, new Set([oldName]))) {
+        const newName = active.get(oldName)!;
+        onCapture({ oldName, newName, binderName: newName, span: t.span });
+      }
+    }
+  };
+
+  const subTy = (t: TypeExpr, active?: ReadonlyMap<string, string>, bound?: ReadonlySet<string>): TypeExpr => {
+    if (active !== undefined && bound !== undefined) checkTypeCapture(t, active, bound);
     let cur = opts.selfType !== null && opts.selfType !== undefined
       ? substSelfType(t, opts.selfType, opts.traitKey ?? undefined)
       : t;
     if (tps.length > 0 && targs.length > 0) {
       cur = substTypeParamsStatic(cur, tps, targs, undefined, { substConstArgs: true });
     }
+    if (onNodeMap !== undefined && cur !== t) onNodeMap(t, cur);
     return cur;
   };
 
@@ -1563,8 +1620,8 @@ export function rebindTraitContractExpr(
     return {
       ...ci,
       recvTy: ci.recvTy !== null ? subTy(ci.recvTy) : null,
-      implArgs: ci.implArgs.map(subTy),
-      dictArgs: ci.dictArgs.map(subTy),
+      implArgs: ci.implArgs.map((t) => subTy(t)),
+      dictArgs: ci.dictArgs.map((t) => subTy(t)),
     };
   };
 
@@ -1573,7 +1630,7 @@ export function rebindTraitContractExpr(
     return {
       ...inst,
       ...(inst.call !== undefined ? { call: subCallInst(inst.call) } : {}),
-      ...(inst.ctor !== undefined ? { ctor: inst.ctor.map(subTy) } : {}),
+      ...(inst.ctor !== undefined ? { ctor: inst.ctor.map((t) => subTy(t)) } : {}),
       ...(inst.opCall !== undefined ? { opCall: subCallInst(inst.opCall) } : {}),
     };
   };
@@ -1641,71 +1698,77 @@ export function rebindTraitContractExpr(
     }
   };
 
-  const rwBlock = (b: Block, active0: ReadonlyMap<string, string>): Block => {
+  const rwBlock = (b: Block, active0: ReadonlyMap<string, string>, bound0: ReadonlySet<string>): Block => {
     let active = active0;
+    let bound = bound0;
     const stmts: Stmt[] = [];
     for (const s of b.stmts) {
-      const ns = rwStmt(s, active);
+      const ns = rwStmt(s, active, bound);
       stmts.push(ns);
       if (s.kind === "ValStmt") {
         const names = new Set<string>();
         collectPatternBindNames(s.pattern, names);
         active = subtractRename(active, names);
+        bound = mergeBound(bound, names);
       } else if (s.kind === "VarStmt") {
-        active = subtractRename(active, new Set([s.name]));
+        const names = new Set([s.name]);
+        active = subtractRename(active, names);
+        bound = mergeBound(bound, names);
       } else if (s.kind === "GuardStmt") {
         const names = new Set<string>();
         collectCondIsBindNames(s.cond, names);
         active = subtractRename(active, names);
+        bound = mergeBound(bound, names);
       }
     }
-    const tail = b.tail !== null ? rwExpr(b.tail, active) : null;
+    const tail = b.tail !== null ? rwExpr(b.tail, active, bound) : null;
     return { ...b, stmts, tail };
   };
 
-  const rwStmt = (s: Stmt, active: ReadonlyMap<string, string>): Stmt => {
+  const rwStmt = (s: Stmt, active: ReadonlyMap<string, string>, bound: ReadonlySet<string>): Stmt => {
     switch (s.kind) {
       case "ValStmt":
         return {
           ...s,
           pattern: rwPat(s.pattern),
-          typeAnn: s.typeAnn !== null && hasTypeSubst ? subTy(s.typeAnn) : s.typeAnn,
-          value: rwExpr(s.value, active),
+          typeAnn: s.typeAnn !== null && hasTypeSubst ? subTy(s.typeAnn, active, bound) : s.typeAnn,
+          value: rwExpr(s.value, active, bound),
         };
       case "VarStmt":
         return {
           ...s,
-          typeAnn: s.typeAnn !== null && hasTypeSubst ? subTy(s.typeAnn) : s.typeAnn,
-          value: rwExpr(s.value, active),
+          typeAnn: s.typeAnn !== null && hasTypeSubst ? subTy(s.typeAnn, active, bound) : s.typeAnn,
+          value: rwExpr(s.value, active, bound),
         };
       case "AssignStmt": {
-        const nextBase = active.get(s.target.base) ?? s.target.base;
+        const nextBase = renameName(s.target.base, active, bound, s.target.span);
         const nextPath = s.target.path.map((seg) =>
-          seg.kind === "index" ? { ...seg, index: rwExpr(seg.index, active) } : seg,
+          seg.kind === "index" ? { ...seg, index: rwExpr(seg.index, active, bound) } : seg,
         );
         return {
           ...s,
           target: { ...s.target, base: nextBase, path: nextPath },
-          value: rwExpr(s.value, active),
+          value: rwExpr(s.value, active, bound),
           ...(s.inst !== undefined ? { inst: subInst(s.inst) } : {}),
         };
       }
       case "GuardStmt":
-        return { ...s, cond: rwExpr(s.cond, active), elseBlock: rwBlock(s.elseBlock, active) };
+        return { ...s, cond: rwExpr(s.cond, active, bound), elseBlock: rwBlock(s.elseBlock, active, bound) };
       case "ForStmt": {
         const shadows = new Set<string>();
         if (s.item !== null) shadows.add(s.item);
         if (s.second !== null) shadows.add(s.second);
         if (s.itemPattern !== null) collectPatternBindNames(s.itemPattern, shadows);
         const bodyActive = subtractRename(active, shadows);
+        const bodyBound = mergeBound(bound, shadows);
         return {
           ...s,
-          itemType: s.itemType !== null && hasTypeSubst ? subTy(s.itemType) : s.itemType,
-          secondType: s.secondType !== null && hasTypeSubst ? subTy(s.secondType) : s.secondType,
-          iter: rwExpr(s.iter, active),
-          ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive)) } : {}),
-          ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive)) } : {}),
-          body: rwBlock(s.body, bodyActive),
+          itemType: s.itemType !== null && hasTypeSubst ? subTy(s.itemType, active, bound) : s.itemType,
+          secondType: s.secondType !== null && hasTypeSubst ? subTy(s.secondType, active, bound) : s.secondType,
+          iter: rwExpr(s.iter, active, bound),
+          ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive, bodyBound)) } : {}),
+          ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive, bodyBound)) } : {}),
+          body: rwBlock(s.body, bodyActive, bodyBound),
           ...(s.iterFn !== undefined && s.iterFn.callInst !== undefined && hasTypeSubst
             ? { iterFn: { ...s.iterFn, callInst: subCallInst(s.iterFn.callInst) } }
             : {}),
@@ -1714,43 +1777,44 @@ export function rebindTraitContractExpr(
         };
       }
       case "WhileStmt": {
-        const cond = rwExpr(s.cond, active);
+        const cond = rwExpr(s.cond, active, bound);
         const shadows = new Set<string>();
         collectCondIsBindNames(s.cond, shadows);
         const bodyActive = subtractRename(active, shadows);
+        const bodyBound = mergeBound(bound, shadows);
         return {
           ...s,
           cond,
-          ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive)) } : {}),
-          ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive)) } : {}),
-          body: rwBlock(s.body, bodyActive),
+          ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive, bodyBound)) } : {}),
+          ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive, bodyBound)) } : {}),
+          body: rwBlock(s.body, bodyActive, bodyBound),
         };
       }
       case "ReturnStmt":
-        return { ...s, value: s.value !== null ? rwExpr(s.value, active) : null };
+        return { ...s, value: s.value !== null ? rwExpr(s.value, active, bound) : null };
       case "RaiseStmt":
-        return { ...s, value: rwExpr(s.value, active) };
+        return { ...s, value: rwExpr(s.value, active, bound) };
       case "YieldStmt":
-        return { ...s, value: rwExpr(s.value, active) };
+        return { ...s, value: rwExpr(s.value, active, bound) };
       case "BreakStmt":
       case "ContinueStmt":
       case "SpinErrorStmt":
         return s;
       case "MaskStmt":
       case "UncheckStmt":
-        return { ...s, body: rwBlock(s.body, active) };
+        return { ...s, body: rwBlock(s.body, active, bound) };
       case "RcheckStmt":
-        return { ...s, names: s.names.map((n) => active.get(n) ?? n), body: rwBlock(s.body, active) };
+        return { ...s, names: s.names.map((n) => renameName(n, active, bound, s.span)), body: rwBlock(s.body, active, bound) };
       case "DropStmt":
-        return { ...s, target: rwExpr(s.target, active) };
+        return { ...s, target: rwExpr(s.target, active, bound) };
       case "AnnotatedStmt":
-        return { ...s, stmt: rwStmt(s.stmt, active) };
+        return { ...s, stmt: rwStmt(s.stmt, active, bound) };
       case "ExprStmt":
-        return { ...s, expr: rwExpr(s.expr, active) };
+        return { ...s, expr: rwExpr(s.expr, active, bound) };
     }
   };
 
-  const rwExpr = (e: Expr, active: ReadonlyMap<string, string>): Expr => {
+  const rwExprInner = (e: Expr, active: ReadonlyMap<string, string>, bound: ReadonlySet<string>): Expr => {
     switch (e.kind) {
       case "LiteralExpr":
       case "SelfExpr":
@@ -1760,93 +1824,97 @@ export function rebindTraitContractExpr(
       case "MetaIdentExpr":
         return withMeta(e);
       case "InterpStringExpr":
-        return withMeta({ ...e, slots: e.slots.map((s) => rwExpr(s, active)) });
+        return withMeta({ ...e, slots: e.slots.map((s) => rwExpr(s, active, bound)) });
       case "IdentExpr": {
-        const nextName = e.declKey === undefined ? (active.get(e.name) ?? e.name) : e.name;
+        const nextName = e.declKey === undefined ? renameName(e.name, active, bound, e.span) : e.name;
         const base = nextName !== e.name ? { ...e, name: nextName } : e;
         return withMeta(base);
       }
       case "OldExpr":
-        return withMeta({ ...e, inner: rwExpr(e.inner, active) });
+        return withMeta({ ...e, inner: rwExpr(e.inner, active, bound) });
       case "UnaryExpr":
-        return withMeta({ ...e, operand: rwExpr(e.operand, active) });
+        return withMeta({ ...e, operand: rwExpr(e.operand, active, bound) });
       case "OwnExpr":
       case "PropagateExpr":
       case "AwaitExpr":
-        return withMeta({ ...e, inner: rwExpr(e.inner, active) });
+        return withMeta({ ...e, inner: rwExpr(e.inner, active, bound) });
       case "BinaryExpr": {
-        const left = rwExpr(e.left, active);
-        const rightActive = e.op === "&&"
-          ? (() => {
-              const sh = new Set<string>();
-              collectCondIsBindNames(e.left, sh);
-              return subtractRename(active, sh);
-            })()
-          : active;
-        return withMeta({ ...e, left, right: rwExpr(e.right, rightActive) });
+        const left = rwExpr(e.left, active, bound);
+        let rightActive = active;
+        let rightBound = bound;
+        if (e.op === "&&") {
+          const sh = new Set<string>();
+          collectCondIsBindNames(e.left, sh);
+          rightActive = subtractRename(active, sh);
+          rightBound = mergeBound(bound, sh);
+        }
+        return withMeta({ ...e, left, right: rwExpr(e.right, rightActive, rightBound) });
       }
       case "IsTestExpr":
-        return withMeta({ ...e, target: rwExpr(e.target, active), pattern: rwPat(e.pattern) });
+        return withMeta({ ...e, target: rwExpr(e.target, active, bound), pattern: rwPat(e.pattern) });
       case "DivergeExpr":
-        return withMeta({ ...e, value: e.value !== null ? rwExpr(e.value, active) : null });
+        return withMeta({ ...e, value: e.value !== null ? rwExpr(e.value, active, bound) : null });
       case "CallExpr":
         return withMeta({
           ...e,
-          callee: rwExpr(e.callee, active),
-          args: e.args.map((a) => ({ ...a, value: rwExpr(a.value, active) })),
-          ...(e.typeArgs !== undefined && hasTypeSubst ? { typeArgs: e.typeArgs.map(subTy) } : {}),
+          callee: rwExpr(e.callee, active, bound),
+          args: e.args.map((a) => ({ ...a, value: rwExpr(a.value, active, bound) })),
+          ...(e.typeArgs !== undefined && hasTypeSubst ? { typeArgs: e.typeArgs.map((ta) => subTy(ta, active, bound)) } : {}),
         });
       case "IndexExpr":
-        return withMeta({ ...e, target: rwExpr(e.target, active), index: rwExpr(e.index, active) });
+        return withMeta({ ...e, target: rwExpr(e.target, active, bound), index: rwExpr(e.index, active, bound) });
       case "FieldExpr":
       case "OptChainExpr":
-        return withMeta({ ...e, target: rwExpr(e.target, active) });
+        return withMeta({ ...e, target: rwExpr(e.target, active, bound) });
       case "CastExpr":
         return withMeta({
           ...e,
-          target: rwExpr(e.target, active),
-          toType: hasTypeSubst ? subTy(e.toType) : e.toType,
+          target: rwExpr(e.target, active, bound),
+          toType: hasTypeSubst ? subTy(e.toType, active, bound) : e.toType,
         });
       case "TypeQueryExpr":
         return withMeta({
           ...e,
-          targetType: hasTypeSubst ? subTy(e.targetType) : e.targetType,
+          targetType: hasTypeSubst ? subTy(e.targetType, active, bound) : e.targetType,
         });
       case "CatchExpr": {
-        const inner = rwExpr(e.inner, active);
-        const bodyActive = e.binder !== null ? subtractRename(active, new Set([e.binder])) : active;
-        const body = e.body.kind === "Block" ? rwBlock(e.body, bodyActive) : rwExpr(e.body, bodyActive);
+        const inner = rwExpr(e.inner, active, bound);
+        const sh = e.binder !== null ? new Set([e.binder]) : new Set<string>();
+        const bodyActive = subtractRename(active, sh);
+        const bodyBound = mergeBound(bound, sh);
+        const body = e.body.kind === "Block" ? rwBlock(e.body, bodyActive, bodyBound) : rwExpr(e.body, bodyActive, bodyBound);
         return withMeta({
           ...e,
           inner,
           body,
-          ...(e.binderTy !== undefined && hasTypeSubst ? { binderTy: subTy(e.binderTy) } : {}),
+          ...(e.binderTy !== undefined && hasTypeSubst ? { binderTy: subTy(e.binderTy, active, bound) } : {}),
         });
       }
       case "IfExpr": {
-        const cond = rwExpr(e.cond, active);
+        const cond = rwExpr(e.cond, active, bound);
         const sh = new Set<string>();
         collectCondIsBindNames(e.cond, sh);
-        const thenBlk = rwBlock(e.then, subtractRename(active, sh));
+        const thenBlk = rwBlock(e.then, subtractRename(active, sh), mergeBound(bound, sh));
         const elseBranch =
           e.elseBranch === null
             ? null
             : e.elseBranch.kind === "Block"
-              ? rwBlock(e.elseBranch, active)
-              : (rwExpr(e.elseBranch, active) as Extract<Expr, { kind: "IfExpr" }>);
+              ? rwBlock(e.elseBranch, active, bound)
+              : (rwExpr(e.elseBranch, active, bound) as Extract<Expr, { kind: "IfExpr" }>);
         return withMeta({ ...e, cond, then: thenBlk, elseBranch });
       }
       case "MatchExpr": {
-        const scrutinee = rwExpr(e.scrutinee, active);
+        const scrutinee = rwExpr(e.scrutinee, active, bound);
         const arms = e.arms.map((arm) => {
           const sh = new Set<string>();
           collectPatternBindNames(arm.pattern, sh);
           const armActive = subtractRename(active, sh);
+          const armBound = mergeBound(bound, sh);
           return {
             ...arm,
             pattern: rwPat(arm.pattern),
-            guard: arm.guard !== null ? rwExpr(arm.guard, armActive) : null,
-            body: arm.body.kind === "Block" ? rwBlock(arm.body, armActive) : rwExpr(arm.body, armActive),
+            guard: arm.guard !== null ? rwExpr(arm.guard, armActive, armBound) : null,
+            body: arm.body.kind === "Block" ? rwBlock(arm.body, armActive, armBound) : rwExpr(arm.body, armActive, armBound),
           };
         });
         return withMeta({ ...e, scrutinee, arms });
@@ -1854,84 +1922,91 @@ export function rebindTraitContractExpr(
       case "ClosureExpr": {
         const captures = e.captures.map((cap) => ({
           ...cap,
-          name: cap.init === null ? (active.get(cap.name) ?? cap.name) : cap.name,
-          init: cap.init !== null ? rwExpr(cap.init, active) : null,
+          name: cap.init === null ? renameName(cap.name, active, bound, cap.span) : cap.name,
+          init: cap.init !== null ? rwExpr(cap.init, active, bound) : null,
         }));
         const params = e.params.map((p) => ({
           ...p,
-          type: p.type !== null && hasTypeSubst ? subTy(p.type) : p.type,
-          default: p.default !== null ? rwExpr(p.default, active) : null,
+          type: p.type !== null && hasTypeSubst ? subTy(p.type, active, bound) : p.type,
+          default: p.default !== null ? rwExpr(p.default, active, bound) : null,
         }));
         const sh = new Set<string>();
         for (const p of e.params) sh.add(p.name);
         if (e.variadic !== null) sh.add(e.variadic.name);
         for (const cap of e.captures) if (cap.init !== null) sh.add(cap.name);
         const bodyActive = subtractRename(active, sh);
-        const ret = e.ret !== null && hasTypeSubst ? { ...e.ret, type: subTy(e.ret.type) } : e.ret;
-        const body = e.body.kind === "Block" ? rwBlock(e.body, bodyActive) : rwExpr(e.body, bodyActive);
+        const bodyBound = mergeBound(bound, sh);
+        const ret = e.ret !== null && hasTypeSubst ? { ...e.ret, type: subTy(e.ret.type, active, bound) } : e.ret;
+        const body = e.body.kind === "Block" ? rwBlock(e.body, bodyActive, bodyBound) : rwExpr(e.body, bodyActive, bodyBound);
         return withMeta({ ...e, captures, params, ret, body });
       }
       case "ConstructExpr": {
         const head =
           e.head.kind === "RecordHead" && hasTypeSubst
             ? (() => {
-                const nt = subTy(e.head.type);
+                const nt = subTy(e.head.type, active, bound);
                 return nt.kind === "TypeName" ? { ...e.head, type: nt } : e.head;
               })()
             : e.head.kind === "ArrayHead"
               ? {
                   ...e.head,
-                  len: rwExpr(e.head.len, active),
-                  elem: hasTypeSubst ? subTy(e.head.elem) : e.head.elem,
+                  len: rwExpr(e.head.len, active, bound),
+                  elem: hasTypeSubst ? subTy(e.head.elem, active, bound) : e.head.elem,
                 }
               : e.head;
         const init =
           e.init.kind === "FieldInits"
-            ? { ...e.init, items: e.init.items.map((fi) => ({ ...fi, value: rwExpr(fi.value, active) })) }
+            ? { ...e.init, items: e.init.items.map((fi) => ({ ...fi, value: rwExpr(fi.value, active, bound) })) }
             : e.init.kind === "PosInits"
-              ? { ...e.init, items: e.init.items.map((it) => rwExpr(it, active)) }
-              : { ...e.init, value: rwExpr(e.init.value, active) };
+              ? { ...e.init, items: e.init.items.map((it) => rwExpr(it, active, bound)) }
+              : { ...e.init, value: rwExpr(e.init.value, active, bound) };
         return withMeta({ ...e, head, init });
       }
       case "NewExpr": {
         const head =
           e.head.arena !== null && active.has(e.head.arena)
-            ? { ...e.head, arena: active.get(e.head.arena)! }
+            ? { ...e.head, arena: renameName(e.head.arena, active, bound, e.span) }
             : e.head;
         return withMeta({
           ...e,
-          options: e.options.map((o) => ({ ...o, value: rwExpr(o.value, active) })),
+          options: e.options.map((o) => ({ ...o, value: rwExpr(o.value, active, bound) })),
           head,
-          operand: rwExpr(e.operand, active),
+          operand: rwExpr(e.operand, active, bound),
         });
       }
       case "ArrayLitExpr":
       case "TupleExpr":
-        return withMeta({ ...e, items: e.items.map((it) => rwExpr(it, active)) });
+        return withMeta({ ...e, items: e.items.map((it) => rwExpr(it, active, bound)) });
       case "SpinExpr":
         return withMeta({
           ...e,
-          cond: e.cond !== null ? rwExpr(e.cond, active) : null,
-          ...(e.forIter !== undefined ? { forIter: rwExpr(e.forIter, active) } : {}),
-          then: rwBlock(e.then, active),
+          cond: e.cond !== null ? rwExpr(e.cond, active, bound) : null,
+          ...(e.forIter !== undefined ? { forIter: rwExpr(e.forIter, active, bound) } : {}),
+          then: rwBlock(e.then, active, bound),
           elseBranch:
             e.elseBranch === null
               ? null
               : e.elseBranch.kind === "Block"
-                ? rwBlock(e.elseBranch, active)
-                : (rwExpr(e.elseBranch, active) as typeof e),
+                ? rwBlock(e.elseBranch, active, bound)
+                : (rwExpr(e.elseBranch, active, bound) as typeof e),
         });
       case "ConstBlockExpr":
         return withMeta({
           ...e,
-          body: rwBlock(e.body, active),
+          body: rwBlock(e.body, active, bound),
         });
       default:
         throw new Error(`rebindTraitContractExpr: 未知 Expr 种类 ${(e as { kind?: string }).kind ?? "?"}（设计卡 FC-12）`);
     }
   };
 
-  return rwExpr(expr, rename0);
+  const rwExpr = (e: Expr, active: ReadonlyMap<string, string>, bound: ReadonlySet<string>): Expr => {
+    const out = rwExprInner(e, active, bound);
+    if (onNodeMap !== undefined && out !== e) onNodeMap(e, out);
+    return out;
+  };
+
+  return rwExpr(expr, rename0, EMPTY_BOUND);
 }
 
 /** 构造 Trait 方法契约到 impl 方法的重绑定选项（位置对齐值形参、Trait/方法类型形参与 Self） */
@@ -1991,6 +2066,89 @@ export function buildTraitContractRebindOptions(spec: {
       : null);
 
   return { paramRename, selfType, traitKey, typeParams, typeArgs };
+}
+
+export type PairedFnContractRebindResult =
+  | { readonly ok: true; readonly options: TraitContractRebindOptions }
+  | { readonly ok: false; readonly code: "E0355_SPIN_EVAL_ERROR"; readonly reason: string };
+
+/**
+ * 构造配对 `.jni` 蓝图契约到 `.jn` `@spin fn` 实现体的按位重绑定选项（修复卡 S8 / FC-R10）：
+ * - 按外层 `impl` 泛型形参 → 内层 `fn` 泛型形参 → 值形参（跳过 `self`）的词法遮蔽顺序用 Map 去重写入；
+ * - 支持并行互换（如 `<const A, const B>` ↔ `<const B, const A>`）与单向改名；
+ * - 任一层泛型或值形参数量不一致时失败关闭返回 `E0355_SPIN_EVAL_ERROR`。
+ */
+export function buildPairedFnContractRebindOptions(spec: {
+  readonly bpImpl?: ImplDecl | null;
+  readonly implDecl?: ImplDecl | null;
+  readonly bpFn: FnDecl;
+  readonly implFn: FnDecl;
+}): PairedFnContractRebindResult {
+  const bpImplTps = spec.bpImpl?.typeParams ?? [];
+  const implTps = spec.implDecl?.typeParams ?? [];
+  if (bpImplTps.length !== implTps.length) {
+    return {
+      ok: false,
+      code: "E0355_SPIN_EVAL_ERROR",
+      reason: `配对 .jni 与 .jn 的固有 impl 泛型形参数量不一致（.jni ${bpImplTps.length} 个，.jn ${implTps.length} 个），无法按位重绑定契约`,
+    };
+  }
+  if (spec.bpFn.typeParams.length !== spec.implFn.typeParams.length) {
+    return {
+      ok: false,
+      code: "E0355_SPIN_EVAL_ERROR",
+      reason: `配对 .jni 与 .jn 的 \`@spin fn ${spec.implFn.name}\` 泛型形参数量不一致（.jni ${spec.bpFn.typeParams.length} 个，.jn ${spec.implFn.typeParams.length} 个），无法按位重绑定契约`,
+    };
+  }
+  const bpValParams = spec.bpFn.params.filter((p) => !p.isSelf);
+  const implValParams = spec.implFn.params.filter((p) => !p.isSelf);
+  if (bpValParams.length !== implValParams.length) {
+    return {
+      ok: false,
+      code: "E0355_SPIN_EVAL_ERROR",
+      reason: `配对 .jni 与 .jn 的 \`@spin fn ${spec.implFn.name}\` 值形参数量不一致（.jni ${bpValParams.length} 个，.jn ${implValParams.length} 个），无法按位重绑定契约`,
+    };
+  }
+
+  const typeParamMap = new Map<string, { readonly tp: TypeParam; readonly arg: TypeExpr }>();
+  const paramRename = new Map<string, string>();
+  const bindTpPair = (bpTp: TypeParam, implTp: TypeParam): void => {
+    if (bpTp.name === implTp.name) {
+      typeParamMap.delete(bpTp.name);
+      paramRename.delete(bpTp.name);
+      return;
+    }
+    const arg: TypeExpr = bpTp.isConst
+      ? { kind: "TypeConstArg", expr: { kind: "IdentExpr", name: implTp.name, span: implTp.span }, span: implTp.span }
+      : { kind: "TypeName", path: [implTp.name], segArgs: [[]], span: implTp.span };
+    typeParamMap.set(bpTp.name, { tp: bpTp, arg });
+    // 常量形参与值位类型形参头（如 T.MAX / T is ...）同走 paramRename；同名值形参在下阶段覆盖
+    paramRename.set(bpTp.name, implTp.name);
+  };
+
+  for (let i = 0; i < bpImplTps.length; i += 1) {
+    bindTpPair(bpImplTps[i]!, implTps[i]!);
+  }
+  for (let i = 0; i < spec.bpFn.typeParams.length; i += 1) {
+    bindTpPair(spec.bpFn.typeParams[i]!, spec.implFn.typeParams[i]!);
+  }
+  for (let i = 0; i < bpValParams.length; i += 1) {
+    const bp = bpValParams[i]!;
+    const ip = implValParams[i]!;
+    if (bp.name === ip.name) {
+      paramRename.delete(bp.name);
+    } else {
+      paramRename.set(bp.name, ip.name);
+    }
+  }
+
+  const typeParams: TypeParam[] = [];
+  const typeArgs: TypeExpr[] = [];
+  for (const { tp, arg } of typeParamMap.values()) {
+    typeParams.push(tp);
+    typeArgs.push(arg);
+  }
+  return { ok: true, options: { paramRename, typeParams, typeArgs } };
 }
 
 export interface EffectiveFnContractsSpec {
@@ -2472,12 +2630,12 @@ export function canonicalImplTargetKey(
       }
       case "TypeNullable": {
         const inner = serType(t.inner, curBind, seen);
-        return inner.ok ? { ok: true, key: `${inner.key}?` } : inner;
+        return inner.ok ? { ok: true, key: `(${inner.key})?` } : inner;
       }
       case "TypeRef": {
         const inner = serType(t.inner, curBind, seen);
         return inner.ok
-          ? { ok: true, key: `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${inner.key}` }
+          ? { ok: true, key: `(${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${inner.key})` }
           : inner;
       }
       case "TypeConstArg": {
@@ -2510,15 +2668,15 @@ export function canonicalImplTargetKey(
             lenKey = iv !== null ? iv.toString() : t.len;
           }
         }
-        return { ok: true, key: `[${lenKey}]${elem.key}` };
+        return { ok: true, key: `([${lenKey}]${elem.key})` };
       }
       case "TypeSlice": {
         const elem = serType(t.elem, curBind, seen);
-        return elem.ok ? { ok: true, key: `${t.mutable ? "mut " : ""}[]${elem.key}` } : elem;
+        return elem.ok ? { ok: true, key: `(${t.mutable ? "mut " : ""}[]${elem.key})` } : elem;
       }
       case "TypeDyn": {
         const target = serType(t.target, curBind, seen);
-        return target.ok ? { ok: true, key: `${t.mode !== null ? "mut " : ""}dyn ${target.key}` } : target;
+        return target.ok ? { ok: true, key: `(${t.mode !== null ? "mut " : ""}dyn ${target.key})` } : target;
       }
       case "TypeTuple": {
         const parts: string[] = [];
@@ -2547,7 +2705,7 @@ export function canonicalImplTargetKey(
         if (!okR.ok) return okR;
         const er = serErr(t.error, curBind, seen);
         if (!er.ok) return er;
-        return { ok: true, key: `${okR.key}!${er.key}` };
+        return { ok: true, key: `(${okR.key}!${er.key})` };
       }
     }
   };

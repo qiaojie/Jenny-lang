@@ -1,0 +1,20 @@
+// case: E0355-P13
+// spec: R19 §5.3：TypeFn 实参规范键区分返回错误规格（fn(i64) -> i64 与 fn(i64) -> i64 ! E 各自独立实例化）
+// expect: -
+// mode: run
+// milestone: M5
+
+error E { Boom }
+
+fn ok_fn(x: i64) -> i64 { return x + 1 }
+fn err_fn(x: i64) -> i64 ! E { return x + 2 }
+
+@spin fn tag_fn<F>(f: F) -> i64 { return 1 }
+
+pub fn r1() -> i64 {
+    val a: i64 = tag_fn<fn(i64) -> i64>(ok_fn)
+    val b: i64 = tag_fn<fn(i64) -> i64 ! E>(err_fn)
+    val sum: i64 = a + b
+    assert(sum == 2)
+    return sum
+}

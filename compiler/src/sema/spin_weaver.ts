@@ -67,7 +67,7 @@ import { parseTokens } from "../frontend/rd_parser.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { RelatedSpan, SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import { resolveModule, type ResolveResult } from "../resolve/resolver.ts";
-import type { DeclRef, PackageScope } from "../resolve/module_paths.ts";
+import { flatScope, type DeclRef, type PackageScope } from "../resolve/module_paths.ts";
 import type { ImplVisibilityFilter } from "../module/package.ts";
 import {
   SPIN_GC_POLICY_SET,
@@ -95,6 +95,7 @@ import {
 import { findIllegalBreakContinueInSpinFor, MAX_SPIN_UNROLL } from "./spin_prune.ts";
 import { evalLayout, evalTypeId, UnresolvedConstArgError } from "./type_id.ts";
 import {
+  buildPairedFnContractRebindOptions,
   canonicalImplTargetKey,
   collectModuleAliases,
   effectiveSpinTemplateVis,
@@ -103,10 +104,12 @@ import {
   intLitValue,
   matchImplTargetPattern,
   normalizeBareConstTypeArg,
+  rebindTraitContractExpr,
   spinTemplateIdentityKey,
   substTypeParamsStatic,
   type CanonicalImplTargetOptions,
   type ModuleAliasView,
+  type TraitContractRebindOptions,
 } from "./type_subst.ts";
 import { resolveAssocProjBounds } from "./bound_alias.ts";
 import { nomName, unameOfKey } from "./type_names.ts";
@@ -205,13 +208,16 @@ interface TemplateDef {
   readonly implTargetKey: string | null;
   readonly ownerImpl: ImplDecl | null;
   readonly fn: FnDecl;
-  /** 模板有效可见性（取 .jn 与同模块配对 .jni 同实体键的较高者；设计卡 R5 / N2） */
-  readonly templateVis: "pub" | "pkg" | "private";
+  /** 模板有效可见性（取 .jn 与同模块配对蓝图视图同实体键的较高者；设计卡 R5 / N2 / 随单订正 #3） */
+  templateVis: "pub" | "pkg" | "private";
   readonly contracts: readonly ContractClause[];
   readonly displayName: string;
   readonly defDeclRefs: ReadonlyMap<object, DeclRef>;
   /** 模板定义模块专属别名视图（含私有别名，供跨模块与 impl 目标展开） */
   readonly defAliases: ModuleAliasView;
+  /** 全模块文件映射（供 B3 裸名与严格导入路径解析） */
+  readonly modFilesByKey: ReadonlyMap<string, readonly CoreModuleFile[]>;
+  readonly allLoadedFiles: readonly CoreModuleFile[];
 }
 
 interface InstRequest {
@@ -437,8 +443,17 @@ export function canonicalTypeArgKey(t0: TypeExpr, idx: DeclIndex, seen: Readonly
       return `${t.mode ? "mut " : ""}dyn ${canonicalTypeArgKey(t.target, idx, seen)}`;
     case "TypeTuple":
       return `(${t.items.map((x) => canonicalTypeArgKey(x, idx, seen)).join(",")})`;
-    case "TypeFn":
-      return `fn(${t.params.map((p, i) => `${t.paramModes[i] ?? ""}:${canonicalTypeArgKey(p, idx, seen)}`).join(",")})->${canonicalTypeArgKey(t.ret.type, idx, seen)}`;
+    case "TypeFn": {
+      const errStr =
+        t.ret.error === null
+          ? "-"
+          : t.ret.error.kind === "ErrorAny"
+            ? "!*"
+            : t.ret.error.kind === "ErrorSingle"
+              ? `!${canonicalTypeArgKey(t.ret.error.target, idx, seen)}`
+              : `!(${t.ret.error.targets.map((x) => canonicalTypeArgKey(x, idx, seen)).sort().join("|")})`;
+      return `fn(${t.params.map((p, i) => `${t.paramModes[i] ?? ""}:${canonicalTypeArgKey(p, idx, seen)}`).join(",")})->${canonicalTypeArgKey(t.ret.type, idx, seen)}${errStr}`;
+    }
     case "TypeResult":
       return `${canonicalTypeArgKey(t.ok, idx, seen)}!${t.error.kind === "ErrorAny" ? "*" : t.error.kind === "ErrorSingle" ? canonicalTypeArgKey(t.error.target, idx, seen) : `(${t.error.targets.map((x) => canonicalTypeArgKey(x, idx, seen)).sort().join("|")})`}`;
     case "TypeConstArg":
@@ -551,7 +566,13 @@ function collectTemplates(
   const freeByDeclKey = new Map<string, TemplateDef>();
   const modFilesByKey = new Map<string, CoreModuleFile[]>();
 
-  const bpContractsByKey = new Map<string, readonly ContractClause[]>();
+  interface BpContractEntry {
+    readonly contracts: readonly ContractClause[];
+    readonly bpFn: FnDecl;
+    readonly bpImpl: ImplDecl | null;
+    readonly bpFile: CoreModuleFile;
+  }
+  const bpContractsByKey = new Map<string, BpContractEntry>();
   const allFiles: CoreModuleFile[] = [];
   const seenFile = new Set<CoreModuleFile>();
   const addFile = (f: CoreModuleFile): void => {
@@ -567,6 +588,18 @@ function collectTemplates(
     addFile(f);
   }
   const allLoadedForResolve = allFiles;
+
+  // 修复卡 FC-R9 / B1～B3：精确区分原始 .jn 实现文件与模块蓝图视图（同模块有 .jni 取 .jni，跨模块配对依赖取合并后的 dep.file）
+  const rawImplFiles = new Set<CoreModuleFile>();
+  for (const f of [opts.core, ...opts.templateImplFiles]) {
+    if (!f.span.file.endsWith(".jni")) rawImplFiles.add(f);
+  }
+  const bpViewFilesForMod = (mk: string): CoreModuleFile[] => {
+    const files = modFilesByKey.get(mk) ?? [];
+    const jnis = files.filter((x) => x.span.file.endsWith(".jni"));
+    if (jnis.length > 0) return jnis;
+    return files.filter((x) => !rawImplFiles.has(x));
+  };
 
   // 按模块缓存定义模块别名视图（设计卡 R3：含私有别名，不依赖调用方 import）
   const aliasesByMod = new Map<string, ModuleAliasView>();
@@ -586,20 +619,32 @@ function collectTemplates(
     inherentOnly: true,
   });
 
-  // 按模块缓存模板定义侧的 declRefs（F.6 #1）；同时携带同模块配对 .jni 以正确解析蓝图声明的宿主类型
+  // 按模块缓存模板定义侧的 declRefs（F.6 #1 / B2）：携带同模块蓝图视图（含跨模块配对 dep.file）使 .jni-only import 在 .jn 体中可见
   const defDeclRefsCache = new Map<CoreModuleFile, ReadonlyMap<object, DeclRef>>();
   const getDefDeclRefs = (f: CoreModuleFile): ReadonlyMap<object, DeclRef> => {
     if (f === opts.core) return opts.declRefs;
     const hit = defDeclRefsCache.get(f);
     if (hit !== undefined) return hit;
     const mk = moduleKeyOf(f);
-    const sameModBps = (modFilesByKey.get(mk) ?? []).filter((x) => x !== f && x.span.file.endsWith(".jni"));
-    const res = resolveModule(f, sameModBps, allLoadedForResolve.filter((x) => x !== f), opts.scope, true);
+    const sameModBps = bpViewFilesForMod(mk).filter((x) => x !== f);
+    const sameModBpSet = new Set(sameModBps);
+    const res = resolveModule(f, sameModBps, allLoadedForResolve.filter((x) => x !== f && !sameModBpSet.has(x)), opts.scope, true);
     defDeclRefsCache.set(f, res.declRefs);
     return res.declRefs;
   };
 
-  // 先确保含 @spin fn 的非入口 .jn 模块完成定义侧 resolve，使 impl 目标上的跨模块 TypeName 带齐 declKey
+  // B2：独立解析蓝图视图自身（blueprints=[]，避开 resolver.ts:1186-1194 丢弃蓝图侧 declRefs 的静默块），供契约节点传播 declRefs
+  const bpDeclRefsCache = new Map<CoreModuleFile, ReadonlyMap<object, DeclRef>>();
+  const getBpDeclRefs = (bpFile: CoreModuleFile): ReadonlyMap<object, DeclRef> => {
+    if (bpFile === opts.core) return opts.declRefs;
+    const hit = bpDeclRefsCache.get(bpFile);
+    if (hit !== undefined) return hit;
+    const res = resolveModule(bpFile, [], allLoadedForResolve.filter((x) => x !== bpFile), opts.scope, true);
+    bpDeclRefsCache.set(bpFile, res.declRefs);
+    return res.declRefs;
+  };
+
+  // 先确保含 @spin fn 的非入口文件与蓝图视图完成定义侧 resolve，使 impl 目标上的跨模块 TypeName 带齐 declKey
   const fileHasSpinFn = (f: CoreModuleFile): boolean =>
     f.items.some(
       (it) =>
@@ -607,39 +652,48 @@ function collectTemplates(
         (it.kind === "ImplDecl" && it.forType === null && !isSpunImplContainer(it) && it.members.some((m) => m.kind === "FnDecl" && m.isSpin === true)),
     );
   for (const f of allFiles) {
-    if (f !== opts.core && !f.span.file.endsWith(".jni") && fileHasSpinFn(f)) {
+    if (f !== opts.core && rawImplFiles.has(f) && fileHasSpinFn(f)) {
       getDefDeclRefs(f);
     }
   }
 
-  // 第一遍记录蓝图契约（设计卡 S6：按完整 impl 目标规范键索引，不再按裸头名覆盖）
-  for (const f of allFiles) {
-    if (!f.span.file.endsWith(".jni")) continue;
-    const mk = moduleKeyOf(f);
+  // 第一遍记录统一蓝图视图的契约（修复卡 B1 / 设计卡 S6：同时覆盖本地 .jni 与跨模块合并 dep.file）
+  for (const mk of modFilesByKey.keys()) {
+    const bpFiles = bpViewFilesForMod(mk);
+    if (bpFiles.length === 0) continue;
     const kOpts = keyOptsForMod(mk);
-    for (const it of f.items) {
-      if (it.kind === "FnDecl" && it.isSpin === true && it.contracts.length > 0) {
-        bpContractsByKey.set(spinTemplateIdentityKey(mk, null, it.name), it.contracts);
-      } else if (it.kind === "ImplDecl" && it.forType === null) {
-        const ik = canonicalImplTargetKey(it, kOpts);
-        if (!ik.ok) continue;
-        for (const m of it.members) {
-          if (m.kind === "FnDecl" && m.isSpin === true && m.contracts.length > 0) {
-            bpContractsByKey.set(spinTemplateIdentityKey(mk, ik.key, m.name), m.contracts);
+    for (const f of bpFiles) {
+      if (fileHasSpinFn(f)) getBpDeclRefs(f);
+      for (const it of f.items) {
+        if (it.kind === "FnDecl" && it.isSpin === true && it.contracts.length > 0) {
+          const k = spinTemplateIdentityKey(mk, null, it.name);
+          if (!bpContractsByKey.has(k)) {
+            bpContractsByKey.set(k, { contracts: it.contracts, bpFn: it, bpImpl: null, bpFile: f });
+          }
+        } else if (it.kind === "ImplDecl" && it.forType === null && !isSpunImplContainer(it)) {
+          const ik = canonicalImplTargetKey(it, kOpts);
+          if (!ik.ok) continue;
+          for (const m of it.members) {
+            if (m.kind === "FnDecl" && m.isSpin === true && m.contracts.length > 0) {
+              const k = spinTemplateIdentityKey(mk, ik.key, m.name);
+              if (!bpContractsByKey.has(k)) {
+                bpContractsByKey.set(k, { contracts: m.contracts, bpFn: m, bpImpl: it, bpFile: f });
+              }
+            }
           }
         }
       }
     }
   }
 
-  // 按模块键确定性排序再登记模板，使 template_decl_order 与调用顺序无关
+  // 按模块键与来源等级确定性排序（修复卡 FC-R9）：0 = 原始 .jn，1 = 合并 dep.file，2 = .jni 蓝图
+  const sourceRank = (f: CoreModuleFile): number =>
+    rawImplFiles.has(f) ? 0 : f.span.file.endsWith(".jni") ? 2 : 1;
   const orderedFiles = [...allFiles].sort((a, b) => {
     const ka = moduleKeyOf(a);
     const kb = moduleKeyOf(b);
     if (ka !== kb) return ka < kb ? -1 : 1;
-    const aJni = a.span.file.endsWith(".jni") ? 1 : 0;
-    const bJni = b.span.file.endsWith(".jni") ? 1 : 0;
-    return aJni - bJni;
+    return sourceRank(a) - sourceRank(b);
   });
 
   const maxVis = (a: "pub" | "pkg" | "private", b: "pub" | "pkg" | "private"): "pub" | "pkg" | "private" => {
@@ -647,19 +701,89 @@ function collectTemplates(
     return r(b) > r(a) ? b : a;
   };
 
+  // 修复卡 S8 / B1 / B2 / FC-R10 / FC-R11：将配对蓝图视图契约按位重绑定到 .jn 实现形参名并传播 bpFile 的 declRefs
+  const resolveContractsAndDeclRefs = (
+    fn: FnDecl,
+    ownerImpl: ImplDecl | null,
+    defFile: CoreModuleFile,
+    key: string,
+  ): { readonly contracts: readonly ContractClause[]; readonly defDeclRefs: ReadonlyMap<object, DeclRef> } => {
+    const baseRefs = fn.body !== null ? getDefDeclRefs(defFile) : new Map<object, DeclRef>();
+    if (fn.contracts.length > 0) return { contracts: fn.contracts, defDeclRefs: baseRefs };
+    const bpEntry = bpContractsByKey.get(key);
+    if (bpEntry === undefined) return { contracts: [], defDeclRefs: baseRefs };
+    if (fn === bpEntry.bpFn) return { contracts: bpEntry.contracts, defDeclRefs: baseRefs };
+
+    const bpRefs = getBpDeclRefs(bpEntry.bpFile);
+    const rebindRes = buildPairedFnContractRebindOptions({
+      bpImpl: bpEntry.bpImpl,
+      implDecl: ownerImpl,
+      bpFn: bpEntry.bpFn,
+      implFn: fn,
+    });
+    if (!rebindRes.ok) {
+      // 修复卡 FC-R10：配对泛型/值形参数量不一致，失败关闭报 E0355
+      diagnostics.push({
+        code: E0355,
+        message: `${rebindRes.reason}（R19 §5.3）`,
+        fixRecipe: "统一 .jni 蓝图与 .jn 实现的泛型形参及值形参数量后再检查。",
+        span: fn.span,
+      });
+      return { contracts: [], defDeclRefs: baseRefs };
+    }
+
+    const mergedRefs = new Map<object, DeclRef>(baseRefs);
+    for (const [k, v] of bpRefs) mergedRefs.set(k, v);
+    const seenCapture = new Set<string>();
+    const rwOpts: TraitContractRebindOptions = {
+      ...rebindRes.options,
+      onNodeMap: (oldNode, newNode) => {
+        const ref = bpRefs.get(oldNode);
+        if (ref !== undefined) mergedRefs.set(newNode, ref);
+      },
+      onCapture: (info) => {
+        // 修复卡 FC-R11：契约形参改名触发局部绑定捕获，失败关闭报 E0355
+        const ck = `${info.span.file}:${info.span.startLine}:${info.span.startCol}:${info.oldName}->${info.newName}`;
+        if (seenCapture.has(ck)) return;
+        seenCapture.add(ck);
+        diagnostics.push({
+          code: E0355,
+          message: `配对 \`.jni\` 契约按位重绑定形参 \`${info.oldName}\` 为 \`${info.newName}\` 时被契约内局部绑定 \`${info.binderName}\` 捕获（R19 §5.3）`,
+          fixRecipe: "将 .jn 实现中的形参名改回不与契约内部局部绑定冲突的名字，或重命名契约中的局部绑定。",
+          span: info.span,
+        });
+      },
+    };
+
+    const reboundContracts: ContractClause[] = bpEntry.contracts.map((c) => {
+      if (c.kind === "RequiresClause") {
+        return {
+          ...c,
+          expr: rebindTraitContractExpr(c.expr, rwOpts),
+          elseExpr: c.elseExpr !== null ? rebindTraitContractExpr(c.elseExpr, rwOpts) : null,
+        };
+      }
+      return {
+        ...c,
+        expr: rebindTraitContractExpr(c.expr, rwOpts),
+      };
+    });
+    return { contracts: reboundContracts, defDeclRefs: mergedRefs };
+  };
+
   let order = 0;
   for (const f of orderedFiles) {
     const mk = moduleKeyOf(f);
     const modAliases = getModAliases(mk);
     const kOpts = keyOptsForMod(mk);
-    const sameModBps = (modFilesByKey.get(mk) ?? []).filter((x) => x.span.file.endsWith(".jni"));
+    const sameModBps = bpViewFilesForMod(mk);
     for (const it of f.items) {
       if (it.kind === "FnDecl" && it.isSpin === true) {
         const key = spinTemplateIdentityKey(mk, null, it.name);
         const prev = byKey.get(key);
-        const contracts = it.contracts.length > 0 ? it.contracts : (bpContractsByKey.get(key) ?? []);
         const effVis = effectiveSpinTemplateVis(it, { kind: "free" }, mk, sameModBps, kOpts);
         if (prev === undefined || (prev.fn.body === null && it.body !== null)) {
+          const { contracts, defDeclRefs } = resolveContractsAndDeclRefs(it, null, f, key);
           const def: TemplateDef = {
             key,
             declOrder: prev?.declOrder ?? order++,
@@ -671,14 +795,17 @@ function collectTemplates(
             templateVis: prev !== undefined ? maxVis(prev.templateVis, effVis) : effVis,
             contracts,
             displayName: it.name,
-            defDeclRefs: it.body !== null ? getDefDeclRefs(f) : new Map(),
+            defDeclRefs,
             defAliases: modAliases,
+            modFilesByKey,
+            allLoadedFiles: allFiles,
           };
           byKey.set(key, def);
           byFnObj.set(it, def);
           if (prev !== undefined) byFnObj.set(prev.fn, def);
           freeByDeclKey.set(declKeyOf(mk, it.name), def);
         } else {
+          prev.templateVis = maxVis(prev.templateVis, effVis);
           byFnObj.set(it, prev);
         }
       } else if (it.kind === "ImplDecl" && it.forType === null && !isSpunImplContainer(it)) {
@@ -700,9 +827,9 @@ function collectTemplates(
           if (m.kind === "FnDecl" && m.isSpin === true) {
             const key = spinTemplateIdentityKey(mk, ik.key, m.name);
             const prev = byKey.get(key);
-            const contracts = m.contracts.length > 0 ? m.contracts : (bpContractsByKey.get(key) ?? []);
             const effVis = effectiveSpinTemplateVis(m, { kind: "inherent", decl: it }, mk, sameModBps, kOpts);
             if (prev === undefined || (prev.fn.body === null && m.body !== null)) {
+              const { contracts, defDeclRefs } = resolveContractsAndDeclRefs(m, it, f, key);
               const def: TemplateDef = {
                 key,
                 declOrder: prev?.declOrder ?? order++,
@@ -714,8 +841,10 @@ function collectTemplates(
                 templateVis: prev !== undefined ? maxVis(prev.templateVis, effVis) : effVis,
                 contracts,
                 displayName: `${ownerDisplay}.${m.name}`,
-                defDeclRefs: m.body !== null ? getDefDeclRefs(f) : new Map(),
+                defDeclRefs,
                 defAliases: modAliases,
+                modFilesByKey,
+                allLoadedFiles: allFiles,
               };
               byKey.set(key, def);
               byFnObj.set(m, def);
@@ -729,7 +858,8 @@ function collectTemplates(
                 span: m.span,
               });
             } else {
-              // 配对 .jni 或跨文件副本（N1）绑定到已有模板实体
+              // 配对蓝图视图或跨文件副本（N1）合并最高可见性并绑定到已有模板实体
+              prev.templateVis = maxVis(prev.templateVis, effVis);
               byFnObj.set(m, prev);
             }
           }
@@ -1004,7 +1134,7 @@ function specializeTypeForSpun(t: TypeExpr, env: ExpandEnv, fromTemplate = true)
       let effDeclKey = t.declKey;
       let effDeclSegs = t.declSegs;
       if (effDeclKey === undefined && fromTemplate && t.path.length === 1 && env.template.defModKey !== callerModKey && !BUILTIN_SCALAR_OR_PRELUDE.has(t.path[0]!)) {
-        const resolved = resolveBareNameDeclKeyInMod(t.path[0]!, env.template.defFile, env.opts.idx);
+        const resolved = resolveBareNameDeclKeyInMod(t.path[0]!, env.template.defModKey, env.template.modFilesByKey, env.template.allLoadedFiles, env.opts.scope);
         if (resolved !== null) {
           effDeclKey = resolved;
           effDeclSegs = 1;
@@ -1318,7 +1448,7 @@ function evalTemplateIsTest(e: Extract<Expr, { kind: "IsTestExpr" }>, env: Expan
     }
   } else if (e.pattern.kind === "PatternBinding") {
     rhsSingleName = e.pattern.name;
-    const resolvedDk = resolveBareNameDeclKeyInMod(e.pattern.name, env.template.defFile, env.opts.idx);
+    const resolvedDk = resolveBareNameDeclKeyInMod(e.pattern.name, env.template.defModKey, env.template.modFilesByKey, env.template.allLoadedFiles, env.opts.scope);
     rhsTypeName = {
       kind: "TypeName",
       path: [e.pattern.name],
@@ -1368,21 +1498,41 @@ function evalTemplateIsTest(e: Extract<Expr, { kind: "IsTestExpr" }>, env: Expan
   return { kind: "bool", value: lk === rk };
 }
 
-function resolveBareNameDeclKeyInMod(name: string, defFile: CoreModuleFile, idx: DeclIndex): string | null {
-  const mk = moduleKeyOf(defFile);
-  for (const it of defFile.items) {
-    if (
-      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl" || it.kind === "FnDecl" || it.kind === "ConstDecl" || it.kind === "StaticDecl") &&
-      it.name === name
-    ) {
-      return declKeyOf(mk, name);
+/** 修复卡 B3：在定义模块的全部文件（含配对 .jni / 合并 dep.file）中解析裸名，并严格按 ImportDecl 路径经 PackageScope 定位来源模块（删除 endsWith 模糊扫描） */
+function resolveBareNameDeclKeyInMod(
+  name: string,
+  defModKey: string,
+  modFilesByKey: ReadonlyMap<string, readonly CoreModuleFile[]>,
+  allLoadedFiles: readonly CoreModuleFile[],
+  scope: PackageScope | undefined,
+  visitedMods: ReadonlySet<string> = new Set(),
+): string | null {
+  if (visitedMods.has(defModKey)) return null;
+  const files = modFilesByKey.get(defModKey) ?? [];
+  for (const f of files) {
+    for (const it of f.items) {
+      if (
+        (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl" || it.kind === "FnDecl" || it.kind === "ConstDecl" || it.kind === "StaticDecl") &&
+        it.name === name
+      ) {
+        return declKeyOf(defModKey, name);
+      }
     }
   }
-  for (const it of defFile.items) {
-    if (it.kind === "ImportDecl" && it.names !== null && it.names.includes(name)) {
-      const suffix = `:${name}`;
-      for (const k of [...idx.traits.keys(), ...idx.structs.keys(), ...idx.enums.keys(), ...idx.typeAliases.keys(), ...idx.fns.keys(), ...idx.constDecls.keys()]) {
-        if (k === name || k.endsWith(suffix)) return k;
+  const effScope = scope ?? flatScope(allLoadedFiles);
+  const nextVisited = new Set(visitedMods);
+  nextVisited.add(defModKey);
+  for (const f of files) {
+    const callerPkgId = f.pkgId ?? "";
+    for (const it of f.items) {
+      if (it.kind === "ImportDecl" && it.names !== null && it.names.includes(name)) {
+        const sr = effScope.resolveImport(callerPkgId, it.path);
+        if (sr.kind === "module") {
+          const targetMk = moduleKeyOf(sr.file);
+          const nested = resolveBareNameDeclKeyInMod(name, targetMk, modFilesByKey, allLoadedFiles, scope, nextVisited);
+          if (nested !== null) return nested;
+          return declKeyOf(targetMk, name);
+        }
       }
     }
   }
@@ -1796,7 +1946,7 @@ function specializeExpr(e: Expr, env: ExpandEnv): Expr {
       // F.6 #1：自由名按模板定义模块绝对限定 `__jn_mod$<enc>.<name>`
       let dk = e.declKey;
       if (dk === undefined && env.template.defModKey !== callerModKey && !BUILTIN_SCALAR_OR_PRELUDE.has(e.name)) {
-        dk = resolveBareNameDeclKeyInMod(e.name, env.template.defFile, env.opts.idx) ?? undefined;
+        dk = resolveBareNameDeclKeyInMod(e.name, env.template.defModKey, env.template.modFilesByKey, env.template.allLoadedFiles, env.opts.scope) ?? undefined;
       }
       if (dk !== undefined) {
         const split = splitDeclKey(dk);

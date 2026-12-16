@@ -729,14 +729,22 @@ function checkSpunInstancePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
     inherentOnly: true,
   };
 
-  // 先按同实体键合并 .jn / .jni 的最高可见性（只收自由函数与固有 impl 方法，不收 trait impl 方法）
+  // 先按同实体键合并 .jn / .jni 的最高可见性（只收自由函数、固有 impl 方法与关联常量/struct 常量，不收 trait impl 方法）
   const entityMaxVis = new Map<string, "pub" | "pkg" | "private">();
   const fnObjToInfo = new Map<FnDecl, { readonly entityKey: string; readonly label: string; readonly displayName: string }>();
-  const constMemberVis = new Map<string, { vis: "pub" | "pkg" | "private"; readonly displayName: string }>();
+  const constMemberByHead = new Map<string, { vis: "pub" | "pkg" | "private"; readonly displayName: string }>();
   const recordVis = (ek: string, vis: string | null | undefined): void => {
     const v = normVis(vis);
     const prev = entityMaxVis.get(ek);
     if (prev === undefined || visRankOf(v) > visRankOf(prev)) entityMaxVis.set(ek, v);
+  };
+  const recordConstMember = (headDk: string, ownerDisp: string, name: string, vis: string | null | undefined): void => {
+    const ck = `${headDk}:${name}`;
+    const v = normVis(vis);
+    const prev = constMemberByHead.get(ck);
+    if (prev === undefined || visRankOf(v) > visRankOf(prev.vis)) {
+      constMemberByHead.set(ck, { vis: v, displayName: `${ownerDisp}.${name}` });
+    }
   };
 
   for (const f of defModFiles) {
@@ -745,23 +753,27 @@ function checkSpunInstancePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
         const ek = `free:${it.name}`;
         recordVis(ek, it.vis);
         fnObjToInfo.set(it, { entityKey: ek, label: "函数", displayName: it.name });
+      } else if (it.kind === "StructDecl") {
+        // 随单订正 #5：StructDecl 成员中的私有/pkg const 同口径纳入阶段 2 关联常量 E0521 复查
+        const headDk = declKeyOfDecl(defModKey, it.name);
+        for (const m of it.members) {
+          if (m.kind === "ConstDecl") {
+            recordConstMember(headDk, it.name, m.name, m.vis);
+          }
+        }
       } else if (it.kind === "ImplDecl" && !isSpunImplContainer(it) && it.forType === null) {
         const ik = canonicalImplTargetKey(it, keyOpts);
-        if (!ik.ok) continue;
         const ownerDisp = lastSeg(it.target);
+        const expTarget = expandTypeWithModuleAliases(it.target, aliases);
+        const headDk = expTarget.kind === "TypeName" ? (expTarget.declKey ?? aliases.localDeclKeys.get(expTarget.path[0]!)) : undefined;
         for (const m of it.members) {
-          if (m.kind === "FnDecl" && m.spunOrigin === undefined) {
+          if (m.kind === "FnDecl" && m.spunOrigin === undefined && ik.ok) {
             const ek = `inherent:${ik.key}:${m.name}`;
             recordVis(ek, m.vis);
             const isAssoc = !m.params.some((p) => p.isSelf);
             fnObjToInfo.set(m, { entityKey: ek, label: isAssoc ? "关联函数" : "方法", displayName: `${ownerDisp}.${m.name}` });
-          } else if (m.kind === "ConstDecl") {
-            const ck = `${ik.key}:${m.name}`;
-            const v = normVis(m.vis);
-            const prev = constMemberVis.get(ck);
-            if (prev === undefined || visRankOf(v) > visRankOf(prev.vis)) {
-              constMemberVis.set(ck, { vis: v, displayName: `${ownerDisp}.${m.name}` });
-            }
+          } else if (m.kind === "ConstDecl" && headDk !== undefined) {
+            recordConstMember(headDk, ownerDisp, m.name, m.vis);
           }
         }
       }
@@ -816,6 +828,63 @@ function checkSpunInstancePrivateRefs(dc: DeclCheckCtx, d: FnDecl): void {
           const effTargetVis = entityMaxVis.get(info.entityKey) ?? "private";
           if (visRankOf(effTargetVis) < reqRank) {
             emitStage2E0521(info.label, info.displayName, effTargetVis, sp);
+          }
+        }
+      }
+    }
+    // 修复卡 F16 / 随单订正 #4、#5、#6：对类型宿主上的关联常量 FieldExpr（不排除 CallExpr.callee）复查阶段 2 E0521
+    if (rec.kind === "FieldExpr" && constMemberByHead.size > 0) {
+      const fe = node as Extract<Expr, { kind: "FieldExpr" }>;
+      const selfRef = dc.in.declRefs.get(fe);
+      if (selfRef === undefined || selfRef.rest.length > 0) {
+        let rawHostTy: TypeName | null = null;
+        if (selfRef !== undefined && selfRef.rest.length === 1 && selfRef.rest[0] === fe.name && selfRef.member.kind === "type") {
+          rawHostTy = {
+            kind: "TypeName",
+            path: [selfRef.member.name],
+            segArgs: [[]],
+            declKey: declKeyOfDecl(selfRef.member.modKey, selfRef.member.name),
+            declSegs: 1,
+            span: fe.target.span,
+          };
+        } else if (fe.target.kind === "FieldExpr") {
+          const ref = dc.in.declRefs.get(fe.target);
+          if (ref !== undefined && ref.rest.length === 0 && ref.member.kind === "type") {
+            rawHostTy = {
+              kind: "TypeName",
+              path: [ref.member.name],
+              segArgs: [[]],
+              declKey: declKeyOfDecl(ref.member.modKey, ref.member.name),
+              declSegs: 1,
+              span: fe.target.span,
+            };
+          }
+        } else if (fe.target.kind === "IdentExpr" && fe.target.ty === undefined) {
+          const idUname = identName(fe.target);
+          const isKnownTypeOrAlias =
+            dc.in.idx.typeAliases.has(idUname) ||
+            dc.in.idx.structs.has(idUname) ||
+            dc.in.idx.enums.has(idUname) ||
+            aliases.localDeclKeys.has(fe.target.name);
+          if (isKnownTypeOrAlias) {
+            rawHostTy = {
+              kind: "TypeName",
+              path: [fe.target.name],
+              segArgs: [[]],
+              ...(fe.target.declKey !== undefined ? { declKey: fe.target.declKey, declSegs: 1 } : {}),
+              span: fe.target.span,
+            };
+          }
+        }
+        if (rawHostTy !== null) {
+          const expCaller = expandTypeAlias(dc, rawHostTy) ?? rawHostTy;
+          const expFinal = expandTypeWithModuleAliases(expCaller, aliases);
+          if (expFinal.kind === "TypeName") {
+            const hostDk = expFinal.declKey ?? aliases.localDeclKeys.get(expFinal.path[0]!);
+            const entry = hostDk !== undefined ? constMemberByHead.get(`${hostDk}:${fe.name}`) : undefined;
+            if (entry !== undefined && visRankOf(entry.vis) < reqRank) {
+              emitStage2E0521("关联常量", entry.displayName, entry.vis, fe.span);
+            }
           }
         }
       }

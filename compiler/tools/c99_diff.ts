@@ -1874,7 +1874,8 @@ type DiffTask =
         | "const_fn_and_primitives"
         | "const_fn_cross_module_pkg"
         | "const_fn_systematic_parity"
-        | "spin_template";
+        | "spin_template"
+        | "spin_template_paired_pkg";
       readonly tmpRoot: string;
       readonly has32: boolean;
     };
@@ -3838,7 +3839,8 @@ function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boole
     | "const_fn_and_primitives"
     | "const_fn_cross_module_pkg"
     | "const_fn_systematic_parity"
-    | "spin_template",
+    | "spin_template"
+    | "spin_template_paired_pkg",
     string,
   ])[] = [
     ["top_stmt_expr", "G8:spin_if:top_stmt_expr"],
@@ -3850,6 +3852,7 @@ function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boole
     ["const_fn_cross_module_pkg", "G8:const_fn:const_fn_cross_module_pkg"],
     ["const_fn_systematic_parity", "G8:const_fn:const_fn_systematic_parity"],
     ["spin_template", "G8:spin_template:all_features"],
+    ["spin_template_paired_pkg", "G8:spin_template:paired_pkg"],
   ];
   const tasks: DiffTask[] = [];
   for (const [subKind, id] of specs) {
@@ -4642,6 +4645,69 @@ pub fn run_spin_s6_fault() -> i64 {
       "utf8",
     );
     const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_spin_template", "run_spin_s6_fault"], {}, task.has32);
+    return { result: r };
+  }
+
+  if (task.subKind === "spin_template_paired_pkg") {
+    const pkgDir = join(dir, "spin_paired_pkg");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "Tapestry.toml"),
+      `[package]\nname = "spin_paired_pkg"\nversion = "0.1.0"\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(pkgDir, "helper.jn"),
+      `module spin_paired_pkg.helper\npub const BASE: i64 = 10\npub struct TagA { pub v: i64 }\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(pkgDir, "lib.jni"),
+      "```jenny_decl\nmodule spin_paired_pkg.lib\nimport spin_paired_pkg.helper\nimport spin_paired_pkg.helper.{ TagA }\npub struct Box<T> { pub v: T }\nimpl<T> Box<T> {\n    pub @spin fn swap_const<const A: i64, const B: i64>(self) -> i64\n        requires A < B\n    pub @spin fn swap_type<A, B>(self, a: A, b: B) -> i64\n}\npub @spin fn check_tag<T>(x: T) -> i64\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(pkgDir, "lib.jn"),
+      `module spin_paired_pkg.lib
+impl<U> Box<U> {
+    pub @spin fn swap_const<const B: i64, const A: i64>(self) -> i64 {
+        return B * 10 + A + helper.BASE
+    }
+    pub @spin fn swap_type<B, A>(self, a: B, b: A) -> i64 {
+        @spin if B is i64 { return 100 }
+        else { return 200 }
+    }
+}
+pub @spin fn check_tag<U>(x: U) -> i64 {
+    @spin if U is TagA { return 7 }
+    else { return 3 }
+}
+`,
+      "utf8",
+    );
+    const mainPath = join(pkgDir, "spin_paired_pkg.jn");
+    writeFileSync(
+      mainPath,
+      `module spin_paired_pkg
+import spin_paired_pkg.helper
+import spin_paired_pkg.lib
+
+pub fn run_spin_s7_paired() -> i64 {
+    val bx = lib.Box<i64> { v: 1 }
+    val c: i64 = bx.swap_const<2, 5>()
+    val t: i64 = bx.swap_type<i64, bool>(1, true)
+    val k: i64 = lib.check_tag(helper.TagA { v: 0 })
+    return c + t + k
+}
+
+pub fn run_spin_s8_contract_fault() -> i64 {
+    val bx = lib.Box<i64> { v: 1 }
+    return bx.swap_const<5, 2>()
+}
+`,
+      "utf8",
+    );
+    const r = diffSingleFileAllFns("G8", task.id, mainPath, opts, {}, ["run_spin_s7_paired", "run_spin_s8_contract_fault"], {}, task.has32);
     return { result: r };
   }
 
