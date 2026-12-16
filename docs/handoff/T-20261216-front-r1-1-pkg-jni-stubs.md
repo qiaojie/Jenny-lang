@@ -72,3 +72,12 @@
 5. `node compiler/tools/docs_audit.ts` 退出码 `0`；
 6. `node tools/preflight.ts --task T-20261216-front-r1-1-pkg-jni-stubs --base develop` 退出码 `0`；
 7. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 人工决策记录（Q1：前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐，）
+
+- **选择：** A（（推荐）允许 R1-1 小幅扩单根治 check_file.ts / check.ts 配对侧空 instByPos 假报 E0204，并登记台账与回归锁）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-16 21:21:59 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md`
