@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
-| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
+| T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -180,6 +180,14 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（3110ff71，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `3110ff71`
+
+#### 任务 T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-17 00:58:48 +09:00）
+
+- **做了什么**：已经完成前端重构 R1-2 的开工前全仓摸底并提交第 0 步设计卡，未改动任何实现代码。本次梳理清楚了 R05/R15/R04 规范同步方案、检查器收紧规则、D497 括号消歧根治以及标准库 6 处重复契约和 5 处重述类型体的清理清单，并确认无需新增平行状态表。另外全仓扫描还提前查出 29 个其他语料目录的重述清理、26 个测试脚本里的临时包夹具同步，以及 340 个历史只读探针文件的预期诊断变化，均已准确记入预测清单，现可直接提交核对线评审。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m58s · 测试耗时 0s · Token 431.4k（in 355.2k / out 76.2k / think 36.0k / cache 7.36M） · 1 轮
+- **相关产出**：提交 `ffc26ccd` · [docs/log/tasks/T-20261216-front-r1-2-r05-checks-d497.md](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -222,9 +230,9 @@
 
 #### T-20261216-front-r1-2-r05-checks-d497 · 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 11m58s（Agent 11m58s + 测试 0s）
+- **累计 Token 与费用**：agy 431.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-2-r05-checks-d497.md) · [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [详细流水](runs/T-20261216-front-r1-2-r05-checks-d497.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
