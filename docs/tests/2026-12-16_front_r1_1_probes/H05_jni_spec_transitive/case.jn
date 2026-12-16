@@ -1,0 +1,5 @@
+module case
+import lib.{Res, scratch}
+
+fn inner(x: i64) -> i64 { return scratch<Res>(x) }
+pub fn pred(x: i64) -> bool { return inner(x) >= 0 }

@@ -1,0 +1,12 @@
+module case
+import std.io
+
+pub fn pred(x: i64) -> bool {
+  io.println("hi")
+  return x >= 0
+}
+pub fn go(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n invariant pred(i) { i = i + 1 }
+  return i
+}

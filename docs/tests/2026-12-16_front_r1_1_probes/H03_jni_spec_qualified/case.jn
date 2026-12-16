@@ -1,0 +1,7 @@
+module case
+import lib
+
+pub fn pred(x: i64) -> bool {
+  val r: i64 = lib.scratch<lib.Res>(x)
+  return r >= 0
+}

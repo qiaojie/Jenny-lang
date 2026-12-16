@@ -1,0 +1,8 @@
+module case
+import lib.{say}
+
+pub fn go(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n invariant say(i) { i = i + 1 }
+  return i
+}
