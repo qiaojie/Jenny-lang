@@ -92,3 +92,15 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-16 18:43:16 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r0-ledger-stdmath_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-12-16；验收对象 `b3d433416`
+- **报告：** [`2026-12-16_front_r0_ledger_stdmath_acceptance.md`](../tests/2026-12-16_front_r0_ledger_stdmath_acceptance.md)
+- **修法性质：** `max_i64` 契约修复为根本；`G5:D491` 纳入 `T25` 为临时措施（用户 Q1 选 A，随 `D488` 修复单退役）。
+- **实测：** 留出探针 H01～H04 在待验树双后端全过，基线全部 `CONTRACT_VIOLATION`；撤回变异均按预期变红；`D493`–`D497` 五个探针在待验树与基线均复现；主控 `regress --full --fast` 52/52。
+- **台账：** `D493`–`D497` 只迁回、仍开放；`T25` 仍在用。
+- **后续留意：** 见报告“需留意事项（告知）”。
