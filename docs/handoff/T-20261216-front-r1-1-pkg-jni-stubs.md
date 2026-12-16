@@ -114,3 +114,21 @@
   2. 同一修法若覆盖 `H06`，一并关闭 `D499`；不覆盖则保持开放并写明原因。`D500` 不在本单范围。
   3. 把应报与不应报两个方向写进常驻测试，并用撤回变异确认会变红。
   4. 更新 `D498` 修法说明与任务日志，文末追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工代码/测试/台账提交**：`b38d79af1`（工作分支 `orch/T-20261216-front-r1-1-pkg-jni-stubs`）
+- **任务日志**：[`docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md`](../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md)
+- **返工清单逐项完成情况**：
+  1. **修复 `F1`（根本）**：在 `compiler/src/sema/check.ts#checkModuleReport` 收集含规约的配对 trait 默认体蓝图 `bpSpecTargets`（含 `bpIdx ?? buildIndex(...)` 兼容 `.jni` 入口先缓存 `typedCore` 的路径），在 `.jn` 遍 `inferEffects` 产出完整 `specPurityEffects` 后对 `core` 与 `bpSpecTargets` 一并执行 `checkSpecPurity`；同时清理 `compiler/src/verify/effect_inferencer.ts` 中 `backfillEntryInst` 与 `linkTraitDefault` 两处冗余守卫（仅保留 `applyNodeDropFacts` 与 `instantiateDropCalls` 两处实效 `isUncoveredEntryNode` 守卫）。不退回 FC-5 保守展开，不按探针形状特判。实跑 `run_probes.mjs`：`H01`、`H03`、`H04`、`H05` 从 `case.jn` / `case.jni` 双入口均报 `E0801`，`H02` 双入口保持零诊断。
+  2. **一并闭合 `D499`（根本）**：同一 `coreBps` `checkSpecPurity` 修法自然覆盖探针 `H06_jni_spec_hook_only`（双入口 `[spec]` 均报 `{E0801}`、`[empty]` 均报 `{E0204,E0801}`），已在 [`docs/ledger/compiler.md#d499`](../ledger/compiler.md#d499) 将 `D499` 状态推进为 `待验收` 并追加状态轨迹；`D500`（`H07`）根因独立，不在本单范围，保持 `开放`。
+  3. **常驻回归锁与撤回变异**：在 `compiler/tests/sema/dropeff_tests.ts` 新增自包含测试 `D498/D499 返工锁`（覆盖 `H01` 应报、`H02` 不应报、`H06` 直接钩子，双入口 × `[IO]`/`[]`），`dropeff_tests.ts` **`15/15` 全过**；在 `git archive HEAD` 导出副本上执行 3 组撤回变异（Cut 1 撤回 `bpSpecTargets` 致 `H01` 变红、Cut 2 撤回 `instantiateDropCalls` 守卫致 `D498` 与 `H02` 双双变红、Cut 3 过宽守卫致 `D133-4` 变红），全部击杀。
+  4. **台账与日志收尾**：已仅追加更新 [`docs/ledger/compiler.md#d498`](../ledger/compiler.md#d498) 的修法说明（写明 `E0204`/`E0801` 两个效果集消费方各由哪一遍负责）与状态轨迹，并在任务日志完整记录。
+- **提交态实测（`b38d79af`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 `1706.6s`，已由主控入账）——`preflight` 通过（第 6 项 `impact_scan` 0 预测外变化，第 8 项 `patch_census` 合计 `S=108 F=45 T=7 R=214 W=173 K=39 G=13` 相对 `develop` 全项净增 0），**`regress` `52/52` 全绿**，**`regress --catalog` 一致**；
+  - 新种子模糊测试（`seed = 889837003`，已登记至批次 `fuzz_seeds.json`，`n = 3000`）：变异体 2051（参考执行 521098 步），**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
+  - `run_probes.mjs`：**32/36 格符合**（`H01`～`H06`、`H08`、`H09` 全符合，仅 `H07`/`D500` 4 格不在范围）；
+  - `node compiler/tools/docs_audit.ts`：0 失效链接。
