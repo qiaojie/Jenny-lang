@@ -1,0 +1,9 @@
+// case: E0114-N57
+// spec: R05 §1（Q1=A，对应 D493 探针 b01）：配对自由函数 const 泛型形参互换名（A,B -> B,A）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn f<const B: isize, const A: isize>(n: i64) -> i64 { return n }

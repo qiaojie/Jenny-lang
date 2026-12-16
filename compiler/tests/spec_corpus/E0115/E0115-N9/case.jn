@@ -1,0 +1,9 @@
+// case: E0115-N9
+// spec: R05 §1（Q6=6A+6A-2）：包模式下无配对 .jni 的 .jn 声明顶层 pkg fn 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pkg fn helper() -> i64 { return 1 }

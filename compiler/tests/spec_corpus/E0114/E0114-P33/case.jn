@@ -1,0 +1,13 @@
+// case: E0114-P33
+// spec: R05 §1（Q3=A 正例）：配对函数可变参数名与类型一致零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+pub fn sum(a: i64, ...args: i64) -> i64 { return a }
+pub fn good() -> i64 {
+  val r: i64 = sum(7)
+  assert(r == 7)
+  return r
+}

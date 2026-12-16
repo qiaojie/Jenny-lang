@@ -1,0 +1,9 @@
+// case: E0114-N56
+// spec: R05 §1（Q1=A）：配对自由函数 const 泛型形参改名（N -> M）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn f<const M: isize>() -> isize { return M }

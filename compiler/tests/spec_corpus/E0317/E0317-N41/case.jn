@@ -1,0 +1,16 @@
+// case: E0317-N41
+// spec: R05 §1（Q4=4A，原 E0114-N22 归位）：重述 trait（多出方法 extra）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+trait Tr {
+  fn t(self) -> i64
+  fn extra(self) -> i64
+}
+impl Tr for K {
+  fn t(self) -> i64 { return self.k }
+}
+

@@ -7,7 +7,7 @@
 
 module case
 
-impl<U: NonView> Tag for W<U> {
+impl<T: NonView> Tag for W<T> {
   type Item = Vec<i64>
   pub fn id(self) -> i64 { return 1 }
 }

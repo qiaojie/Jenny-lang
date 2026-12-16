@@ -1,0 +1,9 @@
+// case: E0114-N65
+// spec: R05 §1（D497 切片可空在外 vs 在内）：[]? i64 vs [](i64?) 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn f(x: [](i64?)) -> i64 { return 0 }

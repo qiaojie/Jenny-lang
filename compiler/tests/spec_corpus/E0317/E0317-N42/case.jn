@@ -1,0 +1,11 @@
+// case: E0317-N42
+// spec: R05 §1（Q4=4A，原 E0114-N23 归位）：重述 type 别名（目标不同）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+type H = B1
+pub fn good() -> i64 { return 1 }
+

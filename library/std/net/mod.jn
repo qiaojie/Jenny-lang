@@ -1,18 +1,6 @@
 module std.net
 
-pub error NetError {
-  ConnectionRefused = "connection refused",
-  TimedOut = "network operation timed out",
-  InvalidAddr = "invalid network address",
-}
-
-pub struct TcpStream {
-  fd: i64,
-}
-
-pub fn connect_timeout(addr: str, timeout_ms: i64) -> TcpStream ! NetError
-  requires timeout_ms >= 0
-{
+pub fn connect_timeout(addr: str, timeout_ms: i64) -> TcpStream ! NetError {
   if addr.is_empty() {
     raise NetError.InvalidAddr
   }

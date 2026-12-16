@@ -186,8 +186,9 @@ export function runD491ConstRecvMethodTests(quiet = false): D491TestSummary {
       mkdirSync(join(pkgDir, "src"), { recursive: true });
       writeFileSync(join(pkgDir, "Tapestry.toml"), '[package]\nname = "d491_xmod"\nversion = "0.1.0"\n', "utf8");
       writeFileSync(
-        join(pkgDir, "src", "m.jn"),
+        join(pkgDir, "src", "m.jni"),
         [
+          "```jenny_decl",
           "module m",
           "pub const PI: f64 = 3.141592653589793",
           "pub const TAU: f64 = 6.283185307179586",
@@ -195,6 +196,18 @@ export function runD491ConstRecvMethodTests(quiet = false): D491TestSummary {
           "  fn to_deg(self) -> f64",
           "  fn near(self, target: f64) -> bool",
           "}",
+          "impl AngleExt for f64 {",
+          "  pub fn to_deg(self) -> f64",
+          "  pub fn near(self, target: f64) -> bool",
+          "}",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(pkgDir, "src", "m.jn"),
+        [
+          "module m",
           "impl AngleExt for f64 {",
           "  pub fn to_deg(self) -> f64 { return self * (180.0 / PI) }",
           "  pub fn near(self, target: f64) -> bool { return (self - target).abs() <= 1e-9 }",
@@ -376,15 +389,27 @@ export function runD491ConstRecvMethodTests(quiet = false): D491TestSummary {
       mkdirSync(join(pkgDir, "src"), { recursive: true });
       writeFileSync(join(pkgDir, "Tapestry.toml"), '[package]\nname = "d491_agg"\nversion = "0.1.0"\n', "utf8");
       writeFileSync(
-        join(pkgDir, "src", "m.jn"),
+        join(pkgDir, "src", "m.jni"),
         [
+          "```jenny_decl",
           "module m",
           "pub struct Point { pub x: i64, pub y: i64 }",
           "impl Point {",
-          "  pub fn sum(self) -> i64 { return self.x + self.y }",
+          "  pub fn sum(self) -> i64",
           "}",
           "pub const ORIGIN: Point = Point { x: 3, y: 4 }",
           "pub const PAIR: (i64, i64) = (10, 20)",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(pkgDir, "src", "m.jn"),
+        [
+          "module m",
+          "impl Point {",
+          "  pub fn sum(self) -> i64 { return self.x + self.y }",
+          "}",
         ].join("\n"),
         "utf8",
       );
@@ -396,8 +421,8 @@ export function runD491ConstRecvMethodTests(quiet = false): D491TestSummary {
           "import d491_agg.m.{Point, ORIGIN, PAIR}",
           "struct Holder { tag: i64 }",
           "impl Holder {",
-          "  pub const REF_PT: Point = Point { x: 5, y: 6 }",
-          "  pub const Point: Point = Point { x: 7, y: 8 }",
+          "  const REF_PT: Point = Point { x: 5, y: 6 }",
+          "  const Point: Point = Point { x: 7, y: 8 }",
           "}",
           "fn main() -> i64 {",
           "  val a: i64 = ORIGIN.x + ORIGIN.y + ORIGIN.sum()",
@@ -580,10 +605,6 @@ export function runD491ConstRecvMethodTests(quiet = false): D491TestSummary {
       writeFileSync(
         jnFile,
         [
-          "pub struct Limit { pub hi: i64 }",
-          "pub trait AngleCheck {",
-          "  fn half(self) -> f64",
-          "}",
           "impl AngleCheck for f64 {",
           "  pub fn half(self) -> f64 { return self * 0.5 }",
           "}",

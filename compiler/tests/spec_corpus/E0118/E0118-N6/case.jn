@@ -6,5 +6,4 @@
 // exec: skip 反例不执行
 
 module case
-type Hidden = i64
 pub fn ok() -> i64 { return 1 }

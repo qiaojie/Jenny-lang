@@ -31,15 +31,15 @@ function test(name: string, fn: () => void): void {
 
 const PRELUDE = `module app
 import std.io
-pub struct Res { fd: i64 }
+struct Res { fd: i64 }
 impl Res {
-  pub fn drop(own self) -> void {
+  fn drop(own self) -> void {
     io.println("x")
   }
 }
-pub struct Box1 { r: Res }
-pub struct Plain { n: i64, s: String }
-pub fn mk() -> Res { return Res { fd: 1 } }
+struct Box1 { r: Res }
+struct Plain { n: i64, s: String }
+fn mk() -> Res { return Res { fd: 1 } }
 `;
 
 /** 单包（授予 IO，不出 E0204）跑一遍检查，返回效果推导结果、诊断码与 E0204-dropeff 跳过 */
@@ -87,22 +87,22 @@ test("D133-1 typeDropEff：带钩子类型、成员并、无钩子类型（成�
 
 test("D133-2 计入点：作用域出口 / 临时值 / 覆写 / drop 计入，return own 交出不计入；入口按位置键取到事实（零跳过）", () => {
   const { eff, skips } = run(`
-pub fn scopeExit() -> void { val r: Res = mk() }
-pub fn temp() -> void { mk() }
-pub fn overwrite() -> Res {
+fn scopeExit() -> void { val r: Res = mk() }
+fn temp() -> void { mk() }
+fn overwrite() -> Res {
   var r: Res = mk()
   r = mk()
   return own r
 }
-pub fn dropIt() -> void {
+fn dropIt() -> void {
   val r: Res = mk()
   drop r
 }
-pub fn give() -> Res {
+fn give() -> Res {
   val r: Res = mk()
   return own r
 }
-pub fn plain(p: Plain) -> i64 { return p.n }
+fn plain(p: Plain) -> i64 { return p.n }
 `);
   for (const f of ["scopeExit", "temp", "overwrite", "dropIt"]) assert.deepEqual(setOf(eff, f), ["IO"], f);
   assert.deepEqual(setOf(eff, "give"), []);
@@ -112,21 +112,21 @@ pub fn plain(p: Plain) -> i64 { return p.n }
 
 test("D133-3 MaybeMoved：一边交出、另一边仍持有的值在汇合后的出口计入；两边都交出不计入", () => {
   const { eff } = run(`
-pub fn oneSide(c: bool) -> Res? {
+fn oneSide(c: bool) -> Res? {
   val r: Res = mk()
   if c { return own r }
   return null
 }
-pub fn bothSides(c: bool) -> Res {
+fn bothSides(c: bool) -> Res {
   val r: Res = mk()
   if c { return own r }
   return own r
 }
-pub fn joinOneSide(c: bool, mut v: Vec<Res>) -> void {
+fn joinOneSide(c: bool, mut v: Vec<Res>) -> void {
   val r: Res = mk()
   if c { v.push(own r) }
 }
-pub fn joinBothSides(c: bool, mut v: Vec<Res>) -> void {
+fn joinBothSides(c: bool, mut v: Vec<Res>) -> void {
   val r: Res = mk()
   if c { v.push(own r) } else { v.push(own r) }
 }
@@ -143,9 +143,9 @@ test("D133-4 dropCalls：泛型形参在被调方析构进摘要，交出的不�
 fn hold<T>(own x: T) -> void { }
 fn pass<T>(own x: T) -> T { return own x }
 fn holdVec<T>(own v: Vec<T>) -> void { }
-pub fn useRes() -> void { hold(mk()) }
-pub fn useInt() -> void { hold(5) }
-pub fn useVec() -> void {
+fn useRes() -> void { hold(mk()) }
+fn useInt() -> void { hold(5) }
+fn useVec() -> void {
   var v: Vec<Res> = Vec.new()
   holdVec(own v)
 }
@@ -161,10 +161,10 @@ pub fn useVec() -> void {
 
 test("D133-5 drops(T)：Vec<Res>.clear 计入，Vec<i64>.clear 不计入", () => {
   const { eff } = run(`
-pub fn clearRes(mut v: Vec<Res>) -> void {
+fn clearRes(mut v: Vec<Res>) -> void {
   v.clear()
 }
-pub fn clearInt(own v: Vec<i64>) -> Vec<i64> {
+fn clearInt(own v: Vec<i64>) -> Vec<i64> {
   var w: Vec<i64> = own v
   w.clear()
   return own w
@@ -179,7 +179,7 @@ test("D133-6 FC-1：不带 σ 时每个有函数体的节点记 capability 跳�
   try {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\nallow_effects = ["IO"]\n`);
     const entry = join(dir, "main.jn");
-    writeFileSync(entry, PRELUDE + "pub fn scopeExit() -> void { val r: Res = mk() }\n");
+    writeFileSync(entry, PRELUDE + "fn scopeExit() -> void { val r: Res = mk() }\n");
     resetSkips();
     const eff = inferEffects(loadPackage(entry), NO_SIGMA);
     assert.deepEqual(setOf(eff, "scopeExit"), []);
@@ -208,18 +208,18 @@ test("D133-7 补齐遍不留身份副作用：以未导入的配对蓝图为入�
 
 test("D133-8 trait 默认体的 Self 析构是参数化依赖（返工 B3）：默认方法摘要 dropCalls 含 Self、推导集为空；调用点按接收者实例化", () => {
   const { eff, codes } = run(`
-pub trait Sink {
+trait Sink {
   fn consume(own self) -> void { }
 }
-pub struct WR { r: Res }
-pub struct WP { n: i64 }
+struct WR { r: Res }
+struct WP { n: i64 }
 impl Sink for WR {}
 impl Sink for WP {}
-pub fn useWR() -> void {
+fn useWR() -> void {
   val w: WR = WR { r: mk() }
   w.consume()
 }
-pub fn useWP() -> void {
+fn useWP() -> void {
   val w: WP = WP { n: 1 }
   w.consume()
 }
@@ -243,14 +243,14 @@ test("D133-9 门禁 1b 析构边配额（返工 B4 / W4）：提供包是直接�
 
 test("D133-10 own 链认领（返工 B1）：冗余 `own <临时值>`（W0203 空操作）在移交位被认领，不计析构点；裸 `own r` 未认领计入", () => {
   const { eff, codes } = run(`
-pub fn bindOwnCall() -> Res {
+fn bindOwnCall() -> Res {
   val a: Res = own mk()
   return own a
 }
-pub fn retOwnCall() -> Res {
+fn retOwnCall() -> Res {
   return own mk()
 }
-pub fn bareOwn() -> void {
+fn bareOwn() -> void {
   val r: Res = mk()
   own r
 }

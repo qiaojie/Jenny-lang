@@ -17,6 +17,8 @@ import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { implEntityKey, type ImplDecl, type ModuleFile } from "../../src/frontend/surface_ast.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { blueprintSignatureMismatches } from "../../src/frontend/blueprint_signature.ts";
 import { blocksSema, checkMissingImpls, checkModule } from "../../src/sema/check.ts";
 import { runJennyInProcess } from "../cli_inproc.ts";
 
@@ -732,6 +734,138 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     const heap = e304Msgs("heap ([]u8)?");
     assert.equal(heap.length, 1, heap.join(" | "));
     assert.ok(heap[0]!.includes("可空指针写 `heap? T`"), heap[0]);
+  });
+}
+
+// ---- R05 §1 Q1-Q4/Q6 与 D497 专项单测（涵盖 pack 形参改名、D497 全部复合类型分支、.jni mask 防叠报与防级联锁）----
+{
+  const parseMod = (src: string, file: string): ModuleFile => {
+    const lx = lex(src, file);
+    assert.equal(lx.diagnostics.length, 0, `${file} 词法错误：${lx.diagnostics.map((d) => d.message).join("; ")}`);
+    const pr = parseTokens(lx.tokens, file);
+    assert.equal(pr.diagnostics.length, 0, `${file} 解析错误：${pr.diagnostics.map((d) => d.message).join("; ")}`);
+    return pr.file;
+  };
+  const sigCodes = (bpSrc: string, imSrc: string): string[] =>
+    blueprintSignatureMismatches(coreOf(parseMod(bpSrc, "t.jni")), coreOf(parseMod(imSrc, "t.jn"))).map((d) => d.code);
+
+  test("Q1 泛型形参包名一致：<...T> vs <...U> 报 E0114，<...T> vs <...T> 零诊断", () => {
+    assert.deepEqual(
+      sigCodes(
+        "module t\npub fn pack_fn<...T>(x: i64) -> i64\n",
+        "module t\npub fn pack_fn<...U>(x: i64) -> i64 { return x }\n",
+      ),
+      ["E0114_BLUEPRINT_SIGNATURE_MISMATCH"],
+    );
+    assert.deepEqual(
+      sigCodes(
+        "module t\npub fn pack_fn<...T>(x: i64) -> i64\n",
+        "module t\npub fn pack_fn<...T>(x: i64) -> i64 { return x }\n",
+      ),
+      [],
+    );
+  });
+
+  test("D497 全复合 TypeExpr 分支括号化与 env/seen 透传（含 b01 / b05 探针形态）", () => {
+    const cases: readonly (readonly [string, string, string])[] = [
+      ["TypeSlice vs TypeNullable (b05)", "pub fn f(x: ([]u8)?) -> i64", "pub fn f(x: [](u8?)) -> i64 { return 0 }"],
+      ["TypeArray vs TypeNullable", "pub fn f(x: ([4]i64)?) -> i64", "pub fn f(x: [4](i64?)) -> i64 { return 0 }"],
+      ["TypeFn vs TypeNullable", "pub fn f(x: (fn() -> i64)?) -> i64", "pub fn f(x: fn() -> i64?) -> i64 { return 0 }"],
+      ["TypeRef vs TypeNullable", "pub struct S { pub v: i64 }\npub fn f(x: heap? S) -> i64", "pub fn f(x: heap (S?)) -> i64 { return 0 }"],
+      ["TypeDyn vs TypeSlice/Nullable", "pub trait Tr {}\npub fn f(x: []? (heap dyn Tr)) -> i64", "pub fn f(x: [](heap? dyn Tr)) -> i64 { return 0 }"],
+      ["TypeTuple vs TypeNullable", "pub fn f(x: ((i64, i64))?) -> i64", "pub fn f(x: (i64, i64?)) -> i64 { return 0 }"],
+      ["TypeResult vs TypeNullable", "pub error E { A }\npub fn f(x: (fn() -> i64 ! E)?) -> i64", "pub fn f(x: fn() -> (i64?) ! E) -> i64 { return 0 }"],
+      ["TypeResult payload", "pub error E { A }\npub fn f() -> ([]u8)? ! E", "pub fn f() -> [](u8?) ! E { return [] }"],
+    ];
+    for (const [label, bpDecl, imDecl] of cases) {
+      const got = sigCodes(`module t\n${bpDecl}\n`, `module t\n${imDecl}\n`);
+      assert.ok(
+        got.includes("E0114_BLUEPRINT_SIGNATURE_MISMATCH"),
+        `D497 分支 [${label}] 必须报 E0114，实得：[${got.join(", ")}]`,
+      );
+    }
+    // env 透传：全部复合类型分支内泛型形参归一（含 impl 目标改名配对后仅报 E0114 形参名不匹配，而非找不到 impl 报 E0115）
+    const envTargetCases: readonly (readonly [string, string])[] = [
+      ["TypeNullable", "T?"],
+      ["TypeRef", "heap T"],
+      ["TypeArray", "[4]T"],
+      ["TypeSlice", "[]T"],
+      ["TypeDyn", "heap dyn Tr<T>"],
+      ["TypeTuple", "(T, i64)"],
+      ["TypeFn", "fn(T) -> T"],
+      ["TypeResult", "T ! E"],
+    ];
+    for (const [label, targ] of envTargetCases) {
+      const bp = `module t\npub trait Tr<X> {}\npub error E { A }\npub struct Box<X> { pub v: i64 }\nimpl<T> Box<${targ}> {\n  pub fn get(self) -> i64\n}\n`;
+      const im = `module t\nimpl<U> Box<${targ.replaceAll("T", "U").replaceAll("Ur", "Tr")}> {\n  pub fn get(self) -> i64 { return 0 }\n}\n`;
+      const got = sigCodes(bp, im);
+      assert.deepEqual(
+        got,
+        ["E0114_BLUEPRINT_SIGNATURE_MISMATCH"],
+        `D497 env 透传 [${label}]：impl<T> vs impl<U> 须经 env 归一配对并仅报 E0114，实得：[${got.join(", ")}]`,
+      );
+    }
+    // seen 透传：自引用别名嵌入全部复合类型分支均须安全终止（不爆栈）
+    const seenCases: readonly (readonly [string, string])[] = [
+      ["TypeNullable", "pub type Loop = Loop?"],
+      ["TypeRef", "pub type Loop = heap Loop"],
+      ["TypeArray", "pub type Loop = [2]Loop"],
+      ["TypeSlice", "pub type Loop = []Loop"],
+      ["TypeDyn", "pub trait Tr<X> {}\npub type Loop = heap dyn Tr<Loop>"],
+      ["TypeTuple", "pub type Loop = (Loop, i64)"],
+      ["TypeFn", "pub type Loop = fn(Loop) -> i64"],
+      ["TypeResult", "pub error E { A }\npub struct Box<X> { pub v: i64 }\npub type Loop = Box<Loop ! E>"],
+    ];
+    for (const [label, decl] of seenCases) {
+      assert.deepEqual(
+        sigCodes(`module t\n${decl}\npub fn f(x: Loop) -> i64\n`, "module t\npub fn f(x: Loop) -> i64 { return 0 }\n"),
+        [],
+        `D497 seen 透传 [${label}]：自引用别名须安全终止`,
+      );
+    }
+    // b01 基线形态：配对 .jn 重复契约 + 改名形参
+    assert.ok(
+      sigCodes(
+        "module t\npub fn f(x: i64) -> i64\n  requires x >= 0\n",
+        "module t\npub fn f(y: i64) -> i64\n  requires y >= 0\n{ return y }\n",
+      ).includes("E0114_BLUEPRINT_SIGNATURE_MISMATCH"),
+      "b01 形态配对 .jn 写 requires 必须报 E0114",
+    );
+  });
+
+  test("Q3 .jni 函数头 mask [Unsafe] / mask [Lock] 只报 E0105_JNI_PARSE_ERROR，不叠报 E0611", () => {
+    for (const eff of ["Unsafe", "Lock"]) {
+      const src = `\`\`\`jenny_decl\nmodule t\npub fn f() -> i64 mask [${eff}]\n\`\`\`\n`;
+      const ext = extractSegments(src, "m.jni");
+      assert.equal(ext.diagnostics.length, 0);
+      const seg = ext.segments[0]!;
+      const lx = lex(seg.code, "m.jni");
+      const pr = parseTokens(lx.tokens, "m.jni");
+      const codes = [...lx.diagnostics, ...pr.diagnostics].map((d) => d.code);
+      assert.deepEqual(codes, ["E0105_JNI_PARSE_ERROR"], `.jni mask [${eff}] 须只报 E0105_JNI_PARSE_ERROR，不得叠报 E0611`);
+    }
+  });
+
+  test("Q6 防级联锁：被导入模块 .jni 存在但解析失败时只报 E0105，不叠报 E0501 或 E0115", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-q6-nocascade-"));
+    writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "case"\nversion = "0.1.0"\n');
+    writeFileSync(join(dir, "dep.jni"), "```jenny_decl\nmodule case.dep\npub fn f( -> i64\n```\n");
+    writeFileSync(join(dir, "dep.jn"), "module case.dep\npub fn f() -> i64 { return 1 }\n");
+    const mainFile = join(dir, "case.jn");
+    writeFileSync(mainFile, "module case\nimport case.dep.{f}\nfn run() -> i64 { return f() }\n");
+    const res = runJennyInProcess(["check", mainFile, "--ai-json"]);
+    assert.equal(res.status, 1);
+    const rep = JSON.parse(res.stdout) as {
+      segments: { diagnostics: { code: string }[] }[];
+      pairedDiagnostics: { code: string }[];
+    };
+    const allCodes = [
+      ...rep.segments.flatMap((s) => s.diagnostics.map((d) => d.code)),
+      ...rep.pairedDiagnostics.map((d) => d.code),
+    ];
+    assert.ok(allCodes.includes("E0105_JNI_PARSE_ERROR"), `须报 E0105，实得：[${allCodes.join(", ")}]`);
+    assert.ok(!allCodes.includes("E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE"), `不得叠报 E0501，实得：[${allCodes.join(", ")}]`);
+    assert.ok(!allCodes.includes("E0115_PUB_ITEM_NOT_IN_BLUEPRINT"), `不得叠报 E0115，实得：[${allCodes.join(", ")}]`);
   });
 }
 

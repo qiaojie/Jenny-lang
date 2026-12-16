@@ -364,7 +364,7 @@ export function runConstFnTests(): number {
       writeFileSync(join(dir, "lib.jni"), `\`\`\`jenny_decl\nmodule lib\npub const fn calc(x: i64) -> i64\npub const PRE: i64 = calc(6)\n\`\`\`\n`);
       writeFileSync(join(dir, "lib.jn"), `module lib\nconst BASE: i64 = 4\nconst fn h(y: i64) -> i64 { return y * 3 + BASE }\npub const fn calc(x: i64) -> i64 { return h(x) }\n`);
       const mainP = join(dir, "main.jn");
-      writeFileSync(mainP, `module main\nimport lib\npub fn r1() -> i64 { return lib.PRE + const { lib.calc(2) } }\n`);
+      writeFileSync(mainP, `module main\nimport lib\nfn r1() -> i64 { return lib.PRE + const { lib.calc(2) } }\n`);
       const rOk = checkFile(mainP, false);
       assert.equal(rOk.errors, 0, `跨模块 const fn 应零错，实得 ${rOk.errors}`);
 

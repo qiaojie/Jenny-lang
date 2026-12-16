@@ -4530,7 +4530,7 @@ pub fn run_const_eq_runtime() -> i64 {
     const mainPath = join(pkgDir, "main.jn");
     writeFileSync(
       mainPath,
-      `module main\nimport lib\n\npub fn run_cross() -> i64 {\n    val ct: i64 = const { lib.calc(3) }\n    val rt: i64 = lib.calc(7)\n    if lib.PRECOMPUTED == rt {\n        return lib.PRECOMPUTED + ct\n    }\n    return -1\n}\n`,
+      `module main\nimport lib\n\nfn run_cross() -> i64 {\n    val ct: i64 = const { lib.calc(3) }\n    val rt: i64 = lib.calc(7)\n    if lib.PRECOMPUTED == rt {\n        return lib.PRECOMPUTED + ct\n    }\n    return -1\n}\n`,
       "utf8",
     );
     const r = diffSingleFileAllFns("G8", task.id, mainPath, opts, {}, ["run_cross"], {}, task.has32);

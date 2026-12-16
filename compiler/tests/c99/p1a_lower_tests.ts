@@ -887,20 +887,23 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       const dir = mkdtempSync(join(rootTmp, "ref1d_d419_"));
       writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "case"\n', "utf8");
       writeFileSync(
-        join(dir, "b.jn"),
+        join(dir, "b.jni"),
         [
+          "```jenny_decl",
           "module case.b",
           "pub struct Base { pub v: i64 }",
           "impl Base {",
           "  pub const STEP: i64 = 4",
           "}",
+          "```",
           "",
         ].join("\n"),
         "utf8",
       );
       writeFileSync(
-        join(dir, "a.jn"),
+        join(dir, "a.jni"),
         [
+          "```jenny_decl",
           "module case.a",
           "import case.b",
           "pub const K: i64 = 3",
@@ -913,6 +916,7 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
           "  pub const N: i64 = K + 1",
           "  pub v: i64",
           "}",
+          "```",
           "",
         ].join("\n"),
         "utf8",
@@ -928,10 +932,10 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
           "struct Gn<const N: i64> { d: [N]u8 }",
           "struct Lim2 { x: i64 }",
           "impl Lim2 {",
-          "  pub const A: i64 = K + 2",
-          "  pub const B: i64 = a.K + K",
+          "  const A: i64 = K + 2",
+          "  const B: i64 = a.K + K",
           "}",
-          "pub fn main() -> i64 {",
+          "fn main() -> i64 {",
           "  val arr_k: [K]u8 = [K]u8 { fill: 0 }",
           "  val arr_ak: [a.K]u8 = [a.K]u8 { fill: 0 }",
           "  val s1: usize = sizeof<Gn<Lim.A>>()",

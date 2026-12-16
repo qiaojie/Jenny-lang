@@ -1,0 +1,9 @@
+// case: E0114-N63
+// spec: R05 §1（Q3=A）：配对函数可变参数名不一致（...args vs ...xs）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn sum(...xs: i64) -> i64 { return 0 }

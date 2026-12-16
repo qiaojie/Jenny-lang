@@ -1,0 +1,13 @@
+// case: E0317-N49
+// spec: R05 §1（Q4=4A，原 E0114-N41 归位）：重述 struct（invariant 表达式不等）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+pub struct S {
+  pub x: i64,
+  invariant self.x >= 0
+}
+

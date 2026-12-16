@@ -1,8 +1,6 @@
 module std.math
 
-pub fn abs_i64(x: i64) -> i64
-  ensures result >= 0
-{
+pub fn abs_i64(x: i64) -> i64 {
   if x < 0 {
     return -x
   } else {
@@ -10,9 +8,7 @@ pub fn abs_i64(x: i64) -> i64
   }
 }
 
-pub fn min_i64(a: i64, b: i64) -> i64
-  ensures result <= a && result <= b
-{
+pub fn min_i64(a: i64, b: i64) -> i64 {
   if a <= b {
     return a
   } else {
@@ -20,9 +16,7 @@ pub fn min_i64(a: i64, b: i64) -> i64
   }
 }
 
-pub fn max_i64(a: i64, b: i64) -> i64
-  ensures result >= a && result >= b
-{
+pub fn max_i64(a: i64, b: i64) -> i64 {
   if a >= b {
     return a
   } else {
@@ -30,10 +24,7 @@ pub fn max_i64(a: i64, b: i64) -> i64
   }
 }
 
-pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64
-  requires lo <= hi
-  ensures result >= lo && result <= hi
-{
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
   if x < lo {
     return lo
   }

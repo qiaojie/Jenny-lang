@@ -1,2 +1,1 @@
 module case.a
-pub trait Tr { fn t(self) -> i64 }

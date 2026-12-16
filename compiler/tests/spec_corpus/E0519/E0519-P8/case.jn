@@ -1,5 +1,5 @@
 // case: E0519-P8
-// spec: surface/02 §1（第 0 步核对 #1 / 撤回变异 #5 锚点）：配对模块 .jn 合法省略 .jni 的字段 pub 与默认值，下游模块依赖合并后以 .jni 为准读 pub_v 并省略 priv_d 构造
+// spec: R05 §1（Q4=4A）：配对模块 .jn 不重述结构体，下游模块直接使用 .jni 的 pub_v 与 priv_d 默认值
 // expect: -
 // mode: run
 // milestone: M5

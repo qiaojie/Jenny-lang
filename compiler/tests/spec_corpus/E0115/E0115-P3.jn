@@ -1,0 +1,11 @@
+// case: E0115-P3
+// spec: R05 §1、§3.1（Q6=6A-2 正例）：无清单单文件模式豁免允许写 pub fn
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn good() -> i64 {
+  val r: i64 = 21 + 21
+  assert(r == 42)
+  return r
+}

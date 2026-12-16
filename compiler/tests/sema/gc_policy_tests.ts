@@ -91,7 +91,7 @@ test("GC-P2 CLI --gc-policy 覆盖根包 Tapestry.toml [build].gc_policy", () =>
       f,
       `module app
 struct Node { next: gc? Node = null }
-pub fn ok() -> i64 { return 1 }
+fn ok() -> i64 { return 1 }
 `,
       "utf8",
     );
@@ -174,17 +174,20 @@ test("GC-P6 W0308 落点与环链文案完全入口无关（多入口检查同�
   withTempDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n\n[build]\ngc_policy = "rc_only"\n`, "utf8");
     writeFileSync(
+      join(dir, "core_types.jni"),
+      "```jenny_decl\nmodule app.core_types\npub struct A { pub b: gc? B = null }\npub struct B { pub a: gc? A = null }\n```\n",
+      "utf8",
+    );
+    writeFileSync(
       join(dir, "core_types.jn"),
       `module app.core_types
-pub struct A { pub b: gc? B = null }
-pub struct B { pub a: gc? A = null }
 `,
       "utf8",
     );
     const entry1 = join(dir, "entry1.jn");
     const entry2 = join(dir, "entry2.jn");
-    writeFileSync(entry1, `module app.entry1\nimport app.core_types.{A}\npub fn f(x: gc A) -> void { }\n`, "utf8");
-    writeFileSync(entry2, `module app.entry2\nimport app.core_types.{B}\npub fn g(y: gc B) -> void { }\n`, "utf8");
+    writeFileSync(entry1, `module app.entry1\nimport app.core_types.{A}\nfn f(x: gc A) -> void { }\n`, "utf8");
+    writeFileSync(entry2, `module app.entry2\nimport app.core_types.{B}\nfn g(y: gc B) -> void { }\n`, "utf8");
 
     const r1 = runCli(["check", entry1, "--ai-json"]);
     const r2 = runCli(["check", entry2, "--ai-json"]);
@@ -259,7 +262,7 @@ test("GC-P8 配对 .jni/.jn 跨界强环 W0308 四种入口精确落点与联合
     );
     writeFileSync(
       join(dir, "case.jn"),
-      `module app\nimport lib\npub fn run() -> i64 { return lib.touch() }\n`,
+      `module app\nimport lib\nfn run() -> i64 { return lib.touch() }\n`,
       "utf8",
     );
     writeFileSync(join(libDir, "Tapestry.toml"), `[package]\nname = "lib"\n`, "utf8");
@@ -272,7 +275,7 @@ test("GC-P8 配对 .jni/.jn 跨界强环 W0308 四种入口精确落点与联合
     );
     writeFileSync(
       modJn,
-      "module lib\npub struct Boxed { pub back: gc? Node = null }\npub struct Node { pub owned: handle(own)? Boxed = null }\npub fn touch() -> i64 { return 1 }\n",
+      "module lib\npub fn touch() -> i64 { return 1 }\n",
       "utf8",
     );
 
@@ -317,7 +320,7 @@ test("GC-P9 配对 .jni/.jn forbid E0520 三种入口精确落点与联合去重
     );
     writeFileSync(
       mJn,
-      "// comment line 1\nmodule m\npub struct S { pub x: i64 }\npub fn g(s: gc S) -> i64 { return s.x }\n",
+      "// comment line 1\nmodule m\n// struct S defined in m.jni\npub fn g(s: gc S) -> i64 { return s.x }\n",
       "utf8",
     );
 
@@ -367,7 +370,7 @@ test("GC-P10 多蓝图段 .jni（第 2 段 lineOffset > 2）从 .jn / .jni / 联
       pJn,
       [
         "module p",
-        "pub struct S { pub x: i64 }",
+        "// struct S defined in p.jni",
         "pub fn h(s: gc S) -> i64 { return s.x }",
         "",
       ].join("\n"),

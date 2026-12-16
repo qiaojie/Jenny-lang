@@ -146,10 +146,7 @@ test "a blueprint sum_to" {
 `,
     "a/mod.jn": `module mini_std.a
 
-pub fn sum_to(n: i64) -> i64
-  requires n >= 0
-  ensures result >= 0
-{
+pub fn sum_to(n: i64) -> i64 {
   var i: i64 = 0
   var acc: i64 = 0
   while i <= n {
@@ -443,10 +440,7 @@ runCase("2f. C2 蓝图测试失败 -> 退出码 1", () => {
   withTempDir("jenny-stdtest-2f-", (dir) => {
     const fx = createMiniStdFixture(dir);
     writeFileSync(fx.modAJn, `module mini_std.a
-pub fn sum_to(n: i64) -> i64
-  requires n >= 0
-  ensures result >= 0
-{ return 0 }
+pub fn sum_to(n: i64) -> i64 { return 0 }
 pub fn double_val(x: i64) -> i64 { return x * 2 }
 `);
     const rep = join(dir, "r.json");
@@ -462,10 +456,7 @@ runCase("2g. C2 留出探针失败 -> 退出码 1 且 overfit_gap > 0", () => {
     const fx = createMiniStdFixture(dir);
     // 硬编码过蓝图测试 (sum_to(5)==15, double_val(6)==12)，但在留出探针 (double_val(-7), sum_to(10)) 翻车
     writeFileSync(fx.modAJn, `module mini_std.a
-pub fn sum_to(n: i64) -> i64
-  requires n >= 0
-  ensures result >= 0
-{
+pub fn sum_to(n: i64) -> i64 {
   if n == 5 { return 15 }
   if n == 0 { return 0 }
   if n == 1 { return 1 }
@@ -545,7 +536,6 @@ test "strict handle destroy with live guard" {
 \`\`\`
 `,
       "m.jn": `module htest.m
-pub struct Item { pub v: i64 }
 
 pub fn bad_handle() -> i64 {
   var owner: handle(own) Item = new handle Item { v: 7 }
@@ -571,10 +561,7 @@ runCase("2j. C4 破坏上游模块契约导致下游 b 失败 -> 退出码 1", (
     const fx = createMiniStdFixture(dir);
     // 让 double_val 仅对蓝图用例 x==6 返回 12，对下游 b 的用例 x==5 / -3 返回错误结果
     writeFileSync(fx.modAJn, `module mini_std.a
-pub fn sum_to(n: i64) -> i64
-  requires n >= 0
-  ensures result >= 0
-{
+pub fn sum_to(n: i64) -> i64 {
   var i: i64 = 0
   var acc: i64 = 0
   while i <= n { acc = acc + i; i = i + 1 }
@@ -797,7 +784,6 @@ impl Res {
 `,
       "dep/mod.jn": `module droppkg.dep
 import std.io
-pub struct Res { pub fd: i64 }
 impl Res {
   pub fn drop(own self) -> void {
     io.println("drop")
@@ -816,7 +802,6 @@ test "noop" { assert(noop() == 1) }
 `,
       "m/mod.jn": `module droppkg.m
 import droppkg.dep
-pub struct Wrapper { pub r: dep.Res }
 pub fn noop() -> i64 {
   return 1
 }
@@ -936,21 +921,6 @@ test "no target fn invoked does not trigger pure view alloc" {
 \`\`\`
 `,
       "m.jn": `module perftest.m
-
-pub struct Big {
-  pub a: i64,
-  pub b: i64,
-  pub c: i64,
-  pub d: i64,
-  pub e: i64,
-  pub f: i64,
-  pub g: i64,
-  pub h: i64,
-}
-
-pub struct Calc {
-  pub bias: i64,
-}
 
 impl Calc {
   pub fn add_alloc(self, x: i64) -> i64 {
@@ -1118,11 +1088,6 @@ test "handle chase and overhead" {
 \`\`\`
 `,
       "d.jn": `module dompkg.d
-pub struct DNode {
-  pub val_data: i64,
-  pub prev: handle DNode,
-  pub next: handle DNode,
-}
 
 pub fn chase_handles(n: i64) -> i64 {
   var pool: Vec<handle(own) DNode> = Vec.with_capacity(n)

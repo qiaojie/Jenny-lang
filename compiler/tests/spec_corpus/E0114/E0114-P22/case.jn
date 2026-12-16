@@ -1,15 +1,15 @@
 // case: E0114-P22
-// spec: surface/02 §1（台账 D263）：impl 级约束别名展开（EH ↔ Hash + Eq）、超 trait 闭包（Ord ↔ Eq + Ord）、形参改名（T ↔ U）与 .jn 额外私有辅助固有 impl 均合法，jrt 实跑断言
+// spec: R05 §1（台账 D263 / Q1=A）：配对 impl 同名形参下约束别名展开（EH ↔ Hash + Eq）、超 trait 闭包（Ord ↔ Eq + Ord）与 .jn 额外私有辅助固有 impl 均合法，jrt 实跑断言
 // expect: -
 // mode: run
 // milestone: M5
 
 module case
-impl<U: Hash + Eq> Tr for W<U> {
+impl<T: Hash + Eq> Tr for W<T> {
   fn tag(self) -> i64 { return self.helper() + 10 }
 }
-impl<V: Eq + Ord> W<V> {
-  pub fn score(self, other: W<V>) -> i64 {
+impl<T: Eq + Ord> W<T> {
+  pub fn score(self, other: W<T>) -> i64 {
     if self.v < other.v { return 1 }
     return 2
   }

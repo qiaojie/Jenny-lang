@@ -1,0 +1,14 @@
+// case: E0115-P4
+// spec: R05 §1（决策 Q1=A 成对正例，对标 library/std/mod.jn）：.jni 与 .jn 声明相同的 pub import 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+pub import case.sub
+pub import case.sub.{a, b}
+pub fn good() -> i64 {
+  val r: i64 = a() + b()
+  assert(r == 42)
+  return r
+}

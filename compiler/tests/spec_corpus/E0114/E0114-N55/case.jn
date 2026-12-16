@@ -1,0 +1,9 @@
+// case: E0114-N55
+// spec: R05 §1（Q1=A）：配对自由函数类型形参改名（T -> U）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn id<U>(x: U) -> U { return x }

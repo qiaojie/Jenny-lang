@@ -1,12 +1,5 @@
 module std.fs
 
-pub error FsError {
-  NotFound = "file or directory not found",
-  PermissionDenied = "permission denied",
-  InvalidData = "invalid UTF-8 data",
-  IoFailed = "filesystem I/O failed",
-}
-
 pub fn read_to_string(path: str) -> String ! FsError {
   if path.is_empty() {
     raise FsError.NotFound

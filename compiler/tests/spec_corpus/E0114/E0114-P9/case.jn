@@ -1,5 +1,5 @@
 // case: E0114-P9
-// spec: P-32 #8A：配对 .jni/.jn 重述约束别名顺序不同及函数签名别名/展开形混写均一致，jrt 真执行并断言值
+// spec: R05 §1（P-32 #8A / Q4=4A）：配对函数签名一侧写约束别名 EH 一侧写展开形 Eq + Hash 均一致（不重述 type EH），jrt 真执行并断言值
 // expect: -
 // mode: run
 // milestone: M5
@@ -8,7 +8,6 @@
 // 函数签名一侧写别名一侧写展开形（<T: EH> vs <T: Eq + Hash>）均一致
 module case
 
-type EH = Hash + Eq
 
 pub fn check<T: Eq + Hash>(a: T, b: T) -> bool {
   return a == b && a.hash() == b.hash()

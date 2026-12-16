@@ -960,7 +960,6 @@ make_item(5).v => 5
 \`\`\`
 `;
   const jn = `
-pub struct Item { pub v: i64 }
 impl Item {
   pub fn get_v(self) -> i64 { return self.v }
 }
@@ -1995,9 +1994,17 @@ fn f_gc_ptr_eq(a: gc Node, b: gc Node) -> i64 {
   const tmpDir = mkdtempSync(join(tmpdir(), "jenny-d406-xmod-"));
   try {
     const manifest = `[package]\nname = "pk"\nversion = "0.1.0"\n`;
-    const mKey = `
+    const mKeyJni = `\`\`\`jenny_decl
 module pk.mkey
 pub struct Key { pub k: i64 }
+impl Key {
+  @operator("==")
+  pub fn same(self, o: Key) -> bool
+}
+\`\`\`
+`;
+    const mKey = `
+module pk.mkey
 impl Key {
   @operator("==")
   pub fn same(self, o: Key) -> bool { return self.k == o.k }
@@ -2015,6 +2022,7 @@ fn f_xmod_outer_eq(a: Outer, b: Outer) -> i64 {
 }
 `;
     writeFileSync(join(tmpDir, "Tapestry.toml"), manifest, "utf8");
+    writeFileSync(join(tmpDir, "mkey.jni"), mKeyJni, "utf8");
     writeFileSync(join(tmpDir, "mkey.jn"), mKey, "utf8");
     writeFileSync(join(tmpDir, "main.jn"), mMain, "utf8");
     const u: Unit = {
@@ -2022,6 +2030,7 @@ fn f_xmod_outer_eq(a: Outer, b: Outer) -> i64 {
       corpus: "spec_corpus",
       src: tmpDir,
       files: [
+        { name: "mkey.jni", text: mKeyJni },
         { name: "mkey.jn", text: mKey },
         { name: "main.jn", text: mMain },
       ],

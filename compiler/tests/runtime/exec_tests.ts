@@ -5076,11 +5076,98 @@ fn main() -> i64 {
   assert.equal(oU23.kind, "illtyped", `Vec<(u8, u8)> 推入 (i64, i64) 必报 illtyped，实际 ${oU23.kind}: ${oU23.detail}`);
 
   // 4) 跨模块限定泛型别名（mod/case.jn:qualified_generic_alias）与配对 .jni/.jn（pair/，含 D314 galias）
-  const accBase = resolve(import.meta.dirname, "../../../docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes");
-  const modRun = runJennyInProcess(["run", join(accBase, "mod/case.jn"), "--fn", "qualified_generic_alias"]);
-  assert.equal(modRun.status, 0, `mod/case.jn:qualified_generic_alias 应 pass：${modRun.stdout}\n${modRun.stderr}`);
-  const pairRun = runJennyInProcess(["run", join(accBase, "pair/case.jni")]);
-  assert.equal(pairRun.status, 0, `pair/case.jni 7/7 应全 pass：${pairRun.stdout}\n${pairRun.stderr}`);
+  // 历史归档探针 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes 只读，此处在临时目录按 R05 §1 Q4/Q6 构造等价夹具
+  const accTmp = mkdtempSync(join(tmpdir(), "jenny-d314-slot-tags-"));
+  try {
+    const modDir = join(accTmp, "mod");
+    const pairDir = join(accTmp, "pair");
+    mkdirSync(modDir, { recursive: true });
+    mkdirSync(pairDir, { recursive: true });
+    writeFileSync(join(modDir, "Tapestry.toml"), '[package]\nname = "case"\nversion = "0.1.0"\n');
+    writeFileSync(
+      join(modDir, "units.jni"),
+      "```jenny_decl\nmodule case.units\npub type Meters = i64\npub type G<T> = (T, i64)\npub struct Pt { pub x: u8, pub y: f64, pub t: (i64, u16) }\npub fn mk(a: i32) -> Meters\npub fn widen(a: u16) -> u64\npub fn mkg(a: (i32, i32)) -> G<i64>\n```\n",
+    );
+    writeFileSync(
+      join(modDir, "units.jn"),
+      "module case.units\npub fn mk(a: i32) -> Meters { return a }\npub fn widen(a: u16) -> u64 { return a }\npub fn mkg(a: (i32, i32)) -> G<i64> { return a }\n",
+    );
+    writeFileSync(
+      join(modDir, "units2.jni"),
+      "```jenny_decl\nmodule case.units2\npub type Meters = u8\npub struct Pt { pub x: f64, pub y: u8 }\npub fn mk(a: u8) -> Meters\n```\n",
+    );
+    writeFileSync(
+      join(modDir, "units2.jn"),
+      "module case.units2\npub fn mk(a: u8) -> Meters { return a }\n",
+    );
+    writeFileSync(
+      join(modDir, "case.jn"),
+      [
+        "module case",
+        "import case.units",
+        "import case.units2",
+        "import case.units.{Meters, Pt}",
+        "type M2 = units.Meters",
+        "fn qualified_generic_alias() -> i64 {",
+        "  val a: (i32, i32) = (1, 2)",
+        "  var t: units.G<i64> = units.mkg(a)",
+        "  t.p0 = 5000000000",
+        "  return if t.p0 == 5000000000 { 1 } else { 0 }",
+        "}",
+      ].join("\n") + "\n",
+    );
+    writeFileSync(join(pairDir, "Tapestry.toml"), '[package]\nname = "case"\nversion = "0.1.0"\n');
+    writeFileSync(
+      join(pairDir, "case.jni"),
+      [
+        "```jenny_decl",
+        "module case",
+        "pub type G<T> = (T, i64)",
+        "pub struct Gauge {",
+        "  pub v: u8",
+        "  pub t: (i64, u16)",
+        "  invariant self.v != 7",
+        "}",
+        "pub fn grow<T: i32 | i64>(x: T) -> T",
+        "pub fn gauge(a: u8) -> u64",
+        "pub fn tw(x: u16) -> u32",
+        "pub fn clo(x: i32) -> i64",
+        "pub fn wide_t(a: i32) -> i64",
+        "pub fn galias(a: i32) -> i64",
+        "```",
+        "",
+        "```jenny_test",
+        "grow(1) => 2",
+        "grow(4999999999) => 5000000000",
+        "gauge(250) => 253",
+        "tw(30000) => 60000",
+        "clo(3) => 5000000003",
+        "wide_t(2) => 5000000002",
+        "galias(2) => 5000000002",
+        "```",
+      ].join("\n") + "\n",
+    );
+    writeFileSync(
+      join(pairDir, "case.jn"),
+      [
+        "module case",
+        "trait Twice { fn twice(self) -> Self }",
+        "impl Twice for u16 { fn twice(self) -> u16 { return self * 2 } }",
+        "pub fn grow<T: i32 | i64>(x: T) -> T { var y: T = x; y = y + 1; return y }",
+        "pub fn gauge(a: u8) -> u64 { val sm: (i32, u8) = (1, 2); var g: Gauge = Gauge { v: a, t: sm }; g.v = g.v + 3; g.t.p0 = 5000000000; g.t.p1 = 65535; val r: u64 = g.v; return r }",
+        "pub fn tw(x: u16) -> u32 { return x.twice() }",
+        "pub fn clo(x: i32) -> i64 { val f = fn(y: i32) -> i64 { return y }; return f(x) + 5000000000 }",
+        "pub fn wide_t(a: i32) -> i64 { var t: (i64, i64) = (a, a); t.p0 = 5000000000; return t.p0 + t.p1 }",
+        "pub fn galias(a: i32) -> i64 { val sm: (i32, i32) = (a, a); var t: G<i64> = sm; t.p0 = 5000000000; return t.p0 + t.p1 }",
+      ].join("\n") + "\n",
+    );
+    const modRun = runJennyInProcess(["run", join(modDir, "case.jn"), "--fn", "qualified_generic_alias"]);
+    assert.equal(modRun.status, 0, `mod/case.jn:qualified_generic_alias 应 pass：${modRun.stdout}\n${modRun.stderr}`);
+    const pairRun = runJennyInProcess(["run", join(pairDir, "case.jni")]);
+    assert.equal(pairRun.status, 0, `pair/case.jni 7/7 应全 pass：${pairRun.stdout}\n${pairRun.stderr}`);
+  } finally {
+    rmSync(accTmp, { recursive: true, force: true });
+  }
 });
 
 // ---- S2.4-3 T15 退役回归与 GC 托管堆端到端测试 --------------------------------------
@@ -7277,7 +7364,7 @@ test("D324 导入闭包与根包锚点 CLI：同包/跨包/依赖测试区拦截
     const a7Jn = join(d7, "a/pkg.jn");
     writeFileSync(a7Jn, "module a\npub fn add2(k: i64) -> i64 { return k + 2 }\n");
     const m7Jn = join(d7, "main.jn");
-    writeFileSync(m7Jn, "import a\npub fn f() -> i64 { return a.add2(40) }\ntest \"ok\" { assert(f() == 42) }\n");
+    writeFileSync(m7Jn, "import a\nfn f() -> i64 { return a.add2(40) }\ntest \"ok\" { assert(f() == 42) }\n");
     const r7Run = cli(["run", m7Jn, "--json"]);
     assert.equal(r7Run.status, 0, r7Run.out);
     const j7Run = JSON.parse(r7Run.stdout) as RunJson;
@@ -8580,14 +8667,16 @@ fn main() -> i64 {
       `[package]\nname = "pk_rework_a2"\n\n[modules]\ngl = { path = "gl.jn", vis = "pkg" }\nmain = { path = "main.jn", vis = "pkg" }\n`,
     );
     writeFileSync(
+      join(tmpDir, "gl.jni"),
+      "```jenny_decl\nmodule gl\npub struct Node { pub v: i64 }\npub fn eat(own x: gc Node) -> i64\npub struct Mk { pub k: i64 }\nimpl Mk {\n  pub fn build(own x: gc Node) -> i64\n}\n```\n",
+    );
+    writeFileSync(
       join(tmpDir, "gl.jn"),
       `module gl
-pub struct Node { pub v: i64 }
 pub fn eat(own x: gc Node) -> i64 {
   val t: gc Node = new gc Node { v: 0 }
   return x.v + t.v
 }
-pub struct Mk { pub k: i64 }
 impl Mk {
   pub fn build(own x: gc Node) -> i64 {
     val t: gc Node = new gc Node { v: 0 }
@@ -11553,10 +11642,12 @@ test("P-38 Q16 返工锁死：K04 模块限定（a.keep(m)[0]+m[1]、a.poke(mut 
   try {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
     writeFileSync(
+      join(dir, "a.jni"),
+      "```jenny_decl\nmodule case.a\npub trait Bump { fn bump(mut self, k: i64) -> i64 }\npub struct Cnt { pub x: i64 }\nimpl Bump for Cnt { fn bump(mut self, k: i64) -> i64 }\npub fn keep(m: mut []i64) -> mut []i64\npub fn fill(m: mut []i64, x: i64)\npub fn poke(d: mut dyn Bump) -> i64\n```\n",
+    );
+    writeFileSync(
       join(dir, "a.jn"),
       `module case.a
-pub trait Bump { fn bump(mut self, k: i64) -> i64 }
-pub struct Cnt { pub x: i64 }
 impl Bump for Cnt { fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x } }
 pub fn keep(m: mut []i64) -> mut []i64 { return m.slice_mut(0, 1) }
 pub fn fill(m: mut []i64, x: i64) { var i: i64 = 0; while i < m.len() { m[i] = x; i = i + 1 } }
@@ -11568,7 +11659,7 @@ pub fn poke(d: mut dyn Bump) -> i64 { return d.bump(3) }
       casePath,
       `module case
 import case.a
-pub fn good() -> i64 {
+fn good() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(1)
   v.push(2)

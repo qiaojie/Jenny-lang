@@ -1,0 +1,27 @@
+// case: E0114-P32
+// spec: R05 §1（Q2=2B 正例）：配对函数契约仅写在 .jni（不报 E0108/E0114），仅存于 .jn 的私有函数可自由写 requires/ensures
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+fn priv_add(a: i64, b: i64) -> i64
+  requires a >= 0
+  ensures result == a + b
+{
+  return a + b
+}
+
+impl Counter {
+  pub fn bump(mut self) -> i64 {
+    self.n = self.n + 1
+    return self.n
+  }
+}
+
+pub fn good() -> i64 {
+  var c: Counter = Counter { n: 5 }
+  val r: i64 = priv_add(c.bump(), 5)
+  assert(r == 11)
+  return r
+}

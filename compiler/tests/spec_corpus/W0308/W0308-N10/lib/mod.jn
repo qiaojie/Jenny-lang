@@ -1,2 +1,1 @@
 module lib
-pub struct Wrap<T: NonView> { pub items: Vec<T> }

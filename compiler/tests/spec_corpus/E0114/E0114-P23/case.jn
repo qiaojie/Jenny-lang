@@ -9,9 +9,9 @@ impl Gt for Holder {
   type Item = str
   fn get(self) -> Holder.Item { return self.s }
 }
-impl<U: TrivialCopy> Gt for Box2<U> {
-  type Item = U
-  fn get(self) -> U { return self.v }
+impl<T: TrivialCopy> Gt for Box2<T> {
+  type Item = T
+  fn get(self) -> T { return self.v }
 }
 pub fn free_h(h: Holder) -> str { return h.get() }
 pub fn free_b(b: Box2<i64>) -> i64 { return b.get() }

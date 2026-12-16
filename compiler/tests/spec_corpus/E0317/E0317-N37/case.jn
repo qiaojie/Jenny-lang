@@ -1,0 +1,11 @@
+// case: E0317-N37
+// spec: R05 §1（Q4=4A，原 E0114-N18 归位）：重述 enum（多出变体 C）报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+enum E { A, B, C }
+pub fn f(e: E) -> i64 { return 1 }
+

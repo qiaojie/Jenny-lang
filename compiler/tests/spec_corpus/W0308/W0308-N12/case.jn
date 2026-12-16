@@ -5,9 +5,6 @@
 // milestone: M5
 
 module case
-pub struct Ctrl {
-  pub cb: gc? fn() -> void,
-}
 pub fn wire(c: gc Ctrl) -> void {
   c.cb = new gc fn[copy c]() -> void { return }
 }

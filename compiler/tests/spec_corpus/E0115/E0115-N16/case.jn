@@ -1,0 +1,10 @@
+// case: E0115-N16
+// spec: R05 §1（决策 Q1=A）：配对模块 .jn 声明仅在 .jn 出现的整模块 pub import 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pub import case.sub
+pub fn good() -> i64 { return sub.h() }

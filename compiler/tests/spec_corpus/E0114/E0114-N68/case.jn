@@ -1,0 +1,9 @@
+// case: E0114-N68
+// spec: R05 §1（D497 TypeRef + TypeArray 可空位置）：heap? [4]i64 vs heap [4](i64?) 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn f(x: heap [4](i64?)) -> i64 { return 0 }

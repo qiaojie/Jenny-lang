@@ -1,0 +1,10 @@
+// case: E0114-N64
+// spec: R05 §1（Q3=A）：配对函数 async 修饰符不一致（.jni async fn vs .jn fn）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn fetch() -> i64 { return 1 }

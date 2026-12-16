@@ -6,10 +6,6 @@
 
 module case
 
-struct S {
-  pub a: i64,
-  priv_b: i64,
-}
 fn local_helper(x: i64) -> i64 { return x + 1 }
 pkg fn pkg_fn() -> i64 { return 10 }
 pub fn good() -> i64 {

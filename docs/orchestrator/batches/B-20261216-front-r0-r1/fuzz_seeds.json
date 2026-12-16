@@ -47,6 +47,12 @@
       "task_id": "T-20261216-front-r1-1-pkg-jni-stubs",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-16T15:37:55.246Z"
+    },
+    {
+      "seed": 889837007,
+      "task_id": "T-20261216-front-r1-2-r05-checks-d497",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-16T16:40:00.000Z"
     }
   ]
 }

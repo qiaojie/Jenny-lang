@@ -1,0 +1,12 @@
+// case: E0317-N50
+// spec: R05 §1（Q4=4A，取代 D196/D197）：.jn 完全一致重述 .jni 的 pub struct / enum / error 一律报 E0317 且不叠报 E0115
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 的反例，不执行
+
+module case
+pub struct S { pub n: i64 }
+pub enum E { A(i64), B }
+pub error Err { Bad }
+pub fn good() -> i64 { return 1 }

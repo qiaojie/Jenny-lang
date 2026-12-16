@@ -119,7 +119,7 @@ test("反射遍历跳过 ty：.jni 的 trait 契约没挂 ty、.jn 的 impl 契�
   // 同 E0507-P3 的关系：`x >= 1` 与 `x > 0` 在整数域等价；relBound 的左值键由 keyOf 求出。
   // 配对 .jni 里的 trait 不进 .jn 的表达式定型：先检查 .jn 时，trait 契约上还没有 ty，impl 侧的 `x` 带 ty
   const jni = "```jenny_decl\npub trait Validator {\n  fn check(x: i64) -> bool\n    requires x > 0\n}\npub struct MyVal { k: i64 }\n```\n";
-  const jn = "pub struct MyVal { k: i64 }\nimpl Validator for MyVal {\n  fn check(x: i64) -> bool requires x >= 1 { return x > 0 }\n}\n";
+  const jn = "impl Validator for MyVal {\n  fn check(x: i64) -> bool requires x >= 1 { return x > 0 }\n}\n";
   const r = check([{ name: "m.jn", text: jn }, { name: "m.jni", text: jni }]);
   assert.equal(r.verdict, "accepted", `不应报错：${r.codes.join(",")}`);
 });

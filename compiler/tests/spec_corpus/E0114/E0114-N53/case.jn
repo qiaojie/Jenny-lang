@@ -1,0 +1,11 @@
+// case: E0114-N53
+// spec: R05 §1（Q1=A，与 E0114-P4 成对同构）：配对固有 impl 类型形参改名（T -> U）报 E0114，不误报 E0115
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl<U> W<U> {
+  pub fn get(self) -> U { return self.v }
+}
