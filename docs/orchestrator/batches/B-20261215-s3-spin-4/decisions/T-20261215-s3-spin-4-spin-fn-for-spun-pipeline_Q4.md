@@ -1,15 +1,15 @@
 # T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · 决策单 Q4：健全性红线 · 第 2 轮验收仍有健全性缺陷（2 个）
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261215-s3-spin-4
 - 任务：T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · 第 2 轮验收仍有健全性缺陷（2 个）
-- 当前阶段：ACCEPTING（独立验收与对齐基准）
-- 分支与最新提交：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline @ 2622b590
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline @ 3fa52ef8
 
 ## 2. 完整背景与具体现象
 
@@ -42,4 +42,6 @@ F14：多级关联投影 T.It.Item 每一级都按约束 trait 消歧（h40、�
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md，评审记录见同目录 2026-12-16_s3_spin_4_rework2_design_review.md，请随本单提交并写入任务日志）。用户裁定 R5=A（2026-12-16）：pub/pkg @spin fn 模板内裸头静态关联成员（如 Box.ps()）采用两阶段 E0521 精确检查——定义处全部候选不可见立报 E0521，公私候选并存时定义处放行、实例化后对所有带 inst.callee.fn 的节点（含嵌套 @spin fn 与 @operator）复查可见性报 E0521；同批修订 R19 §5.3 与 R15 E0521 条文并跑 diag-sync；decl_index.ts constMethodBodies 不扩本单，在日志需留意事项登记待核查。请严格按设计卡 v3 全量实施：先在 3fa52ef84 上建探针锁绿（R10 8形态+N1）与跑红（h32-h42+R1/R3-R9/N2），改后原67格+新增探针全过，在导出副本自证击杀 MB1/MB3/MB6/MB8，订正日志 §16.1 实测行数与首轮 F4 修法性质，逐号回填 FC-R1a～FC-R8 文件:行号。
+- 拍板人：human，2026-12-16 09:12:38 +09:00

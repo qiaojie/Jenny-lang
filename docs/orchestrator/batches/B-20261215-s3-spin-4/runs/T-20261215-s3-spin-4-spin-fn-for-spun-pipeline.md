@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：2622b590
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：3fa52ef8
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 8h58m（Agent 4h52m + 测试 4h5m）；消耗：agy 6.55M · claude 14.46M ($14.54)
 
 ## 状态迁移
@@ -30,6 +30,7 @@
 | 2026-12-16 02:52:55 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 86a9c518 |
 | 2026-12-16 02:53:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
 | 2026-12-16 03:58:13 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q4.md |
+| 2026-12-16 09:12:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md，评审记录见同目录 2026-12-16_s3_spin_4_rework2_design_review.md，请随本单提交并写入任务日志）。用户裁定 R5=A（2026-12-16）：pub/pkg @spin fn 模板内裸头静态关联成员（如 Box.ps()）采用两阶段 E0521 精确检查——定义处全部候选不可见立报 E0521，公私候选并存时定义处放行、实例化后对所有带 inst.callee.fn 的节点（含嵌套 @spin fn 与 @operator）复查可见性报 E0521；同批修订 R19 §5.3 与 R15 E0521 条文并跑 diag-sync；decl_index.ts constMethodBodies 不扩本单，在日志需留意事项登记待核查。请严格按设计卡 v3 全量实施：先在 3fa52ef84 上建探针锁绿（R10 8形态+N1）与跑红（h32-h42+R1/R3-R9/N2），改后原67格+新增探针全过，在导出副本自证击杀 MB1/MB3/MB6/MB8，订正日志 §16.1 实测行数与首轮 F4 修法性质，逐号回填 FC-R1a～FC-R8 文件:行号。 |
 
 ## 主控实测
 
