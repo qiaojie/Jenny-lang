@@ -1,0 +1,3 @@
+module case
+import std.math
+fn main() -> i64 { return math.abs_i64(-3) }

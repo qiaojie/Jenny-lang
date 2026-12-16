@@ -1,0 +1,3 @@
+module case
+import case.fac
+fn main() -> i64 { return fac.h() }

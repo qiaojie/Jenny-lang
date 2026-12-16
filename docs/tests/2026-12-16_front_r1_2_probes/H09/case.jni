@@ -1,0 +1,12 @@
+```jenny_decl
+module case
+pub trait Tr {
+  fn g(self, n: i64) -> i64
+    requires n > 0
+}
+pub struct S { pub x: i64 }
+impl Tr for S {
+  fn g(self, n: i64) -> i64
+}
+pub fn f() -> i64
+```

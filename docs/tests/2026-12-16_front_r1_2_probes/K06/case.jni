@@ -1,0 +1,8 @@
+```jenny_decl
+module case
+pub struct S { pub x: i64 }
+pub trait T { fn m(self) -> i64 mask [Unsafe] }
+impl S { pub fn g(self) -> i64 mask [Lock] }
+pub fn f() -> i64 mask [Unsafe]
+pub const fn c() -> i64 mask [Lock]
+```

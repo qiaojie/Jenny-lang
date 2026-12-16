@@ -1,0 +1,2 @@
+module dep
+pub fn h() -> i64 { return 1 }

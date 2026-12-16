@@ -1,0 +1,2 @@
+module case
+impl<T: TrivialCopy> W<T> { pub fn m<V: TrivialCopy>(self, u: V) -> V { return u } }
