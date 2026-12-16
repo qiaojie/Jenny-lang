@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
-| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
+| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
@@ -25,6 +25,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261216-front-r0-ledger-stdmath | R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e：本单 T-20261216-front | 低 | 已处理 | [issues/T-20261216-front-r0-ledger-stdmath.md](issues/T-20261216-front-r0-ledger-stdmath.md) | — |
 | P02 | T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐，：本单 T-20261216-front | 中 | 已处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
+| P03 | T-20261216-front-r1-1-pkg-jni-stubs | 验收线退回（含健全性缺陷 1 个，自主返工）：修复 F1：.jni 内的循环规约（trait 默认体的 invariant / decreases）必须按完整效 | 高 | 待处理 | [issues/T-20261216-front-r1-1-pkg-jni-stubs.md](issues/T-20261216-front-r1-1-pkg-jni-stubs.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -123,6 +124,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 36606792 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-front-r1-1-pkg-jni-stubs。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 24s
 - **相关产出**：提交 `a9a42de6`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-16 22:37:57 +09:00）
+
+- **做了什么**：这一步给 623 个测试文件补了配套的蓝图文件，并按您的批准修了一个编译器误报。补文件的部分我用自己的脚本逐项核对过，没有丢内容，也没有改变测试结果。问题在误报的修法：它让编译器检查蓝图文件时跳过了一部分实现代码，结果蓝图里的循环条件如果调用了有副作用的函数，以前会报错，现在会悄悄放行。原因已经查清，我在临时副本里试过一个很小的改法，可以同时消除误报和漏报，所以退回实施线改一轮。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 26m16s · 测试耗时 4m42s · Token 3.01M（in 42 / out 40.4k / think 10.5k / cache 2.77M） · $2.96 · 33 轮
+- **相关产出**：提交 `ba4ea57a` · [docs/tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance.md](../../../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance.md) · [docs/tests/2026-12-16_front_r1_1_probes/README.md](../../../tests/2026-12-16_front_r1_1_probes/README.md)（共 56 个探针文件） · [docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs](../../../tests/2026-12-16_front_r1_1_probes/run_probes.mjs) · [docs/handoff/T-20261216-front-r1-1-pkg-jni-stubs.md](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -144,9 +151,9 @@
 
 #### T-20261216-front-r1-1-pkg-jni-stubs · 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h37m（Agent 40m36s + 测试 56m35s）
-- **累计 Token 与费用**：agy 766.2k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h8m（Agent 1h6m + 测试 1h1m）
+- **累计 Token 与费用**：agy 766.2k · claude 3.01M ($2.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md) · [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [详细流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md)
 - **需你留意的任务事项（共 3 项）**：
   - 新登记并根治基线缺陷 D498（docs/ledger/compiler.md#d498，状态待验收）：按用户决策 Q1 选 A 在 compiler/src/verify/effect_inferencer.ts 抽取唯一守卫 isUncoveredEntryNode，消除配对模块双侧检查（checkPairedSide 与直检 .jni）下未覆盖入口 .jn 函数体因缺 instByPos 触发 FC-5 假报 E0204，补齐独立包双方向正反例锁且 patch_census 净增为 0。
