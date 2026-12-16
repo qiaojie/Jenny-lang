@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
+| T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline | [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -216,6 +216,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md](decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md)
+
+#### 步骤 26：返工修改（第 3 轮）（2026-12-16 12:56:38 +09:00）
+
+- **做了什么**：返工第 3 轮已按 Q5=A 与 Q6=A 决策全部实施并自检通过：彻底修好配对 .jni/.jn 泛型形参改名与互换、蓝图契约按位重绑定（含捕获与长度失配失败关闭）、阶段 2 私有关联常量与 StructDecl 常量 E0521、以及复合类型括号化与函数类型错误规格实例键消歧，同时认可并同步了 E0104-N2 补齐的 E0115 期望。最终 89 个独立留出探针、32 项专项测试、C99 64/32 双端对拍、verify 52/52 与 3602 条语料五遍交叉核验均全绿通过，patch_census 七列全零增量，已就绪交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m59s · 测试耗时 36m26s · Token 74.5k（in 59.3k / out 15.2k / think 4.7k / cache 4.04M） · 9 轮
+- **相关产出**：提交 `70f7940d` · [docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [docs/handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -223,11 +229,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · S3-Spin-4：@spin fn<T>、@spin for $k、@spin error、.spun/ 两阶段管线与 R19 收口
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 11h40m（Agent 6h53m + 测试 4h46m）
-- **累计 Token 与费用**：agy 8.36M · claude 20.99M ($19.40)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 12h28m（Agent 7h5m + 测试 5h23m）
+- **累计 Token 与费用**：agy 8.43M · claude 20.99M ($19.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [交接单](../../../handoff/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) · [详细流水](runs/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md)
-- **需你留意的任务事项（共 16 项）**：
+- **需你留意的任务事项（共 19 项）**：
   - 按 Q1 选 A 拍板在普通函数内开放常量区间 @spin for $k 展开，并按核对线意见订正了设计卡 §8 第 5 条关于 p19 宿主的描述。
   - 同批订正了 P-30 提案两处旧措辞：§3.4.3 跨层遮蔽码号由旧号 E0111 改为现行 E0316，F.6 #5 旧报码描述由 E0109 改为 E0105。
   - 历史探针 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn 因 @spin error 正式可解析，预期报错由 E0105 转为未声明名 E0347（已在 impact-predict 登记，impact_scan 预期外变化为 0）。
@@ -244,6 +250,9 @@
   - 按用户决策 Q4 口径，本单不扩展 decl_index.ts 中 constMethodBodies 的建键方式，已在任务日志需留意事项登记为后续待核查项。
   - 结构设计卡 v3 与验收线独立评审记录已随代码提交 35c3eb45c 入库，并订正任务日志 §16.1 的 spin_weaver.ts 实测行数（首轮 2850 / 返工 1 3232 / 返工 2 3563）与首轮 F4 修法性质，同时逐号回填 FC-R1a～FC-R8 精确行号。
   - 因本单累计触及 E16X_FULL_TRIGGERS 敏感文件，已在验证态 35c3eb45c 额外完成 spec_corpus --cross-check（3598 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
+  - 按 Q5 严守 @spin fn 边界，单外三项登记于任务日志留待后续排期：台账 D493（基线普通 fn 蓝图契约按名错绑）、type_subst.ts#buildTraitContractRebindOptions 未写方法级 const 形参进 paramRename、blueprint_signature.ts 自身 ser（约 :214/:222）对 []i64? 的序列化歧义。
+  - 按 Q6=A 认可 F17 消除 canonicalImplTargetKey 可空切片碰撞后由 blueprint_signature.ts#implKeyOf 同源补齐的 E0115，已更新 E0104-N2/case.jn 期望为 E0104, E0115 并在任务日志 impact-predict 登记 E0104-N2/{case.jn,case.jni}（impact_scan 预期外变化 0）。
+  - 如实更正 MB3 撤回变异口径：spin_template_tests.ts Test 26 直接单测 findUnwovenSpinSites 辅助函数，check.ts 内的未编织断言属编译器内部防御性不变量，不表述为外部源码端到端击杀。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】完整变异一轮（11 刀，每刀跑专项测试、相关语料和 42 格探针）实测约 32 分钟，主要耗时在逐格起进程。
 <!-- ORCH:END:human_summary -->

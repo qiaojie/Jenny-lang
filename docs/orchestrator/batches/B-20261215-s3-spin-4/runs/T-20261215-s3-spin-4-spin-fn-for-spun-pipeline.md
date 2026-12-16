@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：749a7dad
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 11h40m（Agent 6h53m + 测试 4h46m）；消耗：agy 8.36M · claude 20.99M ($19.40)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：f21beb25
+- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 12h28m（Agent 7h5m + 测试 5h23m）；消耗：agy 8.43M · claude 20.99M ($19.40)
 
 ## 状态迁移
 
@@ -37,11 +37,12 @@
 | 2026-12-16 11:31:26 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q5：选 A，续跑（→ IMPLEMENTING）；已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_review.md）吸收 B1～B3 统一蓝图视图修法与全部 10 条随单订正，落盘第 3 轮返工修复卡 v2 终稿（docs/plan/2026-12-16_s3_spin_4_rework3_scope_audit_and_fix.md，请随本单提交并写入任务日志）。用户裁定（2026-12-16）：严守本单边界，只修 @spin fn（S7/S8/F15/F16/F17 + B1～B3 + 随单订正 #1～#10），D493 与单外两项（buildTraitContractRebindOptions 常量形参、blueprint_signature ser []i64? 歧义）不扩本单、写入日志需留意事项。请严格按修复卡 v2 实施：先在 98e10a20e 上建齐 h43-h49 + B1～B3 跨模块红灯用例 + 随单订正 #2/#3/#4/#5/#6/#9 用例确认红灯，改后 89/89 旧探针与全部新增用例全过，S7/S8 进 c99_diff，MB3 如实锁定或订正口径，跑全量 verify 52/52 与 spec_corpus --cross-check，回填 FC-R9～FC-R11 实测行号，一次性收官！ |
 | 2026-12-16 12:07:09 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（UNEXPECTED_IMPACT）；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md |
 | 2026-12-16 12:08:05 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q6：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-16 12:56:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 70f7940d |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 7m53s；合计 7m53s
-- verify：预测外影响(exit 2) @17747af9（第 1 次，473.3s）
+- 自检分步耗时：preflight 7m42s · regress 28m43s · regress --catalog 0s；合计 36m25s
+- verify：通过 @e01385f1（第 1 次，2185.9s；regress 52/52）
 - 预检分步耗时：preflight 23s · regress --catalog 0s；合计 23s
 - preflight：退出码 0；regress 52/52（复用 35c3eb45）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -70,6 +71,9 @@
 - 按用户决策 Q4 口径，本单不扩展 decl_index.ts 中 constMethodBodies 的建键方式，已在任务日志需留意事项登记为后续待核查项。
 - 结构设计卡 v3 与验收线独立评审记录已随代码提交 35c3eb45c 入库，并订正任务日志 §16.1 的 spin_weaver.ts 实测行数（首轮 2850 / 返工 1 3232 / 返工 2 3563）与首轮 F4 修法性质，同时逐号回填 FC-R1a～FC-R8 精确行号。
 - 因本单累计触及 E16X_FULL_TRIGGERS 敏感文件，已在验证态 35c3eb45c 额外完成 spec_corpus --cross-check（3598 条 × 5 遍 + CLI 抽检 16 条差异 0）与仓库 .spun/ 零残留核验。
+- 按 Q5 严守 @spin fn 边界，单外三项登记于任务日志留待后续排期：台账 D493（基线普通 fn 蓝图契约按名错绑）、type_subst.ts#buildTraitContractRebindOptions 未写方法级 const 形参进 paramRename、blueprint_signature.ts 自身 ser（约 :214/:222）对 []i64? 的序列化歧义。
+- 按 Q6=A 认可 F17 消除 canonicalImplTargetKey 可空切片碰撞后由 blueprint_signature.ts#implKeyOf 同源补齐的 E0115，已更新 E0104-N2/case.jn 期望为 E0104, E0115 并在任务日志 impact-predict 登记 E0104-N2/{case.jn,case.jni}（impact_scan 预期外变化 0）。
+- 如实更正 MB3 撤回变异口径：spin_template_tests.ts Test 26 直接单测 findUnwovenSpinSites 辅助函数，check.ts 内的未编织断言属编译器内部防御性不变量，不表述为外部源码端到端击杀。
 
 ## 流程摩擦
 
