@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261215-s3-spin-4
-- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：4c2afc8d
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 10h2m（Agent 5h33m + 测试 4h28m）；消耗：agy 7.88M · claude 14.46M ($14.54)
+- 工作分支：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline；最新提交：6521fb36
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 11h5m（Agent 6h26m + 测试 4h38m）；消耗：agy 7.88M · claude 20.99M ($19.40)
 
 ## 状态迁移
 
@@ -33,6 +33,7 @@
 | 2026-12-16 09:12:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；已按验收线复核 PASS_WITH_NOTES 确认结构设计卡 v3（docs/plan/2026-12-16_s3_spin_4_rework2_structural_design.md，评审记录见同目录 2026-12-16_s3_spin_4_rework2_design_review.md，请随本单提交并写入任务日志）。用户裁定 R5=A（2026-12-16）：pub/pkg @spin fn 模板内裸头静态关联成员（如 Box.ps()）采用两阶段 E0521 精确检查——定义处全部候选不可见立报 E0521，公私候选并存时定义处放行、实例化后对所有带 inst.callee.fn 的节点（含嵌套 @spin fn 与 @operator）复查可见性报 E0521；同批修订 R19 §5.3 与 R15 E0521 条文并跑 diag-sync；decl_index.ts constMethodBodies 不扩本单，在日志需留意事项登记待核查。请严格按设计卡 v3 全量实施：先在 3fa52ef84 上建探针锁绿（R10 8形态+N1）与跑红（h32-h42+R1/R3-R9/N2），改后原67格+新增探针全过，在导出副本自证击杀 MB1/MB3/MB6/MB8，订正日志 §16.1 实测行数与首轮 F4 修法性质，逐号回填 FC-R1a～FC-R8 文件:行号。 |
 | 2026-12-16 10:15:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3a574273 |
 | 2026-12-16 10:16:27 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline |
+| 2026-12-16 11:19:25 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md |
 
 ## 主控实测
 
@@ -40,13 +41,13 @@
 - verify：通过 @35c3eb45（第 1 次，1357.1s；regress 52/52）
 - 预检分步耗时：preflight 23s · regress --catalog 0s；合计 23s
 - preflight：退出码 0；regress 52/52（复用 35c3eb45）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 5m23s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 55s · fuzz --gc-fault 23s；合计 6m45s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 7m53s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 1m27s · fuzz --gc-fault 40s；合计 10m5s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 6312 个，预测外 0 处
-- fuzz：种子 1003334003，健全性缺陷 0/0
-- fuzz_gc_fault：种子 1003334004，健全性缺陷 0/0
-- regress --full：52/52（全量复用 PREFLIGHT 在 58c1b7c2 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 1003334005，健全性缺陷 0/0
+- fuzz_gc_fault：种子 1003334006，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 35c3eb45 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
