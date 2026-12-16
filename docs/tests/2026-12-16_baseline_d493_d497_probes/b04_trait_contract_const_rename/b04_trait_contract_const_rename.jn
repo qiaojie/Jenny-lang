@@ -1,0 +1,5 @@
+module b04_trait_contract_const_rename
+trait Tr { fn f<const A: isize>(self) -> isize requires A > 5 }
+struct S { v: i64 }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+pub fn main() -> i64 { val s = S { v: 1 }; assert(s.f<9>() == 9); return 0 }
