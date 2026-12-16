@@ -1,15 +1,15 @@
 # T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · 决策单 Q5：健全性红线 · 第 3 轮验收仍有健全性缺陷（2 个）
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261215-s3-spin-4
 - 任务：T-20261215-s3-spin-4-spin-fn-for-spun-pipeline · 第 3 轮验收仍有健全性缺陷（2 个）
-- 当前阶段：ACCEPTING（独立验收与对齐基准）
-- 分支与最新提交：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline @ 6521fb36
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline @ 98e10a20
 
 ## 2. 完整背景与具体现象
 
@@ -40,4 +40,6 @@ F17：canonicalImplTargetKey 区分“可空的切片”与“元素可空的切
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_review.md）吸收 B1～B3 统一蓝图视图修法与全部 10 条随单订正，落盘第 3 轮返工修复卡 v2 终稿（docs/plan/2026-12-16_s3_spin_4_rework3_scope_audit_and_fix.md，请随本单提交并写入任务日志）。用户裁定（2026-12-16）：严守本单边界，只修 @spin fn（S7/S8/F15/F16/F17 + B1～B3 + 随单订正 #1～#10），D493 与单外两项（buildTraitContractRebindOptions 常量形参、blueprint_signature ser []i64? 歧义）不扩本单、写入日志需留意事项。请严格按修复卡 v2 实施：先在 98e10a20e 上建齐 h43-h49 + B1～B3 跨模块红灯用例 + 随单订正 #2/#3/#4/#5/#6/#9 用例确认红灯，改后 89/89 旧探针与全部新增用例全过，S7/S8 进 c99_diff，MB3 如实锁定或订正口径，跑全量 verify 52/52 与 spec_corpus --cross-check，回填 FC-R9～FC-R11 实测行号，一次性收官！
+- 拍板人：human，2026-12-16 11:31:26 +09:00

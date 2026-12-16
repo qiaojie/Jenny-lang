@@ -276,3 +276,12 @@
   - **MB3：** 撤掉 `check.ts` 的未编织断言后，仓库测试仍全绿，与自报的“KILLED”不符。
 - **新登记台账：** `D493`（基线既有，普通 `fn` 的蓝图契约按名字错绑），与本单独立。
 - **返工要求：** 逐条清单见报告 §7。这是第三次出现“用名字代替实体身份”，编码前须列出编织器里所有按名字查找的表，并经用户确认。S7、S8 在前两轮提交上已存在，当时验收漏测。
+
+---
+
+## 人工决策记录（Q5：第 3 轮验收仍有健全性缺陷（2 个））
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 已按验收线快审意见（docs/plan/2026-12-16_s3_spin_4_rework3_design_review.md）吸收 B1～B3 统一蓝图视图修法与全部 10 条随单订正，落盘第 3 轮返工修复卡 v2 终稿（docs/plan/2026-12-16_s3_spin_4_rework3_scope_audit_and_fix.md，请随本单提交并写入任务日志）。用户裁定（2026-12-16）：严守本单边界，只修 @spin fn（S7/S8/F15/F16/F17 + B1～B3 + 随单订正 #1～#10），D493 与单外两项（buildTraitContractRebindOptions 常量形参、blueprint_signature ser []i64? 歧义）不扩本单、写入日志需留意事项。请严格按修复卡 v2 实施：先在 98e10a20e 上建齐 h43-h49 + B1～B3 跨模块红灯用例 + 随单订正 #2/#3/#4/#5/#6/#9 用例确认红灯，改后 89/89 旧探针与全部新增用例全过，S7/S8 进 c99_diff，MB3 如实锁定或订正口径，跑全量 verify 52/52 与 spec_corpus --cross-check，回填 FC-R9～FC-R11 实测行号，一次性收官！
+- **拍板人与时间：** human，2026-12-16 11:31:26 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md`
