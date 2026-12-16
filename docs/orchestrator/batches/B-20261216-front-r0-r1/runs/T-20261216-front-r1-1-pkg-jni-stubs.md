@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-front-r0-r1
-- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：912a0a6a
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261216-front-r1-1-pkg-jni-stubs；最新提交：389f4bc0
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 3h6m（Agent 1h32m + 测试 1h34m）；消耗：agy 1.44M · claude 5.20M ($4.25)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-12-16 23:18:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 265d83ec |
 | 2026-12-16 23:19:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-front-r1-1-pkg-jni-stubs |
 | 2026-12-16 23:37:17 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md |
+| 2026-12-16 23:42:24 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTargets补丁并补齐H10-H12常驻测试 |
 
 ## 主控实测
 

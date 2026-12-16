@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
-| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
+| T-20261216-front-r0-ledger-stdmath | 前端重构 R0：迁回 D493-D497 台账探针与修复 std.math max_i64 契约缺陷 | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261216-front-r0-ledger-stdmath | [交接单](../../../handoff/T-20261216-front-r0-ledger-stdmath.md) · [流水](runs/T-20261216-front-r0-ledger-stdmath.md) |
+| T-20261216-front-r1-1-pkg-jni-stubs | 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍 | T-20261216-front-r0-ledger-stdmath | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-front-r1-1-pkg-jni-stubs | [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md) |
 | T-20261216-front-r1-2-r05-checks-d497 | 前端重构 R1-2：R05 规范同步、Q1-Q4/Q6 检查器收紧、D497 根治与 std 清理 | T-20261216-front-r1-1-pkg-jni-stubs | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261216-front-r1-2-r05-checks-d497 | [交接单](../../../handoff/T-20261216-front-r1-2-r05-checks-d497.md) · [流水](runs/T-20261216-front-r1-2-r05-checks-d497.md) |
 <!-- ORCH:END:tasks -->
 
@@ -38,7 +38,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261216-front-r0-ledger-stdmath | 范围变更：R0 本单改动（std.math max_i64 契约修复、D493–D497 台账与 5 个复现探针迁回）已提交于 e | 已拍板 | 选 A：按推荐 | [decisions/T-20261216-front-r0-ledger-stdmath_Q1.md](decisions/T-20261216-front-r0-ledger-stdmath_Q1.md) |
 | Q02 | T-20261216-front-r1-1-pkg-jni-stubs | 预测外影响：前端重构 R1-1 已机械迁移全部包内测试夹具（新增 623 个 .jni、43 个入口去 pub、2 处 Q8 补齐， | 已拍板 | 选 A：按推荐 | [decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q1.md) |
-| Q03 | T-20261216-front-r1-1-pkg-jni-stubs | 健全性红线：返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10， | 待拍板 | — | [decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md) |
+| Q03 | T-20261216-front-r1-1-pkg-jni-stubs | 健全性红线：返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10， | 已拍板 | 选 A：按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTarg | [decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -150,6 +150,12 @@
 - **做了什么**：上一轮指出的漏报，在蓝图文件的接口声明部分已经修好，补测试文件的工作也仍然合格。但蓝图文件里还有一块专门写测试的区域，同样的问题在那里还在：循环条件调用了有副作用的函数，以前会报错，现在放行。原因是这次只给一个位置加了补查，没有从源头解决；我上一轮的返工说明也没点出测试区域，这一点我有责任。它不影响内存安全和程序运行，只影响以后做形式化验证时的可信度。我在临时副本里试过一个从源头解决的改法，效果正常，建议您选 A。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m5s · 测试耗时 4m44s · Token 2.19M（in 18 / out 18.0k / think 2.9k / cache 2.11M） · $1.29 · 12 轮
 - **相关产出**：提交 `912a0a6a` · [docs/tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md](../../../tests/2026-12-16_front_r1_1_pkg_jni_stubs_acceptance_rework.md) · [docs/tests/2026-12-16_front_r1_1_probes/README.md](../../../tests/2026-12-16_front_r1_1_probes/README.md)（共 38 个探针文件） · [docs/tests/2026-12-16_front_r1_1_probes/run_probes.mjs](../../../tests/2026-12-16_front_r1_1_probes/run_probes.mjs) · [docs/handoff/T-20261216-front-r1-1-pkg-jni-stubs.md](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md)
+
+#### 步骤 9：人工决策 Q2（选 A）（2026-12-16 23:42:24 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按复核报告§7结构修法：将.jni各段规约纯度检查推迟到两侧查完后统一用.jn遍完整效果集执行，删除bpSpecTargets补丁并补齐H10-H12常驻测试。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261216-front-r0-r1/decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md](decisions/T-20261216-front-r1-1-pkg-jni-stubs_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -171,7 +177,7 @@
 
 #### T-20261216-front-r1-1-pkg-jni-stubs · 前端重构 R1-1：包内无 .jni 测试夹具机械补齐 .jni 存根与逐例对拍
 
-- **结论**：当前等待你拍板（健全性红线：返工修好了首轮点名的全部写法，但同一根因在 .jni 的 jenny_test 段仍让 E0801 漏报（探针 H10，）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 3h6m（Agent 1h32m + 测试 1h34m）
 - **累计 Token 与费用**：agy 1.44M · claude 5.20M ($4.25)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-front-r1-1-pkg-jni-stubs.md) · [交接单](../../../handoff/T-20261216-front-r1-1-pkg-jni-stubs.md) · [详细流水](runs/T-20261216-front-r1-1-pkg-jni-stubs.md)
