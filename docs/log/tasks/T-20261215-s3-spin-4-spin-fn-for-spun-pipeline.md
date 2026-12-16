@@ -561,8 +561,74 @@
 
 ---
 
+## 18. 返工轮 3（按 Q5=A + 修复卡 v2 + Q6=A 收口 S7/S8/F15–F17、B1–B3 与随单订正 #1–#10）
+
+依据用户决策 **Q5 = A**（[`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md`](../../orchestrator/batches/B-20261215-s3-spin-4-spin-fn-for-spun-pipeline/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q5.md)）、**Q6 = A**（[`T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md`](../../orchestrator/batches/B-20261215-s3-spin-4-spin-fn-for-spun-pipeline/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md)）、第 3 轮返工修复卡 v2 终稿（[`2026-12-16_s3_spin_4_rework3_scope_audit_and_fix.md`](../../plan/2026-12-16_s3_spin_4_rework3_scope_audit_and_fix.md)）与快审记录（[`2026-12-16_s3_spin_4_rework3_design_review.md`](../../plan/2026-12-16_s3_spin_4_rework3_design_review.md)，两份文档已随本单入库），本轮严守 `@spin fn` 边界完成以下全部**根本解决**（零新增平行状态表、零临时补丁）：
+
+### 18.1 逐项根因修复与口径更正
+1. **S7 / F15 + B1～B3（`compiler/src/sema/spin_weaver.ts` —— 根本解决）**：
+   - 在 `collectTemplates` 中以 `rawImplFiles = Set([opts.core, ...opts.templateImplFiles].filter(!.endsWith(".jni")))` 精确区分原始 `.jn` 实现体与模块蓝图视图 `bpViewFilesForMod(mk)`（同模块有 `.jni` 取 `.jni`，跨模块配对依赖取合并后的 `dep.file`），并用 3 级来源排序（`0 = 原始 .jn`、`1 = 合并 dep.file`、`2 = .jni`）保证原始 `.jn` 永远胜出 `TemplateDef.fn` / `ownerImpl`（`FC-R9`），彻底根治 `mergePairedAst` 拼接头造成的跨模块配对泛型形参互换/改名错绑（`h43`–`h46`）；
+   - **B1**（统一蓝图契约收集）：首遍改扫全部 `bpViewFilesForMod(mk)`，记录 `{ contracts, bpFn, bpImpl, bpFile }` 进 `bpContractsByKey`，覆盖本地 `.jni` 与跨模块配对 `dep.file`；
+   - **B2**（`.jni`-only `import` 双侧可见）：`getDefDeclRefs` 携带 `bpViewFilesForMod(mk)` 解析原始 `.jn` 体；新增 `getBpDeclRefs(bpFile)` 以 `blueprints=[]` 独立解析蓝图视图（避开 `resolver.ts:1186-1194` 静默丢弃蓝图侧 `declRefs`），并沿 `onNodeMap` 将 `bpFile` 的 `declRefs` 合并写入 `TemplateDef.defDeclRefs`；
+   - **B3**（定义模块裸名与严格导入解析）：重写 `resolveBareNameDeclKeyInMod`，搜索定义模块全部文件（含配对 `.jni` / 合并 `dep.file`），删除 `endsWith(":" + name)` 模糊扫描，改按 `ImportDecl.path` 经 `scope ?? flatScope(allLoadedFiles)` 精确解析来源模块（含 `pub import` 递归防环），根治 `.jni`-only 类型 `T is LocalP` 与同名异源类型 `T is P` 串台；
+   - **随单订正 #3**：`effectiveSpinTemplateVis` 改传 `bpViewFilesForMod(mk)`，并在 `collectTemplates` 自由函数与固有方法两处 `else` 分支同步执行 `prev.templateVis = maxVis(prev.templateVis, effVis)`，防止 `.jn` 省略 `pub` 时阶段 2 漏报 `E0521`；
+   - **随单订正 #9**：`canonicalTypeArgKey` 的 `TypeFn` 分支追加返回错误规格 `t.ret.error` 规范化后缀（`-` / `!*` / `!target` / `!(targets)`），保证 `fn(i64) -> i64` 与 `fn(i64) -> i64 ! E` 生成两份独立 `.spun` 实例。
+2. **S8 + 随单订正 #1 / #2（`compiler/src/sema/type_subst.ts` & `spin_weaver.ts` —— 根本解决）**：
+   - 在 `type_subst.ts` 新增 `buildPairedFnContractRebindOptions`，按外层 `impl` 泛型形参 → 内层 `fn` 泛型形参 → 值形参（跳过 `self`）的词法遮蔽顺序用 `Map` 去重构造 `typeParams`/`typeArgs`/`paramRename`（支持并行互换与单向改名），任一层数量失配失败关闭返回 `E0355_SPIN_EVAL_ERROR`（`FC-R10`）；
+   - 复用单源 `rebindTraitContractExpr` 并扩展 `onNodeMap`（传播 `bpFile` `declRefs`）与 `onCapture`（跟踪全部块/语句/模式/闭包局部绑定作用域，改名目标落入当前活跃局部绑定即报 `E0355_SPIN_EVAL_ERROR`，`FC-R11`），彻底根治 `h47` 与跨模块改名契约错绑/静默捕获。
+3. **F16 + 随单订正 #4 / #5 / #6（`compiler/src/verify/decl_check/decl_rules.ts` —— 根本解决）**：
+   - 在 `checkSpunInstancePrivateRefs` 中删除未消费死表 `constMemberVis`，按宿主 `declKey` 建立 `constMemberByHead`，同时收集定义模块固有 `ImplDecl` 与 `StructDecl.members` 的 `ConstDecl`（合并 `.jni`/`.jn` 最高可见性，#5）；
+   - 扫描全部 `FieldExpr`（不排除 `CallExpr.callee`，#6），同时支持 `dc.in.declRefs` 模块限定链（`__jn_mod$<enc>.P.C`）与未定型类型/别名 `IdentExpr`（`P.C` / 调用方别名 `type SI = lib.P` 经 `expandTypeAlias(dc, ...)` + `expandTypeWithModuleAliases` 展开，#4），命中更窄可见性立报阶段 2 `E0521`（根治 `h49` 与 C3/C4/C5/C6）。
+4. **F17 + 用户裁定 Q6=A（`compiler/src/sema/type_subst.ts` & `E0104-N2` —— 根本解决）**：
+   - 在 `canonicalImplTargetKey` 的 `serType` 中对 `TypeNullable`、`TypeRef`、`TypeArray`、`TypeSlice`、`TypeDyn`、`TypeResult` 6 类复合类型统一加括号消歧，使 `[]? i64` 与 `[](i64?)` 不再碰撞（根治 `h48`）；
+   - 因 `frontend/blueprint_signature.ts#implKeyOf` 已复用同一真值源 `canonicalImplTargetKey`，本修改同源消除了既有基线语料 `E0104-N2`（`.jni` 声明 `impl W<([]u8)?> { pub fn f }`，`.jn` 实现 `impl W<[](u8?)> { pub fn f }`）此前因键碰撞漏报的 `E0115`。经用户决策 **Q6 = A** 确认，保持 `canonicalImplTargetKey` 单一真值源不加特判，将 `compiler/tests/spec_corpus/E0104/E0104-N2/case.jn` 期望同步为 `E0104, E0115`，并在本日志 §7 `impact-predict` 登记 `E0104-N2/{case.jn,case.jni}`。
+5. **MB3 口径如实订正**：
+   - 更正 §17.4 对 MB3 的表述：`compiler/tests/sema/spin_template_tests.ts` Test 26 锁定的是对 `findUnwovenSpinSites` 辅助函数的直接单元测试（覆盖跨模块无体 `.jni` 声明与作值点）；`compiler/src/sema/check.ts` 中调用 `findUnwovenSpinSites` 的断言属编译器内部防御性不变量（在纺纱器正确工作的前提下，合法源码无法在外部绕过纺纱到达该断言），因此 `check.ts` 接线不表述为外部源码端到端击杀，改为“辅助函数单测锁定 + `check.ts` 接线人工核验”。
+
+### 18.2 失败关闭防线实测行号回填（`FC-R9`～`FC-R11`）
+
+| 编号 | 落地位置（文件:行号） | 失败关闭动作与断言口径 |
+| :--- | :--- | :--- |
+| **FC-R9** | `compiler/src/sema/spin_weaver.ts:592-602,689-697` | `rawImplFiles` + `bpViewFilesForMod(mk)` 3 级来源排序（`0=原始 .jn` < `1=合并 dep.file` < `2=.jni`），强制原始 `.jn` 胜出 `TemplateDef.fn` / `ownerImpl`，防止 `mergePairedAst` 拼接头污染模板形参绑定 |
+| **FC-R10** | `compiler/src/sema/type_subst.ts:2081-2111`、`compiler/src/sema/spin_weaver.ts:718-733` | `buildPairedFnContractRebindOptions` 在外层 `impl` 泛型、`fn` 泛型或值形参数量不一致时拒绝越界按位映射，返回 `{ ok: false, code: "E0355_SPIN_EVAL_ERROR" }` 并由 `collectTemplates` 立报 `E0355` |
+| **FC-R11** | `compiler/src/sema/type_subst.ts:1468,1549-1589`、`compiler/src/sema/spin_weaver.ts:744-755` | `rebindTraitContractExpr` 全词法作用域跟踪局部绑定集合，一旦改名目标名落入当前活跃局部绑定（含 `o is some(v)`、`val`/`var`/`guard`/`for`/`while`/`match`/`catch`/闭包）触发 `onCapture` 回调，`collectTemplates` 失败关闭立报 `E0355` |
+
+### 18.3 返工 3 提交记录
+
+| 短哈希 | 提交说明 |
+| :--- | :--- |
+| `17747af93` | `[agy-code] fix(sema): S3-Spin-4 返工三 S7/S8/F15-F17、B1-B3 统一蓝图视图与随单订正`（含代码、测试、`c99_diff` S7/S8、4 份单分支语料与返工三修复卡 v2 / 快审记录） |
+| `e01385f14` | `[agy-code] test(corpus): 按 Q6=A 同步 E0104-N2 期望为 E0104, E0115 并登记 impact-predict` |
+| *(末次文档提交)* | 回填 `e01385f14` 提交态 `verify` 52/52 与 `--cross-check` 实测数字、回填 `FC-R9`～`FC-R11` 实测行号、补充 Q5/Q6 告知项与交接汇总（仅中性文档，不改代码） |
+
+### 18.4 返工 3 改前红灯基线与提交态验证实测（代码验证态 `HEAD` = `e01385f14`）
+1. **改前红灯基线（`eb5a14a6c`，代码同 `98e10a20e` 实测）**：
+   - 18 格返工三探针脚本实测：`4 / 18` 通过、`14 / 18` 红灯——`h43`～`h49` **7/7 红**、`B3`（`.jni`-only 类型与同名异源 `P` 返 `333` 非 `123`）**红**、随单订正 `#2`（`C2` 捕获误报 `E0347` 非 `E0355`）、`#3`（`C3` 误报 `E0347` 漏 `E0521`）、`#4`（`C4` 漏 `E0521`）、`#5`（`C5` 漏 `E0521`）、`#6`（`C6` 漏 `E0521`）、`#9`（`C9` 撞实例误报 `E0345`）**6/6 红**；`B1` 3 格与 `B2` 1 格为防退步绿锁。
+2. **改后探针与专项实测（`17747af93` / `e01385f14` 实测）**：
+   - **89 格独立验收留出探针（`run_probes.mjs`）**：**`合计 89：符合 89，不符 0`**（`h01`–`h49` 与 `p01`–`p40` 全绿，双端 `jrt` + `C99` 全通过）；
+   - **18 格返工三新增探针（`h43`–`h49` + `B1`×3 + `B2` + `B3` + `#2`/`#3`/`#4`/`#5`/`#6`/`#9`）**：**`18 / 18` PASS**；
+   - **专项单测 `cd compiler && node tests/sema/spin_template_tests.ts`**：**`32 / 32` PASS**（新增 Test 28–32）；
+   - **双后端黄金差分 `cd compiler && node tools/c99_diff.ts --filter spin_template`**：**`runtimeDiffPassed=2, compileOnlyDriverLimitPassed=0, exempt=0, failed=0`**（含新增跨模块配对包 `G8:spin_template:paired_pkg` 覆盖 S7/S8 64/32 位原生双端对拍）；
+   - **定向语料与守卫**：`spec_corpus --only=E0114,E0115` **`92 / 92`**，`spec_corpus --only=E0355,E0521` **`48 / 48`**（含新增 4 条单分支语料 `E0355-P12`/`P13`、`E0521-N8`/`N9`），`spec_corpus --only=E0104` **`5 / 5`**，`tsc --noEmit` **0 错误**，`bound_entry_guard` **0 违规**，`lower_import_guard` **0 违规（47/47）**。
+3. **主控自检 `node tools/orchestrator.ts verify`（`e01385f1`，耗时 `2185.9s`，已入账）**：
+   - **Preflight**：`PASS`（`6 impact_scan` 预期外变化 **0**；`8 patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，较基准七列全 **`+0`**；`9 formal_check` SKIP，`formal/` 未触碰）；
+   - **`regress`**：**`52 / 52` PASS**；
+   - **`regress --catalog`**：**一致**。
+4. **全量交叉核验与零污染核验（`e01385f14` 实测）**：
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**PASS**（`3602 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0，耗时 562.6 秒`）；
+   - 仓库 `.spun/` 残留目录：**`0`**。
+5. **台账与提案**：无需更新台账（`D493` 与单外两项依 Q5 登记于下方需留意事项，不扩本单）；`P-30 v2` 与 `proposal/README.md` 维持 `🔎 自检通过，待独立验收`。
+
+---
+
 ## 需留意事项（告知）
 
+- **用户裁定 Q5 单外边界留待后续排期核查（本单严格不扩）**：
+  1. 台账 **`D493`**（基线普通 `fn` 的配对蓝图契约按名字错绑），与 `@spin fn` 独立；
+  2. `compiler/src/sema/type_subst.ts#buildTraitContractRebindOptions` 未将 Trait 方法级 `const` 泛型形参同步写入 `paramRename`；
+  3. `compiler/src/frontend/blueprint_signature.ts` 自身 `ser`（约 `:214`、`:222`）对 `[]i64?` 等复合类型仍存在同类序列化歧义（`implKeyOf` 已走单一真值源 `canonicalImplTargetKey` 消除 `impl` 键碰撞，但 `ser` 在其余签名比对位置留待后续专题清理）。
+- **用户裁定 Q6=A 同源补齐 `E0104-N2` `E0115`**：F17 对 `canonicalImplTargetKey` 6 类复合类型括号化消歧后，复用该单一真值源的 `blueprint_signature.ts#implKeyOf` 同源消除 `([]u8)?` 与 `[](u8?)` 键碰撞，使既有基线语料 `compiler/tests/spec_corpus/E0104/E0104-N2/{case.jn,case.jni}` 除既有 `E0104` 外补报符合 `surface/02 §1` 的 `E0115`。已按用户决策 Q6=A 更新 `E0104-N2/case.jn` 期望为 `E0104, E0115` 并在 §7 `impact-predict` 登记该 2 个路径。
+- **MB3 撤回变异口径更正**：`spin_template_tests.ts` Test 26 直接单测 `findUnwovenSpinSites` 辅助函数；`check.ts` 中的未编织断言属编译器内部防御性不变量，不表述为外部源码端到端击杀。
 - **用户裁定 Q4 / `R5=A` 落盘与规范同步**：`pub`/`pkg @spin fn` 模板内裸类型头静态关联成员（如 `Box.ps()`）按两阶段精确 `E0521` 落地——定义处全候选不可见立报 `E0521`，公私候选并存时延至 `.spun` 展开体全量定型后对全部带 `inst.callee.fn` 节点（含 `@operator` 与嵌套私有 `@spin fn`）复查报 `E0521`；已同批修订 `R19 §5.3` 与 `R15 E0521` 并通过 `diag-sync`/`diag-check`。
 - **`decl_index.ts#constMethodBodies` 登记后续核查**：按用户决策 Q4 口径，本单不扩展 `compiler/src/verify/decl_check/decl_index.ts` 中 `constMethodBodies`（按 `owner.name` 建键），留待后续排期专题核查互不重叠固有 `impl` 同名 `const fn` 场景。
 - **依赖模块内部 `E0521` 口径**：遵循现行逐文件检查语义——独立 `jenny check` 依赖模块时即触发定义处 `E0521`；入口模块通过 `.spun` 展开该依赖模板时同时受阶段 2 `checkSpunInstancePrivateRefs` 复查守护。

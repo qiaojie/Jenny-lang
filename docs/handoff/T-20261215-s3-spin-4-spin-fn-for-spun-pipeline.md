@@ -294,3 +294,22 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-16 12:08:05 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261215-s3-spin-4/decisions/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline_Q6.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：`🔎 自检通过，待独立验收`（返工轮 3，2026-12-16，`agy-code`）
+- **核心代码与测试提交**：`17747af93`（S7/S8/F15–F17、B1–B3 统一蓝图视图、随单订正 #1–#10、测试、`c99_diff` S7/S8、4 条单分支语料与修复卡 v2 / 快审记录）、`e01385f14`（按 Q6=A 同步 `E0104-N2` 期望为 `E0104, E0115` 并登记 `impact-predict`）
+- **核心改动摘要（均属根本解决，零新增平行状态表、零临时补丁）**：
+  1. **S7 / F15 + B1～B3（`spin_weaver.ts`）**：引入 `rawImplFiles` 与统一模块蓝图视图 `bpViewFilesForMod(mk)` 及 3 级来源排序（`FC-R9`），保证原始 `.jn` 胜出 `TemplateDef.fn`/`ownerImpl`；统一蓝图视图服务 B1 契约收集、B2 `getDefDeclRefs` + 独立 `getBpDeclRefs(bpFile)` 传播、B3 全定义模块文件与严格 `ImportDecl` 路径解析（删除 `endsWith` 模糊扫描）及随单订正 #3 `else` 分支合并最高可见性；随单订正 #9 在 `canonicalTypeArgKey` `TypeFn` 区分 `ErrorSpec`；
+  2. **S8 + 随单订正 #1 / #2（`type_subst.ts` & `spin_weaver.ts`）**：新增 `buildPairedFnContractRebindOptions`（外层 `impl` → 内层 `fn` → 值形参 `Map` 去重词法遮蔽顺序 + 长度失配失败关闭 `FC-R10` `E0355`），扩展单源 `rebindTraitContractExpr` 支持 `onNodeMap` 与全作用域局部绑定捕获检测（`FC-R11` `E0355`）；
+  3. **F16 + 随单订正 #4 / #5 / #6（`decl_rules.ts`）**：删除死表 `constMemberVis`，按宿主 `declKey` 建立 `constMemberByHead` 覆盖固有 `ImplDecl` 与 `StructDecl` 私有/`pkg` 常量，复查全部 `FieldExpr`（不排除 `CallExpr.callee`，经 `expandTypeAlias` 展开调用方别名）报阶段 2 `E0521`；
+  4. **F17 + Q6=A（`type_subst.ts` & `E0104-N2`）**：`canonicalImplTargetKey` 6 类复合类型统一加括号消歧（根治 `h48`）；按用户裁定 Q6=A 认可 `blueprint_signature.ts#implKeyOf` 同源补齐 `E0104-N2` 的 `E0115`，更新 `E0104-N2/case.jn` 期望与任务日志 `impact-predict`；
+  5. **MB3 口径订正**：明确 `spin_template_tests.ts` Test 26 锁定 `findUnwovenSpinSites` 辅助函数单测，`check.ts` 接线为内部防御性不变量（不表述为端到端击杀）。
+- **返工 3 最终提交态实测（代码验证态 `HEAD` = `e01385f14`）**：
+  - `node tools/orchestrator.ts verify`：**PASS**（耗时 `2185.9s`，已入账；`preflight` 通过，`impact_scan` 预期外变化 **0**，`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13` 较基准七列全 **`+0`**，`regress` **`52 / 52` PASS**，`regress --catalog` **一致**）；
+  - 89 格独立验收留出探针（`run_probes.mjs`）：**`合计 89：符合 89，不符 0`**（`h01`–`h49` 与 `p01`–`p40` 全绿，双端 `jrt` + `C99` 全通过）；
+  - 18 格返工三新增探针（改前基线 `eb5a14a6c` 实测 `14/18` 红灯，改后 **`18 / 18` PASS**）；`spin_template_tests.ts`：**`32 / 32` PASS**；`c99_diff --filter spin_template`：**`runtimeDiffPassed=2, failed=0`**（含新增 `G8:spin_template:paired_pkg` S7/S8 双端 64/32 对拍）；`E0114,E0115` `92/92`、`E0355,E0521` `48/48`、`E0104` `5/5`、`tsc --noEmit` 0 错、`bound_entry_guard` / `lower_import_guard` 0 违规；
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`：**PASS**（`3602 条 × 5 遍 + CLI 抽检 16 条差异 0`，耗时 `562.6s`）；仓库 `.spun/` 残留目录 **`0`**；
+  - 台账无需更新（`D493`、`buildTraitContractRebindOptions` 常量形参、`blueprint_signature.ts` `ser` 复合类型歧义均依 Q5 登记于任务日志需留意事项）；详述与 `FC-R9`～`FC-R11` 实测行号回填见 [`docs/log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md`](../log/tasks/T-20261215-s3-spin-4-spin-fn-for-spun-pipeline.md) §18。
