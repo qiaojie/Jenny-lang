@@ -107,3 +107,16 @@
   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 862887012 --show 0`：健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 0（已登记本批次 `fuzz_seeds.json`）；
   - 导出副本撤回变异自证（F1/F2/V1/V2/V7/F4）：**9 / 9（100% 击杀）**。
 - **未触碰边界**：未改动 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D494`/`D496`/`D497`。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收方 / 报告**：`claude-acceptance`（2026-12-17），[`2026-12-17_d495_fn_type_impl_overlap_acceptance_rework.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework.md)
+- **首轮退回项**：F1～F4 全部修好，首轮 46 格计分探针全部符合；门禁 52/52，两个新 fuzz 种子健全性缺陷 0。
+- **待裁定**：复核新增 23 格探针，5 格不符，同属 `D514`——`.jni` 契约查键（`type_subst.ts#blueprintImplTargetKey`）不认函数类型，同名方法的 `requires` 串到别的 `impl`，违约调用静默通过。根因在基线就有（`Q15`、`Q18`），但本单新放行的程序（`Q01`、`Q02`、`Q17`）以前报 `E0317`，现在会踩中它。
+- **选项**：
+  - **A（建议）**：并入本单再返工一轮。补齐该函数的函数类型分支，逐一排查其余类型键，并补常驻用例锁住 `W5`、`W6`。五格与其余探针须全部符合。
+  - **B**：本单直接收尾，`D514` 留后续单。代价是 `develop` 上会存在“零诊断但契约不生效”的新写法。
+  - **C**：暂停本单。

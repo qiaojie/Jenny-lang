@@ -171,6 +171,7 @@
 | [**D511**](#d511) | 布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL` | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`（基线既有） | verify/decl_check（类型相等）、backend/c99（关联函数查找） | 🟡 Minor | 开放 | 待排期 |
 | [**D512**](#d512) | `jrt` 运行期选 `impl` 时不区分只读切片与可变切片、也不比较 `dyn` 目标：`impl W<fn([]i64) -> i64>` 与 `impl W<fn(mut []i64) -> i64>`、`impl W<heap dyn A>` 与 `impl W<heap dyn B>` 同时存在时，`check` 零诊断而 `jrt` 静默调到写在前面的那个；C99 正常 | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K01`、`K02`、`K03`（基线既有） | compiler/runtime/jrt.ts（`matchRPat`）、backend/js/gen.ts（`rpatCode`） | 🔴 Major | 开放 | 待排期 |
 | [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 开放 | 待用户裁定是否并入 `T-20261216-d495-fn-type-impl-overlap` |
 
 ## 条目详情
 
@@ -2407,6 +2408,19 @@
 - **修法 / 关闭条件**：配对键改按声明身份（展开别名后）计算；`K04` 双端通过，并补类型别名写法的用例后关闭
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 独立验收发现，基线既有）
+
+### D514
+
+> **蓝图契约查键不认函数类型，同名方法的 `requires` / `ensures` 串到别的 `impl` 上**
+
+- **来源**：[`2026-12-17_d495_fn_type_impl_overlap_acceptance_rework.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework.md) 探针 `Q15`（形参类型不同）、`Q18`（`Vec<heap fn …>` 内）；merge-base `7bd61a86` 基线副本同样复现。`Q01`、`Q02`、`Q17`（模态或错误域不同）在基线上报 `E0317`，经 `T-20261216-d495-fn-type-impl-overlap` 放行后命中同一缺陷
+- **归属**：`compiler/src/sema/type_subst.ts` 的 `blueprintImplTargetKey`：没有 `TypeFn` 分支，函数类型实参一律变成 `?`，于是 `W<fn(i64) -> i64>` 与 `W<fn(bool) -> i64>` 的键都是 `W<?>.f`。`jrt`（`backend/js/gen.ts`）、C99（`backend/c99/context.ts`）与形式化验证（`fv/call_graph.ts`）共用这个键；形式化验证一侧只读了代码，未实测。`TypeDyn`、`TypeResult` 也落在同一个缺省分支，未实测
+- **运行违例**：否（未观察到内存违例）；但契约检查丢失，违反 `R05 §1`“契约唯一定义于 `.jni`，自动织入函数入口与出口”
+- **现象**：两个 `impl` 分别写 `requires n > 100` 与 `requires n < 10`，对前者传 `5` 应触发 `CONTRACT_VIOLATION`，实测双后端都通过；传 `200` 合法，却会被后者的契约拦下
+- **复现**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler --only=Q15`
+- **修法 / 关闭条件**：给 `blueprintImplTargetKey` 补函数类型（形参类型、模态、返回类型、错误域），复用 `formatFnParamKey` 与 `canonicalErrorSpecKey`；其余落入缺省分支的类型一并补齐或失败关闭。`Q01`、`Q02`、`Q15`、`Q17`、`Q18` 双端符合并补入回归后关闭
+- **状态轨迹**：
+  - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工复核发现，根因基线既有；是否并入该单待用户裁定）
 
 ## 临时措施
 

@@ -1,7 +1,7 @@
 // D495 独立验收留出探针：逐格跑 check、jrt、C99，并与期望比对
 // 用法：node run_probes.mjs <compiler 目录> [--only=<子串>] [--verbose]
 // cases.jnp 里每格以 `=== <编号> | <期望> | <说明>` 开头；期望为 `ok`（零诊断且双端 main 断言全过）、
-// `E0xxx`（check 必报该码）或 `known:<说明>`（已登记的既有问题，只公开实测、不计失败）。
+// `fault`（零诊断且双端都因契约违约中止）、`E0xxx`（check 必报该码）或 `known:<说明>`（已登记的既有问题，只公开实测、不计失败）。
 // 包形态用 `--- <文件名>` 分隔多个文件，入口为 main.jn，没有 main.jn 时为 bx.jn。
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -52,7 +52,7 @@ for (const b of blocks) {
     c99 = c.code === 0 ? "ok" : "FAIL";
     o1 = a.out; o2 = c.out;
   }
-  const good = want.startsWith("known:") ? true : want === "ok" ? chk.code === 0 && jrt === "ok" && c99 === "ok" : codes.includes(want);
+  const good = want.startsWith("known:") ? true : want === "ok" ? chk.code === 0 && jrt === "ok" && c99 === "ok" : want === "fault" ? chk.code === 0 && /pre|requires|CONTRACT|契约/i.test(o1) && jrt === "FAIL" && /CONTRACT_VIOLATION|requires/.test(o2) && !/assertion failed|C_COMPILE|失败关闭/.test(o2) : codes.includes(want);
   if (!good) bad++;
   const st = want.startsWith("known:") ? "KNOWN" : good ? "PASS" : "FAIL";
   console.log(`${st} ${id} want=${want} check=${chk.code === 0 ? "0 诊断" : codes.join(",") || `exit ${chk.code}`} jrt=${jrt} c99=${c99} — ${desc}`);
