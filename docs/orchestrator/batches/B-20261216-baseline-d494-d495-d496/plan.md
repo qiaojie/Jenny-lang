@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
-| T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
+| T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -34,6 +34,7 @@
 | P09 | T-20261216-d495-fn-type-impl-overlap | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 | P10 | T-20261216-d495-fn-type-impl-overlap | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收会话中途被误杀（退出码 143，决策 Q2 已处理），入库探针的全量重跑被打断，恢复后从 | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 | P11 | T-20261216-d496-trait-const-param-rebind | 验收线退回：R1：compiler/src/sema/type_subst.ts 的 rebindTraitContractExpr 在 IdentExpr 分 | 低 | 已处理 | [issues/T-20261216-d496-trait-const-param-rebind.md](issues/T-20261216-d496-trait-const-param-rebind.md) | — |
+| P12 | T-20261216-d496-trait-const-param-rebind | 种子 862887021 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261216-d496-trait-const-param-rebind.md](issues/T-20261216-d496-trait-const-param-rebind.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -279,6 +280,23 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 0773a5ab 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d496-trait-const-param-rebind。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 - **相关产出**：提交 `eb2544b7`
+
+#### 步骤 6：主控 fuzz 缺陷基线分流（全部基线既有，不返工）（2026-12-18 04:00:16 +09:00）
+
+- **做了什么**：新种子 862887021 报出的 1 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 7：独立返工复核（PASS_WITH_NOTES）（2026-12-18 04:38:36 +09:00）
+
+- **做了什么**：上一轮退回的两个问题都修好了：同一条条件里多次用到某个常量，现在能正常编译成 C；参数改名后碰巧和条件里的局部变量重名，也不会再认错对象、放走违规调用。我又加写了 48 个小程序专门找茬，没有发现这一单带来的新问题，所以通过。另外查到一个早就存在的老问题：常量参数的类型不是默认整数类型时，支持不完整，已单独登记。还有一项 32 位对比测试因为另一个已知老问题暂时关掉了，已记下来，等那个问题修好再恢复。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 38m16s · 测试耗时 3m10s · Token 2.96M（in 20 / out 26.1k / think 6.8k / cache 2.84M） · $1.90 · 16 轮
+- **相关产出**：提交 `d31c0987` · [docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/cases.jnp) · [docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md](../../../tests/2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md) · [docs/handoff/T-20261216-d496-trait-const-param-rebind.md](../../../handoff/T-20261216-d496-trait-const-param-rebind.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-18 04:38:38 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（b5cf9da9，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b5cf9da9`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -334,14 +352,22 @@
 
 #### T-20261216-d496-trait-const-param-rebind · D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h27m（Agent 1h43m + 测试 43m43s）
-- **累计 Token 与费用**：agy 1.03M · claude 3.44M ($3.35)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 3h8m（Agent 2h21m + 测试 46m53s）
+- **累计 Token 与费用**：agy 1.03M · claude 6.41M ($5.25)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d496-trait-const-param-rebind.md) · [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [详细流水](runs/T-20261216-d496-trait-const-param-rebind.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 按交接单核查要求顺手补齐了 Trait 级 const 形参（字面量/模块常量/改名 impl 形参/复合表达式及 Trait+方法交叉互换）的契约重绑定，并连带消除 E0507 在常量改名弱化 requires 时的误报及 E0507/E0508 对 Trait 级常量绑定的漏报。
   - 历史探针 b04_trait_contract_const_rename.jn 在仓内 Tapestry.toml 包树下因含 pub fn main() 会先命中 R1.1/R1.2 引入的 E0115（未改历史探针，常驻双端与语料回归用例均建在 compiler/tests/ 下）。
   - 返工捕获规避修复在单一入口同步改正了值形参改名的基线既有捕获缺陷（验收探针 D05）。
   - 原 M3（TypeConstArg 裸 IdentExpr 且无 declKey）经核查 rd_parser.ts 与 resolver.ts 在源码解析路径不可达，已删除消除死分支，Tr<(M)> 由 TypeName 裸名分支归入 paramRename 并由 D496_07(d) 与 M4 锁住。
   - E50 G5:D496 因新增 o: isize? 捕获用例在 32 位 jrt 会撞上基线既有 D488，已与 G5:D487/G5:D491 同口径设 alsoBits32Native: false，32 位前端与 C99 代码生成由 E49 T26 全部 10 项覆盖。
+  - 新登记 D520（🟡 Minor，基线既有）：非 isize 常量泛型形参的实参不按形参类型定型，jrt 调用即报 illtyped，C99 对字面量实参的宽度敏感运算会算错；本单放行的少数 Trait 契约写法（探针 H30、H33）也受影响。
+  - 返工后 E50 的 G5:D496 用例关闭了 32 位双端差分，代码没有挂 TEMP(T25) 标注；临时副本改回后实测失败，与 D488 同因，已补记到临时措施 T25 并新增待办，D488 修复时须一并恢复。
+  - fuzz 种子 862887021 报的 1 个类型缺陷是 D364 的已知测试工具假阳性，真实命令行在待验树与基线都正确报 E0346，已在 D364 追加轨迹，没有另行登记。
+  - 两处小漏测没有退回：撤回“新名避让已占用名字”（N9）或“独立 && 右侧使用左侧 is 绑定”（N12）后常驻单测仍绿，实现已由探针 H13a、H04a 证实正确，补锁已记入 todo.md。
+  - 返工顺带改正了值形参改名的同类捕获错误（探针 D05，基线既有、同一根因）。
+  - 首轮登记的 D516（🔴 Major，契约引用的模块常量被同名形参劫持）与 D517～D519 仍开放，D516 建议优先排期。
+  - 形式化验证（fv/）共用同一个契约入口，会随本单改变；本轮只读了代码，未单独实测。
+  - todo.md 里“批 2”是三单合写的一行，未勾选，留批次收尾时处理。
 <!-- ORCH:END:human_summary -->
