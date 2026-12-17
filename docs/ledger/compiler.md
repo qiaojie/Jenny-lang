@@ -2146,6 +2146,7 @@
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
   - → **已修，待独立验收**（2026-12-17 `agy-code` 于 `T-20261216-d495-fn-type-impl-overlap` 根本解决：在中性层 `sema/type_subst.ts` 建立单一真值 `canonicalErrorSpecKey` / `fnParamModesEqual` / `formatFnErrorSuffix`，贯通 `decl_check/impl_pat.ts`、`ctfe.ts#showType`、`compat.ts`、`context.ts`、`decl_index.ts`、`surface_ast.ts#implEntityKey`、`type_id.ts`、`lower/layout.ts`、`lower/mono.ts`、`c99/context.ts`+`emit_call.ts` 与 `jrt` 侧 `fnDictHead`/`matchRPat`；补齐 `E0317-P11..P13`、`E0317-N52..N56`、`tests/c99/d495_fn_type_impl_overlap_tests.ts`（接入 E49 `T25`）与 `c99_diff.ts` `G5:D495-fn-type-impl-overlap`）
+  - → **返工已修，待独立验收**（2026-12-17 `agy-code` 于 `T-20261216-d495-fn-type-impl-overlap` 返工根治 F1–F4：统一 `formatFnParamKey`（`mut:`/`own:` 冒号分隔）消除 `fn(mut []i64)` 与 `fn(mut ([]i64))` 六处键撞车；`type_subst.ts#canonicalImplPairKey` 按 `declKey` + 别名展开重构 `.jni`/`.jn` 配对实体键（未改 `blueprint_signature.ts`）；`ctfe.ts#showType` 补齐 `TypeDyn` 并对 `mut` 模态下切片/`dyn` 套括号；补齐 `E0317-P14..P15`、`E0104-N3..N4`、`E0104-P4`、`E0211-N143`、`E0201-N93` 7 条语料并将 `d495_fn_type_impl_overlap_tests.ts` 扩至 9 项）
 
 ### D496
 
