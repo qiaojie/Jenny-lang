@@ -35,10 +35,12 @@ import {
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import {
   buildAssocTypeIndex,
+  canonicalErrorSpecKey,
   computeImplId,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
   expandAliasWithMap,
+  formatFnErrorSuffix,
   makeProjTraitLookup,
   reduceTypeWithAssoc,
   resolveImplTargetType,
@@ -947,7 +949,11 @@ function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>)
   if (x.kind === "TypeSlice") return `${x.mutable ? "mut " : ""}[]${assocBoundKey(x.elem, aliases)}`;
   if (x.kind === "TypeTuple") return `(${x.items.map((i) => assocBoundKey(i, aliases)).join(",")})`;
   if (x.kind === "TypeResult") return `${assocBoundKey(x.ok, aliases)}!${keyOf(x.error)}`;
-  if (x.kind === "TypeFn") return `fn(${x.params.map((p) => assocBoundKey(p, aliases)).join(",")})->${assocBoundKey(x.ret.type, aliases)}`;
+  if (x.kind === "TypeFn") {
+    const ps = x.params.map((p, i) => `${x.paramModes[i] ? `${x.paramModes[i]} ` : ""}${assocBoundKey(p, aliases)}`).join(",");
+    const retStr = x.ret.type.kind === "TypeFn" ? `(${assocBoundKey(x.ret.type, aliases)})` : assocBoundKey(x.ret.type, aliases);
+    return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(x.ret.error, aliases))}`;
+  }
   return keyOf(x);
 }
 

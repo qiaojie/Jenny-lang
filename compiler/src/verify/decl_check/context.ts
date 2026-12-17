@@ -27,9 +27,11 @@ import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing } from "../skip_audit.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { baseIndex, DEFERRED_HOSTS, type PredIndex } from "../../sema/predicates.ts";
 import {
+  canonicalErrorSpecKey,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
   expandAliasWithMap,
+  formatFnErrorSuffix,
   isAbstractAssocProj,
   isConcreteAssocProj,
 } from "../../sema/type_subst.ts";
@@ -422,7 +424,10 @@ export const tyNoteKey = (t: TypeExpr | null): string => {
     case "TypeNullable": return `Q:${tyNoteKey(t.inner)}`;
     case "TypeRef": return `R:${t.ctor}(${t.params.join(",")}):${tyNoteKey(t.inner)}`;
     case "TypeDyn": return `D:${nomName(t.target)}`;
-    case "TypeFn": return `F:${t.params.map(tyNoteKey).join(",")}->${tyNoteKey(t.ret.type)}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]} ` : ""}${tyNoteKey(p)}`).join(",");
+      return `F:${ps}->${tyNoteKey(t.ret.type)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
+    }
     default: return `?:${t.kind}`;
   }
 };

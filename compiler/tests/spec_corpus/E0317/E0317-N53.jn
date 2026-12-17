@@ -1,0 +1,14 @@
+// case: E0317-N53
+// spec: R03 §1.5 IT-4(a)、R04 §1（D495）：T! 是 T ! AnyError 简写，fn(i64) -> i64! 与 fn(i64) -> i64 ! AnyError 重叠报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct W<T> { v: i64 }
+
+impl W<fn(i64) -> i64!> {
+  fn tag(self) -> i64 { return 1 }
+}
+impl W<fn(i64) -> i64 ! AnyError> {
+  fn tag(self) -> i64 { return 2 }
+}

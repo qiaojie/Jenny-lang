@@ -562,6 +562,7 @@ export class C99CodegenCtx {
   /** D494：固有 impl 关联常量按成员名分组（优先复用检查器写入的 implId，缺失时按完整目标类型精确匹配） */
   readonly implConstDecls = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl; implId: string }[]>();
   readonly implDecls: ImplDecl[] = [];
+  readonly implById = new Map<string, ImplDecl>();
   readonly methodsByOwner = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly traitKey: string | null }[]>();
   readonly blueprintContracts = new Map<string, FnDecl>();
   readonly userDropTypes = new Set<string>();
@@ -940,6 +941,14 @@ export class C99CodegenCtx {
     for (const list of this.implConstDecls.values()) {
       for (const entry of list) {
         entry.implId = computeImplId(entry.impl, implIdOpts);
+      }
+    }
+    for (const it of this.implDecls) {
+      const id = computeImplId(it, implIdOpts);
+      const hasBody = it.members.some((m) => m.kind === "FnDecl" && m.body !== null);
+      const prev = this.implById.get(id);
+      if (prev === undefined || (hasBody && !prev.members.some((m) => m.kind === "FnDecl" && m.body !== null))) {
+        this.implById.set(id, it);
       }
     }
 

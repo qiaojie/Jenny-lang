@@ -891,7 +891,7 @@ export function canonicalTypeParts(
       if (t.ret.error !== null) {
         if (t.ret.error.kind === "ErrorAny") errSuffix = "!AnyError";
         else if (t.ret.error.kind === "ErrorSingle") errSuffix = `!${fullName(t.ret.error.target)}`;
-        else errSuffix = `!${t.ret.error.targets.map((x) => fullName(x)).sort().join("|")}`;
+        else errSuffix = `!${Array.from(new Set(t.ret.error.targets.map((x) => fullName(x)))).sort().join("|")}`;
       }
       return { pkgModKey: "builtin", canonicalKey: `fn<(${params})->${ret}${errSuffix}>` };
     }

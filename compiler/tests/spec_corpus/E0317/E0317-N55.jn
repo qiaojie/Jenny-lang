@@ -1,0 +1,17 @@
+// case: E0317-N55
+// spec: R03 §1.5 IT-4(a)（D495）：经类型别名指向同一错误域，fn(i64) -> i64 ! E1 与 fn(i64) -> i64 ! AliasE 重叠报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+error E1 { A }
+type AliasE = E1
+
+struct W<T> { v: i64 }
+
+impl W<fn(i64) -> i64 ! E1> {
+  fn tag(self) -> i64 { return 1 }
+}
+impl W<fn(i64) -> i64 ! AliasE> {
+  fn tag(self) -> i64 { return 2 }
+}

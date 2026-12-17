@@ -2,6 +2,7 @@
 import { type ErrorSpec, type Expr, type TypeDyn, type TypeExpr, type Coercion, lastTypeArgs } from "../../core/ast.ts";
 import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../../sema/type_names.ts";
+import { canonicalErrorSpecKey } from "../../sema/type_subst.ts";
 import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { isRawMut, isRawRef } from "../../core/raw_type.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -458,16 +459,9 @@ export function dynTraitSame(dc: DeclCheckCtx, w: TypeDyn, a: TypeDyn): boolean 
   return wa.length === aa.length && wa.every((x, i) => typeSame(dc, x, aa[i]!));
 }
 
-/** ErrorSpec 相同：ErrorAny≡ErrorAny；单一/联合按成员名集合比较（联合无序） */
+/** ErrorSpec 相同：统一经 `canonicalErrorSpecKey`（`T! ≡ T ! AnyError`、联合错误无序且去重） */
 export function errorSpecSame(w: ErrorSpec | null, a: ErrorSpec | null): boolean {
-  if (w === null || a === null) return w === a;
-  if (w.kind !== a.kind) return false;
-  if (w.kind === "ErrorAny") return true;
-  const wn = (e: ErrorSpec): readonly string[] =>
-    e.kind === "ErrorSingle" ? [nomName(e.target)]
-    : e.kind === "ErrorUnion" ? e.targets.map((b) => nomName(b)) : [];
-  const wl = wn(w), al = wn(a);
-  return wl.length === al.length && [...wl].sort().join(",") === [...al].sort().join(",");
+  return canonicalErrorSpecKey(w) === canonicalErrorSpecKey(a);
 }
 
 /** 返回类型是否可空（别名展开后是 `T?`；未写返回类型 = `void`，不可空） */

@@ -1042,7 +1042,19 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
       return `${t.ctor}${ps} ${innerStr}`;
     }
       case "TypeTuple": return `(${t.items.map((t) => showType(dc, t)).join(", ")})`;
-      case "TypeFn": return `fn(${t.params.map((t) => showType(dc, t)).join(", ")}) -> ${showType(dc, t.ret.type)}`;
+      case "TypeFn": {
+        const ps = t.params.map((p, i) => {
+          const mode = t.paramModes[i];
+          return mode !== null && mode !== undefined ? `${mode} ${showType(dc, p)}` : showType(dc, p);
+        }).join(", ");
+        let errSuffix = "";
+        if (t.ret.error !== null) {
+          const en = errorNamesOf(t.ret.error);
+          errSuffix = ` ! ${en === "any" ? "AnyError" : en.length === 1 ? displayName(en[0]!) : `(${en.map(displayName).join(" | ")})`}`;
+        }
+        const retStr = t.ret.type.kind === "TypeFn" ? `(${showType(dc, t.ret.type)})` : showType(dc, t.ret.type);
+        return `fn(${ps}) -> ${retStr}${errSuffix}`;
+      }
     default: return typeHeadName(t);
   }
 }

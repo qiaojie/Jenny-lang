@@ -1,0 +1,16 @@
+// case: E0317-N56
+// spec: R03 §1.5 IT-4(a)、R04 §1（D495）：联合错误去重归一，fn(i64) -> i64 ! E1 与 fn(i64) -> i64 ! (E1 | E1) 重叠报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+error E1 { A }
+
+struct W<T> { v: i64 }
+
+impl W<fn(i64) -> i64 ! E1> {
+  fn tag(self) -> i64 { return 1 }
+}
+impl W<fn(i64) -> i64 ! (E1 | E1)> {
+  fn tag(self) -> i64 { return 2 }
+}

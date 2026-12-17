@@ -543,7 +543,50 @@ function evalConstExprOrLit(e: Expr | undefined, fallbackText: string, evalConst
   return null;
 }
 
-function structuralTypeEqForMatch(a0: TypeExpr, b0: TypeExpr, opts: MatchImplTargetOptions): boolean {
+/**
+ * 错误域规格的规范化身份键（单一真值源，供 impl 目标合一/匹配、implId、关联类型索引与兼容比较共用）：
+ * - `null` → `null`（无错误域）
+ * - `ErrorAny` / `ErrorSingle(AnyError)` → `"AnyError"`（`T!` ≡ `T ! AnyError`，R04 §1）
+ * - `ErrorSingle(E)` → `nomName(展开后目标)`
+ * - `ErrorUnion(E1 | E2 | ...)` → 展开别名后按声明身份去重并字典序排列，以 `"|"` 连接（无序等价且去重）
+ */
+export function canonicalErrorSpecKey(
+  err: ErrorSpec | null | undefined,
+  aliases?: ReadonlyMap<string, TypeAliasDecl>,
+): string | null {
+  if (err === null || err === undefined) return null;
+  if (err.kind === "ErrorAny") return "AnyError";
+  const one = (tn: TypeName): string => {
+    const exp = aliases !== undefined && aliases.size > 0 ? expandAliasWithMap(tn, aliases) : tn;
+    return exp.kind === "TypeName" ? nomName(exp) : nomName(tn);
+  };
+  if (err.kind === "ErrorSingle") {
+    const k = one(err.target);
+    return k === "AnyError" ? "AnyError" : k;
+  }
+  const uniq = Array.from(new Set(err.targets.map(one))).sort();
+  return uniq.join("|");
+}
+
+/** 比较两个函数类型形参模态列表在 `0..len-1` 上是否逐位全等（默认只读用 `null` 归一） */
+export function fnParamModesEqual(
+  a: readonly ("mut" | "own" | null)[],
+  b: readonly ("mut" | "own" | null)[],
+  len: number,
+): boolean {
+  for (let i = 0; i < len; i += 1) {
+    if ((a[i] ?? null) !== (b[i] ?? null)) return false;
+  }
+  return true;
+}
+
+/** 将 `canonicalErrorSpecKey` 格式化为规范键后缀（无错误域为空串；单错误 `!E`；联合 `!(E1|E2)`） */
+export function formatFnErrorSuffix(errKey: string | null): string {
+  if (errKey === null) return "";
+  return errKey.includes("|") ? `!(${errKey})` : `!${errKey}`;
+}
+
+export function structuralTypeEqForMatch(a0: TypeExpr, b0: TypeExpr, opts: MatchImplTargetOptions): boolean {
   if (opts.keyOf !== undefined) {
     try {
       return opts.keyOf(a0) === opts.keyOf(b0);
@@ -599,11 +642,16 @@ function structuralTypeEqForMatch(a0: TypeExpr, b0: TypeExpr, opts: MatchImplTar
       const bt = b as Extract<TypeExpr, { kind: "TypeTuple" }>;
       return a.items.length === bt.items.length && a.items.every((x, i) => structuralTypeEqForMatch(x, bt.items[i]!, opts));
     }
-    case "TypeResult":
-      return structuralTypeEqForMatch(a.ok, (b as Extract<TypeExpr, { kind: "TypeResult" }>).ok, opts);
+    case "TypeResult": {
+      const br = b as Extract<TypeExpr, { kind: "TypeResult" }>;
+      return canonicalErrorSpecKey(a.error, opts.typeAliases) === canonicalErrorSpecKey(br.error, opts.typeAliases) &&
+        structuralTypeEqForMatch(a.ok, br.ok, opts);
+    }
     case "TypeFn": {
       const bf = b as Extract<TypeExpr, { kind: "TypeFn" }>;
       return a.params.length === bf.params.length &&
+        fnParamModesEqual(a.paramModes, bf.paramModes, a.params.length) &&
+        canonicalErrorSpecKey(a.ret.error, opts.typeAliases) === canonicalErrorSpecKey(bf.ret.error, opts.typeAliases) &&
         a.params.every((x, i) => structuralTypeEqForMatch(x, bf.params[i]!, opts)) &&
         structuralTypeEqForMatch(a.ret.type, bf.ret.type, opts);
     }
@@ -726,6 +774,8 @@ export function matchImplTargetPattern(
     case "TypeFn": {
       const aFn = a as Extract<TypeExpr, { kind: "TypeFn" }>;
       if (p.params.length !== aFn.params.length) return false;
+      if (!fnParamModesEqual(p.paramModes, aFn.paramModes, p.params.length)) return false;
+      if (canonicalErrorSpecKey(p.ret.error, opts.typeAliases) !== canonicalErrorSpecKey(aFn.ret.error, opts.typeAliases)) return false;
       return p.params.every((pp, idx) => matchImplTargetPattern(pp, aFn.params[idx]!, tpNames, out, opts)) &&
         matchImplTargetPattern(p.ret.type, aFn.ret.type, tpNames, out, opts);
     }
@@ -818,7 +868,11 @@ function normPatternKey(t: TypeExpr, tpIdxMap: ReadonlyMap<string, number>): str
     case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${normPatternKey(t.inner, tpIdxMap)}`;
     case "TypeDyn": return `${t.mode ?? ""} dyn ${nomName(t.target)}`;
     case "TypeResult": return `${normPatternKey(t.ok, tpIdxMap)}!`;
-    case "TypeFn": return `fn(${t.params.map((p) => normPatternKey(p, tpIdxMap)).join(",")})->${normPatternKey(t.ret.type, tpIdxMap)}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]} ` : ""}${normPatternKey(p, tpIdxMap)}`).join(",");
+      const retStr = t.ret.type.kind === "TypeFn" ? `(${normPatternKey(t.ret.type, tpIdxMap)})` : normPatternKey(t.ret.type, tpIdxMap);
+      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
+    }
     case "TypeConstArg": {
       if (t.expr.kind === "LiteralExpr") return `#${t.expr.value}`;
       if (t.expr.kind === "IdentExpr" && tpIdxMap.has(t.expr.name)) return `#$${tpIdxMap.get(t.expr.name)!}`;
@@ -2158,8 +2212,14 @@ export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): stri
         return `${serType(x.inner)}?`;
       case "TypeRef":
         return `${x.ctor}${x.params.length > 0 ? `(${x.params.join(",")})` : ""} ${serType(x.inner)}`;
-      case "TypeFn":
-        return `fn(${x.params.map(serType).join(",")})->${x.ret !== null ? serType(x.ret.type) : "void"}`;
+      case "TypeFn": {
+        const ps = x.params.map((p, i) => `${x.paramModes[i] ? `${x.paramModes[i]} ` : ""}${serType(p)}`).join(",");
+        const retStr = x.ret !== null
+          ? (x.ret.type.kind === "TypeFn" ? `(${serType(x.ret.type)})` : serType(x.ret.type))
+          : "void";
+        const errKey = x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null;
+        return `fn(${ps})->${retStr}${formatFnErrorSuffix(errKey)}`;
+      }
       default:
         return `~${astKeyOf(x)}`;
     }

@@ -30,6 +30,7 @@ import { runP062FmtInterpTests } from "../c99/p06_2_fmt_interp_tests.ts";
 import { runD487MonoIsizeHeadkeyTests } from "../c99/d487_mono_isize_headkey_tests.ts";
 import { runD491ConstRecvMethodTests } from "../c99/d491_const_recv_method_tests.ts";
 import { runD494AliasHeadArgsTests } from "../c99/d494_alias_head_args_tests.ts";
+import { runD495FnTypeImplOverlapTests } from "../c99/d495_fn_type_impl_overlap_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1789,6 +1790,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T24 D494/D454 指向已实例化泛型的别名作类型头保留类型实参（双端 + 跨模块 + 32 位，11 项全绿）", () => {
     const summary = runD494AliasHeadArgsTests(true);
     assert.equal(summary.failed, 0, `d494_alias_head_args_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T25：D495 impl 目标重叠判定、诊断打印与双端分派计入函数类型形参模态与错误域（6 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T25 D495 impl 目标重叠判定与双端分派计入函数类型形参模态与错误域（双端 + 跨模块 + 32 位，6 项全绿）", () => {
+    const summary = runD495FnTypeImplOverlapTests(true);
+    assert.equal(summary.failed, 0, `d495_fn_type_impl_overlap_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 
