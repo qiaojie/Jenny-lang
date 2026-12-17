@@ -1021,13 +1021,21 @@ pub fn bad_comp_param_cap() -> isize {
       });
     });
 
-    // 10. 非 isize 字面量保型（u8，锁 M7）与替身拓宽/可空包装 coerce 继承（IntWiden + WrapNullable，锁 M8）
+    // 10. 非 isize 字面量保型（u8 leading_zeros 在 C99 锁住字面量保型）与替身 ToDyn/IntWiden/WrapNullable 隐式转换链继承
     runCase("D496_10_u8_lit_type_and_coerce_preservation", (dir) => {
       const entry = join(dir, "case.jn");
       writeFileSync(
         entry,
         `const K32: i32 = 5
 
+trait Show32 {
+  fn show(self) -> isize
+}
+impl Show32 for i32 {
+  fn show(self) -> isize { return self.as<isize>() }
+}
+
+fn use_dyn(d: dyn Show32) -> isize { return d.show() }
 fn takes_i64(v: i64) -> bool { return v >= 5 }
 fn takes_opt_i32(v: i32?) -> bool { return v is some(n) && n >= 5 }
 
@@ -1039,7 +1047,7 @@ trait U8Multi<const N: u8> {
 
 trait CoerceConst<const N: i32> {
   fn g(self, x: i64) -> i64
-    requires takes_i64(N) && takes_opt_i32(N) && x >= N
+    requires use_dyn(N) == 5 && takes_i64(N) && takes_opt_i32(N) && x >= N
 }
 
 struct S { v: isize }
@@ -1076,6 +1084,43 @@ pub fn bad_coerce_req() -> isize {
         },
         checkBits32Codegen: true,
       });
+
+      // 专项锁住非 isize 整数字面量替身保留原 const 形参类型（u8.leading_zeros() == 5，而非 isize 的 61）
+      const litTyFile = join(dir, "u8_lz.jn");
+      writeFileSync(
+        litTyFile,
+        `trait U8Bits<const N: u8> {
+  fn f(self, x: u8) -> u8
+    requires N.leading_zeros() == 5 && x >= N
+}
+struct S { v: isize }
+impl U8Bits<5> for S {
+  fn f(self, y: u8) -> u8 { return y }
+}
+pub fn ok_u8_lz() -> isize {
+  val s: S = S { v: 0 }
+  return s.f(8).as<isize>()
+}
+`,
+      );
+      const pLz = prepareCheckedCoreProgram(litTyFile, { targetPtrBytes: 8 });
+      assert.equal(pLz.totalErrors, 0, `u8_lz 前置 check 报错：\n${formatCheckDiags(pLz)}`);
+      const genLz = generateC99Program(
+        {
+          files: pLz.coreFiles,
+          blueprintFiles: pLz.blueprintFiles,
+          entryBlueprintFiles: pLz.entryBlueprintFiles,
+          entryFile: litTyFile,
+          targetPtrBytes: 8,
+        },
+        { entryMode: { kind: "fn", fnName: "ok_u8_lz" }, auditAlloc: true },
+      );
+      const exeExt = process.platform === "win32" ? ".exe" : "";
+      const bLz = buildC99Binary(genLz, { outputPath: join(dir, `bin_u8_lz${exeExt}`), cacheDir: sharedCache });
+      const rLz = runC99Binary(bLz.binaryPath, { auditAlloc: true });
+      assert.equal(rLz.exitCode, 0, `C99 u8_lz 失败：stdout=${rLz.stdout} stderr=${rLz.stderr}`);
+      assert.equal(rLz.stdout.trim(), "8");
+      assert.equal(rLz.auditLiveAllocs, 0);
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -2435,12 +2435,6 @@ export function buildTraitContractRebindOptions(spec: {
         ) {
           const targetName = trArg.path[0]!;
           if (trTp.name !== targetName) paramRename.set(trTp.name, targetName);
-        } else if (
-          trArg.kind === "TypeConstArg" &&
-          trArg.expr.kind === "IdentExpr" &&
-          trArg.expr.declKey === undefined
-        ) {
-          if (trTp.name !== trArg.expr.name) paramRename.set(trTp.name, trArg.expr.name);
         } else {
           const ce = constArgToExpr(trArg);
           if (ce !== null) constExprSubst.set(trTp.name, ce);
