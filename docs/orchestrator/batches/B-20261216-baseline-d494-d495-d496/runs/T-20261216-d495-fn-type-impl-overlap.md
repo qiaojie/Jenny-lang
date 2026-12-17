@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：967b1e51
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h40m（Agent 1h45m + 测试 55m5s）；消耗：agy 1.11M · claude 6.97M ($7.59)
+- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：e3bbd022
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h27m（Agent 2h10m + 测试 1h17m）；消耗：agy 1.31M · claude 6.97M ($7.59)
 
 ## 状态迁移
 
@@ -21,11 +21,12 @@
 | 2026-12-17 21:29:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d495-fn-type-impl-overlap |
 | 2026-12-17 21:59:57 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md |
 | 2026-12-17 22:44:14 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
+| 2026-12-17 23:31:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 466a805a |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 5m2s · regress 16m10s · regress --catalog 0s；合计 21m12s
-- verify：通过 @b272c592（第 1 次，1272.4s；regress 52/52）
+- 自检分步耗时：preflight 5m43s · regress 16m37s · regress --catalog 0s；合计 22m20s
+- verify：通过 @570f68dc（第 1 次，1339.9s；regress 52/52）
 - 预检分步耗时：preflight 15s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 b272c592）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -42,3 +43,5 @@
 - 顺手同源修复：C99 侧泛型特化静态关联函数（如 impl<T> W<fn(T) -> T> 上的 W.mk()）此前在单态化与调用发射阶段仅按宿主头拼实参而报 UNKNOWN_STATIC_CALL，现已统一优先复用检查器写入的 implId 实例化目标类型，双端全绿。
 - F2 按声明身份与别名展开统一编码配对键中的所有 TypeName（未做错误域特判），顺带使基线既有项 K04（台账 D513，普通类型实参跨模块配对）在 check/jrt/C99 实测亦全绿；本单未改动 D513 台账状态，供验收线与负责人评估是否顺手关闭。
 - 因 F2 需向配对检查传入已贴 declKey 的文件 AST，本轮触及 check_file.ts（E16X_FULL_TRIGGERS），已按 SOP §5 额外实跑 spec_corpus --cross-check（3650×5 + CLI 16 差异 0）。
+- 按 Q1 选 A 并将 D514 并入本单根治，docs/ledger/compiler.md 中 D514 已推进至待验收并追加状态轨迹；顺带排查同源修齐了 normPatternKey、user_eq.ts#serializeTypeExprKey、bound_alias.ts、type_id.ts#layoutInstKey/canonicalTypeKey(TypeResult)、predicates.ts#predInstKey、context.ts#tyNoteKey、decl_index.ts#assocBoundKey、layout.ts#fallbackTypeKey 的函数类型/dyn/Result 键遗漏。
+- 基线既有项 D513 探针 K04 仍保持双端通过，本单未改写 D513 台账状态，待验收线定论后一并处置。
