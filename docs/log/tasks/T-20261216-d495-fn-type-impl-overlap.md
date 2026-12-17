@@ -90,6 +90,8 @@
 
 - 历史复现探针 `docs/tests/2026-12-16_baseline_d493_d497_probes/b03_fn_type_impl_overlap/b03_fn_type_impl_overlap.jn` 写作于 `R05` 落地之前，包含 `pub fn main()`；本单修复后该文件的 `E0317_DUPLICATE_NAME` 已彻底消除，仅余历史 `pub fn main()` 触发的 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`。本单不改历史探针目录，常驻测试与语料均采用私有 `fn main()` 且做零诊断前置校验。
 - 顺手同源修复：测试 `impl<T> W<fn(T) -> T>` / `impl<T> W<fn(mut T) -> T>` / `impl<T> W<fn(T) -> T ! E1>` 的静态关联函数 `W.mk()` 时，发现 C99 侧 `lower/mono.ts` 与 `backend/c99/emit_call.ts` 在 `e.inst.call.recvTy == null` 时仅用 `W<implArgs>` 拼宿主类型，导致嵌套泛型目标无法匹配 `impl` 而报 `UNKNOWN_STATIC_CALL`；已按与 `jrt` / `c99/emit_agg.ts` 相同的单一真值原则改为优先复用 `e.inst.call.implId` 实例化目标类型，双端全绿。
+- 返工轮顺带效应（`D513` / `K04`）：F2 返工在 `type_subst.ts#canonicalImplPairKey` 中按声明身份（`declKey`）+ 别名展开统一编码全部 `TypeName`（未做错误域特判），除修复 `P01`/`P10` 外，独立验收留出探针中的基线既有项 `K04`（`D513`，`.jni` 写 `m.S1`、`.jn` 写成员导入 `S1`）实测亦已达到 `check=0 诊断 jrt=ok c99=ok`；本单未改写 `D513` 台账状态，供验收线与项目负责人裁定是否顺手关闭。
+- 返工轮门禁触发提醒：因 F2 须向 `checkMissingImpls` / `checkMissingEnsures` 传入已贴 `declKey` 的文件 AST，本轮触及 `compiler/src/check_file.ts`（位于 `gates.ts` `E16X_FULL_TRIGGERS`），已按实施 SOP §5 额外实跑 `cd compiler && node tools/spec_corpus.ts --cross-check`（3650 条 × 5 遍 + CLI 16 条差异 0）。
 
 ---
 
@@ -109,3 +111,51 @@
   - G4 实测：`verify` 通过 @ `9a956ea9`（`regress 52/52`、`--catalog` 一致、`impact_scan` 0 处预测外变化、`patch_census` 7 项全 `+0`）、`E0317` `69/69`、`E49` `25/25`、`G5:D495` 差分 `1/1`、`fuzz --n 3000 --seed 862887009` 零健全性缺陷、导出副本撤回变异 **`5 / 5`（100% 击杀）**。
 - **修法性质汇总**：根本解决 1 项，补丁 0 项，临时措施 0 项（无新登记、无退役临时措施）；`patch_census` 7 项指标 `S=108 (+0) / F=45 (+0) / T=7 (+0) / R=214 (+0) / W=173 (+0) / K=39 (+0) / G=13 (+0)`。
 - **未做 / 边界**：严格遵守交接单 §3，未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 以及 `D493`/`D494`/`D496`/`D497`。
+
+---
+
+## 9. 返工轮实施与实测记录（F1–F4）
+
+### 9.1 返工修复摘要（全部为根本解决，无临时补丁）
+
+| 项 | 根因 | 根治方案与落点 | 性质 |
+| :--- | :--- | :--- | :-: |
+| **F1** | 函数形参模态与类型间以空格拼接（`mut `），导致 `fn(mut []i64)`（可变切片类型，只读形参）与 `fn(mut ([]i64))`（`mut` 模态，只读切片）及 `mut dyn` 键碰撞 | 在 `compiler/src/sema/type_subst.ts` 抽公用 `formatFnParamKey`（`mut:`/`own:` 冒号分隔），统一接入 `type_subst.ts`（`computeImplId` / `normPatternKey`）、`impl_pat.ts`（`serPat`）、`surface_ast.ts`（`implEntityKey`，同步保留 `TypeDyn` 的 `mut `）、`decl_index.ts`（`assocBoundKey`）、`context.ts`（`tyNoteKey`）与 `lower/layout.ts`（`fallbackTypeKey`） | 根本 |
+| **F2** | `.jni`/`.jn` 配对检查仍按未贴 `declKey` 的源码文本键（`implEntityKey`）比对，跨模块限定名 `m.E1` vs 成员导入 `E1`（`P01`）及错误别名 `EA`（`P10`）误报 `E0104` | 在 `compiler/src/sema/type_subst.ts` 建立 `canonicalImplPairKey` / `collectPairTypeAliases` / `collectPairLocalDeclKeys`（`declKey` + `expandAliasWithMap` + impl 形参位置归一 `?0`/`?1` + `formatFnParamKey` + `canonicalErrorSpecKey`），由 `verify/syntax_checker.ts`（`E0104`/`E0108`）与 `verify/decl_check/decl_index.ts#pairKeyOf` 唯一共用；`check_file.ts` / `sema/check.ts` / `backend/js/corpus.ts` 传入已贴 `declKey` 的 `jniFileAsts`/`jnFileAsts` 与包模块列表；未改动 `blueprint_signature.ts` | 根本 |
+| **F3** | 首轮用例未覆盖 `implEntityKey` / 配对模态与错误域缺实现反例以及 `type_id.ts` 联合错误去重 | 新增 7 条常驻语料（`E0317-P14`、`E0317-P15`、`E0104-N3`、`E0104-N4`、`E0104-P4`、`E0211-N143`、`E0201-N93`），并将 `compiler/tests/c99/d495_fn_type_impl_overlap_tests.ts` 从 6 项扩至 9 项（同步更新 E49 `T25` 标题） | 根本 |
+| **F4** | `ctfe.ts#showType` 对 `fn(mut []i64)` 与 `fn(mut ([]i64))` 均打印为 `fn(mut []i64)`，且 `TypeDyn` 落入 `default` 丢失 `mut` 与 trait 名 | `compiler/src/verify/decl_check/ctfe.ts#showType` 补齐 `case "TypeDyn"`，并对 `mode === "mut"` 下的 `TypeSlice` / `TypeDyn` 形参套括号打印；在 `d495` T5 补充 `N01`/`N02` 与 `mut dyn`/`mut (dyn)` 正反文案断言 | 根本 |
+
+### 9.2 返工轮提交
+
+- `ce37968fd`：`[agy-code] fix(compiler): D495 返工修复 F1 键歧义、F2 配对身份展开、F4 诊断打印并补齐 F3 语料与单测`
+- `b272c592d`：`[agy-code] docs(ledger): 登记 D495 返工轨迹与本批次 fuzz 种子 862887012`（主控 `verify` 入账提交）
+
+### 9.3 返工轮提交态实测（@ `b272c592d`）
+
+1. **验收留出探针**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler` → **合计 50 格，不符 0**（计分 46 / 46 全部 `PASS`，含 `H02`/`H03`/`H17`/`N09`/`N10`/`N12`/`P01`/`P10`/`P03`/`P07`/`P08`/`P09`/`H19`/`H20`/`N01`/`N02`；基线 `K01`–`K03` 仍标 `KNOWN D512`，`K04` 标 `KNOWN D513` 但实测已 `check=0 诊断 jrt=ok c99=ok`）；`--only=N01 --verbose` 打印 `W<fn(mut []i64) -> i64>`、`--only=N02 --verbose` 打印 `W<fn(mut ([]i64)) -> i64>`。
+2. **专项单测与语料**：
+   - `cd compiler && npm run typecheck`：0 错误；
+   - `cd compiler && node tests/sema/syntax_tests.ts`：**70 / 70 通过**（`seed_10` 30 段 `E0107 0 / E0104 0 / 配对 E0108 0`）；
+   - `cd compiler && node tests/c99/d495_fn_type_impl_overlap_tests.ts`：**9 / 9 通过**（5250 ms）；
+   - `cd compiler && node tools/spec_corpus.ts --only E0317,E0104,E0201,E0211`：**347 / 347 通过**；
+   - `cd compiler && node tools/regress.ts --only E43`：159 文件 0 处违规（47/47）；`state_guard.ts`：src 9 / runtime 0 一致（27/27）；
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3650 条 × 5 遍 + CLI 壳抽检 16 条差异 0**（299.6 s）。
+3. **新种子模糊测试**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 862887012 --show 0`（已登记本批次 `fuzz_seeds.json`，`phase: "IMPLEMENTING"`）：语料种子 3160，变异体 2070（跳过 930），参考执行 328732 步，不可达语句变多 0，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0。
+4. **导出副本撤回变异自证（`git archive HEAD` @ `ce37968fd`，9 / 9 击杀率 100%）**：
+   - `M1_F1_colon`（`formatFnParamKey` `:` 改空格）→ `KILLED`（`spec_corpus E0317/E0201/E0211` + `d495`）；
+   - `M2a_F2_pair_identity`（`canonicalImplPairKey` 去 `declKey`）→ `KILLED`（`d495` T8）；
+   - `M2b_F2_pair_err_alias`（`canonicalImplPairKey` 错误域去别名展开）→ `KILLED`（`d495` T8）；
+   - `M3_V1_implEntityKey_mode`（`surface_ast.ts#implEntityKey` 去模态）→ `KILLED`（`d495` T6）；
+   - `M4_V1b_canonicalPair_mode`（`canonicalImplPairKey` 去模态）→ `KILLED`（`spec_corpus E0104-N3` + `d495` T8）；
+   - `M5_V2_implEntityKey_err`（`surface_ast.ts#implEntityKey` 去错误域）→ `KILLED`（`d495` T6）；
+   - `M6_V2b_canonicalPair_err`（`canonicalImplPairKey` 去错误域）→ `KILLED`（`spec_corpus E0104-N4` + `d495` T8）；
+   - `M7_V7_typeid_dedup`（`type_id.ts` 去联合错误去重）→ `KILLED`（`d495` T9）；
+   - `M8_F4_showType_paren`（`ctfe.ts#showType` 去 `mut` 下切片/`dyn` 括号）→ `KILLED`（`d495` T5）。
+5. **主控自检 `node tools/orchestrator.ts verify`（提交 `b272c592`，耗时 1272.4s，已由主控入账）**：
+   - `preflight`：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
+   - `[PASS] 6 impact_scan 预测比对`：0 处预测外变化；
+   - `[PASS] 8 patch_census 自动实跑`（当前树 vs `develop` 基准树，合计）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**；
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/`；
+   - **`regress` 全量常驻门禁**：**`52 / 52` 通过**；
+   - **`regress --catalog`**：一致。
+6. **返工轮修法性质汇总**：根本解决 4 项（F1–F4），补丁 0 项，临时措施 0 项；状态：**🔎 自检通过，待独立验收**。

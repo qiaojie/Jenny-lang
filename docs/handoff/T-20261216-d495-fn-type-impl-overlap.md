@@ -84,3 +84,26 @@
   4. **F4（诊断打印）**：`showType` 对 F1 的两个目标输出不同文字，并加文案断言。
 - **返工后**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler` 计分格须全部符合；在文末追加 `## 完成情况汇总（返工）`。
 - **新登记台账**：`D512`、`D513`，都是基线既有问题，不属本单返工范围。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-17）
+- **核心提交**：`ce37968fd`（F1–F4 修复 + 7 条常驻语料 + `d495` 单测扩至 9 项）、`b272c592d`（`D495` 台账轨迹 + 本批次 fuzz 种子 `862887012`，主控 `verify` 入账点）
+- **任务日志**：[`docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md`](../log/tasks/T-20261216-d495-fn-type-impl-overlap.md)
+- **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d495) 中 `D495` 已追加返工轨迹（未改动 `D512`/`D513`）
+- **返工修复内容（修法性质：全部根本解决，补丁 0 / 临时措施 0）**：
+  1. **F1（健全性）**：在 `compiler/src/sema/type_subst.ts` 抽公用 `formatFnParamKey`（`mut:`/`own:` 冒号分隔），统一替换 `type_subst.ts`（`computeImplId`/`normPatternKey`）、`impl_pat.ts`（`serPat`）、`surface_ast.ts`（`implEntityKey`）、`decl_index.ts`（`assocBoundKey`）、`context.ts`（`tyNoteKey`）与 `lower/layout.ts`（`fallbackTypeKey`），彻底消除 `fn(mut []i64)` 与 `fn(mut ([]i64))` 及 `mut dyn` 键撞车；
+  2. **F2（误拒）**：在 `compiler/src/sema/type_subst.ts` 新增 `canonicalImplPairKey` / `collectPairTypeAliases` / `collectPairLocalDeclKeys`，按 `declKey` + 别名展开 + impl 形参位置归一比较 `.jni`/`.jn` 配对实体键，由 `syntax_checker.ts` 与 `decl_index.ts#pairKeyOf` 唯一共用；`check_file.ts` / `sema/check.ts` / `backend/js/corpus.ts` 传入已贴 `declKey` 的文件 AST 与包模块表；未改动 `blueprint_signature.ts`；
+  3. **F3（漏测）**：新增 `E0317-P14`、`E0317-P15`、`E0104-N3`、`E0104-N4`、`E0104-P4`、`E0211-N143`、`E0201-N93` 7 条常驻语料，将 `compiler/tests/c99/d495_fn_type_impl_overlap_tests.ts` 扩至 9 项（同步更新 E49 `T25` 标题）；
+  4. **F4（诊断打印）**：`compiler/src/verify/decl_check/ctfe.ts#showType` 补齐 `TypeDyn` 分支并对 `mut` 模态下切片与 `dyn` 形参套括号输出，在 `d495` T5 补充 `N01`/`N02` 与 `mut dyn`/`mut (dyn)` 文案断言。
+- **提交态实测（@ `b272c592`）**：
+  - 验收留出探针 `node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler`：**合计 50 格，不符 0**（计分 **46 / 46 全部 PASS**；基线 `K04`/`D513` 亦实测 `check=0 jrt=ok c99=ok`）；
+  - `node tools/orchestrator.ts verify`：通过（耗时 1272.4s，已由主控入账；`preflight` 通过、`impact_scan` 0 处预测外变化、`regress` **52 / 52**、`regress --catalog` 一致）；
+  - `patch_census`（当前树 vs `develop`）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**；
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`（因触及 `check_file.ts` 补跑）：**3650 条 × 5 遍 + CLI 16 条差异 0**（299.6 s）；
+  - `cd compiler && node tools/fuzz.ts --n 3000 --seed 862887012 --show 0`：健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 0（已登记本批次 `fuzz_seeds.json`）；
+  - 导出副本撤回变异自证（F1/F2/V1/V2/V7/F4）：**9 / 9（100% 击杀）**。
+- **未触碰边界**：未改动 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D494`/`D496`/`D497`。
