@@ -22,3 +22,13 @@
 - 发现于：ACCEPTING，2026-12-17 18:05:38 +09:00
 - 现象：claude 调用超时（3600 秒（含宽限 30m 无操作））：阶段 ACCEPTING 里 claude 超过 3600 秒（含宽限 30m 无操作）仍未返回，已终止子进程。worktree、原始日志与会话都已保留，没有重来。
 
+## P5：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-17 18:45:38 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器单次验收调用上限为 3600 秒，而确认“全量门禁也锁不住”需在变异副本上再跑一次约 18 分钟的全量回归，加上两侧探针与逐刀变异后，上次调用在回归途中被终止，经 Q2 续跑后重跑完成。
+
+## P6：验收返工
+
+- 发现于：ACCEPTING，2026-12-17 18:45:40 +09:00
+- 现象：验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现已用 258 格探针核对正确、无健全性缺陷，只缺三处测试锁和一处文字更正，返工条目已写明用例形态、期望码与变红条件，不需要改 compiler/src。）：把探针 N03_reborrow_ro 的形态补进规范语料（期望 E0202）；只撤回 compiler/src/verify/ownership/origin.ts 的 loanOf 枚举别名展开时必须变红。；在 compiler/tests/c99/d494_alias_head_args_tests.ts 补探针 Q04_spinif_local 的形态（期望 E0355）；只撤回 compiler/src/sema/spin_prune.ts 的 lookupConstMethod 失败关闭时必须变红。；补探针 K20_direct 与 K21_infer_val 的形态（期望 E0355）；只撤回 compiler/src/verify/decl_check/ctfe.ts 的 lookupConstMethod 失败关闭时必须变红。；E0202-N164 文件头改为它实际锁住的位点（originOf 变体调用），任务日志追加一条更正，不改已有记录。；重跑门禁，在交接单文末追加“## 完成情况汇总（返工）”，列出上述三刀单独撤回的实测结果。
+
