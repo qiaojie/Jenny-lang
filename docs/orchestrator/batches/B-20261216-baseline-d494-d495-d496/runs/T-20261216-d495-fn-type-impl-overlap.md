@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：e3bbd022
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h27m（Agent 2h10m + 测试 1h17m）；消耗：agy 1.31M · claude 6.97M ($7.59)
+- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：f488a171
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h28m（Agent 2h10m + 测试 1h17m）；消耗：agy 1.31M · claude 6.97M ($7.59)
 
 ## 状态迁移
 
@@ -22,14 +22,15 @@
 | 2026-12-17 21:59:57 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md |
 | 2026-12-17 22:44:14 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-17 23:31:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 466a805a |
+| 2026-12-17 23:31:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d495-fn-type-impl-overlap |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m43s · regress 16m37s · regress --catalog 0s；合计 22m20s
 - verify：通过 @570f68dc（第 1 次，1339.9s；regress 52/52）
-- 预检分步耗时：preflight 15s · regress --catalog 0s；合计 16s
-- preflight：退出码 0；regress 52/52（复用 b272c592）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
+- preflight：退出码 0；regress 52/52（复用 570f68dc）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m58s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 52s · fuzz --gc-fault 39s；合计 6m32s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 7333 个，预测外 0 处
