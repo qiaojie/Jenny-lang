@@ -2127,7 +2127,6 @@
   - 开放（2026-12-16 `claude-acceptance` 登记）
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
-  - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 根本修复：`decl_check` 唯一入口 `resolveTypeHost` + `resolveStaticAssocConst` / `filterStaticAssocProviders` 保留别名展开后完整类型实参并写入 `implId`/`implArgs`，`ctfe` / `sema/const_eval` / `jrt` / C99 同步按完整目标类型匹配固有 `impl` 常量与函数；补全不匹配 `E0339`、两不相交 `impl`、泛型 `impl<T>`、跨模块 `dep.BB.C` 与 `E50` 双后端差分用例并同步推进同根 `D454`，自检通过，待独立验收）
 
 ### D496
 
@@ -2143,7 +2142,6 @@
   - 开放（2026-12-16 `claude-acceptance` 登记）
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
-  - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 根本修复：`decl_check` 唯一入口 `resolveTypeHost` + `resolveStaticAssocConst` / `filterStaticAssocProviders` 保留别名展开后完整类型实参并写入 `implId`/`implArgs`，`ctfe` / `sema/const_eval` / `jrt` / C99 同步按完整目标类型匹配固有 `impl` 常量与函数；补全不匹配 `E0339`、两不相交 `impl`、泛型 `impl<T>`、跨模块 `dep.BB.C` 与 `E50` 双后端差分用例并同步推进同根 `D454`，自检通过，待独立验收）
 
 ### D497
 
@@ -2159,7 +2157,6 @@
   - 开放（2026-12-16 `claude-acceptance` 登记）
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
-  - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 根本修复：`decl_check` 唯一入口 `resolveTypeHost` + `resolveStaticAssocConst` / `filterStaticAssocProviders` 保留别名展开后完整类型实参并写入 `implId`/`implArgs`，`ctfe` / `sema/const_eval` / `jrt` / C99 同步按完整目标类型匹配固有 `impl` 常量与函数；补全不匹配 `E0339`、两不相交 `impl`、泛型 `impl<T>`、跨模块 `dep.BB.C` 与 `E50` 双后端差分用例并同步推进同根 `D454`，自检通过，待独立验收）
   - → **已修，待独立验收**（2026-12-16 `agy-code` 于 `T-20261216-front-r1-2-r05-checks-d497` 根本解决：在 `compiler/src/frontend/blueprint_signature.ts#ser` 对 `TypeNullable`/`TypeRef`/`TypeArray`/`TypeSlice`/`TypeDyn`/`TypeTuple`/`TypeFn`/`TypeResult` 全部复合类型括号化并全程透传 `(env, seen)`，补齐 `E0114-N65..N72` 与 `syntax_tests.ts` 专项锁；`b05_signature_nullable_slice` 实测由零诊断变为精准报 `E0114`）
   - → **已验收（根本，报告 2026-12-16_front_r1_2_r05_checks_d497_acceptance_rework.md）**（2026-12-17 `claude-acceptance`）
 

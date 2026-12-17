@@ -49,6 +49,28 @@
 
 ---
 
+## 2.5 影响预测清单（`impact-predict`）
+
+```json impact-predict
+{
+  "expected_new_reject": [],
+  "expected_new_accept": [
+    "docs/tests/2026-12-11_metaprog_rereview_probes/q03b_static_path_alias.jn"
+  ],
+  "expected_other_change": [
+    "docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/R03/case.jn",
+    "docs/tests/2026-12-16_baseline_d493_d497_probes/b02_alias_head_drops_args/b02_alias_head_drops_args.jn"
+  ]
+}
+```
+
+说明：
+- `b02_alias_head_drops_args.jn`（`D494` 基线复现探针）：由仅报包模式 `E0115` 变为按预期补报第 6 行 `B.C` 的 `E0339`；
+- `R03/case.jn`（`D454` 基线复现探针）：第 14 行 `BI.make()` 消除误报 `E0345`，仅保留本探针测 `@unsafe_api` 的 `E0611`；
+- `q03b_static_path_alias.jn`（`type OptI = i64?; OptI.make()`，非名义类型别名作静态路径头）：因 `resolveTypeHost` 完整保留别名目标 `i64?` 并经 `filterStaticAssocProviders` 匹配 `impl FromJ for i64?`，由 `E0348` 变为零诊断。
+
+---
+
 ## 3. G2 先红记录
 
 （待运行新增用例后回填实测红格数）
