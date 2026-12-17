@@ -129,3 +129,26 @@
 - **说明：** 再修一轮
 - **拍板人与时间：** human，2026-12-17 22:44:14 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md`
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-17）
+- **决策依据**：用户决策 Q1 选 A（并入本单根治 `D514`、逐一排查其余类型键并补常驻用例锁住 `W5`/`W6`）
+- **核心提交**：`a6c3a97bc`（`D514` 修复 + 全量类型键排查修齐 + `d495` 单测扩至 11 项）、`570f68dc9`（`D514` 推进为 `待验收` / `D495` 追加轨迹 / 本批次 fuzz 种子 `862887015`，主控 `verify` 入账点）
+- **任务日志**：[`docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md`](../log/tasks/T-20261216-d495-fn-type-impl-overlap.md)（详见 §10 排查矩阵与实测）
+- **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d514) 中 `D514` 已推进为 `待验收` 并追加状态轨迹，`D495` 已追加返工 2 轨迹（未改动 `D512`/`D513`）
+- **返工 2 修复内容（修法性质：全部根本解决，补丁 0 / 临时措施 0）**：
+  1. **根治 `D514`**：`compiler/src/sema/type_subst.ts#blueprintImplTargetKey` 改为全 10 种 `TypeExpr` 穷尽分支，补齐 `TypeFn`（复用 `formatFnParamKey` + `canonicalErrorSpecKey`）、`TypeDyn`、`TypeResult`、`TypeConstArg` 与 `?(${inn})` 前缀可空，并透传 `typeAliases` 展开嵌套别名（同步更新 `blueprintContractKey` 与 `sema/user_eq.ts`）；
+  2. **全量类型键排查与同源修齐**：逐一核查全仓类型键函数，同源补齐 `type_subst.ts#normPatternKey`、`sema/user_eq.ts#serializeTypeExprKey`、`sema/bound_alias.ts`（`defaultTypeExprKey`/`serImplBoundType`）、`sema/type_id.ts`（`layoutInstKey` + `canonicalTypeKey` `TypeResult` 联合错误去重）、`sema/predicates.ts#predInstKey`、`verify/decl_check/context.ts#tyNoteKey`、`verify/decl_check/decl_index.ts#assocBoundKey`、`backend/lower/layout.ts#fallbackTypeKey`；
+  3. **常驻测试锁（`D514` + `W5`/`W6`）**：`compiler/tests/c99/d495_fn_type_impl_overlap_tests.ts` 扩至 11 项（T6 增 `blueprintImplTargetKey` 11 目标不撞车锁；T10 锁 `Q01` 合法三路与 `Q02`/`Q15`/`Q17`/`Q18` 双端 `CONTRACT_VIOLATION`；T11 锁 `W5` `Q22` 与 `W6` `Q23`），同步更新 E49 `T25` 标题。
+- **提交态实测（@ `570f68dc`）**：
+  - 全量 73 格验收留出探针 `node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler`：**合计 73 格，不符 0**（计分 **69 / 69 全部 PASS**，`Q01`–`Q23` 与首轮 46 格全部符合）；
+  - `node tools/orchestrator.ts verify`：通过（耗时 1339.9s，已由主控入账；`preflight` 通过、`impact_scan` 0 处预测外变化、`regress` **52 / 52**、`regress --catalog` 一致）；
+  - `patch_census`（当前树 vs `develop`）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**；
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3650 条 × 5 遍 + CLI 16 条差异 0**（391.0 s）；
+  - `cd compiler && node tools/fuzz.ts --n 3000 --seed 862887015 --show 0`：健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 0（已登记本批次 `fuzz_seeds.json`）；
+  - 导出副本撤回变异自证（`D514` 三刀 + `W5` + `W6`）：**5 / 5（100% 击杀）**。
+- **未触碰边界**：未改动 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D494`/`D496`/`D497`。

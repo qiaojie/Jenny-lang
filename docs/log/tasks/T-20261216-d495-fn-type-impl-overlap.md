@@ -159,3 +159,60 @@
    - **`regress` 全量常驻门禁**：**`52 / 52` 通过**；
    - **`regress --catalog`**：一致。
 6. **返工轮修法性质汇总**：根本解决 4 项（F1–F4），补丁 0 项，临时措施 0 项；状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 10. 返工 2 实施与实测记录（Q1 选 A：根治 D514 + 全量类型键排查 + W5/W6 锁）
+
+### 10.1 D514 根治与全量类型键排查清单（全部为根本解决，无临时补丁）
+
+按用户决策 Q1 选 A（[`T-20261216-d495-fn-type-impl-overlap_Q1.md`](../../orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md)），本轮根本解决 `D514`，并逐一排查全仓全部类型键 / `impl` 键函数，补齐所有同类函数类型 / `dyn` / `Result` / 可空遗漏：
+
+| 函数与位置 | 排查结果 | 本轮处理 | 性质 |
+| :--- | :--- | :--- | :-: |
+| `sema/type_subst.ts#blueprintImplTargetKey`（`D514` 主因） | 缺 `TypeFn`/`TypeDyn`/`TypeResult`/`TypeConstArg` 分支（全部退化为 `?`），且未透传 `typeAliases` 展开嵌套别名、`TypeNullable` 后缀 `?` | 改为全 10 种 `TypeExpr` 穷尽分支，复用 `formatFnParamKey` + `canonicalErrorSpecKey`，透传 `typeAliases`（同步更新 `blueprintContractKey` 与 `user_eq.ts`），可空改为 `?(${inn})` | 根本 |
+| `sema/type_subst.ts#normPatternKey` | `TypeResult` 漏错误域；未透传 `typeAliases` | 补齐 `canonicalErrorSpecKey(t.error, typeAliases)`，并由 `buildAssocTypeIndex` 透传 `typeAliases` | 根本 |
+| `sema/user_eq.ts#serializeTypeExprKey` | `TypeFn` 漏模态与错误域、`TypeDyn` 漏 `mut`、`TypeResult` 仅用 `kind` | 复用 `formatFnParamKey` + `canonicalErrorSpecKey`，补 `mut dyn` 与 `?(${inn})` | 根本 |
+| `sema/bound_alias.ts#defaultTypeExprKey` & `serImplBoundType` | `serImplBoundType`（`canonImplBoundsKey` 依赖）`TypeFn` 漏模态与错误域、`TypeResult` 漏错误域；`defaultTypeExprKey` `TypeDyn` 漏 `mut` 且 `TypeFn` 落入 `printType` | 补齐无循环的 `serBoundErrorSpec` 与 `mut:`/`own:` 编码、`mut dyn`、`?(${inn})` | 根本 |
+| `sema/type_id.ts#layoutInstKey` & `canonicalTypeKey` | `layoutInstKey` 的 `TypeFn`/`TypeDyn`/`TypeResult` 全部落入 `default: return t.kind`；`canonicalTypeKey` 的 `TypeResult` 联合错误未去重 | `layoutInstKey` 改为全分支（复用 `formatFnParamKey`/`canonicalErrorSpecKey`）；`canonicalTypeKey` `TypeResult` 联合错误改 `new Set(...)` 去重 | 根本 |
+| `sema/predicates.ts#predInstKey` | `TypeFn` 漏模态与错误域、`TypeResult` 漏错误域 | 复用 `formatFnParamKey` + `canonicalErrorSpecKey` | 根本 |
+| `verify/decl_check/context.ts#tyNoteKey` | `TypeDyn` 漏 `mut`、`TypeResult` 落入 `default` | 补齐 `MD:`/`D:` 与 `RES:`（复用 `canonicalErrorSpecKey`） | 根本 |
+| `verify/decl_check/decl_index.ts#assocBoundKey` | `TypeDyn` 落入 `keyOf`、`TypeResult` 未按规范错误域排序、`TypeNullable` 后缀 `?` | 补齐 `mut dyn`/`dyn`、`canonicalErrorSpecKey` 与 `?(${inn})` | 根本 |
+| `backend/lower/layout.ts#fallbackTypeKey` | `TypeResult` 漏错误域（`TypeFn`/`TypeDyn` 已齐） | 补齐 `canonicalErrorSpecKey(t.error)` | 根本 |
+| `sema/type_subst.ts#canonicalImplPairKey` / `computeImplId`、`impl_pat.ts#serPat`、`surface_ast.ts#implEntityKey`、`backend/js/gen.ts#tsDictKeyOf` | 已齐（`tsDictKeyOf` 与 `dictCode` 同构；`D512` 切片/`dyn` 属既有基线范围外） | 核对通过，无需改动 | — |
+
+### 10.2 返工 2 常驻测试锁与提交
+
+- **测试扩展**：`compiler/tests/c99/d495_fn_type_impl_overlap_tests.ts` 由 9 项扩至 **11 项**（同步更新 `c99_abi_lower_tests.ts` E49 `T25` 标题）：
+  - T6 增加全 11 个 `impl` 的 `blueprintImplTargetKey` 非空、无 `?` 占位且 11 键互异断言；
+  - 新增 T10 锁 `D514`：`Q01`（只读 / `mut` / `! E1` 三路合法 `requires` 双端通过）+ `Q02`/`Q15`/`Q17`/`Q18`（模态、形参类型、错误域、`Vec<heap fn>` 四组违约双端必触发 `CONTRACT_VIOLATION`）；
+  - 新增 T11 锁 `W5`/`W6`：`Q22`（`pairKeyOf` 跨模块普通类型别名展开，`type SA = S1` + `mk`/`tag`/`C`/`Tr` 双端通过）与 `Q23`（`check_file.ts` 传入 `extraCores` 展开第三模块错误别名 `m.EA` vs `E1` 双端通过）。
+- **返工 2 提交**：
+  - `a6c3a97bc`：`[agy-code] fix(compiler): D514 返工 2 补齐 blueprintImplTargetKey 与全量类型键函数类型分支并锁住 W5/W6`
+  - `570f68dc9`：`[agy-code] docs(ledger): 推进 D514 为待验收、追加 D495 返工 2 轨迹并登记 fuzz 种子 862887015`（主控 `verify` 入账提交）
+- **声称推进的台账**：[`docs/ledger/compiler.md`](../../ledger/compiler.md#d495) `D495`（追加返工 2 轨迹）与 [`D514`](../../ledger/compiler.md#d514)（推进为 `待验收` 并追加状态轨迹）；未改动 `D512`/`D513`。
+
+### 10.3 返工 2 提交态实测（@ `570f68dc9`）
+
+1. **全量 73 格留出探针**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler` → **合计 73 格，不符 0**（计分 **69 / 69 全部 PASS**，含 `Q01`–`Q23` 全部 23 格与首轮 46 格；既有基线 `K01`–`K03` 标 `KNOWN D512`，`K04` 标 `KNOWN D513` 实测 `check=0 jrt=ok c99=ok`）。
+2. **专项单测与守卫**：
+   - `cd compiler && npm run typecheck`：0 错误；
+   - `cd compiler && node tests/c99/d495_fn_type_impl_overlap_tests.ts`：**11 / 11 通过**（9140 ms）；
+   - `cd compiler && node tests/sema/syntax_tests.ts`：**70 / 70 通过**（`seed_10` 30 段 `E0107 0 / E0104 0 / 配对 E0108 0`）；
+   - `cd compiler && node tools/regress.ts --only E43`：159 文件 0 处违规（47/47）；`state_guard.ts`：src 9 / runtime 0 一致（27/27）；
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3650 条 × 5 遍 + CLI 壳抽检 16 条差异 0**（391.0 s）。
+3. **新种子模糊测试**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 862887015 --show 0`（已登记本批次 `fuzz_seeds.json`，`phase: "IMPLEMENTING"`）：语料种子 3160，变异体 2010（跳过 990），参考执行 342617 步，不可达语句变多 0，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0。
+4. **导出副本撤回变异自证（`git archive HEAD` @ `a6c3a97bc`，5 / 5 击杀率 100%）**：
+   - `M_D514_no_TypeFn`（`blueprintImplTargetKey` 撤回 `TypeFn`）→ `KILLED`（`d495`）；
+   - `M_D514_drop_mode`（`blueprintImplTargetKey` `TypeFn` 去模态）→ `KILLED`（`d495`）；
+   - `M_D514_drop_err`（`blueprintImplTargetKey` `TypeFn` 去错误域）→ `KILLED`（`d495`）；
+   - `M_W5_pairKeyOf_no_alias`（`decl_index.ts#pairKeyOf` 不展开别名）→ `KILLED`（`d495` T11 `Q22`）；
+   - `M_W6_checkFile_no_extraCores`（`check_file.ts` 不传包内其他模块 `extraCores`）→ `KILLED`（`d495` T11 `Q23`）。
+5. **主控自检 `node tools/orchestrator.ts verify`（提交 `570f68dc`，耗时 1339.9s，已由主控入账）**：
+   - `preflight`：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
+   - `[PASS] 6 impact_scan 预测比对`：0 处预测外变化；
+   - `[PASS] 8 patch_census 自动实跑`（当前树 vs `develop` 基准树，合计）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**；
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/`；
+   - **`regress` 全量常驻门禁**：**`52 / 52` 通过**；
+   - **`regress --catalog`**：一致。
+6. **返工 2 修法性质汇总**：根本解决 1 项主缺陷（`D514`）+ 同源修齐 7 处类型键 + 补锁 2 处漏测（`W5`/`W6`），补丁 0 项，临时措施 0 项；状态：**🔎 自检通过，待独立验收**。
