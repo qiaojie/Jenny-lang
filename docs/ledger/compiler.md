@@ -173,6 +173,10 @@
 | [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 已验收 | `T-20261216-d495-fn-type-impl-overlap`（Q1 选 A 并入，自检通过，待独立验收） |
 | [**D515**](#d515) | `.jni` 只要带解析期警告（如 `W0304`），从 `.jn` 入口检查时就整个跳过蓝图一侧：契约里的类型错误 `check` 不报，带契约的正确程序在 C99 上报 `MISSING_EXPR_TYPE` | `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核探针 `V8`、`V11`（基线既有） | check_file.ts（配对侧检查的放行条件） | 🟡 Minor | 开放 | 待排期 |
+| [**D516**](#d516) | Trait 契约里引用的模块常量（`requires a <= LIM`），若 `impl` 侧恰有同名的常量形参或值形参，双后端都取成形参的值：违约调用静默通过，或合法调用被拦；`check` 零诊断 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `F01`～`F03`、`B01`（基线既有） | backend/js/gen.ts、backend/c99/emit_expr.ts（标识符求值） | 🔴 Major | 开放 | 待排期 |
+| [**D517**](#d517) | `trait Tr<const N: isize>` 的默认方法没有被 `impl Tr<5> for S {}` 覆写时，契约和函数体里的 `N` 都没有代换成 `5`：`check` 零诊断，双后端不可执行 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A06`、`A07`、`A36`（基线既有） | Trait 默认体织入（backend/js/gen.ts、backend/lower/mono.ts） | 🟡 Minor | 开放 | 待排期 |
+| [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 开放 | 待排期 |
+| [**D519**](#d519) | 函数 `fn f<const A: isize>()` 内的闭包使用 `A` 时，`check` 零诊断、C99 正常，`jrt` 报“未定义的名字 `A`” | `T-20261216-d496-trait-const-param-rebind` 验收探针 `G01`、`D13`、`D14`（基线既有） | backend/js/gen.ts（闭包作用域） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2441,6 +2445,58 @@
 - **修法 / 关闭条件**：该条件改为只看非警告诊断。已在临时副本上试改，`V1`～`V12` 全部符合，未跑全量回归。`V8`、`V11` 补入回归后关闭
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核发现，基线既有，与 `D495`、`D514` 根因独立）
+
+### D516
+
+> **Trait 契约引用的模块常量会被 `impl` 侧同名形参劫持，违约调用静默通过**
+
+- **来源**：[`2026-12-17_d496_trait_const_param_rebind_acceptance.md`](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance.md) 探针 `F01`～`F03`，merge-base `2c736dda` 基线副本同样复现；`B01` 是方法级常量形参改名的同类写法，基线上因 `D496` 本来就不可执行
+- **归属**：`compiler/src/backend/js/gen.ts` 与 `compiler/src/backend/c99/emit_expr.ts` 的 `IdentExpr` 求值：先按裸名查局部与常量形参，之后才看 `declKey`。契约织入到另一个模块的方法后，带 `declKey` 的模块常量因此被同名形参截走（据代码顺序判断，未试改）
+- **运行违例**：否（未观察到内存违例）；但违约调用静默通过
+- **现象**：模块 `m` 写 `pub const LIM: isize = 5` 与 `trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }`；`main.jn` 只导入 `Tr`，写 `impl<const LIM: isize> Tr for Bx<LIM>`。`Bx<500>` 上调用 `f(100)` 应违约，实测 `jrt` 与 C99 都通过（`F03`）；形参改名为 `Z` 后正确报 `CONTRACT_VIOLATION`（`F04`）。值形参改名为 `LIM` 时合法调用被拦（`F02`）
+- **复现**：`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler --only=F0 --verbose`
+- **修法 / 关闭条件**：标识符带 `declKey` 时直接按声明身份求值，不再先查局部；`F01`～`F03`、`B01` 双后端符合后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
+
+### D517
+
+> **Trait 默认体未被覆写时，Trait 级常量形参在契约和函数体里都不可用**
+
+- **来源**：[`2026-12-17_d496_trait_const_param_rebind_acceptance.md`](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance.md) 探针 `A06`、`A07`、`A36`；merge-base `2c736dda` 基线副本同样复现
+- **归属**：Trait 默认体织入 `impl` 时没有代换 Trait 级常量形参的值位引用。`resolveEffectiveFnContracts` 遇到默认方法自身（`traitMember === fnDecl`）直接返回原契约，函数体也没有代换；与 `D496`（覆写方法继承契约）不是同一条路径
+- **运行违例**：否（失败关闭）
+- **现象**：`trait Tr<const N: isize> { fn f(self, x: isize) -> isize { return x + N } }` 加 `impl Tr<5> for S {}`，`s.f(6)` 应得 11；实测 `jrt` 报“未定义的名字 `N`”，C99 报 `UNRESOLVED_IDENT`（`A36`）。只有契约引用 `N` 时相同（`A06`）；方法被覆写时正常（`A08`）
+- **复现**：`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler --only=A36 --verbose`，`--only=A06` 同理
+- **修法 / 关闭条件**：默认体织入时把 Trait 级常量形参绑定到 `impl` 给出的实参，契约与函数体同一口径；`A06`、`A07`、`A36` 双后端符合后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
+
+### D518
+
+> **Trait 方法的泛型形参在 `impl` 侧改名，且出现在值形参类型里时误报 `E0511`**
+
+- **来源**：[`2026-12-17_d496_trait_const_param_rebind_acceptance.md`](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance.md) 探针 `A35`、`A40`；merge-base `2c736dda` 基线副本同样复现
+- **归属**：`compiler/src/verify/decl_check/decl_rules.ts` 的 `sigCompat` 比较签名时没有把方法级泛型形参按位置对应（与 `D223` 同函数；`D223` 是 Trait 级类型实参未代入）
+- **运行违例**：否（误拒）
+- **现象**：`trait Tr { fn f<T>(self, t: T) -> isize }` 加 `impl Tr for S { fn f<U>(self, u: U) -> isize }` 报 `E0511`“未满足 trait 方法 `f`”；常量形参 `<const A>` / `<const B>` 出现在 `[A]u8` / `[B]u8` 时相同（`A40`），同名对照 `A41` 正常。常量形参没有出现在形参类型里时可以改名
+- **复现**：`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler --only=A35 --verbose`，`--only=A40` 同理
+- **修法 / 关闭条件**：签名比较前把两侧方法级泛型形参按位置对应；`R03` 没有明文写 Trait 与 `impl` 之间方法泛型形参可否改名，修前先确认口径。`A35`、`A40` 符合后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
+
+### D519
+
+> **`jrt` 的闭包体读不到外层函数的常量泛型形参**
+
+- **来源**：[`2026-12-17_d496_trait_const_param_rebind_acceptance.md`](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance.md) 探针 `G01`，merge-base `2c736dda` 基线副本同样复现；`D13`、`D14` 是契约内的同类写法，基线上因 `D496` 本来就不可执行
+- **归属**：`compiler/src/backend/js/gen.ts` 生成闭包体时的名字查找没有带上外层函数的常量形参
+- **运行违例**：否（失败关闭）
+- **现象**：`fn f<const A: isize>() -> bool { val g = fn(b: isize) -> bool { return A < b }` 后 `return g(100) }`，`f<9>()` 在 C99 正常，`jrt` 不可执行；契约内的闭包相同（`D14`）
+- **复现**：`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler --only=G01 --verbose`
+- **修法 / 关闭条件**：闭包体可见外层常量形参（常量不是捕获项，不应要求写捕获列表）；`G01`、`D14` 双后端一致后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
 
 ## 临时措施
 
