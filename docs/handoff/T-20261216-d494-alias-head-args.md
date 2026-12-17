@@ -150,3 +150,23 @@
   - `patch_census.py`（当前树 vs `develop`）：`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`（全部无净增）
   - `d494_alias_head_args_tests.ts`：**11 / 11 通过**；`skip_gate.ts`（`E34`）：3720 单元 capability 跳过 `0` 次；导出副本撤回变异 W3、W5、W6、Item2a/2b、Item3（site#2/#3）、Item4 全部击杀
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md) §10
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance` / 2026-12-17（第 3 轮）
+- **验收对象**：`e35c3f11`，对照 merge-base `58863233`
+- **报告**：[`2026-12-17_d494_alias_head_args_acceptance_rework2.md`](../tests/2026-12-17_d494_alias_head_args_acceptance_rework2.md)
+- **已通过**：上一轮的健全性缺陷 F4 已清零；探针扩到 258 格，不符 0；`D502`、`D504`、`D506`、`D507` 的实现核对正确，均判定为根本修复；门禁全绿。
+- **退回原因（只缺测试锁）**：新增防线中有 3 处撤回后全量门禁不变红：`origin.ts` 的 `loanOf` 枚举别名展开、`spin_prune.ts` 与 `ctfe.ts` 的失败关闭。第一处撤回后会重新放行悬垂视图。`E0202-N164` 自称锁住 `loanOf`，实测锁的是另一处。
+- **台账**：新登记 `D509`、`D510`、`D511`（🟡 Minor，基线既有），`D508` 补充形态。
+
+### 返工清单
+
+只补测试与文字，不需要改 `compiler/src`。
+
+1. 把探针 `N03_reborrow_ro` 的形态补进规范语料（期望 `E0202`）；只撤回 `origin.ts` 的 `loanOf` 一处时必须变红。
+2. 在 `d494_alias_head_args_tests` 补探针 `Q04_spinif_local` 的形态（期望 `E0355`）；只撤回 `spin_prune.ts` 的失败关闭时必须变红。
+3. 补探针 `K20_direct`、`K21_infer_val` 的形态（期望 `E0355`）；只撤回 `ctfe.ts` 的失败关闭时必须变红。
+4. `E0202-N164` 文件头改为它实际锁住的位点（`originOf` 变体调用）；任务日志追加一条更正。
+5. 重跑门禁，返工方须在文末追加 `## 完成情况汇总（返工）`，并列出三刀单独撤回的实测结果。

@@ -1233,7 +1233,7 @@ fn main() -> i64 {
   assert(K == 2)
   return 1
 }
-=== T01_bare_expected_constg | known:D506 | 裸头按期望类型择一（不经别名），常量泛型目标，漏写 mut
+=== T01_bare_expected_constg | E0106 | 裸头按期望类型择一（不经别名），常量泛型目标，漏写 mut
 struct Bx<const N: isize> { pub v: i64 }
 impl Bx<8> { pub fn f(x: i64) -> Bx<8> { return Bx<8> { v: x } } }
 impl Bx<4> { pub fn f(mut x: i64) -> Bx<4> { x = x + 1
@@ -1243,7 +1243,7 @@ fn main() -> i64 {
   val b: Bx<4> = Bx.f(a)
   return b.v
 }
-=== T02_bare_expected_own | known:D506 | 裸头按期望类型择一，常量泛型目标，漏写 own
+=== T02_bare_expected_own | E0211 | 裸头按期望类型择一，常量泛型目标，漏写 own
 struct Bx<const N: isize> { pub v: i64 }
 impl Bx<8> { pub fn f(x: Vec<i64>) -> Bx<8> { return Bx<8> { v: 1 } } }
 impl Bx<4> { pub fn f(own x: Vec<i64>) -> Bx<4> { return Bx<4> { v: 2 } } }
@@ -1253,7 +1253,7 @@ fn main() -> i64 {
   val b: Bx<4> = Bx.f(a)
   return b.v + a[0]
 }
-=== T03_bare_expected_use_after | known:D506 | 裸头按期望类型择一，常量泛型目标，移交后再用
+=== T03_bare_expected_use_after | E0201 | 裸头按期望类型择一，常量泛型目标，移交后再用
 struct Bx<const N: isize> { pub v: i64 }
 impl Bx<8> { pub fn f(x: Vec<i64>) -> Bx<8> { return Bx<8> { v: 1 } } }
 impl Bx<4> { pub fn f(own x: Vec<i64>) -> Bx<4> { return Bx<4> { v: 2 } } }
@@ -1282,7 +1282,7 @@ fn main() -> i64 {
   val o: Op<Vec<i64>> = OV.Yes(a)
   return a[0]
 }
-=== E02_enum_view_escape | known:D507 | 枚举别名变体装入局部视图后返回
+=== E02_enum_view_escape | E0207 | 枚举别名变体装入局部视图后返回
 enum Op<T> { No, Yes(T) }
 type OV = Op<[]i64>
 fn g() -> Op<[]i64> {
@@ -1305,7 +1305,7 @@ fn main() -> i64 {
   val o: Op<[]i64> = g()
   return match o { Op.Yes(s) -> { s[0] } _ -> { 0 } }
 }
-=== E04_enum_unit_view | known:D507 | 枚举别名单元变体（含视图实参）返回不误报
+=== E04_enum_unit_view | ok | 枚举别名单元变体（含视图实参）返回不误报
 enum Op<T> { No, Yes(T) }
 type OV = Op<[]i64>
 fn g() -> Op<[]i64> { return OV.No }
@@ -1509,7 +1509,7 @@ fn main() -> i64 {
   assert(K3 == 2)
   return 1
 }
-=== I03_inst_elided_args | known:D504 | 同 I2，两个 impl
+=== I03_inst_elided_args | ok | 同 I2，两个 impl
 struct Bx<T> { pub v: T }
 impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
 impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
@@ -1536,3 +1536,1818 @@ fn main() -> i64 {
   assert(K2 == 3)
   return 1
 }
+=== A01_undecl | E0516 | impl 目标含未声明名（未声明类型实参），须正常报诊断而非内部异常
+struct Bx<T> { pub v: i64 }
+impl Bx<Foo> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== A02_undecl | E0516 | impl 目标含未声明名（嵌套未声明），须正常报诊断而非内部异常
+struct Bx<T> { pub v: i64 }
+impl Bx<Vec<Foo>> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== A03_undecl | E0516 | impl 目标含未声明名（可空未声明），须正常报诊断而非内部异常
+struct Bx<T> { pub v: i64 }
+impl Bx<Foo?> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== A04_undecl | E0516 | impl 目标含未声明名（元组未声明），须正常报诊断而非内部异常
+struct Bx<T> { pub v: i64 }
+impl Bx<(i64, Foo)> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== A05_undecl | E0516 | impl 目标含未声明名（数组长度未声明），须正常报诊断而非内部异常
+struct Bx<T> { pub v: i64 }
+impl Bx<[NN]i64> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== A06_undecl | E0516 | impl 目标含未声明名（函数型未声明），须正常报诊断而非内部异常
+struct Bx<T> { pub v: i64 }
+impl Bx<fn(Foo) -> i64> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== A07_undecl_constg | E0516 | 常量位未声明名
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<NN> { pub fn f() -> i64 { return 1 } }
+fn main() -> i64 { return 1 }
+=== B_cexpr_ok | ok | 形状 Bx<(KK + 2)>：写 own 正常
+const KK: isize = 2
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<(KK + 2)> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<(KK + 2)>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_cexpr_own | E0211 | 形状 Bx<(KK + 2)>：漏写 own 须拒
+const KK: isize = 2
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<(KK + 2)> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<(KK + 2)>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_cneg_ok | known:D510 | 形状 Bx<-4>：写 own 正常
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<-4> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<-4>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_cneg_own | E0211 | 形状 Bx<-4>：漏写 own 须拒
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<-4> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<-4>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_clen_ok | ok | 形状 Bx<[KK + 2]i64>：写 own 正常
+const KK: isize = 2
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<[KK + 2]i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<[KK + 2]i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_clen_own | E0211 | 形状 Bx<[KK + 2]i64>：漏写 own 须拒
+const KK: isize = 2
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<[KK + 2]i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<[KK + 2]i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_slice_ok | ok | 形状 Bx<[]i64>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<[]i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<[]i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_slice_own | E0211 | 形状 Bx<[]i64>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<[]i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<[]i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_dyn_ok | ok | 形状 Bx<heap dyn Tr>：写 own 正常
+trait Tr { fn q(self) -> i64 }
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<heap dyn Tr> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<heap dyn Tr>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_dyn_own | E0211 | 形状 Bx<heap dyn Tr>：漏写 own 须拒
+trait Tr { fn q(self) -> i64 }
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<heap dyn Tr> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<heap dyn Tr>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_gc_ok | ok | 形状 Bx<gc i64>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<gc i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<gc i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_gc_own | E0211 | 形状 Bx<gc i64>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<gc i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<gc i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_raw_ok | ok | 形状 Bx<raw i64>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<raw i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<raw i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_raw_own | E0211 | 形状 Bx<raw i64>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<raw i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<raw i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_str_ok | ok | 形状 Bx<str>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<str> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<str>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_str_own | E0211 | 形状 Bx<str>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<str> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<str>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_String_ok | ok | 形状 Bx<String>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<String> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<String>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_String_own | E0211 | 形状 Bx<String>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<String> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<String>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_usize_ok | ok | 形状 Bx<usize>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<usize> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<usize>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_usize_own | E0211 | 形状 Bx<usize>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<usize> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<usize>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_fnown_ok | ok | 形状 Bx<fn(own Vec<i64>) -> void>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<fn(own Vec<i64>) -> void> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<fn(own Vec<i64>) -> void>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_fnown_own | E0211 | 形状 Bx<fn(own Vec<i64>) -> void>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<fn(own Vec<i64>) -> void> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<fn(own Vec<i64>) -> void>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_gal_ok | ok | 形状 Bx<P<bool>>：写 own 正常
+type P<T> = (T, T)
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<P<bool>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<P<bool>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_gal_own | E0211 | 形状 Bx<P<bool>>：漏写 own 须拒
+type P<T> = (T, T)
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<P<bool>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<P<bool>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_nestalias_ok | ok | 形状 Bx<A2>：写 own 正常
+type A1 = Bx<bool>
+type A2 = A1
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<A2> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<A2>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_nestalias_own | E0211 | 形状 Bx<A2>：漏写 own 须拒
+type A1 = Bx<bool>
+type A2 = A1
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<A2> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<A2>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_cbool_ok | known:D511 | 形状 Bx<true>：写 own 正常
+struct Bx<const N: bool> { pub v: i64 }
+impl Bx<false> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<true> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<true>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_cbool_own | E0211 | 形状 Bx<true>：漏写 own 须拒
+struct Bx<const N: bool> { pub v: i64 }
+impl Bx<false> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<true> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<true>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== B_rheap_ok | ok | 形状 Bx<heap Vec<heap i64>>：写 own 正常
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<heap Vec<heap i64>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<heap Vec<heap i64>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  assert(r == 2)
+  return r
+}
+=== B_rheap_own | E0211 | 形状 Bx<heap Vec<heap i64>>：漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<heap Vec<heap i64>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<heap Vec<heap i64>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  assert(r == 2)
+  return r
+}
+=== C01_default_static | E0348 | trait 默认体关联函数，非泛型裸头（IT-5 对照）
+trait Mk { fn mk() -> i64 { return 4 } }
+struct S { pub v: i64 }
+impl Mk for S {}
+fn main() -> i64 { assert(S.mk() == 4)
+  return 1 }
+=== C02_assoc_const_recv | known:D509 | 关联常量作接收者调用实例方法，两个 impl
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<i64> { pub const D: Bx<i64> = Bx<i64> { v: 3 }
+  pub fn m(self) -> i64 { return self.v + 10 } }
+type BB = Bx<bool>
+type BI = Bx<i64>
+fn main() -> i64 { assert(BB.D.m() == 2)
+  assert(BI.D.m() == 13)
+  return 1 }
+=== C03_enum_unit_recv | ok | 枚举别名单元变体作接收者
+enum Op<T> { No, Yes(T) }
+impl Op<bool> { pub fn m(self) -> i64 { return 2 } }
+impl Op<i64> { pub fn m(self) -> i64 { return 3 } }
+type OB = Op<bool>
+type OI = Op<i64>
+fn main() -> i64 { assert(OB.No.m() == 2)
+  assert(OI.No.m() == 3)
+  return 1 }
+=== C05_self_head_bad | E0211 | impl 体内 Self.f 漏写 own，常量泛型目标
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 }
+  pub fn h(self, own x: Vec<i64>) -> i64 { return 1 }
+  pub fn g() -> i64 { var a: Vec<i64> = Vec.new()
+    val z: Bx<4> = Bx<4> { v: 1 }
+    return z.h(a) } }
+fn main() -> i64 { return 1 }
+=== C06_trait_static_generic | ok | 泛型函数内 T.mk() 与 trait impl 关联函数别名头
+trait Mk { fn mk() -> Self }
+struct Bx<T> { pub v: i64 }
+impl Mk for Bx<isize> { pub fn mk() -> Self { return Bx<isize> { v: 5 } } }
+impl Mk for Bx<bool> { pub fn mk() -> Self { return Bx<bool> { v: 6 } } }
+type BZ = Bx<isize>
+fn g<T: Mk>() -> T { return T.mk() }
+fn main() -> i64 { val a: BZ = BZ.mk()
+  val b: Bx<bool> = g<Bx<bool>>()
+  assert(a.v == 5)
+  assert(b.v == 6)
+  return 1 }
+=== C07_impl_scalar | ok | trait 为标量实现关联函数，经标量别名头
+trait Mk { fn mk(own x: Vec<i64>) -> i64 }
+impl Mk for i64 { pub fn mk(own x: Vec<i64>) -> i64 { return x[0] } }
+impl Mk for bool { pub fn mk(own x: Vec<i64>) -> i64 { return 9 } }
+type MI = i64
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(7)
+  assert(MI.mk(own a) == 7)
+  return 1 }
+=== C08_impl_scalar_bad | E0211 | 同 C07，isize 目标漏写 own
+trait Mk { fn mk(own x: Vec<i64>) -> i64 }
+impl Mk for isize { pub fn mk(own x: Vec<i64>) -> i64 { return x[0] } }
+impl Mk for bool { pub fn mk(own x: Vec<i64>) -> i64 { return 9 } }
+type MI = isize
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(7)
+  return MI.mk(a) }
+=== C09_bound_impl | ok | 带约束泛型 impl，别名头
+trait Tr { fn q(self) -> i64 }
+impl Tr for i64 { pub fn q(self) -> i64 { return 1 } }
+struct Bx<T> { pub v: i64 }
+impl<T: Tr> Bx<T> { pub fn f(own x: Vec<i64>) -> i64 { return 3 } }
+type BB = Bx<i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  assert(BB.f(own a) == 3)
+  return 1 }
+=== C10_bound_impl_bad | E0211 | 带约束泛型 impl，漏写 own
+trait Tr { fn q(self) -> i64 }
+impl Tr for i64 { pub fn q(self) -> i64 { return 1 } }
+struct Bx<T> { pub v: i64 }
+impl<T: Tr> Bx<T> { pub fn f(own x: Vec<i64>) -> i64 { return 3 } }
+type BB = Bx<i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  return BB.f(a) }
+=== C11_galias_constg_impl | E0211 | 泛型常量形参 impl<const N>，漏写 own
+struct Bx<const N: isize> { pub v: i64 }
+impl<const N: isize> Bx<N> { pub fn f(own x: Vec<i64>) -> i64 { return 3 } }
+type BB = Bx<4>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  return BB.f(a) }
+=== D01_galias | E0207 | 泛型枚举别名头视图逃逸
+enum Op<T> { No, Yes(T) }
+type OV<T> = Op<T>
+fn g() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return OV.Yes(a.as_slice())
+}
+fn main() -> i64 { val o: Op<[]i64> = g()
+  return match o { Op.Yes(s) -> { s[0] } _ -> { 0 } } }
+=== D02_nested | E0207 | 嵌套枚举别名视图逃逸
+enum Op<T> { No, Yes(T) }
+type OW = Op<[]i64>
+type OV = OW
+fn g() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return OV.Yes(a.as_slice())
+}
+fn main() -> i64 { val o: Op<[]i64> = g()
+  return match o { Op.Yes(s) -> { s[0] } _ -> { 0 } } }
+=== D03_bind | E0207 | 别名变体先绑定局部再返回
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn g() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o: OV = OV.Yes(a.as_slice())
+  return o
+}
+fn main() -> i64 { val o: Op<[]i64> = g()
+  return match o { Op.Yes(s) -> { s[0] } _ -> { 0 } } }
+=== D04_param_ok | ok | 别名变体装形参视图返回（合法）
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn g(a: []i64) -> Op<[]i64> { return OV.Yes(a) }
+fn main() -> i64 { var v: Vec<i64> = Vec.new()
+  v.push(5)
+  val o: Op<[]i64> = g(v.as_slice())
+  val r: i64 = match o { Op.Yes(s) -> { s[0] } _ -> { 0 } }
+  assert(r == 5)
+  return r }
+=== X01_enum_view | E0207 | 跨模块限定枚举别名视图逃逸
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+fn g() -> m.Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return m.OV.Yes(a.as_slice()) }
+pub fn main() -> i64 { val o: m.Op<[]i64> = g()
+  return match o { m.Op.Yes(s) -> { s[0] } _ -> { 0 } } }
+=== X02_enum_view_member | E0207 | 成员导入枚举别名视图逃逸
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m.{Op, OV}
+fn g() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return OV.Yes(a.as_slice()) }
+pub fn main() -> i64 { val o: Op<[]i64> = g()
+  return match o { Op.Yes(s) -> { s[0] } _ -> { 0 } } }
+=== X03_constg | E0211 | 跨模块限定常量泛型别名漏写 own
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  return m.B4.f(a) }
+=== X04_constg_member | E0211 | 成员导入常量泛型别名漏写 own
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m.{B4}
+pub fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  return B4.f(a) }
+=== X05_constg_ok | ok | 跨模块常量泛型别名正例
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  assert(m.B4.f(own a) == 4)
+  return 1 }
+=== X06_const_recv | ok | 模块限定常量 / 关联常量作接收者
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 { assert(m.TAU.m() == 7)
+  assert(m.S.D.m() == 3)
+  return 1 }
+=== X07_const_recv_arg_own | E0211 | 模块限定常量接收者方法，own 实参漏写
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  return m.TAU.eat(a) }
+=== X08_const_recv_use_after | E0201 | 模块限定常量接收者方法，实参移交后再用
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub enum Op<T> { No, Yes(T) }
+pub type OV = Op<[]i64>
+pub struct S { pub v: i64 }
+impl S {
+  pub const D: S = S { v: 3 }
+  pub fn eat(own self, own x: Vec<i64>) -> i64
+  pub fn m(self) -> i64
+}
+pub struct Bx<const N: isize> { pub v: i64 }
+pub type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 }
+pub const TAU: S = S { v: 7 }
+```
+--- m.jn
+module pk.m
+impl S { pub fn eat(own self, own x: Vec<i64>) -> i64 { return self.v }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = m.TAU.eat(own a)
+  return r + a[0] }
+=== K11_param_alias | ok | const fn 形参写别名，实参省略类型实参
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+type BB = Bx<bool>
+const fn h(x: BB) -> isize { return x.m() }
+const K: isize = h(Bx { v: true })
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K12_galias_param | ok | const fn 形参写泛型别名
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+type My<T> = Bx<T>
+const fn h(x: My<bool>) -> isize { return x.m() }
+const K: isize = h(Bx { v: true })
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K13_swap_param | ok | 形参交换的泛型别名 Sw<A, B> = P<B, A>
+struct P<A, B> { pub a: A
+  pub b: B }
+impl P<i64, bool> { pub const fn m(self) -> isize { return 3 } }
+impl P<bool, i64> { pub const fn m(self) -> isize { return 2 } }
+type Sw<A, B> = P<B, A>
+const fn h(x: Sw<i64, bool>) -> isize { return x.m() }
+const K: isize = h(P { a: true, b: 1 })
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K14_ret | ok | const fn 返回省略实参的构造
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn mk() -> Bx<bool> { return Bx { v: true } }
+const K: isize = mk().m()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K15_generic | ok | 泛型 const fn 内以 Bx<T> 形参接收后返回再调用
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn id<T>(own x: Bx<T>) -> Bx<T> { return own x }
+const K: isize = id<bool>(Bx { v: true }).m()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K16_field | ok | 嵌套字段省略实参
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+struct W { pub b: Bx<bool> }
+const fn h(w: W) -> isize { return w.b.m() }
+const K: isize = h(W { b: Bx { v: true } })
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K17_tuple | ok | 元组元素省略实参
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t: (Bx<bool>, i64) = (Bx { v: true }, 1)
+  return t.p0.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K18_array | ok | 数组元素省略实参
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t: [2]Bx<bool> = [Bx { v: true }, Bx { v: false }]
+  return t[0].m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K19_nullable | known:D508 | 可空包装省略实参
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t: Bx<bool>? = Bx { v: true }
+  if t != null { return t.m() }
+  return 0 }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K20_direct | E0355 | 省略实参的构造直接调用
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const K: isize = (Bx { v: true }).m()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K21_infer_val | E0355 | 局部无标注绑定
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t = Bx { v: true }
+  return t.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K22_assign | E0355 | var 再赋值
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { var t: Bx<bool> = Bx { v: false }
+  t = Bx { v: true }
+  return t.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K30_nullable1 | known:D508 | 单 impl 可空包装（不得回归）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t: Bx<bool>? = Bx { v: true }
+  if t != null { return t.m() }
+  return 0 }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K31_direct1 | ok | 单 impl 直接调用（不得回归）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const K: isize = (Bx { v: true }).m()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K32_infer1 | ok | 单 impl 无标注局部（不得回归）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t = Bx { v: true }
+  return t.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K33_assign1 | ok | 单 impl 再赋值（不得回归）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { var t: Bx<bool> = Bx { v: false }
+  t = Bx { v: true }
+  return t.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K34_mutfield1 | ok | 单 impl 改字段后调用（不得回归）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { var t: Bx<bool> = Bx { v: false }
+  t.v = true
+  return t.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K35_mutfield2 | ok | 两 impl，改字段后调用
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { var t: Bx<bool> = Bx { v: false }
+  t.v = true
+  return t.m() }
+const K: isize = h()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== Y_cneg_inst | known:D510 | Bx<-4> 实例方法（不经别名头）
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn m(self) -> i64 { return 1 } }
+impl Bx<-4> { pub fn m(self) -> i64 { return 2 } }
+fn main() -> i64 { val b: Bx<-4> = Bx<-4> { v: 1 }
+  assert(b.m() == 2)
+  return 1 }
+=== Y_cneg_single | known:D510 | 单 impl Bx<-4> 经别名头
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<-4> { pub const C: i64 = 2
+  pub fn f() -> i64 { return 2 } }
+type BB = Bx<-4>
+fn main() -> i64 { assert(BB.f() == 2)
+  assert(BB.C == 2)
+  return 1 }
+=== Y_cneg_bare | known:D510 | 单 impl Bx<-4> 裸头
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<-4> { pub const C: i64 = 2
+  pub fn f() -> i64 { return 2 } }
+fn main() -> i64 { assert(Bx.f() == 2)
+  return 1 }
+=== Y_cneg_expected | known:D510 | 两 impl 裸头按期望类型择一 Bx<-4>
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn mk() -> Bx<8> { return Bx<8> { v: 1 } } }
+impl Bx<-4> { pub fn mk() -> Bx<-4> { return Bx<-4> { v: 2 } } }
+fn main() -> i64 { val b: Bx<-4> = Bx.mk()
+  assert(b.v == 2)
+  return 1 }
+=== Y_cbool_inst | known:D511 | Bx<true> 实例方法（不经别名头）
+struct Bx<const N: bool> { pub v: i64 }
+impl Bx<false> { pub fn m(self) -> i64 { return 1 } }
+impl Bx<true> { pub fn m(self) -> i64 { return 2 } }
+fn main() -> i64 { val b: Bx<true> = Bx<true> { v: 1 }
+  assert(b.m() == 2)
+  return 1 }
+=== Y_cbool_single | known:D511 | 单 impl Bx<true> 经别名头
+struct Bx<const N: bool> { pub v: i64 }
+impl Bx<true> { pub const C: i64 = 2
+  pub fn f() -> i64 { return 2 } }
+type BB = Bx<true>
+fn main() -> i64 { assert(BB.f() == 2)
+  assert(BB.C == 2)
+  return 1 }
+=== Y_cbool_bare | known:D511 | 单 impl Bx<true> 裸头
+struct Bx<const N: bool> { pub v: i64 }
+impl Bx<true> { pub const C: i64 = 2
+  pub fn f() -> i64 { return 2 } }
+fn main() -> i64 { assert(Bx.f() == 2)
+  return 1 }
+=== Y_cbool_expected | known:D511 | 两 impl 裸头按期望类型择一 Bx<true>
+struct Bx<const N: bool> { pub v: i64 }
+impl Bx<false> { pub fn mk() -> Bx<false> { return Bx<false> { v: 1 } } }
+impl Bx<true> { pub fn mk() -> Bx<true> { return Bx<true> { v: 2 } } }
+fn main() -> i64 { val b: Bx<true> = Bx.mk()
+  assert(b.v == 2)
+  return 1 }
+=== Y_assocconst_single | ok | 非泛型：关联常量作接收者调用实例方法
+struct S { pub v: i64 }
+impl S { pub const D: S = S { v: 3 }
+  pub fn m(self) -> i64 { return self.v } }
+fn main() -> i64 { assert(S.D.m() == 3)
+  return 1 }
+=== Z01_recv_bare_single | known:D509 | 裸头：泛型结构体单具体 impl 关联常量作接收者
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+fn main() -> i64 { assert(Bx.D.m() == 2)
+  return 1 }
+=== Z02_recv_alias_single | known:D509 | 别名头：单具体 impl 关联常量作接收者
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+type BB = Bx<bool>
+fn main() -> i64 { assert(BB.D.m() == 2)
+  return 1 }
+=== Z03_recv_bare_two | known:D509 | 裸头：D 只在一个 impl，方法 m 两个 impl
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<i64> { pub const E: i64 = 3
+  pub fn m(self) -> i64 { return self.v + 10 } }
+fn main() -> i64 { assert(Bx.D.m() == 2)
+  return 1 }
+=== Z04_recv_alias_two | known:D509 | 别名头：D 只在一个 impl，方法 m 两个 impl
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<i64> { pub const E: i64 = 3
+  pub fn m(self) -> i64 { return self.v + 10 } }
+type BB = Bx<bool>
+fn main() -> i64 { assert(BB.D.m() == 2)
+  return 1 }
+=== Z05_recv_alias_bind | known:D509 | 先绑定局部再调用
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<i64> { pub const E: i64 = 3
+  pub fn m(self) -> i64 { return self.v + 10 } }
+type BB = Bx<bool>
+fn main() -> i64 { val d: Bx<bool> = BB.D
+  assert(d.m() == 2)
+  return 1 }
+=== Z06_recv_topconst_two | known:D509 | 顶层常量作接收者，两个 impl
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 }
+  pub fn m(self) -> i64 { return self.v } }
+impl Bx<i64> { pub const E: i64 = 3
+  pub fn m(self) -> i64 { return self.v + 10 } }
+const G: Bx<bool> = Bx<bool> { v: 2 }
+fn main() -> i64 { assert(G.m() == 2)
+  return 1 }
+=== Z07_recv_alias_field | ok | 关联常量取字段
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub const D: Bx<bool> = Bx<bool> { v: 2 } }
+impl Bx<i64> { pub const D: Bx<i64> = Bx<i64> { v: 3 } }
+type BB = Bx<bool>
+fn main() -> i64 { assert(BB.D.v == 2)
+  return 1 }
+=== Z08_self_head | ok | impl 体内经别名头 / 期望类型互调，常量泛型目标
+struct Bx<const N: isize> { pub v: i64 }
+type B4 = Bx<4>
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 8 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 4 }
+  pub fn g() -> i64 { var b: Vec<i64> = Vec.new()
+    return B4.f(own b) } }
+fn main() -> i64 { assert(B4.g() == 4)
+  return 1 }
+=== W01_generic_put | known:D509 | 模块限定常量接收者，泛型 impl 的 own T
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  assert(m.K.put(true) == 1)
+  return 1 }
+=== W02_generic_two | known:D509 | 同上，own Vec<T>
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var y: Vec<i64> = Vec.new()
+  assert(m.K.two(true, own y) == 2)
+  return 1 }
+=== W03_generic_two_bad | E0211 | 同上，漏写 own
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var y: Vec<i64> = Vec.new()
+  assert(m.K.two(true, y) == 2)
+  return 1 }
+=== W04_default_self | known:D509 | trait 默认体实例方法，模块限定常量接收者
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  assert(m.K.q(own a) == 6)
+  return 1 }
+=== W05_default_self_bad | E0211 | 同上，漏写 own
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  assert(m.K.q(a) == 6)
+  return 1 }
+=== W06_field_recv | ok | 模块限定常量的字段作接收者
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  assert(m.K.i.eat(own a) == 4)
+  return 1 }
+=== W07_field_recv_bad | E0211 | 同上，漏写 own
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  assert(m.K.i.eat(a) == 4)
+  return 1 }
+=== W08_enum_unit_bad | E0211 | 模块限定单元变体接收者，漏写 own
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  assert(m.Md.Fast.eat(a) == 5)
+  return 1 }
+=== W09_enum_unit_ok | ok | 模块限定单元变体接收者
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  assert(m.Md.Fast.eat(own a) == 5)
+  return 1 }
+=== W10_get | known:D509 | 泛型 impl 返回 T，接收者是模块常量
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+pub fn main() -> i64 {
+  assert(m.K.get())
+  return 1 }
+=== W11_enum_str | ok | 单元变体接收者方法返回 str
+--- m.jni
+module pk.m
+
+```jenny_decl
+pub trait Tr {
+  fn q(self, own x: Vec<i64>) -> i64 { return 6 }
+}
+pub struct In { pub w: i64 }
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 }
+pub struct Bx<T> { pub v: T
+  pub i: In }
+impl<T> Bx<T> {
+  pub fn get(self) -> T
+  pub fn put(self, own x: T) -> i64
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64
+}
+impl Tr for Bx<bool> {}
+pub const K: Bx<bool> = Bx<bool> { v: true, i: In { w: 4 } }
+pub enum Md { Fast, Slow }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64
+  pub fn nm(self) -> str }
+```
+--- m.jn
+module pk.m
+impl In { pub fn eat(self, own x: Vec<i64>) -> i64 { return self.w } }
+impl<T> Bx<T> { pub fn get(self) -> T { return self.v }
+  pub fn put(self, own x: T) -> i64 { return 1 }
+  pub fn two(self, x: T, own y: Vec<i64>) -> i64 { return 2 } }
+impl Md { pub fn eat(self, own x: Vec<i64>) -> i64 { return 5 }
+  pub fn nm(self) -> str { return "md" } }
+--- main.jni
+module pk.main
+
+```jenny_decl
+pub fn main() -> i64
+```
+--- main.jn
+module pk.main
+import pk.m
+fn g() -> str { return m.Md.Fast.nm() }
+pub fn main() -> i64 { assert(g().len() == 2)
+  return 1 }
+=== K40_generic_name | ok | 泛型 const fn 的 T 与实参类型名重合时不得取错值
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn g<T>(own x: Bx<T>) -> Bx<T> { val y: Bx<T> = own x
+  return own y }
+const K: isize = g<bool>(Bx<bool> { v: true }).m()
+const K2: isize = g<i64>(Bx<i64> { v: 1 }).m()
+fn main() -> i64 { assert(K == 2)
+  assert(K2 == 3)
+  return 1 }
+=== K41_generic_mk | ok | 泛型 const fn 内省略实参构造
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn g<T>(own x: T) -> Bx<T> { return Bx { v: own x } }
+const K: isize = g<bool>(true).m()
+fn main() -> i64 { assert(K == 2)
+  return 1 }
+=== K42_len | ok | 数组长度位用省略实参
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h(x: Bx<bool>) -> isize { return x.m() }
+const L: isize = h(Bx { v: true })
+fn main() -> i64 { val n: [L]i64 = [5, 6]
+  assert(n[1] == 6)
+  return 1 }
+=== K43_enum | ok | 枚举省略实参，参数 / 返回 / 局部
+enum Op<T> { No, Yes(T) }
+impl Op<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Op<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h(x: Op<bool>) -> isize { return x.m() }
+const fn r() -> Op<bool> { return Op.No }
+const K: isize = h(Op.Yes(true))
+const K2: isize = h(Op.No)
+const K3: isize = r().m()
+fn main() -> i64 { assert(K == 2)
+  assert(K2 == 2)
+  assert(K3 == 2)
+  return 1 }
+=== L01_loan_bind | E0202 | 别名变体绑定后改容器再读
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o: OV = OV.Yes(a.as_slice())
+  a.push(2)
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== L02_loan_infer | E0202 | 无标注绑定
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o = OV.Yes(a.as_slice())
+  a.push(2)
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== L03_loan_assign | E0202 | 再赋值为别名变体
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var o: OV = OV.No
+  o = OV.Yes(a.as_slice())
+  a.push(2)
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== L04_loan_struct | E0202 | 结构体字段装别名变体
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+struct W { pub o: OV }
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val w: W = W { o: OV.Yes(a.as_slice()) }
+  a.push(2)
+  return match w.o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== L05_loan_call | E0202 | 别名变体作实参，返回视图
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn pick(o: OV, d: []i64) -> []i64 { return match o { OV.Yes(s) -> { s } OV.No -> { d } } }
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  var b: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: []i64 = pick(OV.Yes(a.as_slice()), b.as_slice())
+  a.push(2)
+  return r[0] }
+=== L06_loan_match | E0202 | 直接 match 别名变体取视图
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: []i64 = match OV.Yes(a.as_slice()) { OV.Yes(s) -> { s } OV.No -> { return 0 } }
+  a.push(2)
+  return r[0] }
+=== L07_loan_mut | E0202 | 别名变体装可写视图后读容器
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o: OV = OV.Yes(a.as_mut_slice())
+  a.push(2)
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== L08_samecall | E0106 | 同一调用内别名变体借用与容器修改冲突
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn two(o: OV, mut v: Vec<i64>) -> i64 { v.push(3)
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return two(OV.Yes(a.as_slice()), mut a) }
+=== L09_tuple | E0202 | 元组内别名变体
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val t: (OV, i64) = (OV.Yes(a.as_slice()), 1)
+  a.push(2)
+  return match t.p0 { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== L10_own_move | E0202 | 别名变体借用期移走容器
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn eat(own v: Vec<i64>) -> i64 { return 1 }
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o: OV = OV.Yes(a.as_slice())
+  val z: i64 = eat(own a)
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { z } } }
+=== Q01_constblock | ok | const 块：省略实参直接调用不得取错
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+fn main() -> i64 { val k: isize = const { (Bx { v: true }).m() }
+  assert(k == 2)
+  return 1 }
+=== Q03_arrlen | E0355 | 数组长度：省略实参直接调用不得取错
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+fn main() -> i64 { val n: [(Bx { v: true }).m()]i64 = [5, 6]
+  assert(n[1] == 6)
+  return 1 }
+=== Q04_spinif_local | E0355 | @spin if 条件经 const fn 无标注局部
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h() -> isize { val t = Bx { v: true }
+  return t.m() }
+fn main() -> i64 { @spin if h() == 2 { return 1 } else { assert(false)
+  return 0 } }
+=== N01_reborrow | E0202 | 可写视图绑定重借进变体后再用原绑定（OV）
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val m: mut []i64 = a.as_mut_slice()
+  val o: OV = OV.Yes(m)
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== N02_reborrow_slice | E0202 | 可写视图子切片装进变体后再用原绑定（OV）
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val m: mut []i64 = a.as_mut_slice()
+  val o: OV = OV.Yes(m[0..1])
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== N03_reborrow_ro | E0202 | 可写视图的只读切片装进变体后再写原绑定（OV）
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val m: mut []i64 = a.as_mut_slice()
+  val o: OV = OV.Yes(m[0..1])
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== N04_param_reborrow | E0202 | 形参可写视图重借进变体后再写（OV）
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn g(m: mut []i64) -> i64 { val o: OV = OV.Yes(m[0..1])
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return g(a.as_mut_slice()) }
+=== N01_reborrow_bare | E0202 | 可写视图绑定重借进变体后再用原绑定（Op）
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val m: mut []i64 = a.as_mut_slice()
+  val o: OV = Op.Yes(m)
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== N02_reborrow_slice_bare | E0202 | 可写视图子切片装进变体后再用原绑定（Op）
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val m: mut []i64 = a.as_mut_slice()
+  val o: OV = Op.Yes(m[0..1])
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== N03_reborrow_ro_bare | E0202 | 可写视图的只读切片装进变体后再写原绑定（Op）
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val m: mut []i64 = a.as_mut_slice()
+  val o: OV = Op.Yes(m[0..1])
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+=== N04_param_reborrow_bare | E0202 | 形参可写视图重借进变体后再写（Op）
+enum Op { No, Yes(mut []i64) }
+type OV = Op
+fn g(m: mut []i64) -> i64 { val o: OV = Op.Yes(m[0..1])
+  m[0] = 9
+  return match o { OV.Yes(s) -> { s[0] } OV.No -> { 0 } } }
+fn main() -> i64 { var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return g(a.as_mut_slice()) }

@@ -166,6 +166,9 @@
 | [**D506**](#d506) | 所有权侧与检查器各用一套写法拼 `implId`，目标含常量泛型、`isize` 或 `heap` 时对不上：多个 `impl` 提供同名关联函数时取错签名或取不到签名，漏掉 `own` / `mut` / 返回视图检查 | `T-20261216-d494-alias-head-args` 返工复核探针 `T01`、`T02`、`T03`（基线既有） | verify/borrow_cfg/build.ts（`coreImplId` / `serCore`）、verify/borrow_cfg/types.ts（`assocFnCandidate`） | 🔴 Major | 待验收 | `T-20261216-d494-alias-head-args` 返工 2 按 Q1=A 根治（共用 `computeImplId` + 守卫 + `E0348` 失败关闭），自检通过，待独立验收 |
 | [**D507**](#d507) | 经枚举别名构造变体时视图来源判定失效：`type OV = Op<[]i64>` 后 `return OV.Yes(a.as_slice())` 返回局部视图零诊断；无载荷变体 `OV.No` 反而误报 `E0207` | `T-20261216-d494-alias-head-args` 返工复核探针 `E02`、`E04`（对照 `E03`）（基线既有） | verify/ownership/origin.ts | 🔴 Major | 待验收 | `T-20261216-d494-alias-head-args` 返工 2 按 Q1=A 根治（`origin.ts` 三处改走 `resolveBcAssocOwner`），自检通过，待独立验收 |
 | [**D508**](#d508) | 常量求值位调用 `const fn` 的两种误拒：经泛型别名头（`type My<T> = Bx<T>; My.cf()`）调用，以及顶层常量作接收者（`const B: S = …; const K = B.m()`），都报 `E0355`“未标记为 `const fn`” | `T-20261216-d494-alias-head-args` 返工复核探针 `F02`、`F03`、`F04`、`F05`、`I04`、`I05`（基线既有） | sema/const_eval.ts（`evalCallExprRt` 宿主解析） | ⚪ 能力缺口 | 开放 | 待排期 |
+| [**D509**](#d509) | 泛型结构体的常量（顶层、关联、模块限定）作接收者调用实例方法时，`jrt` 报 `illtyped`“未定义的方法 `rec.m`”；`check` 零诊断，C99 正常 | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Z01`～`Z06`、`C02`、`W01`、`W02`、`W04`、`W10`（基线既有） | backend/js（常量值的类型信息） | 🟡 Minor | 开放 | 待排期 |
+| [**D510**](#d510) | 常量泛型实参为负数（`Bx<-4>`）时 C99 报 `MONO_UNRESOLVED_CONST_ARG`；`check` 零诊断，`jrt` 正常 | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cneg_inst`、`Y_cneg_single`、`Y_cneg_bare`、`Y_cneg_expected`、`B_cneg_ok`（基线既有） | backend/lower/mono.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D511**](#d511) | 布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL` | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`（基线既有） | verify/decl_check（类型相等）、backend/c99（关联函数查找） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2328,6 +2331,46 @@
 - **修法 / 关闭条件**：两种形态按被调函数的实际声明求值；上列探针双端通过并补入回归
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 返工复核发现，基线既有、与该单根因独立）
+  - → 补充形态，仍开放（2026-12-17 `claude-acceptance`，[`2026-12-17_d494_alias_head_args_acceptance_rework2.md`](../tests/2026-12-17_d494_alias_head_args_acceptance_rework2.md)：可空包装的接收者同样误拒，探针 `K19`、`K30`，基线既有；另外 `D504` 改为失败关闭后，多个 `impl` 且构造省略类型实参时也报同一条“未标记为 `const fn`”，文案与实际原因不符，探针 `K20`～`K22`）
+
+### D509
+
+> **泛型结构体的常量（顶层、关联、模块限定）作接收者调用实例方法时，`jrt` 报 `illtyped`“未定义的方法 `rec.m`”；`check` 零诊断，C99 正常**
+
+- **来源**：[`2026-12-17_d494_alias_head_args_acceptance_rework2.md`](../tests/2026-12-17_d494_alias_head_args_acceptance_rework2.md) 探针 `Z01`～`Z06`、`C02`、`W01`、`W02`、`W04`、`W10`；merge-base `58863233` 基线副本同样复现
+- **归属**：`jrt` 侧常量值的类型信息；先绑定局部（`val d: Bx<bool> = BB.D; d.m()`，`Z05`）同样失败，非泛型结构体（`Y_assocconst_single`）正常。具体位置待定位
+- **运行违例**：否（`jrt` 不可执行，非内存违例）
+- **现象**：`const G: Bx<bool> = Bx<bool> { v: 2 }`，`G.m()` 在 `jrt` 报未定义的方法，C99 返回正确值
+- **复现**：`node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`，看 `Z01`～`Z06`、`C02`、`W01`、`W02`、`W04`、`W10` 行
+- **修法 / 关闭条件**：`jrt` 能按常量的完整类型找到实例方法；上列探针双端通过并补入双后端差分
+- **状态轨迹**：
+  - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 第 2 次返工复核发现，基线既有、与该单根因独立）
+
+### D510
+
+> **常量泛型实参为负数（`Bx<-4>`）时 C99 报 `MONO_UNRESOLVED_CONST_ARG`；`check` 零诊断，`jrt` 正常**
+
+- **来源**：[`2026-12-17_d494_alias_head_args_acceptance_rework2.md`](../tests/2026-12-17_d494_alias_head_args_acceptance_rework2.md) 探针 `Y_cneg_inst`、`Y_cneg_single`、`Y_cneg_bare`、`Y_cneg_expected`、`B_cneg_ok`；merge-base `58863233` 基线副本同样复现
+- **归属**：`compiler/src/backend/lower/mono.ts` 的常量泛型实参求值
+- **运行违例**：否（C99 失败关闭）
+- **现象**：`struct Bx<const N: isize>`、`impl Bx<-4> { pub fn m(self) … }`，实例方法、裸头与别名头调用都触发
+- **复现**：`node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`，看 `Y_cneg_inst`、`Y_cneg_single`、`Y_cneg_bare`、`Y_cneg_expected`、`B_cneg_ok` 行
+- **修法 / 关闭条件**：负数常量实参按值求值；上列探针双端通过并补入双后端差分
+- **状态轨迹**：
+  - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 第 2 次返工复核发现，基线既有、与该单根因独立）
+
+### D511
+
+> **布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL`**
+
+- **来源**：[`2026-12-17_d494_alias_head_args_acceptance_rework2.md`](../tests/2026-12-17_d494_alias_head_args_acceptance_rework2.md) 探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`；merge-base `58863233` 基线副本同样复现
+- **归属**：检查器的类型相等判断与 C99 的关联函数查找；具体位置待定位
+- **运行违例**：否（保守误拒与 C99 失败关闭）
+- **现象**：`R03 §3.3` 第 4 条允许 `bool`、`char` 作常量形参类型，声明处也不报错，但两个相同的 `Bx<true>` 被判为不同类型。`char` 未实测
+- **复现**：`node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`，看 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok` 行
+- **修法 / 关闭条件**：相同布尔值的实例判为同一类型，双后端可调用；上列探针双端通过并补入回归，同时补测 `char`
+- **状态轨迹**：
+  - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 第 2 次返工复核发现，基线既有、与该单根因独立）
 
 ## 临时措施
 
