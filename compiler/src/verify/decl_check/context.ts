@@ -32,6 +32,7 @@ import {
   concreteAssocProjHostName,
   expandAliasWithMap,
   formatFnErrorSuffix,
+  formatFnParamKey,
   isAbstractAssocProj,
   isConcreteAssocProj,
 } from "../../sema/type_subst.ts";
@@ -425,7 +426,7 @@ export const tyNoteKey = (t: TypeExpr | null): string => {
     case "TypeRef": return `R:${t.ctor}(${t.params.join(",")}):${tyNoteKey(t.inner)}`;
     case "TypeDyn": return `D:${nomName(t.target)}`;
     case "TypeFn": {
-      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]} ` : ""}${tyNoteKey(p)}`).join(",");
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], tyNoteKey(p))).join(",");
       return `F:${ps}->${tyNoteKey(t.ret.type)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
     }
     default: return `?:${t.kind}`;

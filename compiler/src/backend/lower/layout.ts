@@ -37,6 +37,7 @@ import {
   canonicalErrorSpecKey,
   expandAliasWithMap,
   formatFnErrorSuffix,
+  formatFnParamKey,
 } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError } from "./gc_typeinfo.ts";
 
@@ -246,7 +247,7 @@ function fallbackTypeKey(t: TypeExpr, ctx: TypeQueryContext): string {
     case "TypeTuple": return `tuple<${t.items.map((x) => fallbackTypeKey(x, ctx)).join(",")}>`;
     case "TypeDyn": return `${t.mode === "mut" ? "mut_" : ""}dyn<${nomName(t.target)}>`;
     case "TypeFn": {
-      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]} ` : ""}${fallbackTypeKey(p, ctx)}`).join(",");
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], fallbackTypeKey(p, ctx))).join(",");
       return `fn<(${ps})->${fallbackTypeKey(t.ret.type, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}>`;
     }
     case "TypeResult": return `res<${fallbackTypeKey(t.ok, ctx)}>`;

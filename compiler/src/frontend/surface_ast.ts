@@ -87,10 +87,10 @@ export function implEntityKey(d: ImplDecl): string {
         return `[${len}]${ser(t.elem)}`;
       }
       case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${ser(t.elem)}`;
-      case "TypeDyn": return `dyn ${t.target.path.join(".")}`;
+      case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${t.target.path.join(".")}`;
       case "TypeTuple": return `(${t.items.map(ser).join(",")})`;
       case "TypeFn": {
-        const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]} ` : ""}${ser(p)}`).join(",");
+        const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]}:` : ""}${ser(p)}`).join(",");
         const retStr = t.ret.type.kind === "TypeFn" ? `(${ser(t.ret.type)})` : ser(t.ret.type);
         let errStr = "";
         const err = t.ret.error;

@@ -1,0 +1,30 @@
+// case: E0317-P15
+// spec: R05 §1（D495 F3 / V7 锁）：函数类型联合错误集去重与换序规范化后（!(E1 | E1) ≡ ! E1、!(E2 | E1 | E2) ≡ !(E1 | E2)），与规范写法互通并共用同一实例与 impl
+// expect: -
+// mode: run
+// milestone: M5
+
+error E1 { A }
+error E2 { B }
+struct W<T> { pub v: i64 }
+
+impl W<fn(i64) -> i64 ! E1> {
+  pub fn tag(self) -> i64 { return 10 + self.v }
+}
+
+impl W<fn(i64) -> i64 ! (E1 | E2)> {
+  pub fn tag(self) -> i64 { return 20 + self.v }
+}
+
+fn take_one(x: W<fn(i64) -> i64 ! E1>) -> i64 { return x.tag() }
+fn take_two(x: W<fn(i64) -> i64 ! (E1 | E2)>) -> i64 { return x.tag() }
+
+pub fn good() -> i64 {
+  val a: W<fn(i64) -> i64 ! (E1 | E1)> = W<fn(i64) -> i64 ! (E1 | E1)> { v: 1 }
+  val b: W<fn(i64) -> i64 ! (E2 | E1 | E2)> = W<fn(i64) -> i64 ! (E2 | E1 | E2)> { v: 2 }
+  val r1: i64 = take_one(a)
+  val r2: i64 = take_two(b)
+  assert(r1 == 11)
+  assert(r2 == 22)
+  return r1 + r2
+}

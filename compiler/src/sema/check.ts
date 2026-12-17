@@ -479,7 +479,7 @@ export function checkModuleReport(
     ...declDiags,
     ...ffiUnsafeDiags,
     ...specPurityDiags,
-    ...checkMissingEnsures(file, blueprints),
+    ...checkMissingEnsures(file, blueprints, allPkgCores),
     ...checkBounds(core),
     ...pkgDiags,
     ...depGateDiags,

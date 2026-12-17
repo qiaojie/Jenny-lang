@@ -8,8 +8,11 @@
 //   2. 错误域全矩阵（无错误域 / ! E1 / ! E2 / ! (E1 | E2) / ! / ! (E1 | AnyError)）与等价换序/全写调用点匹配，双端一致；
 //   3. 泛型特化 impl<T> W<fn(...)> + Trait impl（含关联类型 type Out 与关联函数期望类型消歧），双端一致；
 //   4. 跨模块同名异源错误域（m1.E1 vs m2.E1）及配对 .jni/.jn 蓝图模块零误报且双端精准分派；跨模块同源错误域（m1.E1 vs 导入 E1）重叠必报 E0317；
-//   5. 真实重叠反例与诊断打印文案锁（联合换序、! 与 ! AnyError、同模态泛化+具体、错误别名、重复联合错误均报 E0317，且文案清晰呈现模态与错误域）；
-//   6. computeImplId 与 implIdOf 逐 impl 恒等锁 + tsDictKeyOf 与 dictCode 逐形态同构锁 + 组合模态×错误域与非线性 Pair<T, T> 双端分派。
+//   5. 真实重叠反例与诊断打印文案锁（联合换序、! 与 ! AnyError、同模态泛化+具体、F4 mut []i64 vs mut ([]i64) 及 mut dyn vs mut (dyn) 括号化打印）；
+//   6. computeImplId === implIdOf 全量恒等锁 + implEntityKey / canonicalImplPairKey 键不撞车锁（含 F1/F3）+ tsDictKeyOf 与 dictCode 逐形态同构锁；
+//   7. F1 键歧义对双端分派与所有权健全性锁（H02/H03/H04/H17 + N09 E0211 / N10 E0201 / N12 E0201）；
+//   8. F2 配对身份与别名展开（P01 跨模块限定 vs 成员导入、P10 错误别名、P07 乱序配对 + mergePairedAst）与 F3 缺实现反例（P08/P09 E0104、P05 E0115）；
+//   9. F3 V7 联合错误去重与等价实例单态化互通锁（H19 !(E1|E1)≡!E1、H20 !(E2|E1|E2)≡!(E1|E2) 双端 + 32 位代码生成）。
 //
 // 既可独立运行：`cd compiler && node tests/c99/d495_fn_type_impl_overlap_tests.ts`
 // 亦导出 `runD495FnTypeImplOverlapTests()` 接入 E49（tests/lower/c99_abi_lower_tests.ts T25）。
@@ -30,8 +33,9 @@ import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { coreOf } from "../../src/core/lower.ts";
+import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../src/frontend/surface_ast.ts";
 import { buildBoundAliasContextFromFiles } from "../../src/sema/bound_alias.ts";
-import { computeImplId } from "../../src/sema/type_subst.ts";
+import { canonicalImplPairKey, computeImplId } from "../../src/sema/type_subst.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 import { implIdOf } from "../../src/verify/decl_check/impl_pat.ts";
 
@@ -428,10 +432,15 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
     });
 
     // -----------------------------------------------------------------------
-    // 5. 真实重叠反例 + 诊断打印文案锁（呈现 mut/own 模态与 ! E / ! (E1 | E2) / ! AnyError 错误域）
+    // 5. 真实重叠反例 + 诊断打印文案锁（呈现 mut/own 模态、错误域与 F4 切片/dyn 括号化打印）
     // -----------------------------------------------------------------------
-    runCase("5. 真实重叠反例（换序联合 / !≡!AnyError / 同模态泛化+具体）必报 E0317 且诊断文案精准呈现模态与错误域", () => {
-      const cases: readonly { name: string; src: string; expectSnippets: readonly string[] }[] = [
+    runCase("5. 真实重叠反例与 F4 诊断打印文案锁（含 mut []i64 vs mut ([]i64) 与 mut dyn vs mut (dyn)）", () => {
+      const cases: readonly {
+        name: string;
+        src: string;
+        expectSnippets: readonly string[];
+        forbidSnippets?: readonly string[];
+      }[] = [
         {
           name: "union_order",
           src: [
@@ -471,6 +480,48 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
           ].join("\n"),
           expectSnippets: ["W<fn(own i64) -> i64 ! E1>"],
         },
+        {
+          name: "f4_mut_slice_type_n01",
+          src: [
+            "struct W<T> { v: i64 }",
+            "impl<T> W<fn(T) -> i64> { fn tag(self) -> i64 { return 1 } }",
+            "impl W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 2 } }",
+          ].join("\n"),
+          expectSnippets: ["W<fn(mut []i64) -> i64>", "W<fn(T) -> i64>"],
+          forbidSnippets: ["W<fn(mut ([]i64)) -> i64>"],
+        },
+        {
+          name: "f4_mut_mode_ro_slice_n02",
+          src: [
+            "struct W<T> { v: i64 }",
+            "impl<T> W<fn(mut T) -> i64> { fn tag(self) -> i64 { return 1 } }",
+            "impl W<fn(mut ([]i64)) -> i64> { fn tag(self) -> i64 { return 2 } }",
+          ].join("\n"),
+          expectSnippets: ["W<fn(mut ([]i64)) -> i64>", "W<fn(mut T) -> i64>"],
+          forbidSnippets: ["W<fn(mut []i64) -> i64>"],
+        },
+        {
+          name: "f4_mut_dyn_type",
+          src: [
+            "trait Tr { fn q(self) -> i64 }",
+            "struct W<T> { v: i64 }",
+            "impl<T> W<fn(T) -> i64> { fn tag(self) -> i64 { return 1 } }",
+            "impl W<fn(mut dyn Tr) -> i64> { fn tag(self) -> i64 { return 2 } }",
+          ].join("\n"),
+          expectSnippets: ["W<fn(mut dyn Tr) -> i64>", "W<fn(T) -> i64>"],
+          forbidSnippets: ["W<fn(mut (dyn Tr)) -> i64>"],
+        },
+        {
+          name: "f4_mut_mode_ro_dyn",
+          src: [
+            "trait Tr { fn q(self) -> i64 }",
+            "struct W<T> { v: i64 }",
+            "impl<T> W<fn(mut T) -> i64> { fn tag(self) -> i64 { return 1 } }",
+            "impl W<fn(mut (dyn Tr)) -> i64> { fn tag(self) -> i64 { return 2 } }",
+          ].join("\n"),
+          expectSnippets: ["W<fn(mut (dyn Tr)) -> i64>", "W<fn(mut T) -> i64>"],
+          forbidSnippets: ["W<fn(mut dyn Tr) -> i64>"],
+        },
       ];
       for (const c of cases) {
         const f = join(tmp, `t05_${c.name}.jn`);
@@ -482,35 +533,42 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
         for (const snip of c.expectSnippets) {
           assert.ok(joined.includes(snip), `${c.name}: E0317 诊断文案缺少 \`${snip}\`，实得：\n${joined}`);
         }
+        for (const bad of c.forbidSnippets ?? []) {
+          assert.ok(!joined.includes(bad), `${c.name}: E0317 诊断文案不应出现 \`${bad}\`，实得：\n${joined}`);
+        }
       }
     });
 
     // -----------------------------------------------------------------------
-    // 6. 不变量锁：computeImplId === implIdOf（含模态、错误域与嵌套 fn）+ tsDictKeyOf 同构
+    // 6. 不变量锁：computeImplId === implIdOf + implEntityKey/canonicalImplPairKey 不撞车（含 F1/F3）+ tsDictKeyOf 同构
     // -----------------------------------------------------------------------
-    runCase("6. 不变量锁：computeImplId === implIdOf 全量恒等 + tsDictKeyOf 与 dictCode 逐形态同构", () => {
+    runCase("6. 不变量锁：computeImplId === implIdOf 恒等 + F1/F3 全键不撞车 + tsDictKeyOf 同构", () => {
       const f = join(tmp, "t06_invariants.jn");
-      writeFileSync(
-        f,
-        [
-          "error E1 { A }",
-          "error E2 { B }",
-          "struct W<T> { v: i64 }",
-          "impl W<fn(i64) -> i64> { fn tag(self) -> i64 { return 1 } }",
-          "impl W<fn(mut i64) -> i64> { fn tag(self) -> i64 { return 2 } }",
-          "impl W<fn(own i64, mut bool) -> i64 ! (E2 | E1)> { fn tag(self) -> i64 { return 3 } }",
-          "impl W<fn(i64) -> i64!> { fn tag(self) -> i64 { return 4 } }",
-          "impl W<fn() -> (fn() -> i64 ! E1)> { fn tag(self) -> i64 { return 5 } }",
-          "impl W<fn() -> (fn() -> i64) ! E1> { fn tag(self) -> i64 { return 6 } }",
-          "fn main() -> i64 { return 0 }",
-        ].join("\n"),
-        "utf8",
-      );
+      const invSrc = [
+        "error E1 { A }",
+        "error E2 { B }",
+        "trait Tr { fn q(self) -> i64 }",
+        "struct W<T> { v: i64 }",
+        "impl W<fn(i64) -> i64> { fn tag(self) -> i64 { return 1 } }",
+        "impl W<fn(mut i64) -> i64> { fn tag(self) -> i64 { return 2 } }",
+        "impl W<fn(own i64, mut bool) -> i64 ! (E2 | E1)> { fn tag(self) -> i64 { return 3 } }",
+        "impl W<fn(i64) -> i64!> { fn tag(self) -> i64 { return 4 } }",
+        "impl W<fn() -> (fn() -> i64 ! E1)> { fn tag(self) -> i64 { return 5 } }",
+        "impl W<fn() -> (fn() -> i64) ! E1> { fn tag(self) -> i64 { return 6 } }",
+        "impl W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 7 } }",
+        "impl W<fn(mut ([]i64)) -> i64> { fn tag(self) -> i64 { return 8 } }",
+        "impl W<fn([]i64) -> i64> { fn tag(self) -> i64 { return 9 } }",
+        "impl W<fn(mut dyn Tr) -> i64> { fn tag(self) -> i64 { return 10 } }",
+        "impl W<fn(mut (dyn Tr)) -> i64> { fn tag(self) -> i64 { return 11 } }",
+        "fn main() -> i64 { return 0 }",
+      ].join("\n");
+      writeFileSync(f, invSrc, "utf8");
       const prep = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
       assert.equal(prep.totalErrors, 0, `t06 前置 check 失败：\n${formatCheckDiags(prep)}`);
       const idx = buildIndex(prep.coreFiles);
       const boundCtx = buildBoundAliasContextFromFiles(prep.coreFiles);
       const seenIds = new Set<string>();
+      const seenPairKeys = new Set<string>();
       for (const ent of idx.implEntities) {
         const expectedId = implIdOf(ent);
         const computedId = computeImplId(ent.decl, {
@@ -522,8 +580,46 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
         assert.equal(computedId, expectedId, `computeImplId ≠ implIdOf：${computedId} vs ${expectedId}`);
         assert.ok(!seenIds.has(expectedId), `不同 fn 目标 implId 撞车：${expectedId}`);
         seenIds.add(expectedId);
+        const pk = canonicalImplPairKey(ent.decl, idx.typeAliases);
+        assert.ok(!seenPairKeys.has(pk), `不同 fn 目标 canonicalImplPairKey 撞车：${pk}`);
+        seenPairKeys.add(pk);
       }
-      assert.equal(seenIds.size, 6, `期望 6 个互异 implId，实得 ${seenIds.size}`);
+      assert.equal(seenIds.size, 11, `期望 11 个互异 implId，实得 ${seenIds.size}`);
+      assert.equal(seenPairKeys.size, 11, `期望 11 个互异 canonicalImplPairKey，实得 ${seenPairKeys.size}`);
+
+      // F1 + F3 锁：surface_ast.ts#implEntityKey 对全部 11 个 impl 亦互异（防 mut []i64 撞车及模态/错误域退化）
+      const parsedInv = parseSource(invSrc, "t06_surface.jn");
+      assert.deepEqual(parsedInv.parseErrors, []);
+      const surfaceImpls = parsedInv.inputs[0]!.ast.items.filter((it): it is SurfaceImplDecl => it.kind === "ImplDecl");
+      const seenEntityKeys = new Set(surfaceImpls.map(implEntityKey));
+      assert.equal(seenEntityKeys.size, 11, `期望 11 个互异 implEntityKey，实得 ${seenEntityKeys.size}`);
+
+      // 显式核对 F1 歧义对（mut []i64 vs mut ([]i64) 与 mut dyn Tr vs mut (dyn Tr)）与 F3 模态/错误域对
+      const parsedPairs = parseSource(
+        [
+          "error E1 { A }",
+          "trait Tr { fn q(self) -> i64 }",
+          "struct W<T> { v: i64 }",
+          "impl W<fn(i64) -> i64> {}",
+          "impl W<fn(mut i64) -> i64> {}",
+          "impl W<fn(own i64) -> i64> {}",
+          "impl W<fn(i64) -> i64 ! E1> {}",
+          "impl W<fn(i64) -> i64!> {}",
+          "impl W<fn(mut []i64) -> i64> {}",
+          "impl W<fn(mut ([]i64)) -> i64> {}",
+          "impl W<fn(mut dyn Tr) -> i64> {}",
+          "impl W<fn(mut (dyn Tr)) -> i64> {}",
+        ].join("\n"),
+        "t06_pairs.jn",
+      );
+      const pImpls = parsedPairs.inputs[0]!.ast.items.filter((it): it is SurfaceImplDecl => it.kind === "ImplDecl");
+      const keys = pImpls.map(implEntityKey);
+      assert.notEqual(keys[0], keys[1], "implEntityKey 必须区分只读与 mut 模态");
+      assert.notEqual(keys[0], keys[2], "implEntityKey 必须区分只读与 own 模态");
+      assert.notEqual(keys[0], keys[3], "implEntityKey 必须区分无错误域与 ! E1");
+      assert.notEqual(keys[0], keys[4], "implEntityKey 必须区分无错误域与 !");
+      assert.notEqual(keys[5], keys[6], "implEntityKey 必须区分 fn(mut []i64) 与 fn(mut ([]i64))");
+      assert.notEqual(keys[7], keys[8], "implEntityKey 必须区分 fn(mut dyn Tr) 与 fn(mut (dyn Tr))");
 
       // tsDictKeyOf 与发射侧 dictCode 运行期 TypeDict.name 同构
       const forms: readonly { src: string; expected: string }[] = [
@@ -561,6 +657,282 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
         assert.equal(seen.length, 1);
         assert.equal(got, seen[0]!.name, `形态 ${c.src}：tsDictKeyOf=${got} ≠ dictCode=${seen[0]!.name}`);
       }
+    });
+
+    // -----------------------------------------------------------------------
+    // 7. F1 键歧义对（mut []i64 vs mut ([]i64) 与 mut dyn vs mut (dyn)）双端分派与所有权健全性锁
+    // -----------------------------------------------------------------------
+    runCase("7. F1 键歧义对关联函数/别名头/Trait 双端分派 + 所有权健全性（E0211 / E0201）锁", () => {
+      const f = join(tmp, "t07_f1_dispatch.jn");
+      writeFileSync(
+        f,
+        [
+          "struct W<T> { v: i64 }",
+          "trait Tr { fn q(self) -> i64 }",
+          "trait Tag { fn label(self) -> i64 }",
+          "type A = W<fn(mut []i64) -> i64>",
+          "type B = W<fn(mut ([]i64)) -> i64>",
+          "impl W<fn(mut []i64) -> i64> {",
+          "  const C: i64 = 11",
+          "  fn mk() -> W<fn(mut []i64) -> i64> { return W<fn(mut []i64) -> i64> { v: 1 } }",
+          "}",
+          "impl W<fn(mut ([]i64)) -> i64> {",
+          "  const C: i64 = 22",
+          "  fn mk() -> W<fn(mut ([]i64)) -> i64> { return W<fn(mut ([]i64)) -> i64> { v: 2 } }",
+          "}",
+          "impl W<fn(mut dyn Tr) -> i64> { fn mk() -> W<fn(mut dyn Tr) -> i64> { return W<fn(mut dyn Tr) -> i64> { v: 3 } } }",
+          "impl W<fn(mut (dyn Tr)) -> i64> { fn mk() -> W<fn(mut (dyn Tr)) -> i64> { return W<fn(mut (dyn Tr)) -> i64> { v: 4 } } }",
+          "impl Tag for W<fn(mut []i64) -> i64> { fn label(self) -> i64 { return 100 + self.v } }",
+          "impl Tag for W<fn(mut ([]i64)) -> i64> { fn label(self) -> i64 { return 200 + self.v } }",
+          "fn g<T: Tag>(x: T) -> i64 { return x.label() }",
+          "fn main() -> i64 {",
+          "  val a: W<fn(mut []i64) -> i64> = W.mk()",
+          "  val b: W<fn(mut ([]i64)) -> i64> = W.mk()",
+          "  val d1: W<fn(mut dyn Tr) -> i64> = W.mk()",
+          "  val d2: W<fn(mut (dyn Tr)) -> i64> = W.mk()",
+          "  assert(a.v == 1 && b.v == 2 && d1.v == 3 && d2.v == 4)",
+          "  assert(A.mk().v == 1 && B.mk().v == 2 && A.C == 11 && B.C == 22)",
+          "  assert(g(a) == 101 && g(b) == 202)",
+          "  return a.v + b.v + d1.v + d2.v + A.C + B.C + g(a) + g(b)",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t07_f1", f, 346n);
+
+      // 所有权健全性反例：N09（漏写 own → E0211）、N10 / N12（own 移交后再用 → E0201）
+      const ownCases: readonly { name: string; code: string; src: string }[] = [
+        {
+          name: "n09_e0211",
+          code: "E0211_IMPLICIT_MOVE_FORBIDDEN",
+          src: [
+            "struct W<T> { v: i64 }",
+            "impl W<fn(mut []i64) -> i64> { fn f(x: Vec<i64>) -> i64 { return 1 } }",
+            "impl W<fn(mut ([]i64)) -> i64> { fn f(own x: Vec<i64>) -> i64 { return 2 } }",
+            "type BB = W<fn(mut ([]i64)) -> i64>",
+            "fn main() -> i64 { var a: Vec<i64> = Vec.new(); return BB.f(a) }",
+          ].join("\n"),
+        },
+        {
+          name: "n10_e0201",
+          code: "E0201_USE_AFTER_OWN",
+          src: [
+            "struct W<T> { v: i64 }",
+            "impl W<fn(mut []i64) -> i64> { fn f(x: Vec<i64>) -> i64 { return 1 } }",
+            "impl W<fn(mut ([]i64)) -> i64> { fn f(own x: Vec<i64>) -> i64 { return 2 } }",
+            "type BB = W<fn(mut ([]i64)) -> i64>",
+            "fn main() -> i64 { var a: Vec<i64> = Vec.new(); val n: i64 = BB.f(own a); return n + a.len() }",
+          ].join("\n"),
+        },
+        {
+          name: "n12_e0201",
+          code: "E0201_USE_AFTER_OWN",
+          src: [
+            "struct W<T> { v: i64 }",
+            "impl W<fn(mut []i64) -> i64> { fn mk(x: Vec<i64>) -> W<fn(mut []i64) -> i64> { return W<fn(mut []i64) -> i64> { v: 1 } } }",
+            "impl W<fn(mut ([]i64)) -> i64> { fn mk(own x: Vec<i64>) -> W<fn(mut ([]i64)) -> i64> { return W<fn(mut ([]i64)) -> i64> { v: 2 } } }",
+            "fn main() -> i64 { var a: Vec<i64> = Vec.new(); val b: W<fn(mut ([]i64)) -> i64> = W.mk(own a); return b.v + a.len() }",
+          ].join("\n"),
+        },
+      ];
+      for (const oc of ownCases) {
+        const cf = join(tmp, `t07_${oc.name}.jn`);
+        writeFileSync(cf, oc.src, "utf8");
+        const prep = prepareCheckedCoreProgram(cf, { targetPtrBytes: 8 });
+        const diags = collectDiags(prep);
+        assert.ok(
+          diags.some((d) => d.code === oc.code),
+          `${oc.name}: 期望报 ${oc.code}，实得：\n${formatCheckDiags(prep)}`,
+        );
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 8. F2 配对声明身份与别名展开（P01/P10/P07）+ F3 缺实现锁（P08/P09 E0104、P05 E0115）
+    // -----------------------------------------------------------------------
+    runCase("8. F2 配对身份与别名展开（P01/P10/P07）+ F3 V1/V2 缺实现反例（P08/P09/P05）锁", () => {
+      // P01：.jni 写 m.E1，.jn 成员导入 E1，跨包调用双端通过
+      const p01Dir = join(tmp, "pkg_p01");
+      mkdirSync(join(p01Dir, "src"), { recursive: true });
+      writeFileSync(join(p01Dir, "Tapestry.toml"), '[package]\nname = "pk_p01"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(join(p01Dir, "src", "m.jni"), "```jenny_decl\nmodule pk_p01.m\npub error E1 { A }\n```\n", "utf8");
+      writeFileSync(join(p01Dir, "src", "m.jn"), "module pk_p01.m\n", "utf8");
+      writeFileSync(
+        join(p01Dir, "src", "bx.jni"),
+        [
+          "```jenny_decl",
+          "module pk_p01.bx",
+          "import pk_p01.m",
+          "pub struct W<T> { pub v: i64 }",
+          "impl W<fn(i64) -> i64 ! m.E1> { pub fn tag(self) -> i64 }",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(p01Dir, "src", "bx.jn"),
+        [
+          "module pk_p01.bx",
+          "import pk_p01.m",
+          "import pk_p01.m.{E1}",
+          "impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 { return 30 + self.v } }",
+        ].join("\n"),
+        "utf8",
+      );
+      const p01Entry = join(p01Dir, "src", "main.jn");
+      writeFileSync(
+        p01Entry,
+        [
+          "module pk_p01.main",
+          "import pk_p01.m.{E1}",
+          "import pk_p01.bx.{W}",
+          "fn main() -> i64 { return W<fn(i64) -> i64 ! E1> { v: 3 }.tag() }",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t08_p01", p01Entry, 33n);
+
+      // P10 + P07：.jni 声明只读、mut、! E1，.jn 乱序实现且用错误别名 EA 实现 ! E1，导入方三路全通（同步锁住 mergePairedAst 的 implEntityKey）
+      const p10Dir = join(tmp, "pkg_p10");
+      mkdirSync(join(p10Dir, "src"), { recursive: true });
+      writeFileSync(join(p10Dir, "Tapestry.toml"), '[package]\nname = "pk_p10"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(p10Dir, "src", "bx.jni"),
+        [
+          "```jenny_decl",
+          "module pk_p10.bx",
+          "pub error E1 { A }",
+          "pub type EA = E1",
+          "pub struct W<T> { pub v: i64 }",
+          "impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 }",
+          "impl W<fn(mut i64) -> i64> { pub fn tag(self) -> i64 }",
+          "impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 }",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(p10Dir, "src", "bx.jn"),
+        [
+          "module pk_p10.bx",
+          "impl W<fn(i64) -> i64 ! EA> { pub fn tag(self) -> i64 { return 30 + self.v } }",
+          "impl W<fn(mut i64) -> i64> { pub fn tag(self) -> i64 { return 20 + self.v } }",
+          "impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 { return 10 + self.v } }",
+        ].join("\n"),
+        "utf8",
+      );
+      const p10Entry = join(p10Dir, "src", "main.jn");
+      writeFileSync(
+        p10Entry,
+        [
+          "module pk_p10.main",
+          "import pk_p10.bx.{W, E1}",
+          "fn main() -> i64 {",
+          "  val a: i64 = W<fn(i64) -> i64> { v: 1 }.tag()",
+          "  val b: i64 = W<fn(mut i64) -> i64> { v: 2 }.tag()",
+          "  val c: i64 = W<fn(i64) -> i64 ! E1> { v: 3 }.tag()",
+          "  assert(a == 11 && b == 22 && c == 33)",
+          "  return a + b + c",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t08_p10_p07", p10Entry, 66n);
+
+      // P08（缺 ! E1 实现 → E0104）、P09（缺 mut 模态实现 → E0104）、P05（mut []i64 vs mut ([]i64) → E0115）
+      const pairNegs: readonly { name: string; code: string; jni: string; jn: string }[] = [
+        {
+          name: "p08_missing_err",
+          code: "E0104_MISSING_FUNCTION_IMPLEMENTATION",
+          jni: [
+            "```jenny_decl",
+            "module pk_p08.bx",
+            "pub error E1 { A }",
+            "pub struct W<T> { pub v: i64 }",
+            "impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 }",
+            "impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 }",
+            "```",
+          ].join("\n"),
+          jn: [
+            "module pk_p08.bx",
+            "impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 { return 1 } }",
+          ].join("\n"),
+        },
+        {
+          name: "p09_missing_mut",
+          code: "E0104_MISSING_FUNCTION_IMPLEMENTATION",
+          jni: [
+            "```jenny_decl",
+            "module pk_p09.bx",
+            "pub struct W<T> { pub v: i64 }",
+            "impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 }",
+            "impl W<fn(mut i64) -> i64> { pub fn tag(self) -> i64 }",
+            "```",
+          ].join("\n"),
+          jn: [
+            "module pk_p09.bx",
+            "impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 { return 1 } }",
+          ].join("\n"),
+        },
+        {
+          name: "p05_mut_slice_mismatch",
+          code: "E0115_PUB_ITEM_NOT_IN_BLUEPRINT",
+          jni: [
+            "```jenny_decl",
+            "module pk_p05.bx",
+            "pub struct W<T> { pub v: i64 }",
+            "impl W<fn(mut []i64) -> i64> { pub fn tag(self) -> i64 }",
+            "```",
+          ].join("\n"),
+          jn: [
+            "module pk_p05.bx",
+            "impl W<fn(mut ([]i64)) -> i64> { pub fn tag(self) -> i64 { return 1 } }",
+          ].join("\n"),
+        },
+      ];
+      for (const pn of pairNegs) {
+        const d = join(tmp, `pkg_${pn.name}`);
+        mkdirSync(join(d, "src"), { recursive: true });
+        writeFileSync(join(d, "Tapestry.toml"), `[package]\nname = "pk_${pn.name.slice(0, 3)}"\nversion = "0.1.0"\n`, "utf8");
+        writeFileSync(join(d, "src", "bx.jni"), pn.jni, "utf8");
+        const jnFile = join(d, "src", "bx.jn");
+        writeFileSync(jnFile, pn.jn, "utf8");
+        const prep = prepareCheckedCoreProgram(jnFile, { targetPtrBytes: 8 });
+        const diags = collectDiags(prep);
+        assert.ok(
+          diags.some((x) => x.code === pn.code),
+          `${pn.name}: 期望报 ${pn.code}，实得：\n${formatCheckDiags(prep)}`,
+        );
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 9. F3 V7 联合错误去重与等价实例单态化互通锁（H19 !(E1|E1)≡!E1、H20 !(E2|E1|E2)≡!(E1|E2)）
+    // -----------------------------------------------------------------------
+    runCase("9. F3 V7 联合错误去重与等价实例单态化互通锁（H19/H20 双端 + 32 位代码生成）", () => {
+      const f = join(tmp, "t09_union_err_dedup.jn");
+      writeFileSync(
+        f,
+        [
+          "error E1 { A }",
+          "error E2 { B }",
+          "struct W<T> { v: i64 }",
+          "impl W<fn(i64) -> i64 ! E1> { fn tag(self) -> i64 { return 10 + self.v } }",
+          "impl W<fn(i64) -> i64 ! (E1 | E2)> { fn tag(self) -> i64 { return 20 + self.v } }",
+          "fn g1(x: W<fn(i64) -> i64 ! E1>) -> i64 { return x.tag() }",
+          "fn g2(x: W<fn(i64) -> i64 ! (E1 | E2)>) -> i64 { return x.tag() }",
+          "fn main() -> i64 {",
+          "  val a: W<fn(i64) -> i64 ! (E1 | E1)> = W<fn(i64) -> i64 ! (E1 | E1)> { v: 7 }",
+          "  val b: W<fn(i64) -> i64 ! (E2 | E1 | E2)> = W<fn(i64) -> i64 ! (E2 | E1 | E2)> { v: 8 }",
+          "  assert(g1(a) == 17)",
+          "  assert(g2(b) == 28)",
+          "  return g1(a) + g2(b)",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t09_dedup", f, 45n);
+      checkAndGenC99(f, 4, "main");
     });
   } finally {
     rmSync(tmp, { recursive: true, force: true });

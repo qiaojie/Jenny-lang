@@ -1,0 +1,16 @@
+// case: E0104-P4
+// spec: surface/02 §1（D495 F2 锁）：.jni 声明 impl W<fn(i64) -> i64 ! E1>，.jn 经错误别名 EA 实现 impl W<fn(i64) -> i64 ! EA>，按声明身份与别名展开正确配对且零诊断执行
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+impl W<fn(i64) -> i64 ! EA> {
+  pub fn tag(self) -> i64 { return self.v + 30 }
+}
+pub fn good() -> i64 {
+  val w: W<fn(i64) -> i64 ! E1> = W<fn(i64) -> i64 ! E1> { v: 12 }
+  val r: i64 = w.tag()
+  assert(r == 42)
+  return r
+}

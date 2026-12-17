@@ -1,0 +1,20 @@
+// case: E0201-N93
+// spec: reference/08_ownership_and_borrowing.md §2（D495 F1 健全性锁）：W<fn(mut []i64) -> i64> 与 W<fn(mut ([]i64)) -> i64> 键不撞车，经期望类型选定后者 W.mk(own a) 移交后再用必报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct W<T> { pub v: i64 }
+impl W<fn(mut []i64) -> i64> {
+  pub fn mk(x: Vec<i64>) -> W<fn(mut []i64) -> i64> { return W<fn(mut []i64) -> i64> { v: 1 } }
+}
+impl W<fn(mut ([]i64)) -> i64> {
+  pub fn mk(own x: Vec<i64>) -> W<fn(mut ([]i64)) -> i64> { return W<fn(mut ([]i64)) -> i64> { v: 2 } }
+}
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val b: W<fn(mut ([]i64)) -> i64> = W.mk(own a)
+  return b.v + a[0]
+}

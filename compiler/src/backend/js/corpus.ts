@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { coreOf } from "../../core/lower.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
 import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
@@ -157,8 +158,9 @@ export function checkerVerdict(
     }
     if (f.name.endsWith(".jn") && paired.length > 0) {
       const implAsts = f.segs.map((s) => s.ast);
-      for (const d of checkMissingImpls(paired, implAsts)) codes.push(d.code);
-      for (const a of implAsts) for (const d of checkMissingEnsures(a, paired)) codes.push(d.code);
+      const extraCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
+      for (const d of checkMissingImpls(paired, implAsts, extraCores)) codes.push(d.code);
+      for (const a of implAsts) for (const d of checkMissingEnsures(a, paired, extraCores)) codes.push(d.code);
     }
   }
   const errors = codes.filter((c) => !isWarningCode(c) && !blocksSema(c));

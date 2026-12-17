@@ -1042,10 +1042,14 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
       return `${t.ctor}${ps} ${innerStr}`;
     }
       case "TypeTuple": return `(${t.items.map((t) => showType(dc, t)).join(", ")})`;
+      case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${showType(dc, t.target)}`;
       case "TypeFn": {
         const ps = t.params.map((p, i) => {
           const mode = t.paramModes[i];
-          return mode !== null && mode !== undefined ? `${mode} ${showType(dc, p)}` : showType(dc, p);
+          const pStr = showType(dc, p);
+          if (mode === null || mode === undefined) return pStr;
+          const needParen = mode === "mut" && (p.kind === "TypeSlice" || p.kind === "TypeDyn");
+          return needParen ? `${mode} (${pStr})` : `${mode} ${pStr}`;
         }).join(", ");
         let errSuffix = "";
         if (t.ret.error !== null) {

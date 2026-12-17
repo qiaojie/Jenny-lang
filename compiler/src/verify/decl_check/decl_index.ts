@@ -36,11 +36,13 @@ import type { ImplVisibilityFilter } from "../../module/package.ts";
 import {
   buildAssocTypeIndex,
   canonicalErrorSpecKey,
+  canonicalImplPairKey,
   computeImplId,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
   expandAliasWithMap,
   formatFnErrorSuffix,
+  formatFnParamKey,
   makeProjTraitLookup,
   reduceTypeWithAssoc,
   resolveImplTargetType,
@@ -51,7 +53,6 @@ import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { collectUserEqHeadsFromProviders, enumerateImplProviders } from "../../sema/user_eq.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
 import { type ImplEntity, type ImplProvider, implIdOf, normHead, patOfType, patVarsOf, type ImplPat, patBucket, matchPat, unifyPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
 import { BUILTIN_HOSTS, OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
@@ -605,7 +606,7 @@ export function buildIndex(
     // 台账 D290 + D320（设计卡 §14.3）：提供者枚举、配对 .jni/.jn 收敛（U1）、trait 默认体织入与
     // explicitEq 汇总统一复用中立单源 sema/user_eq.ts#enumerateImplProviders（回调注入 matchPat inherentCover 保逐位不变）
     const isJniEnt = (ent: ImplEntity): boolean => ent.decl.span.file.endsWith(".jni");
-    const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${implEntityKey(ent.decl as unknown as SurfaceImplDecl)}${ent.boundsSuffix}`;
+    const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${canonicalImplPairKey(ent.decl, idx.typeAliases, nomName)}${ent.boundsSuffix}`;
     const providerRows = enumerateImplProviders({
       entities: idx.implEntities,
       traits: idx.traits,
@@ -950,7 +951,7 @@ function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>)
   if (x.kind === "TypeTuple") return `(${x.items.map((i) => assocBoundKey(i, aliases)).join(",")})`;
   if (x.kind === "TypeResult") return `${assocBoundKey(x.ok, aliases)}!${keyOf(x.error)}`;
   if (x.kind === "TypeFn") {
-    const ps = x.params.map((p, i) => `${x.paramModes[i] ? `${x.paramModes[i]} ` : ""}${assocBoundKey(p, aliases)}`).join(",");
+    const ps = x.params.map((p, i) => formatFnParamKey(x.paramModes[i], assocBoundKey(p, aliases))).join(",");
     const retStr = x.ret.type.kind === "TypeFn" ? `(${assocBoundKey(x.ret.type, aliases)})` : assocBoundKey(x.ret.type, aliases);
     return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(x.ret.error, aliases))}`;
   }

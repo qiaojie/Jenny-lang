@@ -6,6 +6,7 @@ import {
   expandAliasWithMap,
   fnParamModesEqual,
   formatFnErrorSuffix,
+  formatFnParamKey,
   intLitValue,
   isAbstractAssocProj,
   isConcreteAssocProj,
@@ -232,7 +233,7 @@ export function serPat(p: ImplPat | ImplPatArg): string {
     case "nul": return `${serPat(p.inner)}?`;
     case "ref": return `${p.ctor}${p.params.length > 0 ? `(${p.params.join(",")})` : ""} ${serPat(p.inner)}`;
     case "fn": {
-      const ps = p.params.map((param, i) => `${p.paramModes[i] ? `${p.paramModes[i]} ` : ""}${serPat(param)}`).join(",");
+      const ps = p.params.map((param, i) => formatFnParamKey(p.paramModes[i], serPat(param))).join(",");
       const retStr = p.ret !== null ? (p.ret.k === "fn" ? `(${serPat(p.ret)})` : serPat(p.ret)) : "void";
       return `fn(${ps})->${retStr}${formatFnErrorSuffix(p.retError)}`;
     }
