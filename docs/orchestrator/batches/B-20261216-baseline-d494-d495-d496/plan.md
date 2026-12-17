@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
@@ -28,7 +28,7 @@
 | P03 | T-20261216-d494-alias-head-args | 返工复核不通过，待用户裁定。首轮 25 格不符全部修好，主控门禁全绿；但验收线新增 53 格后，待验树 128 格仍有 ：本单让“指向已实例化泛型的别名”可以作 | 高 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 | P04 | T-20261216-d494-alias-head-args | claude 调用超时（3600 秒（含宽限 30m 无操作））：阶段 ACCEPTING 里 claude 超过 3600 秒（含宽限 30m 无操作）仍未返 | 中 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 | P05 | T-20261216-d494-alias-head-args | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器单次验收调用上限为 3600 秒，而确认“全量门禁也锁不住”需在变异副本上再跑一次约  | 低 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
-| P06 | T-20261216-d494-alias-head-args | 验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现已用 258 格探针核对正确、无健全性缺陷，只缺三处测试锁和一处文字更正，返工条目已写明用例 | 高 | 待处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
+| P06 | T-20261216-d494-alias-head-args | 验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现已用 258 格探针核对正确、无健全性缺陷，只缺三处测试锁和一处文字更正，返工条目已写明用例 | 高 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -143,6 +143,12 @@
 - **做了什么**：本轮仅按复核清单补齐三处缺失的测试锁并更正注释，未改动任何编译器源码。新增的语料和专项测试现已分别锁住枚举别名借用追踪、条件裁剪失败关闭和常量求值失败关闭三处防线，单独撤回任意一处都会立即变红；全量 52 项回归、影响扫描和补丁普查全部通过，等待独立复核收口。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m44s · 测试耗时 21m14s · Token 980.1k（in 967.2k / out 12.9k / think 3.9k / cache 5.59M） · 4 轮
 - **相关产出**：提交 `c1f838c3` · [docs/log/tasks/T-20261216-d494-alias-head-args.md](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [docs/handoff/T-20261216-d494-alias-head-args.md](../../../handoff/T-20261216-d494-alias-head-args.md)
+
+#### 步骤 15：主控预检（复用上一轮回归结果）（2026-12-17 19:11:09 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 4e3c3728 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d494-alias-head-args。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `c8739a26`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -150,7 +156,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d494-alias-head-args · D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环）
 
-- **结论**：进行中（当前阶段：主控预检）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 7h21m（Agent 5h3m + 测试 2h17m）
 - **累计 Token 与费用**：agy 3.49M · claude 9.55M ($12.55)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [详细流水](runs/T-20261216-d494-alias-head-args.md)

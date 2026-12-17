@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：f7c34585
-- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：c8739a26
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
 - 耗时拆解：总 7h21m（Agent 5h3m + 测试 2h17m）；消耗：agy 3.49M · claude 9.55M ($12.55)
 
 ## 状态迁移
@@ -27,14 +27,15 @@
 | 2026-12-17 18:09:33 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING）；继续 |
 | 2026-12-17 18:45:40 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 3 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现已用 258 格探针核对正确、无健全性缺陷，只缺三处测试锁和一处文字更正，返工条目已写明用例形态、期望码与变红条件，不需要改 compiler/src。） |
 | 2026-12-17 19:10:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c1f838c3 |
+| 2026-12-17 19:11:09 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m14s · regress 16m · regress --catalog 0s；合计 21m14s
 - verify：通过 @4e3c3728（第 1 次，1274.4s；regress 52/52）
-- 预检分步耗时：preflight 16s · regress --catalog 0s；合计 17s
-- preflight：退出码 0；regress 52/52（复用 b6698a75）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
+- preflight：退出码 0；regress 52/52（复用 4e3c3728）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m12s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 3m38s · fuzz --gc-fault 38s；合计 6m33s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 7298 个，预测外 0 处
