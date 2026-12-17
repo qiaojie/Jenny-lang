@@ -47,3 +47,18 @@
 4. `python3 docs/tests/patch_census.py compiler <基准副本>/compiler` 6 项指标无异常净增；
 5. `node tools/preflight.ts --task T-20261216-d496-trait-const-param-rebind --base develop` 退出码 `0`；
 6. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-18）
+- **实现提交**：`8b4083f4c`（`verify` 入账提交 `82a741354`，详见任务日志 [`docs/log/tasks/T-20261216-d496-trait-const-param-rebind.md`](../log/tasks/T-20261216-d496-trait-const-param-rebind.md)）
+- **修法性质**：**根本**（改在规则唯一定义处 `compiler/src/sema/type_subst.ts#buildTraitContractRebindOptions` 与 `rebindTraitContractExpr`，`constArgToExpr` 迁入 `type_subst.ts` 并由 `type_id.ts` 重导出；外到内作用域序同步写入方法级与 Trait 级 `const` 形参至 `paramRename` / `constExprSubst`，单张词法映射并行单遍查表替换，同时覆盖 `requires` / `else` / `ensures` 与 `E0507`/`E0508`，尊重局部阴影、保护结构体字段名与模块 `declKey`）
+- **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d496) `D496` 已推进为 `待验收` 并追加状态轨迹
+- **提交态实测**：
+  - `node tools/orchestrator.ts verify`（@ `82a741354`）：✅ 通过——`preflight` 通过（跳过第 2 项留待 `PREFLIGHT`）、`impact_scan` 0 预测外、`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`（6 项全 +0）、`regress` **52/52**（含 E19 0 错误、E49 `T26` 7/7、E50 `G5:D496-trait-const-param-rebind`）、`regress --catalog` 一致；
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`（0 失效链接）；
+  - `fuzz` 新种子 `862887018`（`--n 3000`）：健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0；
+  - 导出副本 5 刀撤回变异：5/5 击杀（100%）。
