@@ -92,3 +92,21 @@
 5. 更新 `impact-predict`，重跑门禁，并在本文件末尾追加 `## 完成情况汇总（返工）`。
 
 探针运行方式：`node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`，目标是“不符 0”。
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 分支 / 返工关键提交**：`agy-code` / `orch/T-20261216-d494-alias-head-args`（返工实现提交 `6c61a4a57`、`1af276db4`、`b8e0def1a`，台账提交 `c8aa112b2` 及本次收口文档提交）
+- **返工清单逐项闭环（均为根本解决，补丁 0 项、临时措施 0 项）**：
+  1. **F1（健全性）+ `D502`**：在 `compiler/src/verify/borrow_cfg/types.ts#assocFnCandidate` 唯一入口展开宿主别名（含嵌套、泛型、跨模块、非名义别名）并按 `implId` 精准选定 `impl`，`ownership/context.ts#variantPayload` 同步展开枚举别名，`ownership/call.ts` 对已解析类型头仍取不到签名时失败关闭记录 `capability` 跳过；探针 `S01`～`S17`、`H04`～`H06`、`H25` 全过，补齐 `E0211-N135`/`N136`、`E0201-N90`、`E0106-N117`、`E0207-N94`、`E0202-N163` 规范语料，[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D502` 已推进至 `待验收`。
+  2. **F2（结果错误）+ `D504`**：`lookupConstMethod` 增加完整宿主类型参数，在 `verify/decl_check/ctfe.ts`、`sema/const_eval.ts`、`sema/spin_prune.ts` 三处统一维护按规范 `computeImplId` 去重（`.jn` 优先）的 `implConstMethods` 并按完整目标类型精确选 `impl`；`RtVal` 的 `struct`/`enum` 保留 `typeExpr`，同一改动自然覆盖实例 `const fn`（`D504`）；探针 `K03`～`K06` 及 `K07`/`K08` 双端全过，补入 `E0339-P70`、`d494_alias_head_args_tests` Case 8 与 `E50` 差分，`D504` 已推进至 `待验收`。
+  3. **F3（回归）**：在中立层 `sema/type_subst.ts` 新增与 `implIdOf` 同口径的 `computeImplId`，`backend/c99/context.ts` 与 `emit_agg.ts` 优先复用检查器写入的 `e.inst.call.implId`（与 `implArgs`），不再独立重选；探针 `C01`、`C03`、`H07`、`H08` 双端全过，补入 `d494_alias_head_args_tests` Case 9 与 `E50` 差分。
+  4. **测试锁与死代码清理**：删除 `decl_index.ts` 中因 `E0317` 不可达的配对 `.jni`/`.jn` `implConsts` 去重代码（V2）；拆分 `E0515` 常量与关联函数为两个独立语料（`E0515-N102`、`E0515-N103`）及独立测试程序；补齐泛型别名头常量不可合一反例（`E0339-N237`）与可合一正例（`E0339-P70`）；导出副本撤回变异 V3、V4、V6、F1（五类诊断码）、F2、F3 全部 100% 击杀。
+  5. **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D502`、`D504` 推进至 `待验收`，`D494`、`D454` 状态轨迹追加返工记录（只追加）；`D503`、`D505` 与本单独立，保持开放。
+- **返工提交态实测（已由 `node tools/orchestrator.ts verify` 在 `b8e0def1` 入账）**：
+  - `node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`：**`合计 75 格，不符 0`**（`K07`/`K08` 亦为 `check=0 诊断 jrt=ok c99=ok`）
+  - `regress` 全量常驻门禁：**`52 / 52` 通过**，`regress --catalog` 一致
+  - `impact_scan` 预测比对：通过（0 处预测外变化，原 `impact-predict` 3 项无需扩改）
+  - `patch_census.py`（当前树 vs `develop`）：`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`（全部无净增）
+  - `d494_alias_head_args_tests.ts`：**9 / 9 通过**；`c99_diff.ts --filter D494`：`runtimeDiffPassed=1, failed=0`；`skip_gate.ts`（`E34`）：capability 跳过 `0` 次
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md) §9
