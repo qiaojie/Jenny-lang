@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：706dc475
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h17m（Agent 29m14s + 测试 48m42s）；消耗：agy 1.07M
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：c1580450
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h18m（Agent 29m14s + 测试 48m58s）；消耗：agy 1.07M
 
 ## 状态迁移
 
@@ -15,11 +15,15 @@
 | 2026-12-17 11:34:14 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-17 11:34:17 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261216-d494-alias-head-args 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-17 12:52:19 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 51a3fa17 |
+| 2026-12-17 12:52:43 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m19s · regress 16m31s · regress --catalog 0s；合计 21m51s
 - verify：通过 @fb1e561a（第 3 次，1311.1s；regress 52/52）
+- 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
+- preflight：退出码 0；regress 52/52（复用 fb1e561a）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
