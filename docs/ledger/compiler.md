@@ -152,7 +152,7 @@
 | [**D491**](#d491) | C99 后端 `emit_call.ts` `2b` 静态类型头分支拦截模块常量（`PI.to_degrees()` / `mod.PI.to_degrees()`）、关联常量（`f64.MAX.to_degrees()` / `S.K.m()`）与枚举/错误无载变体（`Ordering.Less.m()`）等非局部变量值接收者，且 L842 `tryFindMonoMethod` 未过滤 `isSelf` 实例方法直接传 `recv = null` 触发 `[MISSING_SELF_RECV]` 崩溃；同分支 L850–853 在未确认命中内建静态方法前即求值 `e.args`，落空回退 `2c` 会二次求值实参（阻塞 `std.math` 批次 S1-1 `T-20261215-s1-1-math-mod`） | `B-20261215-s1-1` `T-20261215-s1-1-math-mod` 合入 `D487` 后实测（`std/s1-1-cmp-math` 分支 `library/std/math/mod.jni:258` `PI.to_degrees().approx_eq(180.0, 1e-12)` 在 C99 报 `MISSING_SELF_RECV`） | `compiler/src/backend/c99/emit_call.ts`（L771–884 `2b` 静态/实例分流与实参求值时机）+ `compiler/src/backend/c99/emit_agg.ts`（L152–246 同类 `staticPath` 入口守卫复核） | 🟡 Minor | 已验收 | `B-20261216-d491-c99-const-recv-method`（`T-20261216-d491-c99-const-recv-method`，阻塞 `S1-1 std.math` 收尾） |
 | [**D493**](#d493) | `.jni` / `.jn` 两侧常量泛型形参改名（尤其互换名）时，蓝图 `requires` / `ensures` 按名字而非位置织入，普通 `fn` 违约调用静默通过 | `S3-Spin-4` 第 3 轮复核（基线既有） | sema/type_subst.ts | 🔴 Major | 开放 | 待排期 |
 | [**D494**](#d494) | 经“指向已实例化泛型的别名”作类型头访问静态成员时丢掉类型实参：`type B = Bx<bool>` 后 `B.C` 会取到 `impl Bx<i64>` 的常量 | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check / jrt / C99 类型头解析 | 🔴 Major | 已验收 | `T-20261216-d494-alias-head-args`（同根顺手关闭 `D454`），自检通过，待独立验收 |
-| [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 待验收 | `T-20261216-d495-fn-type-impl-overlap`（自检通过，待独立验收） |
+| [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 已验收 | `T-20261216-d495-fn-type-impl-overlap`（自检通过，待独立验收） |
 | [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D497**](#d497) | `.jni` / `.jn` 签名比对的类型序列化有歧义：`[]? i64`（可空切片）与 `[](i64?)`（元素可空）序列化后相同，漏报 `E0114` | `S3-Spin-4` 第 4 轮复核（基线既有） | frontend/blueprint_signature.ts | 🔴 Major | 已验收 | `T-20261216-front-r1-2-r05-checks-d497` |
 | [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts + sema/check.ts + check_file.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q1=A + Q2=A 结构修法根治，待独立验收） |
@@ -171,7 +171,8 @@
 | [**D511**](#d511) | 布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL` | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`（基线既有） | verify/decl_check（类型相等）、backend/c99（关联函数查找） | 🟡 Minor | 开放 | 待排期 |
 | [**D512**](#d512) | `jrt` 运行期选 `impl` 时不区分只读切片与可变切片、也不比较 `dyn` 目标：`impl W<fn([]i64) -> i64>` 与 `impl W<fn(mut []i64) -> i64>`、`impl W<heap dyn A>` 与 `impl W<heap dyn B>` 同时存在时，`check` 零诊断而 `jrt` 静默调到写在前面的那个；C99 正常 | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K01`、`K02`、`K03`（基线既有） | compiler/runtime/jrt.ts（`matchRPat`）、backend/js/gen.ts（`rpatCode`） | 🔴 Major | 开放 | 待排期 |
 | [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 待验收 | `T-20261216-d495-fn-type-impl-overlap`（Q1 选 A 并入，自检通过，待独立验收） |
+| [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 已验收 | `T-20261216-d495-fn-type-impl-overlap`（Q1 选 A 并入，自检通过，待独立验收） |
+| [**D515**](#d515) | `.jni` 只要带解析期警告（如 `W0304`），从 `.jn` 入口检查时就整个跳过蓝图一侧：契约里的类型错误 `check` 不报，带契约的正确程序在 C99 上报 `MISSING_EXPR_TYPE` | `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核探针 `V8`、`V11`（基线既有） | check_file.ts（配对侧检查的放行条件） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2149,6 +2150,7 @@
   - → **已修，待独立验收**（2026-12-17 `agy-code` 于 `T-20261216-d495-fn-type-impl-overlap` 根本解决：在中性层 `sema/type_subst.ts` 建立单一真值 `canonicalErrorSpecKey` / `fnParamModesEqual` / `formatFnErrorSuffix`，贯通 `decl_check/impl_pat.ts`、`ctfe.ts#showType`、`compat.ts`、`context.ts`、`decl_index.ts`、`surface_ast.ts#implEntityKey`、`type_id.ts`、`lower/layout.ts`、`lower/mono.ts`、`c99/context.ts`+`emit_call.ts` 与 `jrt` 侧 `fnDictHead`/`matchRPat`；补齐 `E0317-P11..P13`、`E0317-N52..N56`、`tests/c99/d495_fn_type_impl_overlap_tests.ts`（接入 E49 `T25`）与 `c99_diff.ts` `G5:D495-fn-type-impl-overlap`）
   - → **返工已修，待独立验收**（2026-12-17 `agy-code` 于 `T-20261216-d495-fn-type-impl-overlap` 返工根治 F1–F4：统一 `formatFnParamKey`（`mut:`/`own:` 冒号分隔）消除 `fn(mut []i64)` 与 `fn(mut ([]i64))` 六处键撞车；`type_subst.ts#canonicalImplPairKey` 按 `declKey` + 别名展开重构 `.jni`/`.jn` 配对实体键（未改 `blueprint_signature.ts`）；`ctfe.ts#showType` 补齐 `TypeDyn` 并对 `mut` 模态下切片/`dyn` 套括号；补齐 `E0317-P14..P15`、`E0104-N3..N4`、`E0104-P4`、`E0211-N143`、`E0201-N93` 7 条语料并将 `d495_fn_type_impl_overlap_tests.ts` 扩至 9 项）
   - → **返工 2 已修，待独立验收**（2026-12-17 `agy-code` 按 Q1 选 A 并在本单根治 `D514`，同步逐一排查修齐 `normPatternKey`、`user_eq.ts#serializeTypeExprKey`、`bound_alias.ts`、`type_id.ts#layoutInstKey`、`predicates.ts#predInstKey`、`context.ts#tyNoteKey`、`decl_index.ts#assocBoundKey`、`layout.ts#fallbackTypeKey`，并将 `d495_fn_type_impl_overlap_tests.ts` 扩至 11 项锁住 `D514` 及 `W5`/`W6`）
+  - → **已验收（根本，报告 2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md）**（2026-12-18 `claude-acceptance`）
 
 ### D496
 
@@ -2409,6 +2411,7 @@
 - **修法 / 关闭条件**：配对键改按声明身份（展开别名后）计算；`K04` 双端通过，并补类型别名写法的用例后关闭
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 独立验收发现，基线既有）
+  - → 本单范围已验收（报告 2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md），条目仍开放（2026-12-18 `claude-acceptance`：`D495` 返工改按声明身份配对后，`K04` 与别名写法 `Q05`、`Q22` 双端通过，`Q22` 已入常驻单测；`module/package.ts` 的合并仍用按文字的 `implEntityKey`，未见可观察问题，是否关闭留台账整理时定）
 
 ### D514
 
@@ -2423,6 +2426,20 @@
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工复核发现，根因基线既有；是否并入该单待用户裁定）
   - → **已修，待独立验收**（2026-12-17 `agy-code` 按用户决策 Q1 选 A 并入 `T-20261216-d495-fn-type-impl-overlap` 返工 2 根本解决：`sema/type_subst.ts#blueprintImplTargetKey` 改为全 10 种 `TypeExpr` 穷尽分支并透传 `typeAliases` 展开嵌套别名，复用 `formatFnParamKey` 与 `canonicalErrorSpecKey`；同步补齐其余 7 处类型键的函数类型/动态对象/结果类型分支；新增 `d495_fn_type_impl_overlap_tests.ts` T10 锁住 `Q01`/`Q02`/`Q15`/`Q17`/`Q18` 双端契约违约与 T6 `blueprintImplTargetKey` 不撞车断言）
+  - → **已验收（根本，报告 2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md）**（2026-12-18 `claude-acceptance`：`Q01`、`Q02`、`Q15`、`Q17`、`Q18` 双端符合，另加 `R01`～`R12`、`V3`～`V7` 加压通过；`R11a` 的 `jrt` 失败属 `D512`）
+
+### D515
+
+> **`.jni` 带解析期警告时，从 `.jn` 入口检查会跳过整个蓝图一侧**
+
+- **来源**：[`2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md) 探针 `V8`、`V11`（`V1a`、`V1b`、`V2a`、`V2b` 同因）；merge-base `7bd61a86` 基线副本同样复现
+- **归属**：`compiler/src/check_file.ts` 检查配对侧（`checkPairedSide`）前的条件要求配对文件 `parseDiagnostics.length === 0`，把警告也当成了阻断；同文件其他位置用 `isWarningCode` / `blocksSema` 排除警告
+- **运行违例**：否（未观察到内存违例）；但漏报诊断，且正确程序不能用 C99 运行
+- **现象**：① `.jni` 里有 `pub struct Z { pub v: [2]i64? }`（`W0304`）和 `pub fn f(n: i64) -> i64 requires n > 100` 时，`jrt` 正常，C99 报 `MISSING_EXPR_TYPE`；字段改写成 `[2](i64?)` 后两端都通过（`V9`）。② 契约误写成 `requires n` 时，`check bx.jn` 零诊断；没有警告时正确报 `E0345`（`V12`）
+- **复现**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler --only=V8 --verbose`，`--only=V11` 同理
+- **修法 / 关闭条件**：该条件改为只看非警告诊断。已在临时副本上试改，`V1`～`V12` 全部符合，未跑全量回归。`V8`、`V11` 补入回归后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核发现，基线既有，与 `D495`、`D514` 根因独立）
 
 ## 临时措施
 

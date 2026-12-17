@@ -1173,3 +1173,1963 @@ module pk.main
 import pk.m.{E1}
 import pk.bx.{W}
 fn main() { assert(W<fn(i64) -> i64 ! E1> { v: 1 }.tag() == 3) }
+=== R01a | ok | 契约：泛型 impl，fn(T) 与 fn(mut T)（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl<T> W<fn(T) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl<T> W<fn(mut T) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl<T> W<fn(T) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl<T> W<fn(mut T) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(i64) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(mut i64) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== R01b | fault | 契约：泛型 impl，fn(T) 与 fn(mut T)（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl<T> W<fn(T) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl<T> W<fn(mut T) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl<T> W<fn(T) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl<T> W<fn(mut T) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(i64) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R02a | ok | 契约：函数形参里写别名 SA，.jn 展开写（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+pub struct W<T> { pub v: i64 }
+impl W<fn(SA) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut SA) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, S1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(S1) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(mut S1) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== R02b | fault | 契约：函数形参里写别名 SA，.jn 展开写（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+pub struct W<T> { pub v: i64 }
+impl W<fn(SA) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut SA) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, S1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(S1) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R03a | ok | 契约：可空位置 (fn)? 与 fn 返回可空（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<(fn(i64) -> i64)?> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> i64?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<(fn(i64) -> i64)?> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> i64?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<(fn(i64) -> i64)?> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(i64) -> i64?> { v: 1 }.f(arg(5)) == 2)
+}
+=== R03b | fault | 契约：可空位置 (fn)? 与 fn 返回可空（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<(fn(i64) -> i64)?> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> i64?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<(fn(i64) -> i64)?> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> i64?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<(fn(i64) -> i64)?> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R04a | ok | 契约：错误域归内层还是外层（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> (fn(i64) -> i64 ! E1)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> (fn(i64) -> i64) ! E1> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(i64) -> (fn(i64) -> i64 ! E1)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> (fn(i64) -> i64) ! E1> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, E1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(i64) -> (fn(i64) -> i64 ! E1)> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(i64) -> (fn(i64) -> i64) ! E1> { v: 1 }.f(arg(5)) == 2)
+}
+=== R04b | fault | 契约：错误域归内层还是外层（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> (fn(i64) -> i64 ! E1)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> (fn(i64) -> i64) ! E1> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(i64) -> (fn(i64) -> i64 ! E1)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> (fn(i64) -> i64) ! E1> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, E1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(i64) -> (fn(i64) -> i64 ! E1)> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R05a | ok | 契约：own 与 mut 模态（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<fn(own Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(own Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(own Vec<i64>) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(mut Vec<i64>) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== R05b | fault | 契约：own 与 mut 模态（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<fn(own Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(own Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut Vec<i64>) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(own Vec<i64>) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R06a | ok | 契约：同名异源 m.S1 与本模块 S1 作函数形参（合法调用）
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct S1 { pub b: i64 }
+pub struct W<T> { pub v: i64 }
+impl W<fn(m.S1) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(S1) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+impl W<fn(m.S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.m
+import pk.bx.{W, S1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(m.S1) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(S1) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== R06b | fault | 契约：同名异源 m.S1 与本模块 S1 作函数形参（违约须触发）
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct S1 { pub b: i64 }
+pub struct W<T> { pub v: i64 }
+impl W<fn(m.S1) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(S1) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+impl W<fn(m.S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(S1) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.m
+import pk.bx.{W, S1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(m.S1) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R07a | ok | 契约：联合错误换序，另一目标单错误（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub error E1 { A }
+pub error E2 { B }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64 ! (E1 | E2)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(i64) -> i64 ! (E2 | E1)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, E1, E2}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(i64) -> i64 ! (E1 | E2)> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(i64) -> i64 ! E1> { v: 1 }.f(arg(5)) == 2)
+}
+=== R07b | fault | 契约：联合错误换序，另一目标单错误（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub error E1 { A }
+pub error E2 { B }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64 ! (E1 | E2)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(i64) -> i64 ! (E2 | E1)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, E1, E2}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(i64) -> i64 ! (E1 | E2)> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R08a | ok | 契约：fn(mut []i64) 与 fn(mut ([]i64))（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut ([]i64)) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(mut []i64) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(mut ([]i64)) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== R08b | fault | 契约：fn(mut []i64) 与 fn(mut ([]i64))（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut ([]i64)) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(mut []i64) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R09a | ok | 契约：! 任意错误 与 ! E1（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64!> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(i64) -> i64!> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, E1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(i64) -> i64!> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(i64) -> i64 ! E1> { v: 1 }.f(arg(5)) == 2)
+}
+=== R09b | fault | 契约：! 任意错误 与 ! E1（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64!> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn(i64) -> i64!> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, E1}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(i64) -> i64!> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R10a | ok | 契约：数组长度不同的函数形参（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([2]i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn([3]i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn([2]i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn([3]i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn([2]i64) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn([3]i64) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== R10b | fault | 契约：数组长度不同的函数形参（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([2]i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn([3]i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<fn([2]i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn([3]i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn([2]i64) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R11a | known:D512 | 契约：heap dyn 不同 trait（jrt 受 D512 影响）（合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub trait A { fn a(self) -> i64 }
+pub trait B { fn b(self) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<heap dyn B> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<heap dyn B> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, A, B}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<heap dyn A> { v: 1 }.f(arg(200)) == 1)
+  assert(W<heap dyn B> { v: 1 }.f(arg(5)) == 2)
+}
+=== R11b | fault | 契约：heap dyn 不同 trait（jrt 受 D512 影响）（违约须触发）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub trait A { fn a(self) -> i64 }
+pub trait B { fn b(self) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<heap dyn B> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<heap dyn B> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+
+import pk.bx.{W, A, B}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<heap dyn A> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== R12a | ok | 契约：trait impl，目标只差模态
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Tr { fn q(self, n: i64) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl Tr for W<fn(i64) -> i64> { pub fn q(self, n: i64) -> i64
+  ensures result == n + 1 }
+impl Tr for W<fn(mut i64) -> i64> { pub fn q(self, n: i64) -> i64
+  ensures result == n + 2 }
+```
+--- bx.jn
+module pk.bx
+impl Tr for W<fn(i64) -> i64> { pub fn q(self, n: i64) -> i64 { return n + 1 } }
+impl Tr for W<fn(mut i64) -> i64> { pub fn q(self, n: i64) -> i64 { return n + 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, Tr}
+fn g<T: Tr>(x: T) -> i64 { return x.q(5) }
+fn main() {
+  assert(g(W<fn(mut i64) -> i64> { v: 1 }) == 7)
+  val r: i64 = g(W<fn(i64) -> i64> { v: 1 })
+  assert(r == 6)
+}
+=== R12b | fault | 契约：trait impl，目标只差模态
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Tr { fn q(self, n: i64) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl Tr for W<fn(i64) -> i64> { pub fn q(self, n: i64) -> i64
+  ensures result == n + 1 }
+impl Tr for W<fn(mut i64) -> i64> { pub fn q(self, n: i64) -> i64
+  ensures result == n + 2 }
+```
+--- bx.jn
+module pk.bx
+impl Tr for W<fn(i64) -> i64> { pub fn q(self, n: i64) -> i64 { return n + 2 } }
+impl Tr for W<fn(mut i64) -> i64> { pub fn q(self, n: i64) -> i64 { return n + 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, Tr}
+fn g<T: Tr>(x: T) -> i64 { return x.q(5) }
+fn main() {
+  assert(g(W<fn(mut i64) -> i64> { v: 1 }) == 7)
+  val r: i64 = g(W<fn(i64) -> i64> { v: 1 })
+  assert(r == 7)
+}
+=== R13 | ok | 约束配对对照：两侧写法相同 ! m.E1
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.E1>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! m.E1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { a: 1 } }.f() == 4) }
+=== R14 | ok | 约束配对：.jni ! m.E1、.jn 成员导入 ! E1
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.E1>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! E1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { a: 1 } }.f() == 4) }
+=== R15 | ok | 约束配对：.jni ! m.EA（别名）、.jn ! E1
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.EA>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! E1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { a: 1 } }.f() == 4) }
+=== R16 | E0114 | 约束配对：.jni ! E1、.jn ! (E1 | E1)，签名比对按写法，基线同样报
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.E1>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! (E1 | E1)>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { a: 1 } }.f() == 4) }
+=== R17 | ok | 约束配对对照：普通类型实参 m.S1 与成员导入 S1
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.S1>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { a: 1 } }.f() == 4) }
+=== R18 | ok | 约束配对对照：普通类型实参别名 m.SA 与 S1
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.SA>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { a: 1 } }.f() == 4) }
+=== R19 | ok | 关联类型：目标只差错误域 / 模态，投影各取各的
+error E1 { A }
+error E2 { B }
+type EA = E1
+trait It { type Out
+  fn g(self) -> Self.Out }
+struct W<T> { v: i64 }
+impl It for W<fn(i64) -> i64 ! EA> { type Out = i64
+  fn g(self) -> i64 { return 7 } }
+impl It for W<fn(i64) -> i64 ! E2> { type Out = bool
+  fn g(self) -> bool { return true } }
+impl It for W<fn(mut i64) -> i64> { type Out = (i64, i64)
+  fn g(self) -> (i64, i64) { return (1, 2) } }
+fn h<T: It>(x: T) -> T.Out { return x.g() }
+fn main() {
+  val a: i64 = h(W<fn(i64) -> i64 ! E1> { v: 1 })
+  val b: bool = h(W<fn(i64) -> i64 ! E2> { v: 1 })
+  val c: (i64, i64) = h(W<fn(mut i64) -> i64> { v: 1 })
+  assert(a == 7 && b && c.p1 == 2)
+}
+=== R20 | known:D284 | 用户 Eq：两个只差模态的目标各有 eq
+struct W<T> { v: i64 }
+impl Eq for W<fn(i64) -> i64> { fn eq(self, other: Self) -> bool { return true } }
+impl Eq for W<fn(mut i64) -> i64> { fn eq(self, other: Self) -> bool { return self.v == other.v } }
+fn main() {
+  assert(W<fn(i64) -> i64> { v: 1 } == W<fn(i64) -> i64> { v: 2 })
+  assert(!(W<fn(mut i64) -> i64> { v: 1 } == W<fn(mut i64) -> i64> { v: 2 }))
+}
+=== R22 | ok | 用户 Eq 对照：other 写具体类型
+struct W<T> { v: i64 }
+impl Eq for W<fn(i64) -> i64> { fn eq(self, other: W<fn(i64) -> i64>) -> bool { return true } }
+impl Eq for W<fn(mut i64) -> i64> { fn eq(self, other: W<fn(mut i64) -> i64>) -> bool { return self.v == other.v } }
+fn main() {
+  assert(W<fn(i64) -> i64> { v: 1 } == W<fn(i64) -> i64> { v: 2 })
+  assert(!(W<fn(mut i64) -> i64> { v: 1 } == W<fn(mut i64) -> i64> { v: 2 }))
+}
+=== R23 | known:D284 | 用户 Eq 对照：目标只差形参类型（基线就能写），other: Self
+struct W<T> { v: i64 }
+impl Eq for W<i64> { fn eq(self, other: Self) -> bool { return self.v == other.v } }
+fn main() {
+  assert(!(W<i64> { v: 1 } == W<i64> { v: 2 }))
+}
+=== R21 | ok | 布局：同一泛型按模态 / 错误域 / 结果不同实例化并互相嵌套
+error E1 { A }
+struct N<T> { v: i64 }
+struct M { a: N<fn(i64) -> i64>, b: N<fn(mut i64) -> i64>, c: N<fn(i64) -> i64 ! E1>, d: N<N<fn(i64) -> i64>> }
+fn main() {
+  val m: M = M { a: N<fn(i64) -> i64> { v: 1 }, b: N<fn(mut i64) -> i64> { v: 2 }, c: N<fn(i64) -> i64 ! E1> { v: 3 }, d: N<N<fn(i64) -> i64>> { v: 4 } }
+  assert(m.a.v + m.b.v * 10 + m.c.v * 100 + m.d.v * 1000 == 4321)
+}
+=== S1a | ok | 约束里写法不同（.jni fn(i64) -> i64 ! m.EA，.jn fn(i64) -> i64 ! E1）：契约 / own / 关联函数
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.EA>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! E1>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  assert(w.f(arg(200)) == 4)
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  assert(w.eat(own a) == 1)
+  val w2: W<P> = W.mk(P { a: 2 })
+  assert(w2.f(arg(101)) == 4)
+}
+=== S1b | fault | 同上，违约须触发
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.EA>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! E1>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  val r: i64 = w.f(arg(5))
+  assert(r == 4)
+}
+=== S1c | E0201 | 同上，own 移交后再用须报
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.EA>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! E1>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = w.eat(own a)
+  assert(a.len() == 1)
+}
+=== S2a | ok | 约束里写法不同（.jni m.SA，.jn S1）：契约 / own / 关联函数
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.SA>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  assert(w.f(arg(200)) == 4)
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  assert(w.eat(own a) == 1)
+  val w2: W<P> = W.mk(P { a: 2 })
+  assert(w2.f(arg(101)) == 4)
+}
+=== S2b | fault | 同上，违约须触发
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.SA>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  val r: i64 = w.f(arg(5))
+  assert(r == 4)
+}
+=== S2c | E0201 | 同上，own 移交后再用须报
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.SA>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = w.eat(own a)
+  assert(a.len() == 1)
+}
+=== S3a | ok | 约束里写法不同（.jni fn(i64) -> i64 ! (m.E1 | m.E2)，.jn fn(i64) -> i64 ! (E2 | E1)）：契约 / own / 关联函数
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! (m.E1 | m.E2)> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! (m.E1 | m.E2)>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! (m.E1 | m.E2)> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! (E2 | E1)>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  assert(w.f(arg(200)) == 4)
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  assert(w.eat(own a) == 1)
+  val w2: W<P> = W.mk(P { a: 2 })
+  assert(w2.f(arg(101)) == 4)
+}
+=== S3b | fault | 同上，违约须触发
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! (m.E1 | m.E2)> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! (m.E1 | m.E2)>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! (m.E1 | m.E2)> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! (E2 | E1)>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  val r: i64 = w.f(arg(5))
+  assert(r == 4)
+}
+=== S3c | E0201 | 同上，own 移交后再用须报
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! (m.E1 | m.E2)> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! (m.E1 | m.E2)>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! (m.E1 | m.E2)> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! (E2 | E1)>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = w.eat(own a)
+  assert(a.len() == 1)
+}
+=== S4a | ok | 约束里写法不同（.jni fn(mut i64) -> i64，.jn fn(mut i64) -> i64）：契约 / own / 关联函数
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  assert(w.f(arg(200)) == 4)
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  assert(w.eat(own a) == 1)
+  val w2: W<P> = W.mk(P { a: 2 })
+  assert(w2.f(arg(101)) == 4)
+}
+=== S4b | fault | 同上，违约须触发
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  val r: i64 = w.f(arg(5))
+  assert(r == 4)
+}
+=== S4c | E0201 | 同上，own 移交后再用须报
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = w.eat(own a)
+  assert(a.len() == 1)
+}
+=== S5 | E0114 | 约束只差模态：.jni fn(mut i64)、.jn fn(i64)
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(mut i64) -> i64>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(mut i64) -> i64> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  assert(w.f(arg(200)) == 4)
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  assert(w.eat(own a) == 1)
+  val w2: W<P> = W.mk(P { a: 2 })
+  assert(w2.f(arg(101)) == 4)
+}
+=== S6 | E0114 | 约束只差错误域：.jni ! E1、.jn ! E2
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+pub type EA = E1
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub a: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<fn(i64) -> i64 ! m.E1>> W<T> {
+  pub const C: i64 = 9
+  pub fn mk(own v: T) -> W<T>
+  pub fn f(self, n: i64) -> i64
+    requires n > 100
+  pub fn eat(self, own x: Vec<i64>) -> i64
+}
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1, E2, S1}
+impl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<fn(i64) -> i64 ! E2>> W<T> {
+  fn helper(self) -> i64 { return self.v.q() }
+  pub fn mk(own v: T) -> W<T> { return W<T> { v: own v } }
+  pub fn f(self, n: i64) -> i64 { return self.helper() }
+  pub fn eat(self, own x: Vec<i64>) -> i64 { return 1 }
+}
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val w: W<P> = W<P> { v: P { a: 1 } }
+  assert(w.f(arg(200)) == 4)
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  assert(w.eat(own a) == 1)
+  val w2: W<P> = W.mk(P { a: 2 })
+  assert(w2.f(arg(101)) == 4)
+}
+=== V1a | known:D515 | 只差可空位置：数组（不含函数类型）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<[2]i64?> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<[2]i64?> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<[2]i64?> { v: 1 }.f(arg(200)) == 1)
+  assert(W<([2]i64)?> { v: 1 }.f(arg(5)) == 2)
+}
+=== V1b | known:D515 | 只差可空位置：数组（不含函数类型）
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<[2]i64?> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<[2]i64?> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<[2]i64?> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V2a | known:D515 | 只差可空位置：函数形参里的数组
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([2]i64?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([2]i64?) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn([2]i64?) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(([2]i64)?) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== V2b | known:D515 | 只差可空位置：函数形参里的数组
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([2]i64?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([2]i64?) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn([2]i64?) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V3a | ok | 只差可空位置：数组，显式括号
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<[2](i64?)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<[2](i64?)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<[2](i64?)> { v: 1 }.f(arg(200)) == 1)
+  assert(W<([2]i64)?> { v: 1 }.f(arg(5)) == 2)
+}
+=== V3b | fault | 只差可空位置：数组，显式括号
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<[2](i64?)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<[2](i64?)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<([2]i64)?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<[2](i64?)> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V4a | ok | 只差可空位置：函数形参里的数组，显式括号
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([2](i64?)) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([2](i64?)) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn([2](i64?)) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(([2]i64)?) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== V4b | fault | 只差可空位置：函数形参里的数组，显式括号
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([2](i64?)) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([2](i64?)) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(([2]i64)?) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn([2](i64?)) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V5a | ok | 对照：实参可空与整体可空
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<Vec<i64?>> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<Vec<i64>?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<Vec<i64?>> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<Vec<i64>?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<Vec<i64?>> { v: 1 }.f(arg(200)) == 1)
+  assert(W<Vec<i64>?> { v: 1 }.f(arg(5)) == 2)
+}
+=== V5b | fault | 对照：实参可空与整体可空
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<Vec<i64?>> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<Vec<i64>?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<Vec<i64?>> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<Vec<i64>?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<Vec<i64?>> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V6a | ok | 只差可空位置：函数形参里的切片
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([](i64?)) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(([]i64)?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([](i64?)) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(([]i64)?) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn([](i64?)) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(([]i64)?) -> i64> { v: 1 }.f(arg(5)) == 2)
+}
+=== V6b | fault | 只差可空位置：函数形参里的切片
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn([](i64?)) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(([]i64)?) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([](i64?)) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(([]i64)?) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn([](i64?)) -> i64> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V7a | ok | 只差可空位置：函数返回
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> [2](i64?)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> ([2]i64)?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(i64) -> [2](i64?)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> ([2]i64)?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn(i64) -> [2](i64?)> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(i64) -> ([2]i64)?> { v: 1 }.f(arg(5)) == 2)
+}
+=== V7b | fault | 只差可空位置：函数返回
+--- bx.jni
+```jenny_decl
+module pk.bx
+
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> [2](i64?)> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(i64) -> ([2]i64)?> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(i64) -> [2](i64?)> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(i64) -> ([2]i64)?> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(i64) -> [2](i64?)> { v: 1 }.f(arg(5))
+  assert(r == 1)
+}
+=== V8 | known:D515 | .jni 有 W0304 警告时契约仍可生成 C99：自由函数，警告在无关结构体字段上
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+  requires n > 100
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.bx.{f}
+fn main() { assert(f(200) == 1) }
+=== V9 | ok | 对照：同上，字段写成 [2](i64?)，没有警告
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2](i64?) }
+pub fn f(n: i64) -> i64
+  requires n > 100
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.bx.{f}
+fn main() { assert(f(200) == 1) }
+=== V10 | ok | 对照：.jni 有警告但没有契约
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.bx.{f}
+fn main() { assert(f(200) == 1) }
+=== V11 | known:D515 | .jni 有 W0304 警告时，蓝图契约里的类型错误仍须从 .jn 入口报出
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+  requires n
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+=== V12 | E0345 | 对照：同上，没有警告
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2](i64?) }
+pub fn f(n: i64) -> i64
+  requires n
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }

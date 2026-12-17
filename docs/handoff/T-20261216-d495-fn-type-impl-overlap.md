@@ -152,3 +152,14 @@
   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 862887015 --show 0`：健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 0（已登记本批次 `fuzz_seeds.json`）；
   - 导出副本撤回变异自证（`D514` 三刀 + `W5` + `W6`）：**5 / 5（100% 击杀）**。
 - **未触碰边界**：未改动 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D494`/`D496`/`D497`。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`，2026-12-18（返工 2 复核，对象 `bc18f4f1`）
+- **报告**：[`2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md)
+- **要点**：`D514` 已根本修好，上一轮不符的 5 格全部符合；探针共 141 格，计分 128 格全部符合，其余 13 格是已登记的既有问题；`W5`、`W6` 已有常驻用例；`regress --full` 52/52。
+- **台账**：`D495`、`D514` 关闭；`D513` 关闭条件实测已满足，条目仍开放，留台账整理时关闭；`D512` 仍开放；新登记 `D515`（基线既有，根因独立，不阻塞本单）。
+- **遗留**：契约键的可空写法没有常驻用例，补锁已记入 `docs/plan/todo.md`。
