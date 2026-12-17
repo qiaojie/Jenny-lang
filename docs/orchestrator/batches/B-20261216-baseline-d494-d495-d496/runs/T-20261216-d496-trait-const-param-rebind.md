@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d496-trait-const-param-rebind.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d496-trait-const-param-rebind；最新提交：927e8e1d
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 42m36s（Agent 19m21s + 测试 23m15s）；消耗：agy 454.8k
+- 工作分支：orch/T-20261216-d496-trait-const-param-rebind；最新提交：cba5df21
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h39m（Agent 1h13m + 测试 26m24s）；消耗：agy 454.8k · claude 3.44M ($3.35)
 
 ## 状态迁移
 
@@ -16,6 +16,7 @@
 | 2026-12-18 01:29:04 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261216-d496-trait-const-param-rebind 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-18 02:11:31 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 66823e66 |
 | 2026-12-18 02:11:55 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d496-trait-const-param-rebind |
+| 2026-12-18 03:09:26 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -23,7 +24,12 @@
 - verify：通过 @82a74135（第 1 次，1379.0s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 82a74135）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m14s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 52s；合计 3m9s
+- regress --full --fast：52/52（全量复用 PREFLIGHT 在 82a74135 上的实测；E16x --full --fast 本次实跑通过）
+- patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
+- impact_scan：可比 7351 个，预测外 0 处
+- fuzz：种子 862887019，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
