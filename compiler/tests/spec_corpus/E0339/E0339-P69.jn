@@ -16,7 +16,7 @@ impl<T> Bx<T> {
   pub fn make() -> Bx<T> {
     return Bx<T> { v: 9 }
   }
-  pub fn make_self() -> Self {
+  pub fn make_alt() -> Bx<T> {
     return Bx<T> { v: 11 }
   }
 }
@@ -28,7 +28,7 @@ type BB2 = BB
 
 fn main() -> i64 {
   val a: i64 = BI.make().v
-  val b: i64 = BB2.make_self().v
+  val b: i64 = BB2.make_alt().v
   assert(a == 9)
   assert(b == 11)
   assert(BI.C == 77)
