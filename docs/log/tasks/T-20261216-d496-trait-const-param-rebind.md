@@ -121,9 +121,66 @@
 
 ---
 
+## 6. 返工轮（2026-12-18：根治验收 R1 / R2 与补锁 M3 / M7 / M8 撤回变异）
+
+依据独立验收报告 [`2026-12-17_d496_trait_const_param_rebind_acceptance.md`](../../tests/2026-12-17_d496_trait_const_param_rebind_acceptance.md)，本轮仅修复验收必改项，不触及基线既有 `D516`～`D519`。
+
+### 6.1 返工修复表与修法性质
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增矩阵格或语料 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `R1`（Trait 级常量绑定到模块常量/关联常量/复合表达式，在单条契约内引用 2+ 次时 C99 报 `GC_EXPR_DUPLICATE_EMIT`） | `sema/type_subst.ts#rebindTraitContractExpr` 的 `IdentExpr` 分支复用同一替身 `Expr` 对象引用 | 全部 `constExprSubst` 替换点（模块常量、关联常量、字面量、复合表达式，涵盖 `requires`/`else`/`ensures` 全部子句） | 新增纯函数 `cloneAstTree<T>`，在 `IdentExpr` 每次命中 `constExprSubst` 时深拷贝整棵 AST 子树，确保每个替换点拥有独立节点身份；不放宽 C99 重复求值守卫 | **根本**（唯一替换入口深拷贝，零特判、零侧信道表，`patch_census` 增减全 0） | `D496_08`（字面量/模块常量/关联常量/复合表达式单条契约各引 3 次 + 优先级 `N * 2 - N`，双端放行与违约对照）；E50 `G5:D496` 扩充 `N` 三次引用 | 已自检关闭，待独立验收 |
+| `R2`（改名后的新名字或复合替身引用的 `impl` 形参与契约局部绑定同名时被捕获，导致合法被拦或违约静默放行；值形参 `D05` 同根） | `sema/type_subst.ts#rebindTraitContractExpr` 进入局部绑定时只剥离遮蔽键，未对与剩余替换目标冲突的局部绑定做捕获规避（α-重命名） | 全部 10 类局部绑定入口：`val`、`var`（含 `AssignStmt` 基部）、`match`（含记录模式简写 `{ B }` 保留字段名展开为 `{ B: rb_B_1 }`）、`if is` / `&&` 左部、`guard is`、`while is`、`for`（`item`/`second`/`itemPattern`）、`catch`、闭包形参/变参/显式初值捕获项、`AnnotatedStmt` | 新增 `collectAstIdentNames` + `enterBinders` + `rwCondWithIsBinds` + `rwStmtInBlock`：先收集全树及替换表全部名字防撞名，进入任意局部绑定时对落入剩余替换目标（含改名目标与复合替身引用的全部标识符）的局部名分配 `rb_<name>_<seq>` 并更新 `nextActive`；常量形参与值形参共用同一入口，同步清理已废弃的 `collectCondIsBindNames` | **根本**（单一词法绑定入口全覆盖 10 类绑定形态，常量与值形参统一，零特判、`patch_census` 增减全 0） | `D496_09`（`val`/`var`+赋值/`match`/`if is`/`guard is`/`for`/`catch`/闭包形参与显式捕获项/值形参/复合实参，放行 + 7 项违约双端对照）；`D496_07(e)` 记录模式简写展开单测；E50 `G5:D496` 扩充 `val`+`match` 捕获规避 | 已自检关闭，待独立验收 |
+| `M3` / `M7` / `M8` 撤回变异未锁 | `M3` 为不可达死分支；`M7`/`M8` 缺定向运行期锁 | `buildTraitContractRebindOptions` 与 `rebindTraitContractExpr` `IdentExpr` 替身定型/转换链继承 | ① **删除 `M3` 不可达分支**：经核查 `rd_parser.ts:937`（`looksLikeTupleTypeArg` 对单标识符 `(M)` 返回 `true`，解析为 `TypeName("M")` 而非 `TypeConstArg`）与 `resolver.ts:381`（`resolveTypeArgAsConstExpr` 仅转换带 `declKey` 的模块常量），`trArg.kind === "TypeConstArg" && trArg.expr.kind === "IdentExpr" && declKey === undefined` 从源码解析路径永不可达（若人工构造则由 `constArgToExpr` 经 `constExprSubst` 深拷贝 + 捕获规避同样正确处理），直接删除消除死分支；② **`M7` 补锁**：`D496_10` 增补 `const N: u8` + `impl U8Bits<5>` 下 `N.leading_zeros() == 5`（C99 实测 8 位得 `5`，撤回 `M7` 后按 `isize` 得 `61` 触发 `CONTRACT_VIOLATION`）；③ **`M8` 补锁**：`D496_10` 增补 `const N: i32` + `impl CoerceConst<K32>` 下 `use_dyn(N) == 5`（`ToDyn` 隐式转换链，双端通过，撤回 `M8` 后 C99 报 `MISSING_TODYN_COERCION`），并支持 `cloned.coerce` 与 `origCoerce` 叠加保留 | **根本**（删死分支 + 补齐高区分度运行期锁，9/9 撤回变异全击杀） | `D496_07(d)` + `D496_10`（`u8_lz` 与 `ToDyn`/`IntWiden`/`WrapNullable` 双端校验） | 已自检关闭，待独立验收 |
+
+### 6.2 返工提交记录
+
+- `858baafd8`：`[agy-code] feat(compiler): D496 返工根治 R1/R2——契约替身深拷贝与全绑定捕获规避 α-重命名，10/10 双端单测与 81 格验收探针 0 不符`
+- `0773a5abb`：`[agy-code] feat(compiler): D496 返工删不可达 TypeConstArg 裸名分支并补齐 u8 字面量保型与 ToDyn 隐式转换链双端锁`
+- 返工收尾文档提交：本日志定稿 + 交接单末尾 `## 完成情况汇总（返工）`（紧随其后，仅改中性文档）。
+
+### 6.3 返工提交态验证实测（@ `0773a5abb`）
+
+- **主控自检门禁（`node tools/orchestrator.ts verify` @ `0773a5abb`）**：
+  - **状态**：✅ 通过（耗时 1022.0s，已由主控入账）
+  - **`preflight`**：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）
+  - **`impact_scan`（第 6 项）**：`[PASS]`，按全空预测清单比对，**0 条预测外影响**
+  - **`patch_census`（第 8 项）**：`[PASS]`，当前树 vs 基准树（`develop`）合计：`S=108 F=45 T=7 R=214 W=173 K=39 G=13`（6 项指标增减全为 **0**）
+  - **`formal_check`（第 9 项）**：`[SKIP]`，未触及 `formal/`
+  - **`regress`**：**52 / 52 全绿**（含 E19 `typecheck` 0 错误、E37 状态守卫 27/27、E49 `T26` 10/10、E50 `G5:D496-trait-const-param-rebind`）
+  - **`regress --catalog`**：**一致**
+- **独立验收探针全量实测**：`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler` → **`合计 81 格，不符 0`**（计分 69/69 全部符合，含 `A25`/`A29`–`A32` 与 `D01`/`D03`/`D05`/`D07`/`D09` 全转 `PASS`，`D13` 闭包捕获 C99 转 `ok`，12 格 `KNOWN` 基线既有不变）；
+- **常驻专项验证**：`d496_trait_const_param_rebind_tests.ts` **10 / 10 通过**（2715ms）；`c99_diff.ts --filter G5:D496` **runtimeDiffPassed=1, failed=0**（0.71s）；`docs_audit.ts` 退出码 `0`（0 失效链接）；
+- **返工新种子 Fuzz**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 862887020 --show 0`（已登记到本批次 `fuzz_seeds.json`）——语料种子 3166，变异体 2027，参考执行 427113 步，接受 300 / 拒绝 1727，**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0、不可达变异体 0**；
+- **导出副本 9 刀撤回变异自证（@ `0773a5abb`，9 / 9 = 100% 击杀）**：
+
+| 变异 | 撤回内容 | 门禁结果（`d496_trait_const_param_rebind_tests.ts`） |
+| :--- | :--- | :--- |
+| M1 | 撤回方法级 `const` 形参写入 `paramRename` | **KILLED**：`D496_01` C99 `UNRESOLVED_IDENT A`、`D496_02` jrt `CONTRACT_VIOLATION` 等失败 |
+| M2 | 撤回 `constExprSubst.set` | **KILLED**：`D496_04` C99 `UNRESOLVED_IDENT N`、`D496_08` 失败 |
+| M4 | 撤回 Trait 级裸 `TypeName` 改名分支 | **KILLED**：`D496_07` 失败 |
+| M5 | 撤回方法级遮蔽 Trait 级守卫 `methodTpNames.has` | **KILLED**：`D496_07` 失败 |
+| M6 | 撤回值形参遮蔽外层常量 `delete` | **KILLED**：`D496_07` 失败 |
+| M7 | 撤回整数字面量替身保留原 `const` 形参类型 | **KILLED**：`D496_10` C99 `u8_lz` 报 `CONTRACT_VIOLATION` |
+| M8 | 撤回替身继承原 `IdentExpr.coerce` 转换链 | **KILLED**：`D496_10` C99 报 `MISSING_TODYN_COERCION` |
+| M9 | 将深拷贝 `cloneAstTree` 退化为浅拷贝 `{ ...hit.expr }` | **KILLED**：`D496_08` C99 报 `GC_EXPR_DUPLICATE_EMIT` |
+| M10 | 关闭局部绑定捕获规避 α-重命名 | **KILLED**：`D496_07` 与 `D496_09` jrt `CONTRACT_VIOLATION` 失败 |
+
+（注：原验收报告表中的 `M3` 已证实从源码解析不可达并已删除，无残留死分支。）
+
+### 6.4 返工交接
+
+- **实现提交**：`858baafd8` + `0773a5abb`（`verify` 入账提交 `0773a5abb`，随后仅追加中性文档提交）；
+- **修法性质汇总（含返工累计）**：根本 4 项 / 补丁 0 项 / 临时措施 0 项；
+- **台账更新**：[`docs/ledger/compiler.md`](../../ledger/compiler.md#d496) `D496` 状态保持 `待验收` 并在轨迹末尾追加返工已修记录；`D516`～`D519` 按验收指令不在本单范围，未动。
+
+---
+
 ## 需留意事项（告知）
 
-- 顺手一并补齐了 Trait 级 `const` 泛型形参（`trait Tr<const N: isize>`）在 `impl Tr<5>` / `impl Tr<K>` / `impl<const M> Tr<M>` / `impl<const M> Tr<(M + 1)>` 及 Trait+方法交叉互换下的契约重绑定（交接单 §2 第 2 条明确要求核查），并连带消除了 `decl_rules.ts` 中 `E0507` 在常量形参改名弱化 `requires` 时的误报及 `E0507`/`E0508` 对 Trait 级常量绑定的漏报；
+- 首轮顺手补齐了 Trait 级 `const` 泛型形参（字面量/模块常量/改名 `impl` 形参/复合表达式及交叉互换）的契约重绑定并消除 `E0507`/`E0508` 常量相关误报/漏报；返工轮捕获规避修复在单一入口同步改正了值形参改名的基线既有捕获缺陷（验收探针 `D05`）；
+- 原 `M3`（`TypeConstArg` 裸 `IdentExpr` 且无 `declKey`）经查 `rd_parser.ts:937` 与 `resolver.ts:381` 在源码解析路径不可达，已直接删除消除死分支（`Tr<(M)>` 实由 `TypeName` 裸名分支归入 `paramRename` 并由 `D496_07(d)` + `M4` 锁住）；
+- `E50` `G5:D496-trait-const-param-rebind` 因新增 `o: isize?` 捕获用例在 32 位 `jrt` 下会撞上基线既有 `D488`（`jrt` 未按 32 位建模 `isize`），故与 `G5:D487`/`G5:D491` 同口径设 `alsoBits32Native: false`，32 位前端+C99 代码生成由 E49 `T26` 全部 10 项覆盖；
 - 历史探针文件 `docs/tests/2026-12-16_baseline_d493_d497_probes/b04_trait_contract_const_rename/b04_trait_contract_const_rename.jn` 在仓内 `Tapestry.toml` 包树下因写 `pub fn main()` 会先命中 `R1.1`/`R1.2` 引入的 `E0115_PUB_ITEM_NOT_IN_BLUEPRINT`（未改该历史探针文件，新常驻回归用例均按 SOP 放在 `compiler/tests/` 下）。
 
 ---

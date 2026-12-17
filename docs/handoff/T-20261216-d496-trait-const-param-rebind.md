@@ -80,3 +80,22 @@
 **返工完成标准**：报告中的验收探针计分格全部符合（`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler`），本单原有完成标准继续满足。`D516`～`D519` 是基线既有问题，不在返工范围。
 
 返工方完成后在本文末追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-18）
+- **返工实现提交**：`858baafd8` + `0773a5abb`（`verify` 入账提交 `0773a5abb`，详见任务日志 [`docs/log/tasks/T-20261216-d496-trait-const-param-rebind.md`](../log/tasks/T-20261216-d496-trait-const-param-rebind.md) §6）
+- **返工内容与修法性质（根本）**：
+  1. **`R1`（独立子树深拷贝）**：在 `compiler/src/sema/type_subst.ts#rebindTraitContractExpr` 新增 `cloneAstTree<T>`，每次替换 `constExprSubst` 均深拷贝整棵子树，消除 C99 `GC_EXPR_DUPLICATE_EMIT`（未放宽 C99 守卫）；
+  2. **`R2`（捕获规避 α-重命名）**：在同一函数新增 `collectAstIdentNames` / `enterBinders` / `rwCondWithIsBinds` / `rwStmtInBlock`，全覆盖 `val`、`var`（含 `AssignStmt`）、`match`（含记录模式简写 `{ B }` 保留字段名）、`if is`/`&&`、`guard is`、`while is`、`for`、`catch`、闭包形参/变参/显式捕获项，常量形参与值形参（`D05`）共用同一入口；
+  3. **常驻用例与 `M3`/`M7`/`M8` 闭环**：`d496_trait_const_param_rebind_tests.ts` 扩至 10 项（新增 `D496_08` 四类多引深拷贝、`D496_09` 全绑定捕获规避两向矩阵、`D496_10` `u8.leading_zeros()` 字面量保型 + `ToDyn` 隐式转换链继承锁）并同步扩充 E50 `G5:D496`；删除经证实源码不可达的 `M3` 死分支；
+  4. **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d496) `D496` 追加返工已修轨迹；`D516`～`D519` 未动。
+- **返工提交态实测（@ `0773a5abb`）**：
+  - `node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler`：**`合计 81 格，不符 0`**（计分 69/69 全符合，`A25`/`A29`–`A32`、`D01`/`D03`/`D05`/`D07`/`D09` 全转 `PASS`，`D13` C99 转 `ok`）；
+  - `node tools/orchestrator.ts verify`（@ `0773a5abb`）：✅ 通过——`preflight` 通过（跳过第 2 项留待 `PREFLIGHT`）、`impact_scan` 0 预测外、`patch_census` `S=108 F=45 T=7 R=214 W=173 K=39 G=13`（6 项全 +0）、`regress` **52/52**（含 E19 0 错误、E37 27/27、E49 `T26` 10/10、E50 `G5:D496`）、`regress --catalog` 一致；
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`（0 失效链接）；
+  - `fuzz` 新种子 `862887020`（`--n 3000`）：健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0；
+  - 导出副本 9 刀撤回变异（`M1`/`M2`/`M4`–`M10`）：**9 / 9 击杀（100%）**。
