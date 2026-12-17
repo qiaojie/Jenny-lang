@@ -23,7 +23,7 @@ import {
   type StructDecl as CoreStructDecl,
   type TypeAliasDecl as CoreTypeAliasDecl,
 } from "../core/ast.ts";
-import { expandAliasWithMap, pickMatchingImplDecl } from "./type_subst.ts";
+import { computeImplId, expandAliasWithMap, pickMatchingImplDecl } from "./type_subst.ts";
 import { coreNodeOf, lowerExpr } from "../core/lower.ts";
 import { decodeJennyStringLit } from "../core/string_lit.ts";
 import type * as S from "../frontend/surface_ast.ts";
@@ -400,7 +400,12 @@ function makePruneConstEvalEnv(ctx: PruneCtx): ConstEvalEnv {
       } else if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === hostKey);
         const distinctImpls = new Set(
-          hostEntries.map((x) => `${x.impl.span.file}:${x.impl.span.startLine}:${x.impl.span.startCol}`),
+          hostEntries.map((x) =>
+            computeImplId(coreNodeOf(x.impl) as CoreImplDecl, {
+              typeAliases: aliases,
+              targetPtrBytes: ctx.target.targetPtrBytes,
+            }),
+          ),
         );
         if (distinctImpls.size > 1) return null;
         if (hostEntries.length >= 1) {

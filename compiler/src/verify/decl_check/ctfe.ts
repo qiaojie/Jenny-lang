@@ -34,6 +34,7 @@ import { E0344, E0342, E0343, E0346, E0355 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
 import {
+  computeImplId,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
   expandAliasWithMap,
@@ -337,7 +338,16 @@ function makeDeclConstEvalEnv(
         if (isInstantiated) return null;
       } else if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
-        const bodyDecls = new Set(hostEntries.map((x) => `${x.impl.span.file}:${x.impl.span.startLine}:${x.impl.span.startCol}`));
+        const bodyDecls = new Set(
+          hostEntries.map((x) =>
+            computeImplId(x.impl, {
+              typeAliases: dc.in.idx.typeAliases,
+              boundAliasCtx: dc.in.idx.boundAliasCtx,
+              targetPtrBytes: pb,
+              evalConstInt: dc.in.idx.typeQueryContext.evalConstInt,
+            }),
+          ),
+        );
         if (bodyDecls.size > 1) return null;
         if (hostEntries.length >= 1) {
           const hit = hostEntries[0]!;

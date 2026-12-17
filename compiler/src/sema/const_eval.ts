@@ -52,6 +52,7 @@ import {
 } from "./const_eval_builtins.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
 import {
+  computeImplId,
   expandAliasWithMap,
   intLitValue,
   pickMatchingImplDecl,
@@ -601,8 +602,8 @@ export function buildConstIntIndex(
   const structBodyAssocConstsByShort = new Map<string, ConstDecl | null>();
   const structBodyShortOwner = new Map<string, string>();
   const implAssocConsts = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>();
-  const implConstMethods = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>();
-  const seenImplConstMethods = new Set<string>();
+  const implConstMethods = new Map<string, { impl: ImplDecl; fn: FnDecl; hostKey: string }[]>();
+  const seenImplConstMethodIdx = new Map<string, { readonly list: { impl: ImplDecl; fn: FnDecl; hostKey: string }[]; readonly idx: number; readonly hasBody: boolean }>();
 
   const topConstFnsByKey = new Map<string, FnDecl>();
   const topConstFnsByBare = new Map<string, FnDecl | null>();
@@ -798,13 +799,18 @@ export function buildConstIntIndex(
           } else if (m.kind === "FnDecl") {
             if (m.isConst === true && item.forType === null) {
               registerConstMethod(hostKey, rawHostKey, shortHost, m, item.typeParams);
-              const cmKey = `${item.span.file}:${item.span.startLine}:${item.span.startCol}#${m.name}`;
-              if (!seenImplConstMethods.has(cmKey)) {
-                seenImplConstMethods.add(cmKey);
+              const cmKey = `${computeImplId(item, { typeAliases })}#${m.name}`;
+              const hasBody = m.body !== null;
+              const prevCm = seenImplConstMethodIdx.get(cmKey);
+              if (prevCm === undefined) {
                 const mList = implConstMethods.get(m.name) ?? [];
-                if (m.body !== null) mList.unshift({ impl: item, fn: m, hostKey });
-                else mList.push({ impl: item, fn: m, hostKey });
+                const idxPos = mList.length;
+                mList.push({ impl: item, fn: m, hostKey });
                 implConstMethods.set(m.name, mList);
+                seenImplConstMethodIdx.set(cmKey, { list: mList, idx: idxPos, hasBody });
+              } else if (!prevCm.hasBody && hasBody) {
+                prevCm.list[prevCm.idx] = { impl: item, fn: m, hostKey };
+                seenImplConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, hasBody: true });
               }
             }
             if (m.attrs.some((a) => a.name === "operator" && a.args.some((x) => x.kind === "string" && x.text === "==")) && m.params.length === 2) {
@@ -981,7 +987,7 @@ export function makeConstEvalEnvFromIndex(
         const bodyImpls = new Set(
           hostEntries
             .filter((x) => x.fn.body !== null)
-            .map((x) => `${x.impl.span.file}:${x.impl.span.startLine}:${x.impl.span.startCol}`),
+            .map((x) => computeImplId(x.impl, { typeAliases: index.typeAliases, targetPtrBytes })),
         );
         if (bodyImpls.size > 1) return null;
         if (hostEntries.length >= 1) {

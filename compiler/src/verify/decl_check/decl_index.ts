@@ -35,6 +35,7 @@ import {
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import {
   buildAssocTypeIndex,
+  computeImplId,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
   expandAliasWithMap,
@@ -412,7 +413,7 @@ export function buildIndex(
   // S3-Spin-3：收集 const fn 实现体、固有 impl const 方法体、跨模块 .jn 私有常量/类型与合并后的结构体 invariant
   {
     const seenInvStructs = new Set<object>();
-    const seenConstMethods = new Set<string>();
+    const seenConstMethodIdx = new Map<string, { readonly list: { impl: ImplDecl; fn: FnDecl; hostKey: string }[]; readonly idx: number; readonly fromJni: boolean }>();
     for (const f of constSourceFiles) {
       const isExtraImpl = !files.includes(f);
       for (const d of f.items) {
@@ -461,12 +462,18 @@ export function buildIndex(
                 constMethodBodies.set(mk, m);
                 constMethodImpls.set(mk, d);
               }
-              const cmKey = `${d.span.file}:${d.span.startLine}:${d.span.startCol}#${m.name}`;
-              if (!seenConstMethods.has(cmKey)) {
-                seenConstMethods.add(cmKey);
+              const cmKey = `${computeImplId(d, { typeAliases: idx.typeAliases, boundAliasCtx, targetPtrBytes })}#${m.name}`;
+              const fromJni = f.span.file.endsWith(".jni");
+              const prevCm = seenConstMethodIdx.get(cmKey);
+              if (prevCm === undefined) {
                 const list = implConstMethods.get(m.name) ?? [];
+                const idxPos = list.length;
                 list.push({ impl: d, fn: m, hostKey: owner });
                 implConstMethods.set(m.name, list);
+                seenConstMethodIdx.set(cmKey, { list, idx: idxPos, fromJni });
+              } else if (prevCm.fromJni && !fromJni) {
+                prevCm.list[prevCm.idx] = { impl: d, fn: m, hostKey: owner };
+                seenConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, fromJni: false });
               }
             } else if (m.kind === "ConstDecl" && isExtraImpl) {
               const mk = `${owner}.${m.name}`;
