@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：7594635a
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 4h43m（Agent 2h53m + 测试 1h49m）；消耗：agy 2.51M · claude 7.54M ($8.77)
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：2de23bba
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 6h20m（Agent 4h24m + 测试 1h56m）；消耗：agy 2.51M · claude 7.54M ($8.77)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-12-17 15:30:37 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-17 16:28:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 58b2125e |
 | 2026-12-17 16:28:55 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
+| 2026-12-17 18:05:38 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 超时，现场保留；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q2.md |
 
 ## 主控实测
 
@@ -30,13 +31,13 @@
 - verify：通过 @b6698a75（第 2 次，1292.0s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 17s
 - preflight：退出码 0；regress 52/52（复用 b6698a75）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m12s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 1m3s · fuzz --gc-fault 50s；合计 4m8s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m12s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 3m38s · fuzz --gc-fault 38s；合计 6m33s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 7298 个，预测外 0 处
-- fuzz：种子 862887003，健全性缺陷 0/0
-- fuzz_gc_fault：种子 862887004，健全性缺陷 0/0
-- regress --full --fast：52/52（全量复用 PREFLIGHT 在 b8e0def1 上的实测；E16x --full --fast 本次实跑通过）
+- fuzz：种子 862887005，健全性缺陷 0/0
+- fuzz_gc_fault：种子 862887006，健全性缺陷 0/0
+- regress --full --fast：52/52（全量复用 PREFLIGHT 在 b6698a75 上的实测；E16x --full --fast 本次实跑通过）
 
 ## 任务告知与需留意事项
 
