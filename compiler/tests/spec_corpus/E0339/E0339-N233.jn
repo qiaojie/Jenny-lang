@@ -1,0 +1,19 @@
+// case: E0339-N233
+// spec: R03 §1.5 IT-5（D494 反例 1）：指向已实例化泛型的别名 B = Bx<bool> 作类型头访问关联常量 B.C，仅有 impl Bx<i64> 时不匹配报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Bx<T> {
+  pub v: T,
+}
+
+impl Bx<i64> {
+  pub const C: i64 = 77
+}
+
+type B = Bx<bool>
+
+fn f() -> i64 {
+  return B.C
+}

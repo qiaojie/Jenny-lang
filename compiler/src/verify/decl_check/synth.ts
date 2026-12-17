@@ -9,6 +9,7 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  lastTypeArgs,
   NON_CHILD_KEYS,
   type Shell,
   type ShellArm,
@@ -32,6 +33,7 @@ import {
   placeKey,
   candTypes,
   typeHeadName,
+  substSelf,
   substTypeParams,
   scalarOf,
   BINARY_ARITH_BIT_OPS,
@@ -41,9 +43,9 @@ import {
   FLOATS,
   STR_NAMES,
 } from "./type_utils.ts";
-import { normHead, implIdOf } from "./impl_pat.ts";
-import { assocTraitLookup, variantOwnerTypeName } from "./decl_index.ts";
-import { createExtentMemo, expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
+import { implIdOf } from "./impl_pat.ts";
+import { assocTraitLookup, resolveStaticAssocConst, variantOwnerTypeName } from "./decl_index.ts";
+import { createExtentMemo, expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveTypeHost, writeCallInst, writeCtorInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily, interpTargetType } from "./literals.ts";
 import { compat, derefOf, joinCompatTy } from "./compat.ts";
@@ -753,7 +755,8 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       if (narrowed !== null && env.has(narrowed)) return expandTypeAlias(dc, env.get(narrowed)!);
       const hostName1 = typeHostNameOf(dc, e.target, env);
       if (hostName1 !== null) {
-        const host = resolveNominalHost(dc, hostName1);
+        const resolvedHost = resolveTypeHost(dc, hostName1);
+        const host = resolvedHost.host;
         if (dc.state.ctx.typeParams.has(host)) {
           const cands = dc.state.ctx.typeParamSets.get(host);
           if (cands !== undefined && cands.size > 0) {
@@ -776,25 +779,43 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         }
         const cTy = BUILTIN_CONST_MAP[`${host}.${e.name}`];
         if (cTy !== undefined) return { kind: "TypeName", path: [cTy], segArgs: [[]], span: e.span } as TypeName;
-        // P-24 IT-5：`W.K` 不写类型实参。同一类型头下多个 impl 提供同名常量 → E0518；
-        // 唯一候选且目标具体（`impl W<i32> { const K }`）时直选实体（implId 记注解给 gen）
-        {
-          const kc = (dc.in.idx.implConsts.get(e.name) ?? []).filter((cp) => cp.entity.head === normHead(host, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8) && cp.entity.trait === null);
-            if (kc.length > 1) {
-              diag(dc, E0518, `经类型头 \`${host}\` 访问关联常量 \`${e.name}\` 时有 ${kc.length} 个 impl 目标提供，无法唯一选定`, e.span);
-            return expandTypeAlias(dc, kc[0]!.decl.type);
+        // P-24 IT-5 + D494：经唯一入口 resolveStaticAssocConst 按完整别名目标类型筛选 impl 常量；
+        // 唯一命中（含泛型 impl<T> 经具体别名绑定全部 implArgs）时写入 implId 与 implArgs 供 jrt/C99 复用
+        const assocHit = resolveStaticAssocConst(dc.in.idx, resolvedHost, e.name);
+        if (assocHit.kind === "ambiguous") {
+          const disp = resolvedHost.exactType !== null ? showType(dc, resolvedHost.exactType) : host;
+          diag(dc, E0518, `经类型头 \`${disp}\` 访问关联常量 \`${e.name}\` 时有 ${assocHit.hits.length} 个 impl 目标提供，无法唯一选定`, e.span);
+          return expandTypeAlias(dc, assocHit.hits[0]!.decl.type);
+        }
+        if (assocHit.kind === "impl") {
+          const { entity, decl, theta } = assocHit;
+          const eTps: readonly TypeParam[] = entity.tps.map(
+            (n) => entity.decl.typeParams.find((tp) => tp.name === n) ?? ({ kind: "TypeParam", name: n, bounds: [], span: e.span } as TypeParam),
+          );
+          const canBindAll = eTps.every((tp) => theta.has(tp.name));
+          if (eTps.length === 0 || canBindAll) {
+            const iArgs: TypeExpr[] = eTps.length > 0 ? eTps.map((tp) => theta.get(tp.name)!) : [];
+            writeCallInst(e, { recvTy: null, implArgs: iArgs, dictArgs: [], recvDicts: false, implId: implIdOf(entity) });
+            const projLookup = assocTraitLookup(dc.in.idx);
+            const selfSub = substSelf(decl.type, entity.forType, entity.trait ?? undefined) ?? decl.type;
+            const finalTy = eTps.length > 0 ? substTypeParams(selfSub, eTps, iArgs, projLookup) : selfSub;
+            return expandTypeAlias(dc, finalTy);
           }
-          if (kc.length === 1 && kc[0]!.entity.tps.length === 0) {
-            const cp = kc[0]!;
-            writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [], recvDicts: false, implId: implIdOf(cp.entity) });
-            return expandTypeAlias(dc, cp.decl.type);
-            }
-          }
-        const assocCd = dc.in.idx.constDecls.get(`${host}.${e.name}`);
-        if (assocCd !== undefined) return expandTypeAlias(dc, assocCd.type);
+          return expandTypeAlias(dc, decl.type);
+        }
+        if (assocHit.kind === "struct_body") {
+          return expandTypeAlias(dc, assocHit.decl.type);
+        }
         const vi = dc.in.idx.variants.get(`${host}.${e.name}`);
         if (vi !== undefined && vi.variant.tuplePayload === null && vi.variant.recordPayload === null) {
-          return variantOwnerTypeName(vi, [], e.span);
+          const ownerTps = vi.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
+          const aliasArgs =
+            resolvedHost.exactType !== null && resolvedHost.exactType.kind === "TypeName"
+              ? lastTypeArgs(resolvedHost.exactType)
+              : [];
+          const unitArgs = ownerTps.length > 0 && aliasArgs.length === ownerTps.length ? aliasArgs : [];
+          if (unitArgs.length > 0) writeCtorInst(e, unitArgs);
+          return variantOwnerTypeName(vi, unitArgs, e.span);
         }
       }
       const bt = expandTypeAlias(dc, synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true }));

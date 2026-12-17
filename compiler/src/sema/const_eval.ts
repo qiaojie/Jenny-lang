@@ -50,7 +50,13 @@ import {
   isBuiltinConstMethod,
 } from "./const_eval_builtins.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
-import { expandAliasWithMap, intLitValue, resolveImplTargetType, substTypeParamsStatic } from "./type_subst.ts";
+import {
+  expandAliasWithMap,
+  intLitValue,
+  pickMatchingImplDecl,
+  resolveImplTargetType,
+  substTypeParamsStatic,
+} from "./type_subst.ts";
 
 function substTypeMap(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr>): TypeExpr {
   if (subst.size === 0) return t;
@@ -545,6 +551,11 @@ export interface ConstIntIndex {
   readonly assocConstsByKey: ReadonlyMap<string, ConstDecl>;
   /** 短宿主名.成员 → 唯一声明；多宿主短名冲突时记为 null（失败关闭） */
   readonly assocConstsByShort: ReadonlyMap<string, ConstDecl | null>;
+  /** D494：仅结构体体声明的关联常量（不含 impl 常量，供具体别名未命中 impl 时精确查体常量） */
+  readonly structBodyAssocConstsByKey: ReadonlyMap<string, ConstDecl>;
+  readonly structBodyAssocConstsByShort: ReadonlyMap<string, ConstDecl | null>;
+  /** D494：固有 impl 关联常量按成员名分组列表（供完整目标类型精确匹配，防两不相交 impl 互相覆盖） */
+  readonly implAssocConsts: ReadonlyMap<string, readonly { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>;
   readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
   /** S3-Spin-3：顶层 const fn（优先 .jn 带体实现） */
   readonly topConstFnsByKey: ReadonlyMap<string, FnDecl>;
@@ -583,6 +594,10 @@ export function buildConstIntIndex(
   const assocConstsByKey = new Map<string, ConstDecl>();
   const assocConstsByShort = new Map<string, ConstDecl | null>();
   const assocShortOwner = new Map<string, string>();
+  const structBodyAssocConstsByKey = new Map<string, ConstDecl>();
+  const structBodyAssocConstsByShort = new Map<string, ConstDecl | null>();
+  const structBodyShortOwner = new Map<string, string>();
+  const implAssocConsts = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>();
 
   const topConstFnsByKey = new Map<string, FnDecl>();
   const topConstFnsByBare = new Map<string, FnDecl | null>();
@@ -727,6 +742,21 @@ export function buildConstIntIndex(
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
             registerAssoc(hostKey, rawHostKey, item.name, m, isImplFile);
+            const k1 = `${hostKey}.${m.name}`;
+            if (!structBodyAssocConstsByKey.has(k1) || isImplFile) structBodyAssocConstsByKey.set(k1, m);
+            if (!structBodyAssocConstsByKey.has(`${rawHostKey}.${m.name}`) || isImplFile) {
+              structBodyAssocConstsByKey.set(`${rawHostKey}.${m.name}`, m);
+            }
+            const kShort = `${item.name}.${m.name}`;
+            const prevBodyOwner = structBodyShortOwner.get(kShort);
+            if (prevBodyOwner === undefined) {
+              structBodyShortOwner.set(kShort, hostKey);
+              structBodyAssocConstsByShort.set(kShort, m);
+            } else if (prevBodyOwner === hostKey) {
+              if (isImplFile) structBodyAssocConstsByShort.set(kShort, m);
+            } else {
+              structBodyAssocConstsByShort.set(kShort, null);
+            }
           }
         }
       } else if (item.kind === "EnumDecl") {
@@ -754,6 +784,12 @@ export function buildConstIntIndex(
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
             registerAssoc(hostKey, rawHostKey, shortHost, m, isImplFile);
+            if (item.forType === null) {
+              const list = implAssocConsts.get(m.name) ?? [];
+              if (isImplFile) list.unshift({ impl: item, decl: m });
+              else list.push({ impl: item, decl: m });
+              implAssocConsts.set(m.name, list);
+            }
           } else if (m.kind === "FnDecl") {
             if (m.isConst === true && item.forType === null) {
               registerConstMethod(hostKey, rawHostKey, shortHost, m, item.typeParams);
@@ -772,6 +808,9 @@ export function buildConstIntIndex(
     topConstsByBare,
     assocConstsByKey,
     assocConstsByShort,
+    structBodyAssocConstsByKey,
+    structBodyAssocConstsByShort,
+    implAssocConsts,
     typeAliases,
     topConstFnsByKey,
     topConstFnsByBare,
@@ -856,6 +895,30 @@ export function makeConstEvalEnvFromIndex(
       return h !== null ? h.effHost : null;
     },
     lookupAssocConst: (target, memberName) => {
+      const raw = extractRawHostKey(target);
+      if (raw === null) return null;
+      const rawUkey = unameOfKey(raw.key);
+      const rawAlias =
+        index.typeAliases.get(rawUkey) ??
+        index.typeAliases.get(raw.key);
+      if (rawAlias !== undefined && rawAlias.typeParams.length === 0 && rawAlias.targets.length === 1) {
+        const exactTy = expandAliasWithMap(rawAlias.targets[0]!, index.typeAliases, new Set([rawUkey, raw.key]));
+        const implList = index.implAssocConsts.get(memberName) ?? [];
+        const matched = pickMatchingImplDecl(implList, exactTy, {
+          typeAliases: index.typeAliases,
+          targetPtrBytes,
+          strictMatch: true,
+        });
+        if (matched !== undefined) {
+          return { cycleKey: `assoc:${rawUkey}#${memberName}`, decl: matched.decl };
+        }
+        const hostName = exactTy.kind === "TypeName" ? nomName(exactTy) : rawUkey;
+        const bodyDecl =
+          index.structBodyAssocConstsByKey.get(`${hostName}.${memberName}`) ??
+          (!raw.stamped ? (index.structBodyAssocConstsByShort.get(`${hostName}.${memberName}`) ?? undefined) : undefined);
+        if (bodyDecl !== undefined) return { cycleKey: `assoc:${hostName}.${memberName}`, decl: bodyDecl };
+        return null;
+      }
       const h = resolveHostKeyExpanded(target);
       if (h === null) return null;
       const kEff = `${h.effHost}.${memberName}`;

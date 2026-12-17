@@ -1,0 +1,21 @@
+// case: E0339-N235
+// spec: R03 §1.5 IT-5（D494 反例 3）：嵌套与泛型别名实例化链 MyBx<U> = Bx<U> → B1 = MyBx<bool> → B2 = B1 作类型头访问 B2.C，仅有 impl Bx<i64> 时报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Bx<T> {
+  pub v: T,
+}
+
+impl Bx<i64> {
+  pub const C: i64 = 77
+}
+
+type MyBx<U> = Bx<U>
+type B1 = MyBx<bool>
+type B2 = B1
+
+fn f() -> i64 {
+  return B2.C
+}

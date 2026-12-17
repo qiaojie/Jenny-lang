@@ -23,7 +23,12 @@ import {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
-import { resolveStaticTypePathHead } from "../../sema/type_subst.ts";
+import {
+  matchImplTargetPattern,
+  pickMatchingImplDecl,
+  resolveImplTargetType,
+  resolveStaticTypePathHead,
+} from "../../sema/type_subst.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
 import { emitConstValC99 } from "./emit_const.ts";
 import {
@@ -179,12 +184,50 @@ export function emitFieldExpr(
       const tag = e.name === "Less" ? 0 : e.name === "Equal" ? 1 : 2;
       return { expr: `((uint8_t)${tag}u)`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
     }
-    // 关联常量 Struct.CONST / Enum.CONST（含经类型别名访问）
-    const assocConst =
-      ctx.constDecls.get(`${resolvedHeadName}.${e.name}`) ??
-      (targetDeclKey !== undefined ? ctx.constDecls.get(`${unameOfKey(targetDeclKey)}.${e.name}`) : undefined) ??
-      ctx.constDecls.get(`${resolvedHeadShort}.${e.name}`) ??
-      ctx.constDecls.get(`${headName}.${e.name}`);
+    // 关联常量 Struct.CONST / Enum.CONST / 固有 impl 关联常量（含经类型别名访问，关闭 D494）：
+    // 先按展开后的完整目标类型精确匹配 implConstDecls（区分不相交 impl<i64> vs impl<bool> 并为泛型 impl<T> 绑定类型环境）；
+    // 具参目标未命中时只查结构体体常量，严禁回退扁平 constDecls 误选不匹配的 impl
+    const implConstCands = ctx.implConstDecls.get(e.name) ?? [];
+    if (implConstCands.length > 0) {
+      const matchOpts = {
+        typeAliases: ctx.typeAliases,
+        targetPtrBytes: ctx.ptrBytes,
+        evalConstInt: ctx.query.evalConstInt,
+        strictMatch: true,
+      } as const;
+      const strictHit = pickMatchingImplDecl(implConstCands, resolvedHead, matchOpts);
+      if (strictHit !== undefined) {
+        if (strictHit.decl.constVal !== undefined) {
+          return emitConstValC99(ctx, strictHit.decl.constVal, strictHit.decl.type, e.span);
+        }
+        const implEnv = new Map<string, TypeExpr>();
+        if (strictHit.impl.typeParams.length > 0) {
+          const targetPat = resolveImplTargetType(strictHit.impl, ctx.typeAliases);
+          matchImplTargetPattern(
+            targetPat,
+            resolvedHead,
+            new Set(strictHit.impl.typeParams.map((tp) => tp.name)),
+            implEnv,
+            matchOpts,
+          );
+        }
+        return ctx.withSubstScope(
+          { typeEnv: implEnv, typeParams: strictHit.impl.typeParams, selfType: resolvedHead, traitKey: null },
+          () => ctx.emitOps.emitExpr(ctx, strictHit.decl.value, ctx.substType(strictHit.decl.type), true),
+        );
+      }
+    }
+    const headIsInstantiated =
+      resolvedHead.kind !== "TypeName" || lastTypeArgs(resolvedHead).length > 0;
+    const assocConst = headIsInstantiated
+      ? (ctx.structBodyConstDecls.get(`${resolvedHeadName}.${e.name}`) ??
+        (targetDeclKey !== undefined ? ctx.structBodyConstDecls.get(`${unameOfKey(targetDeclKey)}.${e.name}`) : undefined) ??
+        ctx.structBodyConstDecls.get(`${resolvedHeadShort}.${e.name}`) ??
+        ctx.structBodyConstDecls.get(`${headName}.${e.name}`))
+      : (ctx.constDecls.get(`${resolvedHeadName}.${e.name}`) ??
+        (targetDeclKey !== undefined ? ctx.constDecls.get(`${unameOfKey(targetDeclKey)}.${e.name}`) : undefined) ??
+        ctx.constDecls.get(`${resolvedHeadShort}.${e.name}`) ??
+        ctx.constDecls.get(`${headName}.${e.name}`));
     if (assocConst !== undefined) {
       if (assocConst.constVal !== undefined) return emitConstValC99(ctx, assocConst.constVal, assocConst.type, e.span);
       return ctx.emitOps.emitExpr(ctx, assocConst.value, assocConst.type, true);

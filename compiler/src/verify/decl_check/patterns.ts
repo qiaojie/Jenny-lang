@@ -20,6 +20,7 @@ import {
   SCALARS,
   ISIZE,
 } from "./type_utils.ts";
+import { resolveStaticAssocConst } from "./decl_index.ts";
 import {
   expandTypeAlias,
   diag,
@@ -31,6 +32,7 @@ import {
   errReportedAt,
   hostNameOf,
   resolveNominalHost,
+  resolveTypeHost,
   checkFieldVisible,
   isFieldVisible,
   effect,
@@ -781,11 +783,12 @@ export const isNominal = (dc: DeclCheckCtx, e: Expr): boolean => {
       // 单元变体引用 NetError.Refused 或标量关联常量 i64.MAX / 关联 const（类型名在本行）
       const hn = hostNameOf(dc, e.target);
       if (hn === null) return false;
-      const host = resolveNominalHost(dc, hn);
+      const resolvedHost = resolveTypeHost(dc, hn);
+      const host = resolvedHost.host;
       return (
         dc.in.idx.variants.has(`${host}.${e.name}`) ||
-          BUILTIN_CONST_MAP[`${host}.${e.name}`] !== undefined ||
-        dc.in.idx.constDecls.has(`${host}.${e.name}`)
+        BUILTIN_CONST_MAP[`${host}.${e.name}`] !== undefined ||
+        resolveStaticAssocConst(dc.in.idx, resolvedHost, e.name).kind !== "missing"
       );
     }
     default: return false;

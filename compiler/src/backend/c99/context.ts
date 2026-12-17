@@ -556,6 +556,10 @@ export class C99CodegenCtx {
   readonly traits = new Map<string, TraitDecl>();
   readonly fns = new Map<string, FnDecl>();
   readonly constDecls = new Map<string, ConstDecl>();
+  /** D494：结构体体内声明的关联常量（不含 impl 常量） */
+  readonly structBodyConstDecls = new Map<string, ConstDecl>();
+  /** D494：固有 impl 关联常量按成员名分组（支持两不相交 impl 各自持有同名常量并按完整目标类型精确匹配） */
+  readonly implConstDecls = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>();
   readonly implDecls: ImplDecl[] = [];
   readonly methodsByOwner = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly traitKey: string | null }[]>();
   readonly blueprintContracts = new Map<string, FnDecl>();
@@ -775,7 +779,9 @@ export class C99CodegenCtx {
               }
               if (m.kind === "ConstDecl") {
                 this.constDecls.set(`${un}.${m.name}`, m);
+                this.structBodyConstDecls.set(`${un}.${m.name}`, m);
                 if (!this.constDecls.has(`${it.name}.${m.name}`)) this.constDecls.set(`${it.name}.${m.name}`, m);
+                if (!this.structBodyConstDecls.has(`${it.name}.${m.name}`)) this.structBodyConstDecls.set(`${it.name}.${m.name}`, m);
               }
             }
             break;
@@ -850,6 +856,13 @@ export class C99CodegenCtx {
               }
               if (m.kind === "ConstDecl") {
                 this.constDecls.set(`${owner}.${m.name}`, m);
+                if (it.forType === null) {
+                  const list = this.implConstDecls.get(m.name) ?? [];
+                  const isImplSrc = !f.span.file.endsWith(".jni");
+                  if (isImplSrc) list.unshift({ impl: it, decl: m });
+                  else list.push({ impl: it, decl: m });
+                  this.implConstDecls.set(m.name, list);
+                }
                 continue;
               }
               if (m.kind === "FnDecl") {

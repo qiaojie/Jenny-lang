@@ -3396,6 +3396,70 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
     tasks.push({ kind: "single_file", group: "G5", id: d491Id, filePath: d491Path, alsoBits32Native: false });
   }
 
+  // D494（含同根 D454）：指向已实例化泛型的别名作类型头保留类型实参（两不相交 impl + 泛型 impl 常量/静态函数 + 嵌套/泛型别名实例化，jrt ↔ C99 双端黄金对拍）
+  const d494Id = "G5:D494-alias-head-args";
+  if (opts.filter === null || d494Id.includes(opts.filter)) {
+    const d494Path = join(tmpRoot, "g5_d494_alias_head_args.jn");
+    writeFileSync(
+      d494Path,
+      [
+        "struct Bx<T> {",
+        "  pub v: T,",
+        "}",
+        "",
+        "impl Bx<i64> {",
+        "  pub const C: i64 = 77",
+        "  pub fn tg() -> i64 { return 1 }",
+        "}",
+        "",
+        "impl Bx<bool> {",
+        "  pub const C: i64 = 88",
+        "  pub fn tg() -> i64 { return 2 }",
+        "}",
+        "",
+        "struct Gx<T> {",
+        "  pub v: i64,",
+        "}",
+        "",
+        "impl<T> Gx<T> {",
+        "  pub const GC: i64 = 33",
+        "  pub fn make() -> Gx<T> { return Gx<T> { v: 9 } }",
+        "  pub fn make_self() -> Self { return Gx<T> { v: 11 } }",
+        "}",
+        "",
+        "trait Tag {",
+        "  fn tag() -> i64",
+        "}",
+        "",
+        "impl Tag for Bx<i64> {",
+        "  pub fn tag() -> i64 { return 101 }",
+        "}",
+        "",
+        "impl Tag for Bx<bool> {",
+        "  pub fn tag() -> i64 { return 202 }",
+        "}",
+        "",
+        "type MyBx<U> = Bx<U>",
+        "type BI = MyBx<i64>",
+        "type BB = Bx<bool>",
+        "type BB2 = BB",
+        "type GI = Gx<i64>",
+        "type GB = Gx<bool>",
+        "",
+        "const FOLD: i64 = BI.C + BB2.C",
+        "",
+        "fn main() -> i64 {",
+        "  val g1: i64 = GI.make().v",
+        "  val g2: i64 = GB.make_self().v",
+        "  return BI.C + BB2.C + BI.tg() + BB2.tg() + BI.tag() + BB2.tag() + GI.GC + GB.GC + g1 + g2 + FOLD",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    tasks.push({ kind: "single_file", group: "G5", id: d494Id, filePath: d494Path, alsoBits32Native: has32 });
+  }
+
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
   const allPosCases: { readonly id: string; readonly path: string; readonly rawText: string }[] = [];
   for (const unit of specCorpus()) {
