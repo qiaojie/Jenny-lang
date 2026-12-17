@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
-| T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
+| T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 | P08 | T-20261216-d495-fn-type-impl-overlap | 首轮退回的 F1～F4 全部修好、首轮 46 格计分探针全部符合、门禁 52/52；复核新增 23 格有 5 格不符，同：本单让只在形参模态（只读 / mut  | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 | P09 | T-20261216-d495-fn-type-impl-overlap | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 | P10 | T-20261216-d495-fn-type-impl-overlap | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收会话中途被误杀（退出码 143，决策 Q2 已处理），入库探针的全量重跑被打断，恢复后从 | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
-| P11 | T-20261216-d496-trait-const-param-rebind | 验收线退回：R1：compiler/src/sema/type_subst.ts 的 rebindTraitContractExpr 在 IdentExpr 分 | 低 | 待处理 | [issues/T-20261216-d496-trait-const-param-rebind.md](issues/T-20261216-d496-trait-const-param-rebind.md) | — |
+| P11 | T-20261216-d496-trait-const-param-rebind | 验收线退回：R1：compiler/src/sema/type_subst.ts 的 rebindTraitContractExpr 在 IdentExpr 分 | 低 | 已处理 | [issues/T-20261216-d496-trait-const-param-rebind.md](issues/T-20261216-d496-trait-const-param-rebind.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -273,6 +273,12 @@
 - **做了什么**：本次返工在同一个契约重绑定入口彻底修好了验收退回的两项问题：常量替身表达式在每个替换点都会做整棵子树的独立拷贝，不再触发 C99 的重复求值守卫；进入契约里任意局部绑定时，只要名字和当前替换目标撞车就会先自动改成不冲突的新名，常量形参和值形参共用这一套捕获规避，彻底堵住违约静默放行。同时补齐了多引深拷贝、全绑定捕获规避以及字面量保型和隐式转换链继承的常驻双端用例，删掉了经证实源码不可达的死分支。独立验收 81 格探针全部归零不符、9 刀撤回变异 100% 击杀、主控回归 52/52 与新种子模糊测试均零缺陷通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 30m · 测试耗时 17m2s · Token 571.6k（in 485.6k / out 86.0k / think 37.8k / cache 20.43M） · 2 轮
 - **相关产出**：提交 `906df186` · [docs/log/tasks/T-20261216-d496-trait-const-param-rebind.md](../../../log/tasks/T-20261216-d496-trait-const-param-rebind.md) · [docs/handoff/T-20261216-d496-trait-const-param-rebind.md](../../../handoff/T-20261216-d496-trait-const-param-rebind.md)
+
+#### 步骤 5：主控预检（复用上一轮回归结果）（2026-12-18 03:57:00 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 0773a5ab 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d496-trait-const-param-rebind。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `eb2544b7`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -328,8 +334,8 @@
 
 #### T-20261216-d496-trait-const-param-rebind · D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h26m（Agent 1h43m + 测试 43m26s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h27m（Agent 1h43m + 测试 43m43s）
 - **累计 Token 与费用**：agy 1.03M · claude 3.44M ($3.35)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d496-trait-const-param-rebind.md) · [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [详细流水](runs/T-20261216-d496-trait-const-param-rebind.md)
 - **需你留意的任务事项（共 5 项）**：
