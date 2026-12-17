@@ -1,0 +1,901 @@
+=== H01_mismatch_const | E0339 | 本地：不匹配 impl 的常量
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const C: i64 = 77 }
+type B = Bx<bool>
+fn main() -> i64 { return B.C }
+=== H02_mismatch_fn | E0339 | 本地：不匹配 impl 的关联函数
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn tg() -> i64 { return 1 } }
+type B = Bx<bool>
+fn main() -> i64 { return B.tg() }
+=== H03_own_mode | ok | 两不相交 impl 同名关联函数形参模态不同（own / 只读），经别名各按自己的签名判所有权
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() + 10 } }
+type BI = Bx<i64>
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  a.push(2)
+  val r1: i64 = BI.f(a)
+  val r2: i64 = BB.f(own a)
+  assert(r1 == 2)
+  assert(r2 == 12)
+  return r1 + r2
+}
+=== H04_own_missing | E0211 | 同上，BB.f 的 own 实参漏写 own 须拒
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() + 10 } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  a.push(2)
+  return BB.f(a)
+}
+=== H05_use_after_own | E0201 | 同上，own 移交后再用须拒
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() + 10 } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  a.push(2)
+  val r: i64 = BB.f(own a)
+  return r + a.len().as<i64>()
+}
+=== H06_mut_mode | E0106 | 两不相交 impl 形参模态 mut / 只读，漏写 mut 须拒
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: i64) -> i64 { return x } }
+impl Bx<bool> { pub fn f(mut x: i64) -> i64 { x = x + 1
+ return x } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: i64 = 1
+  return BB.f(a)
+}
+=== H07_generic_alias_two_impl_const | ok | 泛型别名 IntPair<T> 作头，两个 impl 中只有一个可合一，常量应取可合一的那个
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<i64, bool> { pub const C: i64 = 11 }
+impl Pair<bool, bool> { pub const C: i64 = 22 }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 {
+  assert(IntPair.C == 11)
+  return IntPair.C
+}
+=== H08_generic_alias_two_impl_const_rev | ok | 同 H07，impl 顺序对调
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<bool, bool> { pub const C: i64 = 22 }
+impl Pair<i64, bool> { pub const C: i64 = 11 }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 {
+  assert(IntPair.C == 11)
+  return IntPair.C
+}
+=== H09_generic_alias_two_impl_fn | ok | 同 H07，关联函数
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<i64, bool> { pub fn f() -> i64 { return 11 } }
+impl Pair<bool, bool> { pub fn f() -> i64 { return 22 } }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 {
+  assert(IntPair.f() == 11)
+  return IntPair.f()
+}
+=== H10_generic_alias_const_ctfe | ok | 同 H08，常量求值位（顶层 const 与数组长度）
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<bool, bool> { pub const C: isize = 3 }
+impl Pair<i64, bool> { pub const C: isize = 2 }
+type IntPair<T> = Pair<i64, T>
+const K: isize = IntPair.C
+fn main() -> i64 {
+  val a: [IntPair.C]i64 = [1, 2]
+  assert(K == 2)
+  assert(a.len() == 2)
+  return a[0] + a[1]
+}
+=== H11_generic_alias_const_missing | E0339 | 泛型别名头，唯一 impl 不可合一
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<bool, bool> { pub const C: i64 = 22 }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 { return IntPair.C }
+=== H12_phantom_alias | ok | 幻影形参泛型别名 A<T> = Bx<bool>（形参未用）：值位、数组长度位都取 Bx<bool>
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const C: isize = 2 }
+impl Bx<i64> { pub const C: isize = 3 }
+type A<T> = Bx<bool>
+fn main() -> i64 {
+  val a: [A.C]i64 = [1, 2]
+  assert(A.C == 2)
+  return a[0]
+}
+=== H13_array_len | ok | 数组长度位、const 块、repeat 长度经别名取常量
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const C: isize = 2 }
+impl Bx<i64> { pub const C: isize = 3 }
+type BI = Bx<i64>
+type BB = Bx<bool>
+fn main() -> i64 {
+  val a: [BB.C]i64 = [1, 2]
+  val b: [BI.C]i64 = [1, 2, 3]
+  val k: isize = const { BB.C * 10 + BI.C }
+  assert(k == 23)
+  return a[1] + b[2]
+}
+=== H14_array_len_mismatch | E0344 | 数组长度位经不匹配别名
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const C: isize = 3 }
+type BB = Bx<bool>
+fn main() -> i64 {
+  val b: [BB.C]i64 = [1, 2, 3]
+  return b[2]
+}
+=== H15_const_chain | ok | impl 常量引用另一别名头常量，跨 impl 链
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const C: i64 = BI.C + 1 }
+impl Bx<i64> { pub const C: i64 = 40 }
+type BI = Bx<i64>
+type BB = Bx<bool>
+fn main() -> i64 {
+  assert(BB.C == 41)
+  assert(BI.C == 40)
+  return BB.C
+}
+=== H16_struct_body_const | ok | 结构体体常量经实例化别名
+struct Bx<T> { pub v: T
+  pub const K: i64 = 9 }
+impl Bx<i64> { pub const C: i64 = 1 }
+type BB = Bx<bool>
+const Z: i64 = BB.K
+fn main() -> i64 {
+  assert(BB.K == 9)
+  assert(Z == 9)
+  return BB.K
+}
+=== H17_enum_variant | ok | 泛型枚举别名：单元 / 元组变体与关联函数混用
+enum Op<T> { No, Yes(T) }
+impl Op<i64> { pub fn tag() -> i64 { return 1 } }
+impl Op<bool> { pub fn tag() -> i64 { return 2 } }
+type OB = Op<bool>
+type OI = Op<i64>
+fn main() -> i64 {
+  val a = OB.Yes(true)
+  val b = OI.No
+  var r: i64 = OB.tag() * 10 + OI.tag()
+  match a { OB.Yes(v) -> { if v { r += 100 } }
+ OB.No -> {} }
+  match b { OI.Yes(v) -> { r += v }
+ OI.No -> { r += 1000 } }
+  assert(r == 1121)
+  return r
+}
+=== H18_enum_payload_mismatch | E0345 | 泛型枚举别名载荷类型不符须拒
+enum Op<T> { No, Yes(T) }
+type OB = Op<bool>
+fn main() -> i64 {
+  val a = OB.Yes(5)
+  return 0
+}
+=== H19_vec_alias | ok | 内建泛型构造经别名
+type VI = Vec<i64>
+fn main() -> i64 {
+  var v: Vec<i64> = VI.new()
+  v.push(3)
+  assert(v.len() == 1)
+  return v[0]
+}
+=== H20_vec_alias_mismatch | E0345 | 内建泛型构造经别名与标注不符须拒
+type VI = Vec<i64>
+fn main() -> i64 {
+  val v: Vec<bool> = VI.new()
+  return v.len().as<i64>()
+}
+=== H21_trait_default | E0348 | trait 默认体关联函数经别名仍按 IT-5 报 E0348
+trait Mk { fn mk() -> i64 { return 4 } }
+struct Bx<T> { pub v: T }
+impl Mk for Bx<bool> {}
+type B = Bx<bool>
+fn main() -> i64 { return B.mk() }
+=== H22_trait_impl | ok | trait impl 关联函数按别名实参择一
+trait Mk { fn mk() -> i64 }
+struct Bx<T> { pub v: T }
+impl Mk for Bx<bool> { fn mk() -> i64 { return 4 } }
+impl Mk for Bx<i64> { fn mk() -> i64 { return 5 } }
+type B = Bx<bool>
+type I = Bx<i64>
+fn main() -> i64 { 
+  assert(B.mk() == 4)
+  assert(I.mk() == 5)
+  return B.mk() }
+=== H23_contract | ok | 两不相交 impl 契约不同，经别名只检本 impl 的 requires
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: i64) -> i64
+  requires x > 100 { return x } }
+impl Bx<bool> { pub fn f(x: i64) -> i64
+  requires x > 0 { return x + 1 } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  assert(BB.f(5) == 6)
+  return BB.f(5)
+}
+=== H24_err_domain | ok | 两不相交 impl 错误域不同
+error E1 { A }
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: i64) -> i64 ! E1 { if x == 0 { raise E1.A }
+ return x } }
+impl Bx<bool> { pub fn f(x: i64) -> i64 { return x + 1 } }
+type BB = Bx<bool>
+type BI = Bx<i64>
+fn main() -> i64 {
+  val a: i64 = BB.f(5)
+  val b: i64 = BI.f(0) catch 70
+  assert(a + b == 76)
+  return a + b
+}
+=== H25_view_return | E0207 | 两不相交 impl：一个返回视图，经别名返回视图的来源约束仍须生效
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<bool> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<bool>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  a.push(2)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== H26_const_generic | ok | 常量泛型别名 + 泛型 impl 读 N
+struct Buf<const N: isize> { pub a: [N]i64 }
+impl<const N: isize> Buf<N> { pub fn n() -> isize { return N } }
+type B4 = Buf<4>
+const SIX: isize = 2 + 4
+type B6 = Buf<SIX>
+fn main() -> i64 {
+  assert(B4.n() == 4)
+  assert(B6.n() == 6)
+  return 1
+}
+=== H29_instance_via_head | E0339 | 经别名头调用实例方法（与裸头 H30 成对）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn get(self) -> i64 { return 1 } }
+type B = Bx<bool>
+fn main() -> i64 { val b: B = Bx { v: true }
+ return B.get(b) }
+=== H30_instance_via_bare_head | E0348 | 裸头调用实例方法（H29 的对照，公开两者诊断码）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn get(self) -> i64 { return 1 } }
+fn main() -> i64 { val b: Bx<bool> = Bx { v: true }
+ return Bx.get(b) }
+=== H31_impl_on_alias | ok | impl 目标自身写别名，经另一别名 / 嵌套别名访问
+struct Bx<T> { pub v: T }
+type B = Bx<bool>
+type B2 = B
+impl B { pub const C: i64 = 5
+  pub fn f() -> i64 { return 6 } }
+impl Bx<i64> { pub const C: i64 = 7
+  pub fn f() -> i64 { return 8 } }
+fn main() -> i64 {
+  assert(B2.C == 5)
+  assert(B2.f() == 6)
+  return B.C + B.f()
+}
+=== H32_method_generic | ok | 方法级泛型 + impl 级泛型 + 别名
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub fn two<U>(x: U, own y: T) -> Bx<T> { return Bx<T> { v: own y } } }
+type B = Bx<i64>
+fn main() -> i64 {
+  val a: Bx<i64> = B.two<bool>(true, 8)
+  val b: Bx<i64> = B.two(false, 9)
+  assert(a.v == 8)
+  assert(b.v == 9)
+  return a.v + b.v
+}
+=== H33_fn_arg_mismatch | E0345 | 别名实参代入 impl<T> 后实参类型不符须拒
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub fn mk(own y: T) -> Bx<T> { return Bx<T> { v: own y } } }
+type B = Bx<bool>
+fn main() -> i64 {
+  val a = B.mk(8)
+  return 0
+}
+=== H34_ret_mismatch | E0345 | 别名实参代入 impl<T> 后返回类型与标注不符须拒
+struct Bx<T> { pub v: i64 }
+impl<T> Bx<T> { pub fn mk() -> Bx<T> { return Bx<T> { v: 1 } } }
+type B = Bx<bool>
+fn main() -> i64 {
+  val a: Bx<i64> = B.mk()
+  return a.v
+}
+=== H35_in_generic_fn | ok | 泛型函数体内经具体别名访问，不受外层同名形参 T 干扰
+struct Bx<T> { pub v: i64 }
+impl<T> Bx<T> { pub const C: usize = 1
+  pub fn sz() -> usize { return sizeof<T>() } }
+type B1 = Bx<u8>
+fn g<T>(x: T) -> usize { return B1.C * 10 + B1.sz() }
+fn main() -> i64 {
+  assert(g(5) == 11)
+  assert(g(true) == 11)
+  return 1
+}
+=== H36_vec_elem | ok | 嵌套实参别名 Bx<Vec<i64>>，impl<T: NonView> Bx<Vec<T>> 与 impl Bx<i64> 不相交
+struct Bx<T> { pub v: T }
+impl<T: NonView> Bx<Vec<T>> { pub const C: i64 = 3
+  pub fn mk(own x: T) -> Bx<Vec<T>> { var v: Vec<T> = Vec.new()
+ v.push(own x)
+ return Bx<Vec<T>> { v: own v } } }
+impl Bx<i64> { pub const C: i64 = 4
+  pub fn mk(own x: i64) -> Bx<i64> { return Bx<i64> { v: x } } }
+type BV = Bx<Vec<i64>>
+type BI = Bx<i64>
+fn main() -> i64 {
+  val a: Bx<Vec<i64>> = BV.mk(6)
+  val b: Bx<i64> = BI.mk(7)
+  assert(a.v[0] == 6)
+  assert(b.v == 7)
+  assert(BV.C * 10 + BI.C == 34)
+  return 1
+}
+=== H37_isize | ok | Bx<isize> 别名按 64 位字长命中 impl Bx<i64>（IT-6）
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const C: i64 = 64
+  pub fn f() -> i64 { return 64 } }
+type B = Bx<isize>
+fn main() -> i64 {
+  assert(B.C == 64)
+  assert(B.f() == 64)
+  return B.C
+}
+=== H40_xmod_member_import | ok | 成员导入 + 模块限定 + 二次别名
+--- dep.jni
+module pk.dep
+
+```jenny_decl
+pub struct Bx<T> { pub v: T }
+impl Bx<i64> {
+  pub const C: i64 = 77
+  pub fn tg() -> i64
+}
+impl Bx<bool> {
+  pub const C: i64 = 88
+  pub fn tg() -> i64
+}
+pub type BB = Bx<bool>
+pub type BI = Bx<i64>
+```
+--- dep.jn
+module pk.dep
+impl Bx<i64> { pub fn tg() -> i64 { return 1 } }
+impl Bx<bool> { pub fn tg() -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.dep
+import pk.dep.{BB, Bx}
+type L = dep.BI
+type L2 = dep.Bx<bool>
+type L3 = Bx<i64>
+const K: i64 = dep.BB.C
+fn main() -> i64 {
+  assert(BB.C == 88)
+  assert(dep.BB.C == 88)
+  assert(dep.BI.C == 77)
+  assert(L.C == 77)
+  assert(L2.C == 88)
+  assert(L3.C == 77)
+  assert(L.tg() == 1)
+  assert(L2.tg() == 2)
+  assert(L3.tg() == 1)
+  assert(BB.tg() == 2)
+  assert(dep.BI.tg() == 1)
+  assert(K == 88)
+  return 1
+}
+=== H41_same_name_types | known:D503 | 同名异源：两模块各有 Bx 与别名 B，限定访问各取各的
+--- a.jni
+module pk.a
+
+```jenny_decl
+pub struct Bx<T> { pub v: T }
+impl Bx<bool> {
+  pub const C: i64 = 1
+  pub fn f() -> i64
+}
+pub type B = Bx<bool>
+```
+--- a.jn
+module pk.a
+impl Bx<bool> { pub fn f() -> i64 { return 10 } }
+--- b.jni
+module pk.b
+
+```jenny_decl
+pub struct Bx<T> { pub v: T }
+impl Bx<bool> {
+  pub const C: i64 = 2
+  pub fn f() -> i64
+}
+impl Bx<i64> {
+  pub const C: i64 = 3
+  pub fn f() -> i64
+}
+pub type B = Bx<i64>
+```
+--- b.jn
+module pk.b
+impl Bx<bool> { pub fn f() -> i64 { return 20 } }
+impl Bx<i64> { pub fn f() -> i64 { return 30 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+struct Bx<T> { v: T }
+impl Bx<i64> { const C: i64 = 4
+  fn f() -> i64 { return 40 } }
+type B = Bx<i64>
+fn main() -> i64 {
+  assert(a.B.C == 1)
+  assert(b.B.C == 3)
+  assert(B.C == 4)
+  assert(a.B.f() == 10)
+  assert(b.B.f() == 30)
+  assert(B.f() == 40)
+  return 1
+}
+=== H42_xmod_mismatch | E0339 | 跨模块不匹配关联函数
+--- dep.jni
+module pk.dep
+
+```jenny_decl
+pub struct Bx<T> { pub v: T }
+impl Bx<i64> {
+  pub fn tg() -> i64
+}
+pub type BB = Bx<bool>
+```
+--- dep.jn
+module pk.dep
+impl Bx<i64> { pub fn tg() -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.dep
+fn main() -> i64 { return dep.BB.tg() }
+=== C01_galias_partial_const | ok | 单 impl 部分特化，泛型别名头常量
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<i64, bool> { pub const C: i64 = 11 }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 {
+  assert(IntPair.C == 11)
+  return IntPair.C
+}
+=== C02_galias_generic_impl_const | ok | 泛型 impl，部分特化泛型别名头常量
+struct Pair<A, B> { pub a: A, pub b: B }
+impl<A, B> Pair<A, B> { pub const C: i64 = 11 }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 {
+  assert(IntPair.C == 11)
+  return IntPair.C
+}
+=== C03_galias_full_const | ok | 全泛型别名头常量，单具体 impl
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const C: i64 = 11 }
+type My<T> = Bx<T>
+fn main() -> i64 {
+  assert(My.C == 11)
+  return My.C
+}
+=== C04_galias_full_generic_impl | ok | 全泛型别名头常量，泛型 impl
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub const C: i64 = 11 }
+type My<T> = Bx<T>
+fn main() -> i64 {
+  assert(My.C == 11)
+  return My.C
+}
+=== C05_galias_full_fn | ok | 全泛型别名头 fn，单具体 impl
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f() -> i64 { return 11 } }
+type My<T> = Bx<T>
+fn main() -> i64 {
+  assert(My.f() == 11)
+  return My.f()
+}
+=== C06_galias_mismatch_const | E0339 | 部分特化泛型别名头 const，单不合一 impl
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<bool, bool> { pub const C: i64 = 11 }
+type IntPair<T> = Pair<i64, T>
+fn main() -> i64 { return IntPair.C }
+=== C07_bare_head_generic_const | known:D505 | 裸头读泛型 impl 常量（基线既有，jrt 不可执行）
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub const C: i64 = 11 }
+fn main() -> i64 {
+  assert(Bx.C == 11)
+  return Bx.C
+}
+=== S01_own_missing_single | E0211 | 单具体 impl 别名头 own 漏写（UniqueMove）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== S02_own_missing_bare | E0211 | 同 O1，裸头对照
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = Bx.f(a)
+  return r + a[0]
+}
+=== S03_use_after_own_single | E0201 | 别名头 own 移交后再用
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  return r + a[0]
+}
+=== S04_own_missing_generic_impl | E0211 | 泛型 impl（D454 新开放路径）别名头 own 漏写
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== S05_own_missing_plain_alias | E0211 | 非泛型结构体别名头 own 漏写
+struct S { v: i64 }
+impl S { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+type A = S
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = A.f(a)
+  return r + a[0]
+}
+=== S06_own_missing_disjoint | E0211 | 两不相交 impl，一只读一 own，别名头漏写 own
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+impl Bx<bool> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== S07_view_escape_single | E0207 | 别名头返回视图逃逸
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<bool>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== S08_view_escape_bare | E0207 | 裸头返回视图逃逸（对照）
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn f(x: []i64) -> []i64 { return x } }
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return Bx.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== S09_view_escape_generic_impl | E0207 | 泛型 impl 别名头返回视图逃逸（D454 新开放）
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<bool>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== S10_view_live_mutate | E0202 | 别名头返回视图存活期间改容器
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val s: []i64 = BB.f(a.as_slice())
+  a.push(2)
+  return s[0]
+}
+=== S11_mut_missing_single | E0106 | 泛型单具体 impl，别名头 mut 漏写
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub fn f(mut x: i64) -> i64 { x = x + 1
+ return x } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: i64 = 1
+  return BB.f(a)
+}
+=== S12_own_missing_xmod | E0211 | 跨模块限定别名 own 漏写
+--- dep.jni
+module pk.dep
+
+```jenny_decl
+pub struct Bx<T> { pub v: T }
+impl<T> Bx<T> {
+  pub fn f(own x: Vec<i64>) -> i64
+}
+pub type BB = Bx<bool>
+```
+--- dep.jn
+module pk.dep
+impl<T> Bx<T> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+--- main.jn
+module pk.main
+import pk.dep
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = dep.BB.f(a)
+  return r + a[0]
+}
+=== S13_own_missing_trait_disjoint | E0211 | trait impl 经别名 own 漏写（两 impl）
+trait Mk { fn mk(own x: Vec<i64>) -> i64 }
+struct Bx<T> { pub v: T }
+impl Mk for Bx<bool> { fn mk(own x: Vec<i64>) -> i64 { return 4 } }
+impl Mk for Bx<i64> { fn mk(own x: Vec<i64>) -> i64 { return 5 } }
+type B = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = B.mk(a)
+  return r + a[0]
+}
+=== S14_own_missing_trait_single | E0211 | 同 X2，单 trait impl（基线可达形态）
+trait Mk { fn mk(own x: Vec<i64>) -> i64 }
+struct Bx<T> { pub v: T }
+impl Mk for Bx<bool> { fn mk(own x: Vec<i64>) -> i64 { return 4 } }
+type B = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = B.mk(a)
+  return r + a[0]
+}
+=== S15_own_missing_galias | E0211 | 泛型别名头（D417 形态）own 漏写
+struct Bx<T> { pub v: i64 }
+impl<T> Bx<T> { pub fn mk(own x: Vec<i64>) -> Bx<T> { return Bx<T> { v: 1 } } }
+type My<T> = Bx<T>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: My<i64> = My.mk(a)
+  return r.v + a[0]
+}
+=== S16_use_after_own_generic_impl | E0201 | 用移交后的值（泛型 impl，D454 新开放），C99 ASan
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub fn f(own x: Vec<i64>) -> i64 { return x.len().as<i64>() } }
+type BB = Bx<bool>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  return r + a[0]
+}
+=== S17_view_escape_enum | E0207 | 用户枚举关联函数经别名返回视图逃逸
+enum Op<T> { No, Yes(T) }
+impl<T> Op<T> { pub fn f(x: []i64) -> []i64 { return x } }
+type OB = Op<bool>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return OB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== K01_galias_ctfe_rev | ok | H10 顺序对调：泛型别名头常量用于 const 与数组长度
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<i64, bool> { pub const C: isize = 2 }
+impl Pair<bool, bool> { pub const C: isize = 3 }
+type IntPair<T> = Pair<i64, T>
+const K: isize = IntPair.C
+fn main() -> i64 {
+  val a: [IntPair.C]i64 = [1, 2]
+  assert(K == 2)
+  assert(a.len() == 2)
+  return a[0] + a[1]
+}
+=== K02_phantom_rev | ok | H12 顺序对调：幻影形参别名
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const C: isize = 3 }
+impl Bx<bool> { pub const C: isize = 2 }
+type A<T> = Bx<bool>
+fn main() -> i64 {
+  val a: [A.C]i64 = [1, 2]
+  assert(A.C == 2)
+  return a[0]
+}
+=== K03_constfn_disjoint | ok | const fn：两不相交 impl 各有同名 const fn，经别名在 const 位与值位求值
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn cf() -> isize { return 3 } }
+impl Bx<bool> { pub const fn cf() -> isize { return 2 } }
+type BI = Bx<i64>
+type BB = Bx<bool>
+const K: isize = BB.cf()
+const K2: isize = BI.cf()
+fn main() -> i64 {
+  assert(BB.cf() == 2)
+  assert(BI.cf() == 3)
+  assert(K == 2)
+  assert(K2 == 3)
+  val a: [BB.cf()]i64 = [1, 2]
+  return a[0]
+}
+=== K04_constfn_disjoint_rev | ok | 同 K3，impl 顺序对调
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn cf() -> isize { return 2 } }
+impl Bx<i64> { pub const fn cf() -> isize { return 3 } }
+type BI = Bx<i64>
+type BB = Bx<bool>
+const K: isize = BB.cf()
+const K2: isize = BI.cf()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(K2 == 3)
+  return 1
+}
+=== K05_constfn_mismatch | E0339 | const fn 不匹配 impl，const 位
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn cf() -> isize { return 3 } }
+type BB = Bx<bool>
+const K: isize = BB.cf()
+fn main() -> i64 { return 1 }
+=== K06_constfn_generic_impl | ok | const fn 经泛型 impl 的别名
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub const fn cf() -> isize { return 3 } }
+type BB = Bx<bool>
+const K: isize = BB.cf()
+fn main() -> i64 {
+  assert(K == 3)
+  return 1
+}
+=== K07_constfn_instance | known:D504 | 实例 const fn：两不相交 impl 同名，值位与 const 块
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+const K: isize = Bx<bool> { v: true }.m()
+const K2: isize = Bx<i64> { v: 1 }.m()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(K2 == 3)
+  return 1
+}
+=== K08_constfn_instance_rev | known:D504 | 实例 const fn 顺序对调
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const K: isize = Bx<bool> { v: true }.m()
+const K2: isize = Bx<i64> { v: 1 }.m()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(K2 == 3)
+  return 1
+}
+=== B01_bound_const | E0515 | 受约束泛型 impl 常量，不满足约束的别名
+trait Tag { fn t(self) -> i64 }
+struct Bx<T> { pub v: T }
+impl<T: Tag> Bx<T> { pub const C: i64 = 1 }
+type B = Bx<bool>
+fn main() -> i64 { return B.C }
+=== B02_bound_fn | E0515 | 受约束泛型 impl 关联函数，不满足约束的别名
+trait Tag { fn t(self) -> i64 }
+struct Bx<T> { pub v: T }
+impl<T: Tag> Bx<T> { pub fn f() -> i64 { return 1 } }
+type B = Bx<bool>
+fn main() -> i64 { return B.f() }
+=== J01_jrt_same_name_mod | known:D503 | 两模块同名非泛型类型、同名方法（jrt 归属）
+--- a.jni
+module pk.a
+
+```jenny_decl
+pub struct S { pub v: i64 }
+impl S {
+  pub fn f() -> i64
+}
+```
+--- a.jn
+module pk.a
+impl S { pub fn f() -> i64 { return 10 } }
+--- b.jni
+module pk.b
+
+```jenny_decl
+pub struct S { pub v: i64 }
+impl S {
+  pub fn f() -> i64
+}
+```
+--- b.jn
+module pk.b
+impl S { pub fn f() -> i64 { return 20 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+fn main() -> i64 {
+  assert(a.S.f() == 10)
+  assert(b.S.f() == 20)
+  return 1
+}
+=== J02_jrt_same_name_mod_diff_fn | known:D503 | 两模块类型同名、方法不同名
+--- a.jni
+module pk.a
+
+```jenny_decl
+pub struct S { pub v: i64 }
+impl S {
+  pub fn f() -> i64
+}
+```
+--- a.jn
+module pk.a
+impl S { pub fn f() -> i64 { return 10 } }
+--- b.jni
+module pk.b
+
+```jenny_decl
+pub struct S { pub v: i64 }
+impl S {
+  pub fn g() -> i64
+}
+```
+--- b.jn
+module pk.b
+impl S { pub fn g() -> i64 { return 20 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+fn main() -> i64 {
+  assert(a.S.f() == 10)
+  assert(b.S.g() == 20)
+  return 1
+}
+=== J03_jrt_diff_name_mod | ok | 两模块类型不同名、方法同名
+--- a.jni
+module pk.a
+
+```jenny_decl
+pub struct S { pub v: i64 }
+impl S {
+  pub fn f() -> i64
+}
+```
+--- a.jn
+module pk.a
+impl S { pub fn f() -> i64 { return 10 } }
+--- b.jni
+module pk.b
+
+```jenny_decl
+pub struct T { pub v: i64 }
+impl T {
+  pub fn f() -> i64
+}
+```
+--- b.jn
+module pk.b
+impl T { pub fn f() -> i64 { return 20 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+fn main() -> i64 {
+  assert(a.S.f() == 10)
+  assert(b.T.f() == 20)
+  return 1
+}

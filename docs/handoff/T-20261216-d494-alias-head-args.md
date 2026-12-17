@@ -70,3 +70,25 @@
   - 导出副本撤回变异自证（`M1`、`M2b`、`M3`、`M4`、`M5`）：**5 / 5（100%）击杀**
   - `node compiler/tools/docs_audit.ts`：退出码 `0`
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md)
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance` / 2026-12-17（第 1 轮）
+- **验收对象**：`63aa6db6`，对照 merge-base `58863233`
+- **报告**：[`2026-12-17_d494_alias_head_args_acceptance.md`](../tests/2026-12-17_d494_alias_head_args_acceptance.md)
+- **通过的部分**：不匹配别名报 `E0339`、两个不相交 `impl` 精确命中、泛型 `impl` 与跨模块别名，类型头解析判定为根本修复；门禁全绿。
+- **退回原因**：留出探针 75 格中 25 格不符，归为三个问题：
+  - **F1（健全性）**：经别名头调用关联函数时不做 `own` / `mut` / 返回视图检查。泛型 `impl`、不相交 `impl`、跨模块形态在基线被拒绝，本单放行后 C99 实测 `heap-use-after-free`。
+  - **F2（结果错误）**：常量求值位经别名调用 `const fn`，两个不相交 `impl` 时静默取错值。
+  - **F3（回归）**：泛型别名头读具体 `impl` 的常量，C99 报 `UNKNOWN_STATIC_MEMBER`，基线双端通过。
+
+### 返工清单
+
+1. `compiler/src/verify/borrow_cfg/types.ts` 的 `assocFnCandidate`：在这一个入口展开宿主别名（含嵌套、泛型、跨模块），或按 `implId` 取签名；类型头已解析成功而签名取不到时失败关闭。探针 `S01`～`S17`、`H04`～`H06`、`H25` 全部符合期望，代表格补进规范语料，`D502` 推进到 `待验收`。
+2. `lookupConstMethod`（`verify/decl_check/ctfe.ts`、`sema/const_eval.ts`，并核查 `sema/spin_prune.ts`）：按完整目标类型选 `impl`。探针 `K03`、`K04` 通过并补测试；`D504` 若被同一改动覆盖则一并推进，否则保持开放并写明原因。
+3. `compiler/src/backend/c99/emit_agg.ts`：优先使用检查器写入的 `implId`，不再独立重选。探针 `C01`、`C03`、`H07`、`H08` 双端通过并补测试。
+4. 补测试锁：`E0515` 的常量与函数拆成两个独立程序；补泛型别名头常量的可合一正例和不可合一反例，使报告中的变异 V3、V4、V6 变红；V2（配对常量去重）给出能变红的用例，或删掉。
+5. 更新 `impact-predict`，重跑门禁，并在本文件末尾追加 `## 完成情况汇总（返工）`。
+
+探针运行方式：`node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`，目标是“不符 0”。
