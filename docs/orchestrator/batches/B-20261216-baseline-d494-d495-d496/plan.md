@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
-| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
+| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
@@ -29,7 +29,7 @@
 | P04 | T-20261216-d494-alias-head-args | claude 调用超时（3600 秒（含宽限 30m 无操作））：阶段 ACCEPTING 里 claude 超过 3600 秒（含宽限 30m 无操作）仍未返 | 中 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 | P05 | T-20261216-d494-alias-head-args | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器单次验收调用上限为 3600 秒，而确认“全量门禁也锁不住”需在变异副本上再跑一次约  | 低 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 | P06 | T-20261216-d494-alias-head-args | 验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现已用 258 格探针核对正确、无健全性缺陷，只缺三处测试锁和一处文字更正，返工条目已写明用例 | 高 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
-| P07 | T-20261216-d495-fn-type-impl-overlap | 验收线退回（含健全性缺陷 1 个，自主返工）：F1（健全性，本单引入）：fn(mut []i64)（可变切片类型）与 fn(mut ([]i64))（mut 模 | 高 | 待处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
+| P07 | T-20261216-d495-fn-type-impl-overlap | 验收线退回（含健全性缺陷 1 个，自主返工）：F1（健全性，本单引入）：fn(mut []i64)（可变切片类型）与 fn(mut ([]i64))（mut 模 | 高 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -188,6 +188,12 @@
 - **做了什么**：本轮返工已根本解决验收提出的四项问题：把函数形参模态改用冒号分隔彻底消除了可变切片与可写模态的键撞车，按声明身份与别名展开统一了蓝图和实现的配对比较（未触碰蓝图签名比对文件），补齐了动态类型打印并给可写模态下的切片与动态类型加上括号以区分报错文案，同时补全了 7 条常驻语料和 9 项专项双端测试。50 格验收留出探针（含 46 格计分）全部符合、主控全量回归 52/52 与 5 遍语料交叉核对零差异、新种子 3000 轮模糊测试零健全性缺陷，9 项撤回变异全部击杀，现已自检通过待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 33m34s · 测试耗时 21m12s · Token 556.6k（in 441.6k / out 115.0k / think 49.4k / cache 22.03M） · 2 轮
 - **相关产出**：提交 `5caabca2` · [docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [docs/handoff/T-20261216-d495-fn-type-impl-overlap.md](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md)
+
+#### 步骤 5：主控预检（复用上一轮回归结果）（2026-12-17 21:29:06 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 b272c592 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d495-fn-type-impl-overlap。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `984aafc3`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -220,8 +226,8 @@
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h9m（Agent 1h21m + 测试 48m17s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h9m（Agent 1h21m + 测试 48m33s）
 - **累计 Token 与费用**：agy 1.11M · claude 3.98M ($3.69)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [详细流水](runs/T-20261216-d495-fn-type-impl-overlap.md)
 - **需你留意的任务事项（共 4 项）**：
