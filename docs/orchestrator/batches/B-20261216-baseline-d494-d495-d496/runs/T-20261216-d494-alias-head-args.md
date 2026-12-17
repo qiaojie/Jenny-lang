@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：efe70964
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 3h45m（Agent 2h22m + 测试 1h23m）；消耗：agy 2.17M · claude 7.54M ($8.77)
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：ecfdee3c
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 4h43m（Agent 2h53m + 测试 1h49m）；消耗：agy 2.51M · claude 7.54M ($8.77)
 
 ## 状态迁移
 
@@ -21,11 +21,12 @@
 | 2026-12-17 14:42:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
 | 2026-12-17 15:20:54 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q1.md |
 | 2026-12-17 15:30:37 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-17 16:28:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 58b2125e |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 5m · regress 15m49s · regress --catalog 0s；合计 20m49s
-- verify：通过 @b8e0def1（第 2 次，1249.5s；regress 52/52）
+- 自检分步耗时：preflight 5m5s · regress 16m26s · regress --catalog 0s；合计 21m32s
+- verify：通过 @b6698a75（第 2 次，1292.0s；regress 52/52）
 - 预检分步耗时：preflight 15s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 b8e0def1）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -44,3 +45,6 @@
 - 台账 D502（返工 F1 同一入口根治）与 D504（返工 F2 同源自然覆盖，探针 K07/K08 双端实测通过）均已在 docs/ledger/compiler.md 推进至待验收。
 - 因 R05 §1 Q4=4A（E0317）已静态禁止 .jn 重复声明 .jni 关联常量，第 1 轮新增的配对 implConsts 去重代码（V2）属不可达死代码，本轮已直接删除。
 - D503（H41/J01/J02）与 D505（C07）属与本单根因独立的既有台账，保持开放未触碰。
+- 台账 D502、D504（K07/K08/I03 双端通过且不带实参多 impl 失败关闭）、D506、D507 均已在 docs/ledger/compiler.md 推进至待验收，D508（及 D503/D505）保持开放未触碰。
+- borrow_cfg/build.ts 内置的 implIdFor 活体一致守卫已覆盖全量 3720 单元并在返工中自动捕获修正了 TypeDyn 键格式差异（E0513-N15.jn）。
+- 启用失配 implId 必报 E0348 后，impact_scan 暴露模块限定常量/单元变体调用 self 实例方法在 borrow_cfg 降为 opaque 路径的问题，已在 borrow_cfg/types.ts#builtinSig 按精确 implId 补全命中并清零影响扫描意外变化。

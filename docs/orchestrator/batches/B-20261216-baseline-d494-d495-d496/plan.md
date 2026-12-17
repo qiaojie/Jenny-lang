@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
@@ -104,6 +104,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q1.md](decisions/T-20261216-d494-alias-head-args_Q1.md)
+
+#### 步骤 9：返工修改（第 2 轮）（2026-12-17 16:28:30 +09:00）
+
+- **做了什么**：已按您拍板的方案 A 完成本轮结构性返工：所有权检查现在直接共用唯一一套实现体编号，删掉了旧的重复拼接和正则补丁，并加上了实时一致性守卫；有明确编号却找不到签名时不再回退其他候选，而是直接报错拦截，同时补齐了枚举别名查表和编译期常量方法在缺少类型实参时的失败关闭。全部 128 格验收留出探针现已零不符通过（含常量泛型、isize、heap、枚举别名和省略实参构造），全量 52 项回归、影响扫描和变异测试全绿，台账 D502、D504、D506、D507 已推进至待验收，D508 按约定保持开放。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 31m11s · 测试耗时 26m37s · Token 339.1k（in 265.4k / out 73.7k / think 29.5k / cache 29.53M） · 3 轮
+- **相关产出**：提交 `58b2125e` · [docs/log/tasks/T-20261216-d494-alias-head-args.md](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [docs/handoff/T-20261216-d494-alias-head-args.md](../../../handoff/T-20261216-d494-alias-head-args.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,17 +117,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d494-alias-head-args · D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h45m（Agent 2h22m + 测试 1h23m）
-- **累计 Token 与费用**：agy 2.17M · claude 7.54M ($8.77)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 4h43m（Agent 2h53m + 测试 1h49m）
+- **累计 Token 与费用**：agy 2.51M · claude 7.54M ($8.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [详细流水](runs/T-20261216-d494-alias-head-args.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 同根顺手一并修复相邻台账 D454（具体别名调用泛型关联函数 BI.make() 此前误报 E0345），已同步将 D494 与 D454 推进至待验收并补齐单文件与跨模块双后端用例。
   - 全仓 impact_scan 仅 3 处预期内正向变化：除 D494 与 D454 基线探针外，可空类型别名静态调用探针 q03b_static_path_alias.jn 因类型头完整保留目标类型由 E0348 转为零诊断（其 jrt 运行期可空分派仍归独立台账 D456，未扩改）。
   - 新增正例 E0339-P69.jn 改用显式返回 Bx<T> 以避开基线既有的 Self~Bx 返回位能力跳过（保证 E34 归零），Self 返回形态已由双后端专项套件与 E50 黄金差分覆盖。
   - 台账 D502（返工 F1 同一入口根治）与 D504（返工 F2 同源自然覆盖，探针 K07/K08 双端实测通过）均已在 docs/ledger/compiler.md 推进至待验收。
   - 因 R05 §1 Q4=4A（E0317）已静态禁止 .jn 重复声明 .jni 关联常量，第 1 轮新增的配对 implConsts 去重代码（V2）属不可达死代码，本轮已直接删除。
   - D503（H41/J01/J02）与 D505（C07）属与本单根因独立的既有台账，保持开放未触碰。
+  - 台账 D502、D504（K07/K08/I03 双端通过且不带实参多 impl 失败关闭）、D506、D507 均已在 docs/ledger/compiler.md 推进至待验收，D508（及 D503/D505）保持开放未触碰。
+  - borrow_cfg/build.ts 内置的 implIdFor 活体一致守卫已覆盖全量 3720 单元并在返工中自动捕获修正了 TypeDyn 键格式差异（E0513-N15.jn）。
+  - 启用失配 implId 必报 E0348 后，impact_scan 暴露模块限定常量/单元变体调用 self 实例方法在 borrow_cfg 降为 opaque 路径的问题，已在 borrow_cfg/types.ts#builtinSig 按精确 implId 补全命中并清零影响扫描意外变化。
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 
