@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
@@ -79,6 +79,12 @@
 - **做了什么**：这一单要修的是：给泛型类型起别名后，通过别名取常量或调函数会找错对象。主要场景确实修好了，自动门禁也全绿。但我另写的测试发现，通过别名调函数时，编译器不检查内存所有权；有些程序以前会被误拒，现在放行了，实际运行会访问已释放的内存。另外还有一处会悄悄算错常量，一处让原来能编译的 C 后端程序编译失败。三处原因都已查清，改动范围不大，所以退回实施线再修一轮。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 30m4s · 测试耗时 3m47s · Token 4.34M（in 48 / out 58.5k / think 11.1k / cache 4.02M） · $4.04 · 47 轮
 - **相关产出**：提交 `a8efdb07` · [docs/tests/2026-12-17_d494_alias_head_args_acceptance.md](../../../tests/2026-12-17_d494_alias_head_args_acceptance.md) · [docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d494_alias_head_args_acceptance_probes/cases.jnp) · [docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs](../../../tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261216-d494-alias-head-args.md](../../../handoff/T-20261216-d494-alias-head-args.md)
+
+#### 步骤 5：返工修改（第 1 轮）（2026-12-17 14:42:24 +09:00）
+
+- **做了什么**：本次返工根治了验收退回的三类问题并补齐测试锁：所有权检查现在会在唯一入口展开别名并按选定实现体校验 own、mut 与返回视图，不再漏检；编译期常量方法查找改为按完整目标类型匹配，同时解决了经别名调用静态常量方法与不相交实现体上实例常量方法取错值的问题；C99 后端改为直接复用检查器写好的实现体编号，消除了泛型别名头读常量的编译回归。75 格验收留出探针现已全部吻合（不符 0 格），6 组撤回变异全部击杀，全量 52 项常驻回归与影响扫描全部通过，台账 D502 与 D504 也已一并推进至待验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 49m42s · 测试耗时 25m51s · Token 1.10M（in 969.9k / out 132.8k / think 58.7k / cache 31.41M） · 2 轮
+- **相关产出**：提交 `6fa2c00b` · [docs/log/tasks/T-20261216-d494-alias-head-args.md](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [docs/handoff/T-20261216-d494-alias-head-args.md](../../../handoff/T-20261216-d494-alias-head-args.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,14 +92,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d494-alias-head-args · D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h52m（Agent 59m17s + 测试 52m45s）
-- **累计 Token 与费用**：agy 1.07M · claude 4.34M ($4.04)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h7m（Agent 1h49m + 测试 1h18m）
+- **累计 Token 与费用**：agy 2.17M · claude 4.34M ($4.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [详细流水](runs/T-20261216-d494-alias-head-args.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 同根顺手一并修复相邻台账 D454（具体别名调用泛型关联函数 BI.make() 此前误报 E0345），已同步将 D494 与 D454 推进至待验收并补齐单文件与跨模块双后端用例。
   - 全仓 impact_scan 仅 3 处预期内正向变化：除 D494 与 D454 基线探针外，可空类型别名静态调用探针 q03b_static_path_alias.jn 因类型头完整保留目标类型由 E0348 转为零诊断（其 jrt 运行期可空分派仍归独立台账 D456，未扩改）。
   - 新增正例 E0339-P69.jn 改用显式返回 Bx<T> 以避开基线既有的 Self~Bx 返回位能力跳过（保证 E34 归零），Self 返回形态已由双后端专项套件与 E50 黄金差分覆盖。
+  - 台账 D502（返工 F1 同一入口根治）与 D504（返工 F2 同源自然覆盖，探针 K07/K08 双端实测通过）均已在 docs/ledger/compiler.md 推进至待验收。
+  - 因 R05 §1 Q4=4A（E0317）已静态禁止 .jn 重复声明 .jni 关联常量，第 1 轮新增的配对 implConsts 去重代码（V2）属不可达死代码，本轮已直接删除。
+  - D503（H41/J01/J02）与 D505（C07）属与本单根因独立的既有台账，保持开放未触碰。
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 

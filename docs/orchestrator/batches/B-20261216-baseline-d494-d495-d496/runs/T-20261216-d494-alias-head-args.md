@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：a8efdb07
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 1h52m（Agent 59m17s + 测试 52m45s）；消耗：agy 1.07M · claude 4.34M ($4.04)
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：8e662c68
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 3h7m（Agent 1h49m + 测试 1h18m）；消耗：agy 2.17M · claude 4.34M ($4.04)
 
 ## 状态迁移
 
@@ -17,11 +17,12 @@
 | 2026-12-17 12:52:19 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 51a3fa17 |
 | 2026-12-17 12:52:43 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
 | 2026-12-17 13:26:43 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-17 14:42:24 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6fa2c00b |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 5m19s · regress 16m31s · regress --catalog 0s；合计 21m51s
-- verify：通过 @fb1e561a（第 3 次，1311.1s；regress 52/52）
+- 自检分步耗时：preflight 5m · regress 15m49s · regress --catalog 0s；合计 20m49s
+- verify：通过 @b8e0def1（第 2 次，1249.5s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 fb1e561a）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -37,3 +38,6 @@
 - 同根顺手一并修复相邻台账 D454（具体别名调用泛型关联函数 BI.make() 此前误报 E0345），已同步将 D494 与 D454 推进至待验收并补齐单文件与跨模块双后端用例。
 - 全仓 impact_scan 仅 3 处预期内正向变化：除 D494 与 D454 基线探针外，可空类型别名静态调用探针 q03b_static_path_alias.jn 因类型头完整保留目标类型由 E0348 转为零诊断（其 jrt 运行期可空分派仍归独立台账 D456，未扩改）。
 - 新增正例 E0339-P69.jn 改用显式返回 Bx<T> 以避开基线既有的 Self~Bx 返回位能力跳过（保证 E34 归零），Self 返回形态已由双后端专项套件与 E50 黄金差分覆盖。
+- 台账 D502（返工 F1 同一入口根治）与 D504（返工 F2 同源自然覆盖，探针 K07/K08 双端实测通过）均已在 docs/ledger/compiler.md 推进至待验收。
+- 因 R05 §1 Q4=4A（E0317）已静态禁止 .jn 重复声明 .jni 关联常量，第 1 轮新增的配对 implConsts 去重代码（V2）属不可达死代码，本轮已直接删除。
+- D503（H41/J01/J02）与 D505（C07）属与本单根因独立的既有台账，保持开放未触碰。
