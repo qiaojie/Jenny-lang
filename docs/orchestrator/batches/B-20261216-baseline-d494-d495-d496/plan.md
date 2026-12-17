@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
-| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
+| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
@@ -169,6 +169,12 @@
 - **做了什么**：本单把函数类型的形参可变/移交模态和返回错误域正式纳入实现块目标判重与诊断展示，修好了不同函数签名实现同名方法被误判重叠的问题，同时保证无序联合错误和任意错误简写仍能正确查重并清晰印出差异。顺手一并打通了参考执行和 C99 两条后端的分派路径，确保同类泛型、特征和跨模块代码运行结果完全一致。全部 52 项回归门禁、5 项撤回变异自证和 3000 组模糊测试均已通过，代码补丁指标零净增，现已提交待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m2s · 测试耗时 23m10s · Token 552.8k（in 444.8k / out 108.0k / think 51.3k / cache 22.28M） · 1 轮
 - **相关产出**：提交 `3ec91a1b` · [docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [docs/handoff/T-20261216-d495-fn-type-impl-overlap.md](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md)
+
+#### 步骤 2：主控预检（复用上一轮回归结果）（2026-12-17 20:07:12 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 9a956ea9 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d495-fn-type-impl-overlap。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `be0b95ae`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -201,8 +207,8 @@
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 48m11s（Agent 25m2s + 测试 23m10s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 48m28s（Agent 25m2s + 测试 23m26s）
 - **累计 Token 与费用**：agy 552.8k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [详细流水](runs/T-20261216-d495-fn-type-impl-overlap.md)
 - **需你留意的任务事项（共 2 项）**：

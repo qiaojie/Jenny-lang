@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：d470aed5
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 48m11s（Agent 25m2s + 测试 23m10s）；消耗：agy 552.8k
+- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：be0b95ae
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 48m28s（Agent 25m2s + 测试 23m26s）；消耗：agy 552.8k
 
 ## 状态迁移
 
@@ -15,11 +15,15 @@
 | 2026-12-17 19:18:28 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-17 19:18:30 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261216-d495-fn-type-impl-overlap 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-17 20:06:47 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3ec91a1b |
+| 2026-12-17 20:07:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d495-fn-type-impl-overlap |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 17s · regress 16m19s · regress --catalog 0s；合计 16m36s
 - verify：通过 @9a956ea9（第 2 次，996.5s；regress 52/52）
+- 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
+- preflight：退出码 0；regress 52/52（复用 9a956ea9）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
