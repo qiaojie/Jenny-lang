@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
-| T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
+| T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -246,6 +246,14 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（d677b358，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `d677b358`
+
+#### 任务 T-20261216-d496-trait-const-param-rebind · D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定
+
+#### 步骤 1：编码与自检（2026-12-18 02:11:31 +09:00）
+
+- **做了什么**：本次从根源修复了 Trait 继承契约里的常量泛型形参重绑定问题：无论是在实现块里把方法级常量形参改名、互换，还是把 Trait 级常量形参绑定成具体数字、模块常量、改名形参或复合表达式，前置条件、else 错误分支、后置条件以及静态契约强弱校验都能同步按位置并行替换，同时正确避开局部同名变量和结构体字段名。新补齐的双后端单测、黄金差分和静态语料都在改前全部跑红、改后全绿，导出副本上的 5 刀撤回变异也全部击杀。主控全量验证 52/52 与新种子模糊测试均零缺陷通过，台账已推进至待验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m21s · 测试耗时 22m59s · Token 454.8k（in 360.5k / out 94.3k / think 39.7k / cache 14.26M） · 1 轮
+- **相关产出**：提交 `66823e66` · [docs/log/tasks/T-20261216-d496-trait-const-param-rebind.md](../../../log/tasks/T-20261216-d496-trait-const-param-rebind.md) · [docs/handoff/T-20261216-d496-trait-const-param-rebind.md](../../../handoff/T-20261216-d496-trait-const-param-rebind.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -301,9 +309,11 @@
 
 #### T-20261216-d496-trait-const-param-rebind · D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 42m20s（Agent 19m21s + 测试 22m59s）
+- **累计 Token 与费用**：agy 454.8k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d496-trait-const-param-rebind.md) · [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [详细流水](runs/T-20261216-d496-trait-const-param-rebind.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - 按交接单核查要求顺手补齐了 Trait 级 const 形参（字面量/模块常量/改名 impl 形参/复合表达式及 Trait+方法交叉互换）的契约重绑定，并连带消除 E0507 在常量改名弱化 requires 时的误报及 E0507/E0508 对 Trait 级常量绑定的漏报。
+  - 历史探针 b04_trait_contract_const_rename.jn 在仓内 Tapestry.toml 包树下因含 pub fn main() 会先命中 R1.1/R1.2 引入的 E0115（未改历史探针，常驻双端与语料回归用例均建在 compiler/tests/ 下）。
 <!-- ORCH:END:human_summary -->
