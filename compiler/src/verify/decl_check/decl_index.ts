@@ -944,12 +944,13 @@ function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>)
     const args = (x.segArgs[x.segArgs.length - 1] ?? []).map((a) => assocBoundKey(a, aliases)).join(",");
     return args.length > 0 ? `${head}<${args}>` : head;
   }
-  if (x.kind === "TypeNullable") return `${assocBoundKey(x.inner, aliases)}?`;
+  if (x.kind === "TypeNullable") return `?(${assocBoundKey(x.inner, aliases)})`;
   if (x.kind === "TypeRef") return `${x.ctor}(${x.params.join(",")}) ${assocBoundKey(x.inner, aliases)}`;
   if (x.kind === "TypeArray") return `[${x.len}]${assocBoundKey(x.elem, aliases)}`;
   if (x.kind === "TypeSlice") return `${x.mutable ? "mut " : ""}[]${assocBoundKey(x.elem, aliases)}`;
   if (x.kind === "TypeTuple") return `(${x.items.map((i) => assocBoundKey(i, aliases)).join(",")})`;
-  if (x.kind === "TypeResult") return `${assocBoundKey(x.ok, aliases)}!${keyOf(x.error)}`;
+  if (x.kind === "TypeDyn") return `${x.mode === "mut" ? "mut " : ""}dyn ${nomName(x.target)}`;
+  if (x.kind === "TypeResult") return `${assocBoundKey(x.ok, aliases)}${formatFnErrorSuffix(canonicalErrorSpecKey(x.error, aliases))}`;
   if (x.kind === "TypeFn") {
     const ps = x.params.map((p, i) => formatFnParamKey(x.paramModes[i], assocBoundKey(p, aliases))).join(",");
     const retStr = x.ret.type.kind === "TypeFn" ? `(${assocBoundKey(x.ret.type, aliases)})` : assocBoundKey(x.ret.type, aliases);

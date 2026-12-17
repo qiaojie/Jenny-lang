@@ -975,7 +975,15 @@ export interface AssocTypeIndex {
   readonly byHeadAndAssoc: ReadonlyMap<string, readonly AssocBindingEntry[]>;
 }
 
-function normPatternKey(t: TypeExpr, tpIdxMap: ReadonlyMap<string, number>): string {
+function normPatternKey(
+  raw: TypeExpr,
+  tpIdxMap: ReadonlyMap<string, number>,
+  typeAliases?: ReadonlyMap<string, TypeAliasDecl>,
+): string {
+  if (raw.kind === "TypeName" && raw.path.length === 1 && (raw.segArgs[0]?.length ?? 0) === 0 && tpIdxMap.has(raw.path[0]!)) {
+    return `$${tpIdxMap.get(raw.path[0]!)!}`;
+  }
+  const t = typeAliases !== undefined && typeAliases.size > 0 ? expandAliasWithMap(raw, typeAliases) : raw;
   switch (t.kind) {
     case "TypeName": {
       if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && tpIdxMap.has(t.path[0]!)) {
@@ -983,22 +991,24 @@ function normPatternKey(t: TypeExpr, tpIdxMap: ReadonlyMap<string, number>): str
       }
       const args = lastTypeArgs(t);
       const base = nomName(t);
-      return args.length === 0 ? base : `${base}<${args.map((a) => normPatternKey(a, tpIdxMap)).join(",")}>`;
+      return args.length === 0 ? base : `${base}<${args.map((a) => normPatternKey(a, tpIdxMap, typeAliases)).join(",")}>`;
     }
-    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${normPatternKey(t.elem, tpIdxMap)}`;
+    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${normPatternKey(t.elem, tpIdxMap, typeAliases)}`;
     case "TypeArray": {
       const lenStr = tpIdxMap.has(t.len) ? `$${tpIdxMap.get(t.len)!}` : t.len;
-      return `[${lenStr}]${normPatternKey(t.elem, tpIdxMap)}`;
+      return `[${lenStr}]${normPatternKey(t.elem, tpIdxMap, typeAliases)}`;
     }
-    case "TypeTuple": return `(${t.items.map((x) => normPatternKey(x, tpIdxMap)).join(",")})`;
-    case "TypeNullable": return `(${normPatternKey(t.inner, tpIdxMap)})?`;
-    case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${normPatternKey(t.inner, tpIdxMap)}`;
-    case "TypeDyn": return `${t.mode ?? ""} dyn ${nomName(t.target)}`;
-    case "TypeResult": return `${normPatternKey(t.ok, tpIdxMap)}!`;
+    case "TypeTuple": return `(${t.items.map((x) => normPatternKey(x, tpIdxMap, typeAliases)).join(",")})`;
+    case "TypeNullable": return `(${normPatternKey(t.inner, tpIdxMap, typeAliases)})?`;
+    case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${normPatternKey(t.inner, tpIdxMap, typeAliases)}`;
+    case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
+    case "TypeResult": return `${normPatternKey(t.ok, tpIdxMap, typeAliases)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error, typeAliases))}`;
     case "TypeFn": {
-      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], normPatternKey(p, tpIdxMap))).join(",");
-      const retStr = t.ret.type.kind === "TypeFn" ? `(${normPatternKey(t.ret.type, tpIdxMap)})` : normPatternKey(t.ret.type, tpIdxMap);
-      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], normPatternKey(p, tpIdxMap, typeAliases))).join(",");
+      const retStr = t.ret.type.kind === "TypeFn"
+        ? `(${normPatternKey(t.ret.type, tpIdxMap, typeAliases)})`
+        : normPatternKey(t.ret.type, tpIdxMap, typeAliases);
+      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error, typeAliases))}`;
     }
     case "TypeConstArg": {
       if (t.expr.kind === "LiteralExpr") return `#${t.expr.value}`;
@@ -1034,7 +1044,7 @@ export function buildAssocTypeIndex(
         (targetPattern.segArgs[0]?.length ?? 0) === 0 &&
         tpNames.has(targetPattern.path[0]!);
       const headKey = isBlanket ? "*" : implTargetHeadKey(targetPattern);
-      const patKey = normPatternKey(targetPattern, tpIdxMap);
+      const patKey = normPatternKey(targetPattern, tpIdxMap, typeAliases);
       const hasBody = isImplFile || item.members.some((m) => m.kind === "FnDecl" && m.body !== null);
 
       for (const m of item.members) {
@@ -1460,15 +1470,23 @@ export interface StructInvariantWeavePolicy {
 }
 
 /**
- * 规范化 impl 目标类型形状键（用于区分具体切片 `[]i64` vs `[]u8`、`mut []T` vs `[]T`、泛型 `[]$0`、名义宿主等；与 impl 类型形参命名无关）。
+ * 规范化 impl 目标类型形状键（用于区分具体切片 `[]i64` vs `[]u8`、`mut []T` vs `[]T`、泛型 `[]$0`、函数类型模态与错误域、动态对象、名义宿主等；与 impl 类型形参命名无关，闭合 D514）。
  */
 export function blueprintImplTargetKey(
   t: TypeExpr,
   implTypeParams: readonly TypeParam[] = [],
+  typeAliases?: ReadonlyMap<string, TypeAliasDecl>,
 ): string | null {
   const tpIndex = new Map<string, number>();
   implTypeParams.forEach((tp, i) => tpIndex.set(tp.name, i));
-  const go = (x: TypeExpr): string | null => {
+  const go = (raw: TypeExpr): string | null => {
+    if (raw.kind === "TypeName" && raw.path.length === 1 && (raw.segArgs[0]?.length ?? 0) === 0) {
+      const idx = tpIndex.get(raw.path[0]!);
+      if (idx !== undefined) return `$${idx}`;
+    }
+    const x = typeAliases !== undefined && typeAliases.size > 0
+      ? expandAliasWithMap(raw, typeAliases)
+      : raw;
     switch (x.kind) {
       case "TypeName": {
         if (x.path.length === 1 && (x.segArgs[0]?.length ?? 0) === 0) {
@@ -1500,7 +1518,7 @@ export function blueprintImplTargetKey(
         return `(${x.items.map((i) => go(i) ?? "?").join(",")})`;
       case "TypeNullable": {
         const inn = go(x.inner);
-        return inn !== null ? `${inn}?` : null;
+        return inn !== null ? `?(${inn})` : null;
       }
       case "TypeRef": {
         const inn = go(x.inner);
@@ -1508,8 +1526,26 @@ export function blueprintImplTargetKey(
         const head = x.params.length > 0 ? `${x.ctor}(${x.params.join(",")})` : x.ctor;
         return `${head} ${inn}`;
       }
-      default:
-        return null;
+      case "TypeFn": {
+        const ps = x.params.map((p, i) => formatFnParamKey(x.paramModes[i], go(p) ?? "?")).join(",");
+        const retStr = x.ret !== null
+          ? (x.ret.type.kind === "TypeFn" ? `(${go(x.ret.type) ?? "?"})` : (go(x.ret.type) ?? "?"))
+          : "void";
+        const errKey = x.ret !== null ? canonicalErrorSpecKey(x.ret.error, typeAliases) : null;
+        return `fn(${ps})->${retStr}${formatFnErrorSuffix(errKey)}`;
+      }
+      case "TypeDyn":
+        return `${x.mode === "mut" ? "mut " : ""}dyn ${nomName(x.target)}`;
+      case "TypeResult":
+        return `${go(x.ok) ?? "?"}${formatFnErrorSuffix(canonicalErrorSpecKey(x.error, typeAliases))}`;
+      case "TypeConstArg": {
+        if (x.expr.kind === "LiteralExpr") return `#${x.expr.value.replaceAll("_", "")}`;
+        if (x.expr.kind === "IdentExpr") {
+          const idx = tpIndex.get(x.expr.name);
+          return idx !== undefined ? `#$${idx}` : `#${x.expr.name}`;
+        }
+        return "#*";
+      }
     }
   };
   return go(t);
@@ -1535,7 +1571,7 @@ export function blueprintContractKey(spec: BlueprintFnKeySpec): string | null {
     const resolved = spec.typeAliases !== undefined
       ? resolveImplTargetType(spec.implDecl, spec.typeAliases)
       : (spec.implDecl.forType ?? spec.implDecl.target);
-    const targetKey = blueprintImplTargetKey(resolved, spec.implDecl.typeParams);
+    const targetKey = blueprintImplTargetKey(resolved, spec.implDecl.typeParams, spec.typeAliases);
     if (targetKey === null) return null;
     const traitKey = spec.traitKey !== undefined
       ? spec.traitKey
@@ -1543,7 +1579,7 @@ export function blueprintContractKey(spec: BlueprintFnKeySpec): string | null {
     return traitKey !== null ? `${traitKey}#${targetKey}.${spec.fnName}` : `${targetKey}.${spec.fnName}`;
   }
   if (spec.selfType !== undefined && spec.selfType !== null) {
-    const targetKey = blueprintImplTargetKey(spec.selfType);
+    const targetKey = blueprintImplTargetKey(spec.selfType, [], spec.typeAliases);
     if (targetKey === null) return null;
     const traitKey = spec.traitKey ?? null;
     return traitKey !== null ? `${traitKey}#${targetKey}.${spec.fnName}` : `${targetKey}.${spec.fnName}`;

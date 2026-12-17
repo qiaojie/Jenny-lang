@@ -38,7 +38,10 @@ import { canonImplBoundsSuffix } from "./bound_alias.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
 import {
   blueprintImplTargetKey,
+  canonicalErrorSpecKey,
   expandAliasWithMap,
+  formatFnErrorSuffix,
+  formatFnParamKey,
   mergeTraitDeclContracts,
   resolveImplTargetType,
   substTypeParamsStatic,
@@ -251,7 +254,7 @@ function serializeTypeExprKey(t: TypeExpr): string {
       return args.length === 0 ? head : `${head}<${args.map(serializeTypeExprKey).join(",")}>`;
     }
     case "TypeNullable":
-      return `${serializeTypeExprKey(t.inner)}?`;
+      return `?(${serializeTypeExprKey(t.inner)})`;
     case "TypeTuple":
       return `(${t.items.map(serializeTypeExprKey).join(",")})`;
     case "TypeSlice":
@@ -261,11 +264,14 @@ function serializeTypeExprKey(t: TypeExpr): string {
     case "TypeRef":
       return `${t.ctor}(${t.params.join(",")}) ${serializeTypeExprKey(t.inner)}`;
     case "TypeResult":
-      return `${serializeTypeExprKey(t.ok)}!${t.error.kind}`;
-    case "TypeFn":
-      return `fn(${t.params.map(serializeTypeExprKey).join(",")})->${serializeTypeExprKey(t.ret.type)}`;
+      return `${serializeTypeExprKey(t.ok)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error))}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], serializeTypeExprKey(p))).join(",");
+      const retStr = t.ret.type.kind === "TypeFn" ? `(${serializeTypeExprKey(t.ret.type)})` : serializeTypeExprKey(t.ret.type);
+      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
+    }
     case "TypeDyn":
-      return `dyn ${nomName(t.target)}`;
+      return `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
     case "TypeConstArg":
       return t.expr.kind === "LiteralExpr"
         ? `const:${t.expr.value}`
@@ -354,7 +360,7 @@ export function buildConservativeUserEqHeads(input: BuildConservativeUserEqInput
 
   const fvPairKey = (ent: SimpleImplEntity): string => {
     const targetKey =
-      blueprintImplTargetKey(ent.forType, ent.decl.typeParams) ??
+      blueprintImplTargetKey(ent.forType, ent.decl.typeParams, input.typeAliases) ??
       serializeTypeExprKey(ent.forType);
     const tpNames = ent.decl.typeParams.map((tp) => tp.name).join(",");
     return `${ent.modKey}|${ent.trait ?? ""}|${targetKey}|${tpNames}${canonImplBoundsSuffix(ent.decl)}`;

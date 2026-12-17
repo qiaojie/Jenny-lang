@@ -250,7 +250,7 @@ function fallbackTypeKey(t: TypeExpr, ctx: TypeQueryContext): string {
       const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], fallbackTypeKey(p, ctx))).join(",");
       return `fn<(${ps})->${fallbackTypeKey(t.ret.type, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}>`;
     }
-    case "TypeResult": return `res<${fallbackTypeKey(t.ok, ctx)}>`;
+    case "TypeResult": return `res<${fallbackTypeKey(t.ok, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error))}>`;
     case "TypeConstArg": return `#const`;
   }
 }

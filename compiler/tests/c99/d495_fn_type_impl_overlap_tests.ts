@@ -12,7 +12,9 @@
 //   6. computeImplId === implIdOf 全量恒等锁 + implEntityKey / canonicalImplPairKey 键不撞车锁（含 F1/F3）+ tsDictKeyOf 与 dictCode 逐形态同构锁；
 //   7. F1 键歧义对双端分派与所有权健全性锁（H02/H03/H04/H17 + N09 E0211 / N10 E0201 / N12 E0201）；
 //   8. F2 配对身份与别名展开（P01 跨模块限定 vs 成员导入、P10 错误别名、P07 乱序配对 + mergePairedAst）与 F3 缺实现反例（P08/P09 E0104、P05 E0115）；
-//   9. F3 V7 联合错误去重与等价实例单态化互通锁（H19 !(E1|E1)≡!E1、H20 !(E2|E1|E2)≡!(E1|E2) 双端 + 32 位代码生成）。
+//   9. F3 V7 联合错误去重与等价实例单态化互通锁（H19 !(E1|E1)≡!E1、H20 !(E2|E1|E2)≡!(E1|E2) 双端 + 32 位代码生成）；
+//   10. D514 蓝图契约查键覆盖函数类型（Q01 合法三路分派 + Q02/Q15/Q17/Q18 双端 CONTRACT_VIOLATION 违约触发锁）；
+//   11. W5/W6 锁：pairKeyOf 跨模块普通类型别名展开（Q22）与 check_file 包内第三模块错误别名配对（Q23）双端通过。
 //
 // 既可独立运行：`cd compiler && node tests/c99/d495_fn_type_impl_overlap_tests.ts`
 // 亦导出 `runD495FnTypeImplOverlapTests()` 接入 E49（tests/lower/c99_abi_lower_tests.ts T25）。
@@ -35,7 +37,7 @@ import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../src/frontend/surface_ast.ts";
 import { buildBoundAliasContextFromFiles } from "../../src/sema/bound_alias.ts";
-import { canonicalImplPairKey, computeImplId } from "../../src/sema/type_subst.ts";
+import { blueprintImplTargetKey, canonicalImplPairKey, computeImplId } from "../../src/sema/type_subst.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 import { implIdOf } from "../../src/verify/decl_check/impl_pat.ts";
 
@@ -145,6 +147,37 @@ function runDual64(
   assert.equal(c99Val, expected, `${tag}: C99 返回 ${c99Val}，期望 ${expected}`);
   assert.equal(jrtVal, c99Val, `${tag}: 双端分叉 jrt=${jrtVal} vs c99=${c99Val}`);
   return { prepared, gen };
+}
+
+function runDual64ContractViolation(
+  dir: string,
+  cacheDir: string,
+  tag: string,
+  entryFile: string,
+): void {
+  const { prepared, gen } = checkAndGenC99(entryFile, 8, "main");
+  const inputs = [
+    ...prepared.blueprintFiles.map((ast) => ({ file: ast.span.file, kind: "jni" as const, ast })),
+    ...prepared.coreFiles.map((ast) => ({ file: ast.span.file, kind: "jn" as const, ast })),
+  ];
+  const ld = load(inputs, undefined, prepared.pkg);
+  const f = ld.fns["main"];
+  assert.ok(f !== undefined, `${tag}: jrt 未生成 main`);
+  const out = runOne(ld, "main", () => f() as never);
+  assert.equal(out.kind, "fault", `${tag}: jrt 期望 CONTRACT_VIOLATION 故障，实得 ${out.kind}: ${out.detail}`);
+  assert.equal(out.fault, "CONTRACT_VIOLATION", `${tag}: jrt 故障名不符：${out.fault ?? out.detail}`);
+
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const build = buildC99Binary(gen, {
+    outputPath: join(dir, `bin_${tag}${exeExt}`),
+    cacheDir,
+  });
+  const run = runC99Binary(build.binaryPath, { auditAlloc: true });
+  assert.notEqual(run.exitCode, 0, `${tag}: C99 期望违约非零退出，实得退出码 0（stdout=${run.stdout}）`);
+  assert.ok(
+    `${run.stdout}\n${run.stderr}`.includes("CONTRACT_VIOLATION"),
+    `${tag}: C99 输出缺少 CONTRACT_VIOLATION：stdout=${run.stdout} stderr=${run.stderr}`,
+  );
 }
 
 export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
@@ -569,6 +602,7 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
       const boundCtx = buildBoundAliasContextFromFiles(prep.coreFiles);
       const seenIds = new Set<string>();
       const seenPairKeys = new Set<string>();
+      const seenBpKeys = new Set<string>();
       for (const ent of idx.implEntities) {
         const expectedId = implIdOf(ent);
         const computedId = computeImplId(ent.decl, {
@@ -583,9 +617,14 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
         const pk = canonicalImplPairKey(ent.decl, idx.typeAliases);
         assert.ok(!seenPairKeys.has(pk), `不同 fn 目标 canonicalImplPairKey 撞车：${pk}`);
         seenPairKeys.add(pk);
+        const bpk = blueprintImplTargetKey(ent.forType, ent.decl.typeParams, idx.typeAliases);
+        assert.ok(bpk !== null && !bpk.includes("?"), `blueprintImplTargetKey 含未知占位：${String(bpk)}`);
+        assert.ok(!seenBpKeys.has(bpk), `不同 fn 目标 blueprintImplTargetKey 撞车：${bpk}`);
+        seenBpKeys.add(bpk);
       }
       assert.equal(seenIds.size, 11, `期望 11 个互异 implId，实得 ${seenIds.size}`);
       assert.equal(seenPairKeys.size, 11, `期望 11 个互异 canonicalImplPairKey，实得 ${seenPairKeys.size}`);
+      assert.equal(seenBpKeys.size, 11, `期望 11 个互异 blueprintImplTargetKey，实得 ${seenBpKeys.size}`);
 
       // F1 + F3 锁：surface_ast.ts#implEntityKey 对全部 11 个 impl 亦互异（防 mut []i64 撞车及模态/错误域退化）
       const parsedInv = parseSource(invSrc, "t06_surface.jn");
@@ -933,6 +972,222 @@ export function runD495FnTypeImplOverlapTests(quiet = false): D495TestSummary {
       );
       runDual64(tmp, cacheDir, "t09_dedup", f, 45n);
       checkAndGenC99(f, 4, "main");
+    });
+
+    // -----------------------------------------------------------------------
+    // 10. D514：蓝图契约查键覆盖函数类型（Q01 合法三路分派 + Q02/Q15/Q17/Q18 双端 CONTRACT_VIOLATION 锁）
+    // -----------------------------------------------------------------------
+    runCase("10. D514 蓝图契约查键覆盖函数类型（Q01 合法三路 + Q02/Q15/Q17/Q18 双端 CONTRACT_VIOLATION 锁）", () => {
+      // Q01：只读 / mut / ! E1 三个 impl 各有不同 requires，合法调用按各自契约双端通过
+      const q01Dir = join(tmp, "pkg_q01");
+      mkdirSync(join(q01Dir, "src"), { recursive: true });
+      writeFileSync(join(q01Dir, "Tapestry.toml"), '[package]\nname = "pk_q01"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(q01Dir, "src", "bx.jni"),
+        [
+          "```jenny_decl",
+          "module pk_q01.bx",
+          "pub error E1 { A }",
+          "pub struct W<T> { pub v: i64 }",
+          "impl W<fn(i64) -> i64> { pub fn f(self, n: i64) -> i64",
+          "  requires n > 100 }",
+          "impl W<fn(mut i64) -> i64> { pub fn f(self, n: i64) -> i64",
+          "  requires n < 10 }",
+          "impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64",
+          "  requires n == 50 }",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(q01Dir, "src", "bx.jn"),
+        [
+          "module pk_q01.bx",
+          "impl W<fn(i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }",
+          "impl W<fn(mut i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }",
+          "impl W<fn(i64) -> i64 ! E1> { pub fn f(self, n: i64) -> i64 { return 3 } }",
+        ].join("\n"),
+        "utf8",
+      );
+      const q01Entry = join(q01Dir, "src", "main.jn");
+      writeFileSync(
+        q01Entry,
+        [
+          "module pk_q01.main",
+          "import pk_q01.bx.{W, E1}",
+          "fn main() -> i64 {",
+          "  val a: i64 = W<fn(i64) -> i64> { v: 1 }.f(200)",
+          "  val b: i64 = W<fn(mut i64) -> i64> { v: 1 }.f(5)",
+          "  val c: i64 = W<fn(i64) -> i64 ! E1> { v: 1 }.f(50)",
+          "  assert(a == 1 && b == 2 && c == 3)",
+          "  return a + b + c",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t10_q01", q01Entry, 6n);
+
+      // Q02（模态）、Q15（形参类型）、Q17（错误域）、Q18（Vec<heap fn> 嵌套）：先写 impl 的 requires 不被后写盖掉，违约必触发双端 CONTRACT_VIOLATION
+      const faultCases: readonly { name: string; t1: string; t2: string }[] = [
+        { name: "q02_mode", t1: "fn(i64) -> i64", t2: "fn(mut i64) -> i64" },
+        { name: "q15_param", t1: "fn(i64) -> i64", t2: "fn(bool) -> i64" },
+        { name: "q17_err", t1: "fn(i64) -> i64 ! E1", t2: "fn(i64) -> i64 ! E2" },
+        { name: "q18_vec_heap_fn", t1: "Vec<heap fn(i64) -> i64>", t2: "Vec<heap fn(bool) -> i64>" },
+      ];
+      for (const fc of faultCases) {
+        const d = join(tmp, `pkg_${fc.name}`);
+        mkdirSync(join(d, "src"), { recursive: true });
+        writeFileSync(join(d, "Tapestry.toml"), `[package]\nname = "pk_${fc.name}"\nversion = "0.1.0"\n`, "utf8");
+        writeFileSync(
+          join(d, "src", "bx.jni"),
+          [
+            "```jenny_decl",
+            `module pk_${fc.name}.bx`,
+            "pub error E1 { A }",
+            "pub error E2 { B }",
+            "pub struct W<T> { pub v: i64 }",
+            `impl W<${fc.t1}> { pub fn f(self, n: i64) -> i64`,
+            "  requires n > 100 }",
+            `impl W<${fc.t2}> { pub fn f(self, n: i64) -> i64`,
+            "  requires n < 10 }",
+            "```",
+          ].join("\n"),
+          "utf8",
+        );
+        writeFileSync(
+          join(d, "src", "bx.jn"),
+          [
+            `module pk_${fc.name}.bx`,
+            `impl W<${fc.t1}> { pub fn f(self, n: i64) -> i64 { return 1 } }`,
+            `impl W<${fc.t2}> { pub fn f(self, n: i64) -> i64 { return 2 } }`,
+          ].join("\n"),
+          "utf8",
+        );
+        const entry = join(d, "src", "main.jn");
+        writeFileSync(
+          entry,
+          [
+            `module pk_${fc.name}.main`,
+            `import pk_${fc.name}.bx.{W, E1, E2}`,
+            "fn arg(n: i64) -> i64 { return n }",
+            `fn main() -> i64 { return W<${fc.t1}> { v: 1 }.f(arg(5)) }`,
+          ].join("\n"),
+          "utf8",
+        );
+        runDual64ContractViolation(tmp, cacheDir, `t10_${fc.name}`, entry);
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 11. W5/W6 锁：pairKeyOf 跨模块别名展开（Q22）与 check_file 包内第三模块错误别名配对（Q23）
+    // -----------------------------------------------------------------------
+    runCase("11. W5/W6 锁：pairKeyOf 跨模块普通类型别名展开（Q22）与包内第三模块错误别名配对（Q23）双端通过", () => {
+      // Q22（锁 W5）：.jni 写 impl W<m.S1>，.jn 写私有 type SA = S1; impl W<SA>，含关联函数/常量/私有方法/trait impl
+      const q22Dir = join(tmp, "pkg_q22");
+      mkdirSync(join(q22Dir, "src"), { recursive: true });
+      writeFileSync(join(q22Dir, "Tapestry.toml"), '[package]\nname = "pk_q22"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(join(q22Dir, "src", "m.jni"), "```jenny_decl\nmodule pk_q22.m\npub struct S1 { pub a: i64 }\n```\n", "utf8");
+      writeFileSync(join(q22Dir, "src", "m.jn"), "module pk_q22.m\n", "utf8");
+      writeFileSync(
+        join(q22Dir, "src", "bx.jni"),
+        [
+          "```jenny_decl",
+          "module pk_q22.bx",
+          "import pk_q22.m",
+          "pub trait Tr { fn q(self) -> i64 }",
+          "pub struct W<T> { pub v: i64 }",
+          "impl W<m.S1> {",
+          "  pub const C: i64 = 9",
+          "  pub fn mk(v: i64) -> W<m.S1>",
+          "  pub fn tag(self) -> i64",
+          "}",
+          "impl Tr for W<m.S1> { pub fn q(self) -> i64 }",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(q22Dir, "src", "bx.jn"),
+        [
+          "module pk_q22.bx",
+          "import pk_q22.m",
+          "import pk_q22.m.{S1}",
+          "type SA = S1",
+          "impl W<SA> {",
+          "  fn helper(self) -> i64 { return self.v + 1 }",
+          "  pub fn mk(v: i64) -> W<S1> { return W<S1> { v: v } }",
+          "  pub fn tag(self) -> i64 { return self.helper() }",
+          "}",
+          "impl Tr for W<S1> { pub fn q(self) -> i64 { return 8 } }",
+        ].join("\n"),
+        "utf8",
+      );
+      const q22Entry = join(q22Dir, "src", "main.jn");
+      writeFileSync(
+        q22Entry,
+        [
+          "module pk_q22.main",
+          "import pk_q22.m",
+          "import pk_q22.bx.{W, Tr}",
+          "type X = W<m.S1>",
+          "fn g<T: Tr>(x: T) -> i64 { return x.q() }",
+          "fn main() -> i64 {",
+          "  val w: W<m.S1> = W.mk(4)",
+          "  val r1: i64 = w.tag()",
+          "  val r2: i64 = X.C",
+          "  val r3: i64 = g(w)",
+          "  assert(r1 == 5 && r2 == 9 && r3 == 8)",
+          "  return r1 + r2 + r3",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t11_q22", q22Entry, 22n);
+
+      // Q23（锁 W6）：别名 pub type EA = E1 声明在第三模块 m，bx.jni 写 ! m.EA、bx.jn 写成员导入 ! E1
+      const q23Dir = join(tmp, "pkg_q23");
+      mkdirSync(join(q23Dir, "src"), { recursive: true });
+      writeFileSync(join(q23Dir, "Tapestry.toml"), '[package]\nname = "pk_q23"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(q23Dir, "src", "m.jni"),
+        "```jenny_decl\nmodule pk_q23.m\npub error E1 { A }\npub type EA = E1\n```\n",
+        "utf8",
+      );
+      writeFileSync(join(q23Dir, "src", "m.jn"), "module pk_q23.m\n", "utf8");
+      writeFileSync(
+        join(q23Dir, "src", "bx.jni"),
+        [
+          "```jenny_decl",
+          "module pk_q23.bx",
+          "import pk_q23.m",
+          "pub struct W<T> { pub v: i64 }",
+          "impl W<fn(i64) -> i64 ! m.EA> { pub fn tag(self) -> i64 }",
+          "```",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(q23Dir, "src", "bx.jn"),
+        [
+          "module pk_q23.bx",
+          "import pk_q23.m",
+          "import pk_q23.m.{E1}",
+          "impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 { return 30 + self.v } }",
+        ].join("\n"),
+        "utf8",
+      );
+      const q23Entry = join(q23Dir, "src", "main.jn");
+      writeFileSync(
+        q23Entry,
+        [
+          "module pk_q23.main",
+          "import pk_q23.m.{E1}",
+          "import pk_q23.bx.{W}",
+          "fn main() -> i64 { return W<fn(i64) -> i64 ! E1> { v: 3 }.tag() }",
+        ].join("\n"),
+        "utf8",
+      );
+      runDual64(tmp, cacheDir, "t11_q23", q23Entry, 33n);
     });
   } finally {
     rmSync(tmp, { recursive: true, force: true });

@@ -19,6 +19,9 @@ import type { SourceSpan } from "../frontend/span.ts";
 import { FAULT_CODE_VARIANTS } from "./builtins.gen.ts";
 import { constIntRangeOf, constIntToSafeNumber, evalConstIntExpr } from "./const_eval.ts";
 import {
+  canonicalErrorSpecKey,
+  formatFnErrorSuffix,
+  formatFnParamKey,
   isAbstractAssocProj,
   isConcreteAssocProj,
   substTypeParamsStatic,
@@ -642,7 +645,13 @@ function layoutInstKey(t: TypeExpr, ctx: TypeQueryContext): string {
     case "TypeTuple": return `(${t.items.map((x) => layoutInstKey(x, ctx)).join(",")})`;
     case "TypeNullable": return `?(${layoutInstKey(t.inner, ctx)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
     case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${layoutInstKey(t.inner, ctx)}`;
-    default: return t.kind;
+    case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], layoutInstKey(p, ctx))).join(",");
+      const retStr = t.ret.type.kind === "TypeFn" ? `(${layoutInstKey(t.ret.type, ctx)})` : layoutInstKey(t.ret.type, ctx);
+      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
+    }
+    case "TypeResult": return `${layoutInstKey(t.ok, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error))}`;
   }
 }
 
@@ -865,8 +874,7 @@ export function canonicalTypeParts(
       if (t.error.kind === "ErrorSingle") {
         errStr = fullName(t.error.target);
       } else if (t.error.kind === "ErrorUnion") {
-        errStr = t.error.targets
-          .map((x) => fullName(x))
+        errStr = Array.from(new Set(t.error.targets.map((x) => fullName(x))))
           .sort()
           .join("|");
       }

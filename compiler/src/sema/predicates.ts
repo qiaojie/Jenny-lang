@@ -22,6 +22,7 @@
 // ============================================================================
 
 import { nomName } from "./type_names.ts";
+import { canonicalErrorSpecKey, formatFnErrorSuffix, formatFnParamKey } from "./type_subst.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "./builtins.ts";
 import {
   expandTypeParamConstraints,
@@ -385,9 +386,13 @@ function predInstKey(t: TypeExpr): string {
     case "TypeArray": return `[${t.len}]${predInstKey(t.elem)}`;
     case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${predInstKey(t.elem)}`;
     case "TypeTuple": return `(${t.items.map((x) => predInstKey(x)).join(",")})`;
-    case "TypeDyn": return `${t.mode ?? ""} dyn ${predInstKey(t.target)}`;
-    case "TypeResult": return `${predInstKey(t.ok)}!`;
-    case "TypeFn": return `fn(${t.params.map((p) => predInstKey(p)).join(",")})->${predInstKey(t.ret.type)}`;
+    case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${predInstKey(t.target)}`;
+    case "TypeResult": return `${predInstKey(t.ok)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error))}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], predInstKey(p))).join(",");
+      const retStr = t.ret.type.kind === "TypeFn" ? `(${predInstKey(t.ret.type)})` : predInstKey(t.ret.type);
+      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}`;
+    }
     case "TypeConstArg": return t.expr.kind === "LiteralExpr" ? `#${t.expr.value}` : `#${t.expr.kind}`;
   }
 }
