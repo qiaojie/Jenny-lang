@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：f201f9af
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：f43ce8b8
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 4h36m（Agent 3h12m + 测试 1h24m）；消耗：agy 1.31M · claude 6.97M ($7.59)
 
 ## 状态迁移
@@ -24,6 +24,7 @@
 | 2026-12-17 23:31:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 466a805a |
 | 2026-12-17 23:31:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d495-fn-type-impl-overlap |
 | 2026-12-18 00:40:14 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 回执非法；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q2.md |
+| 2026-12-18 00:49:41 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING）；误杀SIGTERM恢复验收 |
 
 ## 主控实测
 
