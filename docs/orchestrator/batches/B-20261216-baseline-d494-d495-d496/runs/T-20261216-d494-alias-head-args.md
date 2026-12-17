@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：a4c6d0d3
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 3h7m（Agent 1h49m + 测试 1h18m）；消耗：agy 2.17M · claude 4.34M ($4.04)
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：657ae46a
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 3h45m（Agent 2h22m + 测试 1h23m）；消耗：agy 2.17M · claude 7.54M ($8.77)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-17 13:26:43 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-17 14:42:24 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6fa2c00b |
 | 2026-12-17 14:42:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
+| 2026-12-17 15:20:54 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q1.md |
 
 ## 主控实测
 
@@ -26,13 +27,13 @@
 - verify：通过 @b8e0def1（第 2 次，1249.5s；regress 52/52）
 - 预检分步耗时：preflight 15s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 b8e0def1）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m16s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 1m1s · fuzz 基线重放（待验侧） 1s · fuzz 基线重放（基线侧） 3s · fuzz --gc-fault 23s；合计 3m46s
-- regress --full --fast：52/52（全量复用 PREFLIGHT 在 fb1e561a 上的实测；E16x --full --fast 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m12s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 1m3s · fuzz --gc-fault 50s；合计 4m8s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 7298 个，预测外 0 处
-- fuzz：种子 862887001，健全性缺陷 0/1（基线重放：基线既有 1 / 本单新引入 0 / 不稳定 0 / 重放失败 0）
-- fuzz_gc_fault：种子 862887002，健全性缺陷 0/0
+- fuzz：种子 862887003，健全性缺陷 0/0
+- fuzz_gc_fault：种子 862887004，健全性缺陷 0/0
+- regress --full --fast：52/52（全量复用 PREFLIGHT 在 b8e0def1 上的实测；E16x --full --fast 本次实跑通过）
 
 ## 任务告知与需留意事项
 
