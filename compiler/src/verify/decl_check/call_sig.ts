@@ -24,7 +24,7 @@ import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { E0339, E0345, E0348, E0106, E0518 } from "./codes.ts";
+import { E0339, E0345, E0348, E0106, E0515, E0518 } from "./codes.ts";
 import {
   type CandSet,
   fullRet,
@@ -49,10 +49,10 @@ import {
   BUILTIN_HOSTS,
 } from "./type_utils.ts";
 import { normHead, recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
-import { assocTraitLookup, pickProvider, implInstOf, variantOwnerTypeName } from "./decl_index.ts";
-import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
+import { assocTraitLookup, filterStaticAssocProviders, pickProvider, implInstOf, variantOwnerTypeName } from "./decl_index.ts";
+import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, resolveTypeHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
+import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, implBoundFailures, substCand, satisfiesTrait } from "./bounds.ts";
 import { literalCompat } from "./literals.ts";
 import { checkErrorChannel, derefOf, errorSpecSame, typeSame } from "./compat.ts";
 import { type ProbeInferPack } from "./solver.ts";
@@ -669,7 +669,12 @@ export const sigOf = (
     // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
     const hostName0 = typeHostNameOf(dc, c.target, env);
     if (hostName0 !== null) {
-      const host = resolveNominalHost(dc, hostName0);
+      const resolvedHost = resolveTypeHost(dc, hostName0);
+      const host = resolvedHost.host;
+      const exactArgs =
+        resolvedHost.exactType !== null && resolvedHost.exactType.kind === "TypeName"
+          ? lastTypeArgs(resolvedHost.exactType)
+          : [];
       if (dc.state.ctx.typeParams.has(host)) {
         const tpTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
         const tmHit = findTraitBoundMethodWithTrait(dc, host, c.name, true);
@@ -738,8 +743,14 @@ export const sigOf = (
           e.span,
         );
           const argInfo = callArgTys(dc, e.args, env);
+          const explicitVariantArgs =
+            (e.typeArgs?.length ?? 0) > 0
+              ? e.typeArgs
+              : exactArgs.length === ownerTps.length
+                ? exactArgs
+                : e.typeArgs;
           const inst = instantiateSig(dc, 
-            e.span, `${v.ownerName}.${c.name}`, ownerTps, e.typeArgs,
+            e.span, `${v.ownerName}.${c.name}`, ownerTps, explicitVariantArgs,
             payload,
             argInfo.constrained,
             ownerPat, expected, undefined, undefined, argInfo.fallback,
@@ -760,79 +771,90 @@ export const sigOf = (
           ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
-      // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名；typeHostNameOf 已排除值标识）
+      // S1.6 B2 + D494 / D454：用户关联函数 T.f(...)（经统一入口 filterStaticAssocProviders 按完整别名类型实参筛选并绑定 theta）
       {
         // P-24 IT-5（用户裁定 2026-11-04）：`W.mk()` 不写类型实参（现行文法不接受 `W<u8>.mk()`）。
         // 候选包括固有 impl 与 trait impl 的提供者（viaDefault 默认体除外，仍报 E0348）——
-        // 唯一候选按期望类型绑定 impl 形参；多候选按期望类型与返回类型筛选，仍不唯一 → E0518
+        // 当类型头为具体值别名（`type B = Bx<bool>`）时按完整目标类型严格筛选并绑定 impl 形参 theta（同时关闭 D494 与 D454）；
+        // 唯一候选按期望类型绑定余下 impl 形参；多候选按期望类型与返回类型筛选，仍不唯一 → E0518
         let selProv: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null = null;
         let soloProv: ImplProvider | null = null;
         const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
         const hostBucket = normHead(host, pb);
-          {
-          const provs = [
-            ...(dc.in.idx.memberCands.get(`${hostBucket}.${c.name}`) ?? []),
-            ...(dc.in.idx.memberCands.get(`*.${c.name}`) ?? []),
-          ];
-          const dist = [...new Set(
-            provs.filter((p) => !p.viaDefault && !p.fn.params.some((pp) => pp.isSelf)).map((p) => p.entity.id),
-          )];
-          if (dist.length > 1) {
-            const expE = expandTypeAlias(dc, expected);
-            const fitting: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> }[] = [];
-            for (const id of dist) {
-              const prov = provs.find((p) => p.entity.id === id)!;
-              const r = prov.fn.ret?.type ?? null;
-              if (r === null || expE === null) continue;
-              const rS = substSelf(r, prov.entity.forType) ?? r;
-              const tpSet = new Set(prov.entity.tps);
-              const theta = new Map<string, TypeExpr>();
-              const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-              const evc = dc.in.idx.typeQueryContext.evalConstInt;
-              if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases, undefined, undefined, pb, evc), expE, theta, tpSet, dc.in.idx.typeAliases, pb, evc)) fitting.push({ prov, theta });
+        const filtered = filterStaticAssocProviders(dc.in.idx, resolvedHost, c.name);
+        if (filtered.length > 1) {
+          const expE = expandTypeAlias(dc, expected);
+          const fitting: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> }[] = [];
+          for (const hit of filtered) {
+            const prov = hit.prov;
+            const r = prov.fn.ret?.type ?? null;
+            if (r === null || expE === null) continue;
+            const rS = substSelf(r, prov.entity.forType) ?? r;
+            const tpSet = new Set(prov.entity.tps);
+            const theta = new Map<string, TypeExpr>(hit.theta);
+            const evc = dc.in.idx.typeQueryContext.evalConstInt;
+            if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases, undefined, undefined, pb, evc), expE, theta, tpSet, dc.in.idx.typeAliases, pb, evc)) {
+              fitting.push({ prov, theta });
             }
-            if (fitting.length !== 1) {
-              // 设计卡 FC-10（单趟多候选关联函数失败关闭）：期望收敛后不唯一，非两两重叠当场报 E0518，重叠不叠报
-              const ents = dist.map((id) => provs.find((p) => p.entity.id === id)!.entity);
-              let overlap = ents.length >= 2;
-              for (let i = 0; overlap && i < ents.length; i++) {
-                for (let j = i + 1; j < ents.length; j++) {
-                  if (!unifyPat(ents[i]!.target, ents[j]!.target, new Map())) {
-                    overlap = false;
-                    break;
-                  }
+          }
+          if (fitting.length !== 1) {
+            // 设计卡 FC-10（单趟多候选关联函数失败关闭）：期望收敛后不唯一，非两两重叠当场报 E0518，重叠不叠报
+            const ents = filtered.map((h) => h.prov.entity);
+            let overlap = ents.length >= 2;
+            for (let i = 0; overlap && i < ents.length; i++) {
+              for (let j = i + 1; j < ents.length; j++) {
+                if (!unifyPat(ents[i]!.target, ents[j]!.target, new Map())) {
+                  overlap = false;
+                  break;
                 }
               }
-              if (commit) {
-                if (!overlap) {
-                  diag(dc, E0518, `经类型头 \`${host}\` 调用关联函数 \`${c.name}\` 时有 ${dist.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`, e.callee.span);
-                } else {
-                  return { params: [], ret: null, overlappingProviders: true };
-                }
-              }
-              return null;
             }
-            selProv = fitting[0]!;
-          } else if (dist.length === 1) {
-            const prov = provs.find((p) => p.entity.id === dist[0])!;
-            if (prov.entity.tps.length === 0) selProv = { prov, theta: new Map() };
-            else soloProv = prov;
+            if (commit) {
+              if (!overlap) {
+                const disp = resolvedHost.exactType !== null ? showType(dc, resolvedHost.exactType) : host;
+                diag(dc, E0518, `经类型头 \`${disp}\` 调用关联函数 \`${c.name}\` 时有 ${filtered.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`, e.callee.span);
+              } else {
+                return { params: [], ret: null, overlappingProviders: true };
+              }
+            }
+            return null;
+          }
+          selProv = fitting[0]!;
+        } else if (filtered.length === 1) {
+          const hit = filtered[0]!;
+          if (resolvedHost.exactType !== null || hit.prov.entity.tps.length === 0) {
+            selProv = { prov: hit.prov, theta: hit.theta };
+          } else {
+            soloProv = hit.prov;
           }
         }
-        const am = selProv !== null ? selProv.prov.fn : soloProv?.fn ?? dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`);
+        // 具体值别名或泛型别名模板未命中任何 impl 提供者时严禁回退扁平 idx.methods（防错选不匹配的 impl）
+        const am =
+          selProv !== null
+            ? selProv.prov.fn
+            : soloProv !== null
+              ? soloProv.fn
+              : resolvedHost.exactType === null && resolvedHost.genericAlias === null
+                ? (dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`))
+                : undefined;
         if (am !== undefined && !am.params.some((p) => p.isSelf)) {
           const amModes = am.params.map((p) => p.mode);
-          // R5-B2：关联函数同样实例化——`Self` 先展开为 `Owner<impl 形参名>` 再参与合一
+          // R5-B2：关联函数同样实例化——`Self` 优先按选定 impl 的目标类型展开，再代入 impl 形参
           const impl = selProv !== null ? selProv.prov.entity.decl : soloProv?.entity.decl ?? dc.in.idx.methodImpls.get(`${host}.${c.name}`) ?? dc.in.idx.methodImpls.get(`${hostBucket}.${c.name}`);
           const ownerDecl2 = dc.in.idx.structs.get(host) ?? dc.in.idx.enums.get(host);
           const implTps = impl !== undefined && impl.typeParams.length > 0
             ? impl.typeParams
             : (ownerDecl2 !== undefined && "typeParams" in ownerDecl2 ? ownerDecl2.typeParams : []);
-          const hostInst: TypeExpr = {
-            kind: "TypeName", path: [host],
-            segArgs: [implTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
-            span: e.span,
-          } as TypeExpr;
+          const hostInst: TypeExpr =
+            selProv !== null
+              ? selProv.prov.entity.forType
+              : soloProv !== null
+                ? soloProv.entity.forType
+                : ({
+                    kind: "TypeName", path: [host],
+                    segArgs: [implTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
+                    span: e.span,
+                  } as TypeExpr);
           const projLookup = assocTraitLookup(dc.in.idx);
           const implTraitKey = impl !== undefined && impl.forType !== null ? nomName(impl.target) : undefined;
           const patParams = am.params.map((p) => substSelf(p.type, hostInst, implTraitKey));
@@ -846,6 +868,20 @@ export const sigOf = (
             // 派生名是 `i32`，非宿主结构体的 `T`）+ 匹配环境 theta，只实例化方法层形参；
             // 具体 impl（entity.tps 空）的 impl 层字典即宿主实参本身（`W<i32>.mk()` → [i32]）
             const entity = selProv.prov.entity;
+            if (commit && entity.tps.length > 0 && resolvedHost.exactType !== null) {
+              const boundFails = implBoundFailures(dc, entity, selProv.theta, dc.state.ctx.typeParams, -1, true);
+              const hostDisp = showType(dc, resolvedHost.exactType);
+              for (const f of boundFails) {
+                diag(
+                  dc,
+                  E0515,
+                  f.bound === null
+                    ? `类型头 \`${hostDisp}\` 的实参 \`${showType(dc, f.arg)}\` 不在 impl 形参 \`${f.tp.name}\` 的候选类型集内`
+                    : `类型头 \`${hostDisp}\` 的实参 \`${showType(dc, f.arg)}\` 不满足 impl 形参 \`${f.tp.name}: ${f.bound}\` 约束`,
+                  e.span,
+                );
+              }
+            }
             const eTps: readonly TypeParam[] = entity.tps.map(
               (n) => impl?.typeParams.find((tp) => tp.name === n) ?? ({ kind: "TypeParam", name: n, bounds: [], span: e.span } as TypeParam));
             const iArgs: TypeExpr[] = eTps.length > 0
@@ -950,7 +986,7 @@ export const sigOf = (
         // 设计卡 FC-11（D282 / D331 / P-39）：Vec.new / Vec.with_capacity / SlotBuf.new / InlineBuf.new 是泛型构造，
         // 显式实参或期望类型单趟定向，直接写入 e.inst.ctor 并构造精确返回类型 Vec<T> / SlotBuf<T> / InlineBuf<T, N>
         if ((host === "Vec" || host === "SlotBuf") && (c.name === "new" || c.name === "with_capacity")) {
-          const ea = e.typeArgs?.[0];
+          const ea = e.typeArgs?.[0] ?? exactArgs[0];
           const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
           const expArg = expE?.kind === "TypeName" && nomName(expE) === host
             ? expE.segArgs[expE.segArgs.length - 1]?.[0] ?? null
@@ -966,8 +1002,8 @@ export const sigOf = (
           const expSeg = expE?.kind === "TypeName" && nomName(expE) === "InlineBuf"
             ? expE.segArgs[expE.segArgs.length - 1]
             : undefined;
-          const elem = e.typeArgs?.[0] ?? expSeg?.[0] ?? null;
-          const cap = e.typeArgs?.[1] ?? expSeg?.[1] ?? null;
+          const elem = e.typeArgs?.[0] ?? exactArgs[0] ?? expSeg?.[0] ?? null;
+          const cap = e.typeArgs?.[1] ?? exactArgs[1] ?? expSeg?.[1] ?? null;
           if (elem !== null && cap !== null) {
             if (commit) writeCtorInst(e, [elem, cap]);
             assocTargs = [elem, cap];
@@ -990,7 +1026,7 @@ export const sigOf = (
       if (c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined) {
         const defCallee: ResolvedCallee = { kind: "builtin", recvMode: null, label: `${host}.default` };
         if (host === "Vec") {
-          const ea = e.typeArgs?.[0];
+          const ea = e.typeArgs?.[0] ?? exactArgs[0];
           const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
           const expArg = expE?.kind === "TypeName" && nomName(expE) === "Vec"
             ? expE.segArgs[expE.segArgs.length - 1]?.[0] ?? null
@@ -1006,8 +1042,8 @@ export const sigOf = (
           const expSeg = expE?.kind === "TypeName" && nomName(expE) === "InlineBuf"
             ? expE.segArgs[expE.segArgs.length - 1]
             : undefined;
-          const elem = e.typeArgs?.[0] ?? expSeg?.[0] ?? null;
-          const cap = e.typeArgs?.[1] ?? expSeg?.[1] ?? null;
+          const elem = e.typeArgs?.[0] ?? exactArgs[0] ?? expSeg?.[0] ?? null;
+          const cap = e.typeArgs?.[1] ?? exactArgs[1] ?? expSeg?.[1] ?? null;
           if (elem !== null && cap !== null) {
             if (commit) writeCtorInst(e, [elem, cap]);
             return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[elem, cap]], span: e.span } as TypeExpr, callee: defCallee };
@@ -1039,7 +1075,17 @@ export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
   if (c.kind === "FieldExpr") {
     const hostName2 = typeHostNameOf(dc, c.target, env);
     if (hostName2 !== null) {
-      const host = resolveNominalHost(dc, hostName2);
+      const resolvedHost2 = resolveTypeHost(dc, hostName2);
+      const host = resolvedHost2.host;
+      if (resolvedHost2.exactType !== null || resolvedHost2.genericAlias !== null) {
+        const hits2 = filterStaticAssocProviders(dc.in.idx, resolvedHost2, c.name);
+        if (hits2.length === 1) return hits2[0]!.prov.fn.typeParams.length;
+        const v = dc.in.idx.variants.get(`${host}.${c.name}`) ?? dc.in.idx.variants.get(c.name);
+        if (v !== undefined) return v.owner.kind === "EnumDecl" ? v.owner.typeParams.length : 0;
+        const bf = BUILTIN_FUNCS.get(`${host}.${c.name}`);
+        if (bf !== undefined) return bf.sig.typeParams.length;
+        return null;
+      }
       const hostBucket = normHead(host, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
       const am = dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`);
       if (am !== undefined && !am.params.some((p) => p.isSelf)) return am.typeParams.length;
@@ -1097,7 +1143,12 @@ export const calleeDeclOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExp
     if (c.kind === "FieldExpr") {
     const hostName2 = typeHostNameOf(dc, c.target, env);
     if (hostName2 !== null) {
-      const host = resolveNominalHost(dc, hostName2);
+      const resolvedHost2 = resolveTypeHost(dc, hostName2);
+      const host = resolvedHost2.host;
+      if (resolvedHost2.exactType !== null || resolvedHost2.genericAlias !== null) {
+        const hits2 = filterStaticAssocProviders(dc.in.idx, resolvedHost2, c.name);
+        return hits2.length === 1 ? hits2[0]!.prov.fn : null;
+      }
       const hostBucket = normHead(host, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
       return dc.in.idx.methods.get(`${host}.${c.name}`) ?? dc.in.idx.methods.get(`${hostBucket}.${c.name}`) ?? null;
     }

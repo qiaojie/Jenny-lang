@@ -1,0 +1,21 @@
+// case: E0515-N102
+// spec: R03 §1.5 IT-5（D494 返工反例：受约束泛型 impl 常量独立用例）：impl<T: Tag> Bx<T> { pub const C } 经不满足约束的具体别名 B = Bx<bool> 访问 B.C 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tag {
+  fn tag(self) -> i64
+}
+
+struct Bx<T> { pub v: T }
+
+impl<T: Tag> Bx<T> {
+  pub const C: i64 = 10
+}
+
+type BB = Bx<bool>
+
+pub fn bad() -> i64 {
+  return BB.C
+}

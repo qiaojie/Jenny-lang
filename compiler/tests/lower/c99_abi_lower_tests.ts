@@ -29,6 +29,7 @@ import { runP23bP392IterFnTests } from "../c99/p23b_p39_2_iter_fn_tests.ts";
 import { runP062FmtInterpTests } from "../c99/p06_2_fmt_interp_tests.ts";
 import { runD487MonoIsizeHeadkeyTests } from "../c99/d487_mono_isize_headkey_tests.ts";
 import { runD491ConstRecvMethodTests } from "../c99/d491_const_recv_method_tests.ts";
+import { runD494AliasHeadArgsTests } from "../c99/d494_alias_head_args_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1779,6 +1780,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T23 D491 C99 常量/无载变体接收者方法分派与实参单次求值（64+32 位全矩阵，9 项全绿）", () => {
     const summary = runD491ConstRecvMethodTests(true);
     assert.equal(summary.failed, 0, `d491_const_recv_method_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T24：D494（含同根 D454 / 返工 F1-F4 / D502 / D504 / D506 / D507）指向已实例化泛型的别名作类型头保留类型实参（11 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T24 D494/D454 指向已实例化泛型的别名作类型头保留类型实参（双端 + 跨模块 + 32 位，11 项全绿）", () => {
+    const summary = runD494AliasHeadArgsTests(true);
+    assert.equal(summary.failed, 0, `d494_alias_head_args_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

@@ -1,0 +1,24 @@
+// case: E0211-N137
+// spec: reference/08_ownership_and_borrowing.md §2（D494 / D502 / D506）：常量泛型目标 Bx<4> 与 Bx<8> 模态不同，经别名 BB.f(a) 漏写 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<const N: isize> { pub v: i64 }
+
+impl Bx<8> {
+  pub fn f(x: Vec<i64>) -> i64 { return 1 }
+}
+
+impl Bx<4> {
+  pub fn f(own x: Vec<i64>) -> i64 { return 2 }
+}
+
+type BB = Bx<4>
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}

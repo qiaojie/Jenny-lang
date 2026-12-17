@@ -1,0 +1,39 @@
+// case: E0518-P3
+// spec: R03 §1.5 IT-5（D494 正例）：两不相交 impl（impl Bx<i64> 与 impl Bx<bool>）均提供 C 与 tg()，经具体类型别名 BI / BB 访问按实参精准消歧不报 E0518
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Bx<T> {
+  pub v: T,
+}
+
+impl Bx<i64> {
+  pub const C: i64 = 77
+  pub fn tg() -> i64 {
+    return 1
+  }
+}
+
+impl Bx<bool> {
+  pub const C: i64 = 88
+  pub fn tg() -> i64 {
+    return 2
+  }
+}
+
+type BI = Bx<i64>
+type BB = Bx<bool>
+type BB2 = BB
+
+const SUM: i64 = BI.C + BB2.C
+
+fn main() -> i64 {
+  assert(BI.C == 77)
+  assert(BB.C == 88)
+  assert(BB2.C == 88)
+  assert(BI.tg() == 1)
+  assert(BB2.tg() == 2)
+  assert(SUM == 165)
+  return BI.C + BB2.C + BI.tg() + BB2.tg()
+}

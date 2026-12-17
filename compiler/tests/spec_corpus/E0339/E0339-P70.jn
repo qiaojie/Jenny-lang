@@ -1,0 +1,51 @@
+// case: E0339-P70
+// spec: R03 §1.5 IT-5（D494 返工正例）：泛型别名头可合一关联常量 + 两不相交 impl 同名静态/实例 const fn（D504）经具体别名求值
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Pair<A, B> {
+  pub a: A,
+  pub b: B,
+}
+
+impl Pair<bool, bool> {
+  pub const C: isize = 3
+}
+
+impl Pair<i64, bool> {
+  pub const C: isize = 2
+}
+
+type IntPair<T> = Pair<i64, T>
+
+const PAIR_K: isize = IntPair.C
+
+struct Bx<T> {
+  pub v: T,
+}
+
+impl Bx<bool> {
+  pub const fn cf() -> isize { return 2 }
+  pub const fn m(self) -> i64 { return 11 }
+}
+
+impl Bx<i64> {
+  pub const fn cf() -> isize { return 3 }
+  pub const fn m(self) -> i64 { return 22 }
+}
+
+type BB = Bx<bool>
+type BI = Bx<i64>
+
+const KB: isize = BB.cf()
+const KI: isize = BI.cf()
+const MB: i64 = Bx<bool> { v: true }.m()
+const MI: i64 = Bx<i64> { v: 7 }.m()
+
+pub fn main() -> i64 {
+  val a: [IntPair.C]i64 = [1, 2]
+  val b: [BB.cf()]i64 = [3, 4]
+  val c: [BI.cf()]i64 = [5, 6, 7]
+  return a[0] + b[0] + c[0] + PAIR_K.as<i64>() + KB.as<i64>() + KI.as<i64>() + MB + MI
+}

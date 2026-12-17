@@ -1,0 +1,22 @@
+// case: E0339-N236
+// spec: R03 §1.5 IT-5（D494 反例 4）：部分特化泛型别名 IntPair<T> = Pair<i64, T> 作类型头调用 IntPair.tg()，仅有 impl Pair<bool, bool> 时目标不合一报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Pair<A, B> {
+  pub a: A,
+  pub b: B,
+}
+
+impl Pair<bool, bool> {
+  pub fn tg() -> i64 {
+    return 1
+  }
+}
+
+type IntPair<T> = Pair<i64, T>
+
+fn f() -> i64 {
+  return IntPair.tg()
+}

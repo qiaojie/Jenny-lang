@@ -1,0 +1,24 @@
+// case: E0106-N118
+// spec: reference/08_ownership_and_borrowing.md §2（D506 / T01）：裸头按期望类型择一（不经别名），常量泛型目标 Bx<4> 漏写 mut 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Bx<const N: isize> { pub v: i64 }
+
+impl Bx<8> {
+  pub fn f(x: i64) -> Bx<8> { return Bx<8> { v: x } }
+}
+
+impl Bx<4> {
+  pub fn f(mut x: i64) -> Bx<4> {
+    x = x + 1
+    return Bx<4> { v: x }
+  }
+}
+
+pub fn bad() -> i64 {
+  var a: i64 = 1
+  val b: Bx<4> = Bx.f(a)
+  return b.v
+}

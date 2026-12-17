@@ -14,13 +14,16 @@
 
 import {
   NON_CHILD_KEYS,
+  lastTypeArgs,
   type ConstDecl as CoreConstDecl,
   type EnumDecl as CoreEnumDecl,
   type FnDecl as CoreFnDecl,
+  type ImplDecl as CoreImplDecl,
   type ModuleFile as CoreModuleFile,
   type StructDecl as CoreStructDecl,
   type TypeAliasDecl as CoreTypeAliasDecl,
 } from "../core/ast.ts";
+import { computeImplId, expandAliasWithMap, pickMatchingImplDecl } from "./type_subst.ts";
 import { coreNodeOf, lowerExpr } from "../core/lower.ts";
 import { decodeJennyStringLit } from "../core/string_lit.ts";
 import type * as S from "../frontend/surface_ast.ts";
@@ -285,6 +288,7 @@ interface PruneCtx {
   readonly evaluatingConsts: Set<string>;
   readonly constFns: Map<string, S.FnDecl>;
   readonly inherentConstMethods: Map<string, S.FnDecl>;
+  readonly implConstMethods: Map<string, { readonly impl: S.ImplDecl; readonly fn: S.FnDecl; readonly hostKey: string }[]>;
   readonly structs: Map<string, S.StructDecl>;
   readonly enums: Map<string, S.EnumDecl>;
   readonly typeAliases: Map<string, S.TypeAliasDecl>;
@@ -326,6 +330,10 @@ function registerTopDeclEnv(ctx: PruneCtx, decl: S.TopDecl): void {
             if (prev === undefined || (prev.body === null && m.body !== null)) {
               ctx.inherentConstMethods.set(k, m);
             }
+            const list = ctx.implConstMethods.get(m.name) ?? [];
+            if (m.body !== null) list.unshift({ impl: decl, fn: m, hostKey: host });
+            else list.push({ impl: decl, fn: m, hostKey: host });
+            ctx.implConstMethods.set(m.name, list);
           }
         }
       }
@@ -364,7 +372,56 @@ function makePruneConstEvalEnv(ctx: PruneCtx): ConstEvalEnv {
       const d = ctx.constFns.get(bareName);
       return d !== undefined ? { cycleKey: `fn:${bareName}`, decl: coreNodeOf(d) as CoreFnDecl, isConst: d.isConst === true } : null;
     },
-    lookupConstMethod: (hostKey, methodName) => {
+    lookupConstMethod: (hostKey, methodName, hostType) => {
+      const implList = ctx.implConstMethods.get(methodName) ?? [];
+      if (hostType !== null && hostType !== undefined) {
+        const exactTy = expandAliasWithMap(hostType, aliases);
+        const coreList = implList.map((x) => ({
+          impl: coreNodeOf(x.impl) as CoreImplDecl,
+          fn: coreNodeOf(x.fn) as CoreFnDecl,
+          hostKey: x.hostKey,
+        }));
+        const matched = pickMatchingImplDecl(coreList, exactTy, {
+          typeAliases: aliases,
+          targetPtrBytes: ctx.target.targetPtrBytes,
+          strictMatch: true,
+        });
+        if (matched !== undefined) {
+          return {
+            cycleKey: `method:${matched.hostKey}#${methodName}@${matched.impl.span.startLine}`,
+            decl: matched.fn,
+            isConst: matched.fn.isConst === true,
+            hostKey: matched.hostKey,
+            implTypeParams: matched.impl.typeParams,
+          };
+        }
+        const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
+        if (isInstantiated) return null;
+      }
+      if (implList.length > 0) {
+        const hostEntries = implList.filter((x) => x.hostKey === hostKey);
+        const distinctImpls = new Set(
+          hostEntries.map((x) =>
+            computeImplId(coreNodeOf(x.impl) as CoreImplDecl, {
+              typeAliases: aliases,
+              targetPtrBytes: ctx.target.targetPtrBytes,
+            }),
+          ),
+        );
+        if (distinctImpls.size > 1) return null;
+        if (hostEntries.length >= 1) {
+          const hit = hostEntries.find((x) => x.fn.body !== null) ?? hostEntries[0]!;
+          const coreImpl = coreNodeOf(hit.impl) as CoreImplDecl;
+          const coreFn = coreNodeOf(hit.fn) as CoreFnDecl;
+          return {
+            cycleKey: `method:${hit.hostKey}#${methodName}@${coreImpl.span.startLine}`,
+            decl: coreFn,
+            isConst: coreFn.isConst === true,
+            hostKey: hit.hostKey,
+            implTypeParams: coreImpl.typeParams,
+          };
+        }
+      }
       const d = ctx.inherentConstMethods.get(`${hostKey}.${methodName}`);
       return d !== undefined ? { cycleKey: `method:${hostKey}.${methodName}`, decl: coreNodeOf(d) as CoreFnDecl, isConst: d.isConst === true, hostKey } : null;
     },
@@ -1750,6 +1807,7 @@ export function pruneSpinModule(
     evaluatingConsts: new Set(),
     constFns: new Map(),
     inherentConstMethods: new Map(),
+    implConstMethods: new Map(),
     structs: new Map(),
     enums: new Map(),
     typeAliases: new Map(),

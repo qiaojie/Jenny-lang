@@ -1,0 +1,24 @@
+// case: E0211-N140
+// spec: reference/08_ownership_and_borrowing.md §2（D494 / D502 / D506）：heap 目标 Bx<heap i64> 与 Bx<i64> 模态不同，经别名 BB.f(a) 漏写 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: i64 }
+
+impl Bx<i64> {
+  pub fn f(x: Vec<i64>) -> i64 { return 1 }
+}
+
+impl Bx<heap i64> {
+  pub fn f(own x: Vec<i64>) -> i64 { return 2 }
+}
+
+type BB = Bx<heap i64>
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}

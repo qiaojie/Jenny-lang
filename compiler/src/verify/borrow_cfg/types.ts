@@ -7,7 +7,8 @@
 // ============================================================================
 
 import { declKeyOf, parseTupleFieldIndex, pkgModKeyOf, STD_PKG_ID, stdMemIntrinsicOf } from "../../core/ast.ts";
-import { declKeyOfDecl, unameOfKey } from "../../sema/type_names.ts";
+import { declKeyOfDecl, nomName, unameOfKey } from "../../sema/type_names.ts";
+import { expandAliasWithMap } from "../../sema/type_subst.ts";
 import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
 import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
@@ -992,9 +993,34 @@ function modesEqual(a: FnSig, b: FnSig): boolean {
 }
 
 /**
+ * 展开静态路径头中的值类型别名（单级 / 多级嵌套 / 泛型别名 / 跨模块别名 / 切片与数组别名；关闭 F1 / D502）。
+ */
+export function resolveBcAssocOwner(model: BcModule, rawOwner: string): string {
+  const aliases = model.typeEnv?.typeAliases;
+  if (aliases === undefined || aliases.size === 0) return rawOwner;
+  const seen = new Set<string>();
+  let cur = rawOwner;
+  while (!seen.has(cur)) {
+    seen.add(cur);
+    const al = aliases.get(cur);
+    if (al === undefined || al.targets.length !== 1) return cur;
+    const expanded = expandAliasWithMap(al.targets[0]!, aliases, seen);
+    if (expanded.kind === "TypeName") {
+      cur = nomName(expanded);
+      continue;
+    }
+    if (expanded.kind === "TypeSlice") return expanded.mutable ? "mut []T" : "[]T";
+    if (expanded.kind === "TypeArray") return "[N]T";
+    return cur;
+  }
+  return cur;
+}
+
+/**
  * 关联函数（无 self）的唯一或模态一致候选。
- * implId 对得上用它；对不上再退回唯一候选或模态序列相同的任一候选。
- * 模态不一致且没有 implId 时返回 null——调用点已经是 E0518，不再编一份空签名。
+ * 先经 resolveBcAssocOwner 展开宿主别名（含嵌套、泛型、跨模块别名）；
+ * 若检查器已写入 implId，则严格按 computeImplId 全等匹配（兜底全表按 implId 匹配非名义分桶），
+ * 找不到对应签名时绝不退回其他 impl 候选，直接返回 null 交由调用方报错失败关闭。
  */
 export function assocFnCandidate(
   model: BcModule,
@@ -1002,15 +1028,25 @@ export function assocFnCandidate(
   member: string,
   implId: string | undefined,
 ): MethodSig | null {
+  const resolvedOwner = resolveBcAssocOwner(model, owner);
   const cands = [
-    ...(model.methodSigs.get(`${owner}.${member}`) ?? []),
+    ...(model.methodSigs.get(`${resolvedOwner}.${member}`) ?? []),
+    ...(resolvedOwner !== owner ? (model.methodSigs.get(`${owner}.${member}`) ?? []) : []),
     ...(model.methodSigs.get(`*.${member}`) ?? []),
   ].filter((ms) => !ms.viaDefault && !ms.sig.params.some((p) => p.isSelf));
-  if (cands.length === 0) return null;
   if (implId !== undefined) {
     const hit = cands.find((ms) => ms.implId === implId && ms.member === member);
     if (hit !== undefined) return hit;
+    for (const list of model.methodSigs.values()) {
+      for (const ms of list) {
+        if (!ms.viaDefault && !ms.sig.params.some((p) => p.isSelf) && ms.member === member && ms.implId === implId) {
+          return ms;
+        }
+      }
+    }
+    return null;
   }
+  if (cands.length === 0) return null;
   if (cands.length === 1) return cands[0]!;
   if (cands.every((ms) => modesEqual(ms.sig, cands[0]!.sig))) return cands[0]!;
   return null;
@@ -1094,7 +1130,8 @@ function callSig(
     if (c.path.length >= 2) {
       const owner = c.path[c.path.length - 2]!;
       const member = c.path[c.path.length - 1]!;
-      const en = model.enums.get(owner);
+      const resolvedOwner = resolveBcAssocOwner(model, owner);
+      const en = model.enums.get(resolvedOwner) ?? model.enums.get(owner);
       if (en !== undefined && en.variants.some((v) => v.name === member)) {
         return { sig: { typeParams: [], params: [], ret: name(en.name) }, substEnv: new Map() };
       }
@@ -1427,6 +1464,20 @@ export function builtinSig(
       const member = c.path[c.path.length - 1]!;
       const as = assocFnCandidate(model, owner, member, e.implId);
       if (as !== null) return { sig: as.sig, builtin: null, substEnv: new Map() };
+      if (e.implId !== undefined) {
+        // 模块限定常量/单元变体接收者上的实例方法调用（如 lib.TAU.half()、lib.Mode.Fast.code()）在 borrow_cfg 中降为 opaque 路径；
+        // 按检查器写入的精确 implId 命中对应 self 方法（仍严格全等匹配，绝不退回他 impl）
+        let defaultHit: MethodSig | null = null;
+        for (const list of model.methodSigs.values()) {
+          for (const ms of list) {
+            if (ms.member === member && ms.implId === e.implId && ms.sig.params[0]?.isSelf === true) {
+              if (!ms.viaDefault) return { sig: ms.sig, builtin: null, substEnv: new Map() };
+              if (defaultHit === null) defaultHit = ms;
+            }
+          }
+        }
+        if (defaultHit !== null) return { sig: defaultHit.sig, builtin: null, substEnv: new Map() };
+      }
       const bs = boundMethodSig(model, env, owner, member);
       if (bs !== null) return { sig: bs, builtin: null, substEnv: new Map([["Self", name(owner)]]) };
     }

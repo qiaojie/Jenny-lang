@@ -8,9 +8,9 @@ import type { CoreType, FnSig, ParamMode } from "../../core/types.ts";
 import type { BcArg, BcExpr } from "../borrow_cfg/ir.ts";
 import { isStrongGcCore } from "../gc/gc_ownership.ts";
 import { skip } from "../skip_audit.ts";
-import { autoDeref, GUARD_MUT, GUARD_READ, containsGuard, builtinSig, calleeClosureSig, hasCustomDrop, isExclusiveViewCore, peelNullable } from "../borrow_cfg/types.ts";
+import { autoDeref, GUARD_MUT, GUARD_READ, containsGuard, builtinSig, calleeClosureSig, hasCustomDrop, isExclusiveViewCore, peelNullable, resolveBcAssocOwner } from "../borrow_cfg/types.ts";
 import { emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved } from "../arena/index.ts";
-import { E0106, E0201, E0211, E0220, E0227, isWhole, type EvalExpr, type OwnershipCtx, arenaEmit, err, errGcView, gcInvolves, bindingMatchesLoan, isMutSliceExclusiveBuiltin, isViewTy, isMutDynTy, toDyn, fieldType, placeType, lookup, rootPath, ownMoves, notePlaceFailEdges, noteErasure, claimTemp, noteBuiltinDrops, tyOf, effTyOf, warnGuard, variantPayload } from "./context.ts";
+import { E0106, E0201, E0211, E0220, E0227, E0348, isWhole, type EvalExpr, type OwnershipCtx, arenaEmit, err, errGcView, gcInvolves, bindingMatchesLoan, isMutSliceExclusiveBuiltin, isViewTy, isMutDynTy, toDyn, fieldType, placeType, lookup, rootPath, ownMoves, notePlaceFailEdges, noteErasure, claimTemp, noteBuiltinDrops, tyOf, effTyOf, warnGuard, variantPayload } from "./context.ts";
 import { r4LocalsOf, arenaDomainLocksOfExpr, isFromArenaTrivialObj, absorbDest, callApply, guardSources } from "./origin.ts";
 import { provenNonViewExpr, rejectSameRootValue, checkFrozen, exclusivePlace, ownHitsMutReserve, reserveOriginRoots, ownHitsReserve, reserveConflict, reserveAdd, withCallReserve } from "./freeze.ts";
 import { redundantOwn, consumeInit, ownPlace, alreadyMoved, checkPlaceWritable } from "./move.ts";
@@ -430,6 +430,30 @@ function checkCallModes(ctx: OwnershipCtx, evalExpr: EvalExpr, call: Extract<BcE
       // 接收者经 guard 而方法签名解析不出：接收者权限（mut self / own self）判不了，不能静默放行——记能力缺口（E34 门禁在被接受单元里要求为 0）
       if (target !== null && call.callee.kind === "field" && guardAccess(ctx, target, true) !== null) {
         skip("E0106-guard", "capability", `${call.span.file}:${call.span.startLine} [guard 接收者的方法签名解析不出，接收者权限未判]`);
+      }
+      // F1 / D502 / D506 失败关闭防线：检查器已写入 implId 却找不到对应签名时必须报诊断，绝不静默放行；
+      // 未写 implId 但静态宿主已解析为结构体/枚举时记能力缺口供 E34 审计
+      if (call.callee.kind === "opaque" && call.implId !== undefined) {
+        const label = call.callee.path !== null ? call.callee.path.join(".") : "<assoc>";
+        err(
+          ctx,
+          E0348,
+          call.span,
+          `静态关联调用 \`${label}\` 已选定 impl（${call.implId}）但所有权检查器无法找到对应签名，证明义务无法满足，拒绝静默放行`,
+        );
+      } else if (call.callee.kind === "opaque" && call.callee.path !== null && call.callee.path.length >= 2) {
+        const rawOwner = call.callee.path[call.callee.path.length - 2]!;
+        const resolvedOwner = resolveBcAssocOwner(ctx.in.model, rawOwner);
+        if (
+          ctx.in.model.structs.has(resolvedOwner) ||
+          ctx.in.model.enums.has(resolvedOwner)
+        ) {
+          skip(
+            "ownership/assoc-sig",
+            "capability",
+            `${call.span.file}:${call.span.startLine} [静态类型头 ${rawOwner}.${call.callee.path[call.callee.path.length - 1]!} 的关联函数签名解析不出，模态与视图流未判]`,
+          );
+        }
       }
       if (target !== null) evalExpr(target);
       noteUnknownSigOwnArgs(ctx, call.args);

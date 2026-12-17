@@ -1,0 +1,16 @@
+// case: E0211-N142
+// spec: reference/08_ownership_and_borrowing.md §2（D494 / E01 / W3 锁）：经枚举别名构造元组变体 OV.Yes(a) 载荷漏写 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+enum Op<T> { No, Yes(T) }
+
+type OV = Op<Vec<i64>>
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o: Op<Vec<i64>> = OV.Yes(a)
+  return a[0]
+}

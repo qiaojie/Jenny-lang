@@ -1,0 +1,21 @@
+// case: E0202-N163
+// spec: reference/03_views_and_borrowing.md §2.2（D494 / D502）：经具体别名调用关联函数借出视图，视图存活期间修改宿主容器报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: T }
+
+impl Bx<bool> {
+  pub fn view(v: Vec<i64>) -> []i64 { return v.as_slice() }
+}
+
+type BB = Bx<bool>
+
+pub fn bad() -> isize {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: []i64 = BB.view(v)
+  v.push(2)
+  return s.len()
+}

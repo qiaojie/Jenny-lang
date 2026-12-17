@@ -35,6 +35,7 @@ import {
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import {
   buildAssocTypeIndex,
+  computeImplId,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
   expandAliasWithMap,
@@ -49,7 +50,7 @@ import { operatorOf } from "../../core/operator_attr.ts";
 import { collectUserEqHeadsFromProviders, enumerateImplProviders } from "../../sema/user_eq.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
-import { type ImplEntity, type ImplProvider, implIdOf, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
+import { type ImplEntity, type ImplProvider, implIdOf, normHead, patOfType, patVarsOf, type ImplPat, patBucket, matchPat, unifyPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
 import { BUILTIN_HOSTS, OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
@@ -121,6 +122,8 @@ export interface DeclIndex {
   readonly constMethodBodies: ReadonlyMap<string, FnDecl>;
   /** S3-Spin-3：固有 impl const fn 对应的外层 ImplDecl（用于泛型 impl<T> 调用点代入） */
   readonly constMethodImpls: ReadonlyMap<string, ImplDecl>;
+  /** F2 / D504：固有 impl const fn 实现体按方法名分组列表（供完整目标类型精确选 impl） */
+  readonly implConstMethods: ReadonlyMap<string, readonly { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>;
   /** S3-Spin-3：跨模块依赖 .jn 私有 const 声明表（仅在求值该依赖模块 const fn 体时按 DeclKey 查找，不泄漏到 idx.constDecls） */
   readonly constPrivateConsts: ReadonlyMap<string, ConstDecl>;
   /** S3-Spin-3：合并 .jni 与 .jn 的结构体 invariant 表达式表（键为结构体唯一名） */
@@ -186,6 +189,7 @@ export function buildIndex(
   const constFnBodies = new Map<string, FnDecl>();
   const constMethodBodies = new Map<string, FnDecl>();
   const constMethodImpls = new Map<string, ImplDecl>();
+  const implConstMethods = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>();
   const constPrivateConsts = new Map<string, ConstDecl>();
   const mergedStructInvariants = new Map<string, Expr[]>();
   const constPrivateStructs = new Map<string, StructDecl>();
@@ -257,6 +261,7 @@ export function buildIndex(
     constFnBodies,
     constMethodBodies,
     constMethodImpls,
+    implConstMethods,
     constPrivateConsts,
     mergedStructInvariants,
     constPrivateStructs,
@@ -408,6 +413,7 @@ export function buildIndex(
   // S3-Spin-3：收集 const fn 实现体、固有 impl const 方法体、跨模块 .jn 私有常量/类型与合并后的结构体 invariant
   {
     const seenInvStructs = new Set<object>();
+    const seenConstMethodIdx = new Map<string, { readonly list: { impl: ImplDecl; fn: FnDecl; hostKey: string }[]; readonly idx: number; readonly fromJni: boolean }>();
     for (const f of constSourceFiles) {
       const isExtraImpl = !files.includes(f);
       for (const d of f.items) {
@@ -455,6 +461,19 @@ export function buildIndex(
               if (!constMethodBodies.has(mk)) {
                 constMethodBodies.set(mk, m);
                 constMethodImpls.set(mk, d);
+              }
+              const cmKey = `${computeImplId(d, { typeAliases: idx.typeAliases, boundAliasCtx, targetPtrBytes })}#${m.name}`;
+              const fromJni = f.span.file.endsWith(".jni");
+              const prevCm = seenConstMethodIdx.get(cmKey);
+              if (prevCm === undefined) {
+                const list = implConstMethods.get(m.name) ?? [];
+                const idxPos = list.length;
+                list.push({ impl: d, fn: m, hostKey: owner });
+                implConstMethods.set(m.name, list);
+                seenConstMethodIdx.set(cmKey, { list, idx: idxPos, fromJni });
+              } else if (prevCm.fromJni && !fromJni) {
+                prevCm.list[prevCm.idx] = { impl: d, fn: m, hostKey: owner };
+                seenConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, fromJni: false });
               }
             } else if (m.kind === "ConstDecl" && isExtraImpl) {
               const mk = `${owner}.${m.name}`;
@@ -662,6 +681,196 @@ export function pickProvider(
   if (hits.length === 0) return null;
   const pick = hits.filter((h) => !h.prov.viaDefault)[0] ?? hits[0]!;
   return { prov: pick.prov, theta: pick.env };
+}
+
+/** 静态类型头解析结果（D494 / D454 唯一真值源）：保留值别名展开后的完整具体类型实参或泛型别名模板 */
+export interface ResolvedTypeHost {
+  /** 底层名义宿主唯一名（用于 struct / enum / trait / builtin / scalar / typeParam 查表） */
+  readonly host: string;
+  /** 非泛型值别名展开后的完整具体目标类型（如 `type B = Bx<bool>` → `Bx<bool>`）；裸头或带自由形参的泛型别名时为 null */
+  readonly exactType: TypeExpr | null;
+  /** 裸用泛型值别名（如 `type IntPair<T> = Pair<i64, T>`）展开后的模板类型与自由形参表 */
+  readonly genericAlias: {
+    readonly template: TypeExpr;
+    readonly typeParams: readonly TypeParam[];
+  } | null;
+}
+
+/**
+ * 静态类型头唯一解析入口（关闭 D494 / D454）：
+ * - 类型集别名与约束别名不展开（仍由调用方报 E0343）；
+ * - 非泛型单目标值别名（含多级嵌套与泛型别名实例化，如 `type MyBx<U> = Bx<U>; type B = MyBx<bool>`）展开为完整 `exactType`；
+ * - 泛型单目标值别名（如 `type IntPair<T> = Pair<i64, T>`）保留 `genericAlias` 模板供目标合一过滤；
+ * - 非别名裸头返回 `{ host: rawName, exactType: null, genericAlias: null }`。
+ */
+export function resolveTypeHostOfIndex(idx: DeclIndex, rawName: string): ResolvedTypeHost {
+  if (idx.typeSets.has(rawName) || idx.boundAliases.has(rawName)) {
+    return { host: rawName, exactType: null, genericAlias: null };
+  }
+  const al = idx.typeAliases.get(rawName);
+  if (al === undefined || al.targets.length !== 1) {
+    return { host: rawName, exactType: null, genericAlias: null };
+  }
+  const expanded = expandAliasWithMap(al.targets[0]!, idx.typeAliases, new Set([rawName]));
+  const host =
+    expanded.kind === "TypeName"
+      ? nomName(expanded)
+      : expanded.kind === "TypeSlice"
+        ? (expanded.mutable ? "mut []T" : "[]T")
+        : expanded.kind === "TypeArray"
+          ? "[N]T"
+          : rawName;
+  if (al.typeParams.length === 0) {
+    return { host, exactType: expanded, genericAlias: null };
+  }
+  const tpNames = new Set(al.typeParams.map((tp) => tp.name));
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const gaPat = patOfType(expanded, tpNames, idx.typeAliases, undefined, undefined, pb, idx.typeQueryContext.evalConstInt);
+  if (patVarsOf(gaPat).size === 0) {
+    return { host, exactType: expanded, genericAlias: null };
+  }
+  return { host, exactType: null, genericAlias: { template: expanded, typeParams: al.typeParams } };
+}
+
+export type StaticAssocConstHit =
+  | { readonly kind: "impl"; readonly entity: ImplEntity; readonly decl: ConstDecl; readonly theta: ReadonlyMap<string, TypeExpr> }
+  | { readonly kind: "ambiguous"; readonly hits: readonly { readonly entity: ImplEntity; readonly decl: ConstDecl; readonly theta: ReadonlyMap<string, TypeExpr> }[] }
+  | { readonly kind: "struct_body"; readonly decl: ConstDecl }
+  | { readonly kind: "missing" };
+
+/**
+ * 静态类型头关联常量唯一解析入口（关闭 D494）：
+ * - `exactType !== null` 时严格按完整目标类型经 `matchPat` 匹配固有 `impl` 常量，无匹配时只查结构体体常量，严禁回退按裸名建键的扁平 `idx.constDecls`；
+ * - `genericAlias !== null` 时按模板经 `unifyPat` 过滤候选；
+ * - 裸头保持原有按宿主分桶匹配语义。
+ */
+export function resolveStaticAssocConst(
+  idx: DeclIndex,
+  resolvedHost: ResolvedTypeHost,
+  memberName: string,
+): StaticAssocConstHit {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const evc = idx.typeQueryContext.evalConstInt;
+  const allImplConsts = (idx.implConsts.get(memberName) ?? []).filter((cp) => cp.entity.trait === null);
+
+  if (resolvedHost.exactType !== null) {
+    const exact = resolvedHost.exactType;
+    const hits: { entity: ImplEntity; decl: ConstDecl; theta: ReadonlyMap<string, TypeExpr> }[] = [];
+    for (const cp of allImplConsts) {
+      const theta = new Map<string, TypeExpr>();
+      if (matchPat(cp.entity.target, exact, theta, new Set(cp.entity.tps), idx.typeAliases, pb, evc)) {
+        hits.push({ entity: cp.entity, decl: cp.decl, theta });
+      }
+    }
+    if (hits.length > 1) return { kind: "ambiguous", hits };
+    if (hits.length === 1) {
+      const h = hits[0]!;
+      return { kind: "impl", entity: h.entity, decl: h.decl, theta: h.theta };
+    }
+    const stDecl = idx.structs.get(resolvedHost.host);
+    const bodyConst = stDecl?.members.find((m): m is ConstDecl => m.kind === "ConstDecl" && m.name === memberName);
+    if (bodyConst !== undefined) return { kind: "struct_body", decl: bodyConst };
+    return { kind: "missing" };
+  }
+
+  if (resolvedHost.genericAlias !== null) {
+    const ga = resolvedHost.genericAlias;
+    const gaPat = patOfType(ga.template, new Set(ga.typeParams.map((tp) => tp.name)), idx.typeAliases, undefined, undefined, pb, evc);
+    const hits = allImplConsts
+      .filter((cp) => unifyPat(cp.entity.target, gaPat, new Map()))
+      .map((cp) => ({ entity: cp.entity, decl: cp.decl, theta: new Map<string, TypeExpr>() as ReadonlyMap<string, TypeExpr> }));
+    if (hits.length > 1) return { kind: "ambiguous", hits };
+    if (hits.length === 1) {
+      const h = hits[0]!;
+      return { kind: "impl", entity: h.entity, decl: h.decl, theta: h.theta };
+    }
+    const stDecl = idx.structs.get(resolvedHost.host);
+    const bodyConst = stDecl?.members.find((m): m is ConstDecl => m.kind === "ConstDecl" && m.name === memberName);
+    if (bodyConst !== undefined) return { kind: "struct_body", decl: bodyConst };
+    return { kind: "missing" };
+  }
+
+  const hb = normHead(resolvedHost.host, pb);
+  const kc = allImplConsts.filter((cp) => cp.entity.head === hb);
+  if (kc.length > 1) {
+    return {
+      kind: "ambiguous",
+      hits: kc.map((cp) => ({ entity: cp.entity, decl: cp.decl, theta: new Map<string, TypeExpr>() })),
+    };
+  }
+  if (kc.length === 1) {
+    const h = kc[0]!;
+    return { kind: "impl", entity: h.entity, decl: h.decl, theta: new Map() };
+  }
+  const flatDecl = idx.constDecls.get(`${resolvedHost.host}.${memberName}`);
+  if (flatDecl !== undefined) return { kind: "struct_body", decl: flatDecl };
+  return { kind: "missing" };
+}
+
+/**
+ * 静态类型头关联函数提供者唯一筛选入口（关闭 D494 / D454）：
+ * 按完整 `exactType` 经 `matchPat` 精确筛选并收集 `theta`（或按 `genericAlias` 经 `unifyPat` 过滤，或裸头分桶），按 `entity.id` 去重。
+ */
+export function filterStaticAssocProviders(
+  idx: DeclIndex,
+  resolvedHost: ResolvedTypeHost,
+  memberName: string,
+  opts?: { readonly includeDefaults?: boolean },
+): readonly { readonly prov: ImplProvider; readonly theta: ReadonlyMap<string, TypeExpr> }[] {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const evc = idx.typeQueryContext.evalConstInt;
+  const includeDefaults = opts?.includeDefaults === true;
+
+  const bucket =
+    resolvedHost.exactType !== null
+      ? recvBucketOf(resolvedHost.exactType, idx.typeAliases, pb)
+      : resolvedHost.genericAlias !== null
+        ? recvBucketOf(resolvedHost.genericAlias.template, idx.typeAliases, pb)
+        : normHead(resolvedHost.host, pb);
+
+  const rawProvs = [
+    ...(bucket !== null ? (idx.memberCands.get(`${bucket}.${memberName}`) ?? []) : []),
+    ...(idx.memberCands.get(`*.${memberName}`) ?? []),
+  ];
+  const staticProvs = rawProvs.filter(
+    (p) => (includeDefaults || !p.viaDefault) && !p.fn.params.some((pp) => pp.isSelf),
+  );
+
+  const seenIds = new Set<number>();
+  const out: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> }[] = [];
+
+  if (resolvedHost.exactType !== null) {
+    const exact = resolvedHost.exactType;
+    for (const p of staticProvs) {
+      if (seenIds.has(p.entity.id)) continue;
+      const theta = new Map<string, TypeExpr>();
+      if (matchPat(p.entity.target, exact, theta, new Set(p.entity.tps), idx.typeAliases, pb, evc)) {
+        seenIds.add(p.entity.id);
+        out.push({ prov: p, theta });
+      }
+    }
+    return out;
+  }
+
+  if (resolvedHost.genericAlias !== null) {
+    const ga = resolvedHost.genericAlias;
+    const gaPat = patOfType(ga.template, new Set(ga.typeParams.map((tp) => tp.name)), idx.typeAliases, undefined, undefined, pb, evc);
+    for (const p of staticProvs) {
+      if (seenIds.has(p.entity.id)) continue;
+      if (unifyPat(p.entity.target, gaPat, new Map())) {
+        seenIds.add(p.entity.id);
+        out.push({ prov: p, theta: new Map() });
+      }
+    }
+    return out;
+  }
+
+  for (const p of staticProvs) {
+    if (seenIds.has(p.entity.id)) continue;
+    seenIds.add(p.entity.id);
+    out.push({ prov: p, theta: new Map() });
+  }
+  return out;
 }
 
 /**

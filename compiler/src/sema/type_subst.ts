@@ -5,6 +5,8 @@
 // ============================================================================
 
 import {
+  NON_CHILD_KEYS,
+  SYNTAX_MARK_KEYS,
   lastTypeArgs,
   moduleKeyOf,
   type AssocTypeBinding,
@@ -30,6 +32,7 @@ import {
 import { hostOfImpl, isDropHook } from "../core/drop_hook.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import {
+  canonImplBoundsSuffix,
   expandAssocTypeBounds,
   expandTraitSupertraits,
   expandTypeParamConstraints,
@@ -2060,4 +2063,109 @@ export function resolveEffectiveFnContracts(
     }
   }
   return inherited.length === 0 ? implContracts : [...implContracts, ...inherited];
+}
+
+export interface ComputeImplIdOptions {
+  readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
+  readonly boundAliasCtx?: BoundAliasContext;
+  readonly targetPtrBytes?: 4 | 8;
+  readonly evalConstInt?: (e: Expr) => number | null;
+  readonly knownName?: (name: string) => boolean;
+}
+
+/**
+ * 与 `decl_check/impl_pat.ts#implIdOf` 同口径的 `implId` 序列化（中立层，零 `verify/` 依赖，供 C99 等后端直接复用检查器写入的 `e.inst.call.implId`）。
+ */
+export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): string {
+  const aliases = opts?.typeAliases ?? new Map<string, TypeAliasDecl>();
+  const ptrBytes = opts?.targetPtrBytes ?? 8;
+  const evalConstInt = opts?.evalConstInt;
+  const known = opts?.knownName;
+  const tpNames = new Set(impl.typeParams.map((tp) => tp.name));
+  const normHead = (n: string): string =>
+    n === "isize" ? (ptrBytes === 4 ? "i32" : "i64") : n === "usize" ? (ptrBytes === 4 ? "u32" : "u64") : n;
+  const asVar = (n: string): boolean => tpNames.has(n) || (known !== undefined && !known(n));
+
+  const astKeyOf = (v: unknown): string => {
+    if (v === null || v === undefined) return "null";
+    if (typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return `[${v.map(astKeyOf).join(",")}]`;
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k))
+      .sort()
+      .map((k) => `${k}:${astKeyOf(o[k])}`)
+      .join(",")}}`;
+  };
+
+  const serConstArg = (a: Extract<TypeExpr, { kind: "TypeConstArg" }>): string => {
+    const x = a.expr;
+    if (x.kind === "IdentExpr" && tpNames.has(x.name)) return `#${x.name}`;
+    if (evalConstInt !== undefined) {
+      const ev = evalConstInt(x);
+      if (ev !== null) return `##${ev}`;
+    }
+    if (x.kind === "LiteralExpr") {
+      const iv = intLitValue(x.value);
+      return `##${iv !== null ? iv.toString() : x.value}`;
+    }
+    if (x.kind === "IdentExpr") return `#${x.name}`;
+    return `#expr:${astKeyOf(x)}`;
+  };
+
+  const serArrayLen = (x: Extract<TypeExpr, { kind: "TypeArray" }>): string => {
+    const lenIdent = x.lenExpr === undefined ? x.len : x.lenExpr.kind === "IdentExpr" ? x.lenExpr.name : null;
+    if (
+      lenIdent !== null &&
+      (tpNames.has(lenIdent) || (known !== undefined && /^[A-Za-z_]/.test(lenIdent) && !known(lenIdent)))
+    ) {
+      return lenIdent;
+    }
+    if (x.lenExpr !== undefined) {
+      if (evalConstInt !== undefined) {
+        const ev = evalConstInt(x.lenExpr);
+        if (ev !== null) return String(ev);
+      }
+      if (x.lenExpr.kind === "LiteralExpr") {
+        const iv = intLitValue(x.lenExpr.value);
+        if (iv !== null) return iv.toString();
+      }
+      return `expr:${astKeyOf(x.lenExpr)}`;
+    }
+    const iv = intLitValue(x.len);
+    return iv !== null ? iv.toString() : x.len;
+  };
+
+  const serType = (t: TypeExpr): string => {
+    const x = expandAliasWithMap(t, aliases);
+    switch (x.kind) {
+      case "TypeName": {
+        const n = nomName(x);
+        const args = lastTypeArgs(x);
+        if (args.length === 0 && asVar(n)) return `?${n}`;
+        const hn = normHead(n);
+        if (args.length === 0) return hn;
+        const sa = args.map((a) => (a.kind === "TypeConstArg" ? serConstArg(a) : serType(a)));
+        return `${hn}<${sa.join(",")}>`;
+      }
+      case "TypeArray":
+        return `[${serArrayLen(x)}]${serType(x.elem)}`;
+      case "TypeSlice":
+        return `${x.mutable ? "mut " : ""}[]${serType(x.elem)}`;
+      case "TypeTuple":
+        return `(${x.items.map(serType).join(",")})`;
+      case "TypeNullable":
+        return `${serType(x.inner)}?`;
+      case "TypeRef":
+        return `${x.ctor}${x.params.length > 0 ? `(${x.params.join(",")})` : ""} ${serType(x.inner)}`;
+      case "TypeFn":
+        return `fn(${x.params.map(serType).join(",")})->${x.ret !== null ? serType(x.ret.type) : "void"}`;
+      default:
+        return `~${astKeyOf(x)}`;
+    }
+  };
+
+  const trait = impl.forType !== null ? nomName(impl.target) : "";
+  const target = resolveImplTargetType(impl, aliases);
+  return `${trait}|${serType(target)}${canonImplBoundsSuffix(impl, opts?.boundAliasCtx)}`;
 }

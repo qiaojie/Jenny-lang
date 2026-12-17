@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261216-baseline-d494-d495-d496",
+  "seed_range": [
+    862887000,
+    862888000
+  ],
+  "allocations": [
+    {
+      "seed": 862887000,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-17T02:56:00Z"
+    },
+    {
+      "seed": 862887001,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T03:55:08.260Z"
+    },
+    {
+      "seed": 862887002,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T03:56:13.013Z"
+    },
+    {
+      "seed": 862887003,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T05:45:09.914Z"
+    },
+    {
+      "seed": 862887004,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T05:46:13.202Z"
+    },
+    {
+      "seed": 862887005,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T07:31:18.181Z"
+    },
+    {
+      "seed": 862887006,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T07:34:56.050Z"
+    },
+    {
+      "seed": 862887007,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T10:13:29.434Z"
+    },
+    {
+      "seed": 862887008,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T10:14:20.055Z"
+    }
+  ]
+}

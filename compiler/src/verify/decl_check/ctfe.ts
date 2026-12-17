@@ -10,6 +10,7 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  lastTypeArgs,
   NON_CHILD_KEYS,
   typeChildren,
 } from "../../core/ast.ts";
@@ -33,15 +34,19 @@ import { E0344, E0342, E0343, E0346, E0355 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
 import {
+  computeImplId,
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
+  expandAliasWithMap,
   intLitValue,
   isAbstractAssocProj,
+  pickMatchingImplDecl,
   resolveImplTargetType,
   substTypeParamsStatic,
 } from "../../sema/type_subst.ts";
 import { SCALARS, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
-import { resolveAssocChain } from "./decl_index.ts";
+import { implIdOf } from "./impl_pat.ts";
+import { pickProvider, resolveAssocChain, resolveStaticAssocConst } from "./decl_index.ts";
 import {
   expandTypeAlias,
   type ConstVal,
@@ -49,6 +54,7 @@ import {
   diag,
   effect,
   errReportedAt,
+  resolveTypeHost,
   scalarOfResolved,
   hostNameOf,
   uOf,
@@ -266,10 +272,21 @@ function makeDeclConstEvalEnv(
         hostNameOf(dc, target) ??
         (target.kind === "FieldExpr" && target.declKey !== undefined ? unameOfKey(target.declKey) : null);
       if (hostRaw === null) return null;
-      const host = resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
-      const assocKey = `${host}.${memberName}`;
-      const d = dc.in.idx.constDecls.get(assocKey) ?? dc.in.idx.constPrivateConsts.get(assocKey);
-      return d !== undefined ? { cycleKey: assocKey, decl: d } : null;
+      const resolvedHost = resolveTypeHost(dc, hostRaw);
+      const hit = resolveStaticAssocConst(dc.in.idx, resolvedHost, memberName);
+      if (hit.kind === "impl") {
+        return { cycleKey: `${implIdOf(hit.entity)}#${memberName}`, decl: hit.decl };
+      }
+      if (hit.kind === "struct_body") {
+        return { cycleKey: `${resolvedHost.host}.${memberName}`, decl: hit.decl };
+      }
+      if (resolvedHost.exactType === null && resolvedHost.genericAlias === null) {
+        const host = resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
+        const assocKey = `${host}.${memberName}`;
+        const d = dc.in.idx.constPrivateConsts.get(assocKey);
+        return d !== undefined ? { cycleKey: assocKey, decl: d } : null;
+      }
+      return null;
     },
     lookupConstFn: (declKey, bareName) => {
       const key = declKey !== undefined ? unameOfKey(declKey) : bareName;
@@ -285,9 +302,65 @@ function makeDeclConstEvalEnv(
       }
       return null;
     },
-    lookupConstMethod: (hostKey, methodName) => {
+    lookupConstMethod: (hostKey, methodName, hostType) => {
       const effHost = resolveConstHostAlias(hostKey, dc.in.idx.typeAliases);
       const uHost = unameOfKey(effHost);
+      const implList = dc.in.idx.implConstMethods.get(methodName) ?? [];
+      if (hostType !== null && hostType !== undefined) {
+        const exactTy = expandAliasWithMap(hostType, dc.in.idx.typeAliases);
+        const matched = pickMatchingImplDecl(implList, exactTy, {
+          typeAliases: dc.in.idx.typeAliases,
+          targetPtrBytes: pb,
+          evalConstInt: dc.in.idx.typeQueryContext.evalConstInt,
+          strictMatch: true,
+        });
+        if (matched !== undefined) {
+          return {
+            cycleKey: `method:${matched.hostKey}#${methodName}@${matched.impl.span.startLine}`,
+            decl: matched.fn,
+            isConst: true,
+            hostKey: matched.hostKey,
+            implTypeParams: matched.impl.typeParams,
+          };
+        }
+        const provHit = pickProvider(dc.in.idx, { kind: "member", name: methodName }, exactTy);
+        if (provHit !== null) {
+          const ent = provHit.prov.entity;
+          return {
+            cycleKey: `method:${implIdOf(ent)}#${methodName}`,
+            decl: provHit.prov.fn,
+            isConst: ent.trait === null && provHit.prov.fn.isConst === true,
+            hostKey: uHost,
+            implTypeParams: ent.trait === null ? ent.decl.typeParams : undefined,
+          };
+        }
+        const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
+        if (isInstantiated) return null;
+      }
+      if (implList.length > 0) {
+        const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
+        const bodyDecls = new Set(
+          hostEntries.map((x) =>
+            computeImplId(x.impl, {
+              typeAliases: dc.in.idx.typeAliases,
+              boundAliasCtx: dc.in.idx.boundAliasCtx,
+              targetPtrBytes: pb,
+              evalConstInt: dc.in.idx.typeQueryContext.evalConstInt,
+            }),
+          ),
+        );
+        if (bodyDecls.size > 1) return null;
+        if (hostEntries.length >= 1) {
+          const hit = hostEntries[0]!;
+          return {
+            cycleKey: `method:${hit.hostKey}#${methodName}@${hit.impl.span.startLine}`,
+            decl: hit.fn,
+            isConst: true,
+            hostKey: hit.hostKey,
+            implTypeParams: hit.impl.typeParams,
+          };
+        }
+      }
       const mk = `${uHost}.${methodName}`;
       const bodyM = dc.in.idx.constMethodBodies.get(mk) ?? dc.in.idx.constMethodBodies.get(`${effHost}.${methodName}`);
       if (bodyM !== undefined) {
@@ -367,15 +440,14 @@ function makeDeclConstEvalEnv(
   };
 }
 
-export function evalConstDeclByKey(
+export function evalConstDecl(
   dc: DeclCheckCtx,
   key: string,
+  decl: ConstDecl,
   visiting: Set<string>,
   emitDiag: boolean,
 ): ConstVal | null {
   if (dc.cache.constValCache.has(key)) return dc.cache.constValCache.get(key)!;
-  const decl = dc.in.idx.constDecls.get(key);
-  if (decl === undefined) return null;
   if (visiting.has(key)) {
     if (emitDiag && !dc.ledger.reportedConstCycles.has(key)) {
       effect(() => {
@@ -393,6 +465,18 @@ export function evalConstDeclByKey(
     commitConstVal(dc, decl, val);
   }
   return val;
+}
+
+export function evalConstDeclByKey(
+  dc: DeclCheckCtx,
+  key: string,
+  visiting: Set<string>,
+  emitDiag: boolean,
+): ConstVal | null {
+  if (dc.cache.constValCache.has(key)) return dc.cache.constValCache.get(key)!;
+  const decl = dc.in.idx.constDecls.get(key);
+  if (decl === undefined) return null;
+  return evalConstDecl(dc, key, decl, visiting, emitDiag);
 }
 
 export function evalConstVal(
@@ -689,7 +773,7 @@ export const verifyConstDecl = (dc: DeclCheckCtx, key: string, d: ConstDecl): vo
     );
     return;
   }
-  evalConstDeclByKey(dc, key, new Set(), true);
+  evalConstDecl(dc, key, d, new Set(), true);
 };
 
 /** S2.1b-3 复验 B3：数组构造头的长度求值——可求值归一十进制原文，求不出返回 null */
@@ -1060,18 +1144,29 @@ export function checkConstDecls(dc: DeclCheckCtx): void {
         if (m.kind === "ConstDecl") verifyConstDecl(dc, `${uOf(dc, d.name)}.${m.name}`, m);
       }
     } else if (d.kind === "ImplDecl") {
-      // D396 / FC-20：与 decl_index.ts 同源经 resolveImplTargetType 展开别名后再校验关联常量
+      // D396 / FC-20 + D494：两不相交 impl 的同名关联常量各自按唯一 implId#name 建缓存键并直接求值，防扁平 constDecls 互相覆盖
+      const ent = dc.in.idx.implEntities.find((e) => e.decl === d);
       const ownerT = resolveImplTargetType(d, dc.in.idx.typeAliases);
       const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : nomName(d.target);
       for (const m of d.members) {
-        if (m.kind === "ConstDecl") verifyConstDecl(dc, `${owner}.${m.name}`, m);
+        if (m.kind === "ConstDecl") {
+          const cacheKey = ent !== undefined ? `${implIdOf(ent)}#${m.name}` : `${owner}.${m.name}`;
+          verifyConstDecl(dc, cacheKey, m);
+        }
       }
     }
   }
-  // S3-Spin-3：对配对蓝图及导入依赖模块的 ConstDecl 静默补齐 constVal 折叠（供双后端零运行期调用直接回填）
+  // S3-Spin-3：对配对蓝图及导入依赖模块的 ConstDecl（含全部不相交 impl 常量）静默补齐 constVal 折叠（供双后端零运行期调用直接回填）
   for (const [key, decl] of dc.in.idx.constDecls) {
     if (decl.constVal === undefined && isLiftableConstType(dc, decl.type)) {
-      evalConstDeclByKey(dc, key, new Set(), false);
+      evalConstDecl(dc, key, decl, new Set(), false);
+    }
+  }
+  for (const [name, list] of dc.in.idx.implConsts) {
+    for (const cp of list) {
+      if (cp.decl.constVal === undefined && isLiftableConstType(dc, cp.decl.type)) {
+        evalConstDecl(dc, `${implIdOf(cp.entity)}#${name}`, cp.decl, new Set(), false);
+      }
     }
   }
 }

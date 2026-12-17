@@ -1,0 +1,15 @@
+// case: E0207-N98
+// spec: reference/03_views_and_borrowing.md §3.3（D507 / E02）：经枚举别名构造带视图载荷的变体 OV.Yes(a.as_slice()) 逃逸返回报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+enum Op<T> { No, Yes(T) }
+
+type OV = Op<[]i64>
+
+pub fn bad() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return OV.Yes(a.as_slice())
+}

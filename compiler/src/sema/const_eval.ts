@@ -33,6 +33,7 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  lastTypeArgs,
   moduleKeyOf,
 } from "../core/ast.ts";
 import {
@@ -50,7 +51,14 @@ import {
   isBuiltinConstMethod,
 } from "./const_eval_builtins.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
-import { expandAliasWithMap, intLitValue, resolveImplTargetType, substTypeParamsStatic } from "./type_subst.ts";
+import {
+  computeImplId,
+  expandAliasWithMap,
+  intLitValue,
+  pickMatchingImplDecl,
+  resolveImplTargetType,
+  substTypeParamsStatic,
+} from "./type_subst.ts";
 
 function substTypeMap(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr>): TypeExpr {
   if (subst.size === 0) return t;
@@ -545,6 +553,13 @@ export interface ConstIntIndex {
   readonly assocConstsByKey: ReadonlyMap<string, ConstDecl>;
   /** 短宿主名.成员 → 唯一声明；多宿主短名冲突时记为 null（失败关闭） */
   readonly assocConstsByShort: ReadonlyMap<string, ConstDecl | null>;
+  /** D494：仅结构体体声明的关联常量（不含 impl 常量，供具体别名未命中 impl 时精确查体常量） */
+  readonly structBodyAssocConstsByKey: ReadonlyMap<string, ConstDecl>;
+  readonly structBodyAssocConstsByShort: ReadonlyMap<string, ConstDecl | null>;
+  /** D494：固有 impl 关联常量按成员名分组列表（供完整目标类型精确匹配，防两不相交 impl 互相覆盖） */
+  readonly implAssocConsts: ReadonlyMap<string, readonly { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>;
+  /** D494/F2：固有 impl const fn 方法按方法名分组列表（供完整目标类型精确匹配） */
+  readonly implConstMethods: ReadonlyMap<string, readonly { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>;
   readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
   /** S3-Spin-3：顶层 const fn（优先 .jn 带体实现） */
   readonly topConstFnsByKey: ReadonlyMap<string, FnDecl>;
@@ -583,6 +598,12 @@ export function buildConstIntIndex(
   const assocConstsByKey = new Map<string, ConstDecl>();
   const assocConstsByShort = new Map<string, ConstDecl | null>();
   const assocShortOwner = new Map<string, string>();
+  const structBodyAssocConstsByKey = new Map<string, ConstDecl>();
+  const structBodyAssocConstsByShort = new Map<string, ConstDecl | null>();
+  const structBodyShortOwner = new Map<string, string>();
+  const implAssocConsts = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>();
+  const implConstMethods = new Map<string, { impl: ImplDecl; fn: FnDecl; hostKey: string }[]>();
+  const seenImplConstMethodIdx = new Map<string, { readonly list: { impl: ImplDecl; fn: FnDecl; hostKey: string }[]; readonly idx: number; readonly hasBody: boolean }>();
 
   const topConstFnsByKey = new Map<string, FnDecl>();
   const topConstFnsByBare = new Map<string, FnDecl | null>();
@@ -727,6 +748,21 @@ export function buildConstIntIndex(
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
             registerAssoc(hostKey, rawHostKey, item.name, m, isImplFile);
+            const k1 = `${hostKey}.${m.name}`;
+            if (!structBodyAssocConstsByKey.has(k1) || isImplFile) structBodyAssocConstsByKey.set(k1, m);
+            if (!structBodyAssocConstsByKey.has(`${rawHostKey}.${m.name}`) || isImplFile) {
+              structBodyAssocConstsByKey.set(`${rawHostKey}.${m.name}`, m);
+            }
+            const kShort = `${item.name}.${m.name}`;
+            const prevBodyOwner = structBodyShortOwner.get(kShort);
+            if (prevBodyOwner === undefined) {
+              structBodyShortOwner.set(kShort, hostKey);
+              structBodyAssocConstsByShort.set(kShort, m);
+            } else if (prevBodyOwner === hostKey) {
+              if (isImplFile) structBodyAssocConstsByShort.set(kShort, m);
+            } else {
+              structBodyAssocConstsByShort.set(kShort, null);
+            }
           }
         }
       } else if (item.kind === "EnumDecl") {
@@ -754,9 +790,28 @@ export function buildConstIntIndex(
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
             registerAssoc(hostKey, rawHostKey, shortHost, m, isImplFile);
+            if (item.forType === null) {
+              const list = implAssocConsts.get(m.name) ?? [];
+              if (isImplFile) list.unshift({ impl: item, decl: m });
+              else list.push({ impl: item, decl: m });
+              implAssocConsts.set(m.name, list);
+            }
           } else if (m.kind === "FnDecl") {
             if (m.isConst === true && item.forType === null) {
               registerConstMethod(hostKey, rawHostKey, shortHost, m, item.typeParams);
+              const cmKey = `${computeImplId(item, { typeAliases })}#${m.name}`;
+              const hasBody = m.body !== null;
+              const prevCm = seenImplConstMethodIdx.get(cmKey);
+              if (prevCm === undefined) {
+                const mList = implConstMethods.get(m.name) ?? [];
+                const idxPos = mList.length;
+                mList.push({ impl: item, fn: m, hostKey });
+                implConstMethods.set(m.name, mList);
+                seenImplConstMethodIdx.set(cmKey, { list: mList, idx: idxPos, hasBody });
+              } else if (!prevCm.hasBody && hasBody) {
+                prevCm.list[prevCm.idx] = { impl: item, fn: m, hostKey };
+                seenImplConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, hasBody: true });
+              }
             }
             if (m.attrs.some((a) => a.name === "operator" && a.args.some((x) => x.kind === "string" && x.text === "==")) && m.params.length === 2) {
               explicitEqTypes.add(hostKey);
@@ -772,6 +827,10 @@ export function buildConstIntIndex(
     topConstsByBare,
     assocConstsByKey,
     assocConstsByShort,
+    structBodyAssocConstsByKey,
+    structBodyAssocConstsByShort,
+    implAssocConsts,
+    implConstMethods,
     typeAliases,
     topConstFnsByKey,
     topConstFnsByBare,
@@ -856,6 +915,30 @@ export function makeConstEvalEnvFromIndex(
       return h !== null ? h.effHost : null;
     },
     lookupAssocConst: (target, memberName) => {
+      const raw = extractRawHostKey(target);
+      if (raw === null) return null;
+      const rawUkey = unameOfKey(raw.key);
+      const rawAlias =
+        index.typeAliases.get(rawUkey) ??
+        index.typeAliases.get(raw.key);
+      if (rawAlias !== undefined && rawAlias.typeParams.length === 0 && rawAlias.targets.length === 1) {
+        const exactTy = expandAliasWithMap(rawAlias.targets[0]!, index.typeAliases, new Set([rawUkey, raw.key]));
+        const implList = index.implAssocConsts.get(memberName) ?? [];
+        const matched = pickMatchingImplDecl(implList, exactTy, {
+          typeAliases: index.typeAliases,
+          targetPtrBytes,
+          strictMatch: true,
+        });
+        if (matched !== undefined) {
+          return { cycleKey: `assoc:${rawUkey}#${memberName}`, decl: matched.decl };
+        }
+        const hostName = exactTy.kind === "TypeName" ? nomName(exactTy) : rawUkey;
+        const bodyDecl =
+          index.structBodyAssocConstsByKey.get(`${hostName}.${memberName}`) ??
+          (!raw.stamped ? (index.structBodyAssocConstsByShort.get(`${hostName}.${memberName}`) ?? undefined) : undefined);
+        if (bodyDecl !== undefined) return { cycleKey: `assoc:${hostName}.${memberName}`, decl: bodyDecl };
+        return null;
+      }
       const h = resolveHostKeyExpanded(target);
       if (h === null) return null;
       const kEff = `${h.effHost}.${memberName}`;
@@ -877,9 +960,48 @@ export function makeConstEvalEnvFromIndex(
       if (decl === undefined || decl === null) return null;
       return { cycleKey: `fn:${bareName}`, decl, isConst: decl.isConst === true };
     },
-    lookupConstMethod: (hostKey, methodName) => {
+    lookupConstMethod: (hostKey, methodName, hostType) => {
       const effHost = resolveConstHostAlias(hostKey, index.typeAliases);
       const uHost = unameOfKey(effHost);
+      const implList = index.implConstMethods.get(methodName) ?? [];
+      if (hostType !== null && hostType !== undefined) {
+        const exactTy = expandAliasWithMap(hostType, index.typeAliases);
+        const matched = pickMatchingImplDecl(implList, exactTy, {
+          typeAliases: index.typeAliases,
+          targetPtrBytes,
+          strictMatch: true,
+        });
+        if (matched !== undefined) {
+          return {
+            cycleKey: `method:${matched.hostKey}#${methodName}@${matched.impl.span.startLine}`,
+            decl: matched.fn,
+            isConst: matched.fn.isConst === true,
+            hostKey: matched.hostKey,
+            implTypeParams: matched.impl.typeParams,
+          };
+        }
+        const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
+        if (isInstantiated) return null;
+      }
+      if (implList.length > 0) {
+        const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
+        const bodyImpls = new Set(
+          hostEntries
+            .filter((x) => x.fn.body !== null)
+            .map((x) => computeImplId(x.impl, { typeAliases: index.typeAliases, targetPtrBytes })),
+        );
+        if (bodyImpls.size > 1) return null;
+        if (hostEntries.length >= 1) {
+          const hit = hostEntries[0]!;
+          return {
+            cycleKey: `method:${hit.hostKey}#${methodName}@${hit.impl.span.startLine}`,
+            decl: hit.fn,
+            isConst: hit.fn.isConst === true,
+            hostKey: hit.hostKey,
+            implTypeParams: hit.impl.typeParams,
+          };
+        }
+      }
       const decl =
         index.inherentConstMethodsByKey.get(`${uHost}.${methodName}`) ??
         index.inherentConstMethodsByKey.get(`${effHost}.${methodName}`) ??
@@ -934,7 +1056,7 @@ export interface ConstEvalEnv {
   readonly lookupTopConst?: (declKey: string | undefined, bareName: string) => ResolvedConstDecl | null;
   readonly lookupAssocConst?: (target: Expr, memberName: string) => ResolvedConstDecl | null;
   readonly lookupConstFn?: (declKey: string | undefined, bareName: string) => ResolvedConstFn | null;
-  readonly lookupConstMethod?: (hostKey: string, methodName: string) => ResolvedConstFn | null;
+  readonly lookupConstMethod?: (hostKey: string, methodName: string, hostType?: TypeExpr | null) => ResolvedConstFn | null;
   readonly lookupStruct?: (typeKey: string) => ResolvedConstStruct | null;
   readonly lookupEnum?: (typeKey: string) => EnumDecl | null;
   /** 可选：判断名义结构体/枚举是否显式实现了 `impl Eq` 或 `@operator("==")`；未提供时对非内建类型保守失败关闭 */
@@ -978,7 +1100,7 @@ type RtVal =
   | RtArrVal
   | { readonly kind: "arr_fill"; elem: RtVal; readonly len: number }
   | { readonly kind: "tuple"; items: RtVal[] }
-  | { readonly kind: "struct"; readonly typeKey: string; fields: Record<string, RtVal> }
+  | { readonly kind: "struct"; readonly typeKey: string; fields: Record<string, RtVal>; readonly typeExpr?: TypeExpr }
   | {
       readonly kind: "enum";
       readonly typeKey: string;
@@ -986,6 +1108,7 @@ type RtVal =
       readonly payloadKind: "unit" | "tuple" | "record";
       tupleItems?: RtVal[];
       recordFields?: Record<string, RtVal>;
+      readonly typeExpr?: TypeExpr;
     }
   | RtSliceRefVal
   | { readonly kind: "abstract"; readonly ty: string | null };
@@ -1074,16 +1197,22 @@ function cloneRtVal(v: RtVal): RtVal {
     case "struct": {
       const fields: Record<string, RtVal> = {};
       for (const [k, fv] of Object.entries(v.fields)) fields[k] = cloneRtVal(fv);
-      return { kind: "struct", typeKey: v.typeKey, fields };
+      return v.typeExpr !== undefined
+        ? { kind: "struct", typeKey: v.typeKey, fields, typeExpr: v.typeExpr }
+        : { kind: "struct", typeKey: v.typeKey, fields };
     }
     case "enum": {
       if (v.payloadKind === "tuple") {
-        return { kind: "enum", typeKey: v.typeKey, variant: v.variant, payloadKind: "tuple", tupleItems: (v.tupleItems ?? []).map(cloneRtVal) };
+        return v.typeExpr !== undefined
+          ? { kind: "enum", typeKey: v.typeKey, variant: v.variant, payloadKind: "tuple", tupleItems: (v.tupleItems ?? []).map(cloneRtVal), typeExpr: v.typeExpr }
+          : { kind: "enum", typeKey: v.typeKey, variant: v.variant, payloadKind: "tuple", tupleItems: (v.tupleItems ?? []).map(cloneRtVal) };
       }
       if (v.payloadKind === "record") {
         const rf: Record<string, RtVal> = {};
         for (const [k, fv] of Object.entries(v.recordFields ?? {})) rf[k] = cloneRtVal(fv);
-        return { kind: "enum", typeKey: v.typeKey, variant: v.variant, payloadKind: "record", recordFields: rf };
+        return v.typeExpr !== undefined
+          ? { kind: "enum", typeKey: v.typeKey, variant: v.variant, payloadKind: "record", recordFields: rf, typeExpr: v.typeExpr }
+          : { kind: "enum", typeKey: v.typeKey, variant: v.variant, payloadKind: "record", recordFields: rf };
       }
       return v;
     }
@@ -1333,6 +1462,14 @@ function coerceToExpected(
       const n = val.kind === "float" ? val.v : Number(val.v);
       return { kind: "normal", val: makeConstFloat(n, sc) };
     }
+  }
+  if (
+    exp.kind === "TypeName" &&
+    lastTypeArgs(exp).length > 0 &&
+    (val.kind === "struct" || val.kind === "enum") &&
+    (val.typeExpr === undefined || (val.typeExpr.kind === "TypeName" && lastTypeArgs(val.typeExpr).length === 0))
+  ) {
+    return { kind: "normal", val: { ...val, typeExpr: exp } };
   }
   return { kind: "normal", val };
 }
@@ -3070,7 +3207,17 @@ function evalExprRt(
               fields[fd.name] = coerced.val;
             }
           }
-          const structVal: RtVal = { kind: "struct", typeKey: stEntry.typeKey, fields };
+          const fallbackStructTy =
+            expResolved !== null && expResolved.kind === "TypeName" && nomName(expResolved) === headName && lastTypeArgs(expResolved).length > 0
+              ? expResolved
+              : expr.ty !== undefined && expr.ty.kind === "TypeName" && nomName(expr.ty) === headName && lastTypeArgs(expr.ty).length > 0
+                ? expr.ty
+                : headTyResolved;
+          const concreteStructTy: TypeExpr =
+            headTyResolved.kind === "TypeName" && lastTypeArgs(headTyResolved).length > 0
+              ? headTyResolved
+              : fallbackStructTy;
+          const structVal: RtVal = { kind: "struct", typeKey: stEntry.typeKey, fields, typeExpr: concreteStructTy };
           // 执行结构体全部 invariant 不变式校验（R19 §3.2，违背报 E0355）
           for (const invExpr of stEntry.invariants) {
             const invFrame: EvalFrame = {
@@ -3122,9 +3269,10 @@ function evalExprRt(
               if (coerced.kind !== "normal") return coerced;
               fields[fi.name] = coerced.val;
             }
+            const ownerTyResolved = resolveType(ownerTy, sess.env, frame.typeSubst) ?? ownerTy;
             return {
               kind: "normal",
-              val: { kind: "enum", typeKey: ownerKey, variant: variantName, payloadKind: "record", recordFields: fields },
+              val: { kind: "enum", typeKey: ownerKey, variant: variantName, payloadKind: "record", recordFields: fields, typeExpr: ownerTyResolved },
             };
           }
         }
@@ -3301,17 +3449,30 @@ function evalCallExprRt(
       (targetExpr.kind === "IdentExpr" && lookupLocal(frame, targetExpr.name) !== null) ||
       targetExpr.kind === "SelfExpr";
 
-    const tryStaticHost = (): string | null => {
+    const resolveStaticHost = (): { readonly host: string; readonly hostType: TypeExpr | null } | null => {
       if (targetIsLocal) return null;
+      const expandAliasTarget = (rawKey: string, bareName?: string): TypeExpr | null => {
+        const uKey = unameOfKey(rawKey);
+        const alias =
+          sess.env.typeAliases.get(uKey) ??
+          sess.env.typeAliases.get(rawKey) ??
+          (bareName !== undefined ? sess.env.typeAliases.get(bareName) : undefined);
+        if (alias === undefined || alias.typeParams.length !== 0 || alias.targets.length !== 1) return null;
+        return expandAliasWithMap(alias.targets[0]!, sess.env.typeAliases, new Set([uKey, rawKey, ...(bareName !== undefined ? [bareName] : [])]));
+      };
       if (targetExpr.kind === "IdentExpr") {
         // 泛型形参替换（如 T.from_le_bytes）
         const sub = frame.typeSubst.get(targetExpr.name);
         if (sub !== undefined) {
           const rs = resolveType(sub, sess.env, new Map());
-          if (rs !== null && rs.kind === "TypeName") return nomName(rs);
+          if (rs !== null && rs.kind === "TypeName") return { host: nomName(rs), hostType: rs };
         }
         const raw = targetExpr.declKey !== undefined ? unameOfKey(targetExpr.declKey) : targetExpr.name;
-        const eff = resolveConstHostAlias(raw, sess.env.typeAliases);
+        const aliasTy = expandAliasTarget(targetExpr.declKey ?? targetExpr.name, targetExpr.name);
+        const eff = aliasTy !== null && aliasTy.kind === "TypeName"
+          ? nomName(aliasTy)
+          : resolveConstHostAlias(raw, sess.env.typeAliases);
+        const hostTy = aliasTy ?? (targetExpr.ty !== undefined ? (resolveType(targetExpr.ty, sess.env, frame.typeSubst) ?? targetExpr.ty) : null);
         if (
           isConstIntType(eff) ||
           eff === "f32" ||
@@ -3319,20 +3480,31 @@ function evalCallExprRt(
           eff === "char" ||
           sess.env.lookupStruct?.(eff) !== null ||
           sess.env.lookupEnum?.(eff) !== null ||
-          sess.env.lookupConstMethod?.(eff, methodName) !== null
+          sess.env.lookupConstMethod?.(eff, methodName, hostTy) !== null
         ) {
-          return eff;
+          return { host: eff, hostType: hostTy };
         }
       }
       if (sess.env.resolveHostName !== undefined) {
+        const raw = extractRawHostKey(targetExpr);
+        const aliasTy = raw !== null ? expandAliasTarget(raw.key) : null;
+        if (aliasTy !== null) {
+          const eff = aliasTy.kind === "TypeName" ? nomName(aliasTy) : resolveConstHostAlias(unameOfKey(raw!.key), sess.env.typeAliases);
+          return { host: eff, hostType: aliasTy };
+        }
         const h = sess.env.resolveHostName(targetExpr);
-        if (h !== null) return resolveConstHostAlias(h, sess.env.typeAliases);
+        if (h !== null) {
+          const hostTy = targetExpr.ty !== undefined ? (resolveType(targetExpr.ty, sess.env, frame.typeSubst) ?? targetExpr.ty) : null;
+          return { host: resolveConstHostAlias(h, sess.env.typeAliases), hostType: hostTy };
+        }
       }
       return null;
     };
 
-    const staticHost = tryStaticHost();
-    if (staticHost !== null) {
+    const staticHostInfo = resolveStaticHost();
+    if (staticHostInfo !== null) {
+      const staticHost = staticHostInfo.host;
+      const staticHostType = staticHostInfo.hostType;
       // B1. 枚举元组变体构造器 `Enum.Variant(a, b)`
       const ed = sess.env.lookupEnum?.(staticHost) ?? null;
       const vd = ed?.variants.find((v) => v.name === methodName && v.tuplePayload !== null);
@@ -3346,11 +3518,16 @@ function evalCallExprRt(
           if (coerced.kind !== "normal") return coerced;
           items.push(coerced.val);
         }
-        return { kind: "normal", val: { kind: "enum", typeKey: staticHost, variant: methodName, payloadKind: "tuple", tupleItems: items } };
+        return {
+          kind: "normal",
+          val: staticHostType !== null
+            ? { kind: "enum", typeKey: staticHost, variant: methodName, payloadKind: "tuple", tupleItems: items, typeExpr: staticHostType }
+            : { kind: "enum", typeKey: staticHost, variant: methodName, payloadKind: "tuple", tupleItems: items },
+        };
       }
 
-      // B2. 固有 impl 静态关联 const fn（如 Duration.from_millis(500) / Wr<i64>.make(41)）
-      const hitMethod = sess.env.lookupConstMethod?.(staticHost, methodName) ?? null;
+      // B2. 固有 impl 静态关联 const fn（如 Duration.from_millis(500) / Wr<i64>.make(41) / BB.cf()）
+      const hitMethod = sess.env.lookupConstMethod?.(staticHost, methodName, staticHostType) ?? null;
       if (hitMethod !== null) {
         const args = evalCallArgs(sess, expr, frame);
         if (!Array.isArray(args)) return args;
@@ -3364,7 +3541,7 @@ function evalCallExprRt(
           expr.span,
           frame,
           hitMethod.implTypeParams,
-          targetExpr.ty ?? null,
+          staticHostType ?? targetExpr.ty ?? null,
         );
       }
 
@@ -3417,7 +3594,13 @@ function evalCallExprRt(
     }
 
     // 用户固有 impl const fn 实例方法（支持 mut self 回写与泛型 impl<T> 代入）
-    const hitInstMethod = sess.env.lookupConstMethod?.(recvHost, methodName) ?? null;
+    const recvType: TypeExpr | null =
+      (recvVal.kind === "struct" || recvVal.kind === "enum") && recvVal.typeExpr !== undefined
+        ? resolveType(recvVal.typeExpr, sess.env, frame.typeSubst) ?? recvVal.typeExpr
+        : targetExpr.ty !== undefined
+          ? resolveType(targetExpr.ty, sess.env, frame.typeSubst) ?? targetExpr.ty
+          : null;
+    const hitInstMethod = sess.env.lookupConstMethod?.(recvHost, methodName, recvType) ?? null;
     if (hitInstMethod !== null) {
       const args = evalCallArgs(sess, expr, frame);
       if (!Array.isArray(args)) return args;
@@ -3432,7 +3615,7 @@ function evalCallExprRt(
         expr.span,
         frame,
         hitInstMethod.implTypeParams,
-        targetExpr.ty ?? null,
+        recvType ?? targetExpr.ty ?? null,
       );
     }
 

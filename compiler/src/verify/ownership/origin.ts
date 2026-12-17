@@ -11,7 +11,7 @@ import type { CoreType, FnSig } from "../../core/types.ts";
 import { type BcExpr, type BcStmt, armTailExpr } from "../borrow_cfg/ir.ts";
 import { skip } from "../skip_audit.ts";
 import { declKeyOfDecl, unameOfKey } from "../../sema/type_names.ts";
-import { assocFnCandidate, autoDeref, ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, HANDLE_OWN, containsGuard, builtinSig, elemType, isRefSentinel, flowContractEdges, hasUnknown, resolveBoundMethodSig, isExclusiveViewCore, peelNullable, selectMethodSig, subst } from "../borrow_cfg/types.ts";
+import { assocFnCandidate, autoDeref, ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, HANDLE_OWN, containsGuard, builtinSig, elemType, isRefSentinel, flowContractEdges, hasUnknown, resolveBcAssocOwner, resolveBoundMethodSig, isExclusiveViewCore, peelNullable, selectMethodSig, subst } from "../borrow_cfg/types.ts";
 import { emitArenaViewEscape, isArenaPtrType, isArenaTokOrigin, makeFreshArenaTok, parseArenaGuardBind, r4LocalSourcesOfExpr, stampArenaGuardOrigin, type ArenaDomainSource, type R4LocalArena } from "../arena/index.ts";
 import { E0202, E0203, E0205, E0207, E0227, type Binding, type GuardSrc, dedupGuardSrc, unionGuardSrc, GUARD_OTHER, type OwnershipCtx, arenaEmit, expandAliasOf, resolveCoreExprTy, err, errGcView, gcInvolves, parseLoanTok, bindingLoanSelf, isViewTy, isDynTy, toDyn, isPlaceExpr, fieldType, placeType, lookup, captureGuard, hasSingleSliceIndexInChain, rootPath, ownMoves, bindingAt, tyOf, isRangeIndex, indexOpCall, tokInfo, tokRootForm, pureViewTy, lookupTokenBinding, plainPath, effTyOf, warnGuard, variantPayload } from "./context.ts";
 
@@ -641,7 +641,11 @@ function loanOf(ctx: OwnershipCtx, e: BcExpr, out: Set<string>, walk?: OriginWal
       for (const lt of ca.resultLoan) out.add(lt);
       if (e.callee.kind === "opaque" && e.callee.path !== null) {
         const path = e.callee.path;
-        const en = path.length >= 2 ? ctx.in.model.enums.get(path[path.length - 2] ?? "") : undefined;
+        const rawOwner = path.length >= 2 ? (path[path.length - 2] ?? "") : "";
+        const en =
+          rawOwner !== ""
+            ? (ctx.in.model.enums.get(resolveBcAssocOwner(ctx.in.model, rawOwner)) ?? ctx.in.model.enums.get(rawOwner))
+            : undefined;
         const v = en?.variants.find((x) => x.name === path[path.length - 1]);
         if (v !== undefined) for (const a of e.args) loanOf(ctx, a.expr, out, walk);
       }
@@ -865,7 +869,11 @@ function originOfCore(ctx: OwnershipCtx, e: BcExpr, out: Set<string>, host: bool
       // opaque 变体构造等非签名调用：载荷位按载荷类型溯源（dyn 载荷 = 擦除边，B3）
       if (e.callee.kind === "opaque" && e.callee.path !== null) {
         const path = e.callee.path;
-        const en = path.length >= 2 ? ctx.in.model.enums.get(path[path.length - 2] ?? "") : undefined;
+        const rawOwner = path.length >= 2 ? (path[path.length - 2] ?? "") : "";
+        const en =
+          rawOwner !== ""
+            ? (ctx.in.model.enums.get(resolveBcAssocOwner(ctx.in.model, rawOwner)) ?? ctx.in.model.enums.get(rawOwner))
+            : undefined;
         const v = en?.variants.find((x) => x.name === path[path.length - 1]);
         if (v !== undefined) for (const a of e.args) originOf(ctx, a.expr, out, false, walk);
       }
@@ -935,7 +943,9 @@ function originOfCore(ctx: OwnershipCtx, e: BcExpr, out: Set<string>, host: bool
       // 一律记 unknown（fail-closed），非视图位从不被消费故无害
       // R8：无载荷的枚举单元变体（`O.N`）是全新拥有值——Origin 为空，不吃 unknown 兜底
       if (e.kind === "opaque" && e.path !== null && e.path.length >= 2) {
-        const en = ctx.in.model.enums.get(e.path[e.path.length - 2] ?? "");
+        const rawOwner = e.path[e.path.length - 2] ?? "";
+        const en =
+          ctx.in.model.enums.get(resolveBcAssocOwner(ctx.in.model, rawOwner)) ?? ctx.in.model.enums.get(rawOwner);
         const v = en?.variants.find((x) => x.name === e.path![e.path!.length - 1]);
         if (v !== undefined && v.payload.length === 0) return;
       }

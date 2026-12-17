@@ -1,0 +1,21 @@
+// case: E0207-P43
+// spec: reference/03_views_and_borrowing.md §3.3（D507 / E04 正例）：经枚举别名构造无载荷单元变体 OV.No（含视图类型实参）返回不误报 E0207
+// expect: -
+// mode: run
+// milestone: M5
+
+enum Op<T> { No, Yes(T) }
+
+type OV = Op<[]i64>
+
+fn make_empty() -> Op<[]i64> {
+  return OV.No
+}
+
+pub fn main() -> i64 {
+  val o: Op<[]i64> = make_empty()
+  return match o {
+    OV.Yes(s) -> { s[0] }
+    OV.No -> { 7 }
+  }
+}

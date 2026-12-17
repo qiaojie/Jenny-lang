@@ -1,0 +1,21 @@
+// case: E0518-N2
+// spec: R03 §1.5 IT-5（D494 对照反例）：两不相交 impl 均提供关联常量 C，经裸泛型头 Bx.C 访问仍报 E0518
+// expect: E0518
+// mode: run
+// milestone: M5
+
+struct Bx<T> {
+  pub v: T,
+}
+
+impl Bx<i64> {
+  pub const C: i64 = 77
+}
+
+impl Bx<bool> {
+  pub const C: i64 = 88
+}
+
+fn f() -> i64 {
+  return Bx.C
+}

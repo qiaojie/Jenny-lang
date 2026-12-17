@@ -39,7 +39,8 @@ import { featureGate } from "../../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "../type_wellformed.ts";
 import { type FixCode, FIX, E0345, E0519 } from "./codes.ts";
 import { isUnresolvedConcreteProj, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
-import { type VariantInfo, buildIndex, resolveAssocChain, type DeclIndex } from "./decl_index.ts";
+import { type VariantInfo, type ResolvedTypeHost, buildIndex, resolveAssocChain, resolveTypeHostOfIndex, type DeclIndex } from "./decl_index.ts";
+export type { ResolvedTypeHost };
 import { type ImplVisibilityFilter } from "../../module/package.ts";
 import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 
@@ -598,6 +599,9 @@ export const patHeadName = (dc: DeclCheckCtx, tn: TypeName): string => {
   const ex = tn.declKey !== undefined && tn.declSegs === tn.path.length ? expandTypeAlias(dc, tn) : tn;
   return ex !== null && ex.kind === "TypeName" ? nomName(ex) : nomName(tn);
 };
+
+export const resolveTypeHost = (dc: DeclCheckCtx, rawName: string): ResolvedTypeHost =>
+  resolveTypeHostOfIndex(dc.in.idx, rawName);
 
 export const resolveNominalHost = (dc: DeclCheckCtx, rawName: string): string => {
   // 关闭 D417：单目标值别名（含泛型别名与多级别名链）均可追到底层名义宿主；类型集别名与约束别名排除（FC-4）

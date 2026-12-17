@@ -11,8 +11,8 @@ import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { skip } from "../skip_audit.ts";
 import { E0343, E0339, E0345, E0515 } from "./codes.ts";
 import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isUnresolvedConcreteProj } from "./type_utils.ts";
-import { pickProvider } from "./decl_index.ts";
-import { modFnOf, typeHostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
+import { filterStaticAssocProviders, pickProvider, resolveStaticAssocConst } from "./decl_index.ts";
+import { modFnOf, typeHostNameOf, diag, resolveTypeHost, memberVisible, expandTypeAlias, isExternalType, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import {
   abstractBoundsOf,
@@ -21,6 +21,7 @@ import {
   hasUnresolvedTraitBoundInSet,
   findTraitBoundMethod,
   checkBuiltinTraitImplBounds,
+  implBoundFailures,
 } from "./bounds.ts";
 import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl, resolveTypeSetField } from "./call_sig.ts";
 import { resolveExprType, synth } from "./synth.ts";
@@ -57,7 +58,8 @@ export const checkMethodOrAssocCall = (
       diag(dc, E0343, `约束别名 \`${hostName0}\`（展开为 \`${baHost.display}\`）仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
       return;
     }
-    const host = resolveNominalHost(dc, hostName0);
+    const resolvedHost = resolveTypeHost(dc, hostName0);
+    const host = resolvedHost.host;
     if (dc.state.ctx.typeParams.has(host)) {
       const cands = dc.state.ctx.typeParamSets.get(host);
       if (cands !== undefined) {
@@ -89,22 +91,38 @@ export const checkMethodOrAssocCall = (
         return;
       }
       const hasDefault = c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined;
-      const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
+      const hostTy: TypeExpr = resolvedHost.exactType ?? ({ kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr);
+      const hasStaticUser =
+        resolvedHost.exactType !== null || resolvedHost.genericAlias !== null
+          ? filterStaticAssocProviders(dc.in.idx, resolvedHost, c.name, { includeDefaults: true }).length > 0
+          : dc.in.idx.methods.has(`${host}.${c.name}`) || pickProvider(dc.in.idx, { kind: "member", name: c.name }, hostTy) !== null;
       if (
         !hasDefault &&
         !BUILTIN_FUNCS.has(`${host}.${c.name}`) &&
-        !dc.in.idx.methods.has(`${host}.${c.name}`) &&
         !dc.in.idx.variants.has(`${host}.${c.name}`) &&
-        pickProvider(dc.in.idx, { kind: "member", name: c.name }, hostTy) === null
+        !hasStaticUser
       ) {
-        diag(dc, E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
+        diag(dc, E0339, `内建类型 \`${resolvedHost.exactType !== null ? showType(dc, resolvedHost.exactType) : host}\` 没有关联函数 \`${c.name}\``, c.span);
       }
     } else if (dc.in.idx.structs.has(host) || dc.in.idx.enums.has(host)) {
       // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的关联函数 / 变体构造查不到报 E0339
       // trait 默认体提供的关联函数（`impl Mk for P {}` 之后的 `P.mk()`）是存在的成员，只是现行不开启——由调用定型按 E0348 收口，不是 E0339
-      const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
-      if (!memberVisible(dc, host, c.name) && pickProvider(dc.in.idx, { kind: "member", name: c.name }, hostTy) === null) {
+      if (resolvedHost.exactType !== null || resolvedHost.genericAlias !== null) {
+        const hasVariant = dc.in.idx.variants.has(`${host}.${c.name}`);
+        const hasStaticImpl = filterStaticAssocProviders(dc.in.idx, resolvedHost, c.name, { includeDefaults: true }).length > 0;
+        if (!hasVariant && !hasStaticImpl) {
+          const disp = resolvedHost.exactType !== null ? showType(dc, resolvedHost.exactType) : showType(dc, resolvedHost.genericAlias!.template);
+          diag(dc, E0339, `类型 \`${disp}\` 没有关联函数或变体 \`${c.name}\``, c.span);
+        }
+      } else {
+        const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
+        if (!memberVisible(dc, host, c.name) && pickProvider(dc.in.idx, { kind: "member", name: c.name }, hostTy) === null) {
           diag(dc, E0339, `类型 \`${host}\` 没有关联函数或变体 \`${c.name}\``, c.span);
+        }
+      }
+    } else if (resolvedHost.exactType !== null) {
+      if (filterStaticAssocProviders(dc.in.idx, resolvedHost, c.name, { includeDefaults: true }).length === 0) {
+        diag(dc, E0339, `类型 \`${showType(dc, resolvedHost.exactType)}\` 没有关联函数或变体 \`${c.name}\``, c.span);
       }
     } else if (dc.in.idx.traits.has(host)) {
       const tr = dc.in.idx.traits.get(host)!;
@@ -373,7 +391,8 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       diag(dc, E0343, `约束别名 \`${hostName0}\`（展开为 \`${baConstHost.display}\`）仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
       return;
     }
-    const host = resolveNominalHost(dc, hostName0);
+    const resolvedHost = resolveTypeHost(dc, hostName0);
+    const host = resolvedHost.host;
     if (dc.state.ctx.typeParams.has(host)) {
       const cands = dc.state.ctx.typeParamSets.get(host);
       if (cands !== undefined && cands.size > 0) {
@@ -388,27 +407,60 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
         diag(dc, E0339, `类型形参 \`${host}\` 没有关联常量或变体 \`${e.name}\``, e.span);
       return;
     }
+    const assocHit = resolveStaticAssocConst(dc.in.idx, resolvedHost, e.name);
+    const checkAssocImplBounds = (): void => {
+      if (assocHit.kind !== "impl" || resolvedHost.exactType === null || assocHit.entity.tps.length === 0) return;
+      const fails = implBoundFailures(dc, assocHit.entity, assocHit.theta, dc.state.ctx.typeParams, -1, true);
+      const disp = showType(dc, resolvedHost.exactType);
+      for (const f of fails) {
+        diag(
+          dc,
+          E0515,
+          f.bound === null
+            ? `类型头 \`${disp}\` 的实参 \`${showType(dc, f.arg)}\` 不在 impl 形参 \`${f.tp.name}\` 的候选类型集内`
+            : `类型头 \`${disp}\` 的实参 \`${showType(dc, f.arg)}\` 不满足 impl 形参 \`${f.tp.name}: ${f.bound}\` 约束`,
+          e.span,
+        );
+      }
+    };
+    const hostDisp = resolvedHost.exactType !== null ? showType(dc, resolvedHost.exactType) : resolvedHost.genericAlias !== null ? showType(dc, resolvedHost.genericAlias.template) : host;
     if (SCALARS.has(host)) {
-        if (BUILTIN_CONST_MAP[`${host}.${e.name}`] === undefined && !dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
-          diag(dc, E0339, `标量类型 \`${host}\` 没有关联常量 \`${e.name}\``, e.span);
+      if (BUILTIN_CONST_MAP[`${host}.${e.name}`] === undefined && assocHit.kind === "missing") {
+        diag(dc, E0339, `标量类型 \`${hostDisp}\` 没有关联常量 \`${e.name}\``, e.span);
+      } else {
+        checkAssocImplBounds();
       }
       return;
     }
     if (dc.in.idx.structs.has(host)) {
-      if (!dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
-          diag(dc, E0339, `结构体类型 \`${host}\` 没有关联常量 \`${e.name}\``, e.span);
+      if (assocHit.kind === "missing") {
+        diag(dc, E0339, `结构体类型 \`${hostDisp}\` 没有关联常量 \`${e.name}\``, e.span);
+      } else {
+        checkAssocImplBounds();
       }
       return;
     }
     if (dc.in.idx.enums.has(host)) {
-      if (!dc.in.idx.variants.has(`${host}.${e.name}`) && !dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
-          diag(dc, E0339, `枚举或错误类型 \`${host}\` 没有变体 \`${e.name}\``, e.span);
+      if (!dc.in.idx.variants.has(`${host}.${e.name}`) && assocHit.kind === "missing") {
+        diag(dc, E0339, `枚举或错误类型 \`${hostDisp}\` 没有变体 \`${e.name}\``, e.span);
+      } else {
+        checkAssocImplBounds();
       }
       return;
     }
     if (OPAQUE_BUILTIN_STRUCTS.has(host) || host === "str" || host === "literal") {
-      if (!dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
-          diag(dc, E0339, `内建类型 \`${host}\` 没有关联常量或字段 \`${e.name}\``, e.span);
+      if (assocHit.kind === "missing") {
+        diag(dc, E0339, `内建类型 \`${hostDisp}\` 没有关联常量或字段 \`${e.name}\``, e.span);
+      } else {
+        checkAssocImplBounds();
+      }
+      return;
+    }
+    if (resolvedHost.exactType !== null) {
+      if (assocHit.kind === "missing") {
+        diag(dc, E0339, `类型 \`${hostDisp}\` 没有关联常量 \`${e.name}\``, e.span);
+      } else {
+        checkAssocImplBounds();
       }
       return;
     }

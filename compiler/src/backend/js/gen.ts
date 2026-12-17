@@ -95,14 +95,18 @@ import {
   blueprintContractKey,
   buildAssocTypeIndex,
   expandAliasWithMap,
+  extractStaticTypePathWithKey,
   isAbstractAssocProj,
   isConcreteAssocProj,
   lookupFnBlueprintDecl,
   makeProjTraitLookup,
+  matchImplTargetPattern,
   mergeTraitDeclContracts,
+  pickMatchingImplDecl,
   reduceTypeWithAssoc,
   resolveEffectiveFnContracts,
   resolveImplTargetType,
+  resolveStaticTypePathHead,
   structInvariantWeavePolicy,
   type AssocReduceContext,
   type StructInvariantWeavePolicy,
@@ -1808,6 +1812,33 @@ export class JsGen {
         if (so === null) return null;
         const owner = so.owner;
         const key = `${owner}.${memberName}`;
+        const staticHead = extractStaticTypePathWithKey(target);
+        if (staticHead !== null) {
+          const resolvedHead = resolveStaticTypePathHead(
+            staticHead.path,
+            staticHead.declKey,
+            [],
+            target.span,
+            this.valueAliasDecls,
+          );
+          const headHasArgs =
+            resolvedHead.kind !== "TypeName" ||
+            (resolvedHead.segArgs[resolvedHead.segArgs.length - 1]?.length ?? 0) > 0;
+          if (headHasArgs) {
+            const cands = this.implConstList.filter((x) => x.impl.forType === null && x.decl.name === memberName);
+            const matched = pickMatchingImplDecl(cands, resolvedHead, {
+              typeAliases: this.valueAliasDecls,
+              targetPtrBytes: this.targetPtrBytes,
+              strictMatch: true,
+            });
+            if (matched !== undefined) {
+              const ie = this.implInfoOf(matched.impl);
+              return { cycleKey: `assoc:${ie.id}#${memberName}`, decl: matched.decl };
+            }
+            const c = this.consts.get(key) ?? this.consts.get(`${so.raw}.${memberName}`);
+            return c !== undefined ? { cycleKey: `assoc:${key}`, decl: c.decl } : null;
+          }
+        }
         const c = this.consts.get(key) ?? this.consts.get(`${so.raw}.${memberName}`);
         if (c !== undefined) return { cycleKey: `assoc:${key}`, decl: c.decl };
         // 台账 D217：用户类型固有 impl 上的关联常量（如 impl Lim { pub const A: i64 = 6 }）登记在 implConstList，按唯一属主名求值
@@ -6576,8 +6607,55 @@ export class JsGen {
         }
         return { code: this.unr(`泛型 impl 常量 ${owner}.${e.name} 的字典无法发射`), isPlace: false };
       }
-      // 常量位（如 [S.K]i64 长度表达式）未走 synth 写 implId 时，按唯一非泛型固有 impl 常量兜底（与 evalConstExpr 同口径）
+      // 常量位（如 [S.K]i64 长度表达式）未走 synth 写 implId 时，先按完整别名展开目标精确匹配，再按唯一非泛型固有 impl 常量兜底
       if (implId === undefined) {
+        const staticHead = extractStaticTypePathWithKey(e.target);
+        if (staticHead !== null) {
+          const resolvedHead = resolveStaticTypePathHead(
+            staticHead.path,
+            staticHead.declKey,
+            [],
+            e.target.span,
+            this.valueAliasDecls,
+          );
+          const headHasArgs =
+            resolvedHead.kind !== "TypeName" ||
+            (resolvedHead.segArgs[resolvedHead.segArgs.length - 1]?.length ?? 0) > 0;
+          if (headHasArgs) {
+            const cands = this.implConstList.filter((x) => x.impl.forType === null && x.decl.name === e.name);
+            const matched = pickMatchingImplDecl(cands, resolvedHead, {
+              typeAliases: this.valueAliasDecls,
+              targetPtrBytes: this.targetPtrBytes,
+              strictMatch: true,
+            });
+            if (matched !== undefined) {
+              const ie = this.implInfoOf(matched.impl);
+              const mkc = this.implConstJs.get(`${ie.id}#${e.name}`);
+              if (mkc !== undefined) {
+                const implTps = this.implTypeParamsOf(matched.impl);
+                if (implTps.length === 0) {
+                  return { code: this.tmp(`rt.copy(${mkc.js}())`), isPlace: false };
+                }
+                const implEnv = new Map<string, TypeExpr>();
+                const targetPat = resolveImplTargetType(matched.impl, this.valueAliasDecls);
+                matchImplTargetPattern(
+                  targetPat,
+                  resolvedHead,
+                  new Set(implTps.map((tp) => tp.name)),
+                  implEnv,
+                  { typeAliases: this.valueAliasDecls, targetPtrBytes: this.targetPtrBytes },
+                );
+                const dArgs = implTps.map((tp) => {
+                  const bound = implEnv.get(tp.name);
+                  return bound !== undefined ? this.dictCode(bound, null, this.site(e.span)) : null;
+                });
+                if (dArgs.every((x) => x !== null)) {
+                  return { code: this.tmp(`rt.copy(${mkc.js}(${dArgs.join(", ")}))`), isPlace: false };
+                }
+              }
+            }
+          }
+        }
         const matched = this.implConstList.filter(
           (x) =>
             x.impl.forType === null &&

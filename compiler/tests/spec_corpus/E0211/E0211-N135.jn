@@ -1,0 +1,22 @@
+// case: E0211-N135
+// spec: reference/08_ownership_and_borrowing.md §2（D494 / D502）：两不相交 impl 同名关联函数形参模态不同（own / 只读），经具体别名调用漏写 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: T }
+
+impl Bx<bool> {
+  pub fn take(own s: StringBuf) -> isize { return s.len() }
+}
+
+impl Bx<i64> {
+  pub fn take(s: StringBuf) -> isize { return s.len() }
+}
+
+type BB = Bx<bool>
+
+pub fn bad() -> isize {
+  val s: StringBuf = StringBuf.from_str("hi")
+  return BB.take(s)
+}

@@ -1,0 +1,19 @@
+// case: E0211-N136
+// spec: reference/08_ownership_and_borrowing.md §2（D454 / D502）：泛型 impl<T> 关联函数经具体别名调用，own 实参漏写 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: T }
+
+impl<T> Bx<T> {
+  pub fn wrap(own x: T) -> Bx<T> { return Bx<T> { v: own x } }
+}
+
+type BS = Bx<StringBuf>
+
+pub fn bad() -> isize {
+  val s: StringBuf = StringBuf.from_str("hi")
+  val b: BS = BS.wrap(s)
+  return b.v.len()
+}

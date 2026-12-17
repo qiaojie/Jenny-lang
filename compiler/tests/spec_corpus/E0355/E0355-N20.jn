@@ -1,0 +1,21 @@
+// case: E0355-N20
+// spec: R19 §3.2（D504 / K20_direct / V8 锁）：两不相交 impl 同名实例 const fn，省略类型实参的构造直接调用 (Bx { v: true }).m() 在 ctfe.ts 失败关闭报 E0355，不再静默取错值
+// expect: E0355
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: T }
+
+impl Bx<i64> {
+  pub const fn m(self) -> isize { return 3 }
+}
+
+impl Bx<bool> {
+  pub const fn m(self) -> isize { return 2 }
+}
+
+const K: isize = (Bx { v: true }).m()
+
+pub fn main() -> i64 {
+  return K.as<i64>()
+}
