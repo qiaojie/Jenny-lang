@@ -1,0 +1,635 @@
+=== H01 | ok | 维度1 本地：同一 []i64 上 mut 模态、可变切片类型、只读三者互异（键里都会出现 mut []i64）
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn tag(self) -> i64 { return 2 } }
+impl W<fn([]i64) -> i64> { fn tag(self) -> i64 { return 3 } }
+fn main() {
+  val a: W<fn(mut []i64) -> i64> = W<fn(mut []i64) -> i64> { v: 1 }
+  val b: W<fn(mut ([]i64)) -> i64> = W<fn(mut ([]i64)) -> i64> { v: 1 }
+  val c: W<fn([]i64) -> i64> = W<fn([]i64) -> i64> { v: 1 }
+  assert(a.tag() == 1)
+  assert(b.tag() == 2)
+  assert(c.tag() == 3)
+}
+=== H02 | ok | 维度1：H01 的键歧义对走关联函数（按 implId 定位）
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn mk() -> W<fn(mut []i64) -> i64> { return W<fn(mut []i64) -> i64> { v: 1 } } }
+impl W<fn(mut ([]i64)) -> i64> { fn mk() -> W<fn(mut ([]i64)) -> i64> { return W<fn(mut ([]i64)) -> i64> { v: 2 } } }
+fn main() {
+  val a: W<fn(mut []i64) -> i64> = W.mk()
+  val b: W<fn(mut ([]i64)) -> i64> = W.mk()
+  assert(a.v == 1)
+  assert(b.v == 2)
+}
+=== H03 | ok | 维度2：H02 经类型别名头 A.mk()、A.C 定位
+struct W<T> { v: i64 }
+type A = W<fn(mut []i64) -> i64>
+type B = W<fn(mut ([]i64)) -> i64>
+impl W<fn(mut []i64) -> i64> {
+  const C: i64 = 11
+  fn mk() -> i64 { return 1 }
+}
+impl W<fn(mut ([]i64)) -> i64> {
+  const C: i64 = 22
+  fn mk() -> i64 { return 2 }
+}
+fn main() {
+  assert(A.mk() == 1)
+  assert(B.mk() == 2)
+  assert(A.C == 11)
+  assert(B.C == 22)
+}
+=== H04 | ok | 维度1：mut dyn 类型与 mut 模态的 dyn 类型
+struct W<T> { v: i64 }
+trait Tr { fn q(self) -> i64 }
+impl W<fn(mut dyn Tr) -> i64> {
+  fn tag(self) -> i64 { return 1 }
+  fn mk() -> W<fn(mut dyn Tr) -> i64> { return W<fn(mut dyn Tr) -> i64> { v: 1 } }
+}
+impl W<fn(mut (dyn Tr)) -> i64> {
+  fn tag(self) -> i64 { return 2 }
+  fn mk() -> W<fn(mut (dyn Tr)) -> i64> { return W<fn(mut (dyn Tr)) -> i64> { v: 2 } }
+}
+fn main() {
+  val a: W<fn(mut dyn Tr) -> i64> = W.mk()
+  val b: W<fn(mut (dyn Tr)) -> i64> = W.mk()
+  assert(a.tag() == 1 && a.v == 1)
+  assert(b.tag() == 2 && b.v == 2)
+}
+=== H05 | ok | 维度2：别名头 + 普通模态与错误域：关联常量、关联函数
+error E1 { A }
+error E2 { B }
+struct W<T> { v: i64 }
+type R = W<fn(i64) -> i64>
+type M = W<fn(mut i64) -> i64>
+type X = W<fn(i64) -> i64 ! E1>
+type U = W<fn(i64) -> i64 ! (E2 | E1)>
+impl W<fn(i64) -> i64> { const C: i64 = 1  fn mk() -> i64 { return 10 } }
+impl W<fn(mut i64) -> i64> { const C: i64 = 2  fn mk() -> i64 { return 20 } }
+impl W<fn(i64) -> i64 ! E1> { const C: i64 = 3  fn mk() -> i64 { return 30 } }
+impl W<fn(i64) -> i64 ! (E1 | E2)> { const C: i64 = 4  fn mk() -> i64 { return 40 } }
+fn main() {
+  assert(R.C == 1 && M.C == 2 && X.C == 3 && U.C == 4)
+  assert(R.mk() == 10 && M.mk() == 20 && X.mk() == 30 && U.mk() == 40)
+}
+=== H06 | ok | 常量求值位：const fn 按函数类型选 impl
+error E1 { A }
+struct W<T> { v: i64 }
+type R = W<fn(i64) -> i64>
+type M = W<fn(mut i64) -> i64>
+type X = W<fn(i64) -> i64 ! E1>
+impl W<fn(i64) -> i64> { const fn cf() -> i64 { return 10 } }
+impl W<fn(mut i64) -> i64> { const fn cf() -> i64 { return 20 } }
+impl W<fn(i64) -> i64 ! E1> { const fn cf() -> i64 { return 30 } }
+const KR: i64 = R.cf()
+const KM: i64 = M.cf()
+const KX: i64 = X.cf()
+fn main() {
+  assert(KR == 10 && KM == 20 && KX == 30)
+}
+=== H07 | ok | 泛型函数内经 trait 约束分派（见证 / 字典路径）
+error E1 { A }
+struct W<T> { v: i64 }
+trait Tag { fn label(self) -> i64 }
+impl Tag for W<fn(i64) -> i64> { fn label(self) -> i64 { return 1 } }
+impl Tag for W<fn(mut i64) -> i64> { fn label(self) -> i64 { return 2 } }
+impl Tag for W<fn(i64) -> i64 ! E1> { fn label(self) -> i64 { return 3 } }
+impl Tag for W<fn(i64) -> i64!> { fn label(self) -> i64 { return 4 } }
+fn g<T: Tag>(x: T) -> i64 { return x.label() }
+fn mk<T>() -> W<T> { return W<T> { v: 0 } }
+fn main() {
+  assert(g(W<fn(i64) -> i64> { v: 1 }) == 1)
+  assert(g(W<fn(mut i64) -> i64> { v: 1 }) == 2)
+  assert(g(W<fn(i64) -> i64 ! E1> { v: 1 }) == 3)
+  assert(g(W<fn(i64) -> i64 ! AnyError> { v: 1 }) == 4)
+  assert(g(mk<fn(mut i64) -> i64>()) == 2)
+  assert(g(mk<fn(i64) -> i64 ! E1>()) == 3)
+}
+=== H08 | ok | 动态分派：擦除为 dyn 后按实例选虚表
+error E1 { A }
+struct W<T> { v: i64 }
+trait Tag { fn label(self) -> i64 }
+impl Tag for W<fn(i64) -> i64> { fn label(self) -> i64 { return 1 } }
+impl Tag for W<fn(mut i64) -> i64> { fn label(self) -> i64 { return 2 } }
+impl Tag for W<fn(i64) -> i64 ! E1> { fn label(self) -> i64 { return 3 } }
+fn d(x: dyn Tag) -> i64 { return x.label() }
+fn main() {
+  val a = W<fn(i64) -> i64> { v: 1 }
+  val b = W<fn(mut i64) -> i64> { v: 1 }
+  val c = W<fn(i64) -> i64 ! E1> { v: 1 }
+  assert(d(a) == 1)
+  assert(d(b) == 2)
+  assert(d(c) == 3)
+}
+=== H09 | ok | 泛型目标 impl<T> 绑定到切片 / 模态后仍分派正确
+struct W<T> { v: i64 }
+impl<T> W<fn(T) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl<T> W<fn(mut T) -> i64> { fn tag(self) -> i64 { return 2 } }
+fn main() {
+  val a: W<fn([]i64) -> i64> = W<fn([]i64) -> i64> { v: 1 }
+  val b: W<fn(mut ([]i64)) -> i64> = W<fn(mut ([]i64)) -> i64> { v: 1 }
+  val c: W<fn(str) -> i64> = W<fn(str) -> i64> { v: 1 }
+  val d: W<fn(mut str) -> i64> = W<fn(mut str) -> i64> { v: 1 }
+  assert(a.tag() == 1)
+  assert(b.tag() == 2)
+  assert(c.tag() == 1)
+  assert(d.tag() == 2)
+}
+=== H10 | ok | 嵌套：函数类型的形参 / 返回又是带模态函数类型
+error E1 { A }
+struct W<T> { v: i64 }
+impl W<fn(fn(mut i64) -> i64) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(fn(i64) -> i64) -> i64> { fn tag(self) -> i64 { return 2 } }
+impl W<fn(fn(i64) -> i64 ! E1) -> i64> { fn tag(self) -> i64 { return 3 } }
+impl W<fn(fn(i64) -> i64) -> i64 ! E1> { fn tag(self) -> i64 { return 4 } }
+impl W<(fn(mut i64) -> i64, i64)> { fn tag(self) -> i64 { return 5 } }
+impl W<(fn(i64) -> i64, i64)> { fn tag(self) -> i64 { return 6 } }
+fn main() {
+  assert(W<fn(fn(mut i64) -> i64) -> i64> { v: 1 }.tag() == 1)
+  assert(W<fn(fn(i64) -> i64) -> i64> { v: 1 }.tag() == 2)
+  assert(W<fn(fn(i64) -> i64 ! E1) -> i64> { v: 1 }.tag() == 3)
+  assert(W<fn(fn(i64) -> i64) -> i64 ! E1> { v: 1 }.tag() == 4)
+  assert(W<(fn(mut i64) -> i64, i64)> { v: 1 }.tag() == 5)
+  assert(W<(fn(i64) -> i64, i64)> { v: 1 }.tag() == 6)
+}
+=== H11 | ok | 算符按函数类型目标分派
+struct W<T> { v: i64 }
+impl W<fn(i64) -> i64> { @operator("+") fn add(self, o: Self) -> i64 { return 1 } }
+impl W<fn(mut i64) -> i64> { @operator("+") fn add(self, o: Self) -> i64 { return 2 } }
+fn main() {
+  val a = W<fn(i64) -> i64> { v: 1 }
+  val b = W<fn(mut i64) -> i64> { v: 1 }
+  assert(a + a == 1)
+  assert(b + b == 2)
+}
+=== H12 | ok | 关联类型按函数类型归一
+struct W<T> { v: i64 }
+trait P { type Out fn get(self) -> Self.Out }
+impl P for W<fn(i64) -> i64> { type Out = i64 fn get(self) -> i64 { return 1 } }
+impl P for W<fn(mut i64) -> i64> { type Out = bool fn get(self) -> bool { return true } }
+fn g<T: P>(x: T) -> T.Out { return x.get() }
+fn main() {
+  val a: i64 = g(W<fn(i64) -> i64> { v: 1 })
+  val b: bool = g(W<fn(mut i64) -> i64> { v: 1 })
+  assert(a == 1)
+  assert(b)
+}
+=== H13 | ok | 泛型 trait 实参位带模态的函数类型
+struct S { v: i64 }
+trait Cv<T> { fn cv(self) -> i64 }
+impl Cv<fn(i64) -> i64> for S { fn cv(self) -> i64 { return 1 } }
+fn g<T: Cv<fn(i64) -> i64>>(x: T) -> i64 { return x.cv() }
+fn main() { assert(g(S { v: 1 }) == 1) }
+=== H15 | ok | H04 拆分：mut dyn 类型与 mut 模态 dyn（关联函数）
+struct W<T> { v: i64 }
+trait Tr { fn q(self) -> i64 }
+impl W<fn(mut dyn Tr) -> i64> { fn mk() -> W<fn(mut dyn Tr) -> i64> { return W<fn(mut dyn Tr) -> i64> { v: 1 } } }
+impl W<fn(mut (dyn Tr)) -> i64> { fn mk() -> W<fn(mut (dyn Tr)) -> i64> { return W<fn(mut (dyn Tr)) -> i64> { v: 2 } } }
+fn main() {
+  val a: W<fn(mut dyn Tr) -> i64> = W.mk()
+  val b: W<fn(mut (dyn Tr)) -> i64> = W.mk()
+  assert(a.v == 1)
+  assert(b.v == 2)
+}
+=== H16 | ok | H01 拆分：仅键相撞的两目标，实例方法
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn tag(self) -> i64 { return 2 } }
+fn main() {
+  val a = W<fn(mut []i64) -> i64> { v: 1 }
+  val b = W<fn(mut ([]i64)) -> i64> { v: 1 }
+  assert(a.tag() == 1)
+  assert(b.tag() == 2)
+}
+=== H17 | ok | H16 的 trait impl 版（约束分派）
+struct W<T> { v: i64 }
+trait Tag { fn label(self) -> i64 }
+impl Tag for W<fn(mut []i64) -> i64> { fn label(self) -> i64 { return 1 } }
+impl Tag for W<fn(mut ([]i64)) -> i64> { fn label(self) -> i64 { return 2 } }
+fn g<T: Tag>(x: T) -> i64 { return x.label() }
+fn main() {
+  assert(g(W<fn(mut []i64) -> i64> { v: 1 }) == 1)
+  assert(g(W<fn(mut ([]i64)) -> i64> { v: 1 }) == 2)
+}
+=== H18 | ok | 常量求值位：键相撞的两个 impl 各有 const fn
+struct W<T> { v: i64 }
+type A = W<fn(mut []i64) -> i64>
+type B = W<fn(mut ([]i64)) -> i64>
+impl W<fn(mut []i64) -> i64> { const fn cf() -> i64 { return 10 } }
+impl W<fn(mut ([]i64)) -> i64> { const fn cf() -> i64 { return 20 } }
+const KA: i64 = A.cf()
+const KB: i64 = B.cf()
+fn main() { assert(KA == 10 && KB == 20) }
+=== H19 | ok | 同一实例换写法：! (E1 | E1) 与 ! E1 的实例互通并共用一份单态化
+error E1 { A }
+struct W<T> { v: i64 }
+impl W<fn(i64) -> i64 ! E1> { fn tag(self) -> i64 { return 7 } }
+fn g(x: W<fn(i64) -> i64 ! E1>) -> i64 { return x.tag() }
+fn main() {
+  val a: W<fn(i64) -> i64 ! (E1 | E1)> = W<fn(i64) -> i64 ! (E1 | E1)> { v: 1 }
+  assert(g(a) == 7)
+}
+=== H20 | ok | 同一实例换写法：三元联合含重复与换序
+error E1 { A }
+error E2 { B }
+struct W<T> { v: i64 }
+impl W<fn(i64) -> i64 ! (E1 | E2)> { fn tag(self) -> i64 { return 7 } }
+fn g(x: W<fn(i64) -> i64 ! (E1 | E2)>) -> i64 { return x.tag() }
+fn main() {
+  val a: W<fn(i64) -> i64 ! (E2 | E1 | E2)> = W<fn(i64) -> i64 ! (E2 | E1 | E2)> { v: 1 }
+  assert(g(a) == 7)
+}
+=== H21 | ok | 固有方法返回带错误的函数类型字段、类型别名泛型
+error E1 { A }
+struct W<T> { v: i64 }
+type F<T> = fn(mut T) -> T ! E1
+impl<T> W<F<T>> { fn tag(self) -> i64 { return 1 } }
+impl<T> W<fn(T) -> T> { fn tag(self) -> i64 { return 2 } }
+fn main() {
+  assert(W<F<i64>> { v: 1 }.tag() == 1)
+  assert(W<fn(mut bool) -> bool ! E1> { v: 1 }.tag() == 1)
+  assert(W<fn(i64) -> i64> { v: 1 }.tag() == 2)
+}
+=== H22 | ok | 内建容器嵌套：Vec<heap fn> 形态
+error E1 { A }
+struct W<T> { v: i64 }
+impl W<Vec<heap fn(i64) -> i64>> { fn tag(self) -> i64 { return 1 } }
+impl W<Vec<heap fn(mut i64) -> i64>> { fn tag(self) -> i64 { return 2 } }
+impl W<Vec<heap fn(i64) -> i64 ! E1>> { fn tag(self) -> i64 { return 3 } }
+impl W<Vec<gc fn(i64) -> i64 ! E1>> { fn tag(self) -> i64 { return 4 } }
+fn main() {
+  assert(W<Vec<heap fn(i64) -> i64>> { v: 1 }.tag() == 1)
+  assert(W<Vec<heap fn(mut i64) -> i64>> { v: 1 }.tag() == 2)
+  assert(W<Vec<heap fn(i64) -> i64 ! E1>> { v: 1 }.tag() == 3)
+  assert(W<Vec<gc fn(i64) -> i64 ! E1>> { v: 1 }.tag() == 4)
+}
+=== N01 | E0317 | 泛型只读形参与可变切片类型可合一（T = mut []i64）
+struct W<T> { v: i64 }
+impl<T> W<fn(T) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 2 } }
+fn main() {}
+=== N02 | E0317 | 泛型 mut 模态与 mut ([]i64) 可合一（T = []i64）
+struct W<T> { v: i64 }
+impl<T> W<fn(mut T) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn tag(self) -> i64 { return 2 } }
+fn main() {}
+=== N03 | E0317 | trait impl 目标：联合换序重叠
+error E1 { A }
+error E2 { B }
+struct W<T> { v: i64 }
+trait Tag { fn label(self) -> i64 }
+impl Tag for W<fn(i64) -> i64 ! (E1 | E2)> { fn label(self) -> i64 { return 1 } }
+impl Tag for W<fn(i64) -> i64 ! (E2 | E1)> { fn label(self) -> i64 { return 2 } }
+fn main() {}
+=== N04 | E0317 | 整个函数类型经别名指向同一目标
+error E1 { A }
+struct W<T> { v: i64 }
+type F = fn(mut i64) -> i64 ! E1
+impl W<F> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut i64) -> i64 ! E1> { fn tag(self) -> i64 { return 2 } }
+fn main() {}
+=== N05 | E0317 | 重复联合（含别名）去重后重叠
+error E1 { A }
+error E2 { B }
+type EA = E1
+struct W<T> { v: i64 }
+impl W<fn(i64) -> i64 ! (E1 | E2 | EA)> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(i64) -> i64 ! (E2 | E1)> { fn tag(self) -> i64 { return 2 } }
+fn main() {}
+=== N06 | E0339 | 只有 mut 模态 impl 时，只读实例找不到方法
+struct W<T> { v: i64 }
+impl W<fn(mut i64) -> i64> { fn tag(self) -> i64 { return 1 } }
+fn main() { val a = W<fn(i64) -> i64> { v: 1 }; assert(a.tag() == 1) }
+=== N07 | E0339 | 只有 ! E1 impl 时，无错误域实例找不到方法
+error E1 { A }
+struct W<T> { v: i64 }
+impl W<fn(i64) -> i64 ! E1> { fn tag(self) -> i64 { return 1 } }
+fn main() { val a = W<fn(i64) -> i64> { v: 1 }; assert(a.tag() == 1) }
+=== N08 | E0515 | 约束满足性按模态判
+struct W<T> { v: i64 }
+trait Tag { fn label(self) -> i64 }
+impl Tag for W<fn(mut i64) -> i64> { fn label(self) -> i64 { return 1 } }
+fn g<T: Tag>(x: T) -> i64 { return x.label() }
+fn main() { assert(g(W<fn(i64) -> i64> { v: 1 }) == 1) }
+=== N09 | E0211 | 所有权：键相撞，前一 impl 只读、后一 impl 要 own，漏写 own 须拒
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = W<fn(mut ([]i64)) -> i64>
+fn main() {
+  var a: Vec<i64> = Vec.new()
+  val n: i64 = BB.f(a)
+  assert(n == 2)
+}
+=== N10 | E0201 | 所有权：键相撞，own 移交后再用须拒
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = W<fn(mut ([]i64)) -> i64>
+fn main() {
+  var a: Vec<i64> = Vec.new()
+  val n = BB.f(own a)
+  assert(n == 2)
+  assert(a.len() == 0)
+}
+=== N11 | E0207 | 所有权：键相撞，前一 impl 返回非视图、后一 impl 返回视图，返回局部视图须拒
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn f(x: []i64) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn f(x: []i64) -> []i64 { return x } }
+type BB = W<fn(mut ([]i64)) -> i64>
+fn bad() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(7)
+  return BB.f(a.as_slice())
+}
+fn main() { assert(bad()[0] == 7) }
+=== N12 | E0201 | 所有权：键相撞，经期望类型选定的关联函数（W.mk 形态），own 移交后再用须拒
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn mk(x: Vec<i64>) -> W<fn(mut []i64) -> i64> { return W<fn(mut []i64) -> i64> { v: 1 } } }
+impl W<fn(mut ([]i64)) -> i64> { fn mk(own x: Vec<i64>) -> W<fn(mut ([]i64)) -> i64> { return W<fn(mut ([]i64)) -> i64> { v: 2 } } }
+fn main() {
+  var a: Vec<i64> = Vec.new()
+  val b: W<fn(mut ([]i64)) -> i64> = W.mk(own a)
+  assert(a.len() == 0)
+  assert(b.v == 2)
+}
+=== N13 | E0201 | 所有权对照：只用模态区分（键不撞）的同形程序
+struct W<T> { v: i64 }
+impl W<fn([]i64) -> i64> { fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = W<fn(mut ([]i64)) -> i64>
+fn main() {
+  var a: Vec<i64> = Vec.new()
+  val n = BB.f(own a)
+  assert(n == 2)
+  assert(a.len() == 0)
+}
+=== N14 | E0207 | 所有权：实例方法，键相撞，返回接收者外的局部视图
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn f(self, x: []i64) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn f(self, x: []i64) -> []i64 { return x } }
+fn bad() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(7)
+  val w = W<fn(mut ([]i64)) -> i64> { v: 1 }
+  return w.f(a.as_slice())
+}
+fn main() { assert(bad()[0] == 7) }
+=== N15 | E0201 | 所有权：实例方法，键相撞，own 移交后再用
+struct W<T> { v: i64 }
+impl W<fn(mut []i64) -> i64> { fn f(self, x: Vec<i64>) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { fn f(self, own x: Vec<i64>) -> i64 { return 2 } }
+fn main() {
+  var a: Vec<i64> = Vec.new()
+  val w = W<fn(mut ([]i64)) -> i64> { v: 1 }
+  assert(w.f(own a) == 2)
+  assert(a.len() == 0)
+}
+=== P01 | ok | 维度5 配对：.jni 限定名 m.E1，.jn 成员导入 E1（同一错误域的不同写法）
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64 ! m.E1> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{E1}
+impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 { return 3 } }
+--- main.jn
+module pk.main
+import pk.m.{E1}
+import pk.bx.{W}
+fn main() { assert(W<fn(i64) -> i64 ! E1> { v: 1 }.tag() == 3) }
+=== P03 | ok | 维度5 配对：.jni 写 ! (E1 | E2)，.jn 写 ! (E2 | E1)
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+pub error E2 { B }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64 ! (m.E1 | m.E2)> { pub fn tag(self) -> i64 }
+impl W<fn(i64) -> i64!> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+impl W<fn(i64) -> i64 ! (m.E2 | m.E1)> { pub fn tag(self) -> i64 { return 3 } }
+impl W<fn(i64) -> i64 ! AnyError> { pub fn tag(self) -> i64 { return 4 } }
+--- main.jn
+module pk.main
+import pk.m
+import pk.bx.{W}
+fn main() {
+  assert(W<fn(i64) -> i64 ! (m.E1 | m.E2)> { v: 1 }.tag() == 3)
+  assert(W<fn(i64) -> i64!> { v: 1 }.tag() == 4)
+}
+=== P04 | ok | 维度5 配对：键相撞的两目标分处 .jni / .jn
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: i64 }
+impl W<fn(mut []i64) -> i64> { pub fn tag(self) -> i64 }
+impl W<fn(mut ([]i64)) -> i64> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(mut []i64) -> i64> { pub fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut ([]i64)) -> i64> { pub fn tag(self) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn main() {
+  assert(W<fn(mut []i64) -> i64> { v: 1 }.tag() == 1)
+  assert(W<fn(mut ([]i64)) -> i64> { v: 1 }.tag() == 2)
+}
+=== P05 | E0115 | 维度5 配对：.jni 写 mut 切片类型、.jn 写 mut 模态，目标不同，不得配上（.jn 侧报 pub 项不在蓝图）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: i64 }
+impl W<fn(mut []i64) -> i64> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(mut ([]i64)) -> i64> { pub fn tag(self) -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn main() { assert(W<fn(mut []i64) -> i64> { v: 1 }.tag() == 1) }
+=== P06 | ok | 维度3/4：同名异源错误域 m.E1 与本地 E1 互异，限定写法分派
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+```
+--- m.jn
+module pk.m
+--- main.jn
+module pk.main
+import pk.m
+error E1 { Z }
+type ME = m.E1
+struct W<T> { v: i64 }
+impl W<fn(i64) -> i64 ! m.E1> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(i64) -> i64 ! E1> { fn tag(self) -> i64 { return 2 } }
+fn main() {
+  assert(W<fn(i64) -> i64 ! ME> { v: 1 }.tag() == 1)
+  assert(W<fn(i64) -> i64 ! E1> { v: 1 }.tag() == 2)
+}
+=== P07 | ok | 维度5 配对：.jni / .jn 各有只读、mut、! E1 三个同名方法 impl，.jn 次序打乱
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 }
+impl W<fn(mut i64) -> i64> { pub fn tag(self) -> i64 }
+impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 { return 3 } }
+impl W<fn(mut i64) -> i64> { pub fn tag(self) -> i64 { return 2 } }
+impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, E1}
+fn main() {
+  assert(W<fn(i64) -> i64> { v: 1 }.tag() == 1)
+  assert(W<fn(mut i64) -> i64> { v: 1 }.tag() == 2)
+  assert(W<fn(i64) -> i64 ! E1> { v: 1 }.tag() == 3)
+}
+=== P08 | E0104 | 维度5 配对：.jni 声明只读与 ! E1 两个 impl，.jn 只实现只读的，缺实现须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 }
+impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 { return 1 } }
+=== P09 | E0104 | 维度5 配对：.jni 声明只读与 mut 两个 impl，.jn 只实现只读的，缺实现须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 }
+impl W<fn(mut i64) -> i64> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(i64) -> i64> { pub fn tag(self) -> i64 { return 1 } }
+=== P10 | ok | 配对：.jn 用错误别名
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub error E1 { A }
+pub type EA = E1
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64 ! E1> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn(i64) -> i64 ! EA> { pub fn tag(self) -> i64 { return 3 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, E1}
+fn main() { assert(W<fn(i64) -> i64 ! E1> { v: 1 }.tag() == 3) }
+=== P11 | ok | 配对：同文件 .jni 限定名 m.E1、.jn 同样写 m.E1（规范写法对照）
+--- m.jni
+```jenny_decl
+module pk.m
+pub error E1 { A }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct W<T> { pub v: i64 }
+impl W<fn(i64) -> i64 ! m.E1> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+impl W<fn(i64) -> i64 ! m.E1> { pub fn tag(self) -> i64 { return 3 } }
+--- main.jn
+module pk.main
+import pk.m.{E1}
+import pk.bx.{W}
+fn main() { assert(W<fn(i64) -> i64 ! E1> { v: 1 }.tag() == 3) }
+=== K01 | known:D512 | jrt 只读切片模式吃掉可变切片：先写 fn([]i64)、后写 fn(mut []i64)
+struct W<T> { v: i64 }
+impl W<fn([]i64) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 2 } }
+fn main() {
+  assert(W<fn([]i64) -> i64> { v: 1 }.tag() == 1)
+  assert(W<fn(mut []i64) -> i64> { v: 1 }.tag() == 2)
+}
+=== K02 | known:D512 | jrt dyn 目标不比较：两个不同 trait 的 heap dyn
+trait A { fn a(self) -> i64 }
+trait B { fn b(self) -> i64 }
+struct W<T> { v: i64 }
+impl W<heap dyn A> { fn tag(self) -> i64 { return 1 } }
+impl W<heap dyn B> { fn tag(self) -> i64 { return 2 } }
+fn main() {
+  assert(W<heap dyn A> { v: 1 }.tag() == 1)
+  assert(W<heap dyn B> { v: 1 }.tag() == 2)
+}
+=== K03 | known:D512  | jrt dyn 目标不比较：mut dyn 与只读 dyn
+struct W<T> { v: i64 }
+trait Tr { fn q(self) -> i64 }
+impl W<fn(mut dyn Tr) -> i64> { fn tag(self) -> i64 { return 1 } }
+impl W<fn(dyn Tr) -> i64> { fn tag(self) -> i64 { return 3 } }
+fn main() {
+  val a = W<fn(mut dyn Tr) -> i64> { v: 1 }
+  val c = W<fn(dyn Tr) -> i64> { v: 3 }
+  assert(a.tag() == 1)
+  assert(c.tag() == 3)
+}
+=== K04 | known:D513 | 维度5 配对：.jni 写 m.S1、.jn 写成员导入 S1（普通类型实参位）
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct W<T> { pub v: i64 }
+impl W<m.S1> { pub fn tag(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{S1}
+impl W<S1> { pub fn tag(self) -> i64 { return 3 } }
+--- main.jn
+module pk.main
+import pk.m.{S1}
+import pk.bx.{W}
+fn main() { assert(W<S1> { v: 1 }.tag() == 3) }

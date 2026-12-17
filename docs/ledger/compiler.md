@@ -169,6 +169,8 @@
 | [**D509**](#d509) | 泛型结构体的常量（顶层、关联、模块限定）作接收者调用实例方法时，`jrt` 报 `illtyped`“未定义的方法 `rec.m`”；`check` 零诊断，C99 正常 | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Z01`～`Z06`、`C02`、`W01`、`W02`、`W04`、`W10`（基线既有） | backend/js（常量值的类型信息） | 🟡 Minor | 开放 | 待排期 |
 | [**D510**](#d510) | 常量泛型实参为负数（`Bx<-4>`）时 C99 报 `MONO_UNRESOLVED_CONST_ARG`；`check` 零诊断，`jrt` 正常 | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cneg_inst`、`Y_cneg_single`、`Y_cneg_bare`、`Y_cneg_expected`、`B_cneg_ok`（基线既有） | backend/lower/mono.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D511**](#d511) | 布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL` | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`（基线既有） | verify/decl_check（类型相等）、backend/c99（关联函数查找） | 🟡 Minor | 开放 | 待排期 |
+| [**D512**](#d512) | `jrt` 运行期选 `impl` 时不区分只读切片与可变切片、也不比较 `dyn` 目标：`impl W<fn([]i64) -> i64>` 与 `impl W<fn(mut []i64) -> i64>`、`impl W<heap dyn A>` 与 `impl W<heap dyn B>` 同时存在时，`check` 零诊断而 `jrt` 静默调到写在前面的那个；C99 正常 | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K01`、`K02`、`K03`（基线既有） | compiler/runtime/jrt.ts（`matchRPat`）、backend/js/gen.ts（`rpatCode`） | 🔴 Major | 开放 | 待排期 |
+| [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2378,6 +2380,32 @@
 - **修法 / 关闭条件**：相同布尔值的实例判为同一类型，双后端可调用；上列探针双端通过并补入回归，同时补测 `char`
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 第 2 次返工复核发现，基线既有、与该单根因独立）
+
+### D512
+
+> **`jrt` 运行期选 `impl` 时不区分只读切片与可变切片、也不比较 `dyn` 目标，静默调到另一个 `impl`**
+
+- **来源**：[`2026-12-17_d495_fn_type_impl_overlap_acceptance.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance.md) 探针 `K01`（切片）、`K02`（不同 trait 的 `heap dyn`）、`K03`（`mut dyn` 与只读 `dyn`）；merge-base `7bd61a86` 基线副本同样复现，不是该单引入
+- **归属**：`compiler/runtime/jrt.ts` 的 `matchRPat`（只读切片模式同时接受 `[]` 与 `mut []`）；`compiler/src/backend/js/gen.ts` 的 `rpatCode`（`dyn` 等归入 `oth` 的目标一律发射成 `any` 模式，什么都能匹配）
+- **运行违例**：否（未观察到内存违例；表现为返回值错误、双后端分叉）
+- **现象**：`R03 §1.5` `IT-2` 要求 `impl` 只对匹配其目标的实例生效。上列两个目标互不重叠，`check` 零诊断、C99 分派正确，`jrt` 总是选中写在前面的 `impl`
+- **复现**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler --only=K0`，看 `K01`～`K03` 行的 `jrt=FAIL`
+- **修法 / 关闭条件**：运行期模式精确比较切片可变性与 `dyn` 的 trait 身份和模式；剩余归入 `any` 的目标形态逐一列清，能区分的补齐，不能区分的失败关闭。`K01`～`K03` 双端通过，并补 `impl` 书写次序对调的用例后关闭
+- **状态轨迹**：
+  - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 独立验收发现，基线既有、与该单根因独立）
+
+### D513
+
+> **`.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名，同一类型换写法就配不上**
+
+- **来源**：[`2026-12-17_d495_fn_type_impl_overlap_acceptance.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance.md) 探针 `K04`；merge-base `7bd61a86` 基线副本同样复现。函数类型错误域位置的同类现象（探针 `P01`、`P10`）是该单引入的退步，由该单返工处理，不在本条
+- **归属**：`compiler/src/frontend/surface_ast.ts` 的 `implEntityKey`（名字按源码路径拼接，不看声明身份与别名），消费方含 `verify/syntax_checker.ts`、`module/package.ts`、`verify/decl_check/decl_index.ts`
+- **运行违例**：否（误拒）
+- **现象**：`R05 §1` 规定 `impl` 按完整目标模式配对。`.jni` 写 `impl W<m.S1>`，`.jn` 经 `import pk.m.{S1}` 写 `impl W<S1>`，目标是同一类型；实测 `run` 报 `E0104`“没有函数体”
+- **复现**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler --only=K04 --verbose`
+- **修法 / 关闭条件**：配对键改按声明身份（展开别名后）计算；`K04` 双端通过，并补类型别名写法的用例后关闭
+- **状态轨迹**：
+  - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 独立验收发现，基线既有）
 
 ## 临时措施
 

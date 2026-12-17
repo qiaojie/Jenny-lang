@@ -68,3 +68,19 @@
   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 862887009 --show 0`：健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 0（种子已登记本批次 `fuzz_seeds.json`）；
   - 导出副本撤回变异自证：**5 / 5（100% 击杀）**。
 - **未触碰边界**：未改动 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D494`/`D496`/`D497`。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方 / 报告**：`claude-acceptance`（2026-12-17），[`2026-12-17_d495_fn_type_impl_overlap_acceptance.md`](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance.md)
+- **已做对的**：`D495` 点名的误报已消除，双后端分派正确；门禁 52/52，fuzz 两个新种子健全性缺陷 0。
+- **退回原因**：留出探针 46 格计分，8 格不符，这 8 格在基线上全部通过。
+- **返工清单**（细节见报告 §2、§7）：
+  1. **F1（健全性）**：`fn(mut []i64)`（可变切片类型）与 `fn(mut ([]i64))`（`mut` 模态）得到同一个身份键，导致漏报 `E0211` 和双后端调错 `impl`。把 `computeImplId`、`normPatternKey`、`serPat`、`implEntityKey`、`assocBoundKey`、`tyNoteKey` 六处改成无歧义编码，并补常驻语料与 `T6` 断言。探针 `H02`、`H03`、`H17`、`N09`、`N10`、`N12`。
+  2. **F2（误拒）**：`.jni` 与 `.jn` 用限定名、成员导入或别名写同一错误类型时报 `E0104`。错误域须按声明身份比较。探针 `P01`、`P10`。需要整体改配对流程才能做到时报 `NEED_HUMAN`，不写特判。
+  3. **F3（漏测）**：补常驻用例锁住 `implEntityKey` 的模态与错误域、`type_id.ts` 的联合去重，可取探针 `P08`、`P09`、`H19`、`H20`。
+  4. **F4（诊断打印）**：`showType` 对 F1 的两个目标输出不同文字，并加文案断言。
+- **返工后**：`node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler` 计分格须全部符合；在文末追加 `## 完成情况汇总（返工）`。
+- **新登记台账**：`D512`、`D513`，都是基线既有问题，不属本单返工范围。
