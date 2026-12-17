@@ -119,6 +119,12 @@
       "task_id": "T-20261216-d496-trait-const-param-rebind",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-17T16:45:00.000Z"
+    },
+    {
+      "seed": 862887019,
+      "task_id": "T-20261216-d496-trait-const-param-rebind",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T17:14:18.875Z"
     }
   ]
 }
