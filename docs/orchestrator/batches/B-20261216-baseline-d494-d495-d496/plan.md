@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
@@ -23,7 +23,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261216-d494-alias-head-args | 种子 862887001 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
+| P02 | T-20261216-d494-alias-head-args | 验收线退回（含健全性缺陷 1 个，自主返工）：F1（健全性）：在 compiler/src/verify/borrow_cfg/types.ts 的 assoc | 高 | 待处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -67,6 +68,17 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 fb1e561a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d494-alias-head-args。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 - **相关产出**：提交 `c1580450`
+
+#### 步骤 3：主控 fuzz 缺陷基线分流（全部基线既有，不返工）（2026-12-17 12:56:35 +09:00）
+
+- **做了什么**：新种子 862887001 报出的 1 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 4：独立验收（REWORK）（2026-12-17 13:26:43 +09:00）
+
+- **做了什么**：这一单要修的是：给泛型类型起别名后，通过别名取常量或调函数会找错对象。主要场景确实修好了，自动门禁也全绿。但我另写的测试发现，通过别名调函数时，编译器不检查内存所有权；有些程序以前会被误拒，现在放行了，实际运行会访问已释放的内存。另外还有一处会悄悄算错常量，一处让原来能编译的 C 后端程序编译失败。三处原因都已查清，改动范围不大，所以退回实施线再修一轮。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 30m4s · 测试耗时 3m47s · Token 4.34M（in 48 / out 58.5k / think 11.1k / cache 4.02M） · $4.04 · 47 轮
+- **相关产出**：提交 `a8efdb07` · [docs/tests/2026-12-17_d494_alias_head_args_acceptance.md](../../../tests/2026-12-17_d494_alias_head_args_acceptance.md) · [docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d494_alias_head_args_acceptance_probes/cases.jnp) · [docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs](../../../tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261216-d494-alias-head-args.md](../../../handoff/T-20261216-d494-alias-head-args.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +86,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d494-alias-head-args · D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h18m（Agent 29m14s + 测试 48m58s）
-- **累计 Token 与费用**：agy 1.07M
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h52m（Agent 59m17s + 测试 52m45s）
+- **累计 Token 与费用**：agy 1.07M · claude 4.34M ($4.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [详细流水](runs/T-20261216-d494-alias-head-args.md)
 - **需你留意的任务事项（共 3 项）**：
   - 同根顺手一并修复相邻台账 D454（具体别名调用泛型关联函数 BI.make() 此前误报 E0345），已同步将 D494 与 D454 推进至待验收并补齐单文件与跨模块双后端用例。
