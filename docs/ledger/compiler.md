@@ -2171,6 +2171,7 @@
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
   - → **已修，待独立验收**（2026-12-18 `agy-code` 于 `T-20261216-d496-trait-const-param-rebind` 根本解决：在 `compiler/src/sema/type_subst.ts#buildTraitContractRebindOptions` 与 `rebindTraitContractExpr` 按外到内作用域序将 Trait 级与方法级 `const` 泛型形参同步写入 `paramRename` / `constExprSubst`，以单张词法映射做并行单遍查表替换（覆盖改名、双参互换、三参轮换、Trait 级字面量/模块常量/改名 `impl` 形参/复合表达式、交叉互换、`requires`/`else`/`ensures`，尊重局部阴影并保护结构体字段名与模块 `declKey`）；补齐 `tests/c99/d496_trait_const_param_rebind_tests.ts`（接入 E49 `T26`）、E50 `G5:D496-trait-const-param-rebind` 与 `E0507-P9..P10`/`E0507-N3..N4`/`E0508-N3..N4`）
+  - → **返工已修，待独立验收**（2026-12-18 `agy-code` 于 `T-20261216-d496-trait-const-param-rebind` 返工根治 `R1`/`R2`：`rebindTraitContractExpr` 替换常量表达式替身时逐点深拷贝独立子树（`cloneAstTree`）消除 C99 `GC_EXPR_DUPLICATE_EMIT`；在全部 10 类局部绑定入口（`val`/`var`/`match`/记录模式简写/`if is`/`guard is`/`while is`/`for`/`catch`/闭包形参与显式捕获项）经统一 `enterBinders` + `rwCondWithIsBinds` 执行捕获规避 α-重命名，常量形参与值形参同处修复；将 `d496_trait_const_param_rebind_tests.ts` 扩至 10 项补齐多引深拷贝、全绑定捕获规避、非 `isize` 字面量保型与 `coerce` 继承锁，81 格验收探针计分格 69/69 全部符合）
 
 ### D497
 

@@ -1804,9 +1804,9 @@ fn main() -> i64 { return inf(1) }
   });
 
   // -------------------------------------------------------------------------
-  // T26：D496 Trait 继承契约补齐方法级与 Trait 级常量泛型形参按位置重绑定（7 项全绿）
+  // T26：D496 Trait 继承契约补齐方法级与 Trait 级常量泛型形参按位置重绑定（10 项全绿）
   // -------------------------------------------------------------------------
-  runTest("T26 D496 Trait 继承契约补齐常量泛型形参按位置重绑定（改名/互换/Trait 级/else/阴影/单测，双端 + 32 位，7 项全绿）", () => {
+  runTest("T26 D496 Trait 继承契约补齐常量泛型形参按位置重绑定（改名/互换/Trait 级多引/捕获规避/保型，双端 + 32 位，10 项全绿）", () => {
     const summary = runD496TraitConstParamRebindTests(true);
     assert.equal(summary.failed, 0, `d496_trait_const_param_rebind_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);

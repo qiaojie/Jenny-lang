@@ -12,7 +12,10 @@
 //      复合常量表达式（impl<const M> Tr<(M + 1)>）、Trait+方法交叉互换（Tr<const A> + fn<const B> <-> impl<const B> Tr<B> + fn<const A>）；
 //   5. 词法阴影与非目标标识符保护：契约块内同名局部变量 val A 遮蔽、结构体字段 self.A 不被误改名、记录构造字段名 S { A: A } 仅改值位；
 //   6. 泛型约束调用点（fn run<T: Tr>）与配对 .jni/.jn 蓝图模块（trait 在 .jni，impl 在 .jn 改名 const 形参），双端一致；
-//   7. 类型位置常量形参（sizeof<[A]u8>()）与值位置常量形参混合契约 + E0507/E0508 静态契约蕴含校验对照。
+//   7. 类型位置常量形参（InlineBuf<u8, A>）与 AST 级不变量单测（含 FieldInit、外层遮蔽、FieldPattern 简写展开、Tr<(M)> 规范化、guard is/闭包 α-重命名）；
+//   8. Trait 级常量单条契约多次引用（字面量/模块常量/关联常量/复合表达式），验证独立子树深拷贝不触发 C99 GC_EXPR_DUPLICATE_EMIT；
+//   9. 捕获规避全矩阵（val/var+赋值/match/if is/for/catch/闭包形参与捕获项/值形参/复合实参 impl 形参），放行与违约两向双端一致；
+//   10. 非 isize 字面量保型（u8）与替身拓宽/可空包装 coerce 继承（IntWiden + WrapNullable），双端锁住撤回变异。
 //
 // 既可独立运行：`cd compiler && node tests/c99/d496_trait_const_param_rebind_tests.ts`
 // 亦导出 `runD496TraitConstParamRebindTests()` 接入 E49（tests/lower/c99_abi_lower_tests.ts T26）。
@@ -665,6 +668,414 @@ impl Tr<10> for S {
       assert.equal(req3.kind, "BinaryExpr");
       assert.equal(req3.left.kind, "IdentExpr");
       assert.equal((req3.left as Extract<Expr, { kind: "IdentExpr" }>).name, "M");
+
+      // (d) 加括号裸 impl 常量形参 Tr<(M)> 归入 paramRename 而非 constExprSubst，保留契约原 span；同名 Tr<(N)> 为空操作
+      const m4 = parseCore(`
+trait Tr<const N: isize> {
+  fn f(self, x: isize) -> isize
+    requires x >= N
+}
+struct Bx<const M: isize> { v: isize }
+impl<const M: isize> Tr<(M)> for Bx<M> {
+  fn f(self, y: isize) -> isize { return y }
+}
+struct Same<const N: isize> { v: isize }
+impl<const N: isize> Tr<(N)> for Same<N> {
+  fn f(self, y: isize) -> isize { return y }
+}
+`);
+      const tr4 = m4.items.find((i): i is TraitDecl => i.kind === "TraitDecl")!;
+      const impls4 = m4.items.filter((i): i is ImplDecl => i.kind === "ImplDecl");
+      const tm4 = tr4.members[0] as FnDecl;
+      const opts4a = buildTraitContractRebindOptions({
+        traitDecl: tr4,
+        traitMember: tm4,
+        implFn: impls4[0]!.members[0] as FnDecl,
+        implDecl: impls4[0]!,
+      });
+      assert.equal(opts4a.paramRename?.get("N"), "M", "Tr<(M)> 裸常量形参应归入 paramRename");
+      assert.equal(opts4a.constExprSubst, undefined, "Tr<(M)> 不应进入 constExprSubst");
+      const req4a = rebindTraitContractExpr(tm4.contracts[0]!.expr, opts4a);
+      assert.equal(req4a.kind, "BinaryExpr");
+      assert.equal(req4a.right.kind, "IdentExpr");
+      assert.equal((req4a.right as Extract<Expr, { kind: "IdentExpr" }>).name, "M");
+      assert.equal(
+        req4a.right.span.startLine,
+        (tm4.contracts[0]!.expr as Extract<Expr, { kind: "BinaryExpr" }>).right.span.startLine,
+        "paramRename 路径应保留 Trait 契约处原 span",
+      );
+      const opts4b = buildTraitContractRebindOptions({
+        traitDecl: tr4,
+        traitMember: tm4,
+        implFn: impls4[1]!.members[0] as FnDecl,
+        implDecl: impls4[1]!,
+      });
+      assert.equal(opts4b.paramRename?.has("N") ?? false, false, "同名 Tr<(N)> 应为空操作");
+      assert.equal(opts4b.constExprSubst, undefined, "同名 Tr<(N)> 不应进入 constExprSubst");
+
+      // (e) 记录模式简写 `{ B }` 捕获规避时应保留字段名 B，展开为 `{ B: rb_B_... }`，且 guard is 绑定同样 α-重命名
+      const m5 = parseCore(`
+enum Boxed { Wrap { B: isize } }
+trait Tr {
+  fn f<const A: isize>(self, x: Boxed) -> isize
+}
+struct S { v: isize }
+impl Tr for S {
+  fn f<const B: isize>(self, x: Boxed) -> isize {
+    val _ok: bool = match x {
+      Boxed.Wrap { B } -> A < B
+    }
+    return B
+  }
+}
+`);
+      const tr5 = m5.items.find((i): i is TraitDecl => i.kind === "TraitDecl")!;
+      const im5 = m5.items.find((i): i is ImplDecl => i.kind === "ImplDecl")!;
+      const tm5 = tr5.members[0] as FnDecl;
+      const fm5 = im5.members[0] as FnDecl;
+      const opts5 = buildTraitContractRebindOptions({ traitDecl: tr5, traitMember: tm5, implFn: fm5, implDecl: im5 });
+      const matchStmt5 = fm5.body!.stmts[0]!;
+      assert.equal(matchStmt5.kind, "ValStmt");
+      const req5 = rebindTraitContractExpr(matchStmt5.value, opts5);
+      assert.equal(req5.kind, "MatchExpr");
+      const pat5 = req5.arms[0]!.pattern;
+      assert.equal(pat5.kind, "PatternVariant");
+      assert.equal(pat5.record![0]!.name, "B", "记录模式字段名 B 必须原样保留");
+      assert.ok(pat5.record![0]!.pattern !== null && pat5.record![0]!.pattern.kind === "PatternBinding");
+      const fresh5 = pat5.record![0]!.pattern.name;
+      assert.notEqual(fresh5, "B", "冲突的简写绑定名应改为新名字");
+      const armBody5 = req5.arms[0]!.body;
+      assert.equal(armBody5.kind, "BinaryExpr");
+      assert.equal((armBody5.left as Extract<Expr, { kind: "IdentExpr" }>).name, "B");
+      assert.equal((armBody5.right as Extract<Expr, { kind: "IdentExpr" }>).name, fresh5);
+    });
+
+    // 8. Trait 级常量单条契约多次引用（字面量/模块常量/关联常量/复合表达式），验证独立子树深拷贝无 GC_EXPR_DUPLICATE_EMIT
+    runCase("D496_08_multi_use_const_expr_deep_clone", (dir) => {
+      const entry = join(dir, "case.jn");
+      writeFileSync(
+        entry,
+        `const K: isize = 5
+
+trait Multi<const N: isize> {
+  fn check(self, x: isize) -> isize
+    requires x >= N && x < N + 10 && x != N + 5
+    ensures result >= N
+}
+
+trait Prec<const N: isize> {
+  fn exact(self, x: isize) -> isize
+    requires x == N * 2 - N
+}
+
+struct LitS { v: isize }
+impl Multi<5> for LitS {
+  fn check(self, y: isize) -> isize { return y }
+}
+
+struct ModConstS { v: isize }
+impl Multi<K> for ModConstS {
+  fn check(self, y: isize) -> isize { return y }
+}
+
+struct AssocS { v: isize }
+impl AssocS {
+  const C: isize = 5
+}
+impl Multi<AssocS.C> for AssocS {
+  fn check(self, y: isize) -> isize { return y }
+}
+
+struct CompS { v: isize }
+impl Multi<(K + 1)> for CompS {
+  fn check(self, y: isize) -> isize { return y }
+}
+
+struct ExprBx<const M: isize> { v: isize }
+impl<const M: isize> Prec<(M + 1)> for ExprBx<M> {
+  fn exact(self, y: isize) -> isize { return y }
+}
+
+pub fn ok_all_multi() -> isize {
+  val a: LitS = LitS { v: 0 }
+  val b: ModConstS = ModConstS { v: 0 }
+  val c: AssocS = AssocS { v: 0 }
+  val d: CompS = CompS { v: 0 }
+  val e: ExprBx<7> = ExprBx<7> { v: 0 }
+  // 6 + 6 + 6 + 7 + 8 = 33
+  return a.check(6) + b.check(6) + c.check(6) + d.check(7) + e.exact(8)
+}
+
+pub fn bad_lit_multi() -> isize {
+  val a: LitS = LitS { v: 0 }
+  return a.check(10)
+}
+
+pub fn bad_mod_const_multi() -> isize {
+  val b: ModConstS = ModConstS { v: 0 }
+  return b.check(10)
+}
+
+pub fn bad_assoc_const_multi() -> isize {
+  val c: AssocS = AssocS { v: 0 }
+  return c.check(10)
+}
+
+pub fn bad_comp_const_multi() -> isize {
+  val d: CompS = CompS { v: 0 }
+  return d.check(11)
+}
+`,
+      );
+      runDualSuite(dir, sharedCache, entry, {
+        okInts: { ok_all_multi: 33n },
+        faults: {
+          bad_lit_multi: "CONTRACT_VIOLATION",
+          bad_mod_const_multi: "CONTRACT_VIOLATION",
+          bad_assoc_const_multi: "CONTRACT_VIOLATION",
+          bad_comp_const_multi: "CONTRACT_VIOLATION",
+        },
+        checkBits32Codegen: true,
+      });
+    });
+
+    // 9. 捕获规避全矩阵（val / var+赋值 / match / if is / guard is / for / catch / 闭包形参与捕获项 / 值形参 / 复合实参 impl 形参）
+    runCase("D496_09_capture_avoidance_all_binders", (dir) => {
+      const entry = join(dir, "case.jn");
+      writeFileSync(
+        entry,
+        `error E { Fail }
+
+fn fail_e() -> isize ! E { raise E.Fail }
+
+trait ValCap {
+  fn f_val<const A: isize>(self) -> isize
+    requires if true { val B: isize = 100; A < B } else { false }
+}
+
+trait ValCapRev {
+  fn f_val_rev<const A: isize>(self) -> isize
+    requires if true { val B: isize = 100; A >= B } else { false }
+}
+
+trait VarCap {
+  fn f_var<const A: isize>(self) -> isize
+    requires if true { var B: isize = 50; B = B + 50; A < B } else { false }
+}
+
+trait MatchCap {
+  fn f_match<const A: isize>(self, o: isize?) -> isize
+    requires match o {
+      some(B) -> A < B
+      none -> false
+    }
+}
+
+trait IfIsCap {
+  fn f_if_is<const A: isize>(self, o: isize?) -> isize
+    requires if o is some(B) && B > 50 { A < B } else { false }
+}
+
+trait GuardIsCap {
+  fn f_guard_is(self, a: isize, o: isize?) -> isize
+    requires if true {
+      val g = fn[a, o]() -> bool {
+        guard o is some(b) else { return false }
+        return a < b
+      }
+      g()
+    } else { false }
+}
+
+trait ForCap {
+  fn f_for<const A: isize>(self) -> isize
+    requires if true {
+      var seen: bool = false
+      for B in 98..101 {
+        if A < B { seen = true }
+      }
+      seen
+    } else { false }
+}
+
+trait CatchCap {
+  fn f_catch<const A: isize>(self) -> isize
+    requires if true {
+      val v: isize = fail_e() catch B {
+        val _: E = B
+        100
+      }
+      A < v
+    } else { false }
+}
+
+trait ValueParamCap {
+  fn f_vparam(self, a: isize) -> isize
+    requires if true { val b: isize = 100; a >= b } else { false }
+}
+
+trait ValueParamClosureCap {
+  fn f_vclosure(self, a: isize) -> isize
+    requires if true {
+      val cap_init: isize = 100
+      val g = fn[a, b = cap_init](b_param: isize) -> bool { return a < b && a < b_param }
+      g(50)
+    } else { false }
+}
+
+trait ValueParamClosureArgCap {
+  fn f_vclosure_arg(self, a: isize) -> isize
+    requires if true {
+      val g = fn[a](b: isize) -> bool { return a < b }
+      g(50)
+    } else { false }
+}
+
+trait CompImplParamCap<const N: isize> {
+  fn f_comp(self) -> isize
+    requires if true { val M: isize = 100; N < M } else { false }
+}
+
+struct S { v: isize }
+impl ValCap for S { fn f_val<const B: isize>(self) -> isize { return B } }
+impl ValCapRev for S { fn f_val_rev<const B: isize>(self) -> isize { return B } }
+impl VarCap for S { fn f_var<const B: isize>(self) -> isize { return B } }
+impl MatchCap for S { fn f_match<const B: isize>(self, o: isize?) -> isize { val _: isize? = o; return B } }
+impl IfIsCap for S { fn f_if_is<const B: isize>(self, o: isize?) -> isize { val _: isize? = o; return B } }
+impl GuardIsCap for S { fn f_guard_is(self, b: isize, o: isize?) -> isize { val _: isize? = o; return b } }
+impl ForCap for S { fn f_for<const B: isize>(self) -> isize { return B } }
+impl CatchCap for S { fn f_catch<const B: isize>(self) -> isize { return B } }
+impl ValueParamCap for S { fn f_vparam(self, b: isize) -> isize { return b } }
+impl ValueParamClosureCap for S { fn f_vclosure(self, b: isize) -> isize { return b } }
+impl ValueParamClosureArgCap for S { fn f_vclosure_arg(self, b: isize) -> isize { return b } }
+
+struct Bx<const M: isize> { v: isize }
+impl<const M: isize> CompImplParamCap<(M + 1)> for Bx<M> { fn f_comp(self) -> isize { return M } }
+
+pub fn ok_captures() -> isize {
+  val s: S = S { v: 1 }
+  val bx: Bx<7> = Bx<7> { v: 0 }
+  val r1: isize = s.f_val<9>()
+  val r2: isize = s.f_var<9>()
+  val r3: isize = s.f_match<9>(100)
+  val r4: isize = s.f_if_is<9>(100)
+  val r5: isize = s.f_guard_is(9, 100)
+  val r6: isize = s.f_for<9>()
+  val r7: isize = s.f_catch<9>()
+  val r8: isize = s.f_vparam(120)
+  val r9: isize = s.f_vclosure(9)
+  val r10: isize = s.f_vclosure_arg(9)
+  val r11: isize = bx.f_comp()
+  // 9*7 + 120 + 9 + 9 + 7 = 208
+  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9 + r10 + r11
+}
+
+pub fn bad_val_cap() -> isize {
+  val s: S = S { v: 1 }
+  return s.f_val_rev<9>()
+}
+
+pub fn bad_match_cap() -> isize {
+  val s: S = S { v: 1 }
+  return s.f_match<150>(100)
+}
+
+pub fn bad_guard_is_cap() -> isize {
+  val s: S = S { v: 1 }
+  return s.f_guard_is(150, 100)
+}
+
+pub fn bad_value_param_cap() -> isize {
+  val s: S = S { v: 1 }
+  return s.f_vparam(9)
+}
+
+pub fn bad_closure_init_cap() -> isize {
+  val s: S = S { v: 1 }
+  return s.f_vclosure(120)
+}
+
+pub fn bad_closure_param_cap() -> isize {
+  val s: S = S { v: 1 }
+  return s.f_vclosure_arg(120)
+}
+
+pub fn bad_comp_param_cap() -> isize {
+  val bx: Bx<100> = Bx<100> { v: 0 }
+  return bx.f_comp()
+}
+`,
+      );
+      runDualSuite(dir, sharedCache, entry, {
+        okInts: { ok_captures: 208n },
+        faults: {
+          bad_val_cap: "CONTRACT_VIOLATION",
+          bad_match_cap: "CONTRACT_VIOLATION",
+          bad_guard_is_cap: "CONTRACT_VIOLATION",
+          bad_value_param_cap: "CONTRACT_VIOLATION",
+          bad_closure_init_cap: "CONTRACT_VIOLATION",
+          bad_closure_param_cap: "CONTRACT_VIOLATION",
+          bad_comp_param_cap: "CONTRACT_VIOLATION",
+        },
+        checkBits32Codegen: true,
+      });
+    });
+
+    // 10. 非 isize 字面量保型（u8，锁 M7）与替身拓宽/可空包装 coerce 继承（IntWiden + WrapNullable，锁 M8）
+    runCase("D496_10_u8_lit_type_and_coerce_preservation", (dir) => {
+      const entry = join(dir, "case.jn");
+      writeFileSync(
+        entry,
+        `const K32: i32 = 5
+
+fn takes_i64(v: i64) -> bool { return v >= 5 }
+fn takes_opt_i32(v: i32?) -> bool { return v is some(n) && n >= 5 }
+
+trait U8Multi<const N: u8> {
+  fn f(self, x: u8) -> u8
+    requires x >= N && x <= N + 10 && x != N + 5
+    ensures result >= N
+}
+
+trait CoerceConst<const N: i32> {
+  fn g(self, x: i64) -> i64
+    requires takes_i64(N) && takes_opt_i32(N) && x >= N
+}
+
+struct S { v: isize }
+impl U8Multi<5> for S {
+  fn f(self, y: u8) -> u8 { return y }
+}
+impl CoerceConst<K32> for S {
+  fn g(self, y: i64) -> i64 { return y }
+}
+
+pub fn ok_typed_and_coerced() -> isize {
+  val s: S = S { v: 0 }
+  val a: u8 = s.f(8)
+  val b: i64 = s.g(9)
+  return a.as<isize>() + b.as<isize>()
+}
+
+pub fn bad_u8_req() -> isize {
+  val s: S = S { v: 0 }
+  return s.f(10).as<isize>()
+}
+
+pub fn bad_coerce_req() -> isize {
+  val s: S = S { v: 0 }
+  return s.g(3).as<isize>()
+}
+`,
+      );
+      runDualSuite(dir, sharedCache, entry, {
+        okInts: { ok_typed_and_coerced: 17n },
+        faults: {
+          bad_u8_req: "CONTRACT_VIOLATION",
+          bad_coerce_req: "CONTRACT_VIOLATION",
+        },
+        checkBits32Codegen: true,
+      });
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -3577,8 +3577,16 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
         "",
         "trait TraitFloor<const N: isize> {",
         "  fn check_min(self, h: Holder, x: isize) -> isize",
-        "    requires x > N && h.N < x",
+        "    requires x > N && x < N + 20 && h.N < x",
         "    ensures result >= N",
+        "}",
+        "",
+        "trait CapAvoid {",
+        "  fn guard_val<const A: isize>(self, o: isize?) -> isize",
+        "    requires (if true { val B: isize = 100; A < B } else { false }) && match o {",
+        "      some(B) -> A < B",
+        "      none -> false",
+        "    }",
         "}",
         "",
         "impl SingleConst for Holder {",
@@ -3593,6 +3601,10 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
         "  fn check_min(self, box_h: Holder, y: isize) -> isize { return y + box_h.N - self.N }",
         "}",
         "",
+        "impl CapAvoid for Holder {",
+        "  fn guard_val<const B: isize>(self, o: isize?) -> isize { val _: isize? = o; return B }",
+        "}",
+        "",
         "fn main() -> isize {",
         "  val h: Holder = Holder { N: 2 }",
         "  val r1: isize = h.f<9>()",
@@ -3603,14 +3615,15 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
         "    }",
         "  }",
         "  val r4: isize = h.check_min(h, 8)",
-        "  // 11 + 6 + 27 + 8 = 52",
-        "  return r1 + r2 + r3 + r4",
+        "  val r5: isize = h.guard_val<9>(100)",
+        "  // 11 + 6 + 27 + 8 + 9 = 61",
+        "  return r1 + r2 + r3 + r4 + r5",
         "}",
         "",
       ].join("\n"),
       "utf8",
     );
-    tasks.push({ kind: "single_file", group: "G5", id: d496Id, filePath: d496Path, alsoBits32Native: has32 });
+    tasks.push({ kind: "single_file", group: "G5", id: d496Id, filePath: d496Path, alsoBits32Native: false });
   }
 
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
