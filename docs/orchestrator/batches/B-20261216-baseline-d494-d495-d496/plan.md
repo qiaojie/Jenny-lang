@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
-| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
@@ -32,6 +32,7 @@
 | P07 | T-20261216-d495-fn-type-impl-overlap | 验收线退回（含健全性缺陷 1 个，自主返工）：F1（健全性，本单引入）：fn(mut []i64)（可变切片类型）与 fn(mut ([]i64))（mut 模 | 高 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 | P08 | T-20261216-d495-fn-type-impl-overlap | 首轮退回的 F1～F4 全部修好、首轮 46 格计分探针全部符合、门禁 52/52；复核新增 23 格有 5 格不符，同：本单让只在形参模态（只读 / mut  | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 | P09 | T-20261216-d495-fn-type-impl-overlap | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
+| P10 | T-20261216-d495-fn-type-impl-overlap | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收会话中途被误杀（退出码 143，决策 Q2 已处理），入库探针的全量重跑被打断，恢复后从 | 低 | 已处理 | [issues/T-20261216-d495-fn-type-impl-overlap.md](issues/T-20261216-d495-fn-type-impl-overlap.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -233,6 +234,18 @@
 - **做了什么**：用户拍板选择 A（resume）：误杀SIGTERM恢复验收。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q2.md](decisions/T-20261216-d495-fn-type-impl-overlap_Q2.md)
+
+#### 步骤 12：独立返工复核（PASS_WITH_NOTES）（2026-12-18 01:28:51 +09:00）
+
+- **做了什么**：上次发现的毛病修好了：两套方法只在函数类型上有差别时，各自的“调用前必须满足的条件”现在各归各，不再串。我又加了 68 个新例子去试，没发现这次改动带来的新问题，常规门禁也全绿，所以这单可以收尾。另外查到一个以前就有的小毛病：蓝图文件里只要有一条警告，从实现文件检查时就会跳过整个蓝图，可能漏报错误，已单独登记，不影响这单。还有一处附带修正没有配上常驻测试，已记入待办。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 38m59s · 测试耗时 0s · Token 1.64M（in 14 / out 11.8k / think 1.9k / cache 1.58M） · $5.18 · 9 轮
+- **相关产出**：提交 `21259bbc` · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp) · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md) · [docs/handoff/T-20261216-d495-fn-type-impl-overlap.md](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md)
+
+#### 步骤 13：合入本地 develop 并关闭（2026-12-18 01:28:54 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（d677b358，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `d677b358`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -265,17 +278,26 @@
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 4h36m（Agent 3h12m + 测试 1h24m）
-- **累计 Token 与费用**：agy 1.31M · claude 6.97M ($7.59)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 5h15m（Agent 3h51m + 测试 1h24m）
+- **累计 Token 与费用**：agy 1.31M · claude 8.61M ($12.76)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [详细流水](runs/T-20261216-d495-fn-type-impl-overlap.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 历史复现探针 b03_fn_type_impl_overlap.jn 写作于 R05 落地前并含 pub fn main()，修复后 E0317 已完全消除，仅余历史写法触发的 E0115（已纳入 impact-predict）；常驻语料与双端测试均改用私有 fn main() 并内置零诊断前置校验。
   - 顺手同源修复：C99 侧泛型特化静态关联函数（如 impl<T> W<fn(T) -> T> 上的 W.mk()）此前在单态化与调用发射阶段仅按宿主头拼实参而报 UNKNOWN_STATIC_CALL，现已统一优先复用检查器写入的 implId 实例化目标类型，双端全绿。
   - F2 按声明身份与别名展开统一编码配对键中的所有 TypeName（未做错误域特判），顺带使基线既有项 K04（台账 D513，普通类型实参跨模块配对）在 check/jrt/C99 实测亦全绿；本单未改动 D513 台账状态，供验收线与负责人评估是否顺手关闭。
   - 因 F2 需向配对检查传入已贴 declKey 的文件 AST，本轮触及 check_file.ts（E16X_FULL_TRIGGERS），已按 SOP §5 额外实跑 spec_corpus --cross-check（3650×5 + CLI 16 差异 0）。
   - 按 Q1 选 A 并将 D514 并入本单根治，docs/ledger/compiler.md 中 D514 已推进至待验收并追加状态轨迹；顺带排查同源修齐了 normPatternKey、user_eq.ts#serializeTypeExprKey、bound_alias.ts、type_id.ts#layoutInstKey/canonicalTypeKey(TypeResult)、predicates.ts#predInstKey、context.ts#tyNoteKey、decl_index.ts#assocBoundKey、layout.ts#fallbackTypeKey 的函数类型/dyn/Result 键遗漏。
   - 基线既有项 D513 探针 K04 仍保持双端通过，本单未改写 D513 台账状态，待验收线定论后一并处置。
+  - 新登记 D515（Minor，基线既有，与本单根因独立）：.jni 只要带解析期警告（如 W0304），从 .jn 入口检查就跳过蓝图一侧，契约里的类型错误 check 不报，带契约的正确程序在 C99 上报 MISSING_EXPR_TYPE。
+  - 小漏测：契约键的可空写法撤回后 d495 常驻单测仍全绿，只有探针 R03 能抓到；代码已证实正确，不属 D514 核心分支，因此没有退回，补锁已记入 docs/plan/todo.md。
+  - D513 的关闭条件实测已满足（K04 与别名写法 Q05、Q22 双端通过），但交接单没有点名由本单关闭，条目仍开放，建议台账整理时关闭。
+  - D512（jrt 选 impl 时不区分只读与可变切片、不比较 dyn 目标）仍开放。
+  - 实施方顺带补齐的另外几处类型键里，抽查撤回的关联类型索引、约束签名、布局键、用户 Eq 键四处，d495 单测与新增探针都看不出差别，属预防性补齐。
+  - 形式化验证的 fv/call_graph.ts 共用同一个契约键，会随本单一起改变，只读了代码，未实测。
+  - todo.md 里“批 2”是三单合写的一行，本单没有勾选，留批次收尾时处理。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收会话中途被误杀（退出码 143，决策 Q2 已处理），入库探针的全量重跑被打断，恢复后从头重跑了一遍。
 
 #### T-20261216-d496-trait-const-param-rebind · D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定
 
