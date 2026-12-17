@@ -179,3 +179,24 @@
 - **说明：** 继续
 - **拍板人与时间：** human，2026-12-17 18:09:33 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q2.md`
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 分支 / 返工 3 关键提交**：`agy-code` / `orch/T-20261216-d494-alias-head-args`（测试与文字提交 `4e3c37282` 及本次收口文档提交；**未改任何 `compiler/src` 源码**）
+- **返工清单逐项闭环**：
+  1. **锁 `loanOf`（V3）**：新增规范语料 `compiler/tests/spec_corpus/E0202/E0202-N165.jn`（`N03_reborrow_ro` 形态，期望 `E0202`）。
+  2. **锁 `spin_prune.ts` 失败关闭（V7）**：在 `compiler/tests/c99/d494_alias_head_args_tests.ts` Case 10 补齐 `q04_spinif_local_v7`（`Q04_spinif_local` 形态，期望 `E0355`）。
+  3. **锁 `ctfe.ts` 失败关闭（V8）**：在 `compiler/tests/c99/d494_alias_head_args_tests.ts` Case 10 补齐 `k20_direct_v8`、`k21_infer_val_v8`（期望 `E0355`），并同步补入规范语料 `E0355-N20.jn`（`K20_direct`）与 `E0355-N21.jn`（`K21_infer_val`）。
+  4. **文字更正**：`compiler/tests/spec_corpus/E0202/E0202-N164.jn` 文件头已改为实际锁住的 `originOf 变体调用` 位点，任务日志 §11.1 已追加更正记录（不改既有 §10 原文）。
+  5. **无需更新台账**：本轮仅补测试锁与文字，台账状态不变（`D494`/`D454`/`D502`/`D504`/`D506`/`D507` 保持 `待验收`）。
+- **三刀单独撤回实测结果（基于 `git archive 4e3c37282` 导出副本）**：
+  - **V3**（只撤回 `origin.ts` `loanOf` 枚举别名展开）：**变红 KILLED**（`spec_corpus --only=E0202` 退出码 `1`，`E0202-N165` 报 `❌ 失败（缺 E0202）`）
+  - **V7**（只撤回 `spin_prune.ts` `lookupConstMethod` 失败关闭）：**变红 KILLED**（`d494_alias_head_args_tests.ts` 退出码 `1`，Case 10 `q04_spinif_local_v7` 报 `期望失败关闭报 E0355，实得：[]`）
+  - **V8**（只撤回 `ctfe.ts` `lookupConstMethod` 失败关闭）：**变红 KILLED**（`d494_alias_head_args_tests.ts` 退出码 `1`，Case 10 `k20_direct_v8` 报 `期望失败关闭报 E0355，实得：[]`；`spec_corpus --only=E0355` 退出码 `1`，`E0355-N20` 与 `E0355-N21` 双双报 `❌ 失败（缺 E0355）`）
+- **返工 3 提交态实测（已由 `node tools/orchestrator.ts verify` 在 `4e3c3728` 入账）**：
+  - `regress` 全量常驻门禁：**`52 / 52` 通过**，`regress --catalog` 一致
+  - `impact_scan` 预测比对：通过（0 处预测外变化）
+  - `patch_census.py`（当前树 vs `develop`）：`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`（全部无净增）
+  - `d494_alias_head_args_tests.ts`：**11 / 11 通过**；`spec_corpus --only=E0202,E0355`：**224 / 224 通过**
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md) §11

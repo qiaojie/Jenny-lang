@@ -282,5 +282,48 @@
 - **修法性质汇总（全单）**：根本解决（删除首轮 `implIdMatches` 正则补丁，改为单一 `computeImplId` 真值源 + 活体守卫 + `E0348` 失败关闭），补丁 **0** 项，临时措施 **0** 项；`patch_census` 7 项全 `+0`
 - **已知未做**：未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D495`/`D496`/`D497`/`D456`/`D503`/`D505`/`D508`
 
+---
+
+## 11. 返工 3 记录（仅补 V3 / V7 / V8 三处测试锁与文字更正，未改 `compiler/src`）
+
+### 11.1 对 §10 记录的更正说明（只追加，不改原文）
+
+- 更正 §10.1 与提交 `e3362ca19` 关于 `E0202-N164` 的说明：`E0202-N164`（`OV.Yes(a.as_slice())` 后修改源 `Vec`）实际锁住的是 `compiler/src/verify/ownership/origin.ts` 的 `originOf` 变体调用位点（V4），单撤 `origin.ts#loanOf`（V3）时它不变红；已将 `E0202-N164.jn` 文件头更正为 `originOf 变体调用`，并新增 `E0202-N165.jn`（`N03_reborrow_ro` 形态：可写视图只读子切片 `m[0..1]` 装入 `OV.Yes(...)` 后写 `m[0] = 9`）独立锁住 `loanOf`（V3）。
+
+### 11.2 返工 3 改动与提交
+
+- `4e3c37282`：`[agy-code] feat(compiler): 补齐 V3(loanOf) / V7(spin_prune) / V8(ctfe) 三处单独撤回测试锁并更正 E0202-N164 文件头`（仅改 5 个测试/语料文件，零 `compiler/src` 改动）：
+  - 新增 `compiler/tests/spec_corpus/E0202/E0202-N165.jn`（`N03_reborrow_ro`，期望 `E0202`，锁 V3）；
+  - 更正 `compiler/tests/spec_corpus/E0202/E0202-N164.jn` 文件头为 `originOf 变体调用`；
+  - `compiler/tests/c99/d494_alias_head_args_tests.ts` Case 10 补齐 `q04_spinif_local_v7`（`Q04_spinif_local`，期望 `E0355`，锁 V7）与 `k20_direct_v8`、`k21_infer_val_v8`（`K20_direct`、`K21_infer_val`，期望 `E0355`，锁 V8）；
+  - 同步新增规范语料 `compiler/tests/spec_corpus/E0355/E0355-N20.jn`（`K20_direct`）与 `E0355-N21.jn`（`K21_infer_val`），双重锁住 V8。
+
+### 11.3 返工 3 提交态实测（`HEAD` @ `4e3c37282`）
+
+1. **三刀单独撤回变异实测（在 `git archive 4e3c37282` 导出副本上逐刀单独撤回，3/3 击杀）**：
+   - **V3**（仅撤回 `compiler/src/verify/ownership/origin.ts` 第 1 处 `loanOf` 枚举别名展开）：**KILLED ✅**（`spec_corpus.ts --only=E0202` 退出码 `1`，`E0202-N165` 报 `❌ 失败（缺 E0202）`）
+   - **V7**（仅撤回 `compiler/src/sema/spin_prune.ts` `lookupConstMethod` 失败关闭，恢复 `else if`）：**KILLED ✅**（`tests/c99/d494_alias_head_args_tests.ts` 退出码 `1`，Case 10 `q04_spinif_local_v7` 报 `期望失败关闭报 E0355，实得：[]`）
+   - **V8**（仅撤回 `compiler/src/verify/decl_check/ctfe.ts` `lookupConstMethod` 失败关闭，恢复 `else if`）：**KILLED ✅**（`tests/c99/d494_alias_head_args_tests.ts` 退出码 `1`，Case 10 `k20_direct_v8` 报 `期望失败关闭报 E0355，实得：[]`；且 `spec_corpus.ts --only=E0355` 退出码 `1`，`E0355-N20` 与 `E0355-N21` 双双报 `❌ 失败（缺 E0355）`）
+2. **主控自检 `node tools/orchestrator.ts verify`（提交 `4e3c3728`，已入账）**：
+   - 总结果：`✅ verify 通过（提交 4e3c3728，耗时 1274.4s，已由主控入账）`
+   - `[PASS] 6 impact_scan 预测比对`：0 处预测外变化
+   - `[PASS] 8 patch_census 自动实跑`（当前树 vs `develop` 基准树，合计）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径
+   - **`regress` 全量常驻门禁**：**`52 / 52` 通过**
+   - **`regress --catalog`**：一致
+3. **局部专项实测**：
+   - `cd compiler && npm run typecheck`：0 错误
+   - `cd compiler && node tests/c99/d494_alias_head_args_tests.ts`：**11 / 11 通过**（6612 ms）
+   - `cd compiler && node tools/spec_corpus.ts --only=E0202,E0355`：命中 224 / 3635 条，run **224 / 224 通过**
+
+### 11.4 返工 3 需留意事项（告知）
+
+- 本轮仅补 V3/V7/V8 三处测试锁与文字更正，未改动任何 `compiler/src` 源码与台账文件（`D494`、`D454`、`D502`、`D504`、`D506`、`D507` 保持 `待验收`，`D503`/`D505`/`D508`/`D509`/`D510`/`D511` 保持 `开放`）。
+
+### 11.5 返工 3 流程摩擦
+
+无。
+
+
 
 
