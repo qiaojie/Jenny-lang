@@ -1,5 +1,5 @@
 // case: E0202-N164
-// spec: reference/03_views_and_borrowing.md §2.2（D507 / origin.ts loanOf）：经枚举别名构造含视图载荷的变体 OV.Yes(a.as_slice()) 后在视图存活期间修改源容器报 E0202
+// spec: reference/03_views_and_borrowing.md §2.2（D507 / origin.ts originOf 变体调用）：经枚举别名构造含视图载荷的变体 OV.Yes(a.as_slice()) 后在视图存活期间修改源容器报 E0202
 // expect: E0202
 // mode: run
 // milestone: M5

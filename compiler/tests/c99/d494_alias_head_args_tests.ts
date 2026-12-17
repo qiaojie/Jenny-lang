@@ -710,6 +710,59 @@ export function runD494AliasHeadArgsTests(quiet = false): D494TestSummary {
         const evRes = evalConstExpr(szBDecl.value, ceEnv, szBDecl.type);
         assert.ok(evRes.kind === "ok" && evRes.val.kind === "int" && evRes.val.v === 11n, `${tag}: I03_A 直接求值期望 11`);
       }
+
+      // V7（spin_prune.ts 失败关闭）+ V8（ctfe.ts 失败关闭）独立锁：Q04_spinif_local、K20_direct、K21_infer_val 均须报 E0355
+      const failClosedCases: readonly { readonly tag: string; readonly src: string }[] = [
+        {
+          tag: "q04_spinif_local_v7",
+          src: [
+            "struct Bx<T> { pub v: T }",
+            "impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }",
+            "impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }",
+            "const fn h() -> isize {",
+            "  val t = Bx { v: true }",
+            "  return t.m()",
+            "}",
+            "fn main() -> i64 {",
+            "  @spin if h() == 2 { return 1 } else { assert(false); return 0 }",
+            "}",
+          ].join("\n"),
+        },
+        {
+          tag: "k20_direct_v8",
+          src: [
+            "struct Bx<T> { pub v: T }",
+            "impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }",
+            "impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }",
+            "const K: isize = (Bx { v: true }).m()",
+            "fn main() -> i64 { assert(K == 2); return 1 }",
+          ].join("\n"),
+        },
+        {
+          tag: "k21_infer_val_v8",
+          src: [
+            "struct Bx<T> { pub v: T }",
+            "impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }",
+            "impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }",
+            "const fn h() -> isize {",
+            "  val t = Bx { v: true }",
+            "  return t.m()",
+            "}",
+            "const K: isize = h()",
+            "fn main() -> i64 { assert(K == 2); return 1 }",
+          ].join("\n"),
+        },
+      ];
+      for (const c of failClosedCases) {
+        const fc = join(tmp, `${c.tag}.jn`);
+        writeFileSync(fc, `${c.src}\n`, "utf8");
+        const prep = prepareCheckedCoreProgram(fc, { targetPtrBytes: 8 });
+        const codes = collectDiagCodes(prep);
+        assert.ok(
+          codes.some((code) => code.startsWith("E0355")),
+          `${c.tag}: 期望失败关闭报 E0355，实得：[${codes.join(", ")}]\n${formatCheckDiags(prep)}`,
+        );
+      }
     });
 
     // -----------------------------------------------------------------------
