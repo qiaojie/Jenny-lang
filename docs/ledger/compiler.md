@@ -159,9 +159,9 @@
 | [**D499**](#d499) | `.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果（`DropEff`）不可见，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H06`（基线既有） | sema/check.ts、check_file.ts、verify/spec_purity.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q2=A 结构修法覆盖 `jenny_decl` 与 `jenny_test`，待独立验收） |
 | [**D500**](#d500) | `.jn` 内循环规约调用本模块已在 `.jni` 声明的 `pub` 函数时查不到该函数的效果集，漏报 `E0801`（改成私有函数即正常报出） | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H07`（基线既有） | verify/spec_purity.ts（`effectTagsOf` 查键） | 🟡 Minor | 开放 | 待排期 |
 | [**D501**](#d501) | 循环规约内直接调用泛型函数并给出带析构钩子的类型实参（`invariant scratch<Res>(i) >= 0`）时，实例化后的析构效果不计入，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 复核探针 `H15`（基线既有） | verify/spec_purity.ts（`checkFnDeclPure` 只读 `sets`，不实例化 `dropCalls`） | 🟡 Minor | 开放 | 待排期 |
-| [**D502**](#d502) | 经类型别名作类型头调用关联函数（`type A = S; A.f(a)`、`type BB = Bx<bool>; BB.f(a)`）时不做所有权检查：漏写 `own` / `mut`、移交后再用、返回视图逃逸都零诊断 | `T-20261216-d494-alias-head-args` 独立验收探针 `S01`、`S03`、`S05`、`S07`、`S11`、`S14`、`S15`、`H25`（基线既有） | verify/borrow_cfg/types.ts（`assocFnCandidate`） | 🔴 Major | 开放 | 随 `T-20261216-d494-alias-head-args` 返工一并修（同一修复点） |
+| [**D502**](#d502) | 经类型别名作类型头调用关联函数（`type A = S; A.f(a)`、`type BB = Bx<bool>; BB.f(a)`）时不做所有权检查：漏写 `own` / `mut`、移交后再用、返回视图逃逸都零诊断 | `T-20261216-d494-alias-head-args` 独立验收探针 `S01`、`S03`、`S05`、`S07`、`S11`、`S14`、`S15`、`H25`（基线既有） | verify/borrow_cfg/types.ts（`assocFnCandidate`） | 🔴 Major | 待验收 | `T-20261216-d494-alias-head-args` 返工 F1 同一入口根治，自检通过，待独立验收 |
 | [**D503**](#d503) | 包内两个模块（或入口与依赖模块）有同名类型时，`jrt` 找不到其方法实现体或结构体，报 `unrunnable`“外部蓝图方法 `S~pk·a.f` 无实现体” / “未知的结构体 `S`”；`check` 零诊断，C99 正常 | `T-20261216-d494-alias-head-args` 独立验收探针 `H41`、`J01`、`J02`（对照 `J03`）（基线既有） | backend/js/gen.ts（类型归属解析） | 🟡 Minor | 开放 | 待排期 |
-| [**D504**](#d504) | 常量求值位调用实例 `const fn` 时按裸头名取方法体：`impl Bx<bool>` 与 `impl Bx<i64>` 各有 `const fn m(self)`，`const K: isize = Bx<bool> { v: true }.m()` 会取到另一个 `impl` 的返回值，双后端一致地错 | `T-20261216-d494-alias-head-args` 独立验收探针 `K07`、`K08`（基线既有） | verify/decl_check/ctfe.ts、sema/const_eval.ts（`lookupConstMethod`） | 🔴 Major | 开放 | 待排期（若 `T-20261216-d494-alias-head-args` 返工 F2 自然覆盖则一并关闭） |
+| [**D504**](#d504) | 常量求值位调用实例 `const fn` 时按裸头名取方法体：`impl Bx<bool>` 与 `impl Bx<i64>` 各有 `const fn m(self)`，`const K: isize = Bx<bool> { v: true }.m()` 会取到另一个 `impl` 的返回值，双后端一致地错 | `T-20261216-d494-alias-head-args` 独立验收探针 `K07`、`K08`（基线既有） | verify/decl_check/ctfe.ts、sema/const_eval.ts（`lookupConstMethod`） | 🔴 Major | 待验收 | `T-20261216-d494-alias-head-args` 返工 F2 同源自然覆盖，自检通过，待独立验收 |
 | [**D505**](#d505) | 裸头读泛型 `impl` 的关联常量（`impl<T> Bx<T> { pub const C: i64 = 11 }`，`Bx.C`）时 `jrt` 报 `unrunnable`“未定义的名字 `Bx`”；`check` 零诊断，C99 正常 | `T-20261216-d494-alias-head-args` 独立验收探针 `C07`（基线既有） | backend/js/gen.ts（`staticPath` 关联常量兜底） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
@@ -1591,6 +1591,7 @@
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-11 `claude-acceptance` 登记；merge-base `3059f917` 基线 1:1 复现，非本单引入、与本单根因独立）
   - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 随 `D494` 同根一并根治：经 `resolveTypeHost` + `filterStaticAssocProviders` 保留具体值别名实参并经 `matchPat` 绑定 `impl<T>` 形参 `theta`，已补单文件与跨模块 `BI.make()` 双后端用例，自检通过，待独立验收）
+  - → 返工待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 返工闭环：同步在 `borrow_cfg/types.ts#assocFnCandidate` 根治泛型 `impl` 别名头所有权检查漏检 `D502`/`F1`，补齐 `E0211-N136`、`E0201-N90` 等规范语料，自检通过，待独立验收）
 
 ### D455
 
@@ -2116,6 +2117,7 @@
   - → 迁回 `develop`（2026-12-16 `agy-code` 于 `T-20261216-front-r0-ledger-stdmath` 迁回台账与复现探针，当前基线实测复现）
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
   - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 根本修复：`decl_check` 唯一入口 `resolveTypeHost` + `resolveStaticAssocConst` / `filterStaticAssocProviders` 保留别名展开后完整类型实参并写入 `implId`/`implArgs`，`ctfe` / `sema/const_eval` / `jrt` / C99 同步按完整目标类型匹配固有 `impl` 常量与函数；补全不匹配 `E0339`、两不相交 `impl`、泛型 `impl<T>`、跨模块 `dep.BB.C` 与 `E50` 双后端差分用例并同步推进同根 `D454`，自检通过，待独立验收）
+  - → 返工待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 返工补全 F1/F2/F3 与测试锁：根治 `borrow_cfg` 别名头所有权检查（推进 `D502`）、`lookupConstMethod` 按完整宿主类型选 `impl`（覆盖静态与实例 `const fn`，推进 `D504`）、C99 `emit_agg.ts` 优先复用检查器写入的 `implId`、删除 V2 不可达死代码并补拆 `E0515`/泛型别名常量锁用例，自检通过，待独立验收）
 
 ### D495
 
@@ -2235,6 +2237,7 @@
 - **修法 / 关闭条件**：在 `assocFnCandidate` 唯一入口展开宿主别名或按 `implId` 取签名，取不到签名时失败关闭；上列探针全部报对应诊断并补入规范语料
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 独立验收发现，基线既有；同一修复点上由本单新放行的形态计入该单返工 F1）
+  - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 返工 F1 根本修复：`verify/borrow_cfg/types.ts#assocFnCandidate` 唯一入口展开宿主别名（含嵌套、泛型、跨模块、非名义别名）并按 `implId` 精准选定 `impl`，`ownership/context.ts#variantPayload` 同步展开枚举别名，`ownership/call.ts` 对已解析类型头缺失签名时失败关闭记录 `capability` 跳过；探针 `S01`～`S17`、`H04`～`H06`、`H25` 全过并补入 `E0211-N135`/`N136`、`E0201-N90`、`E0106-N117`、`E0207-N94`、`E0202-N163` 规范语料，自检通过，待独立验收）
 
 ### D503
 
@@ -2261,6 +2264,7 @@
 - **修法 / 关闭条件**：`lookupConstMethod` 按接收者的完整类型选 `impl`，不唯一时失败关闭；`K07`、`K08` 双端通过并补入回归
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d494-alias-head-args` 独立验收发现，基线既有；静态别名头形态由该单新放行，计入返工 F2）
+  - → 待验收（2026-12-17 `agy-code` 于 `T-20261216-d494-alias-head-args` 返工 F2 同源自然覆盖：`lookupConstMethod` 新增完整宿主类型参数，在 `verify/decl_check/ctfe.ts`、`sema/const_eval.ts`、`sema/spin_prune.ts` 统一按完整目标类型经 `pickMatchingImplDecl(..., { strictMatch: true })` 选 `impl`，`RtVal` 结构体与枚举保留具体 `typeExpr` 供实例 `const fn` 透传接收者完整类型；探针 `K03`、`K04`、`K07`、`K08` 双端全过并补入 `E0339-P70`、`d494_alias_head_args_tests` Case 8 与 `E50` 差分，自检通过，待独立验收）
 
 ### D505
 
