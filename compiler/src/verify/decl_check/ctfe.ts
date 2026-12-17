@@ -337,7 +337,7 @@ function makeDeclConstEvalEnv(
         if (isInstantiated) return null;
       } else if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
-        const bodyDecls = new Set(hostEntries.map((x) => x.impl));
+        const bodyDecls = new Set(hostEntries.map((x) => `${x.impl.span.file}:${x.impl.span.startLine}:${x.impl.span.startCol}`));
         if (bodyDecls.size > 1) return null;
         if (hostEntries.length >= 1) {
           const hit = hostEntries[0]!;

@@ -412,6 +412,7 @@ export function buildIndex(
   // S3-Spin-3：收集 const fn 实现体、固有 impl const 方法体、跨模块 .jn 私有常量/类型与合并后的结构体 invariant
   {
     const seenInvStructs = new Set<object>();
+    const seenConstMethods = new Set<string>();
     for (const f of constSourceFiles) {
       const isExtraImpl = !files.includes(f);
       for (const d of f.items) {
@@ -460,9 +461,13 @@ export function buildIndex(
                 constMethodBodies.set(mk, m);
                 constMethodImpls.set(mk, d);
               }
-              const list = implConstMethods.get(m.name) ?? [];
-              list.push({ impl: d, fn: m, hostKey: owner });
-              implConstMethods.set(m.name, list);
+              const cmKey = `${d.span.file}:${d.span.startLine}:${d.span.startCol}#${m.name}`;
+              if (!seenConstMethods.has(cmKey)) {
+                seenConstMethods.add(cmKey);
+                const list = implConstMethods.get(m.name) ?? [];
+                list.push({ impl: d, fn: m, hostKey: owner });
+                implConstMethods.set(m.name, list);
+              }
             } else if (m.kind === "ConstDecl" && isExtraImpl) {
               const mk = `${owner}.${m.name}`;
               if (!constPrivateConsts.has(mk)) constPrivateConsts.set(mk, m);

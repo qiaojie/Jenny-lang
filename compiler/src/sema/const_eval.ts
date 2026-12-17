@@ -602,6 +602,7 @@ export function buildConstIntIndex(
   const structBodyShortOwner = new Map<string, string>();
   const implAssocConsts = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>();
   const implConstMethods = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>();
+  const seenImplConstMethods = new Set<string>();
 
   const topConstFnsByKey = new Map<string, FnDecl>();
   const topConstFnsByBare = new Map<string, FnDecl | null>();
@@ -797,10 +798,14 @@ export function buildConstIntIndex(
           } else if (m.kind === "FnDecl") {
             if (m.isConst === true && item.forType === null) {
               registerConstMethod(hostKey, rawHostKey, shortHost, m, item.typeParams);
-              const mList = implConstMethods.get(m.name) ?? [];
-              if (m.body !== null) mList.unshift({ impl: item, fn: m, hostKey });
-              else mList.push({ impl: item, fn: m, hostKey });
-              implConstMethods.set(m.name, mList);
+              const cmKey = `${item.span.file}:${item.span.startLine}:${item.span.startCol}#${m.name}`;
+              if (!seenImplConstMethods.has(cmKey)) {
+                seenImplConstMethods.add(cmKey);
+                const mList = implConstMethods.get(m.name) ?? [];
+                if (m.body !== null) mList.unshift({ impl: item, fn: m, hostKey });
+                else mList.push({ impl: item, fn: m, hostKey });
+                implConstMethods.set(m.name, mList);
+              }
             }
             if (m.attrs.some((a) => a.name === "operator" && a.args.some((x) => x.kind === "string" && x.text === "==")) && m.params.length === 2) {
               explicitEqTypes.add(hostKey);
@@ -973,7 +978,11 @@ export function makeConstEvalEnvFromIndex(
         if (isInstantiated) return null;
       } else if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
-        const bodyImpls = new Set(hostEntries.filter((x) => x.fn.body !== null).map((x) => x.impl));
+        const bodyImpls = new Set(
+          hostEntries
+            .filter((x) => x.fn.body !== null)
+            .map((x) => `${x.impl.span.file}:${x.impl.span.startLine}:${x.impl.span.startCol}`),
+        );
         if (bodyImpls.size > 1) return null;
         if (hostEntries.length >= 1) {
           const hit = hostEntries[0]!;

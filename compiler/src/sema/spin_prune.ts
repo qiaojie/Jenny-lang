@@ -399,7 +399,9 @@ function makePruneConstEvalEnv(ctx: PruneCtx): ConstEvalEnv {
         if (isInstantiated) return null;
       } else if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === hostKey);
-        const distinctImpls = new Set(hostEntries.map((x) => x.impl));
+        const distinctImpls = new Set(
+          hostEntries.map((x) => `${x.impl.span.file}:${x.impl.span.startLine}:${x.impl.span.startCol}`),
+        );
         if (distinctImpls.size > 1) return null;
         if (hostEntries.length >= 1) {
           const hit = hostEntries.find((x) => x.fn.body !== null) ?? hostEntries[0]!;
