@@ -221,4 +221,66 @@
 - **修法性质汇总（含返工）**：根本解决 **4** 项（主修复 + F1 + F2 + F3），补丁 **0** 项，临时措施 **0** 项；`patch_census` 7 项全 `+0`
 - **已知未做**：未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D495`/`D496`/`D497`/`D456`/`D503`/`D505`
 
+---
+
+## 10. 返工 2 记录（按 Q1=A 统一 `computeImplId`、失败关闭 `E0348`、收口 `D502`/`D504`/`D506`/`D507`）
+
+### 10.1 返工 2 修复表（实施 SOP §4.1）
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增矩阵格或语料 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **F4 + `D502` + `D506`（健全性）** | `borrow_cfg/build.ts#coreImplId` 与 `decl_check/impl_pat.ts#serPat` 两套实现各自拼 `implId`（`?T` / `##4` vs `#4` / `isize` 归一 / `heap T` vs `*T`），首轮返工 `implIdMatches` 正则只抹平了一种差异；`assocFnCandidate` 失配后退回其他候选，且 `ownership/call.ts` 仅记 `capability` 跳过未发诊断 | 全部 `impl` 目标形状（类型形参、常量泛型字面量与常量名、`isize`/`usize`、`heap`/`gc`/`raw`、`fn`、可空、元组、数组、切片、约束后缀、trait `impl`、`TypeDyn` 等）及裸头按期望类型择一（`T01`～`T03`） | ① `verify/borrow_cfg/build.ts` 删除 `coreImplId`，Pass 1/Pass 2 统一调用中立层 `sema/type_subst.ts#computeImplId`（同步补齐 `TypeDyn`/表达式结构键 `astKeyOf` 对齐 `impl_pat.ts#keyOf`），并内置活体守卫 `implIdFor` 逐条校验 `computeImplId === implIdOf`；② `verify/borrow_cfg/types.ts` 删除 `implIdMatches` 正则归一，`assocFnCandidate` 遇 `implId !== undefined` 未命中立即返回 `null` 不退回其他候选；③ `verify/borrow_cfg/types.ts#builtinSig` 对降为 `opaque` 的模块限定常量/单元变体 `self` 实例方法调用按精确 `implId+member` 命中（仍不回退）；④ `verify/ownership/call.ts` 对携带 `implId` 却仍找不到签名的调用强制发出 `E0348_TYPE_NOT_PROVABLE` | **根本**（单一 `computeImplId` 真值源 + 活体一致守卫 + 零正则/零回退 + 失败关闭诊断） | `E0211-N137`～`N141`、`E0201-N91`～`N92`、`E0106-N118`、`E0207-N95`～`N97`；`d494_alias_head_args_tests` Case 11（64/32 位全目标形状 `computeImplId===implIdOf` 守卫 + 失配 `implId` 不回退且报 `E0348`） |
+| **`D507`（健全性）** | `verify/ownership/origin.ts` 三处 `model.enums.get(...)` 直接拿路径中的别名原名查表，枚举别名构造视图变体漏报 `E0207`、无载荷单元变体误报 `E0207` | `origin.ts` 全部三处枚举查表位（`loanOf`、`originOf` 变体调用、`originOf` 单元变体） | 三处统一经 `resolveBcAssocOwner(ctx.in.model, rawOwner)` 展开别名后再查 `model.enums` | **根本**（唯一别名展开入口覆齐 `origin.ts` 全部三处） | `E0207-N98`（`E02`）、`E0207-P43`（`E04` 正例）、`E0202-N164`（`loanOf` 位点）、`E0211-N142`（`E01` / 杀 W3） |
+| **`D504` / `I03`（结果错误）** | `ctfe.ts`、`sema/const_eval.ts`、`sema/spin_prune.ts` 的 `lookupConstMethod` 在 `hostType` 为不带实参的裸泛型 `TypeName` 时走完 `if (hostType !== null)` 后跳过 `else if (implList.length > 0)` 多 `impl` 判重，落入旧扁平表静默取错值；且 `coerceToExpected` 未把参数/局部标注的具体泛型类型透传给省略实参构造的 `RtVal` | 三处 `lookupConstMethod` + `const_eval.ts#coerceToExpected` | ① 三处移除 `else`，无精确匹配且存在多个不同 `implId` 时一律失败关闭返回 `null`；② `coerceToExpected` 为 `struct`/`enum` `RtVal` 在原 `typeExpr` 缺失类型实参时透传期望具体 `TypeName`（使 `I03` 既准确求值又不静默取错） | **根本**（失败关闭 + 具体类型透传） | `d494_alias_head_args_tests` Case 10（`I03` 双序双端 + 裸 `Bx` 多 `impl` 失败关闭 + W5 `const_eval` 锁 + W6 `@spin if` 双序锁） |
+
+### 10.2 返工 2 提交记录
+
+- `18d27e40e`：`[agy-code] feat(compiler): 返工 2 统一 borrow_cfg 与 decl_check 的 implId 序列化并收口 D502/D504/D506/D507`
+- `e3362ca19`：`[agy-code] feat(compiler): 补齐 D507 枚举别名变体视图借用期修改反例 E0202-N164（锁住 origin.ts loanOf 位点）`
+- `3188ef20c`：`[agy-code] docs(ledger): 返工 2 推进 D502/D504/D506/D507 至待验收并追加 D494/D454 轨迹`
+- `b6698a750`：`[agy-code] feat(compiler): borrow_cfg/types#builtinSig 支持按精确 implId 匹配模块限定常量/变体接收者的实例方法`
+
+### 10.3 返工 2 提交态实测（`HEAD` @ `b6698a750`）
+
+1. **主控自检 `node tools/orchestrator.ts verify`（提交 `b6698a75`，已入账）**：
+   - 总结果：`✅ verify 通过（提交 b6698a75，耗时 1292.0s，已由主控入账）`
+   - `[PASS] 6 impact_scan 预测比对`：0 处预测外变化（原 `impact-predict` 3 项无需扩改；返工 2 中间经 `impact_scan` 捕获的 `h03_mod_qualified`/`h04_same_name` 模块限定常量/变体实例方法误报 `E0348` 已由 `b6698a750` 根治清零）
+   - `[PASS] 8 patch_census 自动实跑`（当前树 vs `develop` 基准树，合计）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**（7 项全 `+0`）
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径
+   - **`regress` 全量常驻门禁**：**`52 / 52` 通过**
+   - **`regress --catalog`**：一致
+2. **留出探针矩阵（`b6698a750` 实跑全量 128 格）**：
+   - `node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`：**`合计 128 格，不符 0`**
+   - 其中全部 `R_*`（29 格，含 `R_constg_*`、`R_constK_*`、`R_isize_*`、`R_heap_*`）、`T01`～`T04`（`D506`：`E0106`/`E0211`/`E0201`/`E0211`）、`E01`～`E04`（`D507`：`E0211`/`E0207`/`E0207`/`0 诊断 jrt=ok c99=ok`）、`I03`（`D504`：`0 诊断 jrt=ok c99=ok`）及首轮 75 格全部吻合
+3. **专项与守卫实测**：
+   - `cd compiler && npm run typecheck`：0 错误；`state_guard.ts` 0 违规；`lower_import_guard.ts` 159 文件 0 违规（自检 47/47）
+   - `cd compiler && node tests/c99/d494_alias_head_args_tests.ts`：**11 / 11 通过**（6132 ms，含 64/32 位全目标形状 `computeImplId === implIdOf` 守卫、失配 `implId` 不回退且报 `E0348`、W5/W6 与 `I03`）
+   - `cd compiler && node tools/skip_gate.ts`（`E34`）：3720 单元，接受 1014，capability 跳过 **0 次**（同时全量通过 `borrow_cfg/build.ts#implIdFor` 活体一致守卫，0 次偏差）
+4. **导出副本撤回变异自证（在 `git archive HEAD` 临时副本上执行）**：
+   - `W3`（撤回 `ownership/context.ts#variantPayload` 枚举别名展开）：**KILLED ✅**（`E0211-N142` 挂）
+   - `W5`（撤回 `sema/const_eval.ts` `lookupConstMethod` 完整 `hostType` 分支）：**KILLED ✅**（`d494_alias_head_args_tests` Case 10 挂）
+   - `W6`（撤回 `sema/spin_prune.ts` `lookupConstMethod` 完整 `hostType` 分支）：**KILLED ✅**（`d494_alias_head_args_tests` Case 10 挂）
+   - `Item2a`（撤回 `borrow_cfg/types.ts#assocFnCandidate` 失配 `implId` 直接 `return null`）：**KILLED ✅**（Case 11 挂）
+   - `Item2b`（撤回 `ownership/call.ts` 失配 `implId` 报 `E0348`）：**KILLED ✅**（Case 11 挂）
+   - `Item3`（逐点撤回 `ownership/origin.ts` 枚举别名展开）：site#2（`originOf` 变体调用）**KILLED ✅**（`E0207-N98` 挂），site#3（`originOf` 单元变体）**KILLED ✅**（`E0207-P43` 挂）
+   - `Item4`（撤回 `const_eval.ts` 裸宿主多 `impl` 失败关闭，恢复 `else if`）：**KILLED ✅**（Case 10 挂）
+
+### 10.4 返工 2 需留意事项（告知）
+
+1. **台账同步推进 `D502`、`D504`、`D506`、`D507`**：按决策 Q1=A 与返工清单第 6 条，`D502`、`D504`（`K07`/`K08`/`I03` 双端均通过且不带实参多 `impl` 失败关闭）、`D506`、`D507` 已在 `docs/ledger/compiler.md` 推进至 `待验收`；`D494`/`D454` 追加返工 2 轨迹；`D508`（及 `D503`/`D505`）保持 `开放` 未触碰。
+2. **`borrow_cfg/build.ts#implIdFor` 活体守卫**：已在编译期对所有非畸形 `ImplDecl` 实时校验 `computeImplId === implIdOf`（并通过全部 3720 单元 `skip_gate` 与 52/52 回归），且在修复过程中自动捕获并根治了 `TypeDyn` 回退键格式差异（`E0513-N15.jn`）。
+3. **模块限定常量/单元变体 `self` 实例方法补全**：返工 2 引入失配 `implId` 必报 `E0348` 后，`impact_scan` 暴露模块限定常量/单元变体调用 `self` 实例方法（`lib.TAU.half()`、`lib.Mode.Fast.code()`）在 `borrow_cfg` 中降为 `opaque` 路径而此前漏查签名；已在 `borrow_cfg/types.ts#builtinSig` 按精确 `implId+member` 补全命中（不放松失配失败关闭），同步清零 2 处 `impact_scan` 意外变化。
+
+### 10.5 返工 2 流程摩擦
+
+无。
+
+### 10.6 返工 2 没做 / 交接
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **声称推进至待验收的台账**：`D494`、`D454`、`D502`、`D504`、`D506`、`D507`（`docs/ledger/compiler.md` 状态列均仅追加）
+- **修法性质汇总（全单）**：根本解决（删除首轮 `implIdMatches` 正则补丁，改为单一 `computeImplId` 真值源 + 活体守卫 + `E0348` 失败关闭），补丁 **0** 项，临时措施 **0** 项；`patch_census` 7 项全 `+0`
+- **已知未做**：未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D495`/`D496`/`D497`/`D456`/`D503`/`D505`/`D508`
+
+
 

@@ -131,3 +131,22 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-17 15:30:37 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q1.md`
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 分支 / 返工 2 关键提交**：`agy-code` / `orch/T-20261216-d494-alias-head-args`（返工 2 实现提交 `18d27e40e`、`e3362ca19`、`b6698a750`，台账提交 `3188ef20c` 及本次收口文档提交）
+- **按决策 Q1=A 逐项闭环（均为根本解决，补丁 0 项、临时措施 0 项）**：
+  1. **统一 `implId` 与一致守卫（F4 / `D502` / `D506`）**：`compiler/src/verify/borrow_cfg/build.ts` 删除 `coreImplId`，改用中立层 `sema/type_subst.ts#computeImplId`（对齐 `TypeDyn`/表达式结构键）并内置活体守卫 `implIdFor` 逐条校验 `computeImplId === implIdOf`；`compiler/src/verify/borrow_cfg/types.ts` 删除 `implIdMatches` 正则归一；`d494_alias_head_args_tests` Case 11 在 64/32 位全目标形状上锁定两者全等。
+  2. **失配 `implId` 不回退并必发诊断**：`assocFnCandidate` 在已有 `implId` 却找不到对应签名时直接返回 `null` 不再退回其他候选；`compiler/src/verify/ownership/call.ts` 强制发出 `E0348_TYPE_NOT_PROVABLE` 诊断（不再仅记 `capability` 跳过）；`borrow_cfg/types.ts#builtinSig` 同步支持按精确 `implId+member` 命中降为 `opaque` 的模块限定常量/单元变体 `self` 实例方法调用。
+  3. **`origin.ts` 枚举别名展开（`D507`）**：`compiler/src/verify/ownership/origin.ts` 全部三处 `model.enums.get(...)` 统一改走 `resolveBcAssocOwner`，探针 `E02` 报 `E0207`、`E04` 零诊断双端通过。
+  4. **`lookupConstMethod` 失败关闭与 `I03`（`D504`）**：`ctfe.ts`、`sema/const_eval.ts`、`sema/spin_prune.ts` 三处遇不带实参的泛型宿主且存在多个 `impl` 时一律失败关闭；`const_eval.ts#coerceToExpected` 为参数/局部绑定透传具体泛型 `typeExpr`，`I03`、`K07`、`K08` 双端均通过且无静默取错。
+  5. **语料与 W3/W5/W6 变异锁**：新增 15 条规范语料覆盖 `R_*`、`T01`～`T03`、`E01`（杀 W3）、`E02`、`E04` 及 `E0202-N164`；`d494_alias_head_args_tests` 新增 Case 10（杀 W5/W6 及 `I03`/失败关闭）与 Case 11（64/32 位守卫 + 失配 `implId` 报 `E0348`）。
+  6. **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D502`、`D504`、`D506`、`D507` 推进至 `待验收`，`D494`/`D454` 追加返工 2 轨迹（只追加）；`D508`（及 `D503`/`D505`）保持开放。
+- **返工 2 提交态实测（已由 `node tools/orchestrator.ts verify` 在 `b6698a75` 入账）**：
+  - `node docs/tests/2026-12-17_d494_alias_head_args_acceptance_probes/run_probes.mjs compiler`：**`合计 128 格，不符 0`**（`T01`～`T03`、`E02`、`E04`、`I03` 及 29 格 `R_*` 全部符合期望）
+  - `regress` 全量常驻门禁：**`52 / 52` 通过**，`regress --catalog` 一致
+  - `impact_scan` 预测比对：通过（0 处预测外变化）
+  - `patch_census.py`（当前树 vs `develop`）：`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`（全部无净增）
+  - `d494_alias_head_args_tests.ts`：**11 / 11 通过**；`skip_gate.ts`（`E34`）：3720 单元 capability 跳过 `0` 次；导出副本撤回变异 W3、W5、W6、Item2a/2b、Item3（site#2/#3）、Item4 全部击杀
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md) §10
