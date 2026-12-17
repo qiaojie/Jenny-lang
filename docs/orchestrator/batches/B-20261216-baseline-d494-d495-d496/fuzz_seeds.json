@@ -95,6 +95,12 @@
       "task_id": "T-20261216-d495-fn-type-impl-overlap",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-17T12:35:06.093Z"
+    },
+    {
+      "seed": 862887015,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-17T13:57:00.000Z"
     }
   ]
 }

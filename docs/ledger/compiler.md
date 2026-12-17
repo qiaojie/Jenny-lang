@@ -171,7 +171,7 @@
 | [**D511**](#d511) | 布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL` | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`（基线既有） | verify/decl_check（类型相等）、backend/c99（关联函数查找） | 🟡 Minor | 开放 | 待排期 |
 | [**D512**](#d512) | `jrt` 运行期选 `impl` 时不区分只读切片与可变切片、也不比较 `dyn` 目标：`impl W<fn([]i64) -> i64>` 与 `impl W<fn(mut []i64) -> i64>`、`impl W<heap dyn A>` 与 `impl W<heap dyn B>` 同时存在时，`check` 零诊断而 `jrt` 静默调到写在前面的那个；C99 正常 | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K01`、`K02`、`K03`（基线既有） | compiler/runtime/jrt.ts（`matchRPat`）、backend/js/gen.ts（`rpatCode`） | 🔴 Major | 开放 | 待排期 |
 | [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 开放 | 待用户裁定是否并入 `T-20261216-d495-fn-type-impl-overlap` |
+| [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 待验收 | `T-20261216-d495-fn-type-impl-overlap`（Q1 选 A 并入，自检通过，待独立验收） |
 
 ## 条目详情
 
@@ -2148,6 +2148,7 @@
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
   - → **已修，待独立验收**（2026-12-17 `agy-code` 于 `T-20261216-d495-fn-type-impl-overlap` 根本解决：在中性层 `sema/type_subst.ts` 建立单一真值 `canonicalErrorSpecKey` / `fnParamModesEqual` / `formatFnErrorSuffix`，贯通 `decl_check/impl_pat.ts`、`ctfe.ts#showType`、`compat.ts`、`context.ts`、`decl_index.ts`、`surface_ast.ts#implEntityKey`、`type_id.ts`、`lower/layout.ts`、`lower/mono.ts`、`c99/context.ts`+`emit_call.ts` 与 `jrt` 侧 `fnDictHead`/`matchRPat`；补齐 `E0317-P11..P13`、`E0317-N52..N56`、`tests/c99/d495_fn_type_impl_overlap_tests.ts`（接入 E49 `T25`）与 `c99_diff.ts` `G5:D495-fn-type-impl-overlap`）
   - → **返工已修，待独立验收**（2026-12-17 `agy-code` 于 `T-20261216-d495-fn-type-impl-overlap` 返工根治 F1–F4：统一 `formatFnParamKey`（`mut:`/`own:` 冒号分隔）消除 `fn(mut []i64)` 与 `fn(mut ([]i64))` 六处键撞车；`type_subst.ts#canonicalImplPairKey` 按 `declKey` + 别名展开重构 `.jni`/`.jn` 配对实体键（未改 `blueprint_signature.ts`）；`ctfe.ts#showType` 补齐 `TypeDyn` 并对 `mut` 模态下切片/`dyn` 套括号；补齐 `E0317-P14..P15`、`E0104-N3..N4`、`E0104-P4`、`E0211-N143`、`E0201-N93` 7 条语料并将 `d495_fn_type_impl_overlap_tests.ts` 扩至 9 项）
+  - → **返工 2 已修，待独立验收**（2026-12-17 `agy-code` 按 Q1 选 A 并在本单根治 `D514`，同步逐一排查修齐 `normPatternKey`、`user_eq.ts#serializeTypeExprKey`、`bound_alias.ts`、`type_id.ts#layoutInstKey`、`predicates.ts#predInstKey`、`context.ts#tyNoteKey`、`decl_index.ts#assocBoundKey`、`layout.ts#fallbackTypeKey`，并将 `d495_fn_type_impl_overlap_tests.ts` 扩至 11 项锁住 `D514` 及 `W5`/`W6`）
 
 ### D496
 
@@ -2421,6 +2422,7 @@
 - **修法 / 关闭条件**：给 `blueprintImplTargetKey` 补函数类型（形参类型、模态、返回类型、错误域），复用 `formatFnParamKey` 与 `canonicalErrorSpecKey`；其余落入缺省分支的类型一并补齐或失败关闭。`Q01`、`Q02`、`Q15`、`Q17`、`Q18` 双端符合并补入回归后关闭
 - **状态轨迹**：
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工复核发现，根因基线既有；是否并入该单待用户裁定）
+  - → **已修，待独立验收**（2026-12-17 `agy-code` 按用户决策 Q1 选 A 并入 `T-20261216-d495-fn-type-impl-overlap` 返工 2 根本解决：`sema/type_subst.ts#blueprintImplTargetKey` 改为全 10 种 `TypeExpr` 穷尽分支并透传 `typeAliases` 展开嵌套别名，复用 `formatFnParamKey` 与 `canonicalErrorSpecKey`；同步补齐其余 7 处类型键的函数类型/动态对象/结果类型分支；新增 `d495_fn_type_impl_overlap_tests.ts` T10 锁住 `Q01`/`Q02`/`Q15`/`Q17`/`Q18` 双端契约违约与 T6 `blueprintImplTargetKey` 不撞车断言）
 
 ## 临时措施
 
