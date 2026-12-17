@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
-| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
@@ -42,7 +42,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261216-d494-alias-head-args | 健全性红线：返工复核不通过，待用户裁定。首轮 25 格不符全部修好，主控门禁全绿；但验收线新增 53 格后，待验树 128 格仍有  | 已拍板 | 选 A：按推荐 | [decisions/T-20261216-d494-alias-head-args_Q1.md](decisions/T-20261216-d494-alias-head-args_Q1.md) |
 | Q02 | T-20261216-d494-alias-head-args | 运行异常：claude 调用超时（3600 秒（含宽限 30m 无操作）） | 已拍板 | 选 A：继续 | [decisions/T-20261216-d494-alias-head-args_Q2.md](decisions/T-20261216-d494-alias-head-args_Q2.md) |
-| Q03 | T-20261216-d495-fn-type-impl-overlap | 返工上限：首轮退回的 F1～F4 全部修好、首轮 46 格计分探针全部符合、门禁 52/52；复核新增 23 格有 5 格不符，同 | 待拍板 | — | [decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md](decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md) |
+| Q03 | T-20261216-d495-fn-type-impl-overlap | 返工上限：首轮退回的 F1～F4 全部修好、首轮 46 格计分探针全部符合、门禁 52/52；复核新增 23 格有 5 格不符，同 | 已拍板 | 选 A：再修一轮 | [decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md](decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -202,6 +202,12 @@
 - **做了什么**：上次退回的四个问题都修好了，常规门禁也全绿。但我又发现：两套方法只在函数类型上有差别时，蓝图里写的“调用前必须满足的条件”会串到另一套方法上，该拦的调用没拦住，合法的反而可能被拦。这个毛病以前就有，不是这次写坏的；可这次新放行的写法以前会直接报错，现在会不声不响地踩中它。修起来很小，我在临时副本里试过有效，建议在本单里一起修掉，但这会扩大范围，需要你拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 24m10s · 测试耗时 6m32s · Token 2.99M（in 18 / out 26.4k / think 5.0k / cache 2.60M） · $3.90 · 14 轮
 - **相关产出**：提交 `27851a27` · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp) · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs) · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework.md](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework.md) · [docs/handoff/T-20261216-d495-fn-type-impl-overlap.md](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md)
+
+#### 步骤 7：人工决策 Q1（选 A）（2026-12-17 22:44:14 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：再修一轮。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md](decisions/T-20261216-d495-fn-type-impl-overlap_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -234,7 +240,7 @@
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 
-- **结论**：当前等待你拍板（返工上限：首轮退回的 F1～F4 全部修好、首轮 46 格计分探针全部符合、门禁 52/52；复核新增 23 格有 5 格不符，同）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h40m（Agent 1h45m + 测试 55m5s）
 - **累计 Token 与费用**：agy 1.11M · claude 6.97M ($7.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [详细流水](runs/T-20261216-d495-fn-type-impl-overlap.md)
