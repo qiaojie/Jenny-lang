@@ -10,6 +10,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -285,7 +286,7 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
     process.platform === "linux" ? ["address", "undefined"] : undefined;
 
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny-c99-p1a-"));
-  const sharedCache = join(rootTmp, "rt_cache");
+  const sharedCache = defaultC99TestCacheDir();
 
   function test(name: string, fn: () => void): void {
     try {

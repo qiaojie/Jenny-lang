@@ -9,6 +9,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -215,7 +216,7 @@ function assertWrappedCorpusDualInt(
 export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
   const started = Date.now();
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny-c99-p1b-"));
-  const sharedCache = join(rootTmp, "rt-cache");
+  const sharedCache = defaultC99TestCacheDir();
   const tc = detectC99Toolchain();
   const sanFlags = process.platform === "linux" && tc.cc.includes("clang") ? ["address", "undefined"] : undefined;
 

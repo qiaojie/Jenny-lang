@@ -7,6 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -271,13 +272,56 @@ export function ensureRuntimeStaticLib(params: {
   }
 }
 
-/** 将 C99 生成产物编译并链接为原生可执行文件 */
+/**
+ * 归一化 `#line <行号> "<路径>"` 中的临时目录前缀（仅保留行号与基名），
+ * 防止测试在随机 `/tmp/...` 临时目录落盘导致相同生成 C 源码错过二进制缓存。
+ */
+export function normalizeCForBinCacheHash(src: string): string {
+  return src.replace(/^#line\s+(\d+)\s+"([^"]*)"$/gm, (_m, line: string, p: string) => {
+    const base = p.replace(/.*[/\\]/, "");
+    return `#line ${line} "${base}"`;
+  });
+}
+
+/** 计算生成 C 单元 + 运行时哈希 + 编译/链接参数的内容寻址缓存键 */
+export function computeProgramBinCacheHash(params: {
+  readonly tag: "c99-bin-v1" | "c99-chk-v1";
+  readonly rtCacheHash: string;
+  readonly cc: string;
+  readonly cflags: readonly string[];
+  readonly linkFlags: readonly string[];
+  readonly codegen: C99CodegenResult;
+}): string {
+  const h = createHash("sha256");
+  h.update(`${params.tag}\n`);
+  h.update(`rt:${params.rtCacheHash}\n`);
+  h.update(`cc:${params.cc}\n`);
+  h.update(`cflags:${params.cflags.join("\0")}\n`);
+  h.update(`lflags:${params.linkFlags.join("\0")}\n`);
+  h.update(`cfg:\n${params.codegen.buildCfgHeader}\n`);
+  if (params.codegen.units.length > 0) {
+    const sortedHdrs = [...params.codegen.headers].sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+    for (const hdr of sortedHdrs) {
+      h.update(`H:${hdr.filename}\n${normalizeCForBinCacheHash(hdr.content)}\n`);
+    }
+    const sortedUnits = [...params.codegen.units].sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+    for (const unit of sortedUnits) {
+      h.update(`U:${unit.filename}\n${normalizeCForBinCacheHash(unit.content)}\n`);
+    }
+  } else {
+    h.update(`S:\n${normalizeCForBinCacheHash(params.codegen.cSource)}\n`);
+  }
+  return h.digest("hex").slice(0, 24);
+}
+
+/** 将 C99 生成产物编译并链接为原生可执行文件（支持内容寻址二进制缓存，设 JENNY_NO_C99_BIN_CACHE=1 绕过） */
 export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions = {}): C99BuildResult {
   const t0 = Date.now();
   const toolchain = detectC99Toolchain(opts.cc);
   const sanitizers = normalizeSanitizers(opts.sanitize);
   const release = opts.release ?? false;
   const cacheRoot = resolve(opts.cacheDir ?? join(process.cwd(), ".jenny-cache"));
+  const useBinCache = process.env["JENNY_NO_C99_BIN_CACHE"] !== "1";
 
   // 1. 获取/编译缓存的 libjenny_rt.a
   const rt = ensureRuntimeStaticLib({
@@ -290,49 +334,6 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
     cacheRoot,
   });
 
-  // 2. 准备 C 源码落盘目录（--emit-c 保留目录；否则使用临时目录编译后清理）
-  let workDir: string;
-  let shouldCleanWorkDir = false;
-  let emittedDir: string | null = null;
-  if (opts.emitCDir !== undefined && opts.emitCDir !== null) {
-    workDir = resolve(opts.emitCDir);
-    mkdirSync(workDir, { recursive: true });
-    emittedDir = workDir;
-  } else {
-    workDir = mkdtempSync(join(tmpdir(), "jenny-c99-"));
-    shouldCleanWorkDir = true;
-  }
-
-  const cfgPath = join(workDir, "jenny_build_cfg.h");
-  writeFileSync(cfgPath, codegen.buildCfgHeader, "utf8");
-
-  // 写入多模块头文件防火墙（.h）与各模块独立实现单元（.c）
-  const unitCPaths: string[] = [];
-  if (codegen.units.length > 0) {
-    for (const hdr of codegen.headers) {
-      writeFileSync(join(workDir, hdr.filename), hdr.content, "utf8");
-    }
-    for (const unit of codegen.units) {
-      const p = join(workDir, unit.filename);
-      writeFileSync(p, unit.content, "utf8");
-      unitCPaths.push(p);
-    }
-  } else {
-    const cPath = join(workDir, "program.c");
-    writeFileSync(cPath, codegen.cSource, "utf8");
-    unitCPaths.push(cPath);
-  }
-
-  // 3. 决定输出可执行文件路径
-  const exeExt = process.platform === "win32" ? ".exe" : "";
-  const binaryPath = opts.outputPath !== undefined
-    ? resolve(opts.outputPath)
-    : join(
-        shouldCleanWorkDir ? mkdtempSync(join(tmpdir(), "jenny-bin-")) : workDir,
-        `jenny_app${exeExt}`,
-      );
-  mkdirSync(dirname(binaryPath), { recursive: true });
-
   const cflags = buildCommonCFlags({
     toolchain,
     targetPtrBytes: codegen.targetPtrBytes,
@@ -343,6 +344,93 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
   const linkFlags: string[] = [];
   if (process.platform !== "win32") linkFlags.push("-lm");
   if (process.platform === "linux") linkFlags.push("-Wl,--gc-sections");
+
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const wantEmitC = opts.emitCDir !== undefined && opts.emitCDir !== null;
+  let emittedDir: string | null = null;
+
+  // 若显式要求 --emit-c，无论二进制缓存是否命中都完整落盘原始 .h/.c
+  const emitCFilesTo = (dir: string): string[] => {
+    writeFileSync(join(dir, "jenny_build_cfg.h"), codegen.buildCfgHeader, "utf8");
+    const unitCPaths: string[] = [];
+    if (codegen.units.length > 0) {
+      for (const hdr of codegen.headers) {
+        writeFileSync(join(dir, hdr.filename), hdr.content, "utf8");
+      }
+      for (const unit of codegen.units) {
+        const p = join(dir, unit.filename);
+        writeFileSync(p, unit.content, "utf8");
+        unitCPaths.push(p);
+      }
+    } else {
+      const cPath = join(dir, "program.c");
+      writeFileSync(cPath, codegen.cSource, "utf8");
+      unitCPaths.push(cPath);
+    }
+    return unitCPaths;
+  };
+
+  const binHash = useBinCache
+    ? computeProgramBinCacheHash({
+        tag: "c99-bin-v1",
+        rtCacheHash: rt.cacheHash,
+        cc: toolchain.cc,
+        cflags,
+        linkFlags,
+        codegen,
+      })
+    : null;
+  const binRoot = join(cacheRoot, "bin");
+  const cachedBinDir = binHash !== null ? join(binRoot, binHash) : null;
+  const cachedBinPath = cachedBinDir !== null ? join(cachedBinDir, `jenny_app${exeExt}`) : null;
+
+  if (cachedBinPath !== null && existsSync(cachedBinPath) && statSync(cachedBinPath).size > 0) {
+    let targetDir: string;
+    if (wantEmitC) {
+      targetDir = resolve(opts.emitCDir!);
+      mkdirSync(targetDir, { recursive: true });
+      emitCFilesTo(targetDir);
+      emittedDir = targetDir;
+    } else {
+      targetDir = mkdtempSync(join(tmpdir(), "jenny-bin-"));
+    }
+    const binaryPath = opts.outputPath !== undefined
+      ? resolve(opts.outputPath)
+      : join(targetDir, `jenny_app${exeExt}`);
+    mkdirSync(dirname(binaryPath), { recursive: true });
+    copyFileSync(cachedBinPath, binaryPath);
+    return {
+      binaryPath,
+      emittedDir,
+      rtCacheHit: rt.cacheHit,
+      binCacheHit: true,
+      rtLibPath: rt.libPath,
+      ccCommand: `(bin-cache-hit:${binHash})`,
+      compileMs: Date.now() - t0,
+    };
+  }
+
+  // 2. 准备 C 源码落盘目录（--emit-c 保留目录；否则使用临时目录编译后清理）
+  let workDir: string;
+  let shouldCleanWorkDir = false;
+  if (wantEmitC) {
+    workDir = resolve(opts.emitCDir!);
+    mkdirSync(workDir, { recursive: true });
+    emittedDir = workDir;
+  } else {
+    workDir = mkdtempSync(join(tmpdir(), "jenny-c99-"));
+    shouldCleanWorkDir = true;
+  }
+  const unitCPaths = emitCFilesTo(workDir);
+
+  // 3. 决定输出可执行文件路径
+  const binaryPath = opts.outputPath !== undefined
+    ? resolve(opts.outputPath)
+    : join(
+        shouldCleanWorkDir ? mkdtempSync(join(tmpdir(), "jenny-bin-")) : workDir,
+        `jenny_app${exeExt}`,
+      );
+  mkdirSync(dirname(binaryPath), { recursive: true });
 
   // 4. 分 TU 独立编译为 .o（多模块私有 static 物理隔离），再与缓存的 libjenny_rt.a 一次链接
   const objPaths: string[] = [];
@@ -388,10 +476,28 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
     );
   }
 
+  // 5. 原子写入内容寻址二进制缓存（并发写竞态时静默复用已有项）
+  if (binHash !== null && cachedBinDir !== null && cachedBinPath !== null && !existsSync(cachedBinPath)) {
+    mkdirSync(binRoot, { recursive: true });
+    const tmpCacheDir = join(binRoot, `.tmp-${binHash}-${process.pid}-${randomBytes(4).toString("hex")}`);
+    try {
+      mkdirSync(tmpCacheDir, { recursive: true });
+      copyFileSync(binaryPath, join(tmpCacheDir, `jenny_app${exeExt}`));
+      try {
+        renameSync(tmpCacheDir, cachedBinDir);
+      } catch {
+        rmSync(tmpCacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      }
+    } catch {
+      rmSync(tmpCacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
+  }
+
   return {
     binaryPath,
     emittedDir,
     rtCacheHit: rt.cacheHit,
+    binCacheHit: false,
     rtLibPath: rt.libPath,
     ccCommand: [toolchain.cc, ...linkArgs].join(" "),
     compileMs: Date.now() - t0,
@@ -432,12 +538,45 @@ export function runC99Binary(binaryPath: string, opts: C99RunOptions = {}): C99R
   };
 }
 
-/** 仅编译所有生成的 C11 单元为 .o（不链接，供 DRIVER_LIMIT 强制全 TU 编译校验复用） */
+/** 仅编译所有生成的 C11 单元为 .o（不链接，供 DRIVER_LIMIT 强制全 TU 编译校验复用；传入 cacheDir 时启用内容寻址校验缓存） */
 export function checkC99CompileOnly(codegen: C99CodegenResult, opts: C99BuildOptions = {}): { readonly compileMs: number; readonly unitCount: number } {
   const t0 = Date.now();
   const toolchain = detectC99Toolchain(opts.cc);
   const sanitizers = normalizeSanitizers(opts.sanitize);
   const release = opts.release ?? false;
+  const cflags = buildCommonCFlags({
+    toolchain,
+    targetPtrBytes: codegen.targetPtrBytes,
+    targetTriple: opts.targetTriple,
+    release,
+    sanitizers,
+  });
+  const unitCount = codegen.units.length > 0 ? codegen.units.length : 1;
+  const useBinCache = opts.cacheDir !== undefined && process.env["JENNY_NO_C99_BIN_CACHE"] !== "1";
+  let chkMarkerPath: string | null = null;
+  if (useBinCache) {
+    const rtHash = computeRtCacheHash({
+      buildCfgHeader: codegen.buildCfgHeader,
+      targetPtrBytes: codegen.targetPtrBytes,
+      targetTriple: opts.targetTriple,
+      release,
+      sanitizers,
+      ccVersionLine: toolchain.ccVersionLine,
+    });
+    const chkHash = computeProgramBinCacheHash({
+      tag: "c99-chk-v1",
+      rtCacheHash: rtHash,
+      cc: toolchain.cc,
+      cflags,
+      linkFlags: [],
+      codegen,
+    });
+    const chkDir = join(resolve(opts.cacheDir!), "chk");
+    chkMarkerPath = join(chkDir, `${chkHash}.ok`);
+    if (existsSync(chkMarkerPath)) {
+      return { compileMs: Date.now() - t0, unitCount };
+    }
+  }
   const workDir = mkdtempSync(join(tmpdir(), "jenny-c99-chk-"));
   try {
     writeFileSync(join(workDir, "jenny_build_cfg.h"), codegen.buildCfgHeader, "utf8");
@@ -456,13 +595,6 @@ export function checkC99CompileOnly(codegen: C99CodegenResult, opts: C99BuildOpt
       writeFileSync(p, codegen.cSource, "utf8");
       unitCPaths.push(p);
     }
-    const cflags = buildCommonCFlags({
-      toolchain,
-      targetPtrBytes: codegen.targetPtrBytes,
-      targetTriple: opts.targetTriple,
-      release,
-      sanitizers,
-    });
     for (const srcPath of unitCPaths) {
       const objPath = srcPath.replace(/\.c$/, ".o");
       const compRes = spawnSync(
@@ -475,6 +607,14 @@ export function checkC99CompileOnly(codegen: C99CodegenResult, opts: C99BuildOpt
           "C_COMPILE_FAILED",
           `原生 C99 仅编译校验失败（exit=${compRes.status}）：\n${compRes.stderr || compRes.stdout}`,
         );
+      }
+    }
+    if (chkMarkerPath !== null) {
+      try {
+        mkdirSync(dirname(chkMarkerPath), { recursive: true });
+        writeFileSync(chkMarkerPath, "ok\n", "utf8");
+      } catch {
+        // 并发写入失败不影响主流程
       }
     }
     return { compileMs: Date.now() - t0, unitCount: unitCPaths.length };

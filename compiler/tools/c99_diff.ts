@@ -316,9 +316,11 @@ function parseCli(argv: readonly string[]): CliOptions {
   const inTmpTree =
     resolvedCompilerDir.startsWith(resolvedTmp + sep) ||
     resolvedCompilerDir.startsWith("/tmp/");
-  let cacheDir = inTmpTree
-    ? join(tmpdir(), "jenny_c99_diff_cache")
-    : join(COMPILER_DIR, ".jenny-cache", "c99_diff");
+  let cacheDir = process.env["JENNY_C99_CACHE_DIR"]?.trim()
+    ? process.env["JENNY_C99_CACHE_DIR"]!.trim()
+    : inTmpTree
+      ? join(tmpdir(), "jenny_c99_shared_cache")
+      : join(COMPILER_DIR, ".jenny-cache", "c99_shared");
 
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]!;
@@ -3605,7 +3607,7 @@ function executeG5CorpusTask(task: Extract<DiffTask, { kind: "g5_corpus" }>, opt
       { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: sc.path, targetPtrBytes: 8 },
       { entryMode: { kind: "all_fns" }, gcPolicy: "cyclic" },
     );
-    checkC99CompileOnly(cg, {});
+    checkC99CompileOnly(cg, { cacheDir: opts.cacheDir });
     return {
       result: {
         group: "G5",
@@ -3966,7 +3968,7 @@ function executeDiffTask(task: DiffTask, opts: CliOptions, nmCache: { val: strin
           { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: task.fPath, targetPtrBytes: 8 },
           { entryMode: { kind: "all_fns" }, gcPolicy: "cyclic" },
         );
-        checkC99CompileOnly(cg, {});
+        checkC99CompileOnly(cg, { cacheDir: opts.cacheDir });
         return { result: { group: "G3", id: task.id, status: "compile_only_driver_limit", detail: "DRIVER_LIMIT compile-only ok", elapsedMs: Date.now() - t0 } };
       } catch (err) {
         return { result: { group: "G3", id: task.id, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 } };

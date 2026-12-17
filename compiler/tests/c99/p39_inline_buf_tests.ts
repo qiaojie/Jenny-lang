@@ -13,6 +13,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,7 +157,7 @@ export function runP39InlineBufTests(quiet = false): P39InlineBufTestSummary {
   }
 
   const root = mkdtempSync(join(tmpdir(), "jenny_p39_inline_buf_"));
-  const sharedCache = join(root, "_rt_cache");
+  const sharedCache = defaultC99TestCacheDir();
   mkdirSync(sharedCache, { recursive: true });
   const results: { name: string; ok: boolean; detail: string }[] = [];
 

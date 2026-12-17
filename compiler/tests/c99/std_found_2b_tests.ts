@@ -9,6 +9,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,7 +154,7 @@ function parseTupleType(src: string): TypeTuple {
 export function runStdFound2bTests(quiet = false): StdFound2bTestSummary {
   const t0 = Date.now();
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny-std-found-2b-"));
-  const sharedCache = join(rootTmp, "obj-cache");
+  const sharedCache = defaultC99TestCacheDir();
   const tc = detectC99Toolchain();
   const sanFlags: readonly string[] | undefined =
     process.platform === "linux" && tc !== null ? ["address", "undefined"] : undefined;

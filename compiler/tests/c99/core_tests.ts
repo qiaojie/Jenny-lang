@@ -6,6 +6,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -147,7 +148,7 @@ function buildAndRunC99(
 export function runC99CoreTests(quiet = false): CoreTestSummary {
   const t0 = Date.now();
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny-c99-core-"));
-  const sharedCache = join(rootTmp, ".jenny-cache");
+  const sharedCache = defaultC99TestCacheDir();
   let passed = 0;
   let failed = 0;
 

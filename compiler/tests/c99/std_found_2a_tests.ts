@@ -8,6 +8,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -206,7 +207,7 @@ function extractTestNames(out: string): string[] {
 export function runStdFound2aTests(quiet = false): StdFound2aTestSummary {
   const t0 = Date.now();
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny-std-found-2a-"));
-  const sharedCache = join(rootTmp, "obj-cache");
+  const sharedCache = defaultC99TestCacheDir();
   const tc = detectC99Toolchain();
   const sanFlags: readonly string[] | undefined =
     process.platform === "linux" && tc !== null ? ["address", "undefined"] : undefined;

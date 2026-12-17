@@ -20,6 +20,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -164,7 +165,7 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
   const t0 = Date.now();
   detectC99Toolchain();
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny_p23b_p39_2_"));
-  const cacheDir = join(rootTmp, "rt_cache");
+  const cacheDir = defaultC99TestCacheDir();
   mkdirSync(cacheDir, { recursive: true });
 
   let passed = 0;

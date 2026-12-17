@@ -138,6 +138,8 @@ export interface C99BuildResult {
   readonly binaryPath: string;
   readonly emittedDir: string | null;
   readonly rtCacheHit: boolean;
+  /** 内容寻址编译二进制缓存是否命中（C 源/运行时/参数全等时免重编直接复刻二进制） */
+  readonly binCacheHit?: boolean;
   readonly rtLibPath: string;
   readonly ccCommand: string;
   readonly compileMs: number;

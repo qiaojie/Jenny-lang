@@ -528,12 +528,12 @@ export async function runPreflightGate(env0: GateEnv, o: {
         return { outcome: "pass", preflightCode: 0, regress: text, catalogOk: true, tail: "", regressReusedFrom: prev.headCommit, regressCache: { headCommit: prev.headCommit, summary: prev.summary, suites: prev.suites.map((s) => ({ ...s })) }, ...fm, ...im, ...pfs, ...voidNote };
       }
     }
-    const rg = await timedCmd(env, "regress", join(o.worktree, "compiler"), "node tools/regress.ts", t);
+    const rg = await timedCmd(env, "regress", join(o.worktree, "compiler"), "node tools/regress.ts --fail-fast", t);
     const rgMs = env.timings[env.timings.length - 1]?.ms ?? 0;
     const slow = slowestRegressSuites(rg.stdout);
     if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
     const rs = regressSummary(rg.stdout);
-    appendRegressTimingLog(env, { taskId: o.taskId, commit: headBefore, mode: "node tools/regress.ts", code: rg.code, ms: rgMs, stdout: rg.stdout, note: "汇总：" + rs.text });
+    appendRegressTimingLog(env, { taskId: o.taskId, commit: headBefore, mode: "node tools/regress.ts --fail-fast", code: rg.code, ms: rgMs, stdout: rg.stdout, note: "汇总：" + rs.text });
     const driftRg = checkWorktreeDrift(o.worktree, headBefore);
     if (driftRg !== null) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: driftRg, ...voidNote };
     if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...im, ...pfs, ...voidNote };

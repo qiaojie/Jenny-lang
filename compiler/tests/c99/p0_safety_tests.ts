@@ -9,6 +9,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -199,7 +200,7 @@ function assertDualFault(
 export function runC99P0SafetyTests(quiet = false): P0SafetyTestSummary {
   const t0 = Date.now();
   const rootTmp = mkdtempSync(join(tmpdir(), "jenny-c99-p0-"));
-  const sharedCache = join(rootTmp, ".jenny-cache");
+  const sharedCache = defaultC99TestCacheDir();
   let passed = 0;
   let failed = 0;
 

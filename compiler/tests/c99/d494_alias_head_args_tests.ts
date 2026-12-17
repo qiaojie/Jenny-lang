@@ -17,6 +17,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,7 +149,7 @@ function runDual64(
 export function runD494AliasHeadArgsTests(quiet = false): D494TestSummary {
   const t0 = Date.now();
   const tmp = mkdtempSync(join(tmpdir(), "jenny_d494_alias_head_"));
-  const cacheDir = join(tmp, "cc_cache");
+  const cacheDir = defaultC99TestCacheDir();
   mkdirSync(cacheDir, { recursive: true });
   let passed = 0;
   let failed = 0;

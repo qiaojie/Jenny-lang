@@ -24,6 +24,8 @@ import {
   readCgroupMemoryHeadroomBytes,
 } from "../../compiler/tools/runtime_concurrency.ts";
 import { runJennyInProcess } from "../../compiler/tests/cli_inproc.ts";
+import { buildC99Binary, normalizeCForBinCacheHash, runC99Binary } from "../../compiler/src/backend/c99/driver.ts";
+import type { C99CodegenResult } from "../../compiler/src/backend/c99/types.ts";
 import { runCorpusBundleUnitTests } from "./corpus_bundle_test.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -202,11 +204,13 @@ function caseCliFlagsAndTriggers(): void {
     rgSym.status === 0 && rgSym.stdout.includes("| E3 |") && rgSym.stdout.includes("1 / 1 项通过"),
     `status=${rgSym.status} out=${rgSym.stdout.slice(0, 300)} err=${rgSym.stderr.slice(0, 300)}`);
 
-  // 2m --full（spec_corpus --cross-check）同样执行 16 条 CLI 壳抽检，汇总行含“× 5 遍”与“CLI 壳抽检 16 条差异 0”
-  const scFull = spawnSync(process.execPath, ["tools/spec_corpus.ts", "--cross-check"], { cwd: compilerDir, encoding: "utf8" });
-  expect("2m spec_corpus --cross-check（--full 档）通过且汇总行含“× 5 遍”与“CLI 壳抽检 16 条差异 0”",
-    scFull.status === 0 && scFull.stdout.includes("× 5 遍") && scFull.stdout.includes("CLI 壳抽检 16 条差异 0"),
-    `status=${scFull.status} out=${scFull.stdout.slice(-300)} err=${scFull.stderr.slice(-200)}`);
+  // 2m --full（spec_corpus --cross-check）同样执行 16 条 CLI 壳抽检（耗时 ~7 分钟，传 --fast 时跳过）
+  if (!process.argv.includes("--fast")) {
+    const scFull = spawnSync(process.execPath, ["tools/spec_corpus.ts", "--cross-check"], { cwd: compilerDir, encoding: "utf8" });
+    expect("2m spec_corpus --cross-check（--full 档）通过且汇总行含“× 5 遍”与“CLI 壳抽检 16 条差异 0”",
+      scFull.status === 0 && scFull.stdout.includes("× 5 遍") && scFull.stdout.includes("CLI 壳抽检 16 条差异 0"),
+      `status=${scFull.status} out=${scFull.stdout.slice(-300)} err=${scFull.stderr.slice(-200)}`);
+  }
 }
 
 function casePreflightImpactExtract(): void {
@@ -273,31 +277,33 @@ function caseBatch2InProcAndBundleParity(): void {
     );
   }
 
-  // 4f 共享检查束 vs --no-bundle 6/6 项对拍
-  const bundleIds = ["E23", "E31", "E32", "E33", "E34", "E36"];
-  const rgBundled = spawnSync(process.execPath, ["tools/regress.ts", "--only", bundleIds.join(","), "--jobs=2"], {
-    cwd: compilerDir,
-    encoding: "utf8",
-  });
-  const rgPlain = spawnSync(process.execPath, ["tools/regress.ts", "--no-bundle", "--only", bundleIds.join(","), "--jobs=2"], {
-    cwd: compilerDir,
-    encoding: "utf8",
-  });
-  const tB = parseRegressTable(rgBundled.stdout);
-  const tP = parseRegressTable(rgPlain.stdout);
-  const diffs: string[] = [];
-  for (const id of bundleIds) {
-    const rb = tB.get(id);
-    const rp = tP.get(id);
-    if (!rb || !rp || rb.verdict !== rp.verdict || rb.summary !== rp.summary) {
-      diffs.push(`${id}: bundled=${JSON.stringify(rb)} vs no-bundle=${JSON.stringify(rp)}`);
+  // 4f 共享检查束 vs --no-bundle 6/6 项对拍（2 核机单跑耗时 ~30 分钟，传 --fast 时跳过本项）
+  if (!process.argv.includes("--fast")) {
+    const bundleIds = ["E23", "E31", "E32", "E33", "E34", "E36"];
+    const rgBundled = spawnSync(process.execPath, ["tools/regress.ts", "--only", bundleIds.join(","), "--jobs=2"], {
+      cwd: compilerDir,
+      encoding: "utf8",
+    });
+    const rgPlain = spawnSync(process.execPath, ["tools/regress.ts", "--no-bundle", "--only", bundleIds.join(","), "--jobs=2"], {
+      cwd: compilerDir,
+      encoding: "utf8",
+    });
+    const tB = parseRegressTable(rgBundled.stdout);
+    const tP = parseRegressTable(rgPlain.stdout);
+    const diffs: string[] = [];
+    for (const id of bundleIds) {
+      const rb = tB.get(id);
+      const rp = tP.get(id);
+      if (!rb || !rp || rb.verdict !== rp.verdict || rb.summary !== rp.summary) {
+        diffs.push(`${id}: bundled=${JSON.stringify(rb)} vs no-bundle=${JSON.stringify(rp)}`);
+      }
     }
+    expect(
+      "4f 共享检查束（E23/E31/E32/E33/E34/E36）与 --no-bundle 退出码及 6/6 汇总逐字符一致",
+      rgBundled.status === 0 && rgPlain.status === 0 && diffs.length === 0,
+      `bundled=${rgBundled.status} plain=${rgPlain.status} diffs=${diffs.join("; ")}`,
+    );
   }
-  expect(
-    "4f 共享检查束（E23/E31/E32/E33/E34/E36）与 --no-bundle 退出码及 6/6 汇总逐字符一致",
-    rgBundled.status === 0 && rgPlain.status === 0 && diffs.length === 0,
-    `bundled=${rgBundled.status} plain=${rgPlain.status} diffs=${diffs.join("; ")}`,
-  );
 
   // 4g R1 异常传播与 N4 重试去重纯函数单测
   const { passed: cbPassed } = runCorpusBundleUnitTests();
@@ -420,12 +426,96 @@ function caseRuntimeAutoConcurrency(): void {
   );
 }
 
+function caseP0PerfAndC99BinCache(): void {
+  console.log("\n[6] P0 提速：HEAVY_RANK E49 优先、--fail-fast 与 C99 内容寻址二进制缓存");
+
+  // 6a HEAVY_RANK 调度：BUNDLE 居首，E49 紧随其后（先于 E50/E16/E52/轻项），E38 独占收尾
+  const sched = scheduleRegressIds(["E1", "E38", "E48", "E49", "E50", "E16", "BUNDLE", "E52"], 2);
+  expect(
+    "6a HEAVY_RANK 调度把 E49 排在 BUNDLE 之后、E50/E16/E52 之前，消除尾部单核空转",
+    sched.parallel[0] === "BUNDLE" &&
+      sched.parallel[1] === "E49" &&
+      sched.parallel.indexOf("E49") < sched.parallel.indexOf("E50") &&
+      sched.parallel.indexOf("E48") < sched.parallel.indexOf("E1") &&
+      sched.serialTail.length === 1 &&
+      sched.serialTail[0] === "E38",
+    JSON.stringify(sched),
+  );
+
+  // 6b regress --help 包含 --fail-fast，且 --fail-fast 与单快项配合正常退出 0
+  const helpR = spawnSync(process.execPath, ["tools/regress.ts", "--help"], { cwd: compilerDir, encoding: "utf8" });
+  expect("6b regress --help 声明 --fail-fast", helpR.status === 0 && helpR.stdout.includes("--fail-fast"), helpR.stdout.slice(0, 200));
+  const ffOk = spawnSync(process.execPath, ["tools/regress.ts", "--fail-fast", "--only", "E6,E7"], { cwd: compilerDir, encoding: "utf8" });
+  expect("6c regress --fail-fast 全绿输出与退出码 0 正常", ffOk.status === 0 && ffOk.stdout.includes("2 / 2 项通过") && !ffOk.stdout.includes("提前中止"), ffOk.stdout.slice(-200));
+
+  // 6d normalizeCForBinCacheHash 仅剥离 #line 的临时目录前缀，保留行号、基名与全部 C 代码
+  const n1 = normalizeCForBinCacheHash('#line 12 "/tmp/jenny-aaa111/sub/case.jn"\nint x = 1;\n');
+  const n2 = normalizeCForBinCacheHash('#line 12 "/tmp/jenny-bbb222/other/case.jn"\nint x = 1;\n');
+  const n3 = normalizeCForBinCacheHash('#line 13 "/tmp/jenny-bbb222/other/case.jn"\nint x = 1;\n');
+  expect("6d #line 路径归一化：不同临时目录归一相同、不同行号保持不同", n1 === n2 && n1 !== n3 && n1.includes('#line 12 "case.jn"'), JSON.stringify({ n1, n2, n3 }));
+
+  // 6e C99 内容寻址二进制缓存：首编 miss → 同源不同 #line 目录 hit（删输出不毁缓存）→ 改 1 字节 miss → JENNY_NO_C99_BIN_CACHE=1 绕过
+  const c99Cache = join(tmp, "c99_bin_cache");
+  const makeCg = (tmpTag: string, retVal: number): C99CodegenResult => ({
+    buildCfgHeader: [
+      "#ifndef JENNY_BUILD_CFG_H",
+      "#define JENNY_BUILD_CFG_H",
+      "#define JENNY_RT_ENABLE_FRAME_STACK 0",
+      "#define JENNY_RT_ENABLE_ARENA 0",
+      "#define JENNY_RT_ENABLE_HANDLE 0",
+      "#define JENNY_RT_GC_MODE 0",
+      "#endif",
+      "",
+    ].join("\n"),
+    headers: [],
+    units: [],
+    cSource: [
+      "#include <stdio.h>",
+      `#line 1 "/tmp/jenny-${tmpTag}/app.jn"`,
+      `int main(void) { printf("RES=%d\\n", ${retVal}); return 0; }`,
+      "",
+    ].join("\n"),
+    targetPtrBytes: 8,
+    entryMode: { kind: "main" },
+    testCases: [],
+    lowerSummary: "",
+  });
+
+  const b1 = buildC99Binary(makeCg("run1", 42), { cacheDir: c99Cache });
+  const r1 = runC99Binary(b1.binaryPath);
+  rmSync(dirname(b1.binaryPath), { recursive: true, force: true });
+  expect("6e-1 首次编译 binCacheHit=false 且二进制执行返回 RES=42", b1.binCacheHit === false && r1.exitCode === 0 && r1.stdout.trim() === "RES=42", JSON.stringify({ b1, r1 }));
+
+  const b2 = buildC99Binary(makeCg("run2", 42), { cacheDir: c99Cache });
+  const r2 = runC99Binary(b2.binaryPath);
+  rmSync(dirname(b2.binaryPath), { recursive: true, force: true });
+  expect("6e-2 同 C 源（不同 #line 临时目录）且上次输出已删仍 binCacheHit=true 且实跑返回 RES=42", b2.binCacheHit === true && r2.exitCode === 0 && r2.stdout.trim() === "RES=42", JSON.stringify({ b2, r2 }));
+
+  const b3 = buildC99Binary(makeCg("run3", 43), { cacheDir: c99Cache });
+  const r3 = runC99Binary(b3.binaryPath);
+  rmSync(dirname(b3.binaryPath), { recursive: true, force: true });
+  expect("6e-3 C 源码改动 1 字节自动失效重编（binCacheHit=false）并实跑返回 RES=43", b3.binCacheHit === false && r3.exitCode === 0 && r3.stdout.trim() === "RES=43", JSON.stringify({ b3, r3 }));
+
+  const prevBypass = process.env["JENNY_NO_C99_BIN_CACHE"];
+  process.env["JENNY_NO_C99_BIN_CACHE"] = "1";
+  try {
+    const b4 = buildC99Binary(makeCg("run4", 42), { cacheDir: c99Cache });
+    const r4 = runC99Binary(b4.binaryPath);
+    rmSync(dirname(b4.binaryPath), { recursive: true, force: true });
+    expect("6e-4 JENNY_NO_C99_BIN_CACHE=1 强制绕过缓存重编（binCacheHit=false）", b4.binCacheHit === false && r4.exitCode === 0 && r4.stdout.trim() === "RES=42", JSON.stringify({ b4, r4 }));
+  } finally {
+    if (prevBypass === undefined) delete process.env["JENNY_NO_C99_BIN_CACHE"];
+    else process.env["JENNY_NO_C99_BIN_CACHE"] = prevBypass;
+  }
+}
+
 try {
   await caseHeavyGateLock();
   caseCliFlagsAndTriggers();
   casePreflightImpactExtract();
   caseBatch2InProcAndBundleParity();
   caseRuntimeAutoConcurrency();
+  caseP0PerfAndC99BinCache();
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

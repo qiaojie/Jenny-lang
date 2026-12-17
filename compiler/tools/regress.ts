@@ -19,8 +19,8 @@
 //   compiler/.jenny-cache/node-compile（用户已设置时以用户值为准）。
 // ============================================================================
 
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,30 +50,58 @@ interface Run {
 
 /** Node 编译缓存目录（.jenny-cache/ 已在 .gitignore）；用户已设置 NODE_COMPILE_CACHE 时尊重其值。 */
 const compileCacheDir = join(compilerDir, ".jenny-cache", "node-compile");
+/** E19 增量类型检查缓存路径（同在 .jenny-cache/，支持 JENNY_NO_TSC_CACHE=1 关闭） */
+const tscBuildInfoPath = join(compilerDir, ".jenny-cache", "tsc.tsbuildinfo");
+
+/** 当前并发池内正在运行的子进程集合（仅用于 --fail-fast 提前中止时清理整个子进程组） */
+const activeChildren = new Set<ChildProcess>();
+let failFastTriggered = false;
+
+function killAllActiveChildren(): void {
+  for (const child of activeChildren) {
+    try {
+      if (process.platform !== "win32" && child.pid !== undefined) {
+        process.kill(-child.pid, "SIGTERM");
+      } else {
+        child.kill("SIGTERM");
+      }
+    } catch {
+      // 子进程已退出，忽略
+    }
+  }
+}
 
 function spawnAsync(cmd: string, args: readonly string[], cwd = compilerDir): Promise<{ code: number; out: string }> {
+  if (failFastTriggered) return Promise.resolve({ code: 1, out: "" });
   const env = { ...process.env };
   env.NODE_COMPILE_CACHE ??= compileCacheDir;
   return new Promise((resolve) => {
     let out = "";
     let settled = false;
+    let child: ChildProcess | undefined;
     const done = (r: { code: number; out: string }): void => {
+      if (child !== undefined) activeChildren.delete(child);
       if (!settled) {
         settled = true;
         resolve(r);
       }
     };
-    let child;
     try {
-      child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(cmd, args, {
+        cwd,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+      });
+      activeChildren.add(child);
     } catch (e) {
       done({ code: 1, out: String((e as Error)?.message ?? e) });
       return;
     }
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (d: string) => { out += d; });
-    child.stderr.on("data", (d: string) => { out += d; });
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (d: string) => { out += d; });
+    child.stderr?.on("data", (d: string) => { out += d; });
     child.on("error", (e) => done({ code: 1, out: `${out}${e.message}` }));
     child.on("close", (code) => done({ code: code ?? 1, out }));
   });
@@ -137,9 +165,15 @@ async function seed(jobs = 1): Promise<Run> {
   return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 零诊断退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
 }
 
-/** tsc 成功时无输出，摘要自拟 */
+/** tsc 成功时无输出，摘要自拟；默认开启增量缓存（.jenny-cache/tsc.tsbuildinfo，设 JENNY_NO_TSC_CACHE=1 强制冷跑） */
 async function typecheck(): Promise<Run> {
-  const r = await node(["node_modules/typescript/bin/tsc", "-p", "."]);
+  const noCache = process.env["JENNY_NO_TSC_CACHE"] === "1";
+  const args = ["node_modules/typescript/bin/tsc", "-p", "."];
+  if (!noCache) {
+    mkdirSync(dirname(tscBuildInfoPath), { recursive: true });
+    args.push("--incremental", "--tsBuildInfoFile", tscBuildInfoPath);
+  }
+  const r = await node(args);
   const n = (r.out.match(/error TS\d+/g) ?? []).length;
   return { ok: r.code === 0, summary: r.code === 0 ? "tsc 0 错误" : `tsc ${n} 个错误：${lastLine(r.out)}` };
 }
@@ -318,6 +352,7 @@ const REGRESS_USAGE = `用法：
   node tools/regress.ts                  全量门禁（E1–E52，默认并发 + 共享检查束，E38 独占收尾）
   node tools/regress.ts --jobs=N         指定并发数（默认按运行时 CPU 与空闲内存自动检测，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --no-bundle      禁用共享全语料检查束，逐项独立运行 E23/E31/E32/E33/E34/E36
+  node tools/regress.ts --fail-fast      任一项失败即提前中止剩余项并返回退出码 1（加速出错反馈；全绿输出与默认完全一致）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
   node tools/regress.ts --require-z3     宿主无 Z3 时将 E52 判失败并退出 1（默认显式标 ⏭️ SKIPPED(no z3) 且不计入通过分子）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑档）
@@ -359,6 +394,7 @@ async function main(): Promise<void> {
   let wantFull = false;
   let wantFast = false;
   let wantNoBundle = false;
+  let wantFailFast = false;
   let wantRequireZ3 = false;
   let onlyIds: Set<string> | null = null;
   let jobsArg: string | null = null;
@@ -369,6 +405,7 @@ async function main(): Promise<void> {
     else if (a === "--with-cli") usageError("`--with-cli` 已于 2026-12-06 退役，用 `--full`");
     else if (a === "--fast") wantFast = true;
     else if (a === "--no-bundle") wantNoBundle = true;
+    else if (a === "--fail-fast") wantFailFast = true;
     else if (a === "--require-z3") wantRequireZ3 = true;
     else if (a === "--help" || a === "-h") {
       console.log(REGRESS_USAGE);
@@ -442,26 +479,46 @@ async function main(): Promise<void> {
   let bundleOut: { ok: boolean; payload: BundleJsonPayload | null; err: string } | null = null;
   let e31FastOut: { ok: boolean; summary: string; secs: number } | null = null;
 
+  const triggerFailFast = (): void => {
+    if (!wantFailFast || failFastTriggered) return;
+    failFastTriggered = true;
+    killAllActiveChildren();
+  };
+
   const runItemAt = async (idx: number): Promise<void> => {
     const [id, name, run] = selected[idx]!;
+    if (failFastTriggered) return;
     const t0 = performance.now();
     const r = id === "E13" ? await seed(jobs) : id === "E52" ? await runFvZ3(wantRequireZ3) : await run();
     const secs = (performance.now() - t0) / 1000;
+    if (failFastTriggered && !r.ok && !r.skipped) {
+      // 被另一项的 fail-fast 强杀中断的子进程不计入真正失败项，下面统一标为中止
+      return;
+    }
     if (r.skipped) skipped += 1;
-    else if (!r.ok) failed += 1;
+    else if (!r.ok) {
+      failed += 1;
+      triggerFailFast();
+    }
     const icon = r.ok ? "✅" : r.skipped ? "⏭️" : "❌";
     results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${icon} | ${secs.toFixed(1)}s | ${r.summary} |` };
   };
 
   const runTask = async (taskId: string): Promise<void> => {
+    if (failFastTriggered) return;
     if (taskId === "BUNDLE") {
       bundleOut = await runCorpusBundle(bundledIds);
+      if (!failFastTriggered) {
+        const bFailed = !bundleOut.ok || bundleOut.payload === null || bundledIds.some((id) => bundleOut!.payload!.results[id]?.ok !== true);
+        if (bFailed) triggerFailFast();
+      }
       return;
     }
     if (taskId === "E31_FAST") {
       const t0 = performance.now();
       const r = await simple(["tests/core/typed_core_tests.ts", "--skip-corpus-d33"]);
       e31FastOut = { ok: r.ok, summary: r.summary, secs: (performance.now() - t0) / 1000 };
+      if (!r.ok && !failFastTriggered) triggerFailFast();
       return;
     }
     await runItemAt(idToIdx.get(taskId)!);
@@ -475,6 +532,7 @@ async function main(): Promise<void> {
     await Promise.all(
       Array.from({ length: workerCount }, async () => {
         for (;;) {
+          if (failFastTriggered) return;
           const k = cursor;
           cursor += 1;
           if (k >= plan.parallel.length) return;
@@ -493,6 +551,10 @@ async function main(): Promise<void> {
     for (const id of bundledIds) {
       const idx = idToIdx.get(id)!;
       const [, name] = selected[idx]!;
+      if (failFastTriggered && (bOut === null || !bOut.ok || bOut.payload === null)) {
+        results[idx] = { ok: false, row: `| ${id} | ${name} | ⏭️ | 0.0s | 因 --fail-fast 中止 |` };
+        continue;
+      }
       if (bOut === null || !bOut.ok || bOut.payload === null || bOut.payload.results[id] === undefined) {
         const msg = bOut?.err || `corpus_bundle 缺少 ${id} 结果`;
         failed += 1;
@@ -506,7 +568,7 @@ async function main(): Promise<void> {
         let summary = "";
         let secs = itemRes.secs + (fast?.secs ?? 0);
         if (fast === null) {
-          summary = "E31_FAST 未执行";
+          summary = failFastTriggered ? "因 --fail-fast 中止" : "E31_FAST 未执行";
         } else if (!fast.ok) {
           summary = fast.summary;
         } else if (!itemRes.ok) {
@@ -520,8 +582,9 @@ async function main(): Promise<void> {
             summary = `E31_FAST 摘要格式异常：${fast.summary}`;
           }
         }
-        if (!ok) failed += 1;
-        results[idx] = { ok, row: `| ${id} | ${name} | ${ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${summary} |` };
+        if (!ok && !(failFastTriggered && fast === null)) failed += 1;
+        const icon = ok ? "✅" : failFastTriggered && fast === null ? "⏭️" : "❌";
+        results[idx] = { ok, row: `| ${id} | ${name} | ${icon} | ${secs.toFixed(1)}s | ${summary} |` };
         continue;
       }
       if (!itemRes.ok) failed += 1;
@@ -529,14 +592,23 @@ async function main(): Promise<void> {
     }
   }
 
-  // 独占收尾（E38）等并发池清空后串行执行
-  for (const id of plan.serialTail) await runItemAt(idToIdx.get(id)!);
+  // 独占收尾（E38）等并发池清空后串行执行；--fail-fast 已触发则跳过
+  if (!failFastTriggered) {
+    for (const id of plan.serialTail) await runItemAt(idToIdx.get(id)!);
+  }
+  // 补齐因 --fail-fast 未启动或中止的表格槽位
+  for (let i = 0; i < selected.length; i += 1) {
+    if (results[i] === undefined) {
+      const [id, name] = selected[i]!;
+      results[i] = { ok: false, row: `| ${id} | ${name} | ⏭️ | 0.0s | 因 --fail-fast 中止 |` };
+    }
+  }
 
   const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |", ...results.map((r) => r.row)];
   // --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）
   let extraFailed = 0;
   const xcheckFlag = wantFast ? " --fast" : "";
-  if (wantFull) {
+  if (wantFull && !failFastTriggered) {
     const t0 = performance.now();
     const r = await simple(["tools/spec_corpus.ts", "--cross-check", ...(wantFast ? ["--fast"] : [])]);
     const secs = (performance.now() - t0) / 1000;
@@ -544,19 +616,21 @@ async function main(): Promise<void> {
     rows.push(`| E16x | 语料交叉校验（--full${xcheckFlag}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
   }
   const totalSecs = (performance.now() - tStart) / 1000;
+  const passedCount = results.filter((r) => r.ok).length;
   const skippedNote = skipped > 0 ? `（${skipped} 项 SKIPPED(no z3)）` : "";
+  const ffNote = failFastTriggered ? "（--fail-fast 提前中止）" : "";
   console.log(rows.join("\n"));
   if (onlyIds !== null) {
     console.log(
-      `\n部分运行：${selected.length - failed - skipped} / ${selected.length} 项通过${skippedNote}，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`,
+      `\n部分运行：${passedCount} / ${selected.length} 项通过${skippedNote}${ffNote}，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`,
     );
   } else {
     console.log(
-      `\n${items.length - failed - skipped} / ${items.length} 项通过${skippedNote}${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
+      `\n${passedCount} / ${items.length} 项通过${skippedNote}${ffNote}${wantFull && !failFastTriggered ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
         `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`,
     );
   }
-  process.exit(failed + extraFailed > 0 ? 1 : 0);
+  process.exit(failed + extraFailed > 0 || failFastTriggered ? 1 : 0);
 }
 
 await main();

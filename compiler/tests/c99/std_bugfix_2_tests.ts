@@ -10,6 +10,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -165,7 +166,7 @@ export function runStdBugfix2Tests(quiet = false): StdBugfix2TestSummary {
   }
 
   const root = mkdtempSync(join(tmpdir(), "jenny_std_bugfix_2_"));
-  const sharedCache = join(root, "_rt_cache");
+  const sharedCache = defaultC99TestCacheDir();
   mkdirSync(sharedCache, { recursive: true });
   const results: { name: string; ok: boolean; detail: string }[] = [];
 

@@ -8,6 +8,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { defaultC99TestCacheDir } from "./test_cache.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -300,7 +301,7 @@ export function runP062FmtInterpTests(quiet = false): P062TestSummary {
   assert.ok(tc !== null, "未找到 clang/gcc 工具链");
 
   const dir = mkdtempSync(join(tmpdir(), "jenny-p06-2-"));
-  const cacheDir = join(dir, "cache");
+  const cacheDir = defaultC99TestCacheDir();
   mkdirSync(cacheDir, { recursive: true });
 
   const cases: { readonly name: string; readonly run: () => void }[] = [
