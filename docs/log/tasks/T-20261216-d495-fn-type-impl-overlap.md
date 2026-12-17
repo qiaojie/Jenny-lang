@@ -52,6 +52,7 @@
 
 - `8783fe45b`：`[agy-code] feat(compiler): D495 impl 目标重叠判定、诊断打印与双端分派计入函数类型形参模态与错误域——E0317 69/69、E49 25/25、G5 差分 1/1、fuzz 3000 零健全性缺陷`
 - `19201bfdf`：`[agy-code] docs(tasks): D495 任务日志初稿、台账推进待验收与批次 fuzz 种子 862887009 登记`
+- `9a956ea95`：`[agy-code] docs(tasks): D495 任务日志补齐 impact-predict 与撤回变异自证`
 
 ---
 
@@ -74,8 +75,14 @@
    - M3 撤回 `type_subst.ts#canonicalErrorSpecKey` 联合排序 → `KILLED`（`E0317-N52` 漏报 `E0317`、`E0317-P12` 多报 `E0339`，67/69）；
    - M4 撤回 `ctfe.ts#showType` 函数类型模态与错误域打印 → `KILLED`（`d495_fn_type_impl_overlap_tests` T5 诊断文案断言失败，5/6）；
    - M5 撤回 `jrt.ts#matchRPat` 函数类型头精确比较 → `KILLED`（`d495_fn_type_impl_overlap_tests` T1/T2 等 `jrt` 分派错位断言失败，2/6）。
-3. **主控自检 `node tools/orchestrator.ts verify`**：
-   - 第 1 次试跑（提交 `19201bfdf`）：`preflight` 除未填 `impact-predict` 拦截 `b03_fn_type_impl_overlap.jn`（`E0317` 消除属预期内变化）外无任何回归；补齐 `impact-predict` 后复跑结果见下节回填。
+3. **主控自检 `node tools/orchestrator.ts verify`（提交 `9a956ea9`，已由主控入账，耗时 996.5s）**：
+   - 总结果：**`✅ verify 通过（提交 9a956ea9，耗时 996.5s，已由主控入账）`**；
+   - `preflight`：通过（已跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）；
+   - `[PASS] 6 impact_scan 预测比对`：0 处预测外变化（1 处预期内变化 `b03_fn_type_impl_overlap.jn` 由 `impact-predict` 覆盖）；
+   - `[PASS] 8 patch_census 自动实跑`（当前树 vs `develop` 基准树，合计）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**；
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径；
+   - **`regress` 全量常驻门禁**：**`52 / 52` 通过**；
+   - **`regress --catalog`**：一致。
 
 ---
 
@@ -94,4 +101,11 @@
 
 ## 8. 没做 / 交接
 
-- 待 `node tools/orchestrator.ts verify` 复跑入账后回填最终提交号与 `regress` / `--catalog` 实测数字。
+- **本单状态**：🔎 自检通过，待独立验收。
+- **核心提交**：代码与测试实现 `8783fe45b`，主控自检入账提交 `9a956ea95`（其后仅补文档收尾提交）。
+- **声称推进的台账**：[`docs/ledger/compiler.md`](../../ledger/compiler.md#d495) `D495`（已推进至 `待验收` 并追加状态轨迹）。
+- **G2 先红与 G4 实测汇总**：
+  - G2 先红：`E0317` 语料 `66 / 69`（新增 `P11..P13` 全红）；`d495_fn_type_impl_overlap_tests` `0 / 6`（全红）；
+  - G4 实测：`verify` 通过 @ `9a956ea9`（`regress 52/52`、`--catalog` 一致、`impact_scan` 0 处预测外变化、`patch_census` 7 项全 `+0`）、`E0317` `69/69`、`E49` `25/25`、`G5:D495` 差分 `1/1`、`fuzz --n 3000 --seed 862887009` 零健全性缺陷、导出副本撤回变异 **`5 / 5`（100% 击杀）**。
+- **修法性质汇总**：根本解决 1 项，补丁 0 项，临时措施 0 项（无新登记、无退役临时措施）；`patch_census` 7 项指标 `S=108 (+0) / F=45 (+0) / T=7 (+0) / R=214 (+0) / W=173 (+0) / K=39 (+0) / G=13 (+0)`。
+- **未做 / 边界**：严格遵守交接单 §3，未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 以及 `D493`/`D494`/`D496`/`D497`。
