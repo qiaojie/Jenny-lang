@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
+| T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
 | T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
@@ -24,7 +24,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261216-d494-alias-head-args | 种子 862887001 的健全性缺陷 内存 0 / 类型 1 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 1 次基线分流），交验 | 高 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
-| P02 | T-20261216-d494-alias-head-args | 验收线退回（含健全性缺陷 1 个，自主返工）：F1（健全性）：在 compiler/src/verify/borrow_cfg/types.ts 的 assoc | 高 | 待处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
+| P02 | T-20261216-d494-alias-head-args | 验收线退回（含健全性缺陷 1 个，自主返工）：F1（健全性）：在 compiler/src/verify/borrow_cfg/types.ts 的 assoc | 高 | 已处理 | [issues/T-20261216-d494-alias-head-args.md](issues/T-20261216-d494-alias-head-args.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +85,12 @@
 - **做了什么**：本次返工根治了验收退回的三类问题并补齐测试锁：所有权检查现在会在唯一入口展开别名并按选定实现体校验 own、mut 与返回视图，不再漏检；编译期常量方法查找改为按完整目标类型匹配，同时解决了经别名调用静态常量方法与不相交实现体上实例常量方法取错值的问题；C99 后端改为直接复用检查器写好的实现体编号，消除了泛型别名头读常量的编译回归。75 格验收留出探针现已全部吻合（不符 0 格），6 组撤回变异全部击杀，全量 52 项常驻回归与影响扫描全部通过，台账 D502 与 D504 也已一并推进至待验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 49m42s · 测试耗时 25m51s · Token 1.10M（in 969.9k / out 132.8k / think 58.7k / cache 31.41M） · 2 轮
 - **相关产出**：提交 `6fa2c00b` · [docs/log/tasks/T-20261216-d494-alias-head-args.md](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [docs/handoff/T-20261216-d494-alias-head-args.md](../../../handoff/T-20261216-d494-alias-head-args.md)
+
+#### 步骤 6：主控预检（复用上一轮回归结果）（2026-12-17 14:42:48 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 b8e0def1 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261216-d494-alias-head-args。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `a4c6d0d3`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,7 +98,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261216-d494-alias-head-args · D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环）
 
-- **结论**：进行中（当前阶段：主控预检）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 3h7m（Agent 1h49m + 测试 1h18m）
 - **累计 Token 与费用**：agy 2.17M · claude 4.34M ($4.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d494-alias-head-args.md) · [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [详细流水](runs/T-20261216-d494-alias-head-args.md)
