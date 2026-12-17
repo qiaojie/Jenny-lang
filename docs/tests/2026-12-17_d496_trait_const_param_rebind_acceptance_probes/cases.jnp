@@ -974,3 +974,545 @@ fn f<const A: isize>() -> bool {
 fn main() {
   assert(f<9>())
 }
+=== H01a | ok | 枚举元组变体模式
+enum W { P(isize), Q(isize, isize) }
+trait Tr { fn f<const A: isize>(self, w: W) -> isize requires (match w {
+  W.P(B) -> A < B
+  W.Q(x, B) -> A < B && x == 1
+}) }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, w: W) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(W.Q(1, 100)) == 9)
+}
+=== H01b | ok | 枚举元组变体模式（改名对照）
+enum W { P(isize), Q(isize, isize) }
+trait Tr { fn f<const A: isize>(self, w: W) -> isize requires (match w {
+  W.P(B) -> A < B
+  W.Q(x, B) -> A < B && x == 1
+}) }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self, w: W) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(W.Q(1, 100)) == 9)
+}
+=== H03a | ok | match 守卫里引用绑定
+trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires match o {
+  some(B) if A < B -> B == 100
+  some(x) -> false
+  none -> false
+} }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, o: isize?) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(100) == 9)
+}
+=== H03b | ok | match 守卫里引用绑定（改名对照）
+trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires match o {
+  some(B) if A < B -> B == 100
+  some(x) -> false
+  none -> false
+} }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self, o: isize?) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(100) == 9)
+}
+=== H04a | ok | 顶层 && 链里的 is 绑定
+trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires o is some(B) && A < B && B == 100 }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, o: isize?) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(100) == 9)
+}
+=== H04b | ok | 顶层 && 链里的 is 绑定（改名对照）
+trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires o is some(B) && A < B && B == 100 }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self, o: isize?) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(100) == 9)
+}
+=== H05a | ok | 两个 is 绑定串联
+trait Tr { fn f<const A: isize>(self, o: isize?, p: isize?) -> isize requires o is some(B) && p is some(c) && A < B && c < A }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, o: isize?, p: isize?) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(100, 5) == 9)
+}
+=== H05b | ok | 两个 is 绑定串联（改名对照）
+trait Tr { fn f<const A: isize>(self, o: isize?, p: isize?) -> isize requires o is some(B) && p is some(c) && A < B && c < A }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self, o: isize?, p: isize?) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(100, 5) == 9)
+}
+=== H06a | ok | 取反 is 不产生绑定，外层继续用常量
+trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires !(o is some(B)) && A == 9 }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, o: isize?) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(null) == 9)
+}
+=== H06b | ok | 取反 is 不产生绑定，外层继续用常量（改名对照）
+trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires !(o is some(B)) && A == 9 }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self, o: isize?) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(null) == 9)
+}
+=== H07a | ok | 内层块遮蔽后离开作用域再引用常量
+trait Tr { fn f<const A: isize>(self) -> isize requires (if true { val B: isize = 100; A < B } else { false }) && A == 9 }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H07b | ok | 内层块遮蔽后离开作用域再引用常量（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires (if true { val B: isize = 100; A < B } else { false }) && A == 9 }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H08a | ok | 同名局部绑定两层嵌套
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val B: isize = 100
+  (if A < B { val B: isize = 50
+    A < B && B == 50 } else { false }) && B == 100 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H08b | ok | 同名局部绑定两层嵌套（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val B: isize = 100
+  (if A < B { val B: isize = 50
+    A < B && B == 50 } else { false }) && B == 100 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H09a | ok | 局部绑定的初值引用常量
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val B: isize = A + 1
+  A < B && B == 10 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H09b | ok | 局部绑定的初值引用常量（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val B: isize = A + 1
+  A < B && B == 10 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H10a | ok | 元组解构 val
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val t: (isize, isize) = (100, 3)
+  val (B, c) = t
+  A < B && c == 3 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H10b | ok | 元组解构 val（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val t: (isize, isize) = (100, 3)
+  val (B, c) = t
+  A < B && c == 3 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H11a | ok | while 循环与可变变量
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { var B: isize = 0
+  while B < 50 { B = B + A }
+  B == 54 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H11b | ok | while 循环与可变变量（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { var B: isize = 0
+  while B < 50 { B = B + A }
+  B == 54 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H12a | ok | for 带下标绑定
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { var n: isize = 0
+  val xs: [3]isize = [1, 2, 30]
+  for B in xs { if A < B { n = n + 1 } }
+  n == 1 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H12b | ok | for 带下标绑定（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { var n: isize = 0
+  val xs: [3]isize = [1, 2, 30]
+  for B in xs { if A < B { n = n + 1 } }
+  n == 1 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H13a | ok | 用户已占用 rb_B_1 名字
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val rb_B_1: isize = 7
+  val B: isize = 100
+  A < B && rb_B_1 == 7 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H13b | ok | 用户已占用 rb_B_1 名字（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val rb_B_1: isize = 7
+  val B: isize = 100
+  A < B && rb_B_1 == 7 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H14a | ok | 局部变量参与插值以外的方法调用与下标
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val B: [2]isize = [100, 3]
+  A < B[0] && B[1] == 3 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H14b | ok | 局部变量参与插值以外的方法调用与下标（改名对照）
+trait Tr { fn f<const A: isize>(self) -> isize requires if true { val B: [2]isize = [100, 3]
+  A < B[0] && B[1] == 3 } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H15a | ok | 字段名与局部绑定同名
+struct T2 { B: isize }
+fn mk2(x: isize) -> T2 { return T2 { B: x } }
+trait Tr { fn f<const A: isize>(self) -> isize requires (if true { val B: T2 = mk2(100)
+  A < B.B } else { false }) }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H15b | ok | 字段名与局部绑定同名（改名对照）
+struct T2 { B: isize }
+fn mk2(x: isize) -> T2 { return T2 { B: x } }
+trait Tr { fn f<const A: isize>(self) -> isize requires (if true { val B: T2 = mk2(100)
+  A < B.B } else { false }) }
+struct S { v: isize }
+impl Tr for S { fn f<const Z: isize>(self) -> isize { return Z } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>() == 9)
+}
+=== H20 | ok | 互换名时契约局部绑定与其中一个名字相同
+trait Tr { fn f<const A: isize, const B: isize>(self, o: isize?) -> isize requires A < B && match o {
+  some(A) -> A > B
+  none -> false
+} }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize, const A: isize>(self, o: isize?) -> isize { return B * 10 + A } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<1, 2>(5) == 12)
+}
+=== H21 | fault | 同 H20 违约
+trait Tr { fn f<const A: isize, const B: isize>(self, o: isize?) -> isize requires A < B && match o {
+  some(A) -> A > B
+  none -> false
+} }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize, const A: isize>(self, o: isize?) -> isize { return B * 10 + A } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<1, 7>(5) == 17)
+}
+=== H22 | ok | ensures 与 old 里的捕获
+trait Tr { fn f(mut self, a: isize) -> isize ensures if true { val b: isize = 1
+  result == old(a) + b } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f(mut self, b: isize) -> isize { return b + 1 } }
+fn main() { var s: S = S { v: 1 }
+  assert(s.f(9) == 10)
+}
+=== H23 | fault | 同 H22 违约
+trait Tr { fn f(mut self, a: isize) -> isize ensures if true { val b: isize = 1
+  result == old(a) + b } else { false } }
+struct S { v: isize }
+impl Tr for S { fn f(mut self, b: isize) -> isize { return b + 2 } }
+fn main() { var s: S = S { v: 1 }
+  assert(s.f(9) == 11)
+}
+=== H24 | ok | requires else 表达式里的捕获
+error E { Low { c: isize } }
+fn mk(c: isize) -> E { return E.Low { c: c } }
+trait Tr { fn f<const A: isize>(self, x: isize) -> isize ! E requires x > A else (if true { val B: isize = 100
+  mk(A + B) } else { mk(0) }) }
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, x: isize) -> isize ! E { return x } }
+fn main() {
+  val s: S = S { v: 1 }
+  val r: isize = s.f<9>(1) catch e {
+    match e {
+      E.Low { c } -> c
+    }
+  }
+  assert(r == 109)
+}
+=== H30 | known:非 isize 常量泛型形参的实参不按形参类型定型（基线既有，对照 H36、H37） | u8 字面量按形参类型求 leading_zeros
+trait Tr<const N: u8> { fn f(self) -> isize requires N.leading_zeros() == 5 }
+struct S { v: isize }
+impl Tr<5> for S { fn f(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f() == 1)
+}
+=== H31 | ok | u8 模块常量
+const K: u8 = 5
+trait Tr<const N: u8> { fn f(self) -> isize requires N.leading_zeros() == 5 }
+struct S { v: isize }
+impl Tr<K> for S { fn f(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f() == 1)
+}
+=== H32 | ok | u8 复合常量
+const K: u8 = 5
+trait Tr<const N: u8> { fn f(self) -> isize requires N.leading_zeros() == 5 }
+struct S { v: isize }
+impl Tr<(K + 1)> for S { fn f(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f() == 1)
+}
+=== H33 | known:非 isize 常量泛型形参的实参不按形参类型定型（基线既有，对照 H36、H37） | u8 纯字面量复合
+trait Tr<const N: u8> { fn f(self) -> isize requires N.leading_zeros() == 5 }
+struct S { v: isize }
+impl Tr<(2 + 3)> for S { fn f(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f() == 1)
+}
+=== H34 | ok | i8 负字面量
+trait Tr<const N: i8> { fn f(self) -> isize requires N.leading_zeros() == 0 }
+struct S { v: isize }
+impl Tr<-5> for S { fn f(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f() == 1)
+}
+=== H35 | ok | i32 负字面量参与 i64 比较
+trait Tr<const N: i32> { fn f(self) -> isize requires N.as<i64>() == -5 }
+struct S { v: isize }
+impl Tr<-5> for S { fn f(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f() == 1)
+}
+=== H36 | known:非 isize 常量泛型形参的实参不按形参类型定型（基线既有，对照 H36、H37） | 未改名的 u8 常量形参（对照，不经本单替换）
+trait Tr { fn f<const N: u8>(self) -> isize requires N.leading_zeros() == 5 }
+struct S { v: isize }
+impl Tr for S { fn f<const N: u8>(self) -> isize { return 1 } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<5>() == 1)
+}
+=== H37 | known:非 isize 常量泛型形参的实参不按形参类型定型（基线既有，对照 H36、H37） | 普通函数里的 u8 常量形参（对照）
+fn f<const N: u8>() -> isize { return N.leading_zeros().as<isize>() }
+fn main() {
+  assert(f<5>() == 5)
+}
+=== H40 | ok | 成员导入 Trait + match 捕获
+--- m.jni
+```jenny_decl
+module m
+
+pub const K: isize = 50
+pub trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires match o {
+  some(B) -> A < B && B < K
+  none -> false
+} }
+pub trait Lv<const N: isize> { fn g(self, x: isize) -> isize requires if true { val M: isize = x
+  M >= N && M < N + 10 && M < K } else { false } }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr}
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, o: isize?) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(40) == 9)
+}
+=== H41 | fault | 同 H40 违约
+--- m.jni
+```jenny_decl
+module m
+
+pub const K: isize = 50
+pub trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires match o {
+  some(B) -> A < B && B < K
+  none -> false
+} }
+pub trait Lv<const N: isize> { fn g(self, x: isize) -> isize requires if true { val M: isize = x
+  M >= N && M < N + 10 && M < K } else { false } }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr}
+struct S { v: isize }
+impl Tr for S { fn f<const B: isize>(self, o: isize?) -> isize { return B } }
+fn main() {
+  val s: S = S { v: 1 }
+  assert(s.f<9>(5) == 9)
+}
+=== H42 | ok | 模块限定 Trait + 复合实参 + 多次引用 + 捕获
+--- m.jni
+```jenny_decl
+module m
+
+pub const K: isize = 50
+pub trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires match o {
+  some(B) -> A < B && B < K
+  none -> false
+} }
+pub trait Lv<const N: isize> { fn g(self, x: isize) -> isize requires if true { val M: isize = x
+  M >= N && M < N + 10 && M < K } else { false } }
+```
+--- m.jn
+module m
+--- main.jn
+import m
+const K: isize = 3
+struct Bx<const M: isize> { v: isize }
+impl<const M: isize> m.Lv<(M * 2 + K)> for Bx<M> { fn g(self, y: isize) -> isize { return y } }
+fn main() { val b: Bx<4> = Bx<4> { v: 0 }
+  assert(b.g(11) == 11)
+}
+=== H43 | fault | 同 H42，低于下界违约
+--- m.jni
+```jenny_decl
+module m
+
+pub const K: isize = 50
+pub trait Tr { fn f<const A: isize>(self, o: isize?) -> isize requires match o {
+  some(B) -> A < B && B < K
+  none -> false
+} }
+pub trait Lv<const N: isize> { fn g(self, x: isize) -> isize requires if true { val M: isize = x
+  M >= N && M < N + 10 && M < K } else { false } }
+```
+--- m.jn
+module m
+--- main.jn
+import m
+const K: isize = 3
+struct Bx<const M: isize> { v: isize }
+impl<const M: isize> m.Lv<(M * 2 + K)> for Bx<M> { fn g(self, y: isize) -> isize { return y } }
+fn main() { val b: Bx<4> = Bx<4> { v: 0 }
+  assert(b.g(10) == 10)
+}
+=== H50 | ok | .jni/.jn 配对 + 两级常量 + 捕获 + 多次引用
+--- bx.jni
+```jenny_decl
+module bx
+
+pub trait Tr<const N: isize> {
+  fn f<const A: isize>(self, o: isize?) -> isize
+    requires N < A && N + 5 > A && match o {
+      some(B) -> A < B && N < B
+      none -> false
+    }
+}
+pub struct Bx<const M: isize> { pub v: isize }
+impl<const M: isize> Tr<(M + 1)> for Bx<M> {
+  pub fn f<const B: isize>(self, o: isize?) -> isize
+}
+```
+--- bx.jn
+module bx
+
+impl<const M: isize> Tr<(M + 1)> for Bx<M> {
+  pub fn f<const B: isize>(self, o: isize?) -> isize { return B }
+}
+--- main.jn
+import bx.{Bx, Tr}
+fn main() { val b: Bx<1> = Bx<1> { v: 0 }
+  assert(b.f<3>(10) == 3)
+}
+=== H51 | fault | 同 H50，模式绑定一侧违约
+--- bx.jni
+```jenny_decl
+module bx
+
+pub trait Tr<const N: isize> {
+  fn f<const A: isize>(self, o: isize?) -> isize
+    requires N < A && N + 5 > A && match o {
+      some(B) -> A < B && N < B
+      none -> false
+    }
+}
+pub struct Bx<const M: isize> { pub v: isize }
+impl<const M: isize> Tr<(M + 1)> for Bx<M> {
+  pub fn f<const B: isize>(self, o: isize?) -> isize
+}
+```
+--- bx.jn
+module bx
+
+impl<const M: isize> Tr<(M + 1)> for Bx<M> {
+  pub fn f<const B: isize>(self, o: isize?) -> isize { return B }
+}
+--- main.jn
+import bx.{Bx, Tr}
+fn main() { val b: Bx<1> = Bx<1> { v: 0 }
+  assert(b.f<3>(3) == 3)
+}
+=== H38 | known:非 isize 常量泛型形参的实参不按形参类型定型（基线既有，对照 H36、H37） | 普通函数用 u8 常量形参做比较
+fn f<const N: u8>(x: u8) -> bool { return x >= N }
+fn main() {
+  assert(f<5>(6))
+}

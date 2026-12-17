@@ -153,7 +153,7 @@
 | [**D493**](#d493) | `.jni` / `.jn` 两侧常量泛型形参改名（尤其互换名）时，蓝图 `requires` / `ensures` 按名字而非位置织入，普通 `fn` 违约调用静默通过 | `S3-Spin-4` 第 3 轮复核（基线既有） | sema/type_subst.ts | 🔴 Major | 开放 | 待排期 |
 | [**D494**](#d494) | 经“指向已实例化泛型的别名”作类型头访问静态成员时丢掉类型实参：`type B = Bx<bool>` 后 `B.C` 会取到 `impl Bx<i64>` 的常量 | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check / jrt / C99 类型头解析 | 🔴 Major | 已验收 | `T-20261216-d494-alias-head-args`（同根顺手关闭 `D454`），自检通过，待独立验收 |
 | [**D495**](#d495) | `impl` 目标重叠判定忽略函数类型的形参模态与错误域：`impl W<fn(i64) -> i64>` 与 `impl W<fn(i64) -> i64 ! E>` 误报 `E0317` | `S3-Spin-4` 第 4 轮复核（基线既有） | decl_check `impl` 目标合一 | 🟡 Minor | 已验收 | `T-20261216-d495-fn-type-impl-overlap`（自检通过，待独立验收） |
-| [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 待验收 | `T-20261216-d496-trait-const-param-rebind`（自检通过，待独立验收） |
+| [**D496**](#d496) | Trait 方法的常量泛型形参在 `impl` 侧改名后，继承的 `requires` / `ensures` 仍引用旧名，`check` 零诊断但两个后端都不可执行 | `S3-Spin-4` 第 4 轮复核（基线既有） | sema/type_subst.ts | 🟡 Minor | 已验收 | `T-20261216-d496-trait-const-param-rebind`（自检通过，待独立验收） |
 | [**D497**](#d497) | `.jni` / `.jn` 签名比对的类型序列化有歧义：`[]? i64`（可空切片）与 `[](i64?)`（元素可空）序列化后相同，漏报 `E0114` | `S3-Spin-4` 第 4 轮复核（基线既有） | frontend/blueprint_signature.ts | 🔴 Major | 已验收 | `T-20261216-front-r1-2-r05-checks-d497` |
 | [**D498**](#d498) | 配对模块双侧检查（`check_file.ts#checkPairedSide` / 直检 `.jni`）时，未被本遍 `[core, ...coreBps]` 覆盖的入口 `.jn` 函数体无 `instByPos`，`effect_inferencer.ts#instantiateDropCalls` 误按缺失 `tyMapping` 触发 FC-5 保守展开假报 `E0204` | `T-20261216-front-r1-1-pkg-jni-stubs` Q1 实测（`E0204-P32/sub.jn` 与 `E0506-P2/case.jn` 双点复现） | verify/effect_inferencer.ts + sema/check.ts + check_file.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q1=A + Q2=A 结构修法根治，待独立验收） |
 | [**D499**](#d499) | `.jni` 内 trait 默认体的循环规约调用 `.jn` 实现的函数时，该函数的非泛型析构点效果（`DropEff`）不可见，漏报 `E0801` | `T-20261216-front-r1-1-pkg-jni-stubs` 验收探针 `H06`（基线既有） | sema/check.ts、check_file.ts、verify/spec_purity.ts | 🟡 Minor | 已验收 | `T-20261216-front-r1-1-pkg-jni-stubs`（Q2=A 结构修法覆盖 `jenny_decl` 与 `jenny_test`，待独立验收） |
@@ -177,6 +177,7 @@
 | [**D517**](#d517) | `trait Tr<const N: isize>` 的默认方法没有被 `impl Tr<5> for S {}` 覆写时，契约和函数体里的 `N` 都没有代换成 `5`：`check` 零诊断，双后端不可执行 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A06`、`A07`、`A36`（基线既有） | Trait 默认体织入（backend/js/gen.ts、backend/lower/mono.ts） | 🟡 Minor | 开放 | 待排期 |
 | [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 开放 | 待排期 |
 | [**D519**](#d519) | 函数 `fn f<const A: isize>()` 内的闭包使用 `A` 时，`check` 零诊断、C99 正常，`jrt` 报“未定义的名字 `A`” | `T-20261216-d496-trait-const-param-rebind` 验收探针 `G01`、`D13`、`D14`（基线既有） | backend/js/gen.ts（闭包作用域） | 🟡 Minor | 开放 | 待排期 |
+| [**D520**](#d520) | 非 `isize` 的常量泛型形参（`const N: u8`）实参不按形参类型定型：`check` 零诊断，`jrt` 调用即报 `illtyped`；C99 把字面量实参当 64 位，`N.leading_zeros()` 对 `5` 得不到 `5` | `T-20261216-d496-trait-const-param-rebind` 返工复核探针 `H36`～`H38`（基线既有） | 常量泛型实参定型（decl_check / backend/js/gen.ts / backend/c99） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -951,6 +952,7 @@
   - 仍开放，新增同根实例（2026-12-13 `claude-acceptance`，`T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2，[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)）：批次种子 `741214003` 把 `E0106-P32` 变异「增加实参」为 `util.take(mut x, mut x)`，fuzz 包装后检查器看不到包内兄弟模块 `case.util` 而放行，记成类型缺陷；用真实 CLI 在带 `Tapestry.toml` 的临时包里，merge-base `feb56355` 基线与待验 `3438d478` 都报 `E0346_ARG_COUNT_MISMATCH`。说明同根问题不限于 `std.*` 导入，凡依赖包上下文的种子都会触发；关闭条件相应扩为“fuzz 保留种子所在包上下文”
   - 仍开放，新增同根实例（2026-12-14 `claude-acceptance`，`T-20261214-fvm-3a-aggregates-invariant-calls` 第 2 轮返工复核，[报告](../tests/2026-12-14_fvm_3a_aggregates_invariant_calls_acceptance_rework.md)）：批次种子 `382505002` 把 `E0106-P32` 变异「删除实参」为 `util.take()`，fuzz 包装看不到兄弟模块 `case.util` 而放行，记成类型缺陷；主控基线重放判为基线既有；验收线复制种子目录（含 `Tapestry.toml` 与 `util/`）用真实 CLI 复核，待验 `dd3931b4` 与 merge-base `1abf6583` 都报 `E0346_ARG_COUNT_MISMATCH`（调用实参 0 个，签名要求 1 个），确认为测试工具假阳性
   - 仍开放，新增同根实例（2026-12-15 `claude-acceptance`，`T-20261215-fvm-4-spec-wf-d479-e51-e52-closeout` 验收，[报告](../tests/2026-12-15_fvm_4_spec_wf_d479_e51_e52_closeout_acceptance.md)）：批次种子 `278148000` 把 `E0106-P32` 变异「实参替换为异类字面量」为 `util.take(true)`，fuzz 包装看不到兄弟模块 `case.util` 而放行，`jrt` 报“boolean 不能定型为 i64”，记成类型缺陷；主控基线重放判为基线既有；验收线复制种子目录（含 `Tapestry.toml` 与 `util/`）用真实 CLI 复核，待验 `9877d88b` 与 merge-base `37f12f19` 都报 `E0345_TYPE_MISMATCH`，确认为测试工具假阳性
+  - 仍开放，新增同根实例（2026-12-18 `claude-acceptance`，`T-20261216-d496-trait-const-param-rebind` 返工复核，[报告](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md)）：批次种子 `862887021` 把 `E0106-P32` 变异「增加实参」为 `util.take(mut x, mut x)`，fuzz 包装看不到兄弟模块 `case.util` 而放行，记成类型缺陷；主控基线重放判为基线既有；验收线复制种子目录（含 `Tapestry.toml` 与 `util/`）用真实 CLI 复核，待验 `7bf5243f` 与 merge-base `2c736dda` 都报 `E0346_ARG_COUNT_MISMATCH`，确认为测试工具假阳性
 
 ### D365
 
@@ -2172,6 +2174,7 @@
   - → 本单范围已验收（报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md），条目仍开放（2026-12-16 `claude-acceptance`：只验收台账与探针迁回，待验树与 merge-base `98c15314` 均复现）
   - → **已修，待独立验收**（2026-12-18 `agy-code` 于 `T-20261216-d496-trait-const-param-rebind` 根本解决：在 `compiler/src/sema/type_subst.ts#buildTraitContractRebindOptions` 与 `rebindTraitContractExpr` 按外到内作用域序将 Trait 级与方法级 `const` 泛型形参同步写入 `paramRename` / `constExprSubst`，以单张词法映射做并行单遍查表替换（覆盖改名、双参互换、三参轮换、Trait 级字面量/模块常量/改名 `impl` 形参/复合表达式、交叉互换、`requires`/`else`/`ensures`，尊重局部阴影并保护结构体字段名与模块 `declKey`）；补齐 `tests/c99/d496_trait_const_param_rebind_tests.ts`（接入 E49 `T26`）、E50 `G5:D496-trait-const-param-rebind` 与 `E0507-P9..P10`/`E0507-N3..N4`/`E0508-N3..N4`）
   - → **返工已修，待独立验收**（2026-12-18 `agy-code` 于 `T-20261216-d496-trait-const-param-rebind` 返工根治 `R1`/`R2`：`rebindTraitContractExpr` 替换常量表达式替身时逐点深拷贝独立子树（`cloneAstTree`）消除 C99 `GC_EXPR_DUPLICATE_EMIT`；在全部 10 类局部绑定入口（`val`/`var`/`match`/记录模式简写/`if is`/`guard is`/`while is`/`for`/`catch`/闭包形参与显式捕获项）经统一 `enterBinders` + `rwCondWithIsBinds` 执行捕获规避 α-重命名，常量形参与值形参同处修复；将 `d496_trait_const_param_rebind_tests.ts` 扩至 10 项补齐多引深拷贝、全绑定捕获规避、非 `isize` 字面量保型与 `coerce` 继承锁，81 格验收探针计分格 69/69 全部符合）
+  - → **已验收（根本，报告 2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md）**（2026-12-18 `claude-acceptance`）
 
 ### D497
 
@@ -2499,6 +2502,19 @@
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
 
+### D520
+
+> **非 `isize` 的常量泛型形参，实参没有按形参类型定型**
+
+- **来源**：[`2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md`](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md) 探针 `H36`～`H38`，merge-base `2c736dda` 基线副本同样复现；`H30`、`H33` 是 Trait 级常量的同类写法，基线上因 `D496` 本来就不可执行
+- **归属**：常量泛型实参定型，以及两个后端对常量形参的求值。`jrt` 固定按 `isize` 传递常量（实施方首轮日志已提到，未登记）；C99 把字面量实参展开后没有带上形参类型（据现象判断，未试改）
+- **运行违例**：否（未观察到内存违例）；`jrt` 报错不可用，C99 对宽度敏感的运算会静默算错
+- **现象**：① `fn f<const N: u8>(x: u8) -> bool { return x >= N }`，`f<5>(6)` 在 `jrt` 报“整数 isize 不能隐式进入 u8”，C99 正常（`H38`）。② `N.leading_zeros()` 在 `N = 5`（`u8`）时应为 5，C99 结果不符（`H37`）；实参写成 `u8` 模块常量时 C99 正确。③ Trait 契约 `requires N.leading_zeros() == 5` 配 `impl Tr<5>`，C99 正确而 `jrt` 误报违约（`H30`）；`impl Tr<(2 + 3)>` 双后端都误报（`H33`）
+- **复现**：`node docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/run_probes.mjs compiler --only=H3 --verbose`
+- **修法 / 关闭条件**：检查阶段把常量泛型实参（含字面量与复合表达式）按形参声明类型定型，两个后端按该类型传递；`H30`、`H33`、`H36`～`H38` 双后端符合后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 返工复核发现，基线既有，与 `D496` 根因独立）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
@@ -2507,7 +2523,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
 | **T23** | `T-20261210-std-found-3-std-test-gates`（`Std-Found-3`，第 0 步核对补充 6） | `tools/std_test/c99_gate.ts`（`prepareHoldoutC99Input` 路径 3，约第 182–290 行） | 仓外无清单 `--holdout` 探针导入非 `std` 自定义包时，工具侧按物理行号重解析探针各段，借用目标包上下文逐段跑 `checkModuleReport` 注入类型标注，再与目标 `coreFiles` 合并送入 `runC99BlueprintTests`（`entryBlueprintFiles` 只放探针段） | `Std-Found-3` 并行红线禁改 `compiler/src/`，编译器 `prepareCheckedCoreProgram` 没有“借用指定包上下文”的官方入口，只能在工具侧复刻一段装配流程（平行装配路径） | `compiler/src/` 解禁后，`check_file.ts#prepareCheckedCoreProgram` 提供官方包覆盖入口（如 `pkgOverride`），`c99_gate.ts` 改为直接调用并删除路径 3 | `tools/tests/std_test_test.ts` `7b`（仓外 holdout C99 只跑探针 2 条且零分叉）；验收探针 `2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh` H09 | 在用（代码未挂 `// TEMP(T23)` 标注：本单红线与验收线可写范围都不允许回改 `tools/`，由退役单或下一张触碰 `c99_gate.ts` 的单补挂）；2026-12-10 `claude-acceptance` 登记（报告 2026-12-10_std_found_3_std_test_gates_acceptance_rework.md） |
 | **T24** | `T-20261210-std-found-3-std-test-gates`（`Std-Found-3`，第 0 步核对补充 3 / 6） | `tools/std_test/c99_gate.ts`（`normalizeCaseKey`，约第 51–70 行） | 双后端对拍时，把 `jrt` 裸蓝图断言用例名 `<file>:<line>` 与 C99 的 `assert#<n>@L<line>` 统一归一成 `assert@L<line>`，再按多重集合计数比较 | 两个后端对同一 `BlueprintAssert` 的命名不一致（`backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts`），并行红线禁改 `compiler/src/`，只能在工具侧按名字形状归一 | `compiler/src/` 解禁后，统一 `jrt` / C99 对 `BlueprintAssert` 的用例命名，`c99_gate.ts` 删除归一化、改为按原名比较 | `tools/tests/std_test_test.ts` `7e`（含同行多断言、计数分布不同反例）、`9b`（真实 `library/std/cmp/mod` 12/12 双端对齐） | 在用（代码未挂 `// TEMP(T24)` 标注，原因同 `T23`）；2026-12-10 `claude-acceptance` 登记（报告 2026-12-10_std_found_3_std_test_gates_acceptance_rework.md） |
-| **T25** | `T-20261216-temp-d487-bits32-gate`（`B-20261215-s3-spin-4` Q3 选 A 后用户拍板先用临时措施解除 `x86_64` 基线阻塞）；`T-20261216-front-r0-ledger-stdmath`（Q1 选 A 扩覆同源 `G5:D491`） | `compiler/tools/c99_diff.ts`（`G5:D487-isize-usize-headkey` 约第 3312 行、`G5:D491-const-recv-method` 约第 3396 行） | 将 `G5:D487-isize-usize-headkey` 与 `G5:D491-const-recv-method` 的 `alsoBits32Native` 由 `has32` 暂改为 `false`，保留 64 位 `jrt ↔ C99` 双端黄金差分，跳过 32 位原生双端运行 | 32 位 `jrt` 尚未按目标字长建模 `isize`/`usize`（开放台账 `D488`）；`D487` 与 `D491` 在无 32 位链的 `aarch64` 验收跳过该路径，但在 `x86_64` 宿主触发 32 位 `jrt` 必报 `illtyped` 阻塞 `develop` 基线与后续批次 | `D488` 修复单（为 `jrt` 补齐 32 位 `isize`/`usize` 字长建模或明确 32 位 `jrt` 口径）合入时，将两处 `alsoBits32Native` 恢复为 `has32` 并移除两处 `// TEMP(T25)` | `cd compiler && node tools/c99_diff.ts --filter D487` 与 `--filter D491`（64 位双端通过）；32 位单态化/代码生成继续由 `E49` T22/T23 守卫 | 在用（代码已挂 `// TEMP(T25)`）；2026-12-16 `agy-code` 登记（`T-20261216-temp-d487-bits32-gate`）；2026-12-16 `agy-code` 按用户决策 Q1 选 A 扩覆 `G5:D491-const-recv-method`（`T-20261216-front-r0-ledger-stdmath`）；→ `T-20261216-front-r0-ledger-stdmath` 扩覆 `G5:D491` 部分 **已验收（临时措施，报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md）**，仍在用，待 `D488` 修复单退役 |
+| **T25** | `T-20261216-temp-d487-bits32-gate`（`B-20261215-s3-spin-4` Q3 选 A 后用户拍板先用临时措施解除 `x86_64` 基线阻塞）；`T-20261216-front-r0-ledger-stdmath`（Q1 选 A 扩覆同源 `G5:D491`） | `compiler/tools/c99_diff.ts`（`G5:D487-isize-usize-headkey` 约第 3312 行、`G5:D491-const-recv-method` 约第 3396 行） | 将 `G5:D487-isize-usize-headkey` 与 `G5:D491-const-recv-method` 的 `alsoBits32Native` 由 `has32` 暂改为 `false`，保留 64 位 `jrt ↔ C99` 双端黄金差分，跳过 32 位原生双端运行 | 32 位 `jrt` 尚未按目标字长建模 `isize`/`usize`（开放台账 `D488`）；`D487` 与 `D491` 在无 32 位链的 `aarch64` 验收跳过该路径，但在 `x86_64` 宿主触发 32 位 `jrt` 必报 `illtyped` 阻塞 `develop` 基线与后续批次 | `D488` 修复单（为 `jrt` 补齐 32 位 `isize`/`usize` 字长建模或明确 32 位 `jrt` 口径）合入时，将两处 `alsoBits32Native` 恢复为 `has32` 并移除两处 `// TEMP(T25)` | `cd compiler && node tools/c99_diff.ts --filter D487` 与 `--filter D491`（64 位双端通过）；32 位单态化/代码生成继续由 `E49` T22/T23 守卫 | 在用（代码已挂 `// TEMP(T25)`）；2026-12-16 `agy-code` 登记（`T-20261216-temp-d487-bits32-gate`）；2026-12-16 `agy-code` 按用户决策 Q1 选 A 扩覆 `G5:D491-const-recv-method`（`T-20261216-front-r0-ledger-stdmath`）；→ `T-20261216-front-r0-ledger-stdmath` 扩覆 `G5:D491` 部分 **已验收（临时措施，报告 2026-12-16_front_r0_ledger_stdmath_acceptance.md）**，仍在用，待 `D488` 修复单退役；2026-12-18 `claude-acceptance` 补记（报告 2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md）：`T-20261216-d496-trait-const-param-rebind` 返工时 `G5:D496-trait-const-param-rebind` 同样把 `alsoBits32Native` 设为 `false`，代码未挂 `// TEMP(T25)`（验收线不能改代码）；验收线在临时副本改回 `has32` 实测报“整数 isize 不能隐式进入 i32”，同属 `D488`，`D488` 修复单须一并恢复这一处 |
 
 _（已退役的 `T1`～`T22` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
 
