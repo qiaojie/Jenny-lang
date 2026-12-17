@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261216-d494-alias-head-args | D494：指向已实例化泛型的别名作类型头保留类型实参（双后端闭环） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261216-d494-alias-head-args | [交接单](../../../handoff/T-20261216-d494-alias-head-args.md) · [流水](runs/T-20261216-d494-alias-head-args.md) |
-| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
+| T-20261216-d495-fn-type-impl-overlap | D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域 | T-20261216-d494-alias-head-args | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261216-d495-fn-type-impl-overlap | [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [流水](runs/T-20261216-d495-fn-type-impl-overlap.md) |
 | T-20261216-d496-trait-const-param-rebind | D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定 | T-20261216-d495-fn-type-impl-overlap | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261216-d496-trait-const-param-rebind | [交接单](../../../handoff/T-20261216-d496-trait-const-param-rebind.md) · [流水](runs/T-20261216-d496-trait-const-param-rebind.md) |
 <!-- ORCH:END:tasks -->
 
@@ -182,6 +182,12 @@
 - **做了什么**：这一单要让“形参带不带 mut、报哪种错误”不同的函数类型能各自写一套方法，这个目标已经做到，常规门禁也全绿。但我另写的探针发现，“可变切片类型”和“mut 修饰的切片”这两种不同写法被编译器当成了同一个，结果漏报了一个所有权错误，还会悄悄调到别人的方法；改之前这些程序都是对的。另外，蓝图和实现用不同写法写同一个错误类型时，现在会误报“没有函数体”。两处原因都清楚、改动不大，所以退回实施线修一轮。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 22m48s · 测试耗时 3m39s · Token 3.98M（in 44 / out 46.7k / think 8.6k / cache 3.69M） · $3.69 · 39 轮
 - **相关产出**：提交 `831b8319` · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance.md](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance.md) · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp) · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261216-d495-fn-type-impl-overlap.md](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md)
+
+#### 步骤 4：返工修改（第 1 轮）（2026-12-17 21:28:42 +09:00）
+
+- **做了什么**：本轮返工已根本解决验收提出的四项问题：把函数形参模态改用冒号分隔彻底消除了可变切片与可写模态的键撞车，按声明身份与别名展开统一了蓝图和实现的配对比较（未触碰蓝图签名比对文件），补齐了动态类型打印并给可写模态下的切片与动态类型加上括号以区分报错文案，同时补全了 7 条常驻语料和 9 项专项双端测试。50 格验收留出探针（含 46 格计分）全部符合、主控全量回归 52/52 与 5 遍语料交叉核对零差异、新种子 3000 轮模糊测试零健全性缺陷，9 项撤回变异全部击杀，现已自检通过待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 33m34s · 测试耗时 21m12s · Token 556.6k（in 441.6k / out 115.0k / think 49.4k / cache 22.03M） · 2 轮
+- **相关产出**：提交 `5caabca2` · [docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [docs/handoff/T-20261216-d495-fn-type-impl-overlap.md](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -214,13 +220,15 @@
 
 #### T-20261216-d495-fn-type-impl-overlap · D495：impl 目标重叠判定与诊断打印计入函数类型形参模态与错误域
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h14m（Agent 47m50s + 测试 27m5s）
-- **累计 Token 与费用**：agy 552.8k · claude 3.98M ($3.69)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h9m（Agent 1h21m + 测试 48m17s）
+- **累计 Token 与费用**：agy 1.11M · claude 3.98M ($3.69)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261216-d495-fn-type-impl-overlap.md) · [交接单](../../../handoff/T-20261216-d495-fn-type-impl-overlap.md) · [详细流水](runs/T-20261216-d495-fn-type-impl-overlap.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 4 项）**：
   - 历史复现探针 b03_fn_type_impl_overlap.jn 写作于 R05 落地前并含 pub fn main()，修复后 E0317 已完全消除，仅余历史写法触发的 E0115（已纳入 impact-predict）；常驻语料与双端测试均改用私有 fn main() 并内置零诊断前置校验。
   - 顺手同源修复：C99 侧泛型特化静态关联函数（如 impl<T> W<fn(T) -> T> 上的 W.mk()）此前在单态化与调用发射阶段仅按宿主头拼实参而报 UNKNOWN_STATIC_CALL，现已统一优先复用检查器写入的 implId 实例化目标类型，双端全绿。
+  - F2 按声明身份与别名展开统一编码配对键中的所有 TypeName（未做错误域特判），顺带使基线既有项 K04（台账 D513，普通类型实参跨模块配对）在 check/jrt/C99 实测亦全绿；本单未改动 D513 台账状态，供验收线与负责人评估是否顺手关闭。
+  - 因 F2 需向配对检查传入已贴 declKey 的文件 AST，本轮触及 check_file.ts（E16X_FULL_TRIGGERS），已按 SOP §5 额外实跑 spec_corpus --cross-check（3650×5 + CLI 16 差异 0）。
 
 #### T-20261216-d496-trait-const-param-rebind · D496：Trait 继承契约补齐方法级常量泛型形参按位置重绑定
 
