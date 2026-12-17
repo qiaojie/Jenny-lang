@@ -763,7 +763,7 @@ fn main() -> i64 {
   assert(K == 3)
   return 1
 }
-=== K07_constfn_instance | known:D504 | 实例 const fn：两不相交 impl 同名，值位与 const 块
+=== K07_constfn_instance | ok | 实例 const fn：两不相交 impl 同名，值位与 const 块
 struct Bx<T> { pub v: T }
 impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
 impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
@@ -774,7 +774,7 @@ fn main() -> i64 {
   assert(K2 == 3)
   return 1
 }
-=== K08_constfn_instance_rev | known:D504 | 实例 const fn 顺序对调
+=== K08_constfn_instance_rev | ok | 实例 const fn 顺序对调
 struct Bx<T> { pub v: T }
 impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
 impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
@@ -897,5 +897,642 @@ import pk.b
 fn main() -> i64 {
   assert(a.S.f() == 10)
   assert(b.T.f() == 20)
+  return 1
+}
+=== R_fnty_view | E0207 | 形状 Bx<fn(i64) -> i64>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<fn(i64) -> i64> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<fn(i64) -> i64>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_fnty_own | E0211 | 形状 Bx<fn(i64) -> i64>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<fn(i64) -> i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<fn(i64) -> i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_nullable_view | E0207 | 形状 Bx<i64?>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<i64?> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<i64?>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_nullable_own | E0211 | 形状 Bx<i64?>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<i64?> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<i64?>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_tuple_view | E0207 | 形状 Bx<(i64, bool)>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<(i64, bool)> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<(i64, bool)>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_tuple_own | E0211 | 形状 Bx<(i64, bool)>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<(i64, bool)> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<(i64, bool)>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_array_view | E0207 | 形状 Bx<[4]i64>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<[5]i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<[4]i64> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<[4]i64>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_array_own | E0211 | 形状 Bx<[4]i64>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<[5]i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<[4]i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<[4]i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_arrayK_view | E0207 | 形状 Bx<[KK]i64>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+const KK: isize = 4
+struct Bx<T> { pub v: i64 }
+impl Bx<[5]i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<[KK]i64> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<[KK]i64>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_arrayK_own | E0211 | 形状 Bx<[KK]i64>：另一 impl 只读，漏写 own 须拒
+const KK: isize = 4
+struct Bx<T> { pub v: i64 }
+impl Bx<[5]i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<[KK]i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<[KK]i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_constg_view | E0207 | 形状 Bx<4>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<4> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<4>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_constg_own | E0211 | 形状 Bx<4>：另一 impl 只读，漏写 own 须拒
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<4>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_constK_view | E0207 | 形状 Bx<KK>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+const KK: isize = 4
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<KK> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<KK>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_constK_own | E0211 | 形状 Bx<KK>：另一 impl 只读，漏写 own 须拒
+const KK: isize = 4
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<KK> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<KK>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_isize_view | E0207 | 形状 Bx<isize>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<isize> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<isize>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_isize_own | E0211 | 形状 Bx<isize>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<isize> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<isize>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_vec_view | E0207 | 形状 Bx<Vec<i64>>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<Vec<i64>> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<Vec<i64>>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_vec_own | E0211 | 形状 Bx<Vec<i64>>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<Vec<i64>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<Vec<i64>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_heap_view | E0207 | 形状 Bx<heap i64>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<heap i64> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<heap i64>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_heap_own | E0211 | 形状 Bx<heap i64>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<heap i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<heap i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_aliasarg_view | E0207 | 形状 Bx<MyI>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+type MyI = i64
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<MyI> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<MyI>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_aliasarg_own | E0211 | 形状 Bx<MyI>：另一 impl 只读，漏写 own 须拒
+type MyI = i64
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<MyI> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<MyI>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_nested_view | E0207 | 形状 Bx<Bx<bool>>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl Bx<Bx<bool>> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<Bx<bool>>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_nested_own | E0211 | 形状 Bx<Bx<bool>>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<Bx<bool>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<Bx<bool>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_genvec_view | E0207 | 形状 Bx<Vec<bool>>：同模态、另一 impl 返回非视图，返回视图逃逸须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: []i64) -> i64 { return x[0] } }
+impl<T: NonView> Bx<Vec<T>> { pub fn f(x: []i64) -> []i64 { return x } }
+type BB = Bx<Vec<bool>>
+fn g() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}
+fn main() -> i64 { return g()[0] }
+=== R_genvec_own | E0211 | 形状 Bx<Vec<bool>>：另一 impl 只读，漏写 own 须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl<T: NonView> Bx<Vec<T>> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<Vec<bool>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== R_constg_use_after | E0201 | 形状 Bx<4>：两 impl 模态不同，own 移交后再用须拒
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<4>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  return r + a[0]
+}
+=== R_isize_use_after | E0201 | 形状 Bx<isize>：两 impl 模态不同，own 移交后再用须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<bool> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<isize> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<isize>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  return r + a[0]
+}
+=== R_heap_use_after | E0201 | 形状 Bx<heap i64>：两 impl 模态不同，own 移交后再用须拒
+struct Bx<T> { pub v: i64 }
+impl Bx<i64> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+impl Bx<heap i64> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<heap i64>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(own a)
+  return r + a[0]
+}
+=== I05_const_recv_plain | known:D508 | 非泛型：顶层常量作接收者调用 const fn
+struct S { pub v: isize }
+impl S { pub const fn m(self) -> isize { return self.v } }
+const B: S = S { v: 2 }
+const K: isize = B.m()
+fn main() -> i64 {
+  assert(K == 2)
+  return 1
+}
+=== T01_bare_expected_constg | known:D506 | 裸头按期望类型择一（不经别名），常量泛型目标，漏写 mut
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: i64) -> Bx<8> { return Bx<8> { v: x } } }
+impl Bx<4> { pub fn f(mut x: i64) -> Bx<4> { x = x + 1
+ return Bx<4> { v: x } } }
+fn main() -> i64 {
+  var a: i64 = 1
+  val b: Bx<4> = Bx.f(a)
+  return b.v
+}
+=== T02_bare_expected_own | known:D506 | 裸头按期望类型择一，常量泛型目标，漏写 own
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> Bx<8> { return Bx<8> { v: 1 } } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> Bx<4> { return Bx<4> { v: 2 } } }
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val b: Bx<4> = Bx.f(a)
+  return b.v + a[0]
+}
+=== T03_bare_expected_use_after | known:D506 | 裸头按期望类型择一，常量泛型目标，移交后再用
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<8> { pub fn f(x: Vec<i64>) -> Bx<8> { return Bx<8> { v: 1 } } }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> Bx<4> { return Bx<4> { v: 2 } } }
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val b: Bx<4> = Bx.f(own a)
+  return b.v + a[0]
+}
+=== T04_single_constg_own | E0211 | 单个常量泛型 impl 经别名，漏写 own
+struct Bx<const N: isize> { pub v: i64 }
+impl Bx<4> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+type BB = Bx<4>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = BB.f(a)
+  return r + a[0]
+}
+=== E01_enum_payload_own | E0211 | 枚举别名元组变体载荷漏写 own
+enum Op<T> { No, Yes(T) }
+type OV = Op<Vec<i64>>
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val o: Op<Vec<i64>> = OV.Yes(a)
+  return a[0]
+}
+=== E02_enum_view_escape | known:D507 | 枚举别名变体装入局部视图后返回
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn g() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return OV.Yes(a.as_slice())
+}
+fn main() -> i64 {
+  val o: Op<[]i64> = g()
+  return match o { OV.Yes(s) -> { s[0] } _ -> { 0 } }
+}
+=== E03_enum_view_escape_bare | E0207 | 同 E02 裸头对照
+enum Op<T> { No, Yes(T) }
+fn g() -> Op<[]i64> {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return Op.Yes(a.as_slice())
+}
+fn main() -> i64 {
+  val o: Op<[]i64> = g()
+  return match o { Op.Yes(s) -> { s[0] } _ -> { 0 } }
+}
+=== E04_enum_unit_view | known:D507 | 枚举别名单元变体（含视图实参）返回不误报
+enum Op<T> { No, Yes(T) }
+type OV = Op<[]i64>
+fn g() -> Op<[]i64> { return OV.No }
+fn main() -> i64 {
+  val o: Op<[]i64> = g()
+  val r: i64 = match o { OV.Yes(s) -> { s[0] } OV.No -> { 7 } }
+  assert(r == 7)
+  return r
+}
+=== F01_same_line_chain | ok | 两个 impl 写在同一行，const fn 互相调用，不得误报循环
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn cf() -> isize { return BI.cf() + 1 } } impl Bx<i64> { pub const fn cf() -> isize { return 3 } }
+type BI = Bx<i64>
+type BB = Bx<bool>
+const K: isize = BB.cf()
+fn main() -> i64 {
+  assert(K == 4)
+  return 1
+}
+=== F02_galias_constfn | known:D508 | 泛型别名头 const fn，两个 impl 仅一个可合一
+struct Pair<A, B> { pub a: A, pub b: B }
+impl Pair<bool, bool> { pub const fn cf() -> isize { return 3 } }
+impl Pair<i64, bool> { pub const fn cf() -> isize { return 2 } }
+type IntPair<T> = Pair<i64, T>
+const K: isize = IntPair.cf()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(IntPair.cf() == 2)
+  return 1
+}
+=== F03_phantom_constfn | known:D508 | 幻影形参别名 const fn
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn cf() -> isize { return 3 } }
+impl Bx<bool> { pub const fn cf() -> isize { return 2 } }
+type A<T> = Bx<bool>
+const K: isize = A.cf()
+fn main() -> i64 {
+  assert(K == 2)
+  return 1
+}
+=== F04_inst_inferred | known:D508 | 实例 const fn：实参省略的构造、const 绑定、参数传递
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const B: Bx<bool> = Bx { v: true }
+const K: isize = B.m()
+const fn h(x: Bx<bool>) -> isize { return x.m() }
+const K2: isize = h(Bx { v: true })
+const fn loc() -> isize {
+  val y: Bx<bool> = Bx { v: false }
+  return y.m()
+}
+const K3: isize = loc()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(K2 == 2)
+  assert(K3 == 2)
+  return 1
+}
+=== F05_enum_inst | known:D508 | 枚举实例 const fn：单元变体
+enum Op<T> { No, Yes(T) }
+impl Op<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Op<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn loc() -> isize {
+  val y: Op<bool> = Op.No
+  return y.m()
+}
+const K: isize = loc()
+const Z: Op<bool> = Op.Yes(true)
+const K2: isize = Z.m()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(K2 == 2)
+  return 1
+}
+=== F06_generic_constfn_inst | ok | 泛型 const fn 内构造 Bx<T> 再调特化……经泛型 impl
+struct Bx<T> { pub v: T }
+impl<T> Bx<T> { pub const fn m(self) -> isize { return 5 }
+  pub const fn mk(own x: T) -> Bx<T> { return Bx<T> { v: own x } } }
+type BB = Bx<bool>
+const K: isize = BB.mk(true).m()
+fn main() -> i64 {
+  assert(K == 5)
+  return 1
+}
+=== F07_constg_constfn | ok | 常量泛型 impl 的 const fn 与关联常量经别名
+struct Bx<const N: isize> { pub v: i64 }
+const KK: isize = 4
+impl Bx<8> { pub const C: i64 = 80
+  pub const fn cf() -> isize { return 8 } }
+impl Bx<KK> { pub const C: i64 = 40
+  pub const fn cf() -> isize { return 4 } }
+type B4 = Bx<4>
+type B8 = Bx<8>
+const K: isize = B4.cf()
+fn main() -> i64 {
+  assert(K == 4)
+  assert(B4.cf() == 4)
+  assert(B4.C == 40)
+  assert(B8.C == 80)
+  return 1
+}
+=== G01_mode_xmod_same_alias | E0211 | 两模块同名别名，各自形参模态不同
+--- a.jni
+module pk.a
+
+```jenny_decl
+pub struct Ax<T> { pub v: T }
+impl<T> Ax<T> {
+  pub fn f(x: Vec<i64>) -> i64
+}
+pub type B = Ax<bool>
+```
+--- a.jn
+module pk.a
+impl<T> Ax<T> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }
+--- b.jni
+module pk.b
+
+```jenny_decl
+pub struct Cx<T> { pub v: T }
+impl<T> Cx<T> {
+  pub fn f(own x: Vec<i64>) -> i64
+}
+pub type B = Cx<bool>
+```
+--- b.jn
+module pk.b
+impl<T> Cx<T> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = a.B.f(v)
+  val s: i64 = b.B.f(v)
+  return r + s + v[0]
+}
+=== G02_nonnominal_alias | E0211 | 非名义别名（[]i64）静态头 own 漏写
+trait Mk { fn mk(own x: Vec<i64>) -> i64 }
+impl Mk for []i64 { fn mk(own x: Vec<i64>) -> i64 { return 4 } }
+type S = []i64
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = S.mk(a)
+  return r + a[0]
+}
+=== G03_nullable_alias | E0211 | 非名义别名（i64?）静态头 own 漏写
+trait Mk { fn mk(own x: Vec<i64>) -> i64 }
+impl Mk for i64? { fn mk(own x: Vec<i64>) -> i64 { return 4 } }
+type S = i64?
+fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val r: i64 = S.mk(a)
+  return r + a[0]
+}
+=== G04_slotbuf_alias | ok | 内建构造别名
+type VV = Vec<Vec<i64>>
+fn main() -> i64 {
+  var v: Vec<Vec<i64>> = VV.with_capacity(4)
+  var a: Vec<i64> = Vec.new()
+  a.push(5)
+  v.push(own a)
+  assert(v[0][0] == 5)
+  return v[0][0]
+}
+=== I01_single_enum_inst | ok | 单 impl 枚举实例 const fn（基线可接受形态是否回归）
+enum Op<T> { No, Yes(T) }
+impl Op<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn loc() -> isize {
+  val y: Op<bool> = Op.No
+  return y.m()
+}
+const fn loc2() -> isize {
+  val y: Op<bool> = Op.Yes(true)
+  return y.m()
+}
+const K: isize = loc()
+const K2: isize = loc2()
+fn main() -> i64 {
+  assert(K == 2)
+  assert(K2 == 2)
+  return 1
+}
+=== I02_single_struct_inst | ok | 单 impl 结构体实例 const fn，局部与参数
+struct Bx<T> { pub v: T }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h(x: Bx<bool>) -> isize { return x.m() }
+const K2: isize = h(Bx { v: true })
+const fn loc() -> isize {
+  val y: Bx<bool> = Bx { v: false }
+  return y.m()
+}
+const K3: isize = loc()
+fn main() -> i64 {
+  assert(K2 == 2)
+  assert(K3 == 2)
+  return 1
+}
+=== I03_inst_elided_args | known:D504 | 同 I2，两个 impl
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn m(self) -> isize { return 3 } }
+impl Bx<bool> { pub const fn m(self) -> isize { return 2 } }
+const fn h(x: Bx<bool>) -> isize { return x.m() }
+const K2: isize = h(Bx { v: true })
+const fn loc() -> isize {
+  val y: Bx<bool> = Bx { v: false }
+  return y.m()
+}
+const K3: isize = loc()
+fn main() -> i64 {
+  assert(K2 == 2)
+  assert(K3 == 2)
+  return 1
+}
+=== I04_galias_constfn_single | known:D508 | 单具体 impl，裸头 / 泛型别名头 const fn（基线可接受形态）
+struct Bx<T> { pub v: T }
+impl Bx<i64> { pub const fn cf() -> isize { return 3 } }
+type My<T> = Bx<T>
+const K: isize = Bx.cf()
+const K2: isize = My.cf()
+fn main() -> i64 {
+  assert(K == 3)
+  assert(K2 == 3)
   return 1
 }

@@ -110,3 +110,15 @@
   - `patch_census.py`（当前树 vs `develop`）：`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`（全部无净增）
   - `d494_alias_head_args_tests.ts`：**9 / 9 通过**；`c99_diff.ts --filter D494`：`runtimeDiffPassed=1, failed=0`；`skip_gate.ts`（`E34`）：capability 跳过 `0` 次
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md) §9
+
+## 复核结论
+
+- **结论：** 不通过（待用户裁定）
+- **验收线 / 日期**：`claude-acceptance` / 2026-12-17（第 2 轮）
+- **验收对象**：`61a0718a`，对照 merge-base `58863233`
+- **报告**：[`2026-12-17_d494_alias_head_args_acceptance_rework.md`](../tests/2026-12-17_d494_alias_head_args_acceptance_rework.md)
+- **已修好**：首轮 25 格不符全部通过；F2 的静态别名头形态、F3 的 C99 回归和测试锁都已闭环；门禁全绿。
+- **未闭环（F4，健全性）**：`impl` 目标含常量泛型、`isize` 或 `heap` 且有多个 `impl` 时，经别名头调用仍漏掉所有权检查，C99 实测 `heap-use-after-free`。原因是检查器与所有权侧各用一套写法拼 `implId`，返工只用正则抹平了其中一种差异。
+- **停单依据**：同类问题连续两轮出现（铁律 5），复核轮仍有本单健全性缺陷（验收 SOP §5 第 4 条）。
+- **台账**：`D502`、`D504` 改回开放；新登记 `D506`、`D507`（🔴 Major）与 `D508`（⚪ 能力缺口），均为基线既有。
+- **待用户确认**：是否按报告 §4 的修法（两侧共用 `computeImplId`）再返工一轮；确认后的返工清单见报告 §7。返工方须在文末追加 `## 完成情况汇总（返工）`。
