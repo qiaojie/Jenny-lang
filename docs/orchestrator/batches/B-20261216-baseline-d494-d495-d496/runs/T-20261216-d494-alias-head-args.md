@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：657ae46a
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：efe70964
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
 - 耗时拆解：总 3h45m（Agent 2h22m + 测试 1h23m）；消耗：agy 2.17M · claude 7.54M ($8.77)
 
 ## 状态迁移
@@ -20,6 +20,7 @@
 | 2026-12-17 14:42:24 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6fa2c00b |
 | 2026-12-17 14:42:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
 | 2026-12-17 15:20:54 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d494-alias-head-args_Q1.md |
+| 2026-12-17 15:30:37 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 
 ## 主控实测
 
