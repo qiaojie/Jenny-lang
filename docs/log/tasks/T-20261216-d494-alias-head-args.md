@@ -73,34 +73,88 @@
 
 ## 3. G2 先红记录
 
-（待运行新增用例后回填实测红格数）
+在修改任何编译器源码前，先新增 7 条 `spec_corpus` 语料（`E0339-N233`～`N236` 逐分支单文件反例、`E0339-P69`、`E0518-P3` 与对照反例 `E0518-N2`）及双后端专项套件 `compiler/tests/c99/d494_alias_head_args_tests.ts`（初版 6 项，后续补加常量泛型 / 非线性 `Pair<T, T>` 第 7 项），于基线实跑先红：
+
+- `d494_alias_head_args_tests.ts`：**0 / 6 通过**（6 项全红：Case 1 缺 `E0339`，Case 2/4/6 报 `E0518`，Case 3/5 报 `E0345` 等）；
+- `spec_corpus --only E0339`：新增 5 条（`E0339-N233`～`N236` 缺 `E0339`，`E0339-P69` 多 `E0345`）**5 / 5 全红**；
+- `spec_corpus --only E0518`：新增 `E0518-P3` 多 `E0518` **红**，对照反例 `E0518-N2`（裸泛型头 `Bx.C`）按预期保持绿。
 
 ---
 
 ## 4. 改动与提交
 
-（待实现完成后回填）
+- `1f51213b4`：`[agy-code] feat(compiler): D494/D454 指向已实例化泛型的别名作类型头保留类型实参——唯一入口 resolveTypeHost + 双后端闭环（7/7 回归全过）`
+  - 核心源码：
+    - `compiler/src/verify/decl_check/decl_index.ts`：新增唯一入口 `resolveTypeHostOfIndex` / `resolveStaticAssocConst` / `filterStaticAssocProviders`；配对 `.jni`/`.jn` `implConsts` 去重（`.jn` 优先）；
+    - `compiler/src/verify/decl_check/context.ts`：暴露 `resolveTypeHost`；
+    - `compiler/src/verify/decl_check/member_access.ts`：`checkMethodOrAssocCall` 与 `checkFieldAccess` 消费唯一入口，不匹配严格报 `E0339`、受约束 `impl` 违例报 `E0515`；
+    - `compiler/src/verify/decl_check/synth.ts`：关联常量按唯一匹配 `impl` 经 `theta` 写入 `implId` 与 `implArgs`（修复泛型 `impl<T>` 别名常量在 `jrt` 报“未定义的名字 `B`”），同步保留泛型枚举单元变体别名实参；
+    - `compiler/src/verify/decl_check/call_sig.ts`：`sigOf` / `genericArityOf` / `calleeDeclOf` 消费 `resolveTypeHost` + `filterStaticAssocProviders`，绑定 `theta` 同时关闭 `D494` 与 `D454`，校验 `implBoundFailures`（`E0515`），`substSelf` 改用 `entity.forType`，同步承接泛型枚举元组变体与内建泛型构造别名实参；
+    - `compiler/src/verify/decl_check/ctfe.ts`：`lookupAssocConst` 复用唯一入口，`checkConstDecls` / `evalConstDecl` 对 `impl` 常量按唯一键 `${implId}#${name}` 缓存与折叠，消除两不相交 `impl` 互相覆盖；
+    - `compiler/src/verify/decl_check/patterns.ts`：`isNominal` 复用 `resolveTypeHost` + `resolveStaticAssocConst`；
+    - `compiler/src/sema/const_eval.ts`：`ConstIntIndex` 补 `structBodyAssocConsts*` 与 `implAssocConsts`，`lookupAssocConst` 按完整展开别名精确匹配 `impl`；
+    - `compiler/src/backend/js/gen.ts`：无 `implId` 兜底与 `constEvalEnv().lookupAssocConst` 经 `resolveStaticTypePathHead` + `pickMatchingImplDecl(..., { strictMatch: true })` 精确匹配；
+    - `compiler/src/backend/c99/context.ts` 与 `compiler/src/backend/c99/emit_agg.ts`：补 `structBodyConstDecls` 与 `implConstDecls`，`emitFieldExpr` 按完整目标类型精确选 `impl` 常量并对泛型 `impl` 推入 `withSubstScope`，具参未命中失败关闭。
+  - 回归测试与语料：
+    - `compiler/tests/c99/d494_alias_head_args_tests.ts`（7 项全矩阵，双端 64 位 + 32 位代码生成 + 跨模块 + 成对同构）并接入 `E49`（`compiler/tests/lower/c99_abi_lower_tests.ts` T24）；
+    - `compiler/tools/c99_diff.ts` 新增 `G5:D494-alias-head-args` 接入 `E50` 双后端黄金差分；
+    - `compiler/tests/spec_corpus/E0339/E0339-N233.jn`～`N236.jn`、`E0339-P69.jn`、`E0518/E0518-N2.jn`、`E0518/E0518-P3.jn`。
+- `49ac7f540`：`[agy-code] docs(tasks): 登记 D494/D454 台账待验收、批次 fuzz 种子 862887000 与初始任务日志`
+- `4c5266fad`：`[agy-code] docs(tasks): 修正台账仅更新 D494/D454 并补齐 impact-predict 清单`
+- `fb1e561ad`：`[agy-code] feat(compiler): E0339-P69 避开既有的 Self~Bx 返回位能力跳过（E34 归零）`
 
 ---
 
 ## 5. 提交态验证实测
 
-（待 `orchestrator.ts verify`、撤回变异、fuzz、`patch_census`、`docs_audit` 完成后回填）
+### 5.1 主控自检 `node tools/orchestrator.ts verify`（提交 `fb1e561a`，已入账）
+
+- **总结果**：`✅ verify 通过（提交 fb1e561a，耗时 1311.1s，已由主控入账）`
+- **preflight**：通过（已跳过第 2 项三件套闭环，留待 PREFLIGHT 秒级复核）
+  - `[PASS] 6 impact_scan 预测比对`：预测清单来自本任务日志 `impact-predict` 代码块，预测外差异 **0**（3 处变化全部命中预期清单）
+  - `[PASS] 8 patch_census 自动实跑`（当前树 vs `develop` 基准树，合计）：**`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`**（7 项指标全为 +0，无异常净增）
+  - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径
+- **`regress` 全量常驻门禁**：**`52 / 52` 全绿**（含 `E19` `tsc 0 错误`、`E16` `3585/3585`、`E34` `capability 跳过 0`、`E36` `冲突 0`、`E37` `9/9`、`E43` `0 违规`、`E49` `24/24` 含 T24、`E50` `89/89 + GCC 通过` 含 `G5:D494-alias-head-args`）
+- **`regress --catalog`**：一致
+
+### 5.2 专项与独立检查实测
+
+- `cd compiler && node tests/c99/d494_alias_head_args_tests.ts`：**7 / 7 通过**（3591 ms；64 位 `jrt` ↔ C99 全一致且 `LIVE_ALLOCS=0`，32 位 C99 代码生成零诊断）
+- `cd compiler && node tools/c99_diff.ts --filter D494`：`runtimeDiffPassed=1, failed=0`（`bits32_native=NATIVE_OK`）
+- `cd compiler && node tools/fuzz.ts --n 3000 --seed 862887000 --show 0`（批次种子已登记至 `docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/fuzz_seeds.json`）：变异体 `2027`（跳过 `973`），接受 `279`（干净 `207`，未验证 `72`），**健全性缺陷 `0`（内存）/ `0`（类型）**、**审计缺陷 `0`**、不可达变异体 `0`
+- `node compiler/tools/docs_audit.ts`：退出码 `0`（核心文档失效链接 `0` 个）
+
+### 5.3 导出副本撤回变异自证（在 `git archive HEAD` 临时副本上执行，5/5 击杀率 100%）
+
+| 变异 | 撤回点 | 实测结果 | 击杀用例 |
+| :--- | :--- | :--- | :--- |
+| `M1` | `decl_index.ts#resolveTypeHostOfIndex` 撤回 `exactType` 保留（退化为 `null`） | **KILLED ✅**（`d494_alias_head_args_tests` `0 / 7`） | Case 1～7 全挂 |
+| `M2b` | 撤回 `synth.ts` 与 `gen.ts` 对泛型 `impl<T>` 关联常量经别名发射字典路径 | **KILLED ✅**（`d494_alias_head_args_tests` `4 / 7`） | Case 3、5、7 挂（`jrt` 无法运行泛型 `impl` 别名常量） |
+| `M3` | 撤回 `call_sig.ts` 经具体别名直选 `selProv` 绑定 `impl<T>` `theta`（`D454` 路径） | **KILLED ✅**（`d494_alias_head_args_tests` `4 / 7`） | Case 3、5、7 挂（报 `E0345`） |
+| `M4` | 撤回 `backend/c99/emit_agg.ts` 的 `implConstDecls` 精确匹配（回退扁平 `constDecls`） | **KILLED ✅**（`d494_alias_head_args_tests` `2 / 7`） | Case 2、3、5、6、7 挂（C99 取错常数值） |
+| `M5` | 撤回 `ctfe.ts#lookupAssocConst` 的具体别名精确匹配（回退扁平 `constDecls`） | **KILLED ✅**（`d494_alias_head_args_tests` `5 / 7`） | Case 2、7 挂（CTFE / `const {}` 折错值） |
 
 ---
 
 ## 6. 需留意事项（告知）
 
-（待收尾汇总）
+1. **同根顺手推进 `D454`**：相邻台账 `D454`（`type BI = Bx<i64>; BI.make()` 报 `E0345`）与 `D494` 同根（类型头解析丢弃别名展开后的类型实参），本单在 `resolveTypeHost` + `filterStaticAssocProviders` 处一次根治，已补单文件与跨模块双后端用例，并在 `docs/ledger/compiler.md` 中将 `D494` 与 `D454` 一并推进至 `待验收`。
+2. **`q03b_static_path_alias.jn` 静态接受（`impact_scan` 预期内变化）**：因 `resolveTypeHost` 完整保留非名义值别名目标（`type OptI = i64?`），`docs/tests/2026-12-11_metaprog_rereview_probes/q03b_static_path_alias.jn` 检查期由 `E0348` 变为零诊断；该形态在 `jrt` 运行期经可空类型静态分派属既有独立台账 `D456` 范围，本单未扩改。
+3. **`E0339-P69.jn` 规避既有 `Self~Bx` 能力跳过**：在 `impl<T> Bx<T>` 内写 `pub fn make_self() -> Self { return Bx<T> { v: 11 } }` 会触发基线既有 `compat/knownName (Self~Bx)` 能力跳过而被 `E34` 拦截；为守住范围边界不扩改 `compat.ts`，`E0339-P69.jn` 改写为显式返回 `-> Bx<T>` 保证 `E34` 归零，`-> Self` 路径由 `d494_alias_head_args_tests.ts` Case 3 与 `G5:D494-alias-head-args` 持续守护。
 
 ---
 
 ## 7. 流程摩擦
 
-（待收尾汇总）
+无。
 
 ---
 
 ## 8. 没做 / 交接
 
-（待收尾汇总）
+- **实现提交**：`1f51213b4`、`fb1e561ad`（及台账/日志提交 `49ac7f540`、`4c5266fad` 与本次收口日志提交）
+- **声称关闭项**：`D494`（🔴 Major，指向已实例化泛型的别名作类型头保留类型实参，双后端闭环）与同根 `D454`（⚪ 能力缺口，`BI.make()` 不再误报 `E0345`），当前状态均为 **🔎 自检通过，待独立验收**
+- **G2 红格与 G4 结果**：G2 先红 `d494_alias_head_args_tests` `0/6` + `spec_corpus` 新增 `6/6` 红；G4 `orchestrator.ts verify`（`fb1e561a`）全绿：`regress 52/52`、`--catalog` 一致、`impact_scan` 0 意外变化、`patch_census` 7 项全 `+0`、fuzz 种子 `862887000` 健全性缺陷 `0/0`、撤回变异 `5/5`（100%）击杀
+- **修法性质汇总**：根本解决 **1** 项、补丁 **0** 项、临时措施 **0** 项（无新增或退役 `TEMP`）；补丁指标 `S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`
+- **已知未做**：未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/blueprint_signature.ts` 及 `D493`/`D495`/`D496`/`D497`/`D456`
+

@@ -52,3 +52,21 @@
 4. `python3 docs/tests/patch_census.py compiler <基准副本>/compiler` 6 项指标无异常净增；
 5. `node tools/preflight.ts --task T-20261216-d494-alias-head-args --base develop` 退出码 `0`；
 6. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 分支 / 关键提交**：`agy-code` / `orch/T-20261216-d494-alias-head-args`（实现提交 `1f51213b4`、`fb1e561ad`，台账与日志提交 `49ac7f540`、`4c5266fad` 及收口文档提交）
+- **修法性质**：**根本解决**（在 `decl_check/decl_index.ts` 建立类型头唯一解析与筛选入口 `resolveTypeHostOfIndex` / `resolveStaticAssocConst` / `filterStaticAssocProviders`，同步修复 `member_access` / `synth` / `call_sig` / `ctfe` / `patterns` / `sema/const_eval` / `backend/js/gen` / `backend/c99/{context,emit_agg}`，消除按裸名扁平表误回退；补丁 0 项，临时措施 0 项）
+- **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D494` 与同根 `D454` 均已更新为 `待验收` 并追加状态轨迹
+- **提交态实测（已由 `node tools/orchestrator.ts verify` 在 `fb1e561a` 入账）**：
+  - `cd compiler && npm run typecheck`（`E19`）：0 错误
+  - `regress` 全量常驻门禁：**52 / 52 通过**，`regress --catalog` 一致（含 `E49` T24 `d494_alias_head_args_tests` 7/7、`E50` `G5:D494-alias-head-args` 黄金差分、`E16` 3585/3585 含新增 7 条语料、`E34` 能力跳过 0）
+  - `impact_scan` 预测比对：通过（0 处预测外变化；3 处预期变化均已登记于任务日志 `impact-predict`）
+  - `patch_census.py`（当前树 vs `develop`）：`S=108 (+0), F=45 (+0), T=7 (+0), R=214 (+0), W=173 (+0), K=39 (+0), G=13 (+0)`（全部无净增）
+  - 批次新种子 `fuzz --n 3000 --seed 862887000 --show 0`：健全性缺陷 `0`（内存）/ `0`（类型），审计缺陷 `0`（已登记于批次 `fuzz_seeds.json`）
+  - 导出副本撤回变异自证（`M1`、`M2b`、`M3`、`M4`、`M5`）：**5 / 5（100%）击杀**
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261216-d494-alias-head-args.md`](../log/tasks/T-20261216-d494-alias-head-args.md)
