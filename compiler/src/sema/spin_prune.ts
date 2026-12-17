@@ -397,7 +397,8 @@ function makePruneConstEvalEnv(ctx: PruneCtx): ConstEvalEnv {
         }
         const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
         if (isInstantiated) return null;
-      } else if (implList.length > 0) {
+      }
+      if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === hostKey);
         const distinctImpls = new Set(
           hostEntries.map((x) =>

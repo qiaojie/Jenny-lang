@@ -5,6 +5,8 @@
 // ============================================================================
 
 import {
+  NON_CHILD_KEYS,
+  SYNTAX_MARK_KEYS,
   lastTypeArgs,
   moduleKeyOf,
   type AssocTypeBinding,
@@ -2084,6 +2086,18 @@ export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): stri
     n === "isize" ? (ptrBytes === 4 ? "i32" : "i64") : n === "usize" ? (ptrBytes === 4 ? "u32" : "u64") : n;
   const asVar = (n: string): boolean => tpNames.has(n) || (known !== undefined && !known(n));
 
+  const astKeyOf = (v: unknown): string => {
+    if (v === null || v === undefined) return "null";
+    if (typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return `[${v.map(astKeyOf).join(",")}]`;
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k))
+      .sort()
+      .map((k) => `${k}:${astKeyOf(o[k])}`)
+      .join(",")}}`;
+  };
+
   const serConstArg = (a: Extract<TypeExpr, { kind: "TypeConstArg" }>): string => {
     const x = a.expr;
     if (x.kind === "IdentExpr" && tpNames.has(x.name)) return `#${x.name}`;
@@ -2096,7 +2110,7 @@ export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): stri
       return `##${iv !== null ? iv.toString() : x.value}`;
     }
     if (x.kind === "IdentExpr") return `#${x.name}`;
-    return `#expr:${x.kind}`;
+    return `#expr:${astKeyOf(x)}`;
   };
 
   const serArrayLen = (x: Extract<TypeExpr, { kind: "TypeArray" }>): string => {
@@ -2116,7 +2130,7 @@ export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): stri
         const iv = intLitValue(x.lenExpr.value);
         if (iv !== null) return iv.toString();
       }
-      return `expr:${x.lenExpr.kind}`;
+      return `expr:${astKeyOf(x.lenExpr)}`;
     }
     const iv = intLitValue(x.len);
     return iv !== null ? iv.toString() : x.len;
@@ -2147,7 +2161,7 @@ export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): stri
       case "TypeFn":
         return `fn(${x.params.map(serType).join(",")})->${x.ret !== null ? serType(x.ret.type) : "void"}`;
       default:
-        return `~${x.kind}`;
+        return `~${astKeyOf(x)}`;
     }
   };
 

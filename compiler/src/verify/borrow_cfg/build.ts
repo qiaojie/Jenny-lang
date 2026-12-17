@@ -17,11 +17,12 @@ import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
-import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
+import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { boundsExcludeView, extractSpinPredRefinements } from "../../sema/predicates.ts";
-import { intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { computeImplId, intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
+import { implIdOf, type ImplEntity } from "../decl_check/impl_pat.ts";
 import { assocProjName, SCALARS } from "./types.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK } from "../gc/gc_ownership.ts";
 import type {
@@ -79,10 +80,6 @@ function constExprKey(
   }
 }
 
-/** D386 + 核对补充 3：Pass 1 与 Pass 2 共用的 implId 唯一拼接入口（含 canonImplBoundsSuffix） */
-function coreImplId(traitName: string | null, target: CoreType, item: ImplDecl, boundCtx: BoundAliasContext): string {
-  return `${traitName ?? ""}|${serCore(target)}${canonImplBoundsSuffix(item, boundCtx)}`;
-}
 const opaque = (span: SourceSpan, path: readonly string[] | null = null): BcExpr => ({
   kind: "opaque",
   path,
@@ -1709,8 +1706,35 @@ export function buildBorrowCfg(
     });
     bctx.enumNames.add(err.name);
   }
-  // 提前构造 boundAliasCtx（台账 D340 #1）：固有 impl 实体 ID 纳入规范约束后缀，与 decl_index / gen 单源同口径
+  // 提前构造 boundAliasCtx（台账 D340 #1）：固有 impl 实体 ID 统一复用中立层 computeImplId，并与 decl_check#implIdOf 逐条守卫一致
   const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
+  const implIdOpts = {
+    typeAliases: bctx.declIdx?.typeAliases ?? bctx.typeAliases,
+    boundAliasCtx: bctx.declIdx?.boundAliasCtx ?? boundCtx,
+    targetPtrBytes: bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8,
+    evalConstInt: bctx.declIdx?.typeQueryContext.evalConstInt,
+  } as const;
+  const declImplEntityByDecl = new Map<ImplDecl, ImplEntity>();
+  if (bctx.declIdx !== null) {
+    for (const ent of bctx.declIdx.implEntities) {
+      if (ent.malformed === null && !declImplEntityByDecl.has(ent.decl)) {
+        declImplEntityByDecl.set(ent.decl, ent);
+      }
+    }
+  }
+  const implIdFor = (item: ImplDecl): string => {
+    const id = computeImplId(item, implIdOpts);
+    const ent = declImplEntityByDecl.get(item);
+    if (ent !== undefined) {
+      const expectedId = implIdOf(ent);
+      if (id !== expectedId) {
+        throw new Error(
+          `[borrow_cfg/build] computeImplId 与 decl_check#implIdOf 不一致（${item.span.file}:${item.span.startLine}）：computeImplId=${id} vs implIdOf=${expectedId}`,
+        );
+      }
+    }
+    return id;
+  };
   // 第 1 遍：类型与签名（先扫外部/蓝图声明，再扫当前文件，使当前文件同名定义优先）
   for (const mod of [...externalDecls, file]) {
     const modPath = mod.module !== null ? mod.module.path.join(".") : null;
@@ -1748,7 +1772,7 @@ export function buildBorrowCfg(
           const owner = implBucket(target);
           const implTps = item.typeParams.map((tp) => tp.name);
           const traitName = item.forType !== null ? nomName(item.target) : null;
-          const implId = coreImplId(traitName, target, item, boundCtx);
+          const implId = implIdFor(item);
           implDecls.push({ d: item, owner, target, implTps, implId });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           const selfAst = resolveImplTargetType(item, bctx.typeAliases);
@@ -1841,7 +1865,7 @@ export function buildBorrowCfg(
         const owner = implOwner(bctx, item);
         const target = implTarget(bctx, item);
         const traitName = item.forType !== null ? nomName(item.target) : null;
-        const implId = coreImplId(traitName, target, item, boundCtx);
+        const implId = implIdFor(item);
         const selfAst = resolveImplTargetType(item, bctx.typeAliases);
         for (const m of item.members) {
           if (m.kind === "FnDecl") pushFn(bctx, m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);

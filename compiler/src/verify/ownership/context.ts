@@ -38,6 +38,7 @@ export type SemaCode =
   | "E0322_ARENA_REF_OUTLIVES_DOMAIN"
   | "E0325_ARENA_BORROW_OF_TRIVIAL"
   | "E0328_ARENA_VIEW_ESCAPES_CALL"
+  | "E0348_TYPE_NOT_PROVABLE"
   | "W0201_GUARD_ESCAPE"
   | "W0203_REDUNDANT_OWN"
   | "W0306_ARENA_MUT_SLICE_NARROWING"
@@ -69,6 +70,7 @@ export const FIX: Record<SemaCode, string> = {
   W0203_REDUNDANT_OWN: "去掉 own：`own` 只用来从具名位置移走 NeedsDrop 的值（或未定泛型 T）；TrivialCopy、视图、临时值按值传递，多写的 own 是空操作，位置照常可用。",
   W0201_GUARD_ESCAPE: "句柄 guard 逃出了词法可判的借用区间（返回、存入更长寿的位置、被闭包捕获或跨 .await 存活）：改成在区间内用完，或在函数上写 @safe(\"申明 guard 寿命为什么安全\")（申明文字必填，next/05 §5.2）。",
   E0322_ARENA_REF_OUTLIVES_DOMAIN: "局部 `BumpArena` 在当前函数出口必然销毁，其分配的 `arena` 指针不能返回或存入更长寿的位置（`@safe` 不可豁免）；请将 `own a` 一并打包返回或移交（next/04 §4.7）。",
+  E0348_TYPE_NOT_PROVABLE: "所有权检查器无法定位该静态调用的目标 impl 签名，无法证明形参模态与视图来源安全性；检查实现声明或补充显式类型标注。",
   W0306_ARENA_MUT_SLICE_NARROWING: "可写 arena 切片窄化为只读切片或借出只读 `[]T` 视图；确认无并发可写副本写入后可在函数或语句上加 `@safe(\"申明原因\")` 消警（next/04 §6.6）。",
   W0202_FLOW_IMPL_WIDENED: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
 };
@@ -116,6 +118,8 @@ export const W0201 = "W0201_GUARD_ESCAPE";
 export const W0203 = "W0203_REDUNDANT_OWN";
 
 export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
+
+export const E0348 = "E0348_TYPE_NOT_PROVABLE";
 
 export const W0202 = "W0202_FLOW_IMPL_WIDENED";
 

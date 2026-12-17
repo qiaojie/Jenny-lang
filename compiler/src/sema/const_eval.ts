@@ -982,7 +982,8 @@ export function makeConstEvalEnvFromIndex(
         }
         const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
         if (isInstantiated) return null;
-      } else if (implList.length > 0) {
+      }
+      if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
         const bodyImpls = new Set(
           hostEntries
@@ -1461,6 +1462,14 @@ function coerceToExpected(
       const n = val.kind === "float" ? val.v : Number(val.v);
       return { kind: "normal", val: makeConstFloat(n, sc) };
     }
+  }
+  if (
+    exp.kind === "TypeName" &&
+    lastTypeArgs(exp).length > 0 &&
+    (val.kind === "struct" || val.kind === "enum") &&
+    (val.typeExpr === undefined || (val.typeExpr.kind === "TypeName" && lastTypeArgs(val.typeExpr).length === 0))
+  ) {
+    return { kind: "normal", val: { ...val, typeExpr: exp } };
   }
   return { kind: "normal", val };
 }

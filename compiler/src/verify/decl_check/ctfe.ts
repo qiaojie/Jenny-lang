@@ -336,7 +336,8 @@ function makeDeclConstEvalEnv(
         }
         const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
         if (isInstantiated) return null;
-      } else if (implList.length > 0) {
+      }
+      if (implList.length > 0) {
         const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
         const bodyDecls = new Set(
           hostEntries.map((x) =>

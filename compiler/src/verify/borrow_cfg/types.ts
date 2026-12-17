@@ -1016,17 +1016,11 @@ export function resolveBcAssocOwner(model: BcModule, rawOwner: string): string {
   return cur;
 }
 
-function implIdMatches(bcImplId: string, declImplId: string): boolean {
-  if (bcImplId === declImplId) return true;
-  // decl_check 的 serPat 对 impl 类型形参带 `?` 前缀（`|Bx<?T>`），borrow_cfg 的 serCore 不带 `?`（`|Bx<T>`）
-  return bcImplId === declImplId.replace(/\?(?=[A-Za-z_])/g, "");
-}
-
 /**
  * 关联函数（无 self）的唯一或模态一致候选。
- * 先经 resolveBcAssocOwner 展开宿主别名（含嵌套、泛型、跨模块别名）；implId 对得上用它（兜底全表按 implId 匹配非名义分桶），
- * 对不上再退回唯一候选或模态序列相同的任一候选。
- * 模态不一致且没有 implId 时返回 null——调用点已经是 E0518，不再编一份空签名。
+ * 先经 resolveBcAssocOwner 展开宿主别名（含嵌套、泛型、跨模块别名）；
+ * 若检查器已写入 implId，则严格按 computeImplId 全等匹配（兜底全表按 implId 匹配非名义分桶），
+ * 找不到对应签名时绝不退回其他 impl 候选，直接返回 null 交由调用方报错失败关闭。
  */
 export function assocFnCandidate(
   model: BcModule,
@@ -1041,15 +1035,16 @@ export function assocFnCandidate(
     ...(model.methodSigs.get(`*.${member}`) ?? []),
   ].filter((ms) => !ms.viaDefault && !ms.sig.params.some((p) => p.isSelf));
   if (implId !== undefined) {
-    const hit = cands.find((ms) => implIdMatches(ms.implId, implId) && ms.member === member);
+    const hit = cands.find((ms) => ms.implId === implId && ms.member === member);
     if (hit !== undefined) return hit;
     for (const list of model.methodSigs.values()) {
       for (const ms of list) {
-        if (!ms.viaDefault && !ms.sig.params.some((p) => p.isSelf) && ms.member === member && implIdMatches(ms.implId, implId)) {
+        if (!ms.viaDefault && !ms.sig.params.some((p) => p.isSelf) && ms.member === member && ms.implId === implId) {
           return ms;
         }
       }
     }
+    return null;
   }
   if (cands.length === 0) return null;
   if (cands.length === 1) return cands[0]!;

@@ -1,0 +1,23 @@
+// case: E0207-N97
+// spec: reference/03_views_and_borrowing.md §3.3（D494 / D502 / D506）：heap 目标 Bx<heap i64> 与 Bx<i64> 同模态而返回类型不同，经别名返回局部视图逃逸报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: i64 }
+
+impl Bx<i64> {
+  pub fn f(x: []i64) -> i64 { return x[0] }
+}
+
+impl Bx<heap i64> {
+  pub fn f(x: []i64) -> []i64 { return x }
+}
+
+type BB = Bx<heap i64>
+
+pub fn bad() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}

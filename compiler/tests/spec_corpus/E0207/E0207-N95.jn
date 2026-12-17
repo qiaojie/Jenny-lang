@@ -1,0 +1,23 @@
+// case: E0207-N95
+// spec: reference/03_views_and_borrowing.md §3.3（D494 / D502 / D506）：常量泛型目标 Bx<4> 与 Bx<8> 同模态而返回类型不同，经别名返回局部视图逃逸报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+struct Bx<const N: isize> { pub v: i64 }
+
+impl Bx<8> {
+  pub fn f(x: []i64) -> i64 { return x[0] }
+}
+
+impl Bx<4> {
+  pub fn f(x: []i64) -> []i64 { return x }
+}
+
+type BB = Bx<4>
+
+pub fn bad() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  return BB.f(a.as_slice())
+}

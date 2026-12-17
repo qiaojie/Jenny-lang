@@ -28,6 +28,14 @@ import {
 } from "../../src/backend/c99/index.ts";
 import { load, runOne } from "../../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { buildBoundAliasContextFromFiles } from "../../src/sema/bound_alias.ts";
+import { buildConstIntIndex, evalConstExpr, makeConstEvalEnvFromIndex } from "../../src/sema/const_eval.ts";
+import { computeImplId } from "../../src/sema/type_subst.ts";
+import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
+import { assocFnCandidate } from "../../src/verify/borrow_cfg/types.ts";
+import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
+import { implIdOf } from "../../src/verify/decl_check/impl_pat.ts";
+import { checkOwnership } from "../../src/verify/ownership_checker.ts";
 
 export interface D494TestSummary {
   readonly passed: number;
@@ -615,6 +623,219 @@ export function runD494AliasHeadArgsTests(quiet = false): D494TestSummary {
       assert.ok(
         badCodes.some((code) => code.startsWith("E0339")),
         `galias_const_mismatch_e0339: 期望报 E0339，实得：[${badCodes.join(", ")}]\n${formatCheckDiags(preparedBad)}`,
+      );
+    });
+
+    // -----------------------------------------------------------------------
+    // 10. 返工 2：W5（const_eval 完整类型匹配）+ W6（spin_prune 完整类型匹配）+ D504/I03（省略实参构造与未实例化多 impl 失败关闭）
+    // -----------------------------------------------------------------------
+    runCase("10 返工 2：W5/W6 变异锁（const_eval + @spin if 双序）与 D504/I03 实例 const fn 双端闭环", () => {
+      for (const rev of [false, true]) {
+        const implBool = [
+          "impl Bx<bool> {",
+          "  pub const fn cf() -> isize { return 2 }",
+          "  pub const fn m(self) -> isize { return 11 }",
+          "}",
+        ];
+        const implI64 = [
+          "impl Bx<i64> {",
+          "  pub const fn cf() -> isize { return 3 }",
+          "  pub const fn m(self) -> isize { return 22 }",
+          "}",
+        ];
+        const src = [
+          "struct Bx<T> { pub v: T }",
+          ...(rev ? [...implI64, ...implBool] : [...implBool, ...implI64]),
+          "type BB = Bx<bool>",
+          "type BI = Bx<i64>",
+          "const fn pick_b() -> isize { return BB.cf() }",
+          "const fn pick_i() -> isize { return BI.cf() }",
+          "@spin if pick_b() == 2 {",
+          "  const SP_B: i64 = 100",
+          "} else {",
+          "  const SP_B: i64 = 999",
+          "}",
+          "@spin if pick_i() == 3 {",
+          "  const SP_I: i64 = 200",
+          "} else {",
+          "  const SP_I: i64 = 888",
+          "}",
+          "const fn h(x: Bx<bool>) -> isize { return x.m() }",
+          "const I03_A: isize = h(Bx { v: true })",
+          "const fn loc() -> isize {",
+          "  val y: Bx<bool> = Bx { v: false }",
+          "  return y.m()",
+          "}",
+          "const I03_B: isize = loc()",
+          "const SZ_B: isize = sizeof<[BB.cf()]i64>().as<isize>()",
+          "const SZ_I: isize = sizeof<[BI.cf()]i64>().as<isize>()",
+          "fn main() -> i64 {",
+          "  assert(SP_B == 100 && SP_I == 200)",
+          "  assert(I03_A == 11 && I03_B == 11)",
+          "  assert(SZ_B == 16 && SZ_I == 24)",
+          "  return SP_B + SP_I + I03_A.as<i64>() + I03_B.as<i64>() + SZ_B.as<i64>() + SZ_I.as<i64>()",
+          "}",
+        ].join("\n");
+        const tag = rev ? "w5_w6_i03_rev" : "w5_w6_i03";
+        const f = join(tmp, `${tag}.jn`);
+        writeFileSync(f, `${src}\n`, "utf8");
+        // 100 + 200 + 11 + 11 + 16 + 24 = 362
+        runDual64(tmp, cacheDir, tag, f, 362n);
+        checkAndGenC99(f, 4, "main");
+
+        // W5 直接锁：经 buildConstIntIndex + makeConstEvalEnvFromIndex 实测完整宿主类型精确命中与无实参多 impl 失败关闭
+        const prepared = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
+        const aliases = new Map<string, Extract<(typeof prepared.coreFiles)[number]["items"][number], { kind: "TypeAliasDecl" }>>();
+        for (const cf of prepared.coreFiles) {
+          for (const it of cf.items) {
+            if (it.kind === "TypeAliasDecl") aliases.set(it.name, it);
+          }
+        }
+        const ciIdx = buildConstIntIndex(prepared.coreFiles, aliases);
+        const ceEnv = makeConstEvalEnvFromIndex(ciIdx, 8);
+        const bbAlias = aliases.get("BB")!;
+        const biAlias = aliases.get("BI")!;
+        const hitB = ceEnv.lookupConstMethod?.("Bx", "cf", bbAlias.targets[0]!);
+        const hitI = ceEnv.lookupConstMethod?.("Bx", "cf", biAlias.targets[0]!);
+        assert.ok(hitB !== null && hitB !== undefined, `${tag}: makeConstEvalEnvFromIndex 未命中 BB.cf`);
+        assert.ok(hitI !== null && hitI !== undefined, `${tag}: makeConstEvalEnvFromIndex 未命中 BI.cf`);
+        const bareBxTy = { kind: "TypeName" as const, path: ["Bx"], segArgs: [[]], span: bbAlias.span };
+        assert.equal(
+          ceEnv.lookupConstMethod?.("Bx", "cf", bareBxTy),
+          null,
+          `${tag}: 不带实参的泛型宿主 Bx 且存在 2 个 impl 时 lookupConstMethod 必须失败关闭`,
+        );
+        const szBDecl = prepared.coreFiles[0]!.items.find((it) => it.kind === "ConstDecl" && it.name === "I03_A");
+        assert.ok(szBDecl !== undefined && szBDecl.kind === "ConstDecl");
+        const evRes = evalConstExpr(szBDecl.value, ceEnv, szBDecl.type);
+        assert.ok(evRes.kind === "ok" && evRes.val.kind === "int" && evRes.val.v === 11n, `${tag}: I03_A 直接求值期望 11`);
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 11. 返工 2 守卫：computeImplId === implIdOf（64/32 位全目标形状）+ assocFnCandidate 不回退与 E0348 失败关闭
+    // -----------------------------------------------------------------------
+    runCase("11 返工 2 守卫：computeImplId 与 implIdOf 逐条全等（64/32 位）+ 失配 implId 不回退且报 E0348", () => {
+      const shapesSrc = [
+        "const KK: isize = 4",
+        "type MyI = i64",
+        "trait Tag { fn t(self) -> i64 }",
+        "struct Bx<T> { pub v: i64 }",
+        "struct Cg<const N: isize> { pub v: i64 }",
+        "impl Cg<8> { pub fn f(x: Vec<i64>) -> i64 { return 1 } }",
+        "impl Cg<KK> { pub fn f(own x: Vec<i64>) -> i64 { return 2 } }",
+        "impl<const N: isize> Cg<N> { pub fn g() -> i64 { return 3 } }",
+        "impl Bx<isize> { pub fn f(own x: Vec<i64>) -> i64 { return 1 } }",
+        "impl Bx<usize> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<heap i64> { pub fn f(own x: Vec<i64>) -> i64 { return 1 } }",
+        "impl Bx<gc i64> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<raw i64> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<fn(i64) -> i64> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<i64?> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<(i64, bool)> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<[4]i64> { pub fn f() -> i64 { return 1 } }",
+        "impl Bx<[KK]i64> { pub fn g() -> i64 { return 1 } }",
+        "impl Bx<[]i64> { pub fn f() -> i64 { return 1 } }",
+        "impl Tag for mut []i64 { fn t(self) -> i64 { return 1 } }",
+        "impl Bx<MyI> { pub fn h() -> i64 { return 1 } }",
+        "impl<T: NonView + Tag> Bx<Vec<T>> { pub fn f() -> i64 { return 1 } }",
+        "impl Tag for Bx<heap isize> { fn t(self) -> i64 { return 1 } }",
+        "type B4 = Cg<KK>",
+        "fn main() -> i64 {",
+        "  var a: Vec<i64> = Vec.new()",
+        "  a.push(1)",
+        "  return B4.f(own a)",
+        "}",
+      ].join("\n");
+      const fShapes = join(tmp, "impl_id_guard_shapes.jn");
+      writeFileSync(fShapes, `${shapesSrc}\n`, "utf8");
+      for (const pb of [8, 4] as const) {
+        const prepared = prepareCheckedCoreProgram(fShapes, { targetPtrBytes: pb });
+        assert.equal(prepared.totalErrors, 0, `[pb=${pb}] 形态守卫用例报错：\n${formatCheckDiags(prepared)}`);
+        const idx = buildIndex(prepared.coreFiles, undefined, undefined, undefined, pb);
+        const bctx = buildBoundAliasContextFromFiles(prepared.coreFiles);
+        let checked = 0;
+        for (const ent of idx.implEntities) {
+          if (ent.malformed !== null) continue;
+          const fromDecl = implIdOf(ent);
+          const fromNeutral = computeImplId(ent.decl, {
+            typeAliases: idx.typeAliases,
+            boundAliasCtx: bctx,
+            targetPtrBytes: pb,
+            evalConstInt: idx.typeQueryContext.evalConstInt,
+          });
+          assert.equal(
+            fromNeutral,
+            fromDecl,
+            `[pb=${pb}] 行 ${ent.decl.span.startLine}: computeImplId(${fromNeutral}) !== implIdOf(${fromDecl})`,
+          );
+          checked += 1;
+        }
+        assert.ok(checked >= 18, `[pb=${pb}] 期望至少核对 18 个 impl 实体，实得 ${checked}`);
+
+        // 验证 buildBorrowCfg 生成的 methodSigs 与 decl_check 完全一致，且失配 implId 绝不回退其他候选
+        const model = buildBorrowCfg(prepared.coreFiles[0]!, new Set(), [], new Map(), undefined, undefined, idx);
+        const cgList = model.methodSigs.get("Cg.f") ?? [];
+        const cgIds = new Set(cgList.map((ms) => ms.implId));
+        assert.ok(cgIds.has("|Cg<##8>") && cgIds.has("|Cg<##4>"), `[pb=${pb}] borrow_cfg 缺少 Cg<##8>/Cg<##4>：${[...cgIds].join(", ")}`);
+        assert.equal(
+          assocFnCandidate(model, "Cg", "f", "|Cg<##999>"),
+          null,
+          `[pb=${pb}] 有 implId 却找不到对应签名时 assocFnCandidate 绝不能退回其他候选`,
+        );
+        assert.equal(
+          assocFnCandidate(model, "Cg", "g", "|Cg<##999>"),
+          null,
+          `[pb=${pb}] 即使仅有单个候选，失配 implId 时 assocFnCandidate 仍须返回 null`,
+        );
+      }
+
+      // 验证 ownership/call.ts 对携带失配 implId 的静态调用必须产生 E0348 诊断（不能只记 skip 静默放行）
+      const minSrc = [
+        "struct Bx<T> { pub v: T }",
+        "impl Bx<bool> { pub fn f(x: i64) -> i64 { return x } }",
+        "type BB = Bx<bool>",
+        "fn main() -> i64 { return BB.f(1) }",
+      ].join("\n");
+      const fMin = join(tmp, "unmatched_implid_diag.jn");
+      writeFileSync(fMin, `${minSrc}\n`, "utf8");
+      const pMin = prepareCheckedCoreProgram(fMin, { targetPtrBytes: 8 });
+      assert.equal(pMin.totalErrors, 0);
+      const idxMin = buildIndex(pMin.coreFiles, undefined, undefined, undefined, 8);
+      const opaqueNodes = new Set<object>();
+      const collectFieldCallee = (node: unknown): void => {
+        if (node === null || typeof node !== "object") return;
+        const obj = node as Record<string, unknown>;
+        if (obj.kind === "CallExpr" && typeof obj.callee === "object" && obj.callee !== null && (obj.callee as Record<string, unknown>).kind === "FieldExpr") {
+          opaqueNodes.add(obj.callee as object);
+        }
+        for (const v of Object.values(obj)) {
+          if (Array.isArray(v)) for (const x of v) collectFieldCallee(x);
+          else if (v !== null && typeof v === "object") collectFieldCallee(v);
+        }
+      };
+      collectFieldCallee(pMin.coreFiles[0]!);
+      const modelMin = buildBorrowCfg(pMin.coreFiles[0]!, opaqueNodes, [], new Map(), undefined, undefined, idxMin);
+      const mainFn = modelMin.fns.find((fn) => fn.name === "main")!;
+      let patched = false;
+      const patchExpr = (e: unknown): void => {
+        if (e === null || typeof e !== "object") return;
+        const obj = e as Record<string, unknown>;
+        if (obj.kind === "call" && typeof obj.callee === "object" && obj.callee !== null && (obj.callee as Record<string, unknown>).kind === "opaque") {
+          obj.implId = "|Bx<nonexistent>";
+          patched = true;
+        }
+        for (const v of Object.values(obj)) {
+          if (Array.isArray(v)) for (const x of v) patchExpr(x);
+          else if (v !== null && typeof v === "object") patchExpr(v);
+        }
+      };
+      patchExpr(mainFn.body);
+      assert.ok(patched, "未找到 BB.f(1) 的 opaque call 节点");
+      const diags = checkOwnership(modelMin).diagnostics;
+      assert.ok(
+        diags.some((d) => d.code === "E0348_TYPE_NOT_PROVABLE"),
+        `失配 implId 的静态调用必须报 E0348_TYPE_NOT_PROVABLE，实得：[${diags.map((d) => d.code).join(", ")}]`,
       );
     });
   } finally {

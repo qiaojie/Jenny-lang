@@ -1,0 +1,22 @@
+// case: E0211-N141
+// spec: reference/08_ownership_and_borrowing.md §2（D506 / T02）：裸头按期望类型择一（不经别名），常量泛型目标 Bx<4> 漏写 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<const N: isize> { pub v: i64 }
+
+impl Bx<8> {
+  pub fn f(x: Vec<i64>) -> Bx<8> { return Bx<8> { v: 1 } }
+}
+
+impl Bx<4> {
+  pub fn f(own x: Vec<i64>) -> Bx<4> { return Bx<4> { v: 2 } }
+}
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val b: Bx<4> = Bx.f(a)
+  return b.v + a[0]
+}
