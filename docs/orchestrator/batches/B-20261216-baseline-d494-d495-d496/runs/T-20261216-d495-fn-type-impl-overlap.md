@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d495-fn-type-impl-overlap.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：f488a171
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h28m（Agent 2h10m + 测试 1h17m）；消耗：agy 1.31M · claude 6.97M ($7.59)
+- 工作分支：orch/T-20261216-d495-fn-type-impl-overlap；最新提交：f201f9af
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h36m（Agent 3h12m + 测试 1h24m）；消耗：agy 1.31M · claude 6.97M ($7.59)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-12-17 22:44:14 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-17 23:31:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 466a805a |
 | 2026-12-17 23:31:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d495-fn-type-impl-overlap |
+| 2026-12-18 00:40:14 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 回执非法；决策单 docs/orchestrator/batches/B-20261216-baseline-d494-d495-d496/decisions/T-20261216-d495-fn-type-impl-overlap_Q2.md |
 
 ## 主控实测
 
@@ -30,13 +31,13 @@
 - verify：通过 @570f68dc（第 1 次，1339.9s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 570f68dc）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m58s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 52s · fuzz --gc-fault 39s；合计 6m32s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 5m2s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 53s · fuzz --gc-fault 26s；合计 6m24s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 7333 个，预测外 0 处
-- fuzz：种子 862887013，健全性缺陷 0/0
-- fuzz_gc_fault：种子 862887014，健全性缺陷 0/0
-- regress --full：52/52（全量复用 PREFLIGHT 在 b272c592 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 862887016，健全性缺陷 0/0
+- fuzz_gc_fault：种子 862887017，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 570f68dc 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
