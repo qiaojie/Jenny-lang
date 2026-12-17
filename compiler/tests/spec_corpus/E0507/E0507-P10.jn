@@ -1,0 +1,23 @@
+// case: E0507-P10
+// spec: R03 §1.4（台账 D496）：Trait 级常量泛型形参在 impl 绑定具体字面量（Tr<10>），impl 书写更弱 requires（x >= 5 弱于 x >= 10）不应误报 E0507
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Bound<const N: isize> {
+  fn check(self, x: isize) -> isize
+    requires x >= N
+}
+struct S { n: isize }
+impl Bound<10> for S {
+  fn check(self, x: isize) -> isize
+    requires x >= 5
+  {
+    return self.n + x
+  }
+}
+
+fn main() -> isize {
+  val s: S = S { n: 1 }
+  return s.check(6)
+}

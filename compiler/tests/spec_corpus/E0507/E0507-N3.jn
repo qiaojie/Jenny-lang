@@ -1,0 +1,18 @@
+// case: E0507-N3
+// spec: R03 §1.4（台账 D496）：impl 方法改写常量泛型形参名（A -> B）且书写更强 requires（B >= 5 严于 A >= 0）必报 E0507
+// expect: E0507
+// mode: run
+// milestone: M5
+
+trait Pick {
+  fn pick<const A: isize>(self) -> isize
+    requires A >= 0
+}
+struct S { n: isize }
+impl Pick for S {
+  fn pick<const B: isize>(self) -> isize
+    requires B >= 5
+  {
+    return self.n + B
+  }
+}

@@ -20,6 +20,7 @@ import { FAULT_CODE_VARIANTS } from "./builtins.gen.ts";
 import { constIntRangeOf, constIntToSafeNumber, evalConstIntExpr } from "./const_eval.ts";
 import {
   canonicalErrorSpecKey,
+  constArgToExpr,
   formatFnErrorSuffix,
   formatFnParamKey,
   isAbstractAssocProj,
@@ -27,6 +28,8 @@ import {
   substTypeParamsStatic,
   type ProjTraitLookup,
 } from "./type_subst.ts";
+
+export { constArgToExpr };
 
 const FIXED_SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> = {
   bool: { size: 1, align: 1 },
@@ -232,30 +235,6 @@ export interface InlineBufLayoutDetail {
   readonly elemAlign: number;
   readonly dataOffset: number;
   readonly overflow: boolean;
-}
-
-/** 将常量泛型实参（TypeConstArg 或具名常量路径 TypeName）转为可求值 Expr */
-export function constArgToExpr(arg: TypeExpr): Expr | null {
-  if (arg.kind === "TypeConstArg") return arg.expr;
-  if (arg.kind === "TypeName" && arg.path.length > 0 && lastTypeArgs(arg).length === 0) {
-    let expr: Expr = {
-      kind: "IdentExpr",
-      name: arg.path[0]!,
-      ...(arg.path.length === 1 && arg.declKey !== undefined ? { declKey: arg.declKey } : {}),
-      span: arg.span,
-    } as Expr;
-    for (let i = 1; i < arg.path.length; i++) {
-      expr = {
-        kind: "FieldExpr",
-        target: expr,
-        name: arg.path[i]!,
-        ...(i === arg.path.length - 1 && arg.declKey !== undefined ? { declKey: arg.declKey } : {}),
-        span: arg.span,
-      } as Expr;
-    }
-    return expr;
-  }
-  return null;
 }
 
 /** 算子 `inline_buf(T, N)` 明细（P-39 Q2=A）：`{ len: isize, data: [N]T }` 物理布局唯一真值源 */

@@ -76,6 +76,8 @@
 - [ ] **`Spec-Clean-Cutover` 验收后续 ①**（来源[验收报告](../tests/2026-12-05_spec_clean_cutover_acceptance.md) §8 第 1、2 条）：`spec_audit_tests.ts` 第 7 条补断言 `ZERO_DEBT_VOLUMES` 逐章包含 `R01`–`R17` 并修注释；`d1()` 卷号正则补认全角左括号写法 `Rxx（§y）` / `core/0x（§y）`。
 - [ ] **`Spec-Clean-Cutover` 验收后续 ②**（来源同上报告 §8 第 3、4 条）：清理编译器诊断文案、`jenny.ts` 帮助 / `builtin-check` 提示、源码注释与 `docs/rules/` 中残留旧卷号标签为新短代号 `Rxx §y`。
 - [ ] **补回归锁：蓝图契约键的可空写法（`T-20261216-d495-fn-type-impl-overlap` 验收遗留，[报告](../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md) §4 `X4`）**：`blueprintImplTargetKey` 的 `?(…)` 前缀写法撤回后 `d495_fn_type_impl_overlap_tests.ts` 仍全绿；把探针 `R03a` / `R03b`（`(fn(i64) -> i64)?` 与 `fn(i64) -> i64?`）和 `V3a` / `V3b`（`[2](i64?)` 与 `([2]i64)?`）收进常驻单测，可与 [`D515`](../ledger/compiler.md#d515) 同单处理。
+- [ ] **补回归锁：契约重绑定的两处分支（`T-20261216-d496-trait-const-param-rebind` 复核遗留，[报告](../tests/2026-12-17_d496_trait_const_param_rebind_acceptance_rework.md) §4 `N9`、`N12`）**：撤回“新名避让已占用名字”或“独立 `&&` 右侧使用左侧 `is` 绑定”后，`d496_trait_const_param_rebind_tests.ts` 仍全绿；把探针 `H13a`、`H04a` 补进该单测
+- [ ] **`D488` 修复时恢复 `G5:D496-trait-const-param-rebind` 的 32 位双端差分**：与 [`T25`](../ledger/compiler.md#临时措施) 的另两处一并把 `alsoBits32Native` 改回 `has32`；该处代码没有 `TEMP(T25)` 标注，按标注搜索会漏掉
 
 ---
 

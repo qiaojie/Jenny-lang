@@ -1,0 +1,18 @@
+// case: E0507-N4
+// spec: R03 §1.4（台账 D496）：Trait 级常量泛型形参在 impl 绑定具体字面量（Tr<10>），impl 书写更强 requires（x >= 20 严于 x >= 10）必报 E0507
+// expect: E0507
+// mode: run
+// milestone: M5
+
+trait Bound<const N: isize> {
+  fn check(self, x: isize) -> isize
+    requires x >= N
+}
+struct S { n: isize }
+impl Bound<10> for S {
+  fn check(self, x: isize) -> isize
+    requires x >= 20
+  {
+    return self.n + x
+  }
+}
