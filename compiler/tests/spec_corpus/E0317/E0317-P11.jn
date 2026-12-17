@@ -1,0 +1,37 @@
+// case: E0317-P11
+// spec: R03 §1.5 IT-4(a)（D495）：函数类型形参模态（只读 / mut / own 及多参位差异）互不重叠，各自提供同名方法合法且运行分派准确
+// expect: -
+// mode: run
+// milestone: M5
+
+struct W<T> { v: i64 }
+
+impl W<fn(i64) -> i64> {
+  fn tag(self) -> i64 { return 10 + self.v }
+}
+impl W<fn(mut i64) -> i64> {
+  fn tag(self) -> i64 { return 20 + self.v }
+}
+impl W<fn(own i64) -> i64> {
+  fn tag(self) -> i64 { return 30 + self.v }
+}
+impl W<fn(i64, mut i64) -> i64> {
+  fn tag(self) -> i64 { return 40 + self.v }
+}
+impl W<fn(mut i64, i64) -> i64> {
+  fn tag(self) -> i64 { return 50 + self.v }
+}
+
+fn check() -> i64 {
+  val a: W<fn(i64) -> i64> = W<fn(i64) -> i64> { v: 1 }
+  val b: W<fn(mut i64) -> i64> = W<fn(mut i64) -> i64> { v: 2 }
+  val c: W<fn(own i64) -> i64> = W<fn(own i64) -> i64> { v: 3 }
+  val d: W<fn(i64, mut i64) -> i64> = W<fn(i64, mut i64) -> i64> { v: 4 }
+  val e: W<fn(mut i64, i64) -> i64> = W<fn(mut i64, i64) -> i64> { v: 5 }
+  assert(a.tag() == 11)
+  assert(b.tag() == 22)
+  assert(c.tag() == 33)
+  assert(d.tag() == 44)
+  assert(e.tag() == 55)
+  return a.tag() + b.tag() + c.tag() + d.tag() + e.tag()
+}

@@ -116,6 +116,17 @@ function makeBuiltinTypeSets(): Map<string, readonly TypeExpr[]> {
 
 const DEFAULT_BUILTIN_TYPE_SETS: ReadonlyMap<string, readonly TypeExpr[]> = makeBuiltinTypeSets();
 
+function serBoundErrorSpec(err: import("../core/ast.ts").ErrorSpec | null): string {
+  if (err === null) return "";
+  if (err.kind === "ErrorAny") return "!AnyError";
+  if (err.kind === "ErrorSingle") {
+    const k = nomName(err.target);
+    return k === "AnyError" ? "!AnyError" : `!${k}`;
+  }
+  const uniq = [...new Set(err.targets.map((t) => nomName(t)))].sort();
+  return uniq.length === 1 ? `!${uniq[0]!}` : `!(${uniq.join("|")})`;
+}
+
 function defaultTypeExprKey(t: TypeExpr): string {
   switch (t.kind) {
     case "TypeName": {
@@ -128,13 +139,20 @@ function defaultTypeExprKey(t: TypeExpr): string {
     case "TypeArray":
       return `[${t.len}]${defaultTypeExprKey(t.elem)}`;
     case "TypeNullable":
-      return `${defaultTypeExprKey(t.inner)}?`;
+      return `?(${defaultTypeExprKey(t.inner)})`;
     case "TypeTuple":
       return `(${t.items.map(defaultTypeExprKey).join(",")})`;
     case "TypeRef":
       return `${t.ctor}(${t.params.join(",")})${defaultTypeExprKey(t.inner)}`;
     case "TypeDyn":
-      return `dyn ${defaultTypeExprKey(t.target)}`;
+      return `${t.mode === "mut" ? "mut " : ""}dyn ${defaultTypeExprKey(t.target)}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]}:` : ""}${defaultTypeExprKey(p)}`).join(",");
+      const retStr = t.ret.type.kind === "TypeFn" ? `(${defaultTypeExprKey(t.ret.type)})` : defaultTypeExprKey(t.ret.type);
+      return `fn(${ps})->${retStr}${serBoundErrorSpec(t.ret.error)}`;
+    }
+    case "TypeResult":
+      return `${defaultTypeExprKey(t.ok)}${serBoundErrorSpec(t.error)}`;
     default:
       return printType(t);
   }
@@ -793,10 +811,13 @@ function serImplBoundType(t: TypeExpr, posMap: ReadonlyMap<string, string>): str
       return `(${t.items.map((x) => serImplBoundType(x, posMap)).join(",")})`;
     case "TypeDyn":
       return `${t.mode !== null ? "mut " : ""}dyn ${serImplBoundType(t.target, posMap)}`;
-    case "TypeFn":
-      return `fn(${t.params.map((p) => serImplBoundType(p, posMap)).join(",")})->${serImplBoundType(t.ret.type, posMap)}`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]}:` : ""}${serImplBoundType(p, posMap)}`).join(",");
+      const retStr = t.ret.type.kind === "TypeFn" ? `(${serImplBoundType(t.ret.type, posMap)})` : serImplBoundType(t.ret.type, posMap);
+      return `fn(${ps})->${retStr}${serBoundErrorSpec(t.ret.error)}`;
+    }
     case "TypeResult":
-      return `${serImplBoundType(t.ok, posMap)}!`;
+      return `${serImplBoundType(t.ok, posMap)}${serBoundErrorSpec(t.error)}`;
     case "TypeConstArg":
       return `#${printType(t)}`;
   }

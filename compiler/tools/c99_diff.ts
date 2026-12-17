@@ -3485,6 +3485,64 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
     tasks.push({ kind: "single_file", group: "G5", id: d494Id, filePath: d494Path, alsoBits32Native: has32 });
   }
 
+  const d495Id = "G5:D495-fn-type-impl-overlap";
+  if (opts.filter === null || d495Id.includes(opts.filter)) {
+    const d495Path = join(tmpRoot, "g5_d495_fn_type_impl_overlap.jn");
+    writeFileSync(
+      d495Path,
+      [
+        "error E1 { A }",
+        "error E2 { B }",
+        "",
+        "struct W<T> {",
+        "  pub v: i64,",
+        "}",
+        "",
+        "impl W<fn(i64) -> i64> {",
+        "  pub fn tag(self) -> i64 { return 10 + self.v }",
+        "}",
+        "",
+        "impl W<fn(mut i64) -> i64> {",
+        "  pub fn tag(self) -> i64 { return 20 + self.v }",
+        "}",
+        "",
+        "impl W<fn(own i64) -> i64> {",
+        "  pub fn tag(self) -> i64 { return 30 + self.v }",
+        "}",
+        "",
+        "impl W<fn(i64) -> i64 ! E1> {",
+        "  pub fn tag(self) -> i64 { return 40 + self.v }",
+        "}",
+        "",
+        "impl W<fn(i64) -> i64 ! E2> {",
+        "  pub fn tag(self) -> i64 { return 50 + self.v }",
+        "}",
+        "",
+        "impl W<fn(i64) -> i64 ! (E1 | E2)> {",
+        "  pub fn tag(self) -> i64 { return 60 + self.v }",
+        "}",
+        "",
+        "impl W<fn(i64) -> i64!> {",
+        "  pub fn tag(self) -> i64 { return 70 + self.v }",
+        "}",
+        "",
+        "fn main() -> i64 {",
+        "  val a: W<fn(i64) -> i64> = W<fn(i64) -> i64> { v: 1 }",
+        "  val b: W<fn(mut i64) -> i64> = W<fn(mut i64) -> i64> { v: 2 }",
+        "  val c: W<fn(own i64) -> i64> = W<fn(own i64) -> i64> { v: 3 }",
+        "  val d: W<fn(i64) -> i64 ! E1> = W<fn(i64) -> i64 ! E1> { v: 4 }",
+        "  val e: W<fn(i64) -> i64 ! E2> = W<fn(i64) -> i64 ! E2> { v: 5 }",
+        "  val f: W<fn(i64) -> i64 ! (E2 | E1)> = W<fn(i64) -> i64 ! (E2 | E1)> { v: 6 }",
+        "  val g: W<fn(i64) -> i64 ! AnyError> = W<fn(i64) -> i64 ! AnyError> { v: 7 }",
+        "  return a.tag() + b.tag() + c.tag() + d.tag() + e.tag() + f.tag() + g.tag()",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    tasks.push({ kind: "single_file", group: "G5", id: d495Id, filePath: d495Path, alsoBits32Native: has32 });
+  }
+
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
   const allPosCases: { readonly id: string; readonly path: string; readonly rawText: string }[] = [];
   for (const unit of specCorpus()) {

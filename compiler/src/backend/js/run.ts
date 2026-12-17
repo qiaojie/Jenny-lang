@@ -32,7 +32,7 @@ import {
 } from "../../../runtime/gc_rt.ts";
 import type { GcGuardAuditReport, LoweredGcProgram } from "../lower/index.ts";
 import { LowerUnsupportedError } from "../lower/index.ts";
-import { dictTmpl, type GenInput, type GenOptions, generateJs } from "./gen.ts";
+import { dictTmpl, fnDictHead, type GenInput, type GenOptions, generateJs } from "./gen.ts";
 import type { ArenaEmitterStats } from "./arena_emit.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -40,6 +40,7 @@ import { loadPackage, reachableModules, type LoadedPackage } from "../../module/
 import { coreOf, lowerType } from "../../core/lower.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, modKeyIn, unameOfKey } from "../../sema/type_names.ts";
+import { canonicalErrorSpecKey } from "../../sema/type_subst.ts";
 import { pruneSpinModule } from "../../sema/spin_prune.ts";
 import { resolveTargetConfig, type TargetConfig, type TargetConfigOverrides } from "../../sema/target_config.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeAliasDecl, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
@@ -630,6 +631,12 @@ function sampleDict(rt: Runtime, t: TypeExpr, d: Decls, gcLower?: LoweredGcProgr
     case "TypeRef": {
       const head = t.ctor === "heap" ? "heap" : t.params.length > 0 ? `${t.ctor}(${t.params.join(",")})` : t.ctor;
       return wrap(rt.dictOfInst(head, [sampleDict(rt, t.inner, d, gcLower)], DS, null, null, dictTmpl(lowerType(t), null)));
+    }
+    case "TypeFn": {
+      const coreFn = lowerType(t) as Extract<import("../../core/ast.ts").TypeExpr, { kind: "TypeFn" }>;
+      const head = fnDictHead(coreFn.paramModes, canonicalErrorSpecKey(coreFn.ret.error));
+      const argDicts = [...t.params.map((p) => sampleDict(rt, p, d, gcLower)), sampleDict(rt, t.ret.type, d, gcLower)];
+      return wrap(rt.dictOfInst(head, argDicts, DS, null, null, dictTmpl(coreFn, null)));
     }
     default: return wrap(rt.dictOfType("?", DS));
   }

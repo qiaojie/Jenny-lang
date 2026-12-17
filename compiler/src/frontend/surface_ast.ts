@@ -87,9 +87,25 @@ export function implEntityKey(d: ImplDecl): string {
         return `[${len}]${ser(t.elem)}`;
       }
       case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${ser(t.elem)}`;
-      case "TypeDyn": return `dyn ${t.target.path.join(".")}`;
+      case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${t.target.path.join(".")}`;
       case "TypeTuple": return `(${t.items.map(ser).join(",")})`;
-      case "TypeFn": return `fn(${t.params.map(ser).join(",")})->${ser(t.ret.type)}`;
+      case "TypeFn": {
+        const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]}:` : ""}${ser(p)}`).join(",");
+        const retStr = t.ret.type.kind === "TypeFn" ? `(${ser(t.ret.type)})` : ser(t.ret.type);
+        let errStr = "";
+        const err = t.ret.error;
+        if (err !== null) {
+          if (err.kind === "ErrorAny") errStr = "!AnyError";
+          else if (err.kind === "ErrorSingle") {
+            const k = ser(err.target);
+            errStr = k === "AnyError" ? "!AnyError" : `!${k}`;
+          } else {
+            const items = Array.from(new Set(err.targets.map((x) => ser(x)))).sort();
+            errStr = items.length > 1 ? `!(${items.join("|")})` : `!${items[0] ?? ""}`;
+          }
+        }
+        return `fn(${ps})->${retStr}${errStr}`;
+      }
       case "TypeResult": return `${ser(t.ok)}!${serAny(t.error)}`;
     }
   };

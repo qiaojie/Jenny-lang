@@ -1,0 +1,46 @@
+// case: E0317-P13
+// spec: R03 §1.5 IT-4(a)/(b)（D495）：泛型函数类型 impl 与 trait impl 按形参模态和错误域不相交特化合法且运行分派准确
+// expect: -
+// mode: run
+// milestone: M5
+
+error E1 { A }
+
+struct W<T> { v: i64 }
+
+trait Tag {
+  fn label(self) -> i64
+}
+
+impl<T> W<fn(T) -> T> {
+  fn kind_id(self) -> i64 { return 100 + self.v }
+}
+impl<T> W<fn(mut T) -> T> {
+  fn kind_id(self) -> i64 { return 200 + self.v }
+}
+impl<T> W<fn(T) -> T ! E1> {
+  fn kind_id(self) -> i64 { return 300 + self.v }
+}
+
+impl Tag for W<fn(i64) -> i64> {
+  fn label(self) -> i64 { return 1 + self.v }
+}
+impl Tag for W<fn(mut i64) -> i64> {
+  fn label(self) -> i64 { return 2 + self.v }
+}
+impl Tag for W<fn(i64) -> i64 ! E1> {
+  fn label(self) -> i64 { return 3 + self.v }
+}
+
+fn check() -> i64 {
+  val a: W<fn(i64) -> i64> = W<fn(i64) -> i64> { v: 1 }
+  val b: W<fn(mut i64) -> i64> = W<fn(mut i64) -> i64> { v: 2 }
+  val c: W<fn(i64) -> i64 ! E1> = W<fn(i64) -> i64 ! E1> { v: 3 }
+  assert(a.kind_id() == 101)
+  assert(b.kind_id() == 202)
+  assert(c.kind_id() == 303)
+  assert(a.label() == 2)
+  assert(b.label() == 4)
+  assert(c.label() == 6)
+  return a.kind_id() + b.kind_id() + c.kind_id() + a.label() + b.label() + c.label()
+}

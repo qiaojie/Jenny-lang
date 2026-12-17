@@ -732,7 +732,7 @@ export type RPat =
   | { readonly k: "tup"; readonly a: readonly RPat[] }
   | { readonly k: "nul"; readonly e: RPat }
   | { readonly k: "ref"; readonly c: string; readonly e: RPat }
-  | { readonly k: "fn"; readonly p: readonly RPat[]; readonly r: RPat | null }
+  | { readonly k: "fn"; readonly h?: string; readonly p: readonly RPat[]; readonly r: RPat | null }
   | { readonly k: "any" }
   | { readonly k: "never" };
 
@@ -9638,7 +9638,7 @@ export class Runtime {
       case "nul": return node.head === "T?" && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
       case "ref": return node.head === pat.c && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
       case "fn": {
-        if (node.head !== "fn") return false;
+        if (node.head !== (pat.h ?? "fn")) return false;
         const want = pat.p.length + (pat.r !== null ? 1 : 0);
         if (node.args.length !== want) return false;
         if (!pat.p.every((p, i) => this.matchRPat(p, node.args[i]!, env))) return false;

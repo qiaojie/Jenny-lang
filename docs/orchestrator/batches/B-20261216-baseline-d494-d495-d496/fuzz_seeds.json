@@ -59,6 +59,60 @@
       "task_id": "T-20261216-d494-alias-head-args",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-17T10:14:20.055Z"
+    },
+    {
+      "seed": 862887009,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-17T10:35:00.000Z"
+    },
+    {
+      "seed": 862887010,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T11:09:36.514Z"
+    },
+    {
+      "seed": 862887011,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T11:10:34.465Z"
+    },
+    {
+      "seed": 862887012,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-17T12:00:00.000Z"
+    },
+    {
+      "seed": 862887013,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T12:34:14.494Z"
+    },
+    {
+      "seed": 862887014,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T12:35:06.093Z"
+    },
+    {
+      "seed": 862887015,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-17T13:57:00.000Z"
+    },
+    {
+      "seed": 862887016,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T14:37:04.319Z"
+    },
+    {
+      "seed": 862887017,
+      "task_id": "T-20261216-d495-fn-type-impl-overlap",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T14:37:57.510Z"
     }
   ]
 }

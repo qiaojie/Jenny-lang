@@ -1,0 +1,20 @@
+// case: E0211-N143
+// spec: reference/08_ownership_and_borrowing.md §2（D495 F1 健全性锁）：W<fn(mut []i64) -> i64>（只读形参）与 W<fn(mut ([]i64)) -> i64>（own 形参）键不撞车，经别名调用后者漏写 own 必报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct W<T> { pub v: i64 }
+impl W<fn(mut []i64) -> i64> {
+  pub fn f(x: Vec<i64>) -> i64 { return 1 }
+}
+impl W<fn(mut ([]i64)) -> i64> {
+  pub fn f(own x: Vec<i64>) -> i64 { return 2 }
+}
+type BB = W<fn(mut ([]i64)) -> i64>
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  val n: i64 = BB.f(a)
+  return n
+}

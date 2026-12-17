@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+pub error E1 { A }
+pub struct W<T> { pub v: i64 }
+
+impl W<fn(i64) -> i64> {
+  pub fn tag(self) -> i64
+}
+
+impl W<fn(i64) -> i64 ! E1> {
+  pub fn tag(self) -> i64
+}
+```

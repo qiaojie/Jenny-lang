@@ -34,7 +34,7 @@ import {
 } from "../../core/ast.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
-import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
+import { buildBoundAliasContextFromFiles, collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
@@ -57,6 +57,7 @@ import {
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   AssocProjUnresolvedError,
+  computeImplId,
   expandAliasWithMap,
   extractStaticTypePathWithKey,
   implTargetHeadKey,
@@ -509,6 +510,7 @@ interface MonoCtx {
   readonly traits: Map<string, TraitDecl>;
   traitSuperMap: ReadonlyMap<string, readonly string[]>;
   readonly impls: { readonly modKey: string; readonly decl: ImplDecl }[];
+  readonly implById: Map<string, ImplDecl>;
   readonly inherentMethods: Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl }[]>;
   readonly traitImpls: Map<string, { readonly impl: ImplDecl; readonly traitKey: string; readonly targetKey: string }[]>;
   readonly errorDecls: Map<string, { readonly modKey: string; readonly decl: ErrorDecl }>;
@@ -560,6 +562,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     traits: new Map<string, TraitDecl>(),
     traitSuperMap: new Map<string, readonly string[]>(),
     impls: [],
+    implById: new Map<string, ImplDecl>(),
     inherentMethods: new Map(),
     traitImpls: new Map(),
     errorDecls: new Map(),
@@ -677,6 +680,22 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
           }
         }
       }
+    }
+  }
+
+  const boundAliasCtx = buildBoundAliasContextFromFiles(input.files);
+  const implIdOpts = {
+    typeAliases: input.typeAliases,
+    boundAliasCtx,
+    targetPtrBytes: input.query.targetPtrBytes ?? 8,
+    evalConstInt: input.query.evalConstInt,
+  } as const;
+  for (const { decl: it } of ctx.impls) {
+    const id = computeImplId(it, implIdOpts);
+    const hasBody = it.members.some((m) => m.kind === "FnDecl" && m.body !== null);
+    const prev = ctx.implById.get(id);
+    if (prev === undefined || (hasBody && !prev.members.some((m) => m.kind === "FnDecl" && m.body !== null))) {
+      ctx.implById.set(id, it);
     }
   }
 
@@ -1765,10 +1784,25 @@ function resolveCallAndOp(
             subTySpeculative,
           )
         : null;
+    const annotatedImpl = recvConcrete === null && e.inst?.call?.implId !== undefined
+      ? ctx.implById.get(e.inst.call.implId)
+      : undefined;
+    const annotatedStaticHost: TypeExpr | null = annotatedImpl !== undefined
+      ? (() => {
+          const rawT = input.typeAliases !== undefined
+            ? resolveImplTargetType(annotatedImpl, input.typeAliases)
+            : (annotatedImpl.forType ?? annotatedImpl.target);
+          const instT = annotatedImpl.typeParams.length > 0 && subImplArgs.length >= annotatedImpl.typeParams.length
+            ? substTypeParamsStatic(rawT, annotatedImpl.typeParams, subImplArgs)
+            : rawT;
+          return subTy(instT);
+        })()
+      : null;
+    const effectiveStaticHead = annotatedStaticHost ?? resolvedStaticHead;
     const ownerKey = recvConcrete !== null
       ? monoHeadKey(ctx, recvConcrete)
-      : resolvedStaticHead !== null
-        ? monoHeadKey(ctx, resolvedStaticHead)
+      : effectiveStaticHead !== null
+        ? monoHeadKey(ctx, effectiveStaticHead)
         : null;
 
     // 对静态关联函数调用（如 `Cnt.new()` / `A.mk()` / `m.AliasS.mk()` / `BoxI.mk(5)` / `isize.mk(10)`），使用展开后的具体目标类型作为 selfType，
@@ -1779,13 +1813,13 @@ function resolveCallAndOp(
         BASE_BUILTIN_INDEX.decls.enums[ownerKey]?.typeParams.length === 0);
     const effectiveSelfTy: TypeExpr | null = recvConcrete !== null
       ? recvConcrete
-      : resolvedStaticHead !== null &&
+      : effectiveStaticHead !== null &&
           ownerKey !== null &&
           (input.query.structs.has(ownerKey) ||
             input.query.enums.has(ownerKey) ||
             ctx.errorDecls.has(ownerKey) ||
             isConcreteBuiltinStaticHost)
-        ? resolvedStaticHead
+        ? effectiveStaticHead
         : null;
     if (ownerKey !== null && ctx.errorDecls.has(ownerKey)) {
       ctx.reachableErrors.add(ownerKey);

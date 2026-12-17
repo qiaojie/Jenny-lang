@@ -1,7 +1,17 @@
 // decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type CallInst, type Expr, type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap, intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import {
+  canonicalErrorSpecKey,
+  expandAliasWithMap,
+  fnParamModesEqual,
+  formatFnErrorSuffix,
+  formatFnParamKey,
+  intLitValue,
+  isAbstractAssocProj,
+  isConcreteAssocProj,
+  structuralTypeEqForMatch,
+} from "../../sema/type_subst.ts";
 import { lastTypeArgs } from "../../core/ast.ts";
 import { keyOf } from "./type_utils.ts";
 
@@ -23,7 +33,13 @@ export type ImplPat =
   | { readonly k: "tup"; readonly items: readonly ImplPat[] }
   | { readonly k: "nul"; readonly inner: ImplPat }
   | { readonly k: "ref"; readonly ctor: string; readonly params: readonly string[]; readonly inner: ImplPat }
-  | { readonly k: "fn"; readonly params: readonly ImplPat[]; readonly ret: ImplPat | null }
+  | {
+      readonly k: "fn";
+      readonly params: readonly ImplPat[];
+      readonly paramModes: readonly ("mut" | "own" | null)[];
+      readonly ret: ImplPat | null;
+      readonly retError: string | null;
+    }
   | { readonly k: "oth"; readonly s: string };
 
 export interface ImplEntity {
@@ -186,7 +202,9 @@ export function patOfType(
       return {
         k: "fn",
         params: x.params.map((p) => patOfType(p, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt)),
+        paramModes: x.params.map((_, i) => x.paramModes[i] ?? null),
         ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) : null,
+        retError: x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null,
       };
     default:
       return { k: "oth", s: keyOf(x) };
@@ -214,7 +232,11 @@ export function serPat(p: ImplPat | ImplPatArg): string {
     case "tup": return `(${p.items.map(serPat).join(",")})`;
     case "nul": return `${serPat(p.inner)}?`;
     case "ref": return `${p.ctor}${p.params.length > 0 ? `(${p.params.join(",")})` : ""} ${serPat(p.inner)}`;
-    case "fn": return `fn(${p.params.map(serPat).join(",")})->${p.ret !== null ? serPat(p.ret) : "void"}`;
+    case "fn": {
+      const ps = p.params.map((param, i) => formatFnParamKey(p.paramModes[i], serPat(param))).join(",");
+      const retStr = p.ret !== null ? (p.ret.k === "fn" ? `(${serPat(p.ret)})` : serPat(p.ret)) : "void";
+      return `fn(${ps})->${retStr}${formatFnErrorSuffix(p.retError)}`;
+    }
     case "oth": return `~${p.s}`;
   }
 }
@@ -232,7 +254,7 @@ export function matchPat(
   const x = expandAliasWithMap(ty, aliases) ?? ty;
   if (pat.k === "p") {
     const prev = env.get(pat.name);
-    if (prev !== undefined) return keyOf(prev) === keyOf(x);
+    if (prev !== undefined) return structuralTypeEqForMatch(prev, x, { targetPtrBytes: ptrBytes, typeAliases: aliases, evalConstInt });
     env.set(pat.name, x);
     return true;
   }
@@ -262,7 +284,10 @@ export function matchPat(
         }
         if (pa.k === "p") {
           const prev = env.get(pa.name);
-          if (prev !== undefined) { if (keyOf(prev) !== keyOf(xa)) return false; continue; }
+          if (prev !== undefined) {
+            if (!structuralTypeEqForMatch(prev, xa, { targetPtrBytes: ptrBytes, typeAliases: aliases, evalConstInt })) return false;
+            continue;
+          }
           env.set(pa.name, xa);
           continue;
         }
@@ -288,6 +313,9 @@ export function matchPat(
     case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && x.params.join(",") === pat.params.join(",") && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt);
     case "fn": {
       if (x.kind !== "TypeFn" || x.params.length !== pat.params.length) return false;
+      if (!fnParamModesEqual(pat.paramModes, x.paramModes, pat.params.length)) return false;
+      const xErr = x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null;
+      if (pat.retError !== xErr) return false;
       if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes, evalConstInt))) return false;
       if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases, ptrBytes, evalConstInt);
       return true;
@@ -339,8 +367,11 @@ export function unifyPat(
       return a.ctor === bb.ctor && a.params.join(",") === bb.params.join(",") && unifyPat(a.inner, bb.inner, env);
     }
     case "fn": {
-      const bb = b as { params: readonly ImplPat[]; ret: ImplPat | null };
-      return a.params.length === bb.params.length && a.params.every((x, i) => unifyPat(x, bb.params[i]!, env)) &&
+      const bb = b as Extract<ImplPat, { k: "fn" }>;
+      return a.params.length === bb.params.length &&
+        fnParamModesEqual(a.paramModes, bb.paramModes, a.params.length) &&
+        a.retError === bb.retError &&
+        a.params.every((x, i) => unifyPat(x, bb.params[i]!, env)) &&
         (a.ret === null || bb.ret === null || unifyPat(a.ret, bb.ret, env));
     }
     default: return a.k === "oth" && b.k === "oth" && a.s === b.s;

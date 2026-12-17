@@ -94,6 +94,7 @@ import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
 import {
   blueprintContractKey,
   buildAssocTypeIndex,
+  canonicalErrorSpecKey,
   expandAliasWithMap,
   extractStaticTypePathWithKey,
   isAbstractAssocProj,
@@ -324,6 +325,21 @@ export interface TsCand {
 }
 
 /**
+ * 函数类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("fn").h`）中的单一规范编码入口：
+ * 全只读且无错误域保持 `"fn"`（兼容既有 `fn<...>` 字典名）；含 `mut`/`own` 模态或错误域时规范编码为 `fn(<modes>[!<err>])`。
+ */
+export function fnDictHead(
+  paramModes: readonly ("mut" | "own" | null)[],
+  retError: string | null,
+): string {
+  const hasMode = paramModes.some((m) => m !== null && m !== undefined);
+  if (!hasMode && retError === null) return "fn";
+  const modePart = hasMode ? paramModes.map((m) => m ?? "").join(",") : "";
+  const errPart = retError !== null ? `!${retError}` : "";
+  return `fn(${modePart}${errPart})`;
+}
+
+/**
  * 后端侧计算类型在 jrt TypeDict.name 中的字典名（与 dictCode + jrt.dictOfInst / dictOfArr 同构；
  * M2：这是 jrt 字典命名规则的平行定义，由 tests/runtime/exec_tests.ts 逐形态单元测试守着不漂移）。
  */
@@ -359,7 +375,17 @@ export function tsDictKeyOf(
     case "TypeFn": {
       const parts = r.params.map((p) => tsDictKeyOf(p, resolveName, evalArrLen, evalConst));
       if (r.ret !== null) parts.push(tsDictKeyOf(r.ret.type, resolveName, evalArrLen, evalConst));
-      return `fn<${parts.join(",")}>`;
+      let errKey: string | null = null;
+      if (r.ret !== null && r.ret.error !== null) {
+        if (r.ret.error.kind === "ErrorAny") errKey = "AnyError";
+        else if (r.ret.error.kind === "ErrorSingle") {
+          const k = resolveName(nomName(r.ret.error.target));
+          errKey = k === "AnyError" ? "AnyError" : k;
+        } else {
+          errKey = Array.from(new Set(r.ret.error.targets.map((x) => resolveName(nomName(x))))).sort().join("|");
+        }
+      }
+      return `${fnDictHead(r.paramModes, errKey)}<${parts.join(",")}>`;
     }
     case "TypeNullable":
       return `T?<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
@@ -2194,7 +2220,11 @@ export class JsGen {
       case "tup": return `{k:"tup",a:[${p.items.map((i) => this.rpatCode(i, span)).join(", ")}]}`;
       case "nul": return `{k:"nul",e:${this.rpatCode(p.inner, span)}}`;
       case "ref": return `{k:"ref",c:${JSON.stringify(p.ctor)},e:${this.rpatCode(p.inner, span)}}`;
-      case "fn": return `{k:"fn",p:[${p.params.map((i) => this.rpatCode(i, span)).join(", ")}],r:${p.ret !== null ? this.rpatCode(p.ret, span) : "null"}}`;
+      case "fn": {
+        const h = fnDictHead(p.paramModes, p.retError);
+        const hProp = h !== "fn" ? `h:${JSON.stringify(h)},` : "";
+        return `{k:"fn",${hProp}p:[${p.params.map((i) => this.rpatCode(i, span)).join(", ")}],r:${p.ret !== null ? this.rpatCode(p.ret, span) : "null"}}`;
+      }
       default: return `{k:"any"}`;
     }
   }
@@ -7049,7 +7079,8 @@ export class JsGen {
         if (codes.some((x) => x === null)) return null;
         const ret = r.ret !== null ? this.dictCode(r.ret.type, null, st) : null;
         if (r.ret !== null && ret === null) return null;
-        return wrapGc(`rt.dictOfInst("fn", [${[...codes, ...(ret !== null ? [ret] : [])].join(", ")}], ${st}${al}${tm(null)})`);
+        const head = fnDictHead(r.paramModes, r.ret !== null ? canonicalErrorSpecKey(r.ret.error, this.rawTypeAliases) : null);
+        return wrapGc(`rt.dictOfInst(${JSON.stringify(head)}, [${[...codes, ...(ret !== null ? [ret] : [])].join(", ")}], ${st}${al}${tm(null)})`);
       }
       case "TypeNullable": {
         const inn = this.dictCode(r.inner, null, st);

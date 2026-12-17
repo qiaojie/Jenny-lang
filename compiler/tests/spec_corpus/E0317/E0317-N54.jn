@@ -1,0 +1,14 @@
+// case: E0317-N54
+// spec: R03 §1.5 IT-4(a)（D495）：同为 mut 形参模态的泛型 impl<T> W<fn(mut T) -> i64> 与具体 impl W<fn(mut i64) -> i64> 重叠报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct W<T> { v: i64 }
+
+impl<T> W<fn(mut T) -> i64> {
+  fn tag(self) -> i64 { return 1 }
+}
+impl W<fn(mut i64) -> i64> {
+  fn tag(self) -> i64 { return 2 }
+}

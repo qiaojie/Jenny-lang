@@ -9,7 +9,14 @@
 // 只经 self.method() 间接改字段，本片看不见。
 // ============================================================================
 
-import { NON_CHILD_KEYS } from "../core/ast.ts";
+import {
+  NON_CHILD_KEYS,
+  type ImplDecl as CoreImplDecl,
+  type ModuleFile as CoreModuleFile,
+  type TypeAliasDecl as CoreTypeAliasDecl,
+  type TypeName as CoreTypeName,
+} from "../core/ast.ts";
+import { coreOf } from "../core/lower.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import {
@@ -24,9 +31,11 @@ import {
 } from "../frontend/forbid.ts";
 import type { Block, FnDecl, ImplDecl, ModuleFile } from "../frontend/surface_ast.ts";
 import { implEntityKey } from "../frontend/surface_ast.ts";
+import { canonicalImplPairKey, collectPairLocalDeclKeys, collectPairTypeAliases } from "../sema/type_subst.ts";
 
 export interface FnFact {
   readonly key: string;
+  readonly displayKey: string;
   readonly vis: "pub" | "pkg" | null;
   readonly inTrait: boolean;
   readonly hasBody: boolean;
@@ -36,9 +45,20 @@ export interface FnFact {
   readonly span: SourceSpan;
 }
 
-/** P-24：蓝图/实现配对按 impl 实体（完整目标模式 + 形参位置归一），不只按类型头。 */
-function implOwner(d: ImplDecl): string | null {
+/** P-24：蓝图/实现配对按 impl 实体（声明身份 + 别名展开 + 形参位置归一 + 无歧义模态与错误域），不只按源码文字。 */
+function implOwner(
+  d: ImplDecl,
+  coreImpl: CoreImplDecl | null,
+  typeAliases: ReadonlyMap<string, CoreTypeAliasDecl> | undefined,
+  keyFn: ((t: CoreTypeName) => string) | undefined,
+): string {
+  if (coreImpl !== null) return canonicalImplPairKey(coreImpl, typeAliases, keyFn);
   return implEntityKey(d);
+}
+
+function makePairKeyFn(localDeclKeys: ReadonlyMap<string, string>): ((t: CoreTypeName) => string) | undefined {
+  if (localDeclKeys.size === 0) return undefined;
+  return (t) => t.declKey ?? (t.path.length === 1 ? localDeclKeys.get(t.path[0]!) : undefined) ?? t.path.join(".");
 }
 
 function fnKey(owner: string | null, name: string): string {
@@ -70,9 +90,10 @@ function mutatesSelfField(body: Block): boolean {
   return found;
 }
 
-function factOf(fn: FnDecl, owner: string | null, inTrait: boolean): FnFact {
+function factOf(fn: FnDecl, owner: string | null, displayOwner: string | null, inTrait: boolean): FnFact {
   return {
     key: fnKey(owner, fn.name),
+    displayKey: fnKey(displayOwner, fn.name),
     vis: fn.vis,
     inTrait,
     hasBody: fn.body !== null,
@@ -83,18 +104,27 @@ function factOf(fn: FnDecl, owner: string | null, inTrait: boolean): FnFact {
   };
 }
 
-export function indexFns(file: ModuleFile): FnFact[] {
+export function indexFns(
+  file: ModuleFile,
+  typeAliases?: ReadonlyMap<string, CoreTypeAliasDecl>,
+  keyFn?: (t: CoreTypeName) => string,
+): FnFact[] {
   const out: FnFact[] = [];
-  for (const item of file.items) {
-    if (item.kind === "FnDecl") out.push(factOf(item, null, false));
+  const coreFile = coreOf(file);
+  for (let i = 0; i < file.items.length; i += 1) {
+    const item = file.items[i]!;
+    if (item.kind === "FnDecl") out.push(factOf(item, null, null, false));
     else if (item.kind === "ImplDecl") {
-      const owner = implOwner(item);
+      const cItem = coreFile.items[i];
+      const coreImpl = cItem !== undefined && cItem.kind === "ImplDecl" ? cItem : null;
+      const owner = implOwner(item, coreImpl, typeAliases, keyFn);
+      const displayOwner = implEntityKey(item);
       for (const m of item.members) {
-        if (m.kind === "FnDecl") out.push(factOf(m, owner, false));
+        if (m.kind === "FnDecl") out.push(factOf(m, owner, displayOwner, false));
       }
     } else if (item.kind === "TraitDecl") {
       for (const m of item.members) {
-        if (m.kind === "FnDecl") out.push(factOf(m, item.name, true));
+        if (m.kind === "FnDecl") out.push(factOf(m, item.name, item.name, true));
       }
     }
   }
@@ -130,20 +160,27 @@ const showKey = (key: string): string => {
  * pub + mut self + 对 self 字段赋值 + 自身和蓝图都没有 ensures → E0108。
  * 蓝图文件只传 jenny_decl / 单块 jenny 的 AST。
  */
-export function checkMissingEnsures(file: ModuleFile, blueprints: readonly ModuleFile[] = []): SemaDiagnostic[] {
+export function checkMissingEnsures(
+  file: ModuleFile,
+  blueprints: readonly ModuleFile[] = [],
+  extraModules: readonly CoreModuleFile[] = [],
+): SemaDiagnostic[] {
+  const pairedCores = [coreOf(file), ...blueprints.map(coreOf)];
+  const aliases = collectPairTypeAliases([...pairedCores, ...extraModules]);
+  const keyFn = makePairKeyFn(collectPairLocalDeclKeys(pairedCores));
   const covered = new Set<string>();
   for (const b of blueprints) {
-    for (const f of indexFns(b)) {
+    for (const f of indexFns(b, aliases, keyFn)) {
       if (f.hasEnsures) covered.add(f.key);
     }
   }
   const out: SemaDiagnostic[] = [];
-  for (const f of indexFns(file)) {
+  for (const f of indexFns(file, aliases, keyFn)) {
     if (f.vis !== "pub" || !f.mutSelf || !f.mutatesField) continue;
     if (f.hasEnsures || covered.has(f.key)) continue;
     out.push({
       code: E0108,
-      message: `pub fn ${showKey(f.key)} 改了 self 的字段，但没有 ensures`,
+      message: `pub fn ${showKey(f.displayKey)} 改了 self 的字段，但没有 ensures`,
       fixRecipe: FIX_E0108,
       span: f.span,
     });
@@ -152,23 +189,30 @@ export function checkMissingEnsures(file: ModuleFile, blueprints: readonly Modul
 }
 
 /** 蓝图 pub/pkg 函数在实现文件里没有同键函数体。trait 方法跳过。 */
-export function checkMissingImpls(blueprints: readonly ModuleFile[], impls: readonly ModuleFile[]): SemaDiagnostic[] {
+export function checkMissingImpls(
+  blueprints: readonly ModuleFile[],
+  impls: readonly ModuleFile[],
+  extraModules: readonly CoreModuleFile[] = [],
+): SemaDiagnostic[] {
+  const pairedCores = [...blueprints.map(coreOf), ...impls.map(coreOf)];
+  const aliases = collectPairTypeAliases([...pairedCores, ...extraModules]);
+  const keyFn = makePairKeyFn(collectPairLocalDeclKeys(pairedCores));
   const have = new Set<string>();
   for (const file of impls) {
-    for (const f of indexFns(file)) {
+    for (const f of indexFns(file, aliases, keyFn)) {
       if (f.hasBody) have.add(f.key);
     }
   }
   const out: SemaDiagnostic[] = [];
   const seen = new Set<string>();
   for (const file of blueprints) {
-    for (const f of indexFns(file)) {
+    for (const f of indexFns(file, aliases, keyFn)) {
       if (f.inTrait || (f.vis !== "pub" && f.vis !== "pkg") || seen.has(f.key)) continue;
       seen.add(f.key);
       if (have.has(f.key)) continue;
       out.push({
         code: E0104,
-        message: `蓝图里的 ${f.vis} fn ${showKey(f.key)} 在 .jn 里没有函数体`,
+        message: `蓝图里的 ${f.vis} fn ${showKey(f.displayKey)} 在 .jn 里没有函数体`,
         fixRecipe: FIX_E0104,
         span: f.span,
       });

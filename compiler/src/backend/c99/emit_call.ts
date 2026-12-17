@@ -27,7 +27,12 @@ import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { isViewType, sharedValueType } from "../../sema/predicates.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
-import { isConcreteAssocProj, resolveStaticTypePathHead } from "../../sema/type_subst.ts";
+import {
+  isConcreteAssocProj,
+  resolveImplTargetType,
+  resolveStaticTypePathHead,
+  substTypeParamsStatic,
+} from "../../sema/type_subst.ts";
 import {
   inferFnValueTypeArgs,
   lowerParamAbi,
@@ -831,10 +836,21 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       }
 
       // 静态关联函数（先试用户单态化方法，再试内建静态方法；若 hostTy 为未归约的具体关联形态如 `f64.NAN`，则是值常量而非类型头，跳过静态分派直落 2c 实例调用）
+      const annotatedImpl = e.inst?.call?.recvTy == null && e.inst?.call?.implId !== undefined
+        ? ctx.implById.get(e.inst.call.implId)
+        : undefined;
       const hostTy: TypeExpr =
         e.inst?.call?.recvTy !== undefined && e.inst.call.recvTy !== null
           ? ctx.substType(e.inst.call.recvTy)
-          : resolvedHead;
+          : annotatedImpl !== undefined
+            ? (() => {
+                const rawT = resolveImplTargetType(annotatedImpl, ctx.typeAliases);
+                const instT = annotatedImpl.typeParams.length > 0 && subImplArgs.length >= annotatedImpl.typeParams.length
+                  ? substTypeParamsStatic(rawT, annotatedImpl.typeParams, subImplArgs)
+                  : rawT;
+                return ctx.substType(instT);
+              })()
+            : resolvedHead;
       if (!isConcreteAssocProj(hostTy)) {
         const hostImplArgs = subImplArgs.length > 0 ? subImplArgs : (hostTy.kind === "TypeName" ? lastTypeArgs(hostTy) : []);
 

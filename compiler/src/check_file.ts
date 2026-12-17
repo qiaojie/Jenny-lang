@@ -464,18 +464,20 @@ function runFrontendCore(
       }
     }
     if (!depParseBlocked && pairOk && jniSide !== null && jnSide !== null) {
-      const impls = jnSide.segs.filter((s) => s.segment.fenceKind === "jn").map((s) => s.ast);
-      const blueprints = jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast);
-      for (const seg of jniSide.segs) {
+      const impls = jnSide.segs.flatMap((s, i) => (s.segment.fenceKind === "jn" ? [jnFileAsts[i]!] : []));
+      const blueprints = jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []));
+      const extraCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
+      for (let i = 0; i < jniSide.segs.length; i += 1) {
+        const seg = jniSide.segs[i]!;
         if (!isBlueprintFence(seg.segment.fenceKind)) continue;
-        for (const d of checkMissingImpls([seg.ast], impls)) {
-          const fileSp = toFileSpan(d.span, seg.segment);
+        for (const d of checkMissingImpls([jniFileAsts[i]!], impls, extraCores)) {
+          const fileSp = d.span;
           const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
           if (seen.has(key)) continue;
           seen.add(key);
           const diag: CliDiagnostic = {
             message: `[${d.code}] ${d.message}`,
-            span: jniSide === current ? d.span : fileSp,
+            span: jniSide === current ? toSegmentSpan(fileSp, seg.segment) : fileSp,
             code: d.code,
             fixRecipe: needFix(d.code, d.fixRecipe),
           };
@@ -484,10 +486,11 @@ function runFrontendCore(
         }
       }
       if (jniSide === current) {
-        for (const seg of jnSide.segs) {
+        for (let i = 0; i < jnSide.segs.length; i += 1) {
+          const seg = jnSide.segs[i]!;
           if (seg.segment.fenceKind !== "jn") continue;
-          for (const d of checkMissingEnsures(seg.ast, blueprints)) {
-            const fileSp = toFileSpan(d.span, seg.segment);
+          for (const d of checkMissingEnsures(jnFileAsts[i]!, blueprints, extraCores)) {
+            const fileSp = d.span;
             const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
             if (seen.has(key)) continue;
             seen.add(key);

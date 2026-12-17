@@ -32,7 +32,13 @@ import {
   type TypeQueryContext,
 } from "../../sema/type_id.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { AssocProjUnresolvedError, expandAliasWithMap } from "../../sema/type_subst.ts";
+import {
+  AssocProjUnresolvedError,
+  canonicalErrorSpecKey,
+  expandAliasWithMap,
+  formatFnErrorSuffix,
+  formatFnParamKey,
+} from "../../sema/type_subst.ts";
 import { LowerUnsupportedError } from "./gc_typeinfo.ts";
 
 /**
@@ -240,8 +246,11 @@ function fallbackTypeKey(t: TypeExpr, ctx: TypeQueryContext): string {
     case "TypeSlice": return `${t.mutable ? "mut_" : ""}slice<${fallbackTypeKey(t.elem, ctx)}>`;
     case "TypeTuple": return `tuple<${t.items.map((x) => fallbackTypeKey(x, ctx)).join(",")}>`;
     case "TypeDyn": return `${t.mode === "mut" ? "mut_" : ""}dyn<${nomName(t.target)}>`;
-    case "TypeFn": return `fn<(${t.params.map((p) => fallbackTypeKey(p, ctx)).join(",")})->${fallbackTypeKey(t.ret.type, ctx)}>`;
-    case "TypeResult": return `res<${fallbackTypeKey(t.ok, ctx)}>`;
+    case "TypeFn": {
+      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], fallbackTypeKey(p, ctx))).join(",");
+      return `fn<(${ps})->${fallbackTypeKey(t.ret.type, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}>`;
+    }
+    case "TypeResult": return `res<${fallbackTypeKey(t.ok, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error))}>`;
     case "TypeConstArg": return `#const`;
   }
 }

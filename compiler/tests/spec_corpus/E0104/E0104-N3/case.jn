@@ -1,0 +1,11 @@
+// case: E0104-N3
+// spec: R05 §1（D495 F3 / V1 锁）：.jni 声明 fn(i64) -> i64 与 fn(mut i64) -> i64 两个 impl，.jn 仅实现前者，缺失 mut 模态 impl 实现必报 E0104
+// expect: E0104
+// mode: run
+// milestone: M5
+// exec: skip 报 E0104 的反例，不执行
+
+module case
+impl W<fn(i64) -> i64> {
+  pub fn tag(self) -> i64 { return 1 }
+}
