@@ -1664,9 +1664,35 @@ export function mergeTraitDeclContracts(
   return changed ? { ...next, members } : next;
 }
 
+/** 将常量泛型实参（TypeConstArg 或具名常量路径 TypeName）转为可求值 Expr */
+export function constArgToExpr(arg: TypeExpr): Expr | null {
+  if (arg.kind === "TypeConstArg") return arg.expr;
+  if (arg.kind === "TypeName" && arg.path.length > 0 && lastTypeArgs(arg).length === 0) {
+    let expr: Expr = {
+      kind: "IdentExpr",
+      name: arg.path[0]!,
+      ...(arg.path.length === 1 && arg.declKey !== undefined ? { declKey: arg.declKey } : {}),
+      span: arg.span,
+    } as Expr;
+    for (let i = 1; i < arg.path.length; i++) {
+      expr = {
+        kind: "FieldExpr",
+        target: expr,
+        name: arg.path[i]!,
+        ...(i === arg.path.length - 1 && arg.declKey !== undefined ? { declKey: arg.declKey } : {}),
+        span: arg.span,
+      } as Expr;
+    }
+    return expr;
+  }
+  return null;
+}
+
 export interface TraitContractRebindOptions {
-  /** Trait 方法值形参名 → impl 方法值形参名（仅含确实改名的项） */
+  /** Trait 方法值形参名 / 常量泛型形参名 → impl 对应形参名（仅含确实改名的项） */
   readonly paramRename?: ReadonlyMap<string, string>;
+  /** Trait 级常量泛型形参名 → impl 处绑定的具体常量表达式（字面量 / 模块常量 / 复合常量表达式） */
+  readonly constExprSubst?: ReadonlyMap<string, Expr>;
   /** impl 目标宿主类型（用于代换 Self / Self.Assoc） */
   readonly selfType?: TypeExpr | null;
   /** 所实现 Trait 的唯一键（用于 Self.Assoc 补写 projTrait） */
@@ -1676,6 +1702,10 @@ export interface TraitContractRebindOptions {
   /** 与 typeParams 逐位对应的实参类型 */
   readonly typeArgs?: readonly TypeExpr[];
 }
+
+type RebindValueTarget =
+  | { readonly kind: "rename"; readonly name: string }
+  | { readonly kind: "expr"; readonly expr: Expr };
 
 function collectPatternBindNames(p: Pattern, out: Set<string>): void {
   switch (p.kind) {
@@ -1714,10 +1744,10 @@ function collectCondIsBindNames(e: Expr, out: Set<string>): void {
   }
 }
 
-function subtractRename(
-  active: ReadonlyMap<string, string>,
+function subtractRename<T>(
+  active: ReadonlyMap<string, T>,
   shadowed: ReadonlySet<string>,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, T> {
   if (active.size === 0 || shadowed.size === 0) return active;
   let needCopy = false;
   for (const k of shadowed) {
@@ -1727,7 +1757,7 @@ function subtractRename(
     }
   }
   if (!needCopy) return active;
-  const next = new Map<string, string>();
+  const next = new Map<string, T>();
   for (const [k, v] of active) {
     if (!shadowed.has(k)) next.set(k, v);
   }
@@ -1736,20 +1766,30 @@ function subtractRename(
 
 /**
  * 将 Trait 方法的 `requires` / `ensures` 表达式安全重绑定到具体 `impl` 方法上下文（设计卡 FC-12 / FC-13）：
- * - 按词法作用域重命名值形参（尊重闭包/块/`for`/`match`/`if is`/`guard is`/`catch` 内部遮蔽，带 `declKey` 的模块声明永不改名）；
- * - 对全部 29 类 `Expr` 节点及其 `TypeExpr` / `ty` / `coerce` / `inst` 元数据统一代换 `Self`、Trait 类型形参与方法级类型形参。
+ * - 按词法作用域并行单遍重绑定值形参与常量泛型形参（尊重闭包/块/`for`/`match`/`if is`/`guard is`/`catch` 内部遮蔽，带 `declKey` 的模块声明与字段名永不改名）；
+ * - 对全部 29 类 `Expr` 节点及其 `TypeExpr` / `ty` / `coerce` / `inst` 元数据统一代换 `Self`、Trait 类型/常量形参与方法级类型/常量形参。
  */
 export function rebindTraitContractExpr(
   expr: Expr,
   opts: TraitContractRebindOptions,
 ): Expr {
   const rename0 = opts.paramRename ?? new Map<string, string>();
+  const constSubst0 = opts.constExprSubst ?? new Map<string, Expr>();
   const tps = opts.typeParams ?? [];
   const targs = opts.typeArgs ?? [];
   const hasTypeSubst =
     (opts.selfType !== null && opts.selfType !== undefined) ||
     (tps.length > 0 && targs.length > 0);
-  if (rename0.size === 0 && !hasTypeSubst) return expr;
+  if (rename0.size === 0 && constSubst0.size === 0 && !hasTypeSubst) return expr;
+
+  const active0 = new Map<string, RebindValueTarget>();
+  for (const [k, v] of constSubst0) active0.set(k, { kind: "expr", expr: v });
+  for (const [k, v] of rename0) active0.set(k, { kind: "rename", name: v });
+
+  const renameName = (active: ReadonlyMap<string, RebindValueTarget>, name: string): string => {
+    const hit = active.get(name);
+    return hit !== undefined && hit.kind === "rename" ? hit.name : name;
+  };
 
   const subTy = (t: TypeExpr): TypeExpr => {
     let cur = opts.selfType !== null && opts.selfType !== undefined
@@ -1860,7 +1900,7 @@ export function rebindTraitContractExpr(
     }
   };
 
-  const rwBlock = (b: Block, active0: ReadonlyMap<string, string>): Block => {
+  const rwBlock = (b: Block, active0: ReadonlyMap<string, RebindValueTarget>): Block => {
     let active = active0;
     const stmts: Stmt[] = [];
     for (const s of b.stmts) {
@@ -1882,7 +1922,7 @@ export function rebindTraitContractExpr(
     return { ...b, stmts, tail };
   };
 
-  const rwStmt = (s: Stmt, active: ReadonlyMap<string, string>): Stmt => {
+  const rwStmt = (s: Stmt, active: ReadonlyMap<string, RebindValueTarget>): Stmt => {
     switch (s.kind) {
       case "ValStmt":
         return {
@@ -1898,7 +1938,7 @@ export function rebindTraitContractExpr(
           value: rwExpr(s.value, active),
         };
       case "AssignStmt": {
-        const nextBase = active.get(s.target.base) ?? s.target.base;
+        const nextBase = renameName(active, s.target.base);
         const nextPath = s.target.path.map((seg) =>
           seg.kind === "index" ? { ...seg, index: rwExpr(seg.index, active) } : seg,
         );
@@ -1958,7 +1998,7 @@ export function rebindTraitContractExpr(
       case "UncheckStmt":
         return { ...s, body: rwBlock(s.body, active) };
       case "RcheckStmt":
-        return { ...s, names: s.names.map((n) => active.get(n) ?? n), body: rwBlock(s.body, active) };
+        return { ...s, names: s.names.map((n) => renameName(active, n)), body: rwBlock(s.body, active) };
       case "DropStmt":
         return { ...s, target: rwExpr(s.target, active) };
       case "AnnotatedStmt":
@@ -1968,7 +2008,7 @@ export function rebindTraitContractExpr(
     }
   };
 
-  const rwExpr = (e: Expr, active: ReadonlyMap<string, string>): Expr => {
+  const rwExpr = (e: Expr, active: ReadonlyMap<string, RebindValueTarget>): Expr => {
     switch (e.kind) {
       case "LiteralExpr":
       case "SelfExpr":
@@ -1979,9 +2019,29 @@ export function rebindTraitContractExpr(
       case "InterpStringExpr":
         return withMeta({ ...e, slots: e.slots.map((s) => rwExpr(s, active)) });
       case "IdentExpr": {
-        const nextName = e.declKey === undefined ? (active.get(e.name) ?? e.name) : e.name;
-        const base = nextName !== e.name ? { ...e, name: nextName } : e;
-        return withMeta(base);
+        if (e.declKey === undefined) {
+          const hit = active.get(e.name);
+          if (hit !== undefined) {
+            if (hit.kind === "rename") {
+              return withMeta(hit.name !== e.name ? { ...e, name: hit.name } : e);
+            }
+            const subE = hit.expr;
+            const origTy = e.ty !== undefined ? (hasTypeSubst ? subTy(e.ty) : e.ty) : undefined;
+            const wantTy =
+              subE.kind === "LiteralExpr" && subE.litKind === "int" && origTy !== undefined
+                ? origTy
+                : (subE.ty ?? origTy);
+            const wantCoerce =
+              subE.coerce ?? (e.coerce !== undefined ? (hasTypeSubst ? subCoerce(e.coerce) : e.coerce) : undefined);
+            if (wantTy === subE.ty && wantCoerce === subE.coerce) return subE;
+            return {
+              ...subE,
+              ...(wantTy !== undefined ? { ty: wantTy } : {}),
+              ...(wantCoerce !== undefined ? { coerce: wantCoerce } : {}),
+            };
+          }
+        }
+        return withMeta(e);
       }
       case "OldExpr":
         return withMeta({ ...e, inner: rwExpr(e.inner, active) });
@@ -2071,7 +2131,7 @@ export function rebindTraitContractExpr(
       case "ClosureExpr": {
         const captures = e.captures.map((cap) => ({
           ...cap,
-          name: cap.init === null ? (active.get(cap.name) ?? cap.name) : cap.name,
+          name: cap.init === null ? renameName(active, cap.name) : cap.name,
           init: cap.init !== null ? rwExpr(cap.init, active) : null,
         }));
         const params = e.params.map((p) => ({
@@ -2111,9 +2171,10 @@ export function rebindTraitContractExpr(
         return withMeta({ ...e, head, init });
       }
       case "NewExpr": {
+        const nextArena = e.head.arena !== null ? renameName(active, e.head.arena) : null;
         const head =
-          e.head.arena !== null && active.has(e.head.arena)
-            ? { ...e.head, arena: active.get(e.head.arena)! }
+          nextArena !== e.head.arena
+            ? { ...e.head, arena: nextArena }
             : e.head;
         return withMeta({
           ...e,
@@ -2148,10 +2209,10 @@ export function rebindTraitContractExpr(
     }
   };
 
-  return rwExpr(expr, rename0);
+  return rwExpr(expr, active0);
 }
 
-/** 构造 Trait 方法契约到 impl 方法的重绑定选项（位置对齐值形参、Trait/方法类型形参与 Self） */
+/** 构造 Trait 方法契约到 impl 方法的重绑定选项（位置对齐值形参、Trait/方法类型与常量形参及 Self） */
 export function buildTraitContractRebindOptions(spec: {
   readonly traitDecl?: TraitDecl | null;
   readonly traitMember: FnDecl;
@@ -2162,24 +2223,45 @@ export function buildTraitContractRebindOptions(spec: {
   readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
 }): TraitContractRebindOptions {
   const paramRename = new Map<string, string>();
-  const nParams = Math.min(spec.traitMember.params.length, spec.implFn.params.length);
-  for (let i = 0; i < nParams; i++) {
-    const tp = spec.traitMember.params[i]!;
-    const fp = spec.implFn.params[i]!;
-    if (tp.isSelf || fp.isSelf) continue;
-    if (tp.name !== fp.name) paramRename.set(tp.name, fp.name);
-  }
-
+  const constExprSubst = new Map<string, Expr>();
   const typeParams: TypeParam[] = [];
   const typeArgs: TypeExpr[] = [];
+  const methodTpNames = new Set(spec.traitMember.typeParams.map((tp) => tp.name));
+
+  // 外层到内层作用域序：1. Trait 级类型/常量形参（被方法级同名遮蔽的跳过）
   if (spec.traitDecl !== null && spec.traitDecl !== undefined && spec.implDecl !== null && spec.implDecl !== undefined) {
     const trArgs = lastTypeArgs(spec.implDecl.target);
     const nTr = Math.min(spec.traitDecl.typeParams.length, trArgs.length);
     for (let i = 0; i < nTr; i++) {
-      typeParams.push(spec.traitDecl.typeParams[i]!);
-      typeArgs.push(trArgs[i]!);
+      const trTp = spec.traitDecl.typeParams[i]!;
+      const trArg = trArgs[i]!;
+      if (methodTpNames.has(trTp.name)) continue;
+      typeParams.push(trTp);
+      typeArgs.push(trArg);
+      if (trTp.isConst) {
+        if (
+          trArg.kind === "TypeName" &&
+          trArg.path.length === 1 &&
+          (trArg.segArgs[0]?.length ?? 0) === 0 &&
+          trArg.declKey === undefined
+        ) {
+          const targetName = trArg.path[0]!;
+          if (trTp.name !== targetName) paramRename.set(trTp.name, targetName);
+        } else if (
+          trArg.kind === "TypeConstArg" &&
+          trArg.expr.kind === "IdentExpr" &&
+          trArg.expr.declKey === undefined
+        ) {
+          if (trTp.name !== trArg.expr.name) paramRename.set(trTp.name, trArg.expr.name);
+        } else {
+          const ce = constArgToExpr(trArg);
+          if (ce !== null) constExprSubst.set(trTp.name, ce);
+        }
+      }
     }
   }
+
+  // 2. 方法级类型/常量形参（位置对齐，同步写入值侧 paramRename 以支持并行单遍改名与互换）
   const nMethodTp = Math.min(spec.traitMember.typeParams.length, spec.implFn.typeParams.length);
   for (let i = 0; i < nMethodTp; i++) {
     const ttp = spec.traitMember.typeParams[i]!;
@@ -2191,7 +2273,21 @@ export function buildTraitContractRebindOptions(spec: {
           ? { kind: "TypeConstArg", expr: { kind: "IdentExpr", name: itp.name, span: itp.span }, span: itp.span }
           : { kind: "TypeName", path: [itp.name], segArgs: [[]], span: itp.span },
       );
+      if (ttp.isConst) {
+        paramRename.set(ttp.name, itp.name);
+      }
     }
+  }
+
+  // 3. 方法值形参（最内层，同名时遮蔽外层常量形参）
+  const nParams = Math.min(spec.traitMember.params.length, spec.implFn.params.length);
+  for (let i = 0; i < nParams; i++) {
+    const tp = spec.traitMember.params[i]!;
+    const fp = spec.implFn.params[i]!;
+    if (tp.isSelf || fp.isSelf) continue;
+    paramRename.delete(tp.name);
+    constExprSubst.delete(tp.name);
+    if (tp.name !== fp.name) paramRename.set(tp.name, fp.name);
   }
 
   const selfType =
@@ -2207,7 +2303,14 @@ export function buildTraitContractRebindOptions(spec: {
       ? nomName(spec.implDecl.target)
       : null);
 
-  return { paramRename, selfType, traitKey, typeParams, typeArgs };
+  return {
+    paramRename,
+    ...(constExprSubst.size > 0 ? { constExprSubst } : {}),
+    selfType,
+    traitKey,
+    typeParams,
+    typeArgs,
+  };
 }
 
 export interface EffectiveFnContractsSpec {

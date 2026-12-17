@@ -3543,6 +3543,76 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
     tasks.push({ kind: "single_file", group: "G5", id: d495Id, filePath: d495Path, alsoBits32Native: has32 });
   }
 
+  const d496Id = "G5:D496-trait-const-param-rebind";
+  if (opts.filter === null || d496Id.includes(opts.filter)) {
+    const d496Path = join(tmpRoot, "g5_d496_trait_const_param_rebind.jn");
+    writeFileSync(
+      d496Path,
+      [
+        "error RebindErr {",
+        "  TooSmall { v: isize },",
+        "}",
+        "",
+        "fn mk_small(v: isize) -> RebindErr {",
+        "  return RebindErr.TooSmall { v: v }",
+        "}",
+        "",
+        "const FLOOR_K: isize = 5",
+        "",
+        "trait SingleConst {",
+        "  fn f<const A: isize>(self) -> isize",
+        "    requires A > 5",
+        "    ensures result >= A",
+        "}",
+        "",
+        "trait SwapConst {",
+        "  fn diff<const A: isize, const B: isize>(self) -> isize ! RebindErr",
+        "    requires A > B else mk_small(A * 10 + B)",
+        "    ensures result == A - B",
+        "}",
+        "",
+        "struct Holder {",
+        "  N: isize,",
+        "}",
+        "",
+        "trait TraitFloor<const N: isize> {",
+        "  fn check_min(self, h: Holder, x: isize) -> isize",
+        "    requires x > N && h.N < x",
+        "    ensures result >= N",
+        "}",
+        "",
+        "impl SingleConst for Holder {",
+        "  fn f<const B: isize>(self) -> isize { return B + self.N }",
+        "}",
+        "",
+        "impl SwapConst for Holder {",
+        "  fn diff<const B: isize, const A: isize>(self) -> isize ! RebindErr { return B - A }",
+        "}",
+        "",
+        "impl TraitFloor<FLOOR_K> for Holder {",
+        "  fn check_min(self, box_h: Holder, y: isize) -> isize { return y + box_h.N - self.N }",
+        "}",
+        "",
+        "fn main() -> isize {",
+        "  val h: Holder = Holder { N: 2 }",
+        "  val r1: isize = h.f<9>()",
+        "  val r2: isize = h.diff<9, 3>() catch _ { -1 }",
+        "  val r3: isize = h.diff<2, 7>() catch e {",
+        "    match e {",
+        "      RebindErr.TooSmall { v } -> v",
+        "    }",
+        "  }",
+        "  val r4: isize = h.check_min(h, 8)",
+        "  // 11 + 6 + 27 + 8 = 52",
+        "  return r1 + r2 + r3 + r4",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    tasks.push({ kind: "single_file", group: "G5", id: d496Id, filePath: d496Path, alsoBits32Native: has32 });
+  }
+
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
   const allPosCases: { readonly id: string; readonly path: string; readonly rawText: string }[] = [];
   for (const unit of specCorpus()) {

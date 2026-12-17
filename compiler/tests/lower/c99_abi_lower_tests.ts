@@ -31,6 +31,7 @@ import { runD487MonoIsizeHeadkeyTests } from "../c99/d487_mono_isize_headkey_tes
 import { runD491ConstRecvMethodTests } from "../c99/d491_const_recv_method_tests.ts";
 import { runD494AliasHeadArgsTests } from "../c99/d494_alias_head_args_tests.ts";
 import { runD495FnTypeImplOverlapTests } from "../c99/d495_fn_type_impl_overlap_tests.ts";
+import { runD496TraitConstParamRebindTests } from "../c99/d496_trait_const_param_rebind_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1799,6 +1800,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T25 D495 / D514 impl 目标重叠判定与契约查键计入函数类型形参模态与错误域（双端 + 跨模块 + 32 位，11 项全绿）", () => {
     const summary = runD495FnTypeImplOverlapTests(true);
     assert.equal(summary.failed, 0, `d495_fn_type_impl_overlap_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T26：D496 Trait 继承契约补齐方法级与 Trait 级常量泛型形参按位置重绑定（7 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T26 D496 Trait 继承契约补齐常量泛型形参按位置重绑定（改名/互换/Trait 级/else/阴影/单测，双端 + 32 位，7 项全绿）", () => {
+    const summary = runD496TraitConstParamRebindTests(true);
+    assert.equal(summary.failed, 0, `d496_trait_const_param_rebind_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 
