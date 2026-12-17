@@ -1,0 +1,19 @@
+// case: E0201-N90
+// spec: reference/08_ownership_and_borrowing.md §2（D454 / D502）：泛型 impl<T> 关联函数经具体别名以 own 移交后再使用原绑定报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct Bx<T> { pub v: T }
+
+impl<T> Bx<T> {
+  pub fn wrap(own x: T) -> Bx<T> { return Bx<T> { v: own x } }
+}
+
+type BS = Bx<StringBuf>
+
+pub fn bad() -> isize {
+  val s: StringBuf = StringBuf.from_str("hi")
+  val b: BS = BS.wrap(own s)
+  return b.v.len() + s.len()
+}

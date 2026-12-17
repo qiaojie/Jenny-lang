@@ -8,7 +8,7 @@ import type { CoreType, FnSig, ParamMode } from "../../core/types.ts";
 import type { BcArg, BcExpr } from "../borrow_cfg/ir.ts";
 import { isStrongGcCore } from "../gc/gc_ownership.ts";
 import { skip } from "../skip_audit.ts";
-import { autoDeref, GUARD_MUT, GUARD_READ, containsGuard, builtinSig, calleeClosureSig, hasCustomDrop, isExclusiveViewCore, peelNullable } from "../borrow_cfg/types.ts";
+import { autoDeref, GUARD_MUT, GUARD_READ, containsGuard, builtinSig, calleeClosureSig, hasCustomDrop, isExclusiveViewCore, peelNullable, resolveBcAssocOwner } from "../borrow_cfg/types.ts";
 import { emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved } from "../arena/index.ts";
 import { E0106, E0201, E0211, E0220, E0227, isWhole, type EvalExpr, type OwnershipCtx, arenaEmit, err, errGcView, gcInvolves, bindingMatchesLoan, isMutSliceExclusiveBuiltin, isViewTy, isMutDynTy, toDyn, fieldType, placeType, lookup, rootPath, ownMoves, notePlaceFailEdges, noteErasure, claimTemp, noteBuiltinDrops, tyOf, effTyOf, warnGuard, variantPayload } from "./context.ts";
 import { r4LocalsOf, arenaDomainLocksOfExpr, isFromArenaTrivialObj, absorbDest, callApply, guardSources } from "./origin.ts";
@@ -430,6 +430,22 @@ function checkCallModes(ctx: OwnershipCtx, evalExpr: EvalExpr, call: Extract<BcE
       // 接收者经 guard 而方法签名解析不出：接收者权限（mut self / own self）判不了，不能静默放行——记能力缺口（E34 门禁在被接受单元里要求为 0）
       if (target !== null && call.callee.kind === "field" && guardAccess(ctx, target, true) !== null) {
         skip("E0106-guard", "capability", `${call.span.file}:${call.span.startLine} [guard 接收者的方法签名解析不出，接收者权限未判]`);
+      }
+      // F1 / D502 失败关闭防线：静态类型头已解析成功（具 implId 或为已登记结构体/枚举/别名宿主）而关联函数签名仍取不到时不得静默放行
+      if (call.callee.kind === "opaque" && call.callee.path !== null && call.callee.path.length >= 2) {
+        const rawOwner = call.callee.path[call.callee.path.length - 2]!;
+        const resolvedOwner = resolveBcAssocOwner(ctx.in.model, rawOwner);
+        if (
+          call.implId !== undefined ||
+          ctx.in.model.structs.has(resolvedOwner) ||
+          ctx.in.model.enums.has(resolvedOwner)
+        ) {
+          skip(
+            "ownership/assoc-sig",
+            "capability",
+            `${call.span.file}:${call.span.startLine} [静态类型头 ${rawOwner}.${call.callee.path[call.callee.path.length - 1]!} 的关联函数签名解析不出，模态与视图流未判]`,
+          );
+        }
       }
       if (target !== null) evalExpr(target);
       noteUnknownSigOwnArgs(ctx, call.args);

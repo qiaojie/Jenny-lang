@@ -7,7 +7,8 @@
 // ============================================================================
 
 import { declKeyOf, parseTupleFieldIndex, pkgModKeyOf, STD_PKG_ID, stdMemIntrinsicOf } from "../../core/ast.ts";
-import { declKeyOfDecl, unameOfKey } from "../../sema/type_names.ts";
+import { declKeyOfDecl, nomName, unameOfKey } from "../../sema/type_names.ts";
+import { expandAliasWithMap } from "../../sema/type_subst.ts";
 import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
 import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
@@ -992,8 +993,39 @@ function modesEqual(a: FnSig, b: FnSig): boolean {
 }
 
 /**
+ * 展开静态路径头中的值类型别名（单级 / 多级嵌套 / 泛型别名 / 跨模块别名 / 切片与数组别名；关闭 F1 / D502）。
+ */
+export function resolveBcAssocOwner(model: BcModule, rawOwner: string): string {
+  const aliases = model.typeEnv?.typeAliases;
+  if (aliases === undefined || aliases.size === 0) return rawOwner;
+  const seen = new Set<string>();
+  let cur = rawOwner;
+  while (!seen.has(cur)) {
+    seen.add(cur);
+    const al = aliases.get(cur);
+    if (al === undefined || al.targets.length !== 1) return cur;
+    const expanded = expandAliasWithMap(al.targets[0]!, aliases, seen);
+    if (expanded.kind === "TypeName") {
+      cur = nomName(expanded);
+      continue;
+    }
+    if (expanded.kind === "TypeSlice") return expanded.mutable ? "mut []T" : "[]T";
+    if (expanded.kind === "TypeArray") return "[N]T";
+    return cur;
+  }
+  return cur;
+}
+
+function implIdMatches(bcImplId: string, declImplId: string): boolean {
+  if (bcImplId === declImplId) return true;
+  // decl_check 的 serPat 对 impl 类型形参带 `?` 前缀（`|Bx<?T>`），borrow_cfg 的 serCore 不带 `?`（`|Bx<T>`）
+  return bcImplId === declImplId.replace(/\?(?=[A-Za-z_])/g, "");
+}
+
+/**
  * 关联函数（无 self）的唯一或模态一致候选。
- * implId 对得上用它；对不上再退回唯一候选或模态序列相同的任一候选。
+ * 先经 resolveBcAssocOwner 展开宿主别名（含嵌套、泛型、跨模块别名）；implId 对得上用它（兜底全表按 implId 匹配非名义分桶），
+ * 对不上再退回唯一候选或模态序列相同的任一候选。
  * 模态不一致且没有 implId 时返回 null——调用点已经是 E0518，不再编一份空签名。
  */
 export function assocFnCandidate(
@@ -1002,15 +1034,24 @@ export function assocFnCandidate(
   member: string,
   implId: string | undefined,
 ): MethodSig | null {
+  const resolvedOwner = resolveBcAssocOwner(model, owner);
   const cands = [
-    ...(model.methodSigs.get(`${owner}.${member}`) ?? []),
+    ...(model.methodSigs.get(`${resolvedOwner}.${member}`) ?? []),
+    ...(resolvedOwner !== owner ? (model.methodSigs.get(`${owner}.${member}`) ?? []) : []),
     ...(model.methodSigs.get(`*.${member}`) ?? []),
   ].filter((ms) => !ms.viaDefault && !ms.sig.params.some((p) => p.isSelf));
-  if (cands.length === 0) return null;
   if (implId !== undefined) {
-    const hit = cands.find((ms) => ms.implId === implId && ms.member === member);
+    const hit = cands.find((ms) => implIdMatches(ms.implId, implId) && ms.member === member);
     if (hit !== undefined) return hit;
+    for (const list of model.methodSigs.values()) {
+      for (const ms of list) {
+        if (!ms.viaDefault && !ms.sig.params.some((p) => p.isSelf) && ms.member === member && implIdMatches(ms.implId, implId)) {
+          return ms;
+        }
+      }
+    }
   }
+  if (cands.length === 0) return null;
   if (cands.length === 1) return cands[0]!;
   if (cands.every((ms) => modesEqual(ms.sig, cands[0]!.sig))) return cands[0]!;
   return null;
@@ -1094,7 +1135,8 @@ function callSig(
     if (c.path.length >= 2) {
       const owner = c.path[c.path.length - 2]!;
       const member = c.path[c.path.length - 1]!;
-      const en = model.enums.get(owner);
+      const resolvedOwner = resolveBcAssocOwner(model, owner);
+      const en = model.enums.get(resolvedOwner) ?? model.enums.get(owner);
       if (en !== undefined && en.variants.some((v) => v.name === member)) {
         return { sig: { typeParams: [], params: [], ret: name(en.name) }, substEnv: new Map() };
       }

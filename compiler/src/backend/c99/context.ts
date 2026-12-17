@@ -55,6 +55,7 @@ import {
   AssocProjUnresolvedError,
   blueprintContractKey,
   buildAssocTypeIndex,
+  computeImplId,
   makeProjTraitLookup,
   mergeTraitDeclContracts,
   reduceTypeWithAssoc,
@@ -558,8 +559,8 @@ export class C99CodegenCtx {
   readonly constDecls = new Map<string, ConstDecl>();
   /** D494：结构体体内声明的关联常量（不含 impl 常量） */
   readonly structBodyConstDecls = new Map<string, ConstDecl>();
-  /** D494：固有 impl 关联常量按成员名分组（支持两不相交 impl 各自持有同名常量并按完整目标类型精确匹配） */
-  readonly implConstDecls = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl }[]>();
+  /** D494：固有 impl 关联常量按成员名分组（优先复用检查器写入的 implId，缺失时按完整目标类型精确匹配） */
+  readonly implConstDecls = new Map<string, { readonly impl: ImplDecl; readonly decl: ConstDecl; implId: string }[]>();
   readonly implDecls: ImplDecl[] = [];
   readonly methodsByOwner = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly traitKey: string | null }[]>();
   readonly blueprintContracts = new Map<string, FnDecl>();
@@ -859,8 +860,8 @@ export class C99CodegenCtx {
                 if (it.forType === null) {
                   const list = this.implConstDecls.get(m.name) ?? [];
                   const isImplSrc = !f.span.file.endsWith(".jni");
-                  if (isImplSrc) list.unshift({ impl: it, decl: m });
-                  else list.push({ impl: it, decl: m });
+                  if (isImplSrc) list.unshift({ impl: it, decl: m, implId: "" });
+                  else list.push({ impl: it, decl: m, implId: "" });
                   this.implConstDecls.set(m.name, list);
                 }
                 continue;
@@ -930,6 +931,17 @@ export class C99CodegenCtx {
       evalConstInt,
       targetPtrBytes: this.ptrBytes,
     };
+    const implIdOpts = {
+      typeAliases: this.typeAliases,
+      boundAliasCtx,
+      targetPtrBytes: this.ptrBytes,
+      evalConstInt,
+    } as const;
+    for (const list of this.implConstDecls.values()) {
+      for (const entry of list) {
+        entry.implId = computeImplId(entry.impl, implIdOpts);
+      }
+    }
 
     const resolveAssoc = (t: TypeName): TypeExpr | null =>
       tryResolveConcreteAssocProj(t, assocReduceCtx);

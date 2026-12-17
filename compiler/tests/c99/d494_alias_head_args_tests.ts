@@ -292,23 +292,40 @@ export function runD494AliasHeadArgsTests(quiet = false): D494TestSummary {
       writeFileSync(fOk, `${srcOk}\n`, "utf8");
       runDual64(tmp, cacheDir, "trait_assoc_dual", fOk, 303n);
 
-      const srcBad = [
+      const badConstSrc = [
         "trait Mark { fn m(self) -> i64 }",
         "struct Bx<T> { pub v: T }",
         "impl<T: Mark> Bx<T> {",
         "  pub const C: i64 = 10",
+        "}",
+        "type BB = Bx<bool>",
+        "fn main() -> i64 { return BB.C }",
+      ].join("\n");
+      const fBadConst = join(tmp, "bounded_impl_const_e0515.jn");
+      writeFileSync(fBadConst, `${badConstSrc}\n`, "utf8");
+      const preparedConst = prepareCheckedCoreProgram(fBadConst, { targetPtrBytes: 8 });
+      const constCodes = collectDiagCodes(preparedConst);
+      assert.ok(
+        constCodes.some((code) => code.startsWith("E0515")),
+        `bounded_impl_const_e0515: 期望报 E0515，实得：[${constCodes.join(", ")}]\n${formatCheckDiags(preparedConst)}`,
+      );
+
+      const badFnSrc = [
+        "trait Mark { fn m(self) -> i64 }",
+        "struct Bx<T> { pub v: T }",
+        "impl<T: Mark> Bx<T> {",
         "  pub fn tg() -> i64 { return 20 }",
         "}",
         "type BB = Bx<bool>",
-        "fn main() -> i64 { return BB.C + BB.tg() }",
+        "fn main() -> i64 { return BB.tg() }",
       ].join("\n");
-      const fBad = join(tmp, "bounded_impl_e0515.jn");
-      writeFileSync(fBad, `${srcBad}\n`, "utf8");
-      const prepared = prepareCheckedCoreProgram(fBad, { targetPtrBytes: 8 });
-      const codes = collectDiagCodes(prepared);
+      const fBadFn = join(tmp, "bounded_impl_fn_e0515.jn");
+      writeFileSync(fBadFn, `${badFnSrc}\n`, "utf8");
+      const preparedFn = prepareCheckedCoreProgram(fBadFn, { targetPtrBytes: 8 });
+      const fnCodes = collectDiagCodes(preparedFn);
       assert.ok(
-        codes.some((code) => code.startsWith("E0515")),
-        `bounded_impl_e0515: 期望报 E0515，实得：[${codes.join(", ")}]\n${formatCheckDiags(prepared)}`,
+        fnCodes.some((code) => code.startsWith("E0515")),
+        `bounded_impl_fn_e0515: 期望报 E0515，实得：[${fnCodes.join(", ")}]\n${formatCheckDiags(preparedFn)}`,
       );
     });
 
@@ -508,6 +525,97 @@ export function runD494AliasHeadArgsTests(quiet = false): D494TestSummary {
           `${c.tag}: 期望报 E0339，实得：[${codes.join(", ")}]\n${formatCheckDiags(prepared)}`,
         );
       }
+    });
+
+    // -----------------------------------------------------------------------
+    // 8. 返工 F2 + D504：两不相交 impl 同名静态/实例 const fn（双序）经别名与实例求值（双端 + 32 位）
+    // -----------------------------------------------------------------------
+    runCase("8 返工 F2/D504：两不相交 impl 同名静态/实例 const fn（双序）CTFE 与数组长度双端一致", () => {
+      const makeConstFnSrc = (rev: boolean): string => {
+        const implBool = [
+          "impl Bx<bool> {",
+          "  pub const fn cf() -> isize { return 2 }",
+          "  pub const fn m(self) -> i64 { return 11 }",
+          "}",
+        ];
+        const implI64 = [
+          "impl Bx<i64> {",
+          "  pub const fn cf() -> isize { return 3 }",
+          "  pub const fn m(self) -> i64 { return 22 }",
+          "}",
+        ];
+        return [
+          "struct Bx<T> { pub v: T }",
+          ...(rev ? [...implI64, ...implBool] : [...implBool, ...implI64]),
+          "type BB = Bx<bool>",
+          "type BI = Bx<i64>",
+          "const K1: isize = BB.cf()",
+          "const K2: isize = BI.cf()",
+          "const M1: i64 = Bx<bool> { v: true }.m()",
+          "const M2: i64 = Bx<i64> { v: 7 }.m()",
+          "fn main() -> i64 {",
+          "  val a: [BB.cf()]i64 = [1, 2]",
+          "  val b: [BI.cf()]i64 = [3, 4, 5]",
+          "  val c1: i64 = const { Bx<bool> { v: false }.m() }",
+          "  val c2: i64 = const { Bx<i64> { v: 9 }.m() }",
+          "  assert(K1 == 2 && K2 == 3 && M1 == 11 && M2 == 22 && c1 == 11 && c2 == 22)",
+          "  return K1.as<i64>() * 10 + K2.as<i64>() + M1 + M2 + c1 + c2 + a[1] + b[2]",
+          "}",
+        ].join("\n");
+      };
+      // K1*10+K2 = 23, M1+M2 = 33, c1+c2 = 33, a[1]+b[2] = 7 => 96
+      for (const rev of [false, true]) {
+        const tag = rev ? "constfn_disjoint_rev" : "constfn_disjoint";
+        const f = join(tmp, `${tag}.jn`);
+        writeFileSync(f, `${makeConstFnSrc(rev)}\n`, "utf8");
+        runDual64(tmp, cacheDir, tag, f, 96n);
+        checkAndGenC99(f, 4, "main");
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 9. 返工 F3 + V6：泛型别名头读具体 impl 常量（C01/C03/H07/H08 双序双端 + 不可合一 E0339）
+    // -----------------------------------------------------------------------
+    runCase("9 返工 F3/V6：泛型别名头常量复用 implId（C01/C03/H07/H08 双序双端）+ 不可合一报 E0339", () => {
+      const makeGaliasConstSrc = (rev: boolean): string => {
+        const pairI = "impl Pair<i64, bool> { pub const C: i64 = 11 }";
+        const pairB = "impl Pair<bool, bool> { pub const C: i64 = 22 }";
+        return [
+          "struct Pair<A, B> { pub a: A, pub b: B }",
+          ...(rev ? [pairB, pairI] : [pairI, pairB]),
+          "type IntPair<T> = Pair<i64, T>",
+          "struct Bx<T> { pub v: T }",
+          "impl Bx<i64> { pub const C: i64 = 33 }",
+          "type My<T> = Bx<T>",
+          "fn main() -> i64 {",
+          "  assert(IntPair.C == 11)",
+          "  assert(My.C == 33)",
+          "  return IntPair.C + My.C",
+          "}",
+        ].join("\n");
+      };
+      for (const rev of [false, true]) {
+        const tag = rev ? "galias_const_rev" : "galias_const";
+        const f = join(tmp, `${tag}.jn`);
+        writeFileSync(f, `${makeGaliasConstSrc(rev)}\n`, "utf8");
+        runDual64(tmp, cacheDir, tag, f, 44n);
+        checkAndGenC99(f, 4, "main");
+      }
+
+      const badGaliasSrc = [
+        "struct Pair<A, B> { pub a: A, pub b: B }",
+        "impl Pair<bool, bool> { pub const C: i64 = 22 }",
+        "type IntPair<T> = Pair<i64, T>",
+        "fn main() -> i64 { return IntPair.C }",
+      ].join("\n");
+      const fBad = join(tmp, "galias_const_mismatch_e0339.jn");
+      writeFileSync(fBad, `${badGaliasSrc}\n`, "utf8");
+      const preparedBad = prepareCheckedCoreProgram(fBad, { targetPtrBytes: 8 });
+      const badCodes = collectDiagCodes(preparedBad);
+      assert.ok(
+        badCodes.some((code) => code.startsWith("E0339")),
+        `galias_const_mismatch_e0339: 期望报 E0339，实得：[${badCodes.join(", ")}]\n${formatCheckDiags(preparedBad)}`,
+      );
     });
   } finally {
     rmSync(tmp, { recursive: true, force: true });

@@ -185,8 +185,8 @@ export function emitFieldExpr(
       return { expr: `((uint8_t)${tag}u)`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
     }
     // 关联常量 Struct.CONST / Enum.CONST / 固有 impl 关联常量（含经类型别名访问，关闭 D494）：
-    // 先按展开后的完整目标类型精确匹配 implConstDecls（区分不相交 impl<i64> vs impl<bool> 并为泛型 impl<T> 绑定类型环境）；
-    // 具参目标未命中时只查结构体体常量，严禁回退扁平 constDecls 误选不匹配的 impl
+    // 优先使用检查器写入的 e.inst.call.implId 直接选定唯一 impl 实体，不再独立重选；
+    // 仅当缺失 implId 注解时回退按展开后的完整目标类型精确匹配 implConstDecls
     const implConstCands = ctx.implConstDecls.get(e.name) ?? [];
     if (implConstCands.length > 0) {
       const matchOpts = {
@@ -195,24 +195,40 @@ export function emitFieldExpr(
         evalConstInt: ctx.query.evalConstInt,
         strictMatch: true,
       } as const;
-      const strictHit = pickMatchingImplDecl(implConstCands, resolvedHead, matchOpts);
+      const annotatedImplId = e.inst?.call?.implId;
+      const strictHit =
+        (annotatedImplId !== undefined
+          ? implConstCands.find((c) => c.implId === annotatedImplId)
+          : undefined) ??
+        pickMatchingImplDecl(implConstCands, resolvedHead, matchOpts);
       if (strictHit !== undefined) {
         if (strictHit.decl.constVal !== undefined) {
           return emitConstValC99(ctx, strictHit.decl.constVal, strictHit.decl.type, e.span);
         }
         const implEnv = new Map<string, TypeExpr>();
         if (strictHit.impl.typeParams.length > 0) {
-          const targetPat = resolveImplTargetType(strictHit.impl, ctx.typeAliases);
-          matchImplTargetPattern(
-            targetPat,
-            resolvedHead,
-            new Set(strictHit.impl.typeParams.map((tp) => tp.name)),
-            implEnv,
-            matchOpts,
-          );
+          const annotatedArgs = e.inst?.call?.implArgs ?? [];
+          if (annotatedArgs.length === strictHit.impl.typeParams.length) {
+            for (let i = 0; i < strictHit.impl.typeParams.length; i++) {
+              implEnv.set(strictHit.impl.typeParams[i]!.name, annotatedArgs[i]!);
+            }
+          } else {
+            const targetPat = resolveImplTargetType(strictHit.impl, ctx.typeAliases);
+            matchImplTargetPattern(
+              targetPat,
+              resolvedHead,
+              new Set(strictHit.impl.typeParams.map((tp) => tp.name)),
+              implEnv,
+              matchOpts,
+            );
+          }
         }
+        const selfForConst =
+          annotatedImplId !== undefined && strictHit.impl.typeParams.length === 0
+            ? resolveImplTargetType(strictHit.impl, ctx.typeAliases)
+            : resolvedHead;
         return ctx.withSubstScope(
-          { typeEnv: implEnv, typeParams: strictHit.impl.typeParams, selfType: resolvedHead, traitKey: null },
+          { typeEnv: implEnv, typeParams: strictHit.impl.typeParams, selfType: selfForConst, traitKey: null },
           () => ctx.emitOps.emitExpr(ctx, strictHit.decl.value, ctx.substType(strictHit.decl.type), true),
         );
       }

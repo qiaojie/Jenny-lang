@@ -121,6 +121,8 @@ export interface DeclIndex {
   readonly constMethodBodies: ReadonlyMap<string, FnDecl>;
   /** S3-Spin-3：固有 impl const fn 对应的外层 ImplDecl（用于泛型 impl<T> 调用点代入） */
   readonly constMethodImpls: ReadonlyMap<string, ImplDecl>;
+  /** F2 / D504：固有 impl const fn 实现体按方法名分组列表（供完整目标类型精确选 impl） */
+  readonly implConstMethods: ReadonlyMap<string, readonly { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>;
   /** S3-Spin-3：跨模块依赖 .jn 私有 const 声明表（仅在求值该依赖模块 const fn 体时按 DeclKey 查找，不泄漏到 idx.constDecls） */
   readonly constPrivateConsts: ReadonlyMap<string, ConstDecl>;
   /** S3-Spin-3：合并 .jni 与 .jn 的结构体 invariant 表达式表（键为结构体唯一名） */
@@ -186,6 +188,7 @@ export function buildIndex(
   const constFnBodies = new Map<string, FnDecl>();
   const constMethodBodies = new Map<string, FnDecl>();
   const constMethodImpls = new Map<string, ImplDecl>();
+  const implConstMethods = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl; readonly hostKey: string }[]>();
   const constPrivateConsts = new Map<string, ConstDecl>();
   const mergedStructInvariants = new Map<string, Expr[]>();
   const constPrivateStructs = new Map<string, StructDecl>();
@@ -257,6 +260,7 @@ export function buildIndex(
     constFnBodies,
     constMethodBodies,
     constMethodImpls,
+    implConstMethods,
     constPrivateConsts,
     mergedStructInvariants,
     constPrivateStructs,
@@ -456,6 +460,9 @@ export function buildIndex(
                 constMethodBodies.set(mk, m);
                 constMethodImpls.set(mk, d);
               }
+              const list = implConstMethods.get(m.name) ?? [];
+              list.push({ impl: d, fn: m, hostKey: owner });
+              implConstMethods.set(m.name, list);
             } else if (m.kind === "ConstDecl" && isExtraImpl) {
               const mk = `${owner}.${m.name}`;
               if (!constPrivateConsts.has(mk)) constPrivateConsts.set(mk, m);
@@ -596,27 +603,11 @@ export function buildIndex(
     for (const h of collectUserEqHeadsFromProviders(providerRows).explicitEqHeads) {
       idx.explicitEq.add(h);
     }
-    // 配对 .jni/.jn 同一 impl 的关联常量去重：.jn 优先，避免配对蓝图重复登记进 implConsts 误触 E0518
-    const jnImplConsts = new Set<string>();
-    for (const row of providerRows) {
-      const e = row.entity;
-      if (e.malformed !== null || isJniEnt(e)) continue;
-      const pk = pairKeyOf(e);
-      for (const m of e.decl.members) {
-        if (m.kind === "ConstDecl") jnImplConsts.add(`${pk}|${m.name}`);
-      }
-    }
-    const seenJniImplConsts = new Set<string>();
     for (const row of providerRows) {
       const e = row.entity;
       if (e.malformed !== null) continue; // P-24：非法目标 impl 不注册提供者（声明处 E0516 收口）
-      const pk = pairKeyOf(e);
-      const isBp = isJniEnt(e);
       for (const m of e.decl.members) {
         if (m.kind === "ConstDecl") {
-          const ck = `${pk}|${m.name}`;
-          if (isBp && (jnImplConsts.has(ck) || seenJniImplConsts.has(ck))) continue;
-          if (isBp) seenJniImplConsts.add(ck);
           const l = idx.implConsts.get(m.name) ?? [];
           l.push({ entity: e, decl: m });
           idx.implConsts.set(m.name, l);

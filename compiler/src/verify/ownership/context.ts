@@ -14,7 +14,7 @@ import { expandSurfaceTypeAlias, toCoreType } from "../borrow_cfg/build.ts";
 import { exprCrossesGcEdge, exprInvolvesGc } from "../gc/gc_ownership.ts";
 import { skip } from "../skip_audit.ts";
 import { displayName, fullForm } from "../../sema/type_names.ts";
-import { type ViewScope, autoDeref, builtinSig, elemType, fieldType as coreFieldType, hasUnknown, isAssocProjName, isExclusiveViewCore, isView, peelNullable, selectOperator, storageClass, type TypeEnv, type Storage } from "../borrow_cfg/types.ts";
+import { type ViewScope, autoDeref, builtinSig, elemType, fieldType as coreFieldType, hasUnknown, isAssocProjName, isExclusiveViewCore, isView, peelNullable, resolveBcAssocOwner, selectOperator, storageClass, type TypeEnv, type Storage } from "../borrow_cfg/types.ts";
 import type { ArenaDomainSource } from "../arena/index.ts";
 
 export type SemaCode =
@@ -1283,6 +1283,7 @@ export function variantPayload(ctx: OwnershipCtx, callee: BcExpr): readonly (Cor
     variantName = callee.name;
   }
   if (enumName === undefined) return null;
-  const v = ctx.in.model.enums.get(enumName)?.variants.find((x) => x.name === variantName);
+  const resolvedEnum = resolveBcAssocOwner(ctx.in.model, enumName);
+  const v = (ctx.in.model.enums.get(resolvedEnum) ?? ctx.in.model.enums.get(enumName))?.variants.find((x) => x.name === variantName);
   return v === undefined ? null : v.payload;
 }

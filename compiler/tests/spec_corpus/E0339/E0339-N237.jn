@@ -1,0 +1,20 @@
+// case: E0339-N237
+// spec: R03 §1.5 IT-5（D494 返工反例：泛型别名头关联常量不可合一）：部分特化泛型别名 IntPair<T> = Pair<i64, T> 读 IntPair.C，仅有 impl Pair<bool, bool> 时目标不合一报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Pair<A, B> {
+  pub a: A,
+  pub b: B,
+}
+
+impl Pair<bool, bool> {
+  pub const C: i64 = 22
+}
+
+type IntPair<T> = Pair<i64, T>
+
+pub fn bad() -> i64 {
+  return IntPair.C
+}

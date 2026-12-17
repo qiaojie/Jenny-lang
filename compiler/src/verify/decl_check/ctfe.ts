@@ -10,6 +10,7 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  lastTypeArgs,
   NON_CHILD_KEYS,
   typeChildren,
 } from "../../core/ast.ts";
@@ -35,14 +36,16 @@ import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
 import {
   concreteAssocProjDeclSegs,
   concreteAssocProjHostName,
+  expandAliasWithMap,
   intLitValue,
   isAbstractAssocProj,
+  pickMatchingImplDecl,
   resolveImplTargetType,
   substTypeParamsStatic,
 } from "../../sema/type_subst.ts";
 import { SCALARS, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { implIdOf } from "./impl_pat.ts";
-import { resolveAssocChain, resolveStaticAssocConst } from "./decl_index.ts";
+import { pickProvider, resolveAssocChain, resolveStaticAssocConst } from "./decl_index.ts";
 import {
   expandTypeAlias,
   type ConstVal,
@@ -298,9 +301,55 @@ function makeDeclConstEvalEnv(
       }
       return null;
     },
-    lookupConstMethod: (hostKey, methodName) => {
+    lookupConstMethod: (hostKey, methodName, hostType) => {
       const effHost = resolveConstHostAlias(hostKey, dc.in.idx.typeAliases);
       const uHost = unameOfKey(effHost);
+      const implList = dc.in.idx.implConstMethods.get(methodName) ?? [];
+      if (hostType !== null && hostType !== undefined) {
+        const exactTy = expandAliasWithMap(hostType, dc.in.idx.typeAliases);
+        const matched = pickMatchingImplDecl(implList, exactTy, {
+          typeAliases: dc.in.idx.typeAliases,
+          targetPtrBytes: pb,
+          evalConstInt: dc.in.idx.typeQueryContext.evalConstInt,
+          strictMatch: true,
+        });
+        if (matched !== undefined) {
+          return {
+            cycleKey: `method:${matched.hostKey}#${methodName}@${matched.impl.span.startLine}`,
+            decl: matched.fn,
+            isConst: true,
+            hostKey: matched.hostKey,
+            implTypeParams: matched.impl.typeParams,
+          };
+        }
+        const provHit = pickProvider(dc.in.idx, { kind: "member", name: methodName }, exactTy);
+        if (provHit !== null) {
+          const ent = provHit.prov.entity;
+          return {
+            cycleKey: `method:${implIdOf(ent)}#${methodName}`,
+            decl: provHit.prov.fn,
+            isConst: ent.trait === null && provHit.prov.fn.isConst === true,
+            hostKey: uHost,
+            implTypeParams: ent.trait === null ? ent.decl.typeParams : undefined,
+          };
+        }
+        const isInstantiated = exactTy.kind !== "TypeName" || lastTypeArgs(exactTy).length > 0;
+        if (isInstantiated) return null;
+      } else if (implList.length > 0) {
+        const hostEntries = implList.filter((x) => x.hostKey === uHost || x.hostKey === effHost);
+        const bodyDecls = new Set(hostEntries.map((x) => x.impl));
+        if (bodyDecls.size > 1) return null;
+        if (hostEntries.length >= 1) {
+          const hit = hostEntries[0]!;
+          return {
+            cycleKey: `method:${hit.hostKey}#${methodName}@${hit.impl.span.startLine}`,
+            decl: hit.fn,
+            isConst: true,
+            hostKey: hit.hostKey,
+            implTypeParams: hit.impl.typeParams,
+          };
+        }
+      }
       const mk = `${uHost}.${methodName}`;
       const bodyM = dc.in.idx.constMethodBodies.get(mk) ?? dc.in.idx.constMethodBodies.get(`${effHost}.${methodName}`);
       if (bodyM !== undefined) {
