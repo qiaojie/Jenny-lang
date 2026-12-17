@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261216-d494-alias-head-args.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261216-baseline-d494-d495-d496
-- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：c8739a26
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
-- 耗时拆解：总 7h21m（Agent 5h3m + 测试 2h17m）；消耗：agy 3.49M · claude 9.55M ($12.55)
+- 工作分支：orch/T-20261216-d494-alias-head-args；最新提交：a2c64030
+- 当前阶段：MERGED（已并入 develop）；返工 3 次；预检重试 0 次；第 0 步退回 0 次；基线分流 1 次
+- 耗时拆解：总 7h28m（Agent 5h7m + 测试 2h21m）；消耗：agy 3.49M · claude 11.05M ($13.29)
 
 ## 状态迁移
 
@@ -28,6 +28,7 @@
 | 2026-12-17 18:45:40 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 3 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现已用 258 格探针核对正确、无健全性缺陷，只缺三处测试锁和一处文字更正，返工条目已写明用例形态、期望码与变红条件，不需要改 compiler/src。） |
 | 2026-12-17 19:10:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c1f838c3 |
 | 2026-12-17 19:11:09 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261216-d494-alias-head-args |
+| 2026-12-17 19:18:20 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（1bc3a88f，未推送） |
 
 ## 主控实测
 
@@ -35,13 +36,13 @@
 - verify：通过 @4e3c3728（第 1 次，1274.4s；regress 52/52）
 - 预检分步耗时：preflight 16s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 52/52（复用 4e3c3728）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m12s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 3m38s · fuzz --gc-fault 38s；合计 6m33s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 2m11s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 51s · fuzz --gc-fault 23s；合计 3m27s
 - patch_census：| 合计 | 108 | 45 | 7 | 214 | 173 | 39 | 13 |
 - impact_scan：可比 7298 个，预测外 0 处
-- fuzz：种子 862887005，健全性缺陷 0/0
-- fuzz_gc_fault：种子 862887006，健全性缺陷 0/0
-- regress --full --fast：52/52（全量复用 PREFLIGHT 在 b6698a75 上的实测；E16x --full --fast 本次实跑通过）
+- fuzz：种子 862887007，健全性缺陷 0/0
+- fuzz_gc_fault：种子 862887008，健全性缺陷 0/0
+- regress --full --fast：52/52（全量复用 PREFLIGHT 在 4e3c3728 上的实测；E16x --full --fast 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -55,6 +56,11 @@
 - borrow_cfg/build.ts 内置的 implIdFor 活体一致守卫已覆盖全量 3720 单元并在返工中自动捕获修正了 TypeDyn 键格式差异（E0513-N15.jn）。
 - 启用失配 implId 必报 E0348 后，impact_scan 暴露模块限定常量/单元变体调用 self 实例方法在 borrow_cfg 降为 opaque 路径的问题，已在 borrow_cfg/types.ts#builtinSig 按精确 implId 补全命中并清零影响扫描意外变化。
 - 本轮仅补测试锁与文字更正，未修改 compiler/src 源码与台账文件（D494/D454/D502/D504/D506/D507 维持待验收）。
+- 关闭台账 D494、D454、D502、D504、D506、D507，修法性质均为根本，没有补丁和临时措施。
+- 仍开放的基线既有条目 D503、D505、D508、D509、D510、D511 与本单根因独立，均不是健全性缺陷，待后续排期。
+- 合入后一些以前零诊断的错误程序会开始报错：经别名头或模块限定常量接收者漏写 own / mut、移交后再用、返回视图逃逸。
+- 有多个 impl 时，省略类型实参的构造直接调用 const fn 由静默取值改为报 E0355，诊断文案与实际原因不符，已记在 D508。
+- docs/plan/todo.md 中对应待办是覆盖 D494、D495、D496 三单的整批一行，本单没有单独的行，所以未勾选，待批次收尾时处理。
 
 ## 流程摩擦
 
