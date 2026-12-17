@@ -1464,6 +1464,20 @@ export function builtinSig(
       const member = c.path[c.path.length - 1]!;
       const as = assocFnCandidate(model, owner, member, e.implId);
       if (as !== null) return { sig: as.sig, builtin: null, substEnv: new Map() };
+      if (e.implId !== undefined) {
+        // 模块限定常量/单元变体接收者上的实例方法调用（如 lib.TAU.half()、lib.Mode.Fast.code()）在 borrow_cfg 中降为 opaque 路径；
+        // 按检查器写入的精确 implId 命中对应 self 方法（仍严格全等匹配，绝不退回他 impl）
+        let defaultHit: MethodSig | null = null;
+        for (const list of model.methodSigs.values()) {
+          for (const ms of list) {
+            if (ms.member === member && ms.implId === e.implId && ms.sig.params[0]?.isSelf === true) {
+              if (!ms.viaDefault) return { sig: ms.sig, builtin: null, substEnv: new Map() };
+              if (defaultHit === null) defaultHit = ms;
+            }
+          }
+        }
+        if (defaultHit !== null) return { sig: defaultHit.sig, builtin: null, substEnv: new Map() };
+      }
       const bs = boundMethodSig(model, env, owner, member);
       if (bs !== null) return { sig: bs, builtin: null, substEnv: new Map([["Self", name(owner)]]) };
     }
