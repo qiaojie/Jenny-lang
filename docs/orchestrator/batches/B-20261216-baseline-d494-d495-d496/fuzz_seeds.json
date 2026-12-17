@@ -1,13 +1,28 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261216-baseline-d494-d495-d496",
-  "seed_range": [862887000, 862888000],
+  "seed_range": [
+    862887000,
+    862888000
+  ],
   "allocations": [
     {
       "seed": 862887000,
       "task_id": "T-20261216-d494-alias-head-args",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-17T02:56:00Z"
+    },
+    {
+      "seed": 862887001,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T03:55:08.260Z"
+    },
+    {
+      "seed": 862887002,
+      "task_id": "T-20261216-d494-alias-head-args",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-17T03:56:13.013Z"
     }
   ]
 }
