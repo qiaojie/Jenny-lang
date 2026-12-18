@@ -4308,3 +4308,1048 @@ fn k<T: It>(x: T) -> T.Item { return x.get() }
 fn main() { val p: P = P { v: 1 }
   assert(k(p) == 42)
   assert(z(p)) }
+=== U01 | ok | 同程序内外并存：依赖先比较外层结构（取私有 ==），app 再比较（按字段）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: Q, b: Q) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+pub fn inner(a: Q, b: Q) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, Q, inner}
+fn main() { val a: Q = Q { p: P { v: 1 } }
+  val b: Q = Q { p: P { v: 1 } }
+  val x: bool = inner(a, b)
+  assert(!x)
+  assert(a == b) }
+=== U02 | ok | U01 反序：app 先比较外层结构，依赖后比较，登记去重不得吞掉依赖内的私有 ==
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: Q, b: Q) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+pub fn inner(a: Q, b: Q) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, Q, inner}
+fn outer(a: Q, b: Q) -> bool { return a == b }
+fn main() { val a: Q = Q { p: P { v: 1 } }
+  val b: Q = Q { p: P { v: 1 } }
+  assert(outer(a, b))
+  assert(!inner(a, b)) }
+=== U03 | ok | 容器内比较：依赖私有 == 恒假，app 比较可空、元组、数组、枚举载荷、嵌套两层
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+struct Q { p: P }
+struct R { q: Q }
+enum E { A(P), B }
+fn mk() -> P { return P { v: 1 } }
+fn main() { val n1: P? = mk()
+  val n2: P? = mk()
+  assert(n1 == n2)
+  assert((mk(), 1) == (mk(), 1))
+  val a1: [2]P = [mk(), mk()]
+  val a2: [2]P = [mk(), mk()]
+  assert(a1 == a2)
+  assert(E.A(mk()) == E.A(mk()))
+  assert(R { q: Q { p: mk() } } == R { q: Q { p: mk() } })
+  assert(!(mk() != mk())) }
+=== U04 | ok | 同包另一模块比较：私有 == 在包内可见，双端一致
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+struct Q { p: P }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn main() { val a: P = P { v: 1 }
+  val b: P = P { v: 1 }
+  val d: bool = a == b
+  val g: bool = same(a, b)
+  val o: bool = Q { p: P { v: 1 } } == Q { p: P { v: 1 } }
+  assert(d == g)
+  assert(g == o) }
+=== U05 | ok | 本模块私有 == 恒假：直接、泛型、外层结构、可空、元组都取它
+--- main.jn
+module pk.main
+struct P { v: i64 }
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+struct Q { p: P }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn mk() -> P { return P { v: 1 } }
+fn main() { assert(!(mk() == mk()))
+  assert(!same(mk(), mk()))
+  assert(!(Q { p: mk() } == Q { p: mk() }))
+  assert(!((mk(), 1) == (mk(), 1))) }
+=== U06 | ok | 本模块私有 == 恒真，经 std 切片泛型 contains 比较
+--- main.jn
+module pk.main
+import std.slice.{SliceEqExt}
+struct P { v: i64 }
+impl P { @operator("==") fn same(self, o: P) -> bool { return true } }
+fn main() { val a: [2]P = [P { v: 1 }, P { v: 2 }]
+  assert(a[0..2].contains(P { v: 9 })) }
+=== U07 | ok | 依赖泛型函数 eqv<T: Eq> 实例化为 app 类型，app 私有 == 恒真
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub fn eqv<T: Eq>(a: T, b: T) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+pub fn eqv<T: Eq>(a: T, b: T) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{eqv}
+struct L { v: i64 }
+impl L { @operator("==") fn same(self, o: L) -> bool { return true } }
+fn main() { assert(eqv(L { v: 1 }, L { v: 2 }))
+  assert(L { v: 1 } == L { v: 2 }) }
+=== U08 | ok | 依赖私有泛型 impl<T> W<T> 的 == 恒假，app 比较 W<i64> 与外层
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+impl<T> W<T> { @operator("==") fn same(self, o: W<T>) -> bool { return false } }
+--- app/main.jn
+module app.main
+import d.bx.{W}
+struct Q { p: W<i64> }
+fn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 })
+  assert(Q { p: W<i64> { v: 1 } } == Q { p: W<i64> { v: 1 } }) }
+=== U09 | E0339,E0515 | 依赖私有 cmp 签名正确但跨包不可见，app 不得当作已实现 Ord
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn cmp(self, o: P) -> Ordering { return o.v.cmp(self.v) } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn lt<T: Ord>(a: T, b: T) -> bool { return a < b }
+fn main() { val a: P = P { v: 1 }
+  val b: P = P { v: 2 }
+  assert(a < b)
+  assert(lt(a, b)) }
+=== U10 | ok | 两包同名 trait：依赖内被私有方法覆盖，app 的同名 trait 走默认体，泛型与 dyn 各取各的
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hid(self) -> i64 { return 5 } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait My { fn hid(self) -> i64 { return 42 } }
+impl My for bx.P {}
+pub fn dg(p: bx.P) -> i64
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+pub fn dg(p: bx.P) -> i64 { return g(p) * 11 }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{dg}
+trait My { fn hid(self) -> i64 { return 7 } }
+impl My for P {}
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn h(x: dyn My) -> i64 { return x.hid() }
+fn main() { val p: P = P { v: 1 }
+  assert(g(p) == 7)
+  assert(h(p) == 7)
+  assert(dg(p) == 55)
+  assert(g(p) + h(p) == 14) }
+=== U11 | ok | U10 反序：先走依赖内的覆盖，再走 app 默认体
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hid(self) -> i64 { return 5 } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait My { fn hid(self) -> i64 { return 42 } }
+impl My for bx.P {}
+pub fn g<T: My>(x: T) -> i64
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+pub fn g<T: My>(x: T) -> i64 { return x.hid() }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2
+trait My { fn hid(self) -> i64 { return 7 } }
+impl My for P {}
+fn k<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { val p: P = P { v: 1 }
+  assert(c2.g(p) == 5)
+  assert(k(p) == 7)
+  assert(c2.g(p) == 5) }
+=== U12 | ok | 覆盖者是泛型方法：依赖内 hid<U>，同一程序两种实参
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hid<U>(self, u: U) -> U { return u } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait My { fn hid<U>(self, u: U) -> U }
+impl My for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{My}
+fn g<T: My>(x: T) -> i64 { val b: bool = x.hid(true)
+  val n: i64 = x.hid(6)
+  if b { return n + 3 }
+  return 0 }
+fn main() { assert(g(P { v: 1 }) == 9) }
+=== U13 | E0202 | H2 经 dyn：依赖内私有 view 返回 self 视图，app 经 dyn 取视图后 drop
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub s: String }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn view(self) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl View for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{View}
+fn h(x: dyn View) -> str { return x.view() }
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = h(p)
+  drop p
+  assert(v.len() == 3) }
+=== U14 | E0202,E0204 | H2 经默认体自调：two 默认体调 view，依赖内私有 view 返回 self 视图
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub s: String }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn view(self) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait View { fn view(self) -> str { return "lit" }
+  fn two(self) -> str { return self.view() } }
+impl View for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{View}
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = p.two()
+  drop p
+  assert(v.len() == 3) }
+=== U15 | E0202 | H2 泛型类型：私有 impl<T> W<T> 覆盖依赖内 impl<T> View for W<T>
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub s: String, pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+impl<T> W<T> { fn view(self) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl<T> View for bx.W<T> {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{W}
+import d.c2.{View}
+fn main() { var p: W<i64> = W<i64> { s: "abc".to_string(), v: 1 }
+  val v: str = p.view()
+  drop p
+  assert(v.len() == 3) }
+=== U16 | E0202 | H2 别名目标：盖章写在别名上
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub s: String }
+pub type AP = P
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn view(self) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl View for bx.AP {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{View}
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = p.view()
+  drop p
+  assert(v.len() == 3) }
+=== U18 | E0202 | H2 算符：私有 @operator("[]") 返回 self 视图，默认体返回字面量
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub s: String }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("[]") fn at(self, i: i64) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait At { @operator("[]") fn at(self, i: i64) -> str { return "lit" } }
+impl At for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{At}
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = p[1]
+  drop p
+  assert(v.len() == 3) }
+=== U19 | known:观察 | H2 三包链：base 内盖章加私有覆盖，dep 转手公开函数，app 用视图
+--- base/bx.jni
+```jenny_decl
+module base.bx
+pub struct P { pub s: String }
+```
+--- base/bx.jn
+module base.bx
+impl P { fn view(self) -> str { return self.s.as_str() } }
+--- base/c2.jni
+```jenny_decl
+module base.c2
+import base.bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl View for bx.P {}
+```
+--- base/c2.jn
+module base.c2
+import base.bx
+--- dep/m.jni
+```jenny_decl
+module dep.m
+import b.bx
+pub fn mk() -> bx.P
+pub fn h(p: bx.P) -> str
+pub fn bad() -> void
+```
+--- dep/m.jn
+module dep.m
+import b.bx
+import b.c2.{View}
+pub fn mk() -> bx.P { return bx.P { s: "abc".to_string() } }
+pub fn h(p: bx.P) -> str { return p.view() }
+pub fn bad() -> void { var p: bx.P = mk()
+  val v: str = h(p)
+  drop p
+  assert(v.len() == 3) }
+--- app/main.jn
+module app.main
+import d.m.{bad}
+fn main() { bad() }
+=== U20 | ok | 三包链取值：base 内覆盖得 5，dep 的同名 trait 在 base 类型上走默认体得 42
+--- base/bx.jni
+```jenny_decl
+module base.bx
+pub struct P { pub v: i64 }
+```
+--- base/bx.jn
+module base.bx
+impl P { fn hid(self) -> i64 { return 5 } }
+--- base/c2.jni
+```jenny_decl
+module base.c2
+import base.bx
+pub trait My { fn hid(self) -> i64 { return 1 } }
+impl My for bx.P {}
+pub fn g<T: My>(x: T) -> i64
+```
+--- base/c2.jn
+module base.c2
+import base.bx
+pub fn g<T: My>(x: T) -> i64 { return x.hid() }
+--- dep/m.jni
+```jenny_decl
+module dep.m
+import b.bx
+pub trait My { fn hid(self) -> i64 { return 42 } }
+impl My for bx.P {}
+pub fn mk() -> bx.P
+pub fn a(p: bx.P) -> i64
+pub fn z(p: bx.P) -> i64
+pub fn a0() -> i64
+```
+--- dep/m.jn
+module dep.m
+import b.bx
+import b.c2
+pub fn mk() -> bx.P { return bx.P { v: 1 } }
+pub fn a(p: bx.P) -> i64 { return c2.g(p) }
+fn k<T: My>(x: T) -> i64 { return x.hid() }
+pub fn z(p: bx.P) -> i64 { return k(p) }
+pub fn a0() -> i64 { val p: bx.P = mk()
+  return a(p) * 100 + z(p) }
+--- app/main.jn
+module app.main
+import d.m.{a0}
+fn main() { assert(a0() == 542) }
+=== U21 | ok | 不误拒：依赖两个模块有同名类型 P，另一个 P 的私有同名方法签名不同
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+--- dep/c3.jni
+```jenny_decl
+module dep.c3
+pub struct P { pub w: bool }
+```
+--- dep/c3.jn
+module dep.c3
+impl P { fn hid(self) -> bool { return self.w } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait My { fn hid(self) -> i64 { return 42 } }
+impl My for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{My}
+fn main() { val p: P = P { v: 1 }
+  assert(p.hid() == 42) }
+=== U22 | ok | 不误拒：app 本地类型与依赖类型同名，依赖私有方法不得覆盖 app 的盖章
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+pub trait My { fn hid(self) -> i64 { return 42 } }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hid(self) -> bool { return true } }
+--- app/main.jn
+module app.main
+import d.bx.{My}
+struct P { v: i64 }
+impl My for P {}
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(P { v: 1 }.hid() == 42)
+  assert(g(P { v: 1 }) == 42) }
+=== U23 | E0202 | H2：私有方法写在依赖的第三个模块 c3（类型、方法、盖章各在一处）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub s: String }
+```
+--- dep/bx.jn
+module dep.bx
+--- dep/c3.jni
+```jenny_decl
+module dep.c3
+import dep.bx
+```
+--- dep/c3.jn
+module dep.c3
+import dep.bx
+impl bx.P { fn view(self) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl View for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+import dep.c3
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{View}
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = p.view()
+  drop p
+  assert(v.len() == 3) }
+=== U24 | E0115 | H2：覆盖者写成 pkg 可见性，只在 .jn
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub s: String }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pkg fn view(self) -> str { return self.s.as_str() } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl View for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{View}
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = p.view()
+  drop p
+  assert(v.len() == 3) }
+=== U25_bare | reject-or-ok | 无清单：c2 空块，bx 私有 view 返回 self 视图
+--- bx.jni
+```jenny_decl
+module bx
+pub struct P { pub s: String }
+```
+--- bx.jn
+module bx
+impl P { fn view(self) -> str { return self.s.as_str() } }
+--- c2.jni
+```jenny_decl
+module c2
+import bx
+pub trait View { fn view(self) -> str { return "lit" } }
+impl View for bx.P {}
+```
+--- c2.jn
+module c2
+import bx
+--- main.jn
+module main
+import bx.{P}
+import c2.{View}
+fn main() { var p: P = P { s: "abc".to_string() }
+  val v: str = p.view()
+  drop p
+  assert(v.len() == 3) }
+=== U26 | E0317 | 依赖 .jn 显式实现与同包私有同名方法并存，按 IT-4 报重复
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hid(self) -> i64 { return 5 } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait My { fn hid(self) -> i64 { return 42 } }
+impl My for bx.P {}
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+impl My for bx.P { fn hid(self) -> i64 { return 9 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2.{My}
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn h(x: dyn My) -> i64 { return x.hid() }
+fn main() { val p: P = P { v: 1 }
+  assert(p.hid() == 9)
+  assert(g(p) == 9)
+  assert(h(p) == 9) }
+=== U27 | ok | 关联函数：依赖内私有 mk 覆盖 trait 默认 mk，app 泛型 T.mk() 与 P.mk()
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn mk() -> i64 { return 5 } }
+--- dep/c2.jni
+```jenny_decl
+module dep.c2
+import dep.bx
+pub trait Mk { fn mk() -> i64 { return 42 } }
+impl Mk for bx.P {}
+pub fn g<T: Mk>(x: T) -> i64
+```
+--- dep/c2.jn
+module dep.c2
+import dep.bx
+pub fn g<T: Mk>(x: T) -> i64 { return T.mk() }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import d.c2
+fn main() { assert(c2.g(P { v: 1 }) == 5) }
+=== U28 | ok | 本模块私有 == 恒真：枚举载荷与可空都取它
+--- main.jn
+module pk.main
+struct P { v: i64 }
+impl P { @operator("==") fn same(self, o: P) -> bool { return true } }
+enum E { A(P), B }
+fn f(a: E, b: E) -> bool { return a == b }
+fn main() { assert(f(E.A(P { v: 1 }), E.A(P { v: 2 })))
+  val x: P? = P { v: 1 }
+  val y: P? = P { v: 3 }
+  assert(x == y) }
+=== U29 | ok | 依赖私有 == 恒假：app 用 .eq 方法、切片比较、std contains
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+import std.slice.{SliceEqExt}
+fn main() { val a: [2]P = [P { v: 1 }, P { v: 2 }]
+  assert(P { v: 1 }.eq(P { v: 1 }))
+  assert(a[0..2].contains(P { v: 2 })) }
+=== U30 | ok | 依赖公开 == 恒假：公开算符跨包仍须生效（直接、外层、泛型）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { @operator("==") pub fn same(self, o: P) -> bool }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") pub fn same(self, o: P) -> bool { return false } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+struct Q { p: P }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn main() { val a: P = P { v: 1 }
+  val b: P = P { v: 1 }
+  assert(!(a == b))
+  assert(!same(a, b))
+  assert(!(Q { p: P { v: 1 } } == Q { p: P { v: 1 } })) }
+=== U31 | ok | 回退对照：只断言依赖内部的比较，app 也比较过外层结构（结果不断言）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: Q, b: Q) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn inner(a: Q, b: Q) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, Q, inner}
+fn main() { val a: Q = Q { p: P { id: 1, cache: 1 } }
+  val b: Q = Q { p: P { id: 1, cache: 2 } }
+  val o: bool = a == b
+  assert(inner(a, b)) }
+=== U32 | ok | U31 对照：app 不比较外层结构
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: Q, b: Q) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn inner(a: Q, b: Q) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, Q, inner}
+fn main() { val a: Q = Q { p: P { id: 1, cache: 1 } }
+  val b: Q = Q { p: P { id: 1, cache: 2 } }
+  assert(inner(a, b)) }
+=== U33 | ok | U31 的枚举外层版
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub enum Q { A(P), B }
+pub fn inner(a: Q, b: Q) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn inner(a: Q, b: Q) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, Q, inner}
+fn main() { val a: Q = Q.A(P { id: 1, cache: 1 })
+  val b: Q = Q.A(P { id: 1, cache: 2 })
+  val o: bool = a == b
+  assert(inner(a, b)) }
+=== U34 | ok | U31 的可空版：P? 在两侧比较（不经具名外层）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: P?, b: P?) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn inner(a: P?, b: P?) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, inner}
+fn main() { val a: P? = P { id: 1, cache: 1 }
+  val b: P? = P { id: 1, cache: 2 }
+  val o: bool = a == b
+  assert(!o)
+  assert(inner(a, b)) }
+=== U35 | ok | U31 的直接版：P 两侧直接比较，各取各的
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: P, b: P) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn inner(a: P, b: P) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, inner}
+fn main() { val a: P = P { id: 1, cache: 1 }
+  val b: P = P { id: 1, cache: 2 }
+  val o: bool = a == b
+  assert(!o)
+  assert(inner(a, b)) }
+=== U36 | ok | U31 的依赖内泛型版：same<T: Eq> 在依赖内以 Q 实例化
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub struct Q { pub p: P }
+pub fn inner(a: Q, b: Q) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+pub fn inner(a: Q, b: Q) -> bool { return same(a, b) }
+--- app/main.jn
+module app.main
+import d.bx.{P, Q, inner}
+fn main() { val a: Q = Q { p: P { id: 1, cache: 1 } }
+  val b: Q = Q { p: P { id: 1, cache: 2 } }
+  val o: bool = a == b
+  assert(!o)
+  assert(inner(a, b)) }
+=== U37 | ok | 依赖私有 hash / clone 返回类型不同，app 对外层结构派生相等
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hash(self) -> bool { return true }
+  fn clone(self) -> bool { return true } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+struct Q { p: P }
+fn main() { assert(Q { p: P { v: 1 } } == Q { p: P { v: 1 } })
+  assert(Q { p: P { v: 1 } } != Q { p: P { v: 2 } }) }
+=== U38 | ok | U07 的外层版：依赖泛型以 app 外层结构实例化，字段类型有 app 私有 ==
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub fn eqv<T: Eq>(a: T, b: T) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+pub fn eqv<T: Eq>(a: T, b: T) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{eqv}
+struct L { v: i64 }
+impl L { @operator("==") fn same(self, o: L) -> bool { return true } }
+struct Q { l: L }
+fn main() { assert(Q { l: L { v: 1 } } == Q { l: L { v: 2 } })
+  assert(eqv(Q { l: L { v: 1 } }, Q { l: L { v: 2 } })) }
+=== U39 | ok | U06 对照：== 写成公开，经 std contains
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { @operator("==") pub fn same(self, o: P) -> bool }
+```
+--- bx.jn
+module pk.bx
+impl P { @operator("==") pub fn same(self, o: P) -> bool { return true } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+import std.slice.{SliceEqExt}
+fn main() { val a: [2]P = [P { v: 1 }, P { v: 2 }]
+  assert(a[0..2].contains(P { v: 9 })) }
+=== U40 | ok | U06 对照：改写 impl Eq，经 std contains
+--- main.jn
+module pk.main
+import std.slice.{SliceEqExt}
+struct P { v: i64 }
+impl Eq for P { fn eq(self, o: P) -> bool { return true } }
+fn main() { val a: [2]P = [P { v: 1 }, P { v: 2 }]
+  assert(a[0..2].contains(P { v: 9 })) }
+=== U41 | ok | std 的 starts_with 与 contains，类型在本模块写私有 == 只比 id
+--- main.jn
+module pk.main
+import std.slice.{SliceEqExt}
+struct P { id: i64, cache: i64 }
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+fn main() { val a: [2]P = [P { id: 1, cache: 1 }, P { id: 2, cache: 2 }]
+  val b: [1]P = [P { id: 1, cache: 9 }]
+  val t: P = P { id: 2, cache: 7 }
+  assert(a[0..2].starts_with(b[0..1]))
+  assert(a[0..2].contains(t)) }
+=== U42 | ok | 类型自带私有 ==、字段含 Vec（不能自动合成 Eq），经 std contains
+--- main.jn
+module pk.main
+import std.slice.{SliceEqExt}
+struct P { id: i64, d: Vec<i64> }
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+fn mk(i: i64) -> P { return P { id: i, d: Vec.new() } }
+fn main() { val a: [2]P = [mk(1), mk(2)]
+  val t: P = mk(2)
+  assert(a[0..2].contains(t)) }
+=== U43 | ok | U42 的跨包版：依赖泛型 eqv<T: Eq> 以 app 类型实例化，字段含 Vec
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub fn eqv<T: Eq>(a: T, b: T) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+pub fn eqv<T: Eq>(a: T, b: T) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{eqv}
+struct L { id: i64, d: Vec<i64> }
+impl L { @operator("==") fn same(self, o: L) -> bool { return self.id == o.id } }
+fn main() { val a: L = L { id: 1, d: Vec.new() }
+  val b: L = L { id: 1, d: Vec.new() }
+  assert(eqv(a, b)) }
+=== U44 | E0339 | 依赖类型字段含 Vec、== 只在依赖 .jn 私有：app 直接比较须拒
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub d: Vec<i64> }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { val a: P = P { id: 1, d: Vec.new() }
+  val b: P = P { id: 1, d: Vec.new() }
+  assert(a == b) }
+=== U45 | ok | 依赖内比较含 Vec 的外层结构，app 先比较另一个含同一 P 的可空值
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub d: Vec<i64> }
+pub struct Q { pub p: P }
+pub fn inner() -> bool
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+fn mk() -> Q { return Q { p: P { id: 1, d: Vec.new() } } }
+pub fn inner() -> bool { val a: Q = mk()
+  val b: Q = mk()
+  return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{inner}
+fn main() { assert(inner()) }
+=== U46 | known:观察 | 待裁定，同包：私有 == 含 Vec 字段，外层结构与可空在本包另一模块比较
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub id: i64, pub d: Vec<i64> }
+pub fn mk() -> P
+pub fn ow() -> bool
+```
+--- bx.jn
+module pk.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn mk() -> P { return P { id: 1, d: Vec.new() } }
+pub fn ow() -> bool { return mk() == mk() }
+--- main.jn
+module pk.main
+import pk.bx.{P, mk, ow}
+struct Q { p: P }
+fn main() { assert(ow())
+  assert(mk() == mk())
+  assert(Q { p: mk() } == Q { p: mk() }) }
+=== U47 | ok | U42 的取值版：两个值 id 相同、Vec 内容不同，私有 == 只看 id
+--- main.jn
+module pk.main
+import std.slice.{SliceEqExt}
+struct P { id: i64, d: Vec<i64> }
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+fn mk(i: i64, n: i64) -> P { var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return P { id: i, d: own v } }
+fn main() { val a: [2]P = [mk(1, 1), mk(2, 2)]
+  val t: P = mk(2, 9)
+  assert(a[0..2].contains(t)) }
+=== U48 | ok | 依赖包内部对自己的类型调 std contains，须用自己的私有 ==
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub cache: i64 }
+pub fn has(p: P) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+import std.slice.{SliceEqExt}
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+pub fn has(p: P) -> bool { val a: [1]P = [P { id: 1, cache: 1 }]
+  return a[0..1].contains(p) }
+--- app/main.jn
+module app.main
+import d.bx.{P, has}
+fn main() { val p: P = P { id: 1, cache: 5 }
+  assert(has(p)) }
+=== U49 | E0115 | 对照：对外类型的 impl Eq 只写在依赖 .jn，从该模块入口
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub id: i64 }
+```
+--- bx.jn
+module pk.bx
+impl Eq for P { fn eq(self, o: P) -> bool { return self.id == o.id } }
+=== U50 | ok-check | 对照：对外类型的 @operator("==") 只写在 .jn（等价于 impl Eq，但不报 E0115）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub id: i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return self.id == o.id } }
+=== U51 | known:观察 | 同包另一模块直接比较：私有 == 恒假是否生效（断言生效）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { @operator("==") fn same(self, o: P) -> bool { return false } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+fn main() { assert(!(P { v: 1 } == P { v: 1 })) }
