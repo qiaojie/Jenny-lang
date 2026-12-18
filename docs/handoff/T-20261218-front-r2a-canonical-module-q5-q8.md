@@ -93,3 +93,30 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-18 12:33:53 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261218-front-r2a-canonical-module-q5-q8`）
+- **主要提交**：
+  - `c49bc1b91`：第 0 步全量扫描与结构设计卡（`docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md`）
+  - `bd1d7a727`：前端重构 R2a 核心实施（规范 `R05`/`R03`/`R15` + `global_decl_table.ts` + `canonical_merge.ts` + `package.ts` 两阶段与 `loadPackageFromMemory` + `check_file.ts`/`sema/check.ts`/`corpus.ts` 切换 + `blueprint_signature.ts`/`syntax_checker.ts` Q5/Q8/`R09`/`E0104` + 语料与 `canonical_module_tests.ts`）
+  - `7b8ea0fc0`：补齐合并 `ImplDecl` 方法体区间覆盖（修复 `H16_jni_test_method` `E0801`）与父包下无清单子包入口登记（修复 `E0305-N38/N39`）并同步 `impact-predict`
+  - 本次收尾提交：台账 `docs/ledger/compiler.md`（`D513`/`D515` → 待验收）、任务日志实测记录与本完成情况汇总（纯文档，不触发代码漂移）
+- **核心交付核对**：
+  1. **Phase 1 纯 `.jni` 只读 `GlobalDeclTable` + 三段式 Phase 2**：新增 `compiler/src/module/global_decl_table.ts`，重构 `compiler/src/module/package.ts` 为 Phase 0 → Phase 1（100% 纯 `.jni`，零 `.jn` 接触）→ Phase 2a（`.jn` 独立解析、分离 `W*` 警告、第一类 `@spin if` 裁剪）→ Phase 2b（全局依赖屏障至不动点）→ Phase 2c（名字解析、`checkBlueprintPairing`、`buildCanonicalModule`），并提供统一磁盘/内存数据源适配器 `loadPackageFromMemory`，消灭 `backend/js/corpus.ts` 与 `sema/check.ts` 平行自解析与配对分支。
+  2. **`CanonicalModule` 唯一合并与关闭 `D513`**：新增 `compiler/src/module/canonical_merge.ts`，彻底删除 `package.ts#mergePairedAst` 及其源码文字 `implEntityKey` 配对与“规则 B”兜底，`verify/syntax_checker.ts#implOwner` 改为失败关闭；按总计划 §4.1 合并 `FnDecl`/`ImplDecl`/`ImportDecl`（含 `E0114` 错配毒化不嫁接体 + 独立局部自检、M10 私有关联 `const`、`mask`/`decreases`、`jenny_test` 独立 `testSegs`）。
+  3. **Q5=5A、Q8（决策 Q1=A）与 `R09`**：规范 `R05 §1`、`R03 §1.1`、`R15` 与代码/语料同批切换；`AssocTypeBinding` 沿用 `.jni`、`.jn` 重述报 `E0317`、单侧不新增 `E0115`；对外 `fn drop` 与对外 `impl Trait`（豁免含 `.jn` 私有类型）仅写 `.jn` 报 `E0115`；补齐 `.jni` 无修饰符 `fn drop` 与显式 trait `impl` 方法缺体 `E0104` 及 `fn drop` 的 `E0114`；`pub import` 按解析后目标模块身份比对并保留 `F1`。
+  4. **关闭 `D515`**：删除 `check_file.ts#segmentFileAst` 二次解析，统一单次物理坐标解析，`W*` 警告分离至 `parseWarnings` 且 `check_file.ts` 三处同源放行条件改为 `!isWarningCode(d.code)`。
+- **提交态验证实测（提交 `7b8ea0fc0`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 1018.2s，主控已入账）
+    - `preflight`：通过；`impact_scan` 预测外变化 **0**（可比 7310，相同 7236，预测内新增拒绝 4、新增接受 5、其他变化 63）
+    - `patch_census`：`S=108 F=45 T=7 R=214 W=173 K=39 G=13`（较 `develop` **0 增量**）
+    - `regress.ts`：**52 / 52 全绿**（含 E16 3641/3641、E19 `tsc` 0 错误、E23/E24 0 健全性/审计缺陷、E34 0 新发现、E36 0 冲突、E37 9/9 一致、E43 0 违规、E49 26/26、E50 clang+gcc 91+4 全绿、E51/E52 30/30 + 75/75）
+    - `regress --catalog`：一致
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3663 条 × 5 遍 + CLI 壳抽检 16 条，差异 0**（264.6s）
+  - 影子对比（`FlowImpl` & `EffectReport`，`develop` vs `7b8ea0fc0` 导出副本）：**13 / 13 单元 0 分叉**
+  - G4 撤回变异（导出副本 7 刀：M1、M2a/M2b、M3、M4、M5 FC-6、M6 FC-13、M7 FC-5）：**7 / 7（8 处）全部击杀**
+- **台账与下游交接**：`docs/ledger/compiler.md` 中 `D513`、`D515` 已标为“待验收”；Phase 3 拆遍 / `.jnsum` v3 / `TestUnit` 留 `R2b`，双侧合取与 C99/M12 消费方清理留 `R2c`；详细说明见任务日志 [`docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md`](../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md)。

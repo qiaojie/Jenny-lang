@@ -459,11 +459,90 @@ flowchart TD
 
 ---
 
+## 10. 实施记录与实测结果（编码阶段）
+
+### 10.1 决策 Q1=A 与核对补充（#1～#11）逐项落实
+
+| 补充项 | 落位与落实结论 |
+| :--- | :--- |
+| **Q1=A 事项一（Q8 目标范围与私有类型豁免）** | `compiler/src/frontend/blueprint_signature.ts`（`typeMentionsPrivateDecl` 递归穿透类型构造器/别名）：对外 `impl Trait for T` 仅在 `.jn` 报 `E0115` 覆盖 `.jni` `pub`/`pkg` 类型、内建类型（如 `i64`/`Vec`）与外部类型；当 `Trait` 为 `.jn` 私有 Trait 或 `Trait` 实参 / `T` 递归提及任一 `.jn` 私有类型（如 `impl Nm for W<Priv>`、`impl Nm for Vec<Priv>`）时合法豁免。同步更新 `R05 §1`、`R15` `E0115` 与语料 `E0115-N20..N24`、`E0115-P6..P8` 及跨模块 `impl Nm for i64` 双端测试。 |
+| **Q1=A 事项二（`E0104` 补齐）** | `compiler/src/verify/syntax_checker.ts#checkMissingImpls`：新增 `.jni` 固有 `impl` 无修饰符 `fn drop` 与显式 `impl Trait for T` 方法缺体报 `E0104`；空块盖章（`impl Tr for S {}`）、固有方法覆盖与 `trait` 默认方法体豁免。同步更新 `R05 §1`、`R15` `E0104` 与语料 `E0104-N5`、`E0104-N6`。 |
+| **Q1=A 事项三（`.jn` 单侧 `AssocTypeBinding`）** | 不新增 `E0115`：`canonical_merge.ts` 在 trait `impl` 中不吸收 `.jn` 单侧绑定（由 `checkTraitImpl` 自然报 `E0511`，锁于 `E0511-N7`）；在固有 `impl` 中随私有成员合入。同步更新 `R05 §1`、`R03 §1.1`、`R15` `E0317`/`E0511`。 |
+| **补充 #2（`.jni` 无修饰符 `fn drop` 纳入 `E0114`）** | `compiler/src/frontend/blueprint_signature.ts` L688-689：`isInherentDrop` 与 `pub`/`pkg`/trait `impl` 方法同参比对签名。 |
+| **补充 #3（`E0114` 毒化防线 ①②）** | ① `compiler/src/check_file.ts#runFrontendCore` L505-555：`checkMissingImpls`（`E0104`）仅消费原始未毒化 `.jni`/`.jn` AST（`pkg.entry.bpFile`/`implFile`），绝不读毒化后 `body: null` 的 `canonical.core`，阻断假 `E0104`；② `compiler/src/sema/check.ts#checkModuleReport` L502-558：对 `canonical.poisonedImplFns` 构造独立局部 `poisonFile`（保留 `.jn` 自身 `ImportDecl`、`ImplDecl` 头与 `FnDecl` 形参头），在 `[core, ...externalDecls]` 上运行 `resolveModule` + `checkDeclRulesWithIndex`（过滤与 `.jni` 重复的 `E0317`/`E0507`/`E0511`），既阻断 `E0114-N3`/`N53`/`N56` 假 `E0347`/`E0345`，又完整保留 `E0114-N45` 的真实 `E0344`（锁于 `canonical_module_tests.ts` #8）。 |
+| **补充 #4（过渡期 `bpFile`/`implFile` 与 `prepareCheckedCoreProgram`）** | `LoadedModule` 保留只读 `bpFile`/`implFile` 供 `R2b`/`R2c` 过渡；`check_file.ts#prepareCheckedCoreProgram`（FC-13）对配对模块仅将 `canonical.core` 推入 `coreFiles`（绝不入 `blueprintFiles`，避免 C99/FV `bpSet` 跳过或双份契约），独立 `testSegs` 推入 `blueprintFiles`/`entryBlueprintFiles`（锁于 `canonical_module_tests.ts` #9）；顺手在 `compiler/tools/c99_diff.ts:3712` 补 `&& prep.pkg?.entry?.bpPath == null` 防止无 `jenny_test` 的配对模块被误判单文件。 |
+| **补充 #5（检索 C 补齐 10 个命中文件）** | 逐一核查结果如下：`compiler/tools/corpus_bundle_lib.ts`（经 `checkerVerdict` 消费，随 `corpus.ts` 自动统一，不改）、`compiler/tools/fuzz.ts`（单文件随机程序，经 `corpus.ts` 统一，不改）、`compiler/tools/k0_axiom_examples.ts`（单文件 `.jn` 调 `checkModule` 无配对，不改）、`compiler/tools/probe_conform.ts`（经 `corpus.ts#checkerVerdict` 消费内存探针，不改；已验证 1143+2=1145/1145 全部通过）、`compiler/tools/ref_exec.ts`（经 `corpus.ts` 消费，不改）、`compiler/tools/skip_gate.ts`（经 `corpus.ts` 消费，不改；已验证 E34 0 新发现）、`compiler/tools/soundness_matrix.ts`（经 `corpus.ts` 消费，不改；E27/E28/E29 全绿）、`compiler/tools/ty_audit.ts`（经 `corpus.ts` 消费，不改；E36 0 冲突）、`compiler/tools/zero_diff.ts`（仅调用 `checkFile` / `run`，不改）、`tools/std_test/c99_gate.ts`（调用 `loadFile` + `prepareCheckedCoreProgram`，自动受益于物理坐标单次解析与 `CanonicalModule`，不改）。 |
+| **补充 #6（直接调用 `checkModule` 的文件与 `solver_diff.ts` 复核）** | 逐一核对：`formal_diff.ts`（单文件无蓝图）、`k0_axiom_examples.ts`（单文件无蓝图）、`spec_audit_lib.ts`（单文件提取 AST，无配对）、`solver_diff.ts:323,340`（传 `pkg = null` 对配对段调 `checkModule(s.ast, segBps, fileStem, null, false)` 后 `collectCoreNodes(asts.map(coreOf))`）、各单测（`syntax_tests.ts`、`flow_summary_tests.ts` 等）。`sema/check.ts` 删除旧 `pkg === null` 平行配对分支后，在 `pkg === null && rawCoreBps.length > 0 && file.span.file.endsWith(".jn")` 时统一经 `checkBlueprintPairing` + `buildCanonicalModule` 合成 `synthCanonical`（且 `mergePairedFnDecl` 复用原 `imFn.body` 对象引用，保证 `solver_diff.ts` 的 `collectCoreNodes` 照常读到全部定型标注，配对检查零静默丢失）。 |
+| **补充 #7（测试 `.ts` 内联夹具 Q8 补查）** | 复查全仓 `compiler/tests/**/*.ts` 含 `jenny_decl` + `drop`/`impl ... for ...` 的 24 个测试文件并经全量 `regress.ts`（52/52）实跑验证，定位 3 处违反 R05 §1 / Q8 的内联测试夹具并同步修正：① `compiler/tests/sema/syntax_tests.ts:354`（`b.jni` 补 `pub struct Counter { n: i64 }`）；② `compiler/tests/core/typed_core_tests.ts:121-122`（`MyVal` 改为 `.jn` 私有类型以符合 Q1=A 事项一豁免并保持 S5-T1 反射测试本意）；③ `compiler/tests/fv/z3_soundness_tests.ts:2225`（`src/dep_eq.jni` 补 `impl Eq for Imp { fn eq(self, other: Imp) -> bool }`）。另有 2 处既有测试随 R2a 正向行为更新：`flow_summary_tests.ts:1488`（T55 直调 `checkModule(.jn, [bp])` 统一经 `CanonicalModule` 与 `checkFile` 对齐报 2 条 `E0203` 不翻倍）、`std_bugfix_2_tests.ts:648`（`h05_inv_pub` 中 `.jni` `pub` + `.jn` 省略 `pub` 的方法现正确继承 `vis: "pub"` 触发 `E0108`，改为经私有辅助方法改字段以保留无契约 `pub` 结构体不变式织入测试本意）。 |
+| **补充 #8（`D513` 直接合并锁）** | 新增 `compiler/tests/sema/canonical_module_tests.ts` #3，直接断言 `loadPackage` 产出的 `CanonicalModule.core` 将 `.jni` `impl W<m.S1>` 与 `.jn` `impl W<AliasS1>` 合并为唯一 1 个 `ImplDecl`（非 2 个），且保留 M10 私有关联 `const STEP` 与 `mask [IO]` / `decreases n`。 |
+| **补充 #9（`verify/syntax_checker.ts#implOwner`）** | 已删除 `implEntityKey(d)` 回退分支（`compiler/src/verify/syntax_checker.ts:53-63`），缺失 `Core ImplDecl` 时直接抛内部错误失败关闭。 |
+| **补充 #10（G4 撤回变异 7 刀）** | 见 §10.4：M1、M2a/M2b、M3、M4、M5（FC-6）、M6（FC-13）、M7（FC-5 真实 `implEntityKey`）共 7 刀（8 处）全部在导出副本上实测击杀。 |
+| **补充 #11（豁免正例与跨模块 `impl Nm for i64`）** | 新增 `E0115-P7`（`impl Nm for W<Priv>`）、`E0115-P8`（`impl Nm for Vec<Priv>`）、`E0115-N24`（`impl Nm for i64` 仅写 `.jn` 反例）及 `canonical_module_tests.ts` #6（跨模块 `lib.jni` 声明 `impl Nm for i64` 后下游 `main.jn` 调用 `k.nm()` 在 `jrt` + `C99` 双端返回 `42`）。 |
+
+### 10.2 变更与提交（含 FC-1～FC-14 精确落点）
+
+- 代码与规范提交：`bd1d7a727`（R2a 核心实施：规范 + 编译器 + 语料 + 架构单测）、`7b8ea0fc0`（`impact_scan` 实测捕获的 `H16_jni_test_method` 合并 impl 方法体区间覆盖修复 + `E0305-N38/N39` 子包无清单入口登记修复）。
+- 失败关闭防线精确落点：
+  - **FC-1**（Phase 1 零 `.jn` 接触 & `phase1Table` 不可变）：`compiler/src/module/package.ts:1380-1460`、`compiler/src/module/global_decl_table.ts:334-425`、`compiler/src/resolve/resolver.ts:110,1057`（`stampBlueprints = false` 保护 Phase 1 蓝图不被 `.jn` 冲突导入覆写）；
+  - **FC-2**（Phase 2b 屏障不动点）：`compiler/src/module/package.ts:1548-1582`；
+  - **FC-3**（零残留 `@spin if` 断言）：`compiler/src/module/canonical_merge.ts:300-303`；
+  - **FC-4**（`coreOf(canonical.core) === canonical.core` 零新增 `E37` 状态）：`compiler/src/core/lower.ts:56-60`、`compiler/src/module/canonical_merge.ts:539`；
+  - **FC-5**（彻底删除 `mergePairedAst` 与 `implEntityKey` 合并，关闭 `D513`）：`compiler/src/module/canonical_merge.ts:362-363`、`compiler/src/verify/syntax_checker.ts:53-63`；
+  - **FC-6**（`E0114` 错配函数毒化不嫁接体 + 独立局部自检）：`compiler/src/frontend/blueprint_signature.ts:694`、`compiler/src/module/canonical_merge.ts:421-471`、`compiler/src/sema/check.ts:502-558`；
+  - **FC-7**（`ImportDecl` 按目标模块身份去重、保来源、不吞跨源冲突）：`compiler/src/module/canonical_merge.ts:49-71,147-278`；
+  - **FC-8**（Q5=5A 关联类型绑定沿用与禁重述 `E0317`，Q1=A 事项三）：`compiler/src/frontend/blueprint_signature.ts:672-682`、`compiler/src/module/canonical_merge.ts:454,500-505`；
+  - **FC-9**（Q8 + Q1=A 事项一/二：`fn drop` & 对外 `impl Trait` `E0115` + 私有类型豁免 + `E0104` 补齐）：`compiler/src/frontend/blueprint_signature.ts:839-888`、`compiler/src/verify/syntax_checker.ts:245-268`；
+  - **FC-10**（`pub import` 按目标模块身份比对 + 保留 `F1`）：`compiler/src/frontend/blueprint_signature.ts:721-745,800-824`；
+  - **FC-11**（`D515` 根治：删除 `segmentFileAst`，单次物理坐标解析，`W*` 警告分离不阻断）：`compiler/src/check_file.ts:141-175,256,283,477`、`compiler/src/module/package.ts:682-739`；
+  - **FC-12**（`jenny_test` 与 `jenny_decl` / `.jn` 隔离，维护 `D416`）：`compiler/src/module/package.ts:724-728`、`compiler/src/check_file.ts:426-445`、`compiler/src/verify/spec_purity.ts:179-225`；
+  - **FC-13**（`prepareCheckedCoreProgram` 中 `canonical.core` 入 `coreFiles` 绝不入 `blueprintFiles`）：`compiler/src/check_file.ts:771-806`；
+  - **FC-14**（磁盘/内存统一数据源适配器 `loadPackageFromMemory`，消灭 `corpus.ts` / `sema/check.ts` 平行路径）：`compiler/src/module/package.ts:593-680,1655-1678`、`compiler/src/backend/js/corpus.ts:104-168`、`compiler/src/sema/check.ts:142-181`。
+
+### 10.3 G2 先红后绿、影子对比与提交态门禁实测
+
+1. **G2 先红后绿**：
+   - 基线先红（新增 15 个语料目录 + 改写 `E0511-N7`）：16 条中 12 条新规则用例全部在基线跑红（仅 3 条私有类型豁免正例 `E0115-P6/P7/P8` 与 `E0511-N7` 基线已绿）；
+   - 实现后全绿：`spec_corpus.ts --only ...` **16/16 通过**；全量 `spec_corpus` **3641/3641 通过**（覆盖 137/137 码）。
+2. **主控提交态自检 `node tools/orchestrator.ts verify`（提交 `7b8ea0fc0`，耗时 1018.2s）**：
+   - **`preflight`**：通过；
+   - **`impact_scan` 预测比对**：**PASS**（基准 vs 当前：可比 7310 个文件，相同 7236，新增拒绝 4、新增接受 5、其他诊断变化 63，**预测外变化 = 0**）；
+   - **`patch_census`**：**PASS**（合计 `S=108 F=45 T=7 R=214 W=173 K=39 G=13`，较 `develop` **0 增量**）；
+   - **`regress.ts`**：**52 / 52 全绿**（含 E16 规范语料 3641/3641、E19 `tsc` 0 错误、E23 差分 0 健全性/审计缺陷、E24 模糊 0 健全性/审计缺陷、E34 能力缺口 0 新发现、E36 `typeOf` 0 冲突、E37 状态守卫 9/9 一致、E43 导入方向 0 违规、E49 C99-0 26/26、E50 C99-3 clang+gcc 91+4 全绿、E51/E52 FVM 30/30 + Z3 75/75 全绿）；
+   - **`regress --catalog`**：一致。
+3. **敏感入口 5 遍交叉校验（`E16X_FULL_TRIGGERS` 命中 `check_file.ts`）**：
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3663 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条，差异 0**（耗时 264.6s）。
+4. **影子对比（`FlowImpl` & `EffectReport`）**：
+   - 在 `git archive develop` 与 `git archive HEAD` 导出副本上对 `benchmarks/seed_10` 全部配对单元及多模块 `spec_corpus` 单元（共 13 单元）逐项比对 `FlowImpl` 与 `EffectReport.sets`：**13 / 13 零分叉（diffs = 0）**。
+
+### 10.4 G4 撤回变异实测（7 刀，导出副本独立运行）
+
+| 刀次 | 撤回目标 | 击杀结果 | 击杀用例 |
+| :--- | :--- | :---: | :--- |
+| **M1** | 撤回 `blueprint_signature.ts` Q5 关联类型绑定禁重述 `E0317` | ✅ KILLED | `E0317-N57/N58/N59` |
+| **M2a / M2b** | 分别撤回 `blueprint_signature.ts` Q8 `fn drop` 与对外 `impl Trait` 的 `E0115` | ✅ KILLED | `E0115-N20/N21`、`E0115-N22/N23/N24` |
+| **M3** | 撤回 `D515` `W*` 警告分离与 `check_file.ts` 非警告放行条件 | ✅ KILLED | `canonical_module_tests.ts` #4（`W0304` + `@spin if`） |
+| **M4** | 撤回 `blueprint_signature.ts` `pub import` 按目标模块身份比对（退回字面路径） | ✅ KILLED | `E0115-P9` |
+| **M5（补充 #10）** | 恢复 `canonical_merge.ts` 错配 `.jn` 函数体嫁接到 `.jni` 声明头（FC-6） | ✅ KILLED | `canonical_module_tests.ts` #8（`E0114` 叠报假 `E0347`） |
+| **M6（补充 #10）** | `check_file.ts#prepareCheckedCoreProgram` 将 `canonical.core` 误入 `blueprintFiles`（FC-13） | ✅ KILLED | `canonical_module_tests.ts` #9 |
+| **M7（补充 #10）** | 恢复 `canonical_merge.ts` 按源码文字 `implEntityKey` 合并 `ImplDecl`（FC-5 / `D513`） | ✅ KILLED | `canonical_module_tests.ts` #3（产出 2 个未合并 `ImplDecl`） |
+
+### 10.5 没做 / 交接给下游任务
+
+- 不改 Phase 3 顺序、不删 `withStampRollback` 补齐遍、不升级 `.jnsum` v3、不建 `TestUnit`（留 `R2b`）；
+- 不删 `lookupFnBlueprintDecl` / `resolveEffectiveFnContracts` 双侧合取与 C99 `@safe` `coverSpan.file` / `unsafe_boundary.ts` / `run.ts:1163-1176` / M12 消费方（留 `R2c`）；
+- 不碰 `D512`、`D516`、`docs/design/archive/` 与历史探针文件 `docs/tests/**`。
+
+---
+
 ## 需留意事项（告知）
 
-1. **敏感入口触及提醒**：本单修改 `compiler/src/check_file.ts`（位于 `E16X_FULL_TRIGGERS`），按 `implementation_sop.md` §5 规定，实施期 G4 与独立验收均须运行 **`regress --full`**（5 遍进程内交叉校验 + 16 条 CLI 抽检）。
-2. **`D515` 同源三处一并根治**：扫描 `check_file.ts` 发现与 `D515`（`:434`）完全同源的 `parseDiagnostics.length === 0` 条件还存在于 `:259`（`.jni` `@spin if` 检查）与 `:286`（`.jn` `@spin if` 裁剪），三处同文件同根因，将一并改为 `!seg.parseDiagnostics.some((d) => blocksSema(d.code))`。
-3. **既有 `docs/tests/` 历史探针受 Q8 / `R09` 预期影响**：`impact_scan` 覆盖 `docs/tests/**`；实测共有 2 个文件（`s2_7_1_fallback_trace_probes/pair/case.{jn,jni}`）因 Q8 转为拒绝、5 个文件（`front_r1_2_probes/R09/*`）因 `pub import` 身份比对转为接受、27 个已含旧 `R1-2` 报错的历史探针文件叠加 Q8 `E0115`，均已精确写入 §7 `impact-predict`，不修改历史探针文件。
+1. **敏感入口 `E16x` 实测已完备**：本单修改 `compiler/src/check_file.ts`（位于 `E16X_FULL_TRIGGERS`），已实跑 `spec_corpus.ts --cross-check`（3663×5 遍 + 16 条 CLI 抽检，差异 0），提醒独立验收按 SOP 复核。
+2. **顺手修复的 3 处同源小问题**：
+   - `compiler/src/sema/drop_eff.ts:497`：`corpus.ts` 统一走 `loadPackage` 后，原先因路径不匹配被静默跳过的 `E0515-P50.jn`（`SmallVec<i64, 4>` 含 `InlineBuf<T, N>`）首次真实进入 `dropEffOf`，暴露 `InlineBuf` 常量容量实参 `N` 未切片跳过导致 1 条 `E0204-dropeff` 能力跳过；按与 `gc_cycle_graph.ts:651` 同口径 1 行修复后 `E34` 归零。
+   - `CanonicalModule` 合并后，配对模块中 `.jni` 标 `pub` 而 `.jn` 省略 `pub` 的 `mut self` 改字段方法现正确继承 `vis: "pub"` 并按 `R05 §2.2` 报 `E0108`（此前存在漏报；`std_bugfix_2_tests.ts` `h05_inv_pub` 已调整为经私有辅助方法改字段以保留其无契约 `pub` 结构体不变式测试本意，历史探针 `docs/tests/.../h05_inv_pub` 列入 `impact-predict`）。
+   - `CanonicalModule` 统一配对函数后，历史探针 `docs/tests/2026-12-16_front_r1_1_probes/H07_jn_spec_paired_callee` 原先因配对调用解析到 `.jni` 桩函数而漏报的 `E0801` 现被正确检出（列入 `impact-predict` `expected_new_reject`）。
+3. **既有 `docs/tests/` 历史探针受 Q8 / `R09` / 合并去重预期影响**：`impact_scan` 实测 7310 个可比文件中 4 个新增拒绝（2 个 Q8 `fn drop` + 2 个 `H07` 真实 `E0801`）、5 个新增接受（`R09`）、63 个其他诊断变化（28 个 Q8 叠加 + 3 个 `H01/H01d/H02` 不再从 `.jn` 误重导出 `pub import` + 2 个 `h07` 消除 `D513` 伪重叠 + 2 个 `h05` 真实 `E0108` + 其余为配对单遍去重或修改 `.jn` 引起 `.jni` 侧行号偏移），已全部录入 `impact-predict`（预测外 = 0），未修改任何历史探针文件。
+4. **台账状态更新**：`docs/ledger/compiler.md` 中 `D513` 与 `D515` 已更新为“待验收”并追加根本解决轨迹，待独立验收确认关闭。
 
 ## 流程摩擦
 
