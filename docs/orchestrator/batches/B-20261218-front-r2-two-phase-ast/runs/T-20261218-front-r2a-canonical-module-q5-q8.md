@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：abfa5291
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 15h4m（Agent 10h49m + 测试 4h14m）；消耗：agy 7.93M · claude 23.79M ($31.41)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：23d53378
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 16h12m（Agent 11h51m + 测试 4h21m）；消耗：agy 7.93M · claude 25.98M ($37.55)
 
 ## 状态迁移
 
@@ -40,6 +40,7 @@
 | 2026-12-19 02:35:17 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-19 03:46:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3e13a4e7 |
 | 2026-12-19 03:58:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
+| 2026-12-19 05:06:42 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q5.md |
 
 ## 主控实测
 
@@ -47,13 +48,13 @@
 - verify：通过 @41bfac0a（第 1 次，996.4s；regress 52/52）
 - 预检分步耗时：preflight 17s · regress 11m16s · regress --catalog 0s；合计 11m33s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m49s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 53s · fuzz --gc-fault 38s；合计 6m23s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m41s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 54s · fuzz --gc-fault 51s；合计 6m30s
 - patch_census：| 合计 | 108 | 45 | 7 | 213 | 173 | 40（+1） | 13 |
 - impact_scan：可比 7310 个，预测外 0 处
-- fuzz：种子 375481006，健全性缺陷 0/0
-- fuzz_gc_fault：种子 375481007，健全性缺陷 0/0
-- regress --full：52/52（全量复用 PREFLIGHT 在 5b9c02c9 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 375481008，健全性缺陷 0/0
+- fuzz_gc_fault：种子 375481009，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 abfa5291 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -84,3 +85,4 @@
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait for T”，没有带上总计划和 R0 日志里“对 .jni 中声明的对外可见类型”这一限定，导致设计卡把范围扩大到内建和外部类型；已转 NEED_HUMAN 裁定。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模式拒绝；改为只新增子目录后重跑成功，最后单独删除了该临时目录。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】上轮验收线给 T15、T47 定期望时没有核对 R03 §1.2 的桥接条文，也没有测“泛型函数在另一个包”这一维，返工 4 因此多走了一轮。
