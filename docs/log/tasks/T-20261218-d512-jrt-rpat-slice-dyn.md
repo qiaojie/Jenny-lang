@@ -5,7 +5,7 @@
 - **基线分支**：`develop`（`55f2fcc3e`，工作分支 `orch/T-20261218-d512-jrt-rpat-slice-dyn`）
 - **交接单**：[`docs/handoff/T-20261218-d512-jrt-rpat-slice-dyn.md`](../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md)
 - **台账卡片**：[`docs/ledger/compiler.md#d512`](../../ledger/compiler.md#d512)（🔴 Major）
-- **状态**：实施中（按 `plan → log → tests` 推进）
+- **状态**：🔎 自检通过，待独立验收
 
 ---
 
@@ -83,22 +83,38 @@
     3. `M3` 撤回 `gen.ts#rpatCode` `ref` 参数修饰编码 → **KILLED**（T7 失败）；
     4. `M4` 撤回 `gen.ts#rpatCode` `res` 分支 → **KILLED**（T6、T10 失败）；
     5. `M5` 撤回 `decl_rules.ts#illegalTarget` 对 `dyn`/`res` 拦截 → **KILLED**（T8 失败）。
-- **主控提交态回归与预检（`node tools/orchestrator.ts verify`）**：待运行回填。
+- **主控提交态回归与预检（`node tools/orchestrator.ts verify` @ `0ea5a929d`，耗时 661.6s，已由主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 预测外影响；`patch_census` S=108 F=45 T=7 R=214 W=173 K=39 G=13，全部 0 净增；未触及 `formal/` 跳过第 9 项）；
+  - `regress`：**52/52**；
+  - `regress --catalog`：**一致**。
 
 ---
 
 ## 5. 没做 / 交接（G5）
 
-（待收尾补全）
+- **提交记录**：
+  - 实现与常驻测试：`c730fe2ce`（`[agy-code] feat(compiler): D512 jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并收口剩余 any 兜底——双端 10/10 全过、K01-K03/R11a 全绿、fuzz 3000 零缺陷`）
+  - 初始任务日志：`0ea5a929d`（`verify` 被测提交）
+  - 最终日志与交接汇总：随本单最终 `docs(tasks)` 提交入库
+- **声称关闭的发现项与验收项**：
+  - 缺陷卡片 `D512`（已在 `docs/ledger/compiler.md` 更新为 `待验收` 并追加状态轨迹）；
+  - 交接单 §4 全部 8 项完成标准均在提交态实测通过。
+- **G2 红格与 G4 结果**：
+  - G2 先红：新建 10 组用例中核心待修项全数跑红（T1–T7、T9–T10）；
+  - G4 实测：`regress` **52/52**、`regress --catalog` 一致、`d512_jrt_rpat_slice_dyn_tests` **10/10**、`d495_fn_type_impl_overlap_tests` **11/11**、`exec_tests` **201/201**、`run_probes.mjs` **141/141 不符 0**（`K01`–`K03`/`R11a` 全部双端 `ok`）、`docs_audit.ts` 退出码 `0`、fuzz 3000（seed `387441000`）健全性缺陷 **0**、导出副本 5 刀撤回变异 **5/5 击杀**。
+- **修法性质汇总**：
+  - **根本解决 5 项 / 补丁 0 项 / 临时措施 0 项**；
+  - 补丁指标 7 项（S/F/T/R/W/K/G）全部 **+0**；无新登记临时措施。
+- **已知未做的内容**：无（全部按交接单范围完成，未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/**`、`compiler/src/module/**` 及其他缺陷单）。
 
 ---
 
 ## 需留意事项（告知）
 
-（待收尾补全）
+- 穷尽审计 `ImplPat`/`rpatCode`/`dictCode` 剩余 `any`/`oth` 兜底时，同步根治了 3 处同源缺口并全部补入双端常驻测试：① `rpatCode` 的 `case "ref"` 原丢弃 `params` 导致 `handle(own)`/`arena(mut)`/`gc(weak)`/`borrow(mut)` 在 `jrt` 匹配失败，已统一由 `refDictHead` 单源编码；② `TypeResult` 原在 `ImplPat`/`rpatCode` 落入 `any` 且 `dictCode` 将 `ErrorUnion` 退化为 `AnyError`、`type_subst.ts#matchImplTargetPattern` 漏比错误域，已升级为一等 `res` 变体与 `resDictHead` 单源编码；③ `TypeDyn` 带泛型实参（`dyn Tr<T>`）及 `heap mut dyn`/`gc mut dyn` 在 `type_subst.ts`/`type_id.ts`/`layout.ts` 的区分补齐（原只读 `heap_dyn`/`gc_dyn` 键零变化），确保 `K02`/`K03`/泛型 `dyn` 在 `jrt` 与 C99 双端全量一致。
 
 ---
 
 ## 流程摩擦
 
-（待收尾补全）
+无
