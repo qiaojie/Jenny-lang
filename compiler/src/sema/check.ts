@@ -431,8 +431,23 @@ export function checkModuleReport(
     const k = posKey(f.body.span);
     byPos.set(k, [...(byPos.get(k) ?? []), f]);
   }
-  // 本遍覆盖的入口函数体：落在被检文件或其配对蓝图某个顶层声明的行区间内
-  const coveredItems = [core, ...coreBps].flatMap((f) => f.items.map((it) => ({ file: resolvePath(it.span.file), span: it.span })));
+  // 本遍覆盖的入口函数体：落在被检文件或其配对蓝图某个顶层声明、或合并后 ImplDecl/TraitDecl 内成员函数体区间内
+  const coveredItems: { readonly file: string; readonly span: SourceSpan }[] = [];
+  for (const f of [core, ...coreBps]) {
+    for (const it of f.items) {
+      coveredItems.push({ file: resolvePath(it.span.file), span: it.span });
+      if (it.kind === "FnDecl" && it.body !== null) {
+        coveredItems.push({ file: resolvePath(it.body.span.file), span: it.body.span });
+      } else if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
+        for (const m of it.members) {
+          if (m.kind === "FnDecl") {
+            coveredItems.push({ file: resolvePath(m.span.file), span: m.span });
+            if (m.body !== null) coveredItems.push({ file: resolvePath(m.body.span.file), span: m.body.span });
+          }
+        }
+      }
+    }
+  }
   const covered = (s: SourceSpan): boolean => {
     const fp = resolvePath(s.file);
     return coveredItems.some((c) => c.file === fp && c.span.startLine <= s.startLine && s.endLine <= c.span.endLine);

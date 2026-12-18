@@ -345,7 +345,9 @@ flowchart TD
 {
   "expected_new_reject": [
     "docs/tests/2026-12-01_s2_7_1_fallback_trace_probes/pair/case.jn",
-    "docs/tests/2026-12-01_s2_7_1_fallback_trace_probes/pair/case.jni"
+    "docs/tests/2026-12-01_s2_7_1_fallback_trace_probes/pair/case.jni",
+    "docs/tests/2026-12-16_front_r1_1_probes/H07_jn_spec_paired_callee/case.jn",
+    "docs/tests/2026-12-16_front_r1_1_probes/H07_jn_spec_paired_callee/case.jni"
   ],
   "expected_new_accept": [
     "docs/tests/2026-12-16_front_r1_2_probes/R09/case.jn",
@@ -355,6 +357,30 @@ flowchart TD
     "docs/tests/2026-12-16_front_r1_2_probes/R09/sub.jni"
   ],
   "expected_other_change": [
+    "compiler/tests/spec_corpus/E0114/E0114-N26/case.jni",
+    "compiler/tests/spec_corpus/E0114/E0114-N32/case.jni",
+    "compiler/tests/spec_corpus/E0114/E0114-N33/case.jni",
+    "compiler/tests/spec_corpus/E0207/E0207-N79/case.jni",
+    "compiler/tests/spec_corpus/E0213/E0213-N7/case.jn",
+    "compiler/tests/spec_corpus/E0213/E0213-N7/case.jni",
+    "compiler/tests/spec_corpus/E0301/E0301-N4/case.jn",
+    "compiler/tests/spec_corpus/E0301/E0301-N4/case.jni",
+    "compiler/tests/spec_corpus/E0305/E0305-N35/case.jn",
+    "compiler/tests/spec_corpus/E0305/E0305-N35/case.jni",
+    "compiler/tests/spec_corpus/E0317/E0317-N19/case.jn",
+    "compiler/tests/spec_corpus/E0317/E0317-N19/case.jni",
+    "compiler/tests/spec_corpus/E0345/E0345-N352/case.jni",
+    "compiler/tests/spec_corpus/E0345/E0345-N353/case.jni",
+    "compiler/tests/spec_corpus/E0501/E0501-N3/a1.jn",
+    "compiler/tests/spec_corpus/E0501/E0501-N3/a1.jni",
+    "compiler/tests/spec_corpus/E0501/E0501-N3/a2.jn",
+    "compiler/tests/spec_corpus/E0501/E0501-N3/a2.jni",
+    "compiler/tests/spec_corpus/E0514/E0514-N2/src_a.jn",
+    "compiler/tests/spec_corpus/E0514/E0514-N2/src_a.jni",
+    "compiler/tests/spec_corpus/E0514/E0514-N2/src_b.jn",
+    "compiler/tests/spec_corpus/E0514/E0514-N2/src_b.jni",
+    "compiler/tests/spec_corpus/E0515/E0515-N66/case.jn",
+    "compiler/tests/spec_corpus/E0515/E0515-N66/case.jni",
     "docs/tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/pair/case.jn",
     "docs/tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/pair/case.jni",
     "docs/tests/2026-12-01_s2_7_2_domain_end_probes/pkg/case.jn",
@@ -376,12 +402,24 @@ flowchart TD
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H02_pkg/src/m1.jn",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H02_pkg/src/m1.jni",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H02_pkg/src/main.jn",
+    "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H02_pkg/src/qual.jn",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04_samename/src/m1.jn",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04_samename/src/m1.jni",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04_samename/src/main.jn",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04b_shadow/src/m1.jn",
     "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04b_shadow/src/m1.jni",
-    "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04b_shadow/src/main.jn"
+    "docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/H04b_shadow/src/main.jn",
+    "docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h05_inv_pub/h05.jn",
+    "docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h05_inv_pub/h05.jni",
+    "docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h07_two_traits_same_target/t.jn",
+    "docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h07_two_traits_same_target/t.jni",
+    "docs/tests/2026-12-15_d491_c99_const_recv_method_acceptance_probes/h11_contract_mod/src/main.jn",
+    "docs/tests/2026-12-15_d491_c99_const_recv_method_acceptance_probes/h11_contract_mod/src/main.jni",
+    "docs/tests/2026-12-16_front_r1_2_probes/H01/case.jn",
+    "docs/tests/2026-12-16_front_r1_2_probes/H01d/case.jn",
+    "docs/tests/2026-12-16_front_r1_2_probes/H02/case.jn",
+    "library/archive/v2.0_std/prim/limits.jn",
+    "library/archive/v2.0_std/prim/limits.jni"
   ]
 }
 ```

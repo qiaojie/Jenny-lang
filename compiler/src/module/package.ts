@@ -964,6 +964,7 @@ interface DiscoveredPkg {
 
 interface StemRecord {
   readonly pkg: DiscoveredPkg;
+  readonly extraPkgs: DiscoveredPkg[];
   readonly stemPath: string;
   readonly bpPath: string | null;
   readonly implPath: string | null;
@@ -1071,6 +1072,7 @@ function loadPackageWithAdapter(
     const stemPath = resolve(rawStemPath);
     const existing = stemByPath.get(stemPath);
     if (existing !== undefined) {
+      if (existing.pkg !== pkg && !existing.extraPkgs.includes(pkg)) existing.extraPkgs.push(pkg);
       if (extraKey !== undefined && !existing.extraKeys.includes(extraKey)) existing.extraKeys.push(extraKey);
       if (modEntry !== undefined) existing.modEntries.push(modEntry);
       return existing;
@@ -1082,6 +1084,7 @@ function loadPackageWithAdapter(
     if (bpPath === null && implPath === null) return null;
     const rec: StemRecord = {
       pkg,
+      extraPkgs: [],
       stemPath,
       bpPath,
       implPath,
@@ -1101,9 +1104,9 @@ function loadPackageWithAdapter(
     return rec;
   };
 
-  const registerCatalogKeys = (rec: StemRecord, m: LoadedModule): void => {
-    const cat = rec.pkg.cat;
-    const pkgName = rec.pkg.pkgName;
+  const registerCatalogKeysInPkg = (rec: StemRecord, pkgInfo: DiscoveredPkg, m: LoadedModule): void => {
+    const cat = pkgInfo.cat;
+    const pkgName = pkgInfo.pkgName;
     const setOwn = (k: string): void => {
       if (!cat.ownByModPath.has(k)) cat.ownByModPath.set(k, m);
     };
@@ -1121,7 +1124,7 @@ function loadPackageWithAdapter(
       setOwn(`${pkgName}.${stem}`);
       setOwn(stem);
       setSub(stem);
-    } else if (resolve(dirname(rec.stemPath)) === resolve(rec.pkg.pkgDir)) {
+    } else if (resolve(dirname(rec.stemPath)) === resolve(pkgInfo.pkgDir)) {
       setOwn(pkgName);
       cat.rootModule ??= m;
     } else {
@@ -1132,6 +1135,11 @@ function loadPackageWithAdapter(
       if (!k.startsWith(`${pkgName}.`)) setOwn(`${pkgName}.${k}`);
       setSub(stripPkg(k));
     }
+  };
+
+  const registerCatalogKeys = (rec: StemRecord, m: LoadedModule): void => {
+    registerCatalogKeysInPkg(rec, rec.pkg, m);
+    for (const extraPkg of rec.extraPkgs) registerCatalogKeysInPkg(rec, extraPkg, m);
   };
 
   // ---- Phase 0：包图发现与物理干名枚举（零 .jni / .jn 源码读取） ----
