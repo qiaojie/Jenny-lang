@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-d516-trait-contract-const-shadow.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-red-majors-d512-d516
-- 工作分支：orch/T-20261218-d516-trait-contract-const-shadow；最新提交：62b79c1c
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 26m28s（Agent 17m34s + 测试 8m54s）；消耗：agy 484.6k
+- 工作分支：orch/T-20261218-d516-trait-contract-const-shadow；最新提交：f717ae7e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 26m34s（Agent 17m34s + 测试 9m）；消耗：agy 484.6k
 
 ## 状态迁移
 
@@ -15,11 +15,15 @@
 | 2026-12-18 13:04:07 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-18 13:04:07 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261218-d516-trait-contract-const-shadow 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-18 13:30:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 576736e0 |
+| 2026-12-18 13:30:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261218-d516-trait-contract-const-shadow |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m31s · regress 6m23s · regress --catalog 0s；合计 8m54s
 - verify：通过 @10ed2778（第 1 次，534.0s；regress 52/52）
+- 预检分步耗时：preflight 6s · regress --catalog 0s；合计 6s
+- preflight：退出码 0；regress 52/52（复用 10ed2778）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

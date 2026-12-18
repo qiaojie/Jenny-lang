@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
-| T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
+| T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -88,6 +88,12 @@
 - **做了什么**：已经根本修好了 D516：之前跨模块 Trait 契约引用模块常量时，解释器和 C99 后端都会先按裸名字查当前函数的形参和局部变量，导致实现侧只要起个同名形参就能把模块常量顶掉，违约调用直接放过。现在只要前端给标识符贴了模块级声明身份，双后端和编译期常量求值都会直接按声明身份取模块里的原值，同时顺手把契约里调用模块函数和关联常量被同名形参顶掉的同根问题一并收口，正常局部遮蔽完全不受影响。原有复现探针 129 格全部符合、新增双端常驻用例 9/9 通过、7 刀撤回变异 100% 击杀，全量回归 52/52 和新种子 fuzz 3000 均零缺陷通过，已更新台账等待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m34s · 测试耗时 8m54s · Token 484.6k（in 407.9k / out 76.7k / think 27.6k / cache 17.58M） · 1 轮
 - **相关产出**：提交 `576736e0` · [docs/log/tasks/T-20261218-d516-trait-contract-const-shadow.md](../../../log/tasks/T-20261218-d516-trait-contract-const-shadow.md) · [docs/handoff/T-20261218-d516-trait-contract-const-shadow.md](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md)
+
+#### 步骤 2：主控预检（复用上一轮回归结果）（2026-12-18 13:30:48 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 10ed2778 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261218-d516-trait-contract-const-shadow。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+- **相关产出**：提交 `f717ae7e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -109,8 +115,8 @@
 
 #### T-20261218-d516-trait-contract-const-shadow · D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 26m28s（Agent 17m34s + 测试 8m54s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 26m34s（Agent 17m34s + 测试 9m）
 - **累计 Token 与费用**：agy 484.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-d516-trait-contract-const-shadow.md) · [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [详细流水](runs/T-20261218-d516-trait-contract-const-shadow.md)
 - **需你留意的任务事项（共 3 项）**：
