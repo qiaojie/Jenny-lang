@@ -34,6 +34,8 @@ export function externalViewOf(m: LoadedModule): ModuleFile {
  * 没有 `module` 头的模块不能被导入，按“包里没有这个模块”算。`sharedPackage` 为真时所有输入算同一个包（生成不判可见性）
  */
 export function scopeForPkg(pkg: LoadedPackage, sharedPackage = false): PackageScope {
+  const modByKey = new Map<string, LoadedModule>();
+  for (const m of pkg.modules) modByKey.set(m.pkgModKey, m);
   return {
     sharedPackage,
     resolveImport: (callerPkgId, path) => {
@@ -41,6 +43,16 @@ export function scopeForPkg(pkg: LoadedPackage, sharedPackage = false): PackageS
       if (r.kind !== "module") return r;
       if (r.mod.file.module == null) return { kind: "missing", message: `包 \`${path[0]}\` 里没有模块 \`${path.slice(1).join(".") || path[0]}\`` };
       return { kind: "module", file: externalViewOf(r.mod) };
+    },
+    hasPrivateMember: (modKey, name) => {
+      const m = modByKey.get(modKey);
+      if (m === undefined) return false;
+      for (const it of m.file.items) {
+        if ("name" in it && it.name === name && "vis" in it && (it.vis === null || it.vis === undefined)) {
+          return true;
+        }
+      }
+      return false;
     },
   };
 }
