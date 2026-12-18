@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261218-front-r2-two-phase-ast",
+  "seed_range": [
+    375481000,
+    375482000
+  ],
+  "allocations": [
+    {
+      "seed": 375481000,
+      "task_id": "T-20261218-front-r2a-canonical-module-q5-q8",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-18T05:53:48.055Z"
+    },
+    {
+      "seed": 375481001,
+      "task_id": "T-20261218-front-r2a-canonical-module-q5-q8",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-18T05:54:36.812Z"
+    }
+  ]
+}
