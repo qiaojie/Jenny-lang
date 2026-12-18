@@ -1,0 +1,86 @@
+# 任务交接单：`T-20261218-front-r2a-canonical-module-q5-q8`（前端重构 `R2a`：纯 `.jni` 全局声明表、三段式 Phase 2、`CanonicalModule` 唯一合并与 Q5/Q8）
+
+- **任务 ID**：`T-20261218-front-r2a-canonical-module-q5-q8`
+- **所属批次**：`B-20261218-front-r2-two-phase-ast`（Wave 2 第 1 单 `R2a`，前置 `R2b`、`R2c`）
+- **来自 / 交给**：`agy-design`（起草） → `agy-code`（实施） → `claude-acceptance`（独立验收）
+- **优先级**：P0（前端声明统一重构的核心架构基石）
+- **基线分支**：`develop`（须以 `--base develop` 对照）
+- **结构设计卡**：**必填（`step0_required: true`）**——涉及 `module/package.ts`、`canonical_merge.ts`、`check_file.ts`、`blueprint_signature.ts`、`R05`/`R15`/`R03` 规范同步与全量内存适配器重构，开工前须先提交第 0 步设计卡（写明 `GlobalDeclTable` / `CanonicalModule` 类型定义、Phase 1/2a/2b/2c 时序、影子对拍方案与全仓触点表）过审后再改代码
+- **必读与权威依据**：
+  - 总计划：[`docs/plan/2026-12-16_frontend_decl_unification_refactor_plan.md`](../plan/2026-12-16_frontend_decl_unification_refactor_plan.md)（§2.1、§2.3 Phase 0–2、§3.1 Q5/Q8、§4.1 字段归属真值表、§4.3、§5 `R2a`）
+  - 关联台账：[`docs/ledger/compiler.md`](../ledger/compiler.md)（`D513`、`D515`）
+  - 现行规范：[`R05`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)、[`R03`](../design/specs/reference/03_traits_and_generics.md)、[`R15`](../design/specs/reference/15_diagnostics_registry.md)、[`R08`](../design/specs/reference/08_ownership_and_borrowing.md)
+  - 前置交接与复核留档：[`docs/tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance_rework.md`](../tests/2026-12-16_front_r1_2_r05_checks_d497_acceptance_rework.md)（告知项 #1：`pub import` 按模块身份比对）、[`docs/log/tasks/T-20261216-front-r0-ledger-stdmath.md`](../log/tasks/T-20261216-front-r0-ledger-stdmath.md)（Q8 诊断码 `E0115` 口径）
+  - 工程规范：[`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)、[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
+
+---
+
+## 1. 背景与目标
+
+Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q6）与全仓 623 个包内夹具 `.jni` 存根补齐，如今包模式下所有对外模块均 100% 具备配对 `.jni`。
+
+本单正式进入 **Wave 2 核心重构第 1 刀（`R2a`）**：
+1. 落地 **Phase 1（100% 纯 `.jni` 解析 → 只读 `GlobalDeclTable`）** 与 **Phase 2a / 2b / 2c（独立 `.jn` 解析裁剪 → 全局依赖屏障 → 并行配对校验与唯一权威合并 `CanonicalModule`）**；
+2. 以唯一真值源 `compiler/src/module/canonical_merge.ts#buildCanonicalModule` 取代旧的解析前 `mergePairedAst`，彻底消除入口与依赖两套分裂 AST 与 `check_file.ts:102-107` 按段重解析；
+3. 落地此前依赖入口合并而延后的 **Q5（`impl` 关联类型绑定沿用 `.jni`，禁重述报 `E0317`，删 `buildImAssocView`）** 与 **Q8（对外可见类型的 `fn drop` 与对外 `impl Trait` 必在 `.jni` 声明，违者报 `E0115`，补全 `R05`/`R15` 规范文字）**；
+4. 顺手根治并关闭 2 条高度同源基线缺陷：**`D513`**（删除 `module/package.ts` 中按源码文字比对的 `implEntityKey` 合并路径）与 **`D515`**（`.jni` 仅带解析期警告如 `W0304` 时不再跳过配对蓝图侧检查），以及处理 `R1-2` 告知项 #1（`pub import` 省略包名写法如 `case.sub` vs `sub` 改按解析后模块身份比对）。
+
+---
+
+## 2. 要做什么（严格按 `第 0 步设计卡 → plan → log → tests`）
+
+### 2.1 规范同步（Q5 与 Q8，遵循 `spec_change_sop.md`）
+1. **[`docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)（`R05 §1`）**：
+   - **Q5=5A**：更新 `impl` 关联类型绑定规则（原 L27）——配对 `impl` 中已在 `.jni` 声明的 `type Name = Type`，`.jn` 无需重述（合并自动沿用 `.jni` 绑定，不再由 trait 检查报 `E0511`）；`.jn` 重述已声明绑定一律报 `E0317_DUPLICATE_NAME`；
+   - **Q8**：明确配对模块中对 `.jni` 已声明对外可见类型（`pub`/`pkg` `struct`/`enum`/`error`）的 **`fn drop(own self)` 析构钩子**，以及实现对外可见 Trait（含内建 Trait）的 **`impl Trait for T`**，均须在 `.jni` 声明；仅写在 `.jn` 报 **`E0115_PUB_ITEM_NOT_IN_BLUEPRINT`**（私有辅助方法与实现 `.jn` 私有 Trait 的 `impl` 仍留在 `.jn`）；
+   - **`pub import` 比对**：明确按解析后的目标模块身份与成员名集合比对（兼容省略本包前缀写法）。
+2. **[`docs/design/specs/reference/03_traits_and_generics.md`](../design/specs/reference/03_traits_and_generics.md)** 与 **[`docs/design/specs/reference/15_diagnostics_registry.md`](../design/specs/reference/15_diagnostics_registry.md)**：
+   - 同步 `R03` 关联类型绑定配对沿用说明与 `R15` `E0115`/`E0317`/`E0511` 登记文字，运行 `diag-sync` 保持生成物一致（严禁手改 `.gen.ts`）。
+
+### 2.2 前端两阶段装载与 `CanonicalModule` 唯一合并
+1. **新增 `compiler/src/module/global_decl_table.ts`（或并入 `module/` 清晰分层）与 `compiler/src/module/canonical_merge.ts`**：
+   - **Phase 1（100% 纯 `.jni`）**：
+     - `1a`：包模式下仅解析全部 `.jni`（不打开任何 `.jn`）；无清单单文件模式通过统一内存/单文件适配器进入；
+     - `1b`：统一写 `declKey` 身份戳，建立只读 `GlobalDeclTable`（含 `scope`、`modules`、`declByKey`、`aliases`、`edges`〔区分 `source: "jni" | "jn"`〕、`facadeExports`、`implIndex`、`implFilterFor`、`pkgGrants`）；`.jni` 顶层 `const` 标为 `unevaluated`（推迟至 Phase 3 求值）。
+   - **Phase 2（三段式）**：
+     - `2a`：逐个 `.jn` 独立解析，并传入本模块 `.jni` 声明视图 + 本 `.jn` 顺序前序增量视图执行第一类静态 `@spin if` 裁剪（引用跨模块常量时失败关闭）；
+     - `2b`：**全局依赖屏障**：将裁剪后新露出的 `.jn` 私有 `import`（含 `std` 挂载）补载目标 `.jni` 至不动点，统一构建全图依赖边并校验 `E0502` / `E0504` / `E0505`；
+     - `2c`：逐个模块查 `GlobalDeclTable` 做名字解析与 `blueprintSignatureMismatches`（落实 Q5、Q8、`pub import` 模块身份比对），校验通过后调用唯一真值源 **`buildCanonicalModule(bpDecl, implCore, resolved)`** 严格按计划 §4.1 字段归属真值表产出唯一 `CanonicalModule`：
+       - 声明侧（`vis`、声明属性、`isConst`/`isIter`/`isAsync`/`isSpin`、`typeParams`/`params`/`variadic`/`ret`、`contracts`、`StructDecl`/`EnumDecl`/`ErrorDecl`/`TraitDecl`（含默认方法体）/`TypeAliasDecl`、`ImplDecl` 块头/属性/约束/`delegate`/关联类型绑定/公开关联常量、`ConstDecl`/`StaticDecl`、`pub import`）100% 取自 `.jni`；
+       - 实现侧（实现属性 `@safe`/`@trusted`、`mask`、`decreases`、`body`、配对 `impl` 块中的 `.jn` 私有关联常量与私有辅助方法、模块私有声明与私有 `impl`）100% 取自 `.jn`；
+       - `import` / `import c` 取两侧并集（去重并保留来源）；`jenny_test` 暂保留为独立段供 `R2b` 升级 `TestUnit`。
+2. **统一磁盘与内存装载适配器**：
+   - 为 `compiler/src/backend/js/corpus.ts` 与无清单单文件模式提供纯内存装载适配器，使磁盘包、无清单单文件、内存差分测试走同一条 Phase 1 → Phase 2 主干（删除 `corpus.ts:115-158` 平行自解析与 `sema/check.ts` 末段 `pkg === null` 平行配对检查分支）。
+3. **清理与缺陷根治**：
+   - **删除旧 `module/package.ts#mergePairedAst`**（同时彻底消除 **`D513`** 残留的源码文字 `implEntityKey` 合并路径）；
+   - **删除 `check_file.ts:102-107` 按段重解析**，并彻底修复 **`D515`**（配对 `.jni` 仅含警告如 `W0304` 而无阻断错误时绝不跳过蓝图合并与检查，验证 `V8`、`V11` 探针全过）；
+   - **删除 `blueprint_signature.ts#buildImAssocView`**（随 Q5=5A 落地自然退役，同步更新 `E0511-N7` 等相关语料）。
+
+### 2.3 新旧管线影子对拍与回归锁
+1. 在临时对比脚本或专项单测中执行**新旧管线影子对拍**：对比合并前后的诊断码集合、`FlowImpl`、效果集（对 Q5/Q8/`D513`/`D515` 带来的预期正向变化逐条记录解释，其余 0 意外差异）；
+2. 补齐常驻单测与语料：
+   - Q5：`.jni` 声明 `type Item = str`、`.jn` 省略后零诊断且双后端通过；`.jn` 重述报 `E0317`；
+   - Q8：对外可见类型的 `fn drop` 与对外 `impl Trait` 仅写在 `.jn` 报 `E0115`，写在 `.jni` 后通过；私有类型/私有 Trait 的 `impl` 留在 `.jn` 通过；
+   - `D513`（`K04` / `Q05` / `Q22`）、`D515`（`V8`、`V11` + 对照 `V9`、`V12`）、`R1-2` 告知项 `R09`（`pub import` 省略包名零误报）；
+   - 架构不变量锁：验证修改模块 B 的 `.jn` 私有函数不改变模块 A 的 Phase 1 `GlobalDeclTable`；入口模块与依赖模块经同一 `buildCanonicalModule` 产出同构 `FnDecl`（零模块级可变状态，过 `E37`）。
+3. 更新 [`docs/ledger/compiler.md`](../ledger/compiler.md)：将 `D513`、`D515` 标为 `待验收` 并追加状态轨迹。
+
+---
+
+## 3. 不做什么（范围边界）
+
+- **不在本单改造 Phase 3 顺序、删除 `withStampRollback` 补齐遍或升级 `.jnsum` v3**（留给 `R2b`）；
+- **不在本单删除后端/FV 中的 `lookupFnBlueprintDecl` 回查或 `resolveEffectiveFnContracts` 双侧合取**（留给 `R2c`，避免单单跨度过大，确保本单聚焦 Phase 1/2 与 `CanonicalModule`）；
+- 不触碰 `D512`、`D516`（由并行批 `B-20261218-red-majors-d512-d516` 独立修复）。
+
+---
+
+## 4. 完成标准（实施方提交态实测）
+
+1. 第 0 步设计卡经独立核对过审；
+2. `cd compiler && npm run typecheck`（`E19` 0 错误）；
+3. `cd compiler && node tools/regress.ts` 全量常驻门禁 52/52 全绿 + `node tools/regress.ts --catalog` 一致；
+4. 新旧管线影子对拍报告写入任务日志（诊断、`FlowImpl`、效果集差异全解释）；
+5. `node compiler/tools/docs_audit.ts` 退出码 `0`、`patch_census` 记入日志；
+6. `node tools/preflight.ts --task T-20261218-front-r2a-canonical-module-q5-q8 --base develop` 退出码 `0`；
+7. 补全任务日志与本交接单末尾 `## 完成情况汇总`。

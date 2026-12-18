@@ -1,0 +1,47 @@
+{
+  "batch_id": "B-20261218-front-r2-two-phase-ast",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 4500
+  },
+  "tasks": [
+    {
+      "id": "T-20261218-front-r2a-canonical-module-q5-q8",
+      "title": "前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515",
+      "handoff_path": "docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261218-front-r2b-phase3-derived-tables",
+      "title": "前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500",
+      "handoff_path": "docs/handoff/T-20261218-front-r2b-phase3-derived-tables.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261218-front-r2a-canonical-module-q5-q8"
+      ]
+    },
+    {
+      "id": "T-20261218-front-r2c-backend-fv-cleanup",
+      "title": "前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493",
+      "handoff_path": "docs/handoff/T-20261218-front-r2c-backend-fv-cleanup.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261218-front-r2b-phase3-derived-tables"
+      ]
+    }
+  ]
+}

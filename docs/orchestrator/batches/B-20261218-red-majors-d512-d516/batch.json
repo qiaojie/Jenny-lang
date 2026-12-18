@@ -1,0 +1,38 @@
+{
+  "batch_id": "B-20261218-red-majors-d512-d516",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261218-d512-jrt-rpat-slice-dyn",
+      "title": "D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底",
+      "handoff_path": "docs/handoff/T-20261218-d512-jrt-rpat-slice-dyn.md",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261218-d516-trait-contract-const-shadow",
+      "title": "D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量",
+      "handoff_path": "docs/handoff/T-20261218-d516-trait-contract-const-shadow.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261218-d512-jrt-rpat-slice-dyn"
+      ]
+    }
+  ]
+}
