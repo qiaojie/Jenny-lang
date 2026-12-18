@@ -2,7 +2,7 @@
 // 用法：node run_probes.mjs <compiler 目录> [--base=<基线 compiler 目录>] [--only=<子串,子串>] [--verbose]
 // cases.jnp 每格以 `=== <编号> | <期望> | <说明>` 开头，`--- <文件名>` 分隔文件，入口 main.jn，没有则 bx.jn。
 // 期望：`ok`（零诊断且双端 main 断言全过）、`fault`（零诊断且双端契约违约中止）、`E0xxx[,E0yyy]`（check 的错误码集合须恰好相等）、
-// `ok-check`（只要求 check 零诊断）、`reject-or-ok`（被拒绝，或零诊断且双端通过，放行后运行出错才算不符）、`known:<台账号>`（已登记的既有问题，只公开实测）。编号以 `_jni` 结尾的从 bx.jni 入口检查。每格独立目录，最多 2 路并发（`--jobs=1` 降为 1 路）。
+// `ok-check`（只要求 check 零诊断）、`reject-or-ok`（被拒绝，或零诊断且双端通过，放行后运行出错才算不符）、`known:<台账号>`（已登记的既有问题，只公开实测）。编号以 `_jni` 结尾的从 bx.jni 入口检查。有 `--- app/main.jn` 的是跨包格：`dep/` 下的模块自动登记为 `pub`，从 `app/main.jn` 入口检查；编号以 `_bare` 结尾的不写清单。每格独立目录，最多 2 路并发（`--jobs=1` 降为 1 路）。
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,12 +31,18 @@ for (const b of blocks) {
 const one = async (j) => {
   const dir = join(tmp, `${j.label}_${j.id}`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\nallow_effects = ["IO"]\n`);
+  const xpkg = j.body.includes("--- app/main.jn\n");
+  if (xpkg) {
+    const mods = [...new Set([...j.body.matchAll(/^--- dep\/(\w+)\.jni?$/gm)].map((m) => m[1]))];
+    mkdirSync(join(dir, "dep")); mkdirSync(join(dir, "app"));
+    writeFileSync(join(dir, "dep/Tapestry.toml"), `[package]\nname = "dep"\nversion = "0.1.0"\nallow_effects = ["IO"]\n\n[modules]\n${mods.map((m) => `${m} = { path = "${m}.jn", vis = "pub" }\n`).join("")}`);
+    writeFileSync(join(dir, "app/Tapestry.toml"), `[package]\nname = "app"\nversion = "0.1.0"\nallow_effects = ["IO"]\n\n[dependencies]\nd = { path = "../dep" }\n`);
+  } else if (!j.id.endsWith("_bare")) writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\nallow_effects = ["IO"]\n`);
   for (const part of j.body.split(/^--- /m).slice(1)) {
     const k = part.indexOf("\n");
     writeFileSync(join(dir, part.slice(0, k).trim()), part.slice(k + 1));
   }
-  const entry = join(dir, j.id.endsWith("_jni") ? "bx.jni" : j.body.includes("--- main.jn\n") ? "main.jn" : "bx.jn");
+  const entry = xpkg ? join(dir, "app/main.jn") : join(dir, j.id.endsWith("_jni") ? "bx.jni" : j.body.includes("--- main.jn\n") ? "main.jn" : "bx.jn");
   const chk = await run(j.comp, ["check", entry]);
   j.codes = [...new Set((chk.out.match(/\bE\d{4}/g) ?? []))].sort().join(",");
   j.chk = chk; j.jrt = j.c99 = "-"; j.o1 = j.o2 = "";

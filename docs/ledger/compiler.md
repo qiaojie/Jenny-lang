@@ -183,6 +183,8 @@
 | [**D523**](#d523) | `impl` 方法的错误域与 trait 声明不同（trait 写 `-> i64`，`impl` 写 `-> i64!Er`）时 `check` 零诊断，经 trait 约束调用时 `jrt` 报 `illtyped` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `M02`、`M03`、`L08`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🔴 Major | 开放 | 待排期 |
 | [**D524**](#d524) | 下游模块能直接调用 `.jn` 里没写 `pub` 的固有方法和关联函数，`check` 零诊断且双后端可运行 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `K04`、`N03`（基线既有） | 成员查找（未按声明模块过滤私有成员） | 🟡 Minor | 待验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
 | [**D525**](#d525) | 跨模块 `@verify` 函数调用配对依赖模块的 `pub fn` 时，`check` 零诊断，但 `jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数的模块索引记录” | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 核对补充 #9 实测（`develop` 基线既有） | check_file.ts（`prepareCheckedCoreProgram` 对依赖重复 `runFrontendCore` 生成新 `FnDecl` 对象，与 `fv/call_graph.ts` `fnByDecl` 对象身份脱节） | 🟡 Minor | 开放 | 待排期 |
+| [**D526**](#d526) | 两个包各有同名 trait、各自的 `impl` 为同一类型绑定关联类型时，C99 报 `ASSOC_PROJ_UNRESOLVED` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核探针 `T22`、`T51`（基线既有） | C99 关联类型投影查找（据现象判断） | 🟡 Minor | 开放 | 待排期 |
+| [**D527**](#d527) | 空块 `impl G for W<i64> {}` 由泛型固有方法 `impl<T> W<T> { fn get(self) -> T }` 满足时，误报 `E0511` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核探针 `T31`、`T46`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat` 及其调用处） | 🟡 Minor | 开放 | 待排期（与 `D223`、`D518` 同函数） |
 
 ## 条目详情
 
@@ -928,6 +930,7 @@
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 验收 `T-20261202-std-prep-frontend` 检出；基线既有，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
   - → 现象补充，仍开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 复核，报告 [`rework2`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework2.md) 探针 `X01`）：依赖包 `.jn` 的私有固有方法与下游 trait `impl` 写出的方法同名时，后端同样按名分派。返回类型不同则 `check` 零诊断、`jrt` 报 `illtyped`、C99 得到错误的值，属类型健全性问题；merge-base `dbb629e5` 同样复现。建议优先级改为 🔴，待用户定。复现：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_xpkg.mjs compiler`
   - → **已修，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1` 按用户决策 Q3 = A 根本解决：`CallInst` 写入稳定 `implModKey`/`traitDeclKey`/`viaDefault`，`jrt`（`backend/js/gen.ts` + `runtime/jrt.ts`）与 C99（`backend/lower/mono.ts` + `backend/c99/emit_call.ts` + `emit_decl.ts`）统一按已解析的 `impl` 与 `core/ast.ts#inherentMethodCoversTraitImpl` / `sema/type_subst.ts#inherentImplCoversTraitImpl` 三段式派发并按实体携带契约；`h02`/`h02b` 与 `X01`～`X05` 已锁入 `canonical_module_tests.ts` #24～#25 双端通过，关闭与严重等级留待独立验收与用户定）
+  - → 复核：大部分已修，有残留，不关闭（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核，报告 [`rework3`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework3.md)）：`h02`、`h02b` 与 `X01` 双端正确；但依赖包写私有 `@operator("==")` 时，下游直接比较在 C99 上仍取到它（`T47`），比较外层结构体时 `jrt` 也取到它（`T15`）。只见到值错误。复现：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=T15,T47`
 
 ### D351
 
@@ -2603,6 +2606,32 @@
 - **修法 / 关闭条件**：让 `prepareCheckedCoreProgram` 复用同一批已定型模块 `CoreModuleFile`（或 `fv/call_graph.ts` 按 `declKey` / 语义键而非跨次解析 `FnDecl` 对象身份解析跨模块被调函数）；跨模块 `@verify` 调用配对依赖 `pub fn` 通过 `jenny verify` 并补入常驻回归后关闭
 - **状态轨迹**：
   - 开放（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 核查核对补充 #9 时确认属 `develop` 基线既有，领号登记留后续单）
+
+### D526
+
+> **两个包的同名 trait 各自绑定关联类型时 C99 无法解析投影**
+
+- **来源**：[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework3.md`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework3.md) 探针 `T22`（trait 与关联类型都同名）、`T51`（只有 trait 同名），merge-base `dbb629e5` 基线副本同样复现
+- **归属**：C99 一侧的关联类型投影查找没有区分不同包的同名 trait（据现象判断，未试改）
+- **运行违例**：否；C99 失败关闭
+- **现象**：依赖包与下游包各写 `trait It { type … }` 并为依赖包的类型 `P` 实现，`check` 零诊断、`jrt` 正确，C99 报 `ASSOC_PROJ_UNRESOLVED`“无法解析具体关联类型投影 `P.Item`（trait=It）”。两个 trait 不同名时正常（`T50`）
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=T22,T50,T51 --verbose`
+- **修法 / 关闭条件**：投影按 trait 声明身份查找；`T22`、`T51` 双端通过后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核发现，基线既有，与该单根因独立）
+
+### D527
+
+> **泛型固有方法给具体实例盖章时误报 `E0511`**
+
+- **来源**：[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework3.md`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework3.md) 探针 `T46`（单文件）、`T31`（配对模块），merge-base `dbb629e5` 基线副本同样复现
+- **归属**：`compiler/src/verify/decl_check/decl_rules.ts` 比较签名时没有把固有 `impl` 的类型形参代入为盖章目标的实参（据现象判断，未试改；`D223` 是 trait 级形参、`D518` 是方法级形参，同函数）
+- **运行违例**：否（检查器保守误拒）
+- **现象**：`impl<T: TrivialCopy> W<T> { fn get(self) -> T }` 加 `trait G { fn get(self) -> i64 }`、`impl G for W<i64> {}`，报 `E0511`。`R03 §1.5 IT-4(e)` 只要求固有 `impl` 的目标涵盖 `W<i64>`，本例满足
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=T31,T46 --verbose`
+- **修法 / 关闭条件**：比较前按目标匹配结果代入固有 `impl` 的类型形参；`T31`、`T46` 双端通过、代入后仍不符的反例报 `E0511` 后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核发现，基线既有，与该单根因独立）
 
 ## 临时措施
 
