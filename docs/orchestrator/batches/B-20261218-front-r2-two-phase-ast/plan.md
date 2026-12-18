@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 第 0 步：写设计卡（进度 4/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -27,7 +27,7 @@
 | P02 | T-20261218-front-r2a-canonical-module-q5-q8 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模 | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 | P03 | T-20261218-front-r2a-canonical-module-q5-q8 | 第 0 步核对：两阶段装载、唯一合并与失败关闭清单的结构合格，Q8 影响面清单经独立扫描（1,224 对配对文件）吻合；：设计卡把以下三点列为“请验收线确认项” | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 | P04 | T-20261218-front-r2a-canonical-module-q5-q8 | 验收线退回：F1（最重）：每个 .jni 单独做名字解析时上报诊断，从 .jn 和 .jni 两个入口都报 E0347，不得借用 .jn 的私有名字或私有导入， | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
-| P05 | T-20261218-front-r2a-canonical-module-q5-q8 | R2a 返工复核不通过，待用户裁定：首轮 77 格探针与 D494/D495/D496 旧探针不符均为 0，但新增 88：本单把配对的 .jni 蓝图和 .jn | 高 | 待处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
+| P05 | T-20261218-front-r2a-canonical-module-q5-q8 | R2a 返工复核不通过，待用户裁定：首轮 77 格探针与 D494/D495/D496 旧探针不符均为 0，但新增 88：本单把配对的 .jni 蓝图和 .jn | 高 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -38,7 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261218-front-r2a-canonical-module-q5-q8 | 规范裁定：第 0 步核对：两阶段装载、唯一合并与失败关闭清单的结构合格，Q8 影响面清单经独立扫描（1,224 对配对文件）吻合； | 已拍板 | 选 A：按推荐 | [decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md) |
-| Q02 | T-20261218-front-r2a-canonical-module-q5-q8 | 健全性红线：R2a 返工复核不通过，待用户裁定：首轮 77 格探针与 D494/D495/D496 旧探针不符均为 0，但新增 88 | 待拍板 | — | [decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md) |
+| Q02 | T-20261218-front-r2a-canonical-module-q5-q8 | 健全性红线：R2a 返工复核不通过，待用户裁定：首轮 77 格探针与 D494/D495/D496 旧探针不符均为 0，但新增 88 | 已拍板 | 选 A：按推荐修复 | [decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -124,6 +124,12 @@
 - **做了什么**：上一轮点名的问题这次都修好了，自动门禁也全绿。但修其中一项时误关了一道检查：实现文件改写接口的默认方法时，签名写错也不再报错，实测会让程序重复释放内存。另外，上一轮最重的问题只修了一半，接口文件仍能用到实现文件里的私有方法和私有常量。同一类问题连续两轮出现，按规定要停下来请您决定，我建议先定好整体方案再改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 51m42s · 测试耗时 5m40s · Token 3.46M（in 2.7k / out 49.1k / think 13.1k / cache 3.16M） · $5.22 · 32 轮
 - **相关产出**：提交 `02beec18` · [docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp](../../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp) · [docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework.md](../../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework.md) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
+
+#### 步骤 11：人工决策 Q2（选 A）（2026-12-18 18:16:58 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐修复。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -131,7 +137,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：当前等待你拍板（健全性红线：R2a 返工复核不通过，待用户裁定：首轮 77 格探针与 D494/D495/D496 旧探针不符均为 0，但新增 88）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 5h57m（Agent 4h14m + 测试 1h42m）
 - **累计 Token 与费用**：agy 3.83M · claude 10.46M ($12.66)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
