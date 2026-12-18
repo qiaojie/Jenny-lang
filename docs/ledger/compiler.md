@@ -173,7 +173,7 @@
 | [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 已验收 | `T-20261216-d495-fn-type-impl-overlap`（Q1 选 A 并入，自检通过，待独立验收） |
 | [**D515**](#d515) | `.jni` 只要带解析期警告（如 `W0304`），从 `.jn` 入口检查时就整个跳过蓝图一侧：契约里的类型错误 `check` 不报，带契约的正确程序在 C99 上报 `MISSING_EXPR_TYPE` | `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核探针 `V8`、`V11`（基线既有） | check_file.ts（配对侧检查的放行条件） | 🟡 Minor | 开放 | 待排期 |
-| [**D516**](#d516) | Trait 契约里引用的模块常量（`requires a <= LIM`），若 `impl` 侧恰有同名的常量形参或值形参，双后端都取成形参的值：违约调用静默通过，或合法调用被拦；`check` 零诊断 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `F01`～`F03`、`B01`（基线既有） | backend/js/gen.ts、backend/c99/emit_expr.ts（标识符求值） | 🔴 Major | 待验收 | `T-20261218-d516-trait-contract-const-shadow` |
+| [**D516**](#d516) | Trait 契约里引用的模块常量（`requires a <= LIM`），若 `impl` 侧恰有同名的常量形参或值形参，双后端都取成形参的值：违约调用静默通过，或合法调用被拦；`check` 零诊断 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `F01`～`F03`、`B01`（基线既有） | backend/js/gen.ts、backend/c99/emit_expr.ts（标识符求值） | 🔴 Major | 已验收 | `T-20261218-d516-trait-contract-const-shadow` |
 | [**D517**](#d517) | `trait Tr<const N: isize>` 的默认方法没有被 `impl Tr<5> for S {}` 覆写时，契约和函数体里的 `N` 都没有代换成 `5`：`check` 零诊断，双后端不可执行 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A06`、`A07`、`A36`（基线既有） | Trait 默认体织入（backend/js/gen.ts、backend/lower/mono.ts） | 🟡 Minor | 开放 | 待排期 |
 | [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 开放 | 待排期 |
 | [**D519**](#d519) | 函数 `fn f<const A: isize>()` 内的闭包使用 `A` 时，`check` 零诊断、C99 正常，`jrt` 报“未定义的名字 `A`” | `T-20261216-d496-trait-const-param-rebind` 验收探针 `G01`、`D13`、`D14`（基线既有） | backend/js/gen.ts（闭包作用域） | 🟡 Minor | 开放 | 待排期 |
@@ -2465,6 +2465,7 @@
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
   - → **待验收（自检通过）**（2026-12-18 `agy-code`，`T-20261218-d516-trait-contract-const-shadow`：根本修复 `backend/js/gen.ts`、`backend/c99/emit_expr.ts`、`emit_call.ts`、`emit_common.ts` 及 `sema/const_eval.ts`，带 `declKey` 的 `IdentExpr` 严格按模块声明身份优先求值、未命中失败关闭不回退局部；新增常驻双端套件 `d516_trait_contract_const_shadow_tests.ts` 9/9 接入 E49 T28，验收探针 `F01`–`F04`/`B01` 双端全绿）
+  - → **已验收（根本，报告 2026-12-18_d516_trait_contract_const_shadow_acceptance.md）**（2026-12-18 `claude-acceptance`：D496 探针 `F01`～`F04`、`B01` 双端符合并转正为常驻期望；五维留出探针 25/25（基线不符 5 格全部转正）；撤回变异 8/9 击杀，核心入口全中）
 
 ### D517
 

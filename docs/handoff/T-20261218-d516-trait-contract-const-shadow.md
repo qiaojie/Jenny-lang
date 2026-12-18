@@ -86,3 +86,14 @@
   - fuzz 3000：种子 `387441004` **健全性缺陷 0/0**，审计缺陷 0（另登记种子 `387441003` 命中已知工具假阳性 `D364`，`develop` 1:1 复现）；
   - 提交态导出副本（`git archive HEAD` @ `6f3a92083`）7 刀撤回变异：**7/7 击杀（100%）**。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261218-d516-trait-contract-const-shadow.md`](../log/tasks/T-20261218-d516-trait-contract-const-shadow.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`（2026-12-18），验收对象 `ba02235d`（merge-base `0a3c4541`）
+- **报告**：[`docs/tests/2026-12-18_d516_trait_contract_const_shadow_acceptance.md`](../tests/2026-12-18_d516_trait_contract_const_shadow_acceptance.md)；留出探针 [`2026-12-18_d516_trait_contract_const_shadow_acceptance_probes/`](../tests/2026-12-18_d516_trait_contract_const_shadow_acceptance_probes/)
+- **修法性质**：根本（`IdentExpr.declKey` 只在解析器判定最内层作用域为模块作用域时写入，双后端与 `const_eval` 按这一不变量在各求值入口统一改为“带键按身份、不带键查局部”）
+- **实测要点**：主控事实块 regress 52/52、catalog 一致、patch_census 零净增、impact_scan 预测外 0、新种子 fuzz `387441005`/`387441006` 健全性缺陷 0；验收复核 D496 探针 129 格不符 0（`F01`/`F02`/`B01` 双端 ok，`F03` 双端 `CONTRACT_VIOLATION`，并已转正为常驻期望）；五维留出探针 25/25（基线不符 5 格全部转正，其余零退步）；撤回变异 8/9 击杀（存活一刀为只在缺类型时兜底的 `exprScalar` 分支，不阻塞）
+- **台账**：`D516` → 已验收（根本）；`docs/plan/todo.md` 批次待办 `B-20261218-red-majors-d512-d516` 已勾选；未新登记台账

@@ -353,7 +353,7 @@ impl<const P: isize> Tr<P> for Bx<P> { fn f<const N: isize>(self, w: isize) -> i
 fn main() { val b: Bx<3> = Bx<3> { v: 0 }
   assert(b.f<2>(4) == 324)
 }
-=== B01 | known:契约里的模块常量被 impl 侧同名形参劫持（基线既有，见 F01～F03） | 成员导入 Trait，impl 常量形参名与契约引用的模块常量同名
+=== B01 | ok | （D516 已修，2026-12-18 由 known 转正） 成员导入 Trait，impl 常量形参名与契约引用的模块常量同名
 --- m.jni
 ```jenny_decl
 module m
@@ -870,7 +870,7 @@ fn main() {
   val s: S = S { v: 1 }
   assert(s.f<9>() == 9)
 }
-=== F01 | known:契约自由名被 impl 侧同名形参劫持（基线既有） | impl 级常量形参与契约引用的模块常量同名，合法调用被拦
+=== F01 | ok | （D516 已修，2026-12-18 由 known 转正） impl 级常量形参与契约引用的模块常量同名，合法调用被拦
 --- m.jni
 ```jenny_decl
 module m
@@ -887,7 +887,7 @@ impl<const LIM: isize> Tr for Bx<LIM> { fn f(self, a: isize) -> isize { return a
 fn main() { val b: Bx<50> = Bx<50> { v: 0 }
   assert(b.f(9) == 9)
 }
-=== F02 | known:契约自由名被 impl 侧同名形参劫持（基线既有） | 值形参改成契约引用的模块常量名，合法调用被拦
+=== F02 | ok | （D516 已修，2026-12-18 由 known 转正） 值形参改成契约引用的模块常量名，合法调用被拦
 --- m.jni
 ```jenny_decl
 module m
@@ -905,7 +905,7 @@ fn main() {
   val s: S = S { v: 1 }
   assert(s.f(9) == 9)
 }
-=== F03 | known:契约自由名被 impl 侧同名形参劫持（基线既有） | 同 F01 反向：违约调用（100 <= 5）静默通过
+=== F03 | fault | （D516 已修，2026-12-18 由 known 转正） 同 F01 反向：违约调用（100 <= 5）静默通过
 --- m.jni
 ```jenny_decl
 module m

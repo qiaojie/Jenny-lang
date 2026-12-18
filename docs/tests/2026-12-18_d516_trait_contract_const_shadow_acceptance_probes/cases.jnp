@@ -1,0 +1,346 @@
+=== L01 | E0316 | 本地：同模块 impl 常量形参与模块常量同名（解析期拒绝，不进后端）
+const LIM: isize = 5
+trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+struct Bx<const LIM: isize> { v: isize }
+impl<const LIM: isize> Tr for Bx<LIM> { fn f(self, a: isize) -> isize { return a } }
+fn main() { val b: Bx<500> = Bx<500> { v: 0 }
+  assert(b.f(3) == 3)
+}
+=== L02 | E0316 | 本地：函数体局部 val 与模块常量同名
+const X: isize = 1
+fn f() -> isize { val X: isize = 2
+  return X }
+fn main() { assert(f() == 2) }
+=== L03 | ok | 本地：签名完整的闭包字面量体内读模块常量 X（带 declKey），闭包形参 y 走局部
+const X: isize = 7
+fn main() {
+  val g: fn(isize) -> isize = fn(y: isize) -> isize => y + X
+  assert(g(1) == 8)
+}
+=== L04 | fault | 本地：同模块契约引用模块常量，impl 形参改名，违约
+const LIM: isize = 5
+trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+struct S { v: isize }
+impl Tr for S { fn f(self, q: isize) -> isize { return q } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(9) == 9)
+}
+=== I01 | ok | 成员导入：main 成员导入 Tr 与 LIM，impl 体读 LIM，方法级常量形参另名
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= LIM ensures result == a + LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr, LIM}
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize) -> isize { return a + LIM } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(5) == 10)
+}
+=== I02 | fault | 成员导入 Tr：ensures 引用模块常量 LIM，impl 值形参名 LIM 且返回值按形参计算 → 后置违约
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tq { fn g(self, a: isize) -> isize ensures result <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tq}
+struct S { v: isize }
+impl Tq for S { fn g(self, LIM: isize) -> isize { return LIM } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.g(100) == 100)
+}
+=== I03 | ok | 同 I02 合法：返回值 3 <= m.LIM=5（形参 LIM=100 不得劫持）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tq { fn g(self, a: isize) -> isize ensures result <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tq}
+struct S { v: isize }
+impl Tq for S { fn g(self, LIM: isize) -> isize { return 3 } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.g(100) == 3)
+}
+=== I04 | fault | 成员导入：impl 体内块级 val LIM 遮蔽不影响 requires（违约 a=9 > m.LIM=5）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tq { fn g(self, a: isize) -> isize requires a <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tq}
+struct S { v: isize }
+impl Tq for S { fn g(self, a: isize) -> isize { val LIM: isize = 100
+  return a + LIM } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.g(9) == 109)
+}
+=== Q01 | ok | 模块限定：契约写 n.LIM（第三模块），impl 方法级常量形参 LIM=1 不得劫持
+--- n.jni
+```jenny_decl
+module n
+
+pub const LIM: isize = 50
+```
+--- n.jn
+module n
+--- m.jni
+```jenny_decl
+module m
+import n
+
+pub trait Tr { fn f<const LIM: isize>(self, a: isize) -> isize requires a <= n.LIM }
+```
+--- m.jn
+module m
+import n
+--- main.jn
+import m
+struct S { v: isize }
+impl m.Tr for S { fn f<const LIM: isize>(self, a: isize) -> isize { return a + LIM } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f<1>(40) == 41)
+}
+=== Q02 | fault | 同 Q01 违约：a=60 > n.LIM=50，LIM=100 不得放行
+--- n.jni
+```jenny_decl
+module n
+
+pub const LIM: isize = 50
+```
+--- n.jn
+module n
+--- m.jni
+```jenny_decl
+module m
+import n
+
+pub trait Tr { fn f<const LIM: isize>(self, a: isize) -> isize requires a <= n.LIM }
+```
+--- m.jn
+module m
+import n
+--- main.jn
+import m
+struct S { v: isize }
+impl m.Tr for S { fn f<const LIM: isize>(self, a: isize) -> isize { return a } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f<100>(60) == 60)
+}
+=== Q03 | fault | 模块限定 impl：main 用 m.Tr 限定实现，impl 级常量形参 LIM 劫持契约裸 LIM（违约 100 > 5）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m
+struct Bx<const LIM: isize> { v: isize }
+impl<const LIM: isize> m.Tr for Bx<LIM> { fn f(self, a: isize) -> isize { return a } }
+fn main() { val b: Bx<500> = Bx<500> { v: 0 }
+  assert(b.f(100) == 100)
+}
+=== S01 | ok | 同名异源：main 自有 const LIM=500、impl 常量形参名 LIM，契约按 m.LIM=5 判定（a=3 放行）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr}
+const BIG: isize = 500
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize) -> isize { return a + BIG } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(3) == 503)
+}
+=== S02 | fault | 同名异源：main 自有 const LIM=500（与 m.LIM 同名），契约仍按 m.LIM=5（a=100 违约）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr}
+const LIM: isize = 500
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize) -> isize { return a + LIM } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(100) == 600)
+}
+=== S03 | ok | 同名异源：main.LIM=500 在 impl 体内仍按本模块常量求值（不被契约 m.LIM 反向劫持）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr}
+const LIM: isize = 500
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize) -> isize { return a + LIM } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(2) == 502)
+}
+=== S04 | ok | 同名异源：契约调 m 的模块函数 lim()=50，main 自有同名函数 lim() 返回 0（impl 体内按 main.lim 求值）
+--- m.jni
+```jenny_decl
+module m
+
+pub fn lim() -> isize
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= lim() }
+```
+--- m.jn
+module m
+pub fn lim() -> isize { return 50 }
+--- main.jn
+import m.{Tr}
+fn lim() -> isize { return 0 }
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize) -> isize { return a + lim() } }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(10) == 10)
+}
+=== P01 | fault | 配对 .jni/.jn：契约调用 m.jn 实现的 pub fn lim()=50，impl 形参改名 q（对照），违约 a=60 > 50
+--- m.jni
+```jenny_decl
+module m
+
+pub fn lim() -> isize
+pub trait Tr { fn f(self, a: isize, lim: fn() -> isize) -> isize requires a <= lim() }
+```
+--- m.jn
+module m
+pub fn lim() -> isize { return 50 }
+--- main.jn
+import m.{Tr}
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize, q: fn() -> isize) -> isize { return a } }
+fn big() -> isize { return 1000 }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(60, big) == 60)
+}
+=== P02 | ok | 反向锁：impl 自带更弱 requires a <= LIM（此 LIM 为 impl 常量形参 500、无 declKey）按形参求值放行（R03 前置逆变，impl 前置取代 Trait 前置，基线同口径）
+--- m.jni
+```jenny_decl
+module m
+
+pub const LIM: isize = 5
+pub trait Tr { fn f(self, a: isize) -> isize requires a <= LIM }
+```
+--- m.jn
+module m
+--- main.jn
+import m.{Tr}
+struct Bx<const LIM: isize> { v: isize }
+impl<const LIM: isize> Tr for Bx<LIM> { fn f(self, a: isize) -> isize requires a <= LIM { return a } }
+fn main() { val b: Bx<500> = Bx<500> { v: 0 }
+  assert(b.f(100) == 100)
+}
+=== P03 | ok | 配对：main 自身 main.jni/main.jn 风格不适用 → 用 const fn 跨模块常量求值：m.g() 体读 m.K，调用点常量形参名 K
+--- m.jni
+```jenny_decl
+module m
+
+pub const K: isize = 4
+pub const fn g() -> isize
+```
+--- m.jn
+module m
+pub const fn g() -> isize { return K * 2 }
+--- main.jn
+import m
+fn h<const K: isize>() -> isize { return const { m.g() } + K }
+fn main() { assert(h<100>() == 108) }
+=== P04 | ok | const_eval：数组长度经 m.g()（读 m.K），在 impl<const K> 内求值
+--- m.jni
+```jenny_decl
+module m
+
+pub const K: isize = 3
+pub const fn g() -> isize
+```
+--- m.jn
+module m
+pub const fn g() -> isize { return K }
+--- main.jn
+import m
+struct Bx<const K: isize> { v: isize }
+impl<const K: isize> Bx<K> { fn n(self) -> isize { val a: [m.g()]isize = [m.g()]isize { fill: 0 }
+  return a.len() + K } }
+fn main() { val b: Bx<10> = Bx<10> { v: 0 }
+  assert(b.n() == 13)
+}
+=== P05 | fault | 配对 .jni/.jn：契约调用 m.jn 实现的 pub fn lim()=50，impl 函数值形参改名为 lim 并传入返回 1000 的 big，违约 a=60 > 50 不得被劫持放行
+--- m.jni
+```jenny_decl
+module m
+
+pub fn lim() -> isize
+pub trait Tr { fn f(self, a: isize, g: fn() -> isize) -> isize requires a <= lim() }
+```
+--- m.jn
+module m
+pub fn lim() -> isize { return 50 }
+--- main.jn
+import m.{Tr}
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize, lim: fn() -> isize) -> isize { return a + lim() } }
+fn big() -> isize { return 1000 }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(60, big) == 1060)
+}
+=== P06 | ok | 同 P05 合法：a=40 <= m.lim()=50；impl 体内 lim() 调本地函数值形参（返回 1000）
+--- m.jni
+```jenny_decl
+module m
+
+pub fn lim() -> isize
+pub trait Tr { fn f(self, a: isize, g: fn() -> isize) -> isize requires a <= lim() }
+```
+--- m.jn
+module m
+pub fn lim() -> isize { return 50 }
+--- main.jn
+import m.{Tr}
+struct S { v: isize }
+impl Tr for S { fn f(self, a: isize, lim: fn() -> isize) -> isize { return a + lim() } }
+fn big() -> isize { return 1000 }
+fn main() { val s: S = S { v: 0 }
+  assert(s.f(40, big) == 1040)
+}
