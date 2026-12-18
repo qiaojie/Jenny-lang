@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：d8e05701
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 3 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 9h34m（Agent 6h57m + 测试 2h37m）；消耗：agy 6.15M · claude 18.16M ($23.81)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：997a5a6b
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 9h39m（Agent 7h1m + 测试 2h37m）；消耗：agy 6.15M · claude 20.03M ($27.01)
 
 ## 状态迁移
 
@@ -33,6 +33,7 @@
 | 2026-12-18 21:44:02 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q3.md |
 | 2026-12-18 21:45:23 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q3：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-18 21:56:15 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 a373acc9 并推送 |
+| 2026-12-18 22:26:15 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
