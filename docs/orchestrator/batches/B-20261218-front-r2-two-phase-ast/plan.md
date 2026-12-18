@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -23,7 +23,9 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261218-front-r2a-canonical-module-q5-q8 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait  | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
+| P02 | T-20261218-front-r2a-canonical-module-q5-q8 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模 | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
+| P03 | T-20261218-front-r2a-canonical-module-q5-q8 | 第 0 步核对：两阶段装载、唯一合并与失败关闭清单的结构合格，Q8 影响面清单经独立扫描（1,224 对配对文件）吻合；：设计卡把以下三点列为“请验收线确认项” | 低 | 待处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,7 +35,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261218-front-r2a-canonical-module-q5-q8 | 规范裁定：第 0 步核对：两阶段装载、唯一合并与失败关闭清单的结构合格，Q8 影响面清单经独立扫描（1,224 对配对文件）吻合； | 待拍板 | — | [decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -65,6 +67,12 @@
 - **做了什么**：已完成前端重构 R2a 的第 0 步设计卡并提交核对：设计了纯蓝图全局声明表、三段式实现解析合并与统一磁盘/内存装载主干，明确了入口与依赖完全同构的唯一权威合并方案。全仓逐文件实扫已清点出受 Q5 关联类型新规影响的 31 处语料与单测，以及受 Q8 和重导出身份比对影响的既有历史探针清单，并顺带查出同文件内与 D515 同源的另外两处解析警告误阻断位置。全案无待用户拍板的规范争议，已列出 4 条工程细节请验收线核对后即可进入编码实施。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m31s · 测试耗时 0s · Token 538.6k（in 452.2k / out 86.4k / think 48.7k / cache 13.46M） · 1 轮
 - **相关产出**：提交 `c49bc1b9` · [docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-12-18 12:32:20 +09:00）
+
+- **做了什么**：这一步只审设计方案，没有改代码。整体方案是对的：先只读蓝图建全局表，再统一合并成一份声明，可以往下做。但方案里有三处会让现在能通过的写法开始报错，而您之前拍板的文字没有覆盖到，其中一处按原方案做，用户会遇到“报错了却没法改”的死路。所以先停下来请您定这三条口径，我的推荐是选 A，定完就可以直接进编码，不用重写设计卡。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m42s · 测试耗时 0s · Token 1.56M（in 1.7k / out 25.7k / think 8.6k / cache 1.34M） · $2.32 · 35 轮
+- **相关产出**：[docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -72,11 +80,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 13m31s（Agent 13m31s + 测试 0s）
-- **累计 Token 与费用**：agy 538.6k
+- **结论**：当前等待你拍板（规范裁定：第 0 步核对：两阶段装载、唯一合并与失败关闭清单的结构合格，Q8 影响面清单经独立扫描（1,224 对配对文件）吻合；）。
+- **总耗时拆解**：总 17m13s（Agent 17m13s + 测试 0s）
+- **累计 Token 与费用**：agy 538.6k · claude 1.56M ($2.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait for T”，没有带上总计划和 R0 日志里“对 .jni 中声明的对外可见类型”这一限定，导致设计卡把范围扩大到内建和外部类型；已转 NEED_HUMAN 裁定。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模式拒绝；改为只新增子目录后重跑成功，最后单独删除了该临时目录。
 
 #### T-20261218-front-r2b-phase3-derived-tables · 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500
 
