@@ -180,6 +180,8 @@
 | [**D520**](#d520) | 非 `isize` 的常量泛型形参（`const N: u8`）实参不按形参类型定型：`check` 零诊断，`jrt` 调用即报 `illtyped`；C99 把字面量实参当 64 位，`N.leading_zeros()` 对 `5` 得不到 `5` | `T-20261216-d496-trait-const-param-rebind` 返工复核探针 `H36`～`H38`（基线既有） | 常量泛型实参定型（decl_check / backend/js/gen.ts / backend/c99） | 🟡 Minor | 开放 | 待排期 |
 | [**D521**](#d521) | 固有 `impl` 里写 `type It = i64` 并在方法签名用 `Self.It` 时，`check` 零诊断、`jrt` 正常，C99 报 `ASSOC_PROJ_UNRESOLVED`“无法解析具体关联类型投影 `P.It`” | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `A03`、`A07`（基线既有） | backend/c99（固有 `impl` 关联类型投影归一） | 🟡 Minor | 开放 | 待排期 |
 | [**D522**](#d522) | `.jni` 的 `impl Trait for T` 显式列出一个有默认体的方法、`.jn` 不写函数体时，`check` 零诊断，但调用该方法 `jrt` 报 `unrunnable`“外部蓝图方法无实现体”，C99 报 `BUILTIN_METHOD_UNSUPPORTED` | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `C04`、`C08`（基线既有） | Trait 默认体织入（无体方法声明挡住默认体） | 🟡 Minor | 开放 | 待排期 |
+| [**D523**](#d523) | `impl` 方法的错误域与 trait 声明不同（trait 写 `-> i64`，`impl` 写 `-> i64!Er`）时 `check` 零诊断，经 trait 约束调用时 `jrt` 报 `illtyped` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `M02`、`M03`、`L08`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🔴 Major | 开放 | 待排期 |
+| [**D524**](#d524) | 下游模块能直接调用 `.jn` 里没写 `pub` 的固有方法和关联函数，`check` 零诊断且双后端可运行 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `K04`、`N03`（基线既有） | 成员查找（未按声明模块过滤私有成员） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2551,6 +2553,32 @@
 - **修法 / 关闭条件**：合并后仍无函数体的 trait `impl` 方法按“未覆写”处理，回落到 trait 默认体；`C04`、`C08` 双端通过后关闭
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收发现，基线既有，与该单根因独立）
+
+### D523
+
+> **`impl` 方法的错误域与 trait 不同时不报错**
+
+- **来源**：[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework.md`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework.md) 探针 `M02`（单文件，多出错误域）、`M03`（单文件，错误类型不同）、`L08`（配对模块），merge-base `dbb629e5` 基线副本同样复现
+- **归属**：`compiler/src/verify/decl_check/decl_rules.ts` 的 `sigCompat` 只比较返回类型，没有比较 `ret.error`（与 `D223`、`D518` 同函数，根因不同）
+- **运行违例**：是（类型）；`jrt` 报 `illtyped`“res 不能定型为 i64”，C99 编译失败
+- **现象**：`trait Nm { fn f(self) -> i64 }` 配 `impl Nm for P { fn f(self) -> i64!Er { … } }`，`check` 零诊断；泛型函数按 `i64` 使用 `x.f()` 的结果，实际得到的是结果类型
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=M02,M03,L08 --verbose`
+- **修法 / 关闭条件**：`sigCompat` 按声明身份比较错误域（展开别名），不一致报 `E0511`；`M02`、`M03`、`L08` 报 `E0511` 且错误域一致的正例双端通过后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核发现，基线既有，与该单根因独立）
+
+### D524
+
+> **下游模块能调用 `.jn` 的私有固有方法**
+
+- **来源**：[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework.md`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework.md) 探针 `K04`（私有方法）、`N03`（私有关联函数），merge-base `dbb629e5` 基线副本同样复现
+- **归属**：方法与关联函数的成员查找没有按声明模块过滤私有成员（据现象判断，未试改）
+- **运行违例**：否；属可见性漏报
+- **现象**：`.jn` 写 `impl P { fn hid(self) -> bool { … } }`，`.jni` 没有声明；另一模块 `import pk.bx.{P}` 后调用 `P { v: 1 }.hid()`，`check` 零诊断，双后端正常运行。`R05 §1` 规定无修饰项为模块内私有
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=K04,N03 --verbose`
+- **修法 / 关闭条件**：成员查找对非本模块的调用方只给出 `pub` / 同包 `pkg` 成员；`K04`、`N03` 报错，本模块内调用不受影响后关闭。`R2a` 返工若采用成员来源标记，可一并处理
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核发现，基线既有，与该单根因独立）
 
 ## 临时措施
 
