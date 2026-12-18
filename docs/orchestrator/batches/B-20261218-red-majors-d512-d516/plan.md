@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
-| T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
+| T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -94,6 +94,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 10ed2778 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261218-d516-trait-contract-const-shadow。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `f717ae7e`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-18 13:48:49 +09:00）
+
+- **做了什么**：问题出在 Trait 契约里引用的模块常量或模块函数：如果另一个模块的 impl 恰好有同名形参，两个后端都会错用形参的值，导致违约调用静默通过、合法调用反被拦下。这次的修法是凡是解析器已认定指向模块级声明的名字，一律按声明本身取值，常量求值器里的同类问题也一并修了。我另写了 25 个从未公开过的探针，覆盖本地、导入、模块限定、同名异源、蓝图与实现分开写这五个方向，修复后全部通过，旧代码上有 5 个会出错。把关键修复逐刀撤回再测，9 刀里 8 刀被测试抓住，剩下那刀只在缺类型信息时才会走到，不影响结论，所以放行。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m16s · 测试耗时 1m41s · Token 2.91M（in 62 / out 29.9k / think 9.0k / cache 2.77M） · $2.06 · 33 轮
+- **相关产出**：提交 `efd0b412` · [docs/tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d496_trait_const_param_rebind_acceptance_probes/cases.jnp) · [docs/tests/2026-12-18_d516_trait_contract_const_shadow_acceptance.md](../../../tests/2026-12-18_d516_trait_contract_const_shadow_acceptance.md) · [docs/tests/2026-12-18_d516_trait_contract_const_shadow_acceptance_probes/cases.jnp](../../../tests/2026-12-18_d516_trait_contract_const_shadow_acceptance_probes/cases.jnp) · [docs/tests/2026-12-18_d516_trait_contract_const_shadow_acceptance_probes/run_probes.mjs](../../../tests/2026-12-18_d516_trait_contract_const_shadow_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261218-d516-trait-contract-const-shadow.md](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-18 13:48:52 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（9318b886，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `9318b886`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -115,12 +127,16 @@
 
 #### T-20261218-d516-trait-contract-const-shadow · D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 26m34s（Agent 17m34s + 测试 9m）
-- **累计 Token 与费用**：agy 484.6k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 44m31s（Agent 33m50s + 测试 10m41s）
+- **累计 Token 与费用**：agy 484.6k · claude 2.91M ($2.06)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-d516-trait-contract-const-shadow.md) · [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [详细流水](runs/T-20261218-d516-trait-contract-const-shadow.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 顺手同源根治了 3 处与 IdentExpr.declKey 顺序完全同根的遮蔽漏洞（契约直接调用模块/泛型函数、契约引用模块类型关联常量/静态头、const_eval 常量求值），均已补入双端常驻测试（T6、T7）并由 7/7 撤回变异锁死。
   - 已核查 rebindTraitContractExpr、fv/vir_lower 与 backend/lower/mono，确认其均已严格区分 declKey 有无，无需改动。
   - 批次种子 387441003 在 fuzz 3000 中命中已知工具假阳性 D364（E0106/E0106-P32 单文件包装漏兄弟模块，develop 基线 1:1 复现），已如实登记并追加种子 387441004 实测健全性缺陷 0/0。
+  - 覆盖面提醒：gen.ts 的 exprScalar 带键分支撤回后测试仍全过（撤回变异 A4 存活）；另有几处辅助判别守卫没有专门锁住它们的用例，包括 resolveExprArenaTy、exprConcreteType、exprTypeSetParam、recvTpIdx、isSimplePlaceRoot 和 ValStmt 类型形参传播。它们只在缺类型信息时兜底，目前没有已知能走到出错的程序，不阻塞。
+  - 验收时把 D496 探针 F01~F03、B01 的期望从 known 转正为 ok/ok/fault/ok，实测全部 PASS。
+  - 实施方顺带修的同根问题已在基线上证实：跨模块常量函数体内读本模块常量（P03/P04，基线双端都不可执行，或 C99 编译失败）；契约里的模块函数被同名函数值形参劫持（P05，基线静默通过）。
+  - 本批次两单（D512、D516）都已验收，已勾选 docs/plan/todo.md 里的批次待办 B-20261218-red-majors-d512-d516；本单没有新登记台账。
 <!-- ORCH:END:human_summary -->
