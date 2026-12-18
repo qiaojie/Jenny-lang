@@ -66,3 +66,23 @@
 6. 新种子 fuzz 3000 跑健全性缺陷 0，撤回变异 100% 击杀；
 7. `node tools/preflight.ts --task T-20261218-d516-trait-contract-const-shadow --base develop` 退出码 `0`；
 8. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-18）
+- **实现提交**：`ff19c6f21`（双后端与 `const_eval` 声明身份优先求值 + 9 组常驻测试接入 E49 T28）、`6f3a92083`（补锁跨模块泛型函数调用 M3/M4 撤回变异靶标）；`verify` 被测提交：`10ed27782`
+- **改动摘要**：
+  - 核查全仓 `stampIdentKey` 唯一写入点（`resolver.ts:443-452`），确认 `IdentExpr.declKey` 严格标识定义点落入 `moduleScope` 的模块级声明，局部绑定/值形参/泛型常量形参/`prelude` 绝不携带 `declKey`；
+  - 根本修复 `jrt` 后端（`compiler/src/backend/js/gen.ts`）与 C99 后端（`compiler/src/backend/c99/emit_expr.ts`、`emit_call.ts`、`emit_common.ts`）及 `compiler/src/sema/const_eval.ts`：带 `declKey` 的 `IdentExpr` 直接按 `unameOfKey(declKey)` 解析顶层常量/函数/静态类型头并失败关闭（不回退局部或裸名），仅无 `declKey` 走局部作用域与常量形参查找；
+  - 核查确认 `sema/type_subst.ts#rebindTraitContractExpr`、`fv/vir_lower.ts`、`backend/lower/mono.ts` 已严格按 `declKey` 分流，无需改动；
+  - 新增双端常驻测试 `compiler/tests/c99/d516_trait_contract_const_shadow_tests.ts`（9/9 通过，接入 `E49` T28），更新 `docs/ledger/compiler.md` 中 `D516` 为 `待验收` 并追加状态轨迹。
+- **提交态实测结果**：
+  - `node tools/orchestrator.ts verify`（@ `10ed27782`，534.0s，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108 F=45 T=7 R=213(-1) W=173 K=39 G=13`（零净增）、`regress` **52/52**、`regress --catalog` **一致**；
+  - 验收探针全套 `run_probes.mjs`：**129/129 不符 0**（`F01`/`F02`/`B01` 双端 `ok`、`F03` 双端 `CONTRACT_VIOLATION`、`F04` `PASS`）；
+  - `npm run typecheck`：`E19` 0 错误；`d516_trait_contract_const_shadow_tests` **9/9**；`d496_trait_const_param_rebind_tests` **10/10**；`exec_tests` **201/201**；`docs_audit.ts` 退出码 `0`；
+  - fuzz 3000：种子 `387441004` **健全性缺陷 0/0**，审计缺陷 0（另登记种子 `387441003` 命中已知工具假阳性 `D364`，`develop` 1:1 复现）；
+  - 提交态导出副本（`git archive HEAD` @ `6f3a92083`）7 刀撤回变异：**7/7 击杀（100%）**。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261218-d516-trait-contract-const-shadow.md`](../log/tasks/T-20261218-d516-trait-contract-const-shadow.md)。

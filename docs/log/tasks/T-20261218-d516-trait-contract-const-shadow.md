@@ -5,7 +5,7 @@
 - **基线分支**：`develop`（`0a3c4541c`，工作分支 `orch/T-20261218-d516-trait-contract-const-shadow`）
 - **交接单**：[`docs/handoff/T-20261218-d516-trait-contract-const-shadow.md`](../../handoff/T-20261218-d516-trait-contract-const-shadow.md)
 - **台账卡片**：[`docs/ledger/compiler.md#d516`](../../ledger/compiler.md#d516)（🔴 Major）
-- **状态**：实施与局部验证完成，待 `orchestrator.ts verify` 提交态全量回归
+- **状态**：🔎 自检通过，待独立验收
 
 ---
 
@@ -91,14 +91,29 @@
     5. `M5a_js_static_owner`（撤回 `gen.ts#staticOwnerOf` `declKey` 优先）→ **KILLED**（T6 失败）；
     6. `M5b_c99_static_head`（撤回 `emit_common.ts#tryExtractStaticTypeHead` `declKey` 优先）→ **KILLED**（T6 失败）；
     7. `M6_const_eval_declkey`（撤回 `sema/const_eval.ts` `declKey` 优先）→ **KILLED**（T7 失败）。
-- **主控提交态回归与预检（`node tools/orchestrator.ts verify`）**：
-  - 待实测（紧随本提交运行并回填）。
+- **主控提交态回归与预检（`node tools/orchestrator.ts verify` @ `10ed27782`，耗时 534.0s，已由主控入账）**：
+  - `preflight`：通过（`impact_scan` 0 预测外影响；`patch_census` S=108 F=45 T=7 R=213(-1) W=173 K=39 G=13；未触及 `formal/` 跳过第 9 项）；
+  - `regress`：**52/52**；
+  - `regress --catalog`：**一致**。
 
 ---
 
 ## 5. 没做 / 交接（G5）
 
-（待 `verify` 实测完成后回填最终提交号与门禁数字）
+- **提交记录**：
+  - 实现与常驻测试：`ff19c6f21`（`[agy-code] feat(compiler): D516 双后端与 const_eval 带 declKey 的 IdentExpr 优先按声明身份求值——双端 9/9 全过、F01-F04/B01 全绿、fuzz 3000 零缺陷`）、`6f3a92083`（`[agy-code] feat(compiler): D516 补锁跨模块泛型函数调用同名形参遮蔽靶标（T6 覆盖 M3/M4 撤回变异，9/9 通过）`）
+  - 初始任务日志、台账与种子登记：`10ed27782`（`verify` 被测提交）
+  - 最终日志与交接汇总：随本单最终 `docs(tasks)` 提交入库
+- **声称关闭的发现项与验收项**：
+  - 缺陷卡片 `D516`（已在 `docs/ledger/compiler.md` 更新为 `待验收` 并追加状态轨迹）；
+  - 交接单 §4 全部 8 项完成标准均在提交态实测通过。
+- **G2 红格与 G4 结果**：
+  - G2 先红：新建 9 组双端用例中核心待修 7 组（T1–T7）全数精准跑红，T8/T9 反向与不变量锁通过；
+  - G4 实测：`regress` **52/52**、`regress --catalog` 一致、`d516_trait_contract_const_shadow_tests` **9/9**（接入 E49 T28）、`d496_trait_const_param_rebind_tests` **10/10**、`exec_tests` **201/201**、`run_probes.mjs` **129/129 不符 0**（`F01`/`F02`/`B01` 全部双端 `ok`、`F03` 双端 `CONTRACT_VIOLATION`、`F04` `PASS`）、`docs_audit.ts` 退出码 `0`、fuzz 3000（seed `387441004`）健全性缺陷 **0/0**、导出副本 7 刀撤回变异 **7/7 击杀（100%）**。
+- **修法性质汇总**：
+  - **根本解决 3 项 / 补丁 0 项 / 临时措施 0 项**；
+  - 补丁指标 7 项：S=108(+0)、F=45(+0)、T=7(+0)、R=213(-1)、W=173(+0)、K=39(+0)、G=13(+0)，零净增且 R 净减 1；无新登记临时措施。
+- **已知未做的内容**：无（严格遵守范围边界，未触碰 `docs/design/specs/**`、`library/**`、`docs/design/archive/**`、`compiler/src/frontend/**`、`compiler/src/module/**` 及 `D517`/`D518`/`D519` 等其他缺陷单）。
 
 ---
 
