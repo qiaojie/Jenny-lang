@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
+import { armValue, declKeyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
@@ -231,6 +231,22 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
       return JSON.stringify({ kind: "TypeNullable", inner: h() });
     case "TypeRef":
       return JSON.stringify({ kind: "TypeRef", ctor: r.ctor, params: r.params, inner: h() });
+    case "TypeDyn": {
+      const targs = lastTypeArgs(r.target);
+      return JSON.stringify({
+        kind: "TypeDyn",
+        mode: r.mode,
+        target: { kind: "TypeName", path: [nm ?? nomName(r.target)], segArgs: [targs.map(() => h())] },
+      });
+    }
+    case "TypeResult": {
+      const normErr = r.error.kind === "ErrorAny"
+        ? { kind: "ErrorAny" }
+        : r.error.kind === "ErrorSingle"
+          ? { kind: "ErrorSingle", target: { kind: "TypeName", path: [nomName(r.error.target)], segArgs: [[]] } }
+          : { kind: "ErrorUnion", targets: r.error.targets.map((et) => ({ kind: "TypeName", path: [nomName(et)], segArgs: [[]] })) };
+      return JSON.stringify({ kind: "TypeResult", ok: h(), error: normErr });
+    }
     default:
       return JSON.stringify(strip(r));
   }
@@ -340,6 +356,30 @@ export function fnDictHead(
 }
 
 /**
+ * 引用构造器类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("ref").c`）中的单一规范编码入口：
+ * 保留 `params` 修饰（`handle` vs `handle(own)`、`arena` vs `arena(mut)`、`gc` vs `gc(weak)`、`borrow` vs `borrow(mut)`）。
+ */
+export function refDictHead(ctor: string, params: readonly string[]): string {
+  return ctor === "heap" ? "heap" : params.length > 0 ? `${ctor}(${params.join(",")})` : ctor;
+}
+
+/**
+ * Trait 对象类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("dyn").h`）中的单一规范编码入口：
+ * 区分可变模态（`dyn <trait>` vs `mut dyn <trait>`），trait 名须为跨模块唯一名（`nomName`）。
+ */
+export function dynDictHead(mutable: boolean, traitName: string): string {
+  return `${mutable ? "mut " : ""}dyn ${traitName}`;
+}
+
+/**
+ * 结果类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("res").h`）中的单一规范编码入口：
+ * 精确保留规范化错误域（`Result!<canonicalErrorSpecKey>`），杜绝 ErrorUnion 退化为 AnyError。
+ */
+export function resDictHead(errKey: string): string {
+  return `Result!${errKey}`;
+}
+
+/**
  * 后端侧计算类型在 jrt TypeDict.name 中的字典名（与 dictCode + jrt.dictOfInst / dictOfArr 同构；
  * M2：这是 jrt 字典命名规则的平行定义，由 tests/runtime/exec_tests.ts 逐形态单元测试守着不漂移）。
  */
@@ -369,7 +409,7 @@ export function tsDictKeyOf(
     case "TypeArray":
       return `[${evalArrLen(r)}]${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}`;
     case "TypeSlice":
-      return `[]<${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}>`;
+      return `${r.mutable === true ? "mut []" : "[]"}<${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}>`;
     case "TypeTuple":
       return `tup<${r.items.map((i) => tsDictKeyOf(i, resolveName, evalArrLen, evalConst)).join(",")}>`;
     case "TypeFn": {
@@ -389,14 +429,29 @@ export function tsDictKeyOf(
     }
     case "TypeNullable":
       return `T?<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
-    case "TypeDyn":
-      return `dyn ${nomName(r.target)}`;
+    case "TypeDyn": {
+      const head = dynDictHead(r.mode === "mut", resolveName(nomName(r.target)));
+      const targs = lastTypeArgs(r.target);
+      return targs.length === 0
+        ? head
+        : `${head}<${targs.map((a) => tsDictKeyOf(a, resolveName, evalArrLen, evalConst)).join(",")}>`;
+    }
+    case "TypeResult": {
+      let errKey = "AnyError";
+      if (r.error.kind === "ErrorSingle") {
+        const k = resolveName(nomName(r.error.target));
+        errKey = k === "AnyError" ? "AnyError" : k;
+      } else if (r.error.kind === "ErrorUnion") {
+        errKey = Array.from(new Set(r.error.targets.map((x) => resolveName(nomName(x))))).sort().join("|");
+      }
+      return `${resDictHead(errKey)}<${tsDictKeyOf(r.ok, resolveName, evalArrLen, evalConst)}>`;
+    }
     case "TypeRef": {
-      const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
+      const head = refDictHead(r.ctor, r.params);
       return `${head}<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
     }
     default:
-      throw new UnresolvedConstArgError(`类型集候选包含不支持的字典名形态：${r.kind}`);
+      throw new UnresolvedConstArgError(`类型集候选包含不支持的字典名形态：${(r as { kind?: string }).kind ?? "?"}`);
   }
 }
 
@@ -2219,13 +2274,15 @@ export class JsGen {
       case "slice": return `{k:"s",${p.mutable ? "m:true," : ""}e:${this.rpatCode(p.elem, span)}}`;
       case "tup": return `{k:"tup",a:[${p.items.map((i) => this.rpatCode(i, span)).join(", ")}]}`;
       case "nul": return `{k:"nul",e:${this.rpatCode(p.inner, span)}}`;
-      case "ref": return `{k:"ref",c:${JSON.stringify(p.ctor)},e:${this.rpatCode(p.inner, span)}}`;
+      case "ref": return `{k:"ref",c:${JSON.stringify(refDictHead(p.ctor, p.params))},e:${this.rpatCode(p.inner, span)}}`;
       case "fn": {
         const h = fnDictHead(p.paramModes, p.retError);
         const hProp = h !== "fn" ? `h:${JSON.stringify(h)},` : "";
         return `{k:"fn",${hProp}p:[${p.params.map((i) => this.rpatCode(i, span)).join(", ")}],r:${p.ret !== null ? this.rpatCode(p.ret, span) : "null"}}`;
       }
-      default: return `{k:"any"}`;
+      case "dyn": return `{k:"dyn",h:${JSON.stringify(dynDictHead(p.mutable, p.trait))},a:[${p.args.map((a) => this.rpatCode(a, span)).join(", ")}]}`;
+      case "res": return `{k:"res",h:${JSON.stringify(resDictHead(p.err))},o:${this.rpatCode(p.ok, span)}}`;
+      default: return `{k:"never"}`;
     }
   }
 
@@ -7090,16 +7147,20 @@ export class JsGen {
       case "TypeResult": {
         const okCode = this.dictCode(r.ok, null, st);
         if (okCode === null) return null;
-        const errTy: TypeExpr =
-          r.error.kind === "ErrorSingle"
-            ? r.error.target
-            : { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: r.span };
-        const errCode = this.dictCode(errTy, null, st);
-        if (errCode === null) return null;
-        return wrapGc(`rt.dictOfInst("Result", [${okCode}, ${errCode}], ${st}${al}${tm(null)})`);
+        const errKey = canonicalErrorSpecKey(r.error, this.rawTypeAliases) ?? "AnyError";
+        return wrapGc(`rt.dictOfInst(${JSON.stringify(resDictHead(errKey))}, [${okCode}], ${st}${al}${tm(null)})`);
       }
-      case "TypeDyn":
-        return wrapGc(`rt.dictOfType(${JSON.stringify(`dyn ${nomName(r.target)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`);
+      case "TypeDyn": {
+        const trName = this.resolveOwnerName(nomName(r.target));
+        const head = dynDictHead(r.mode === "mut", trName);
+        const targs = lastTypeArgs(r.target);
+        if (targs.length > 0) {
+          const codes = targs.map((a) => this.dictCode(a, null, st));
+          if (codes.some((x) => x === null)) return null;
+          return wrapGc(`rt.dictOfInst(${JSON.stringify(head)}, [${codes.join(", ")}], ${st}${al}${tm(trName)})`);
+        }
+        return wrapGc(`rt.dictOfType(${JSON.stringify(head)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, trName))})`);
+      }
       case "TypeRef": {
         // `heap T` 之外：句柄、guard（S2.2-3）、托管堆引用（S2.4-3）与 Arena 胖指针（D322）。
         // 字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)` / `gc` / `gc(weak)` / `arena` / `arena(mut)`），
@@ -7107,7 +7168,7 @@ export class JsGen {
         if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc" && r.ctor !== "arena" && r.ctor !== "raw") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
-        const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
+        const head = refDictHead(r.ctor, r.params);
         return wrapGc(`rt.dictOfInst(${JSON.stringify(head)}, [${inn}], ${st}${al}${tm(null)})`);
       }
       default:

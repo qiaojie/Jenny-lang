@@ -32,7 +32,7 @@ import {
 } from "../../../runtime/gc_rt.ts";
 import type { GcGuardAuditReport, LoweredGcProgram } from "../lower/index.ts";
 import { LowerUnsupportedError } from "../lower/index.ts";
-import { dictTmpl, fnDictHead, type GenInput, type GenOptions, generateJs } from "./gen.ts";
+import { dictTmpl, dynDictHead, fnDictHead, type GenInput, type GenOptions, generateJs, refDictHead, resDictHead } from "./gen.ts";
 import type { ArenaEmitterStats } from "./arena_emit.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -629,8 +629,24 @@ function sampleDict(rt: Runtime, t: TypeExpr, d: Decls, gcLower?: LoweredGcProgr
     case "TypeTuple": return wrap(rt.dictOfInst("tup", t.items.map((i) => sampleDict(rt, i, d, gcLower)), DS, null, null, dictTmpl(lowerType(t), null)));
     case "TypeNullable": return wrap(rt.dictOfInst("T?", [sampleDict(rt, t.inner, d, gcLower)], DS, null, null, dictTmpl(lowerType(t), null)));
     case "TypeRef": {
-      const head = t.ctor === "heap" ? "heap" : t.params.length > 0 ? `${t.ctor}(${t.params.join(",")})` : t.ctor;
+      const head = refDictHead(t.ctor, t.params);
       return wrap(rt.dictOfInst(head, [sampleDict(rt, t.inner, d, gcLower)], DS, null, null, dictTmpl(lowerType(t), null)));
+    }
+    case "TypeDyn": {
+      const coreDyn = lowerType(t) as Extract<import("../../core/ast.ts").TypeExpr, { kind: "TypeDyn" }>;
+      const trName = t.target.path.length === 1 ? driverTypeName(t.target) : (t.target.path[t.target.path.length - 1] ?? "?");
+      const head = dynDictHead(t.mode === "mut", trName);
+      const targs = t.target.segArgs[t.target.segArgs.length - 1] ?? [];
+      if (targs.length > 0) {
+        const argDicts = targs.map((a) => sampleDict(rt, a, d, gcLower));
+        return wrap(rt.dictOfInst(head, argDicts, DS, null, null, dictTmpl(coreDyn, trName)));
+      }
+      return wrap(rt.dictOfType(head, DS, null, dictTmpl(coreDyn, trName)));
+    }
+    case "TypeResult": {
+      const coreRes = lowerType(t) as Extract<import("../../core/ast.ts").TypeExpr, { kind: "TypeResult" }>;
+      const errKey = canonicalErrorSpecKey(coreRes.error) ?? "AnyError";
+      return wrap(rt.dictOfInst(resDictHead(errKey), [sampleDict(rt, t.ok, d, gcLower)], DS, null, null, dictTmpl(coreRes, null)));
     }
     case "TypeFn": {
       const coreFn = lowerType(t) as Extract<import("../../core/ast.ts").TypeExpr, { kind: "TypeFn" }>;

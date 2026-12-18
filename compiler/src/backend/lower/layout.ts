@@ -245,7 +245,11 @@ function fallbackTypeKey(t: TypeExpr, ctx: TypeQueryContext): string {
     }
     case "TypeSlice": return `${t.mutable ? "mut_" : ""}slice<${fallbackTypeKey(t.elem, ctx)}>`;
     case "TypeTuple": return `tuple<${t.items.map((x) => fallbackTypeKey(x, ctx)).join(",")}>`;
-    case "TypeDyn": return `${t.mode === "mut" ? "mut_" : ""}dyn<${nomName(t.target)}>`;
+    case "TypeDyn": {
+      const args = lastTypeArgs(t.target);
+      const inner = args.length === 0 ? nomName(t.target) : `${nomName(t.target)}<${args.map((a) => fallbackTypeKey(a, ctx)).join(",")}>`;
+      return `${t.mode === "mut" ? "mut_" : ""}dyn<${inner}>`;
+    }
     case "TypeFn": {
       const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], fallbackTypeKey(p, ctx))).join(",");
       return `fn<(${ps})->${fallbackTypeKey(t.ret.type, ctx)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error))}>`;
