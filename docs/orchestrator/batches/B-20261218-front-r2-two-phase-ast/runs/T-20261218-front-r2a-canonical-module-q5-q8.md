@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：b98080b4
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 5h0m（Agent 3h23m + 测试 1h37m）；消耗：agy 3.83M · claude 7.00M ($7.44)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：02beec18
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 5h57m（Agent 4h14m + 测试 1h42m）；消耗：agy 3.83M · claude 10.46M ($12.66)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-12-18 15:44:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-18 17:06:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7604e88a |
 | 2026-12-18 17:17:43 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
+| 2026-12-18 18:15:16 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md |
 
 ## 主控实测
 
@@ -29,13 +30,13 @@
 - verify：通过 @1684a502（第 3 次，671.4s；regress 52/52）
 - 预检分步耗时：preflight 15s · regress 10m28s · regress --catalog 0s；合计 10m44s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 2s · regress --full 17m53s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · impact_scan 8m39s · fuzz 49s · fuzz --gc-fault 25s；合计 27m51s
-- regress --full：52/52
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m26s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 48s · fuzz --gc-fault 23s；合计 5m40s
 - patch_census：| 合计 | 108 | 45 | 7 | 213 | 173 | 39 | 13 |
 - impact_scan：可比 7310 个，预测外 0 处
-- fuzz：种子 375481000，健全性缺陷 0/0
-- fuzz_gc_fault：种子 375481001，健全性缺陷 0/0
+- fuzz：种子 375481002，健全性缺陷 0/0
+- fuzz_gc_fault：种子 375481003，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 b98080b4 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
