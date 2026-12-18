@@ -5,7 +5,9 @@
 // ============================================================================
 
 import {
+  inherentMethodCoversTraitImpl,
   lastTypeArgs,
+  splitPkgModKey,
   type CallInst,
   type Expr,
   type FnDecl,
@@ -1185,18 +1187,46 @@ export function tryFindMonoOperator(
   } catch {
     return null;
   }
+  const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
   if (opCall?.traitDeclKey !== undefined) {
-    const spec = ctx.mono.operatorFns.get(`${key}|${opCall.traitDeclKey ?? "inh"}`);
-    if (spec !== undefined) return spec;
+    if (opCall.traitDeclKey === null) {
+      const byMod = ctx.mono.operatorFns.get(`${key}|inh|${opCall.implModKey ?? ""}`);
+      if (byMod !== undefined) return byMod;
+      const inh = ctx.mono.operatorFns.get(`${key}|inh`);
+      if (inh !== undefined) return inh;
+      const priv = ctx.mono.operatorFns.get(`${key}|priv|${opCall.implModKey ?? ""}`);
+      if (priv !== undefined) return priv;
+    } else {
+      const spec = ctx.mono.operatorFns.get(`${key}|${opCall.traitDeclKey}`);
+      if (spec !== undefined) return spec;
+    }
   }
-  return ctx.mono.operatorFns.get(key) ?? null;
+  const pubOrTrait = ctx.mono.operatorFns.get(key);
+  if (pubOrTrait !== undefined) return pubOrTrait;
+  const privPrefix = `${key}|priv|`;
+  for (const [k, inst] of ctx.mono.operatorFns) {
+    if (!k.startsWith(privPrefix)) continue;
+    if (inherentMethodCoversTraitImpl(inst.implModKey ?? "", inst.decl.vis, callerModKey)) {
+      return inst;
+    }
+  }
+  return null;
 }
 
 /** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)` */
 export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
   const ty = ctx.substType(rawTy);
   const desc = ctx.lowerLayout(ty);
-  const cacheKey = desc.key;
+  const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
+  let hasPrivEq = false;
+  for (const k of ctx.mono.operatorFns.keys()) {
+    if (k.includes("|==|2|priv|")) {
+      hasPrivEq = true;
+      break;
+    }
+  }
+  const pkgTag = hasPrivEq ? splitPkgModKey(callerModKey).pkgId : "";
+  const cacheKey = pkgTag !== "" ? `${desc.key}::pkg@${pkgTag}` : desc.key;
   const existing = ctx.emittedEqFns.get(cacheKey);
   if (existing !== undefined) return existing;
 

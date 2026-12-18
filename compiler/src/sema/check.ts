@@ -253,13 +253,15 @@ export function checkModuleReport(
   const harvested: LoadedModule[] = [];
   // 设计卡 FC-R2-7（核对补充 #5）：仅记录存在 .jn 实现体但未洁净收获 FlowImpl 的依赖模块键（纯 .jni 模块、内建与 std 纯蓝图不入此集）
   const unharvestedModKeys = new Set<string>();
-  // 设计卡 FC-R3-2（核对补充 #7）：收集同包其他模块的完整核心文件，供 DeclIndex 仅做 trait impl 覆盖判定（Q3=A）；
+  // 设计卡 FC-R3-2（Q4=A / H2 根治）：收集所有非 curMod 有包模块的完整核心文件，供 DeclIndex 与 borrow_cfg
+  // 按 `inherentMethodCoversTraitImpl(h.modKey, hm.vis, traitImplModKey)` 做跨模块同包覆盖判定（例如依赖包内
+  // `dep.c2` 空块盖章、同包 `dep.bx` 私有方法提供实现，下游 `app` 入口检查时必须看到该覆盖）；
   // 严格排除 curMod 自身，确保架构不变量 B（.jni 不得依赖本模块 .jn 私有成员，J41/J42 仍拒）不被打破。
   const samePkgInherentFilesFor = (curMod: LoadedModule | null): readonly CoreModuleFile[] => {
-    if (pkg === null || curMod === null || curMod.pkgId === "") return [];
+    if (pkg === null) return [];
     const out: CoreModuleFile[] = [];
     for (const m of pkg.modules) {
-      if (m === curMod || m.pkgId !== curMod.pkgId || m.implFile == null) continue;
+      if (m === curMod || m.pkgId === "" || m.implFile == null) continue;
       out.push(m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile));
     }
     return out;

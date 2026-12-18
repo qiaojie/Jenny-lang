@@ -853,9 +853,9 @@ export class JsGen {
                   .map((m) => (m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile!)))
               : undefined;
           const samePkgInherents =
-            pkg !== null && targetMod !== undefined && targetMod.pkgId !== ""
+            pkg !== null
               ? pkg.modules
-                  .filter((m) => m !== targetMod && m.pkgId === targetMod.pkgId && m.implFile != null)
+                  .filter((m) => m !== targetMod && m.pkgId !== "" && m.implFile != null)
                   .map((m) => (m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile!)))
               : undefined;
           checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter, this.targetPtrBytes, constFnImplFiles, samePkgInherents);

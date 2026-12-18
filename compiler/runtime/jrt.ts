@@ -8916,6 +8916,7 @@ export class Runtime {
     if (isStringBuf(a) && isStringBuf(b)) {
       return this.liveStringBuf(a, site).text === this.liveStringBuf(b, site).text;
     }
+    const recHint: DispatchHint | undefined = hint?.modKey !== undefined ? { modKey: hint.modKey } : undefined;
     if (isView(a) && isView(b) && a.sb === null && b.sb === null) {
       const ca = this.viewCells(a, site);
       const cb = this.viewCells(b, site);
@@ -8923,7 +8924,7 @@ export class Runtime {
       for (let i = 0; i < ca.length; i++) {
         const va = this.lread({ k: "loc", cell: ca[i]!, gen: ca[i]!.gen, path: [] }, site);
         const vb = this.lread({ k: "loc", cell: cb[i]!, gen: cb[i]!.gen, path: [] }, site);
-        if (!this.eq(va, vb, site)) return false;
+        if (!this.eq(va, vb, site, recHint)) return false;
       }
       return true;
     }
@@ -8946,11 +8947,11 @@ export class Runtime {
         }
       }
       if (a.k === "enum" && b.k === "enum") {
-        return a.v === b.v && a.p.length === b.p.length && a.p.every((x, i) => this.eq(x, b.p[i], site));
+        return a.v === b.v && a.p.length === b.p.length && a.p.every((x, i) => this.eq(x, b.p[i], site, recHint));
       }
       if (a.k === "rec" && b.k === "rec") {
         const order = this.types.get(a.t)?.fields ?? Object.keys(a.f);
-        return order.every((n) => this.eq(a.f[n], b.f[n], site));
+        return order.every((n) => this.eq(a.f[n], b.f[n], site, recHint));
       }
     }
     throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
@@ -10152,7 +10153,7 @@ export class Runtime {
       if (isLoc(place)) this.checkLocExcl(place, "read", site);
       return m.fn(...lead, this.borrowLoc(place), ...args);
     }
-    return this.builtin(recv, base, name, args, site, scalarHint, internalClone);
+    return this.builtin(recv, base, name, args, site, scalarHint, internalClone, hint);
   }
 
   /** P-06 v2.2 §3.3.3：从泛型运行期 TypeDict 恢复精确 Debug 描述符（Tuple/T?/f32/opaque 域） */
@@ -10855,6 +10856,7 @@ export class Runtime {
     site: string,
     scalarHint?: string,
     internalClone = false,
+    hint?: DispatchHint,
   ): Value {
     const a0 = args[0];
     this.checkInstanceBuiltinPrecond(undefined, base, name, args, site, scalarHint);
@@ -10962,7 +10964,7 @@ export class Runtime {
     }
     // Eq.eq / Ord.cmp / Hash.hash / Clone.clone 内建与合成方法分派（next/01 §1.2，P-31）
     if (name === "eq" && args.length === 1) {
-      return this.eq(recv, a0, site);
+      return this.eq(recv, a0, site, hint);
     }
     if (name === "cmp" && args.length === 1) {
       return this.enumv("Ordering", this.valCmp(recv, a0, site), []);

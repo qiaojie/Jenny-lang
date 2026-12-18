@@ -1542,6 +1542,371 @@ export function runCanonicalModuleTests(): number {
     });
   });
 
+  test("29. 返工 4 H2 根治（(B,A,A) 依赖包内私有盖章下游检查：T01/T04/T39/T40/T42 锁 V6 + 签名/契约/取值）", () => {
+    withTmp("jenny-r2a-h2-baa-", (dir) => {
+      const mkBaa = (
+        name: string,
+        depFiles: Record<string, string>,
+        appFiles: Record<string, string>,
+        allowIo = false,
+      ): string => {
+        const sub = join(dir, name);
+        mkdirSync(join(sub, "dep"), { recursive: true });
+        mkdirSync(join(sub, "app"), { recursive: true });
+        const effLine = allowIo ? `allow_effects = ["IO"]\n` : "";
+        writeFileSync(
+          join(sub, "dep/Tapestry.toml"),
+          `[package]\nname = "dep"\nversion = "0.1.0"\n${effLine}\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\nc2 = { path = "c2.jn", vis = "pub" }\n`,
+        );
+        for (const [k, v] of Object.entries(depFiles)) writeFileSync(join(sub, "dep", k), v);
+        writeFileSync(
+          join(sub, "app/Tapestry.toml"),
+          `[package]\nname = "app"\nversion = "0.1.0"\n${effLine}\n[dependencies]\nd = { path = "../dep" }\n`,
+        );
+        for (const [k, v] of Object.entries(appFiles)) writeFileSync(join(sub, "app", k), v);
+        return sub;
+      };
+
+      // T01：dep.c2 空块盖章、dep.bx 私有方法返回 self.s 视图，app drop p 后再用 → E0202
+      const t01 = mkBaa(
+        "t01",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub s: String }\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { fn view(self) -> str { return self.s.as_str() } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait View { fn view(self) -> str { return \"lit\" } }\nimpl View for bx.P {}\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nimport d.c2.{View}\nfn main() { var p: P = P { s: \"abc\".to_string() }\n  val v: str = p.view()\n  drop p\n  assert(v.len() == 3) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(t01, "app/main.jn")), ["E0202"]);
+
+      // T04：默认体返回 a、私有方法返回 b，app drop b 后再用 → E0202
+      const t04 = mkBaa(
+        "t04",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\nimpl P { pub fn f(self) -> i64 }\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { fn pick(self, a: str, b: str) -> str { return b }\n  pub fn f(self) -> i64 { return self.v } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait Pick { fn pick(self, a: str, b: str) -> str { return a } }\nimpl Pick for bx.P {}\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nimport d.c2.{Pick}\nfn main() { val p: P = P { v: 1 }\n  val a: String = \"aaa\".to_string()\n  var b: String = \"bbbb\".to_string()\n  val r: str = p.pick(a.as_str(), b.as_str())\n  drop b\n  assert(r.len() == 4) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(t04, "app/main.jn")), ["E0202"]);
+
+      // T40：私有覆盖者把视图存入 mut self，默认体什么都不做 → E0202/E0203
+      const t40 = mkBaa(
+        "t40",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct H { pub s: str }\n```\n",
+          "bx.jn": "module dep.bx\nimpl H { fn keep(mut self, a: str) -> void { self.s = a } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait Keep { fn keep(mut self, a: str) -> void { } }\nimpl Keep for bx.H {}\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{H}\nimport d.c2.{Keep}\nfn main() { var h: H = H { s: \"x\" }\n  var a: String = \"aaa\".to_string()\n  h.keep(a.as_str())\n  drop a\n  assert(h.s.len() == 3) }\n",
+        },
+      );
+      const t40Codes = shortCodes(join(t40, "app/main.jn"));
+      assert.ok(t40Codes.includes("E0202") || t40Codes.includes("E0203"), `T40 须报借用错误，实得: ${t40Codes.join(",")}`);
+
+      // T39：依赖内空块由含 IO 的私有方法覆盖，默认体纯，app 在 while invariant 调用 → E0801
+      const t39 = mkBaa(
+        "t39",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\nimpl P { pub fn f(self) -> i64 }\n```\n",
+          "bx.jn": "module dep.bx\nimport std.io\nimpl P { fn hid(self) -> i64 { io.println(\"x\")\n  return 5 }\n  pub fn f(self) -> i64 { return self.v } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait My { fn hid(self) -> i64 { return 42 } }\nimpl My for bx.P {}\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nimport d.c2.{My}\nfn k(p: P) -> i64 { var i: i64 = 0\n  while i < 1\n    invariant p.hid() > 0 { i = i + 1 }\n  return 1 }\nfn main() { assert(k(P { v: 1 }) == 1) }\n",
+        },
+        true,
+      );
+      assert.deepEqual(shortCodes(join(t39, "app/main.jn")), ["E0801"]);
+
+      // T42（锁撤回变异 V6）：dep.c2.h(p) 内部经盖章调用 dep.bx 私有 view，app 用返回值后 drop p → E0202
+      const t42 = mkBaa(
+        "t42",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub s: String }\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { fn view(self) -> str { return self.s.as_str() } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait View { fn view(self) -> str { return \"lit\" } }\nimpl View for bx.P {}\npub fn h(p: bx.P) -> str\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\npub fn h(p: bx.P) -> str { return p.view() }\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nimport d.c2.{h}\nfn main() { var p: P = P { s: \"abc\".to_string() }\n  val v: str = h(p)\n  drop p\n  assert(v.len() == 3) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(t42, "app/main.jn")), ["E0202"]);
+
+      // (B,A,A) 签名 + 契约 + 取值：覆盖包组合矩阵的剩余三项
+      const baaVal = mkBaa(
+        "baa_val_contract",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { fn hid(self, x: i64) -> i64 { return self.v + x } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait My {\n  fn hid(self, x: i64) -> i64\n    requires x > 0\n    ensures result > 0\n  { return 42 }\n}\nimpl My for bx.P {}\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nimport d.c2.{My}\nfn g<T: My>(p: T, x: i64) -> i64 { return p.hid(x) }\nfn run() -> i64 { val p: P = P { v: 2 }\n  return p.hid(3) + g(p, 4) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(baaVal, "app/main.jn")), []);
+      runDualBackendInt(join(baaVal, "app/main.jn"), "run", 11n, join(baaVal, "app"));
+
+      const baaSig = mkBaa(
+        "baa_sig",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { fn hid(self) -> bool { return true } }\n",
+          "c2.jni": "```jenny_decl\nmodule dep.c2\nimport dep.bx\npub trait My { fn hid(self) -> i64 { return 42 } }\nimpl My for bx.P {}\n```\n",
+          "c2.jn": "module dep.c2\nimport dep.bx\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nimport d.c2.{My}\nfn main() { val p: P = P { v: 1 }\n  assert(p.hid() == 42) }\n",
+        },
+      );
+      assert.ok(shortCodes(join(baaSig, "app/main.jn")).includes("E0511"));
+    });
+  });
+
+  test("30. 返工 4 D350 残留根治：跨包比较不选中依赖包私有 @operator(\"==\")（T47 / T15 / 同程序内外并存 双端）", () => {
+    withTmp("jenny-r2a-xpkg-eq-", (dir) => {
+      const mkEq = (name: string, depFiles: Record<string, string>, appFiles: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(join(sub, "dep"), { recursive: true });
+        mkdirSync(join(sub, "app"), { recursive: true });
+        writeFileSync(
+          join(sub, "dep/Tapestry.toml"),
+          `[package]\nname = "dep"\nversion = "0.1.0"\n\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\n`,
+        );
+        for (const [k, v] of Object.entries(depFiles)) writeFileSync(join(sub, "dep", k), v);
+        writeFileSync(
+          join(sub, "app/Tapestry.toml"),
+          `[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nd = { path = "../dep" }\n`,
+        );
+        for (const [k, v] of Object.entries(appFiles)) writeFileSync(join(sub, "app", k), v);
+        return sub;
+      };
+
+      // T47：app 直接比较两个 P，不得选中 dep.bx 的私有 ==
+      const t47 = mkEq(
+        "t47",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { @operator(\"==\") fn same(self, o: P) -> bool { return false } }\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{P}\nfn run() -> i64 { val a: P = P { v: 1 }\n  val b: P = P { v: 1 }\n  if a == b { return 1 }\n  return 0 }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(t47, "app/main.jn")), []);
+      runDualBackendInt(join(t47, "app/main.jn"), "run", 1n, join(t47, "app"));
+
+      // T15 + 内外并存：dep.bx 内部调自身私有 == 得 false；app 直接比较、泛型 T: Eq、外层结构体 Q、切片均按结构相等得 true
+      const t15 = mkEq(
+        "t15_coexist",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\npub fn dep_eq(a: P, b: P) -> bool\n```\n",
+          "bx.jn": "module dep.bx\nimpl P { @operator(\"==\") fn same(self, o: P) -> bool { return false } }\npub fn dep_eq(a: P, b: P) -> bool { return a == b }\n",
+        },
+        {
+          "main.jn": [
+            "module app.main",
+            "import d.bx.{P, dep_eq}",
+            "struct Q { p: P }",
+            "fn same<T: Eq>(a: T, b: T) -> bool { return a == b }",
+            "fn run() -> i64 {",
+            "  val a: P = P { v: 1 }",
+            "  val b: P = P { v: 1 }",
+            "  var score: i64 = 0",
+            "  if dep_eq(a, b) == false { score = score + 1 }",
+            "  if a == b { score = score + 2 }",
+            "  if same(a, b) { score = score + 4 }",
+            "  val q1: Q = Q { p: P { v: 1 } }",
+            "  val q2: Q = Q { p: P { v: 1 } }",
+            "  if q1 == q2 { score = score + 8 }",
+            "  val t1: (P, i64) = (P { v: 1 }, 7)",
+            "  val t2: (P, i64) = (P { v: 1 }, 7)",
+            "  if t1 == t2 { score = score + 16 }",
+            "  return score",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      );
+      assert.deepEqual(shortCodes(join(t15, "app/main.jn")), []);
+      runDualBackendInt(join(t15, "app/main.jn"), "run", 31n, join(t15, "app"));
+    });
+  });
+
+  test("31. 返工 4 锁撤回变异 V4（T25 同包泛型 + dyn 虚表）与 (A,A,A) 契约/效果覆盖", () => {
+    withTmp("jenny-r2a-t25-aaa-", (dir) => {
+      const mk = (name: string, files: Record<string, string>, allowIo = false): string => {
+        const sub = join(dir, name);
+        mkdirSync(sub, { recursive: true });
+        const effLine = allowIo ? `allow_effects = ["IO"]\n` : "";
+        writeFileSync(join(sub, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n${effLine}`);
+        for (const [k, v] of Object.entries(files)) writeFileSync(join(sub, k), v);
+        return sub;
+      };
+
+      // T25（锁 V4）：同包泛型私有 impl<T> W<T> 覆盖 impl<T> My for W<T>，泛型、dyn、默认体自调全取私有方法
+      const t25 = mk("t25", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct W<T> { pub v: T }\n```\n",
+        "bx.jn": "module pk.bx\nimpl<T> W<T> { fn hid(self) -> i64 { return 5 } }\n",
+        "main.jn": [
+          "module pk.main",
+          "import pk.bx.{W}",
+          "trait My { fn hid(self) -> i64 { return 42 }",
+          "  fn two(self) -> i64 { return self.hid() * 2 } }",
+          "impl<T> My for W<T> {}",
+          "fn g<U: My>(x: U) -> i64 { return x.hid() }",
+          "fn h(x: dyn My) -> i64 { return x.hid() + x.two() }",
+          "fn run() -> i64 { val w: W<i64> = W<i64> { v: 1 }",
+          "  return g(w) + g(W<bool> { v: true }) + w.two() + h(w) }",
+          "",
+        ].join("\n"),
+      });
+      assert.deepEqual(shortCodes(join(t25, "main.jn")), []);
+      runDualBackendInt(join(t25, "main.jn"), "run", 35n, t25);
+
+      // (A,A,A) 契约：同包 trait requires/ensures 与私有覆盖者双端一致
+      const aaaContract = mk("aaa_contract", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub v: i64 }\n```\n",
+        "bx.jn": "module pk.bx\nimpl P { fn hid(self, x: i64) -> i64 { return self.v + x } }\n",
+        "main.jn": "module pk.main\nimport pk.bx.{P}\ntrait My {\n  fn hid(self, x: i64) -> i64\n    requires x > 0\n    ensures result > 0\n  { return 42 }\n}\nimpl My for P {}\nfn run() -> i64 { return P { v: 2 }.hid(3) }\n",
+      });
+      assert.deepEqual(shortCodes(join(aaaContract, "main.jn")), []);
+      runDualBackendInt(join(aaaContract, "main.jn"), "run", 5n, aaaContract);
+
+      // (A,A,A) 效果：同包私有 IO 覆盖者进 while invariant → E0801
+      const aaaEff = mk(
+        "aaa_eff",
+        {
+          "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub v: i64 }\n```\n",
+          "bx.jn": "module pk.bx\nimport std.io\nimpl P { fn hid(self) -> i64 { io.println(\"x\")\n  return 5 } }\n",
+          "main.jn": "module pk.main\nimport pk.bx.{P}\ntrait My { fn hid(self) -> i64 { return 42 } }\nimpl My for P {}\nfn k(p: P) -> i64 { var i: i64 = 0\n  while i < 1\n    invariant p.hid() > 0 { i = i + 1 }\n  return 1 }\nfn main() { assert(k(P { v: 1 }) == 1) }\n",
+        },
+        true,
+      );
+      assert.deepEqual(shortCodes(join(aaaEff, "main.jn")), ["E0801"]);
+    });
+  });
+
+  test("32. 返工 4 包组合补全：(C,B,A) 三包链与 (B,B,A) 借用/效果不污染（签名/借用/契约/效果/取值全覆）", () => {
+    withTmp("jenny-r2a-cba-bba-", (dir) => {
+      // (C,B,A)：pkg_a 私有方法（含返回类型不同/借用 self.s/IO），pkg_b 跨包空块盖章走默认体，pkg_c 调用
+      const cba = join(dir, "cba");
+      mkdirSync(join(cba, "pkga"), { recursive: true });
+      mkdirSync(join(cba, "pkgb"), { recursive: true });
+      mkdirSync(join(cba, "pkgc"), { recursive: true });
+      writeFileSync(join(cba, "pkga/Tapestry.toml"), `[package]\nname = "pkga"\nversion = "0.1.0"\nallow_effects = ["IO"]\n\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\n`);
+      writeFileSync(join(cba, "pkga/bx.jni"), "```jenny_decl\nmodule pkga.bx\npub struct P { pub v: i64, pub s: String }\n```\n");
+      writeFileSync(
+        join(cba, "pkga/bx.jn"),
+        [
+          "module pkga.bx",
+          "import std.io",
+          "impl P {",
+          "  fn hid(self) -> bool { io.println(\"a\")",
+          "    return true }",
+          "  fn view(self) -> str { return self.s.as_str() }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(cba, "pkgb/Tapestry.toml"),
+        `[package]\nname = "pkgb"\nversion = "0.1.0"\n\n[dependencies]\na = { path = "../pkga" }\n\n[modules]\nseal = { path = "seal.jn", vis = "pub" }\n`,
+      );
+      writeFileSync(
+        join(cba, "pkgb/seal.jni"),
+        [
+          "```jenny_decl",
+          "module pkgb.seal",
+          "import a.bx.{P}",
+          "pub trait My {",
+          "  fn hid(self) -> i64",
+          "    ensures result == 42",
+          "  { return 42 }",
+          "  fn view(self) -> str { return \"lit\" }",
+          "}",
+          "impl My for P {}",
+          "```",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(join(cba, "pkgb/seal.jn"), "module pkgb.seal\nimport a.bx.{P}\n");
+      writeFileSync(
+        join(cba, "pkgc/Tapestry.toml"),
+        `[package]\nname = "pkgc"\nversion = "0.1.0"\n\n[dependencies]\na = { path = "../pkga" }\nb = { path = "../pkgb" }\n`,
+      );
+      writeFileSync(
+        join(cba, "pkgc/main.jn"),
+        [
+          "module pkgc.main",
+          "import a.bx.{P}",
+          "import b.seal.{My}",
+          "fn g<T: My>(p: T) -> i64 { return p.hid() }",
+          "fn run() -> i64 {",
+          "  var p: P = P { v: 1, s: \"abc\".to_string() }",
+          "  var i: i64 = 0",
+          "  while i < 1",
+          "    invariant p.hid() == 42 { i = i + 1 }",
+          "  val x: i64 = p.hid() + g(p)",
+          "  val v: str = p.view()",
+          "  drop p",
+          "  return x + v.len()",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      assert.deepEqual(shortCodes(join(cba, "pkgc/main.jn")), []);
+      runDualBackendInt(join(cba, "pkgc/main.jn"), "run", 87n, join(cba, "pkgc"));
+
+      // (B,B,A) 借用与效果不污染：dep.bx 私有 view 返回 self.s、私有 hid 含 IO；app.main 盖章纯/字面量默认体，drop p 与 invariant 均合法
+      const bba = join(dir, "bba_borrow_eff");
+      mkdirSync(join(bba, "dep"), { recursive: true });
+      mkdirSync(join(bba, "app"), { recursive: true });
+      writeFileSync(join(bba, "dep/Tapestry.toml"), `[package]\nname = "dep"\nversion = "0.1.0"\nallow_effects = ["IO"]\n\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\n`);
+      writeFileSync(join(bba, "dep/bx.jni"), "```jenny_decl\nmodule dep.bx\npub struct P { pub s: String }\n```\n");
+      writeFileSync(
+        join(bba, "dep/bx.jn"),
+        "module dep.bx\nimport std.io\nimpl P { fn view(self) -> str { return self.s.as_str() }\n  fn hid(self) -> i64 { io.println(\"x\")\n    return 5 } }\n",
+      );
+      writeFileSync(join(bba, "app/Tapestry.toml"), `[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nd = { path = "../dep" }\n`);
+      writeFileSync(
+        join(bba, "app/main.jn"),
+        [
+          "module app.main",
+          "import d.bx.{P}",
+          "trait My { fn view(self) -> str { return \"lit\" }",
+          "  fn hid(self) -> i64 { return 42 } }",
+          "impl My for P {}",
+          "fn run() -> i64 {",
+          "  var p: P = P { s: \"abc\".to_string() }",
+          "  var i: i64 = 0",
+          "  while i < 1",
+          "    invariant p.hid() == 42 { i = i + 1 }",
+          "  val v: str = p.view()",
+          "  drop p",
+          "  return v.len() + 40",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      assert.deepEqual(shortCodes(join(bba, "app/main.jn")), []);
+      runDualBackendInt(join(bba, "app/main.jn"), "run", 43n, join(bba, "app"));
+    });
+  });
+
   return count;
 }
 

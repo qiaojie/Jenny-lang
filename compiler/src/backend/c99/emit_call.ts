@@ -1492,7 +1492,16 @@ function tryFindMonoMethod(
       if (pick.length === 1) return pick[0]!;
       return pick[0]!;
     }
-    // mono.ts 仅在空块 trait impl 被合法固有方法覆盖（IT-4(e)）时不入队 trait_default，此处回落覆盖它的固有方法
+    // mono.ts 已按 trait impl 所在包 modKey（而非调用方 callerModKey）认证合法固有覆盖并记入 coveredTraitMethods；
+    // 先查 coveredTraitMethods（覆盖 (B,A,A) 泛型约束调用 callInst.implModKey === undefined 的情形），再兜底按 implModKey/callerModKey 筛选
+    const covDirect = ctx.mono.coveredTraitMethods?.get(`${tk}|${selfKey}|${methodName}`);
+    if (covDirect !== undefined) {
+      if (pool.includes(covDirect)) return covDirect;
+      const byCovMod = pool.filter(
+        (c) => traitKeyOf(c) === null && (c.implModKey ?? c.modKey) === (covDirect.implModKey ?? covDirect.modKey),
+      );
+      if (byCovMod.length === 1) return byCovMod[0]!;
+    }
     const covInh = pool.filter(
       (c) =>
         traitKeyOf(c) === null &&

@@ -1250,9 +1250,13 @@ function resolveAndEnqueueOperator(
   const baseOpKey = `${concreteSelfKey}|${op}|${arity}`;
   const specOpKey =
     opCall?.traitDeclKey !== undefined
-      ? `${baseOpKey}|${opCall.traitDeclKey ?? "inh"}`
-      : baseOpKey;
-  const cached = ctx.operatorFns.get(specOpKey);
+      ? opCall.traitDeclKey === null
+        ? `${baseOpKey}|inh|${opCall.implModKey ?? ""}`
+        : `${baseOpKey}|${opCall.traitDeclKey}`
+      : callerModKey !== undefined
+        ? `${baseOpKey}|caller|${callerModKey}`
+        : baseOpKey;
+  const cached = ctx.operatorFns.get(specOpKey) ?? (opCall === undefined && callerModKey === undefined ? ctx.operatorFns.get(baseOpKey) : undefined);
   if (cached !== undefined) return cached;
   const allCands = [
     ...(ctx.operatorIndex.get(`${ownerKey}|${op}|${arity}`) ?? []),
@@ -1318,8 +1322,17 @@ function resolveAndEnqueueOperator(
     implDecl: cand.impl,
   });
   const inst = ctx.fnMap.get(instKey)!;
+  const isPrivInh = cand.traitDeclKey === null && (cand.fn.vis === null || cand.fn.vis === undefined);
   ctx.operatorFns.set(specOpKey, inst);
-  if (!ctx.operatorFns.has(baseOpKey)) ctx.operatorFns.set(baseOpKey, inst);
+  if (isPrivInh) {
+    // 私有固有算符仅存入带声明模块键的 priv 槽，绝不污染无可见性标签的 baseOpKey（防跨包 == 误选中依赖私有算符）
+    ctx.operatorFns.set(`${baseOpKey}|priv|${cand.modKey}`, inst);
+  } else {
+    if (opCall?.traitDeclKey === null && !ctx.operatorFns.has(`${baseOpKey}|inh`)) {
+      ctx.operatorFns.set(`${baseOpKey}|inh`, inst);
+    }
+    if (!ctx.operatorFns.has(baseOpKey)) ctx.operatorFns.set(baseOpKey, inst);
+  }
   return inst;
 }
 
@@ -1329,36 +1342,37 @@ function recordDerivedTrait(
   concreteType: TypeExpr,
   depth = 0,
   chain: readonly string[] = [],
+  callerModKey?: string,
 ): void {
   const input = ctx.input;
   const r = input.typeAliases !== undefined && input.typeAliases.size > 0
     ? expandAliasWithMap(concreteType, input.typeAliases)
     : concreteType;
   if (r.kind === "TypeNullable") {
-    recordDerivedTrait(ctx, traitName, r.inner, depth, chain);
+    recordDerivedTrait(ctx, traitName, r.inner, depth, chain, callerModKey);
     return;
   }
   if (r.kind === "TypeArray" || r.kind === "TypeSlice") {
-    recordDerivedTrait(ctx, traitName, r.elem, depth, chain);
+    recordDerivedTrait(ctx, traitName, r.elem, depth, chain, callerModKey);
     return;
   }
   if (r.kind === "TypeTuple") {
-    for (const it of r.items) recordDerivedTrait(ctx, traitName, it, depth, chain);
+    for (const it of r.items) recordDerivedTrait(ctx, traitName, it, depth, chain, callerModKey);
     return;
   }
   if (r.kind === "TypeRef") {
-    if (r.ctor === "heap") recordDerivedTrait(ctx, traitName, r.inner, depth, chain);
+    if (r.ctor === "heap") recordDerivedTrait(ctx, traitName, r.inner, depth, chain, callerModKey);
     return;
   }
   if (r.kind !== "TypeName") return;
   const declName = nomName(r);
   if (declName === "InlineBuf") {
     const elemArg = lastTypeArgs(r)[0];
-    if (elemArg !== undefined && elemArg.kind !== "TypeConstArg") recordDerivedTrait(ctx, traitName, elemArg, depth, chain);
+    if (elemArg !== undefined && elemArg.kind !== "TypeConstArg") recordDerivedTrait(ctx, traitName, elemArg, depth, chain, callerModKey);
     return;
   }
   if (declName === "Vec" || declName === "SlotBuf" || declName === "Range" || declName === "RangeInclusive" || declName === "SlotPut") {
-    for (const a of lastTypeArgs(r)) recordDerivedTrait(ctx, traitName, a, depth, chain);
+    for (const a of lastTypeArgs(r)) recordDerivedTrait(ctx, traitName, a, depth, chain, callerModKey);
     return;
   }
   if (!input.query.structs.has(declName) && !input.query.enums.has(declName)) return;
@@ -1411,7 +1425,7 @@ function recordDerivedTrait(
     return true;
   };
   if (traitName === "Eq") {
-    const userOpEq = resolveAndEnqueueOperator(ctx, r, "==", 2, depth, chain);
+    const userOpEq = resolveAndEnqueueOperator(ctx, r, "==", 2, depth, chain, undefined, callerModKey);
     if (enqueueBuiltinTraitMethod("Eq", "eq")) return;
     if (userOpEq !== null) return;
   } else if (traitName === "Ord") {
@@ -1447,7 +1461,7 @@ function recordDerivedTrait(
         const ft = st.typeParams.length > 0 && args.length === st.typeParams.length
           ? substTypeParamsStatic(m.type, st.typeParams, args)
           : m.type;
-        recordDerivedTrait(ctx, traitName, ft, depth, chain);
+        recordDerivedTrait(ctx, traitName, ft, depth, chain, callerModKey);
       }
     } else {
       const en = input.query.enums.get(declName);
@@ -1457,13 +1471,13 @@ function recordDerivedTrait(
             const pt = en.typeParams.length > 0 && args.length === en.typeParams.length
               ? substTypeParamsStatic(p, en.typeParams, args)
               : p;
-            recordDerivedTrait(ctx, traitName, pt, depth, chain);
+            recordDerivedTrait(ctx, traitName, pt, depth, chain, callerModKey);
           }
           for (const f of v.recordPayload ?? []) {
             const ft = en.typeParams.length > 0 && args.length === en.typeParams.length
               ? substTypeParamsStatic(f.type, en.typeParams, args)
               : f.type;
-            recordDerivedTrait(ctx, traitName, ft, depth, chain);
+            recordDerivedTrait(ctx, traitName, ft, depth, chain, callerModKey);
           }
         }
       }
@@ -2026,8 +2040,8 @@ function resolveCallAndOp(
     }
 
     if (recvConcrete !== null) {
-      if (mName === "hash") recordDerivedTrait(ctx, "Hash", recvConcrete);
-      if (mName === "eq") recordDerivedTrait(ctx, "Eq", recvConcrete);
+      if (mName === "hash") recordDerivedTrait(ctx, "Hash", recvConcrete, item.depth, item.chain, callerModKey);
+      if (mName === "eq") recordDerivedTrait(ctx, "Eq", recvConcrete, item.depth, item.chain, callerModKey);
       if (mName === "cmp") recordDerivedTrait(ctx, "Ord", recvConcrete);
       if (mName === "clone") recordDerivedTrait(ctx, "Clone", recvConcrete);
       if (mName === "default") recordDerivedTrait(ctx, "Default", recvConcrete);
@@ -2053,11 +2067,12 @@ function resolveCallAndOp(
         inh: { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl },
         candOwnerKey: string,
         candSelfTy: TypeExpr | null,
-      ): boolean => {
-        if (inh.fn.body === null) return false;
+      ): { readonly ok: boolean; readonly inst: MonoFnInst | null } => {
+        if (inh.fn.body === null) return { ok: false, inst: null };
         const implEnv = bindImplTypeParams(ctx, inh.impl, candSelfTy, explicitImplArgs, subTy);
+        let inst: MonoFnInst | null = null;
         if (inh.fn.typeParams.length === dictArgs.length) {
-          enqueueFn(ctx, inh.fn, dictArgs, item.depth + 1, item.chain, {
+          const ik = enqueueFn(ctx, inh.fn, dictArgs, item.depth + 1, item.chain, {
             kind: "method",
             ownerTypeKey: candOwnerKey,
             traitKey: null,
@@ -2069,8 +2084,9 @@ function resolveCallAndOp(
             callerModKey,
             fromCrossModIter,
           });
+          inst = ctx.fnMap.get(ik) ?? null;
         }
-        return true;
+        return { ok: true, inst };
       };
       const enqueueForTraitHit = (
         hit: MonoTraitImplEntry,
@@ -2099,7 +2115,17 @@ function resolveCallAndOp(
         }
         const covInh = findCoveringInherentInMono(ctx, candOwnerKey, mName, hit.impl, hit.modKey, candSelfTy);
         if (covInh !== undefined) {
-          return enqueueInhEntry(covInh, candOwnerKey, candSelfTy);
+          const res = enqueueInhEntry(covInh, candOwnerKey, candSelfTy);
+          if (res.inst !== null && candSelfTy !== null) {
+            try {
+              const sk = serializeConcreteKey(candSelfTy, input.query, input.typeAliases);
+              ctx.coveredTraitMethods.set(`${hit.traitDeclKey}|${sk}|${mName}`, res.inst);
+              ctx.coveredTraitMethods.set(`${hit.traitKey}|${sk}|${mName}`, res.inst);
+            } catch {
+              // 非具体类型键略过缓存
+            }
+          }
+          return res.ok;
         }
         const traitDecl = ctx.traitsByDeclKey.get(hit.traitDeclKey) ?? ctx.traits.get(hit.traitKey);
         const defFn = traitDecl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
@@ -2135,7 +2161,7 @@ function resolveCallAndOp(
               ? inhAll.filter((h) => h.modKey === callInst.implModKey)
               : [];
           const inh = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : inhAll, candSelfTy, true);
-          return inh !== undefined && enqueueInhEntry(inh, candOwnerKey, candSelfTy);
+          return inh !== undefined && enqueueInhEntry(inh, candOwnerKey, candSelfTy).ok;
         }
         // 2) 检查器明确解析为 Trait impl / 泛型约束 / 抽象 Self / 静态关联调用（traitDeclKey 非空）：按三步单源解析
         if (callInst?.traitDeclKey !== undefined) {
@@ -2159,7 +2185,7 @@ function resolveCallAndOp(
         // 3) 无 callInst 提示（如未注解的 .jni 契约表达式）：先搜当前模块可见固有 impl，再搜 trait impl
         const visInh = inhAll.filter((h) => inherentMethodCoversTraitImpl(h.modKey, h.fn.vis, callerModKey));
         const inh = pickMatchingImpl(ctx, visInh, candSelfTy, true);
-        if (inh !== undefined && enqueueInhEntry(inh, candOwnerKey, candSelfTy)) return true;
+        if (inh !== undefined && enqueueInhEntry(inh, candOwnerKey, candSelfTy).ok) return true;
         for (const list of ctx.traitImpls.values()) {
           const ownerHits = list.filter((x) => x.targetKey === candOwnerKey || x.targetKey === "*");
           const hit = pickMatchingImpl(ctx, ownerHits, candSelfTy, true);
@@ -2420,7 +2446,7 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
         if (eqRecv !== undefined && eqRecv !== null) {
           const concreteEq = subTy(eqRecv);
           resolveAndEnqueueOperator(ctx, concreteEq, "==", 2, item.depth, item.chain, e.inst?.opCall, opCallerMk);
-          recordDerivedTrait(ctx, "Eq", concreteEq, item.depth, item.chain);
+          recordDerivedTrait(ctx, "Eq", concreteEq, item.depth, item.chain, opCallerMk);
         }
       } else if (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
         if (e.left.ty !== undefined) {
