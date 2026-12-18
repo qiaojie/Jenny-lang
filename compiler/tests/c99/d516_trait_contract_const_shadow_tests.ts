@@ -498,23 +498,25 @@ fn bad_param_larger_than_mod_const() -> isize {
       });
     });
 
-    // T6: 同根路径锁 —— Trait 契约调用模块函数 check_ok(a) 与关联常量 Cfg.LIM，被 impl 侧同名形参遮蔽
+    // T6: 同根路径锁 —— Trait 契约调用模块函数 check_ok(a) / 泛型模块函数 check_gen<bool>(a, true) 与关联常量 Cfg.LIM，被 impl 侧同名形参遮蔽
     runCase("D516_06_contract_mod_fn_and_assoc_const_shadowed", (dir) => {
       const entry = writePkgFiles(dir, {
-        "m.jni": "```jenny_decl\nmodule m\n\npub struct Cfg {\n  pub const LIM: isize = 5\n  pub dummy: isize,\n}\npub fn check_ok(v: isize) -> bool\npub trait Tr {\n  fn by_fn(self, a: isize) -> isize requires check_ok(a)\n  fn by_cfg(self, a: isize) -> isize requires a <= Cfg.LIM\n}\n```\n",
-        "m.jn": "module m\n\npub fn check_ok(v: isize) -> bool { return v <= 5 }\n",
+        "m.jni": "```jenny_decl\nmodule m\n\npub struct Cfg {\n  pub const LIM: isize = 5\n  pub dummy: isize,\n}\npub fn check_ok(v: isize) -> bool\npub fn check_gen<T>(v: isize, tag: T) -> bool\npub trait Tr {\n  fn by_fn(self, a: isize) -> isize requires check_ok(a)\n  fn by_gen_fn(self, a: isize) -> isize requires check_gen<bool>(a, true)\n  fn by_cfg(self, a: isize) -> isize requires a <= Cfg.LIM\n}\n```\n",
+        "m.jn": "module m\n\npub fn check_ok(v: isize) -> bool { return v <= 5 }\npub fn check_gen<T>(v: isize, tag: T) -> bool { return v <= 5 }\n",
         "main.jn": `import m.{Tr}
 
 struct Bx<const Cfg: isize> { v: isize }
 
 impl<const Cfg: isize> Tr for Bx<Cfg> {
   fn by_fn(self, check_ok: isize) -> isize { return check_ok }
+  fn by_gen_fn(self, check_gen: isize) -> isize { return check_gen }
   fn by_cfg(self, a: isize) -> isize { return a }
 }
 
 struct S { v: isize }
 impl Tr for S {
   fn by_fn(self, a: isize) -> isize { return a }
+  fn by_gen_fn(self, a: isize) -> isize { return a }
   fn by_cfg(self, Cfg: isize) -> isize { return Cfg }
 }
 
@@ -526,6 +528,16 @@ fn ok_fn_shadow() -> isize {
 fn bad_fn_shadow() -> isize {
   val b: Bx<500> = Bx<500> { v: 0 }
   return b.by_fn(9)
+}
+
+fn ok_gen_fn_shadow() -> isize {
+  val b: Bx<500> = Bx<500> { v: 0 }
+  return b.by_gen_fn(5)
+}
+
+fn bad_gen_fn_shadow() -> isize {
+  val b: Bx<500> = Bx<500> { v: 0 }
+  return b.by_gen_fn(8)
 }
 
 fn ok_cfg_const_param_shadow() -> isize {
@@ -552,11 +564,13 @@ fn bad_cfg_val_param_shadow() -> isize {
       runDualSuite(dir, sharedCache, entry, {
         okInts: {
           ok_fn_shadow: 4n,
+          ok_gen_fn_shadow: 5n,
           ok_cfg_const_param_shadow: 5n,
           ok_cfg_val_param_shadow: 5n,
         },
         faults: {
           bad_fn_shadow: "CONTRACT_VIOLATION",
+          bad_gen_fn_shadow: "CONTRACT_VIOLATION",
           bad_cfg_const_param_shadow: "CONTRACT_VIOLATION",
           bad_cfg_val_param_shadow: "CONTRACT_VIOLATION",
         },
