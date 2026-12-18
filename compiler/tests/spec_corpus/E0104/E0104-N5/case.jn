@@ -1,0 +1,11 @@
+// case: E0104-N5
+// spec: R05 §1（R2a 决策 Q1=A 事项二）：.jni 固有 impl 中省略 pub/pkg 的 fn drop(own self)，.jn 缺函数体报 E0104
+// expect: E0104
+// mode: run
+// milestone: M5
+// exec: skip 缺函数体反例
+
+module case
+
+impl S {
+}

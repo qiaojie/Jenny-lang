@@ -8,7 +8,6 @@
 module case
 
 impl Gt for Holder {
-  type Item = str
   pub fn get(self) -> str { return self.s }
 }
 pub fn via<T: Gt>(t: T) -> T.Item { return t.get() }

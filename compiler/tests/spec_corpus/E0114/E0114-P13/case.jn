@@ -7,7 +7,6 @@
 module case
 
 impl<T: NonView> Gt for W<T> {
-  type Item = Vec<T>
   pub fn make(self) -> Vec<T> { return Vec.new() }
 }
 pub fn good() -> i64 {

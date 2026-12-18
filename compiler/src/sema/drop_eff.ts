@@ -494,7 +494,8 @@ function decomposeDropEffName<THook>(
   if (keyMode === "declKey" && t.declKey === undefined) {
     if (t.path.length === 1 && DROP_BUILTIN_TYPE_NAMES.has(head)) {
       if (!structOnly && RUNTIME_RELEASE_OWNED_BUILTINS.has(head)) out.needsRuntimeRelease = true;
-      for (const a of lastTypeArgs(t)) {
+      const argsToWalk = head === "InlineBuf" ? lastTypeArgs(t).slice(0, 1) : lastTypeArgs(t);
+      for (const a of argsToWalk) {
         if (a.kind !== "TypeConstArg") decomposeDropEff(a, env, deeperCx(cx), out);
       }
       return;

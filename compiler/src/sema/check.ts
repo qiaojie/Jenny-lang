@@ -9,7 +9,7 @@
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
 import { pkgModKeyOf, stampModuleIdentity, STD_PKG_ID } from "../core/ast.ts";
-import type { CallInst, ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import type { CallInst, FnDecl as CoreFnDecl, ImplDecl as CoreImplDecl, ModuleFile as CoreModuleFile, TopDecl as CoreTopDecl } from "../core/ast.ts";
 import { NON_CHILD_KEYS, withStampRollback } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
@@ -22,9 +22,11 @@ import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts
 import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
-import { blueprintSignatureMismatches, unpairedModulePubItemDiags } from "../frontend/blueprint_signature.ts";
+import { blueprintSignatureMismatches, checkBlueprintPairing, unpairedModulePubItemDiags } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
 import { buildVisibleImplFilter, checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
+import { buildCanonicalModule, type CanonicalModule, type PoisonedImplFn } from "../module/canonical_merge.ts";
+import { makeBlueprintModuleDecl } from "../module/global_decl_table.ts";
 import { inferEffects, inferSingle, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
 import { checkSpecPurity, hasSpecClauses } from "../verify/spec_purity.ts";
 import { resolve as resolvePath } from "node:path";
@@ -85,8 +87,9 @@ export function checkModule(
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
   preSemaDiags?: readonly SemaDiagnostic[],
+  precomputedCanonical?: CanonicalModule,
 ): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes, targetOverrides, preSemaDiags).diagnostics;
+  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes, targetOverrides, preSemaDiags, false, precomputedCanonical).diagnostics;
 }
 
 export function checkModuleReport(
@@ -100,6 +103,7 @@ export function checkModuleReport(
   targetOverrides?: TargetConfigOverrides,
   preSemaDiags?: readonly SemaDiagnostic[],
   deferSpecPurity = false,
+  precomputedCanonical?: CanonicalModule,
 ): CheckReport {
   const effectiveTarget =
     pkg?.targetConfig ??
@@ -124,12 +128,60 @@ export function checkModuleReport(
   const externalImpls = new Map<string, FlowImpl>();
   // S4：语义检查与生成读 Core（coreOf 按节点记忆，gen 取到同一批节点，注解表对得上）；
   // syntax_checker 的两项（checkForbiddenTypes、checkMissingEnsures）是 Surface 检查，仍读 Surface
-  const core = coreOf(file);
+  const rawCore = coreOf(file);
   if (!isJniFile) {
     // 零残留防线（设计卡 FC-1 / step0_notes #2）：进入 resolveModule 前断言无未裁剪 @spin if
-    assertNoUnprunedSpinIf(core);
+    assertNoUnprunedSpinIf(rawCore);
   }
-  const coreBps = blueprints.map(coreOf);
+  const rawCoreBps = blueprints.map(coreOf);
+  // R2a：无包图直调 `checkModule(jn, [jni], ..., null)` 时，不再走旧平行配对分支，而是统一经
+  // `checkBlueprintPairing` + `buildCanonicalModule` 合成唯一权威 `CanonicalModule`（补充 6 / FC-6）
+  let core: CoreModuleFile = rawCore;
+  let coreBps: readonly CoreModuleFile[] = rawCoreBps;
+  let synthCanonical: CanonicalModule | undefined;
+  const synthBpPrivateDiags: SemaDiagnostic[] = [];
+  if (pkg === null && rawCoreBps.length > 0 && file.span.file.endsWith(".jn")) {
+    for (const bp of blueprints) {
+      for (const d of checkPrivateInBlueprint(bp)) synthBpPrivateDiags.push(d);
+    }
+    const bpSurfaceMerged: ModuleFile = blueprints.length === 1
+      ? blueprints[0]!
+      : { ...blueprints[0]!, items: blueprints.flatMap((x) => x.items) };
+    const bpModDeclPath = bpSurfaceMerged.module?.path.join(".") ?? rawCore.module?.path.join(".") ?? "";
+    const synthModKey = pkgModKeyOf("", bpModDeclPath);
+    const bpDecl = makeBlueprintModuleDecl({
+      pkgModKey: synthModKey,
+      pkgId: "",
+      module: bpModDeclPath,
+      vis: "pub",
+      bpPath: bpSurfaceMerged.span.file,
+      bpSurface: bpSurfaceMerged,
+      testSegs: [],
+      clean: true,
+      parseDiags: [],
+      parseWarnings: [],
+    });
+    const bpCore = bpDecl.bpFile;
+    if (rawCore.pkgModKey === undefined) stampModuleIdentity(rawCore, "", synthModKey);
+    resolveModule(bpCore, [], [], undefined, true);
+    resolveModule(rawCore, [pairedBpForImpl(bpCore, rawCore)], [], undefined, true, false);
+    const pairing = checkBlueprintPairing(bpCore, rawCore, []);
+    synthCanonical = buildCanonicalModule({
+      pkgId: "",
+      pkgModKey: synthModKey,
+      module: bpModDeclPath,
+      vis: "pub",
+      bpDecl,
+      implPath: file.span.file,
+      implCore: rawCore,
+      pairClean: true,
+      pairDiagnostics: pairing.diagnostics,
+      poisonedImFns: pairing.poisonedImFns,
+      poisonedImImpls: pairing.poisonedImImpls,
+    });
+    core = synthCanonical.core;
+    coreBps = [];
+  }
   // 模块身份（S2.1c T3b，设计 §2.2）：被检文件与它的配对蓝图是装载器里入口模块的各个围栏段 / 配对文件，同享入口的包身份与模块键；
   // 没有包（单文件直接检查）的不带身份，模块键取 `module` 头
   if (pkg !== null && pkg.entry !== null) {
@@ -158,7 +210,8 @@ export function checkModuleReport(
         }
       }
       if (!allowVnext) {
-        for (const f of [dep.file, dep.implFile, dep.bpFile]) {
+        const gateTargets = dep.canonical !== undefined ? [dep.implFile, dep.bpFile] : [dep.file, dep.implFile, dep.bpFile];
+        for (const f of gateTargets) {
           if (f === null || f === undefined) continue;
           for (const g of moduleGateDiags(f)) {
             depGateDiags.push({ code: g.code, message: `导入的模块 \`${dep.module}\` 用了尚未放开的特性：${g.message}`, fixRecipe: g.fixRecipe, span: g.span });
@@ -198,37 +251,60 @@ export function checkModuleReport(
     const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
     const depImplFilter = buildVisibleImplFilter(pkg!, dep);
     const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
-    const depBpRaw = dep.bpFile !== null && dep.bpFile !== undefined ? coreOf(dep.bpFile) : null;
-    if (depBpRaw !== null && hasTraitDefaultBody(depBpRaw)) {
-      const depBpFile = dep.implFile !== null && dep.implFile !== undefined ? pairedBpForImpl(depBpRaw, coreOf(dep.implFile)) : depBpRaw;
-      const bpRes = resolveModule(depBpFile, [], depLoaded, scope);
-      const bpIdx = !typedCore.has(depBpFile)
-        ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes).idx
-        : undefined;
-      const bpOwn = checkOwnership(
-        buildBorrowCfg(traitDefaultOnly(depBpFile), bpRes.opaque, [depBpFile, ...depSubMods], bpRes.declRefs, nameFiles, pkgLabels, bpIdx, depImplFilter),
-        externalImpls,
+    if (dep.canonical !== undefined) {
+      // R2a：依赖模块统一基于 `CanonicalModule.core` 单遍定型并收集 FlowImpl / dropFacts；
+      // 跳过无默认体的纯抽象 TraitDecl 契约检查（其 `self` 仍为抽象 `Self`，避免依赖模块向调用方泄漏 E34 skip），
+      // 完整声明仍经 `[depCore, ...depSubMods]` 对 `ImplDecl` 与默认体可见
+      const depCore = dep.canonical.core;
+      const hasBodylessTrait = depCore.items.some(
+        (it) => it.kind === "TraitDecl" && !it.members.some((m) => m.kind === "FnDecl" && m.body !== null),
       );
-      for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
-      dropFacts.push(...bpOwn.dropFacts);
-    }
-    if (dep.implFile !== null && dep.implFile !== undefined) {
-      const depImpl = coreOf(dep.implFile);
-      const depBp = depBpRaw !== null ? [pairedBpForImpl(depBpRaw, depImpl)] : [];
-      const depExtDecls = [...depBp, ...depSubMods];
-      const depRes = resolveModule(depImpl, depBp, depLoaded, scope);
-      // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
-      // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
-      const depSubImpls = collectImportedModules(pkg!, dep).flatMap((m) => (m.implFile != null ? [coreOf(m.implFile)] : []));
-      const depIdx = !typedCore.has(depImpl)
-        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes, depSubImpls).idx
+      const depCheckFile: CoreModuleFile = hasBodylessTrait
+        ? { ...depCore, items: depCore.items.filter((it) => it.kind !== "TraitDecl" || it.members.some((m) => m.kind === "FnDecl" && m.body !== null)) }
+        : depCore;
+      const depExtDecls = hasBodylessTrait ? [depCore, ...depSubMods] : depSubMods;
+      const depRes = resolveModule(depCheckFile, hasBodylessTrait ? [depCore] : [], depLoaded, scope, false, !hasBodylessTrait);
+      const depSubImpls = collectImportedModules(pkg!, dep).flatMap((m) => (m.canonical !== undefined ? [m.canonical.core] : m.implFile != null ? [coreOf(m.implFile)] : []));
+      const depIdx = !typedCore.has(depCheckFile)
+        ? checkDeclRulesWithIndex(depCheckFile, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes, depSubImpls).idx
         : undefined;
       const depOwn = checkOwnership(
-        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
+        buildBorrowCfg(depCheckFile, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
         externalImpls,
       );
       for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
       dropFacts.push(...depOwn.dropFacts);
+    } else {
+      const depBpRaw = dep.bpFile !== null && dep.bpFile !== undefined ? coreOf(dep.bpFile) : null;
+      if (depBpRaw !== null && hasTraitDefaultBody(depBpRaw)) {
+        const depBpFile = dep.implFile !== null && dep.implFile !== undefined ? pairedBpForImpl(depBpRaw, coreOf(dep.implFile)) : depBpRaw;
+        const bpRes = resolveModule(depBpFile, [], depLoaded, scope);
+        const bpIdx = !typedCore.has(depBpFile)
+          ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes).idx
+          : undefined;
+        const bpOwn = checkOwnership(
+          buildBorrowCfg(traitDefaultOnly(depBpFile), bpRes.opaque, [depBpFile, ...depSubMods], bpRes.declRefs, nameFiles, pkgLabels, bpIdx, depImplFilter),
+          externalImpls,
+        );
+        for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
+        dropFacts.push(...bpOwn.dropFacts);
+      }
+      if (dep.implFile !== null && dep.implFile !== undefined) {
+        const depImpl = coreOf(dep.implFile);
+        const depBp = depBpRaw !== null ? [pairedBpForImpl(depBpRaw, depImpl)] : [];
+        const depExtDecls = [...depBp, ...depSubMods];
+        const depRes = resolveModule(depImpl, depBp, depLoaded, scope);
+        const depSubImpls = collectImportedModules(pkg!, dep).flatMap((m) => (m.implFile != null ? [coreOf(m.implFile)] : []));
+        const depIdx = !typedCore.has(depImpl)
+          ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes, depSubImpls).idx
+          : undefined;
+        const depOwn = checkOwnership(
+          buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
+          externalImpls,
+        );
+        for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
+        dropFacts.push(...depOwn.dropFacts);
+      }
     }
   }
   const entryImplFilter = pkg !== null && pkg.entry !== null ? buildVisibleImplFilter(pkg, pkg.entry) : undefined;
@@ -323,6 +399,10 @@ export function checkModuleReport(
     depGateDiags.length > 0 ||
     spinDiags.some((d) => d.code.startsWith("E0109")) ||
     blueprints.some((b) => moduleGateDiags(b).length > 0) ||
+    (pkg !== null && pkg.entry !== null && core === pkg.entry.canonical?.core && (
+      (pkg.entry.bpFile != null && moduleGateDiags(pkg.entry.bpFile).length > 0) ||
+      (pkg.entry.implFile != null && moduleGateDiags(pkg.entry.implFile).length > 0)
+    )) ||
     featureGate(file).length > 0 ||
     checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
   // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
@@ -398,12 +478,17 @@ export function checkModuleReport(
       if (m.bpFile != null && (m !== pkg.entry || !file.span.file.endsWith(".jni"))) {
         for (const d of checkPrivateInBlueprint(m.bpFile)) pkgDiags.push(d);
       }
-      // 台账 D199 / D194～D198：配对一致性（E0114 / E0115 / E0317）在名字解析与 stampPackage 之后按类型身份比较
-      if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
+      // 台账 D199 / R2a：直接消费 Phase 2c `CanonicalModule.pairDiagnostics`，消除重复计算；无 canonical 的手造测试包保留兼容回退
+      if (m.canonical !== undefined) {
+        for (const mm of m.canonical.pairDiagnostics) {
+          pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
+        }
+      } else if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
         for (const mm of blueprintSignatureMismatches(coreOf(m.bpFile), coreOf(m.implFile), allModCores)) {
           pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
         }
-      } else if (
+      }
+      if (
         !pkg.isManifestLess &&
         m.pkgId !== STD_PKG_ID &&
         m.bpPath == null &&
@@ -418,16 +503,70 @@ export function checkModuleReport(
       }
     }
     for (const files of byPkg.values()) pkgDiags.push(...checkPackageImplOverlap(files));
-  } else if (coreBps.length > 0 && file.span.file.endsWith(".jn")) {
-    // 无包图（内存单元 / 差分变异体）：同样经同一定义检查配对一致性与 .jni 顶层私有声明（D77 ①）
-    for (const bp of blueprints) {
-      for (const d of checkPrivateInBlueprint(bp)) pkgDiags.push(d);
-    }
-    const bpMerged: CoreModuleFile = coreBps.length === 1
-      ? coreBps[0]!
-      : { ...coreBps[0]!, items: coreBps.flatMap((x) => x.items) };
-    for (const mm of blueprintSignatureMismatches(bpMerged, core, [])) {
+  } else if (synthCanonical !== undefined) {
+    // R2a：无包图直调 `checkModule(jn, [jni])` 已统一走 `checkBlueprintPairing` + `buildCanonicalModule`，此处直接消费其诊断
+    pkgDiags.push(...synthBpPrivateDiags);
+    for (const mm of synthCanonical.pairDiagnostics) {
       pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
+    }
+  }
+
+  // R2a（补充 3 ② / 设计卡 FC-6）：被 E0114 毒化、未嫁接到 `.jni` 声明头的 `.jn` 函数/impl 块，
+  // 用其自身的 `.jn` 声明头在独立局部上下文内自检，既阻断假 E0347/E0345 级联，又保留 `E0114-N45`（`E0344`）等真实 `.jn` 声明/体内诊断
+  const activePoisoned: readonly PoisonedImplFn[] =
+    pkg !== null && pkg.entry?.canonical !== undefined && core === pkg.entry.canonical.core
+      ? pkg.entry.canonical.poisonedImplFns
+      : (synthCanonical?.poisonedImplFns ?? precomputedCanonical?.poisonedImplFns ?? []);
+  const poisonBodyDiags: SemaDiagnostic[] = [];
+  if (activePoisoned.length > 0) {
+    const imSource = pkg !== null && pkg.entry?.implFile != null ? coreOf(pkg.entry.implFile) : rawCore;
+    const poisonItems: CoreTopDecl[] = [];
+    for (const it of imSource.items) {
+      if (it.kind === "ImportDecl" || it.kind === "ImportCDecl") poisonItems.push(it);
+    }
+    const groupedImpls = new Map<CoreImplDecl, CoreFnDecl[]>();
+    for (const p of activePoisoned) {
+      if (p.implDecl === null) {
+        poisonItems.push(p.fn);
+      } else {
+        let list = groupedImpls.get(p.implDecl);
+        if (list === undefined) {
+          list = [];
+          groupedImpls.set(p.implDecl, list);
+        }
+        list.push(p.fn);
+      }
+    }
+    for (const [imp, fns] of groupedImpls) {
+      poisonItems.push({ ...imp, members: fns });
+    }
+    const poisonFile: CoreModuleFile = {
+      kind: "ModuleFile",
+      module: core.module,
+      items: poisonItems,
+      span: imSource.span,
+    };
+    if (core.pkgId !== undefined && core.pkgModKey !== undefined) {
+      stampModuleIdentity(poisonFile, core.pkgId, core.pkgModKey);
+    }
+    const pRes = resolveModule(poisonFile, [core], loadedModules, scope);
+    const pDecl = checkDeclRulesWithIndex(
+      poisonFile,
+      [core, ...externalDecls],
+      null,
+      pRes.diagnostics,
+      pRes.declRefs,
+      pkgLabels,
+      [poisonFile, core, ...externalDecls],
+      allowVnext,
+      entryImplFilter,
+      effectivePtrBytes,
+      constFnImplFiles,
+    );
+    const suppressDup = (c: string | null): boolean =>
+      c !== null && (c.startsWith("E0317") || c.startsWith("E0507") || c.startsWith("E0511"));
+    for (const d of [...pRes.diagnostics, ...pDecl.diagnostics]) {
+      if (!suppressDup(d.code)) poisonBodyDiags.push(d);
     }
   }
   // S2.4-2（next/03 §13、P-04 第 1 步）：gc_policy 有效策略、forbid 禁令（E0520）与强引用类型图 G_S SCC（W0308）
@@ -482,6 +621,7 @@ export function checkModuleReport(
     ...checkMissingEnsures(file, blueprints, allPkgCores),
     ...checkBounds(core),
     ...pkgDiags,
+    ...poisonBodyDiags,
     ...depGateDiags,
     ...gcForbidDiags,
     ...gcCycleDiags,

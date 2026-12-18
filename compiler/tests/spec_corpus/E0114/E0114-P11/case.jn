@@ -7,7 +7,6 @@
 module case
 
 impl Gt for Holder {
-  type Item = str
   pub fn get(self) -> str { return self.s }
   pub fn id(self, x: str) -> Self.Item { return x }
 }

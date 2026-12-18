@@ -12,8 +12,11 @@ import { moduleKeyOf, stampModuleIdentity } from "../core/ast.ts";
 import type { ModuleFile, TypeName } from "../core/ast.ts";
 import * as nodePath from "node:path";
 import { resolveImportInPkg, type LoadedPackage } from "../module/package.ts";
+import { pairedBpForImpl } from "../module/canonical_merge.ts";
 import { flatScope, type DeclRef, type PackageScope } from "./module_paths.ts";
 import { resolveModule, stampTypes } from "./resolver.ts";
+
+export { pairedBpForImpl };
 
 /**
  * 包的导入作用域：调用方包的名字空间里解析导入路径（`resolveImportInPkg`，设计 §2.3），命中的模块换成它的 Core 文件。
@@ -31,26 +34,6 @@ export function scopeForPkg(pkg: LoadedPackage, sharedPackage = false): PackageS
   };
 }
 
-/**
- * D199 配对蓝图回退过滤（单一定义）：`.jn` 侧优先用本文件导入，仅对 `.jn` 未导入的成员名回退到配对 `.jni` 的声明与导入，
- * 防止同名异源成员导入被 `.jni` 覆盖。`stampPackage` 与 `sema/check.ts` 依赖定型共用。
- */
-export function pairedBpForImpl(bpCore: ModuleFile, imCore: ModuleFile): ModuleFile {
-  const imImported = new Set<string>();
-  for (const it of imCore.items) {
-    if (it.kind === "ImportDecl") {
-      for (const n of it.names ?? []) imImported.add(n);
-    }
-  }
-  return {
-    ...bpCore,
-    items: bpCore.items.filter((it) => {
-      if (it.kind !== "ImportDecl" || it.names === null) return true;
-      return !it.names.some((n) => imImported.has(n));
-    }),
-  };
-}
-
 const stamped = new WeakMap<LoadedPackage, readonly TypeName[]>();
 
 /** 对 `pkg.modules` 的每个模块写类型身份；返回仍没有身份的用户类型名（应为空，非空是内部错误）。同一个包只做一次 */
@@ -62,9 +45,10 @@ export function stampPackage(pkg: LoadedPackage): readonly TypeName[] {
   const unstamped: TypeName[] = [];
   for (let i = 0; i < pkg.modules.length; i++) {
     const rest = allMods.filter((_, j) => j !== i);
-    // D199：先按 .jni / .jn 各自本文件导入写类型身份（合并 AST 与 .jni/.jn 共享部分 TypeExpr 节点，须在合并 AST 之前写）
     const m = pkg.modules[i]!;
-    if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
+    // R2a：经 Phase 1 + Phase 2c 构造的模块已在 `loadPackage` 内完成 `.jni` / `.jn` 各自定戳与 `CanonicalModule` 合并；
+    // 仅对外部手动构造（无 `canonical`）的兼容包仍保留 D199 双侧前置写戳
+    if (m.canonical === undefined && m.bpFile != null && m.implFile != null && m.pairClean === true) {
       const bpCore = coreOf(m.bpFile);
       const imCore = coreOf(m.implFile);
       resolveModule(bpCore, [], rest, scope, true);

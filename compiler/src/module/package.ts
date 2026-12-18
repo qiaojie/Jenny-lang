@@ -22,17 +22,17 @@ import { fileURLToPath } from "node:url";
 import { extractSegments } from "../frontend/fence_extractor.ts";
 import { lex } from "../frontend/lexer.ts";
 import { parseTokens } from "../frontend/rd_parser.ts";
-import type { Attribute, FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
-import { implEntityKey } from "../frontend/surface_ast.ts";
-import { ATTRIBUTES } from "../attributes/registry.gen.ts";
+import type { ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "../frontend/span.ts";
 import { E0501, FIX_E0105, parseErrorCode } from "../frontend/forbid.ts";
+import { checkBlueprintPairing } from "../frontend/blueprint_signature.ts";
 import { coreOf } from "../core/lower.ts";
-import { declKeyOf, keyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, STD_PKG_ID, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl } from "../core/ast.ts";
-import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix } from "../sema/bound_alias.ts";
+import { declKeyOf, keyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, STD_PKG_ID, type FnDecl as CoreFnDecl, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl } from "../core/ast.ts";
 import { BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { resolveImplTargetType } from "../sema/type_subst.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
+import type { PackageScope } from "../resolve/module_paths.ts";
+import { resolveModule } from "../resolve/resolver.ts";
 import {
   DEFAULT_PKG_BUILD_CONFIG,
   isValidGcPolicy,
@@ -43,6 +43,20 @@ import {
   type TargetConfigOverrides,
 } from "../sema/target_config.ts";
 import { checkSpinIfInBlueprint, pruneSpinModule } from "../sema/spin_prune.ts";
+import {
+  buildGlobalDeclTable,
+  makeBlueprintModuleDecl,
+  resolveImportTargetModKey,
+  type BlueprintModuleDecl,
+  type GlobalDeclTable,
+  type PkgGrantInfo,
+  type TypedImportEdge,
+} from "./global_decl_table.ts";
+import {
+  buildCanonicalModule,
+  pairedBpForImpl,
+  type CanonicalModule,
+} from "./canonical_merge.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
 export const E0504 = "E0504_UNEXPORTED_MODULE";
@@ -75,18 +89,20 @@ export interface PkgDiag {
 export type PkgId = string;
 export { STD_PKG_ID };
 
-/** 包目录内装载的一个模块单元（同干 .jni 蓝图与 .jn 实现合并为一个模块节点） */
+/** 包目录内装载的一个模块单元（Phase 2c 经 CanonicalModule 唯一合并） */
 export interface LoadedModule {
   readonly path: string; // 主路径（若有 .jn 则为 .jn，否则为 .jni）
   readonly bpPath?: string | null; // 同干 .jni 路径
   readonly implPath?: string | null; // 同干 .jn 路径
-  readonly bpFile?: ModuleFile | null; // .jni 蓝图 AST
-  readonly implFile?: ModuleFile | null; // .jn 实现 AST
-  readonly pairClean?: boolean; // 配对两侧均无词法/解析错误时为 true（供名字解析后的配对一致性检查用）
-  readonly parseDiags?: readonly ModuleParseDiag[]; // 本模块 .jni / .jn 的围栏/词法/解析期错误（台账 D226）
+  readonly bpFile?: ModuleFile | null; // .jni 蓝图只读 Surface AST（过渡期保留供 R2b/R2c）
+  readonly implFile?: ModuleFile | null; // .jn 实现只读 Surface AST（过渡期保留供 R2b/R2c）
+  readonly canonical?: CanonicalModule; // Phase 2c 产出的唯一权威合并模块（R2a）
+  readonly pairClean?: boolean; // 配对两侧均无阻断性词法/解析/@spin if 错误时为 true（W* 警告不阻断）
+  readonly parseDiags?: readonly ModuleParseDiag[]; // 本模块 .jni / .jn 的围栏/词法/解析期阻断错误（台账 D226）
+  readonly parseWarnings?: readonly ModuleParseDiag[]; // 本模块 .jni / .jn 的 W* 解析期警告（与阻断错误分离，根治 D515）
   readonly spinDiags?: readonly SemaDiagnostic[]; // 本模块 .jn 的 @spin if 裁剪期诊断（R19 §2）
   readonly module: string; // `module` 声明的点分路径；无声明时为空串
-  readonly file: ModuleFile; // 合并后的模块 AST（供可见性、效果推导、孤儿规则统一遍历）
+  readonly file: ModuleFile; // 合并后的权威模块 AST（经 registerCanonicalCore，coreOf(file) === canonical.core）
   readonly isBlueprint: boolean; // 是否仅有 .jni 蓝图而无 .jn 实现
   readonly pkgDir: string; // 所属包根目录（规范化绝对路径；包级表的索引键）
   readonly pkgId: PkgId; // 所属包的身份（孤儿规则、类型身份按它判）
@@ -157,6 +173,8 @@ export interface LoadedPackage {
   readonly stdGrantsByPkg?: Map<string, Set<string>>; // pkgDir → [dependencies].std.allow_effects
   readonly buildByPkg?: ReadonlyMap<string, PkgBuildConfig>; // pkgDir → 本包 Tapestry.toml [build] 配置
   readonly targetConfig?: TargetConfig; // 本次构建的单源目标配置（R19 §3.2）
+  readonly phase1Table?: GlobalDeclTable; // Phase 1（100% 纯 .jni）只读全局声明表快照（永不被 Phase 2 写回）
+  readonly globalDeclTable?: GlobalDeclTable; // Phase 2b 屏障不动点后的只读全局声明表快照
 }
 
 /** 模块所属包的目录（包级授权、清单、显示名等按目录索引的表的键） */
@@ -259,7 +277,12 @@ const ALLOWED_FFI_KEYS = new Set(["headers", "effects"]);
 const ALLOWED_BUILD_KEYS = new Set(["gc_policy", "warn_gc_self_cycles"]);
 const VALID_FFI_EFFECTS = new Set(["Net", "FileSystem", "Env", "Process", "IO", "Unsafe", "Lock", "Alloc", "Panic"]);
 
-function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest {
+function parseToml(
+  text: string,
+  tomlFile: string,
+  pkgDir: string,
+  pathExists: (p: string) => boolean = existsSync,
+): TomlManifest {
   const deps: TomlDepEntry[] = [];
   const mods: TomlModEntry[] = [];
   const ffi = new Map<string, TomlFfiEntry>();
@@ -377,7 +400,7 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
       if (modPath !== null) {
         const abs = resolve(pkgDir, modPath);
         const stem = abs.replace(/\.(jni|jn)$/, "");
-        if (!existsSync(abs) && !existsSync(`${stem}.jni`) && !existsSync(`${stem}.jn`)) {
+        if (!pathExists(abs) && !pathExists(`${stem}.jni`) && !pathExists(`${stem}.jn`)) {
           diags.push({
             code: E0514,
             message: `${tomlFile}：[modules].${key} 指向的模块文件不存在（${modPath}）`,
@@ -564,22 +587,187 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
 }
 
 // ---------------------------------------------------------------------------
-// 模块文件解析与同干 (.jni + .jn) 配对装载
+// 磁盘 / 内存统一数据源适配器（前端重构 R2a：消灭 corpus.ts / sema 平行自解析路径）
 // ---------------------------------------------------------------------------
 
-/** 读一个物理文件的声明域，并保留围栏/词法/解析期错误（台账 D226）；`clean` 为 false 表示存在解析期错误（不含 W* 警告） */
-function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly clean: boolean; readonly parseDiags: readonly ModuleParseDiag[] } | null {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return null;
+export interface ModuleSourceAdapter {
+  readonly readText: (path: string) => string | null;
+  readonly exists: (path: string) => boolean;
+  readonly isDirectory: (path: string) => boolean;
+  readonly listDir: (dir: string) => readonly string[];
+  readonly realpath: (dir: string) => string;
+  readonly findPkgRoot: (startDir: string) => string | null;
+  /** 可选：解析时写入 `SourceSpan.file` 的显示路径（内存单测保留相对文件名） */
+  readonly displayPath?: (path: string) => string;
+  /** 可选：是否允许按 `import std.*` 从磁盘自动挂载工具链标准库（默认 true） */
+  readonly allowStdMount?: boolean;
+}
+
+export interface MemorySourceFile {
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface LoadMemoryPackageOptions {
+  /** 虚拟根路径，默认 `/<memory>` */
+  readonly rootDir?: string;
+  /** 入口文件相对路径（如 `case.jn` 或 `case.jni`） */
+  readonly entryName: string;
+  /** 内存中的全部源码与可选 `Tapestry.toml` 文件 */
+  readonly files: readonly MemorySourceFile[];
+  readonly targetPtrBytes?: 4 | 8;
+  readonly targetOverrides?: TargetConfigOverrides;
+  /** 为 true 时在 `SourceSpan.file` 中保留 `files[].name` 原文（供内存单测对齐位置串） */
+  readonly preserveFileNames?: boolean;
+  /** 是否允许从磁盘挂载 `std`（默认 true；无清单内存探针可传 false 保持零外部挂载） */
+  readonly allowStdMount?: boolean;
+}
+
+function createDiskAdapter(): ModuleSourceAdapter {
+  return {
+    readText: (path) => {
+      try {
+        return readFileSync(path, "utf8");
+      } catch {
+        return null;
+      }
+    },
+    exists: (path) => existsSync(path),
+    isDirectory: (path) => {
+      try {
+        return statSync(path).isDirectory();
+      } catch {
+        return false;
+      }
+    },
+    listDir: (dir) => {
+      try {
+        return readdirSync(dir);
+      } catch {
+        return [];
+      }
+    },
+    realpath: (dir) => {
+      try {
+        return realpathSync.native(dir);
+      } catch {
+        return resolve(dir);
+      }
+    },
+    findPkgRoot,
+  };
+}
+
+function createMemoryAdapter(
+  rootDir: string,
+  files: readonly MemorySourceFile[],
+  preserveFileNames = false,
+  allowStdMount = true,
+): ModuleSourceAdapter {
+  const absRoot = resolve(rootDir);
+  const disk = createDiskAdapter();
+  const fileMap = new Map<string, string>();
+  const displayByAbs = new Map<string, string>();
+  const dirSet = new Set<string>([absRoot]);
+  const childrenByDir = new Map<string, Set<string>>();
+  const addChild = (parent: string, name: string): void => {
+    let set = childrenByDir.get(parent);
+    if (set === undefined) {
+      set = new Set<string>();
+      childrenByDir.set(parent, set);
+    }
+    set.add(name);
+  };
+  for (const f of files) {
+    const abs = resolve(absRoot, f.name);
+    fileMap.set(abs, f.text);
+    if (preserveFileNames) displayByAbs.set(abs, f.name);
+    let cur = abs;
+    while (true) {
+      const parent = resolve(dirname(cur));
+      const base = basename(cur);
+      addChild(parent, base);
+      dirSet.add(parent);
+      if (parent === absRoot || parent === cur) break;
+      cur = parent;
+    }
   }
+  const inStd = (p: string): boolean => {
+    if (!allowStdMount || STD_REAL === null) return false;
+    const ap = resolve(p);
+    return ap === STD_DIR || ap.startsWith(`${STD_DIR}/`) || ap === STD_REAL || ap.startsWith(`${STD_REAL}/`);
+  };
+  return {
+    readText: (path) => {
+      const abs = resolve(path);
+      if (fileMap.has(abs)) return fileMap.get(abs)!;
+      if (inStd(abs)) return disk.readText(abs);
+      return null;
+    },
+    exists: (path) => {
+      const abs = resolve(path);
+      if (fileMap.has(abs) || dirSet.has(abs)) return true;
+      if (inStd(abs)) return disk.exists(abs);
+      return false;
+    },
+    isDirectory: (path) => {
+      const abs = resolve(path);
+      if (dirSet.has(abs)) return true;
+      if (inStd(abs)) return disk.isDirectory(abs);
+      return false;
+    },
+    listDir: (dir) => {
+      const abs = resolve(dir);
+      const kids = childrenByDir.get(abs);
+      if (kids !== undefined) return [...kids].sort();
+      if (inStd(abs)) return disk.listDir(abs);
+      return [];
+    },
+    realpath: (dir) => {
+      const abs = resolve(dir);
+      if (inStd(abs)) return disk.realpath(abs);
+      return abs;
+    },
+    findPkgRoot: (startDir) => {
+      let cur = resolve(startDir);
+      for (let depth = 0; depth < 16; depth += 1) {
+        if (fileMap.has(join(cur, "Tapestry.toml"))) return cur;
+        if (cur === absRoot) break;
+        const parent = resolve(dirname(cur));
+        if (parent === cur) break;
+        cur = parent;
+      }
+      return null;
+    },
+    ...(preserveFileNames ? { displayPath: (p: string) => displayByAbs.get(resolve(p)) ?? p } : {}),
+    allowStdMount,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 单文件物理坐标解析（与 check_file.ts 同口径：W* 警告与阻断错误分离，根治 D515）
+// ---------------------------------------------------------------------------
+
+interface RawParsedModuleFile {
+  readonly file: ModuleFile;
+  readonly testSegs: readonly ModuleFile[];
+  readonly clean: boolean;
+  readonly parseDiags: readonly ModuleParseDiag[];
+  readonly parseWarnings: readonly ModuleParseDiag[];
+}
+
+/** 读一个物理/内存文件的声明域与测试段，并分离阻断性错误与 W* 解析警告（台账 D226 / D515） */
+function parseRawModuleFileWithAdapter(path: string, adapter: ModuleSourceAdapter): RawParsedModuleFile | null {
+  const text = adapter.readText(path);
+  if (text === null) return null;
+  const spanFile = adapter.displayPath !== undefined ? adapter.displayPath(path) : path;
   const isBp = path.endsWith(".jni");
-  const { segments, diagnostics: fenceDiags } = extractSegments(text, path);
+  const { segments, diagnostics: fenceDiags } = extractSegments(text, spanFile);
   const items: TopDecl[] = [];
+  const testSegs: ModuleFile[] = [];
   let moduleDecl: ModuleDecl | null = null;
   const parseDiags: ModuleParseDiag[] = [];
+  const parseWarnings: ModuleParseDiag[] = [];
   // 台账 D216 / D226：围栏错误（如 .jni 围栏未闭合）同样记入 parseDiags 并使 clean = false
   for (const fd of fenceDiags) {
     parseDiags.push({
@@ -591,27 +779,32 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
   }
   for (const seg of segments) {
     if (isBp && seg.fenceKind === "jn") continue; // .jni 的实现段不进声明域
-    const lx = lex("\n".repeat(Math.max(0, seg.lineOffset - 1)) + seg.code, path);
-    const pr = parseTokens(lx.tokens, path);
+    const lx = lex("\n".repeat(Math.max(0, seg.lineOffset - 1)) + seg.code, spanFile);
+    const pr = parseTokens(lx.tokens, spanFile);
     for (const d of lx.diagnostics) {
-      parseDiags.push({
+      const diag: ModuleParseDiag = {
         code: d.code ?? parseErrorCode(path),
         message: `[词法] ${d.message}`,
         fixRecipe: d.fixRecipe ?? FIX_E0105,
         span: d.span,
-      });
+      };
+      if (diag.code.startsWith("W")) parseWarnings.push(diag);
+      else parseDiags.push(diag);
     }
     for (const d of pr.diagnostics) {
-      // 与 backend/js/run.ts:90 及 next/00 §1.7 同口径：解析期警告（如 W0304）不阻断、不作解析错误透传
-      if (d.code !== undefined && d.code.startsWith("W")) continue;
-      parseDiags.push(
+      const diag: ModuleParseDiag =
         d.code !== undefined
           ? { code: d.code, message: d.message, fixRecipe: d.fixRecipe ?? null, span: d.span }
-          : { code: parseErrorCode(path), message: d.message, fixRecipe: FIX_E0105, span: d.span },
-      );
+          : { code: parseErrorCode(path), message: d.message, fixRecipe: FIX_E0105, span: d.span };
+      // 与 next/00 §1.7、D515 根治同口径：W* 解析期警告单独保留，绝不阻断 clean / @spin if / 配对检查
+      if (diag.code.startsWith("W")) parseWarnings.push(diag);
+      else parseDiags.push(diag);
     }
-    // .jni 的 jenny_test 段仅采集解析错误（与 jenny run / loadFile 一致），绝不并入对外声明域
-    if (seg.fenceKind === "jenny_test") continue;
+    // .jni 的 jenny_test 段独立保留在 testSegs（供 CanonicalModule.testSegs），绝不并入对外声明域
+    if (seg.fenceKind === "jenny_test") {
+      testSegs.push(pr.file);
+      continue;
+    }
     moduleDecl ??= pr.file.module;
     items.push(...pr.file.items);
   }
@@ -620,159 +813,26 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
       kind: "ModuleFile",
       module: moduleDecl,
       items,
-      span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      span: items[0]?.span ?? { file: spanFile, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
     },
+    testSegs,
     clean: parseDiags.length === 0,
     parseDiags,
-  };
-}
-
-const IMPL_ATTR_NAMES: ReadonlySet<string> = new Set(ATTRIBUTES.filter((a) => a.category === "实现").map((a) => a.name));
-
-/** 合并函数 / 方法属性（U1）：保留 .jni 的声明属性，并并入 .jn 的实现属性（如 @safe） */
-function mergeFnAttrs(bpAttrs: readonly Attribute[], imAttrs: readonly Attribute[]): readonly Attribute[] {
-  const implOnly = imAttrs.filter((a) => IMPL_ATTR_NAMES.has(a.name));
-  return implOnly.length === 0 ? bpAttrs : [...bpAttrs, ...implOnly];
-}
-
-/** 合并同干 .jni 蓝图与 .jn 实现（台账 D195～D197、U1、D340 #1）：统一以 .jni 为准，按规范化约束键精确配对合并，严禁同目标多固有 impl 交叉复制方法 */
-function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, primaryPath: string): ModuleFile {
-  if (bpFile === null && implFile !== null) return implFile;
-  if (implFile === null && bpFile !== null) return bpFile;
-  const bp = bpFile!;
-  const im = implFile!;
-  const boundCtx = buildBoundAliasContextFromFiles([coreOf(bp), coreOf(im)]);
-  const fullKeyOf = (d: ImplDecl): string => `${implEntityKey(d)}${canonImplBoundsSuffix(coreOf({ kind: "ModuleFile", module: null, items: [d], span: d.span }).items[0] as CoreImplDecl, boundCtx)}`;
-  const imFnBodies = new Map<string, FnDecl>();
-  const imImplsByBase = new Map<string, ImplDecl[]>();
-  const imFullKey = new Map<ImplDecl, string>();
-  for (const it of im.items) {
-    if (it.kind === "FnDecl" && it.body !== null) imFnBodies.set(it.name, it);
-    else if (it.kind === "ImplDecl") {
-      const base = implEntityKey(it);
-      const list = imImplsByBase.get(base) ?? [];
-      list.push(it);
-      imImplsByBase.set(base, list);
-      imFullKey.set(it, fullKeyOf(it));
-    }
-  }
-  const allBpMemByBase = new Map<string, Set<string>>();
-  const bpFullKeys = new Set<string>();
-  for (const it of bp.items) {
-    if (it.kind !== "ImplDecl") continue;
-    const base = implEntityKey(it);
-    bpFullKeys.add(fullKeyOf(it));
-    let set = allBpMemByBase.get(base);
-    if (set === undefined) {
-      set = new Set<string>();
-      allBpMemByBase.set(base, set);
-    }
-    for (const m of it.members) {
-      if (m.kind === "FnDecl") set.add(m.name);
-    }
-  }
-  const bpFnNames = new Set<string>();
-  const bpTypeNames = new Set<string>();
-  const consumedImFns = new Map<ImplDecl, Set<string>>();
-  const fullyConsumedImImpls = new Set<ImplDecl>();
-  const markConsumed = (blk: ImplDecl, fnName: string): void => {
-    let set = consumedImFns.get(blk);
-    if (set === undefined) {
-      set = new Set<string>();
-      consumedImFns.set(blk, set);
-    }
-    set.add(fnName);
-  };
-  const items: TopDecl[] = [];
-  for (const it of bp.items) {
-    if (it.kind === "FnDecl") {
-      bpFnNames.add(it.name);
-      const imFn = imFnBodies.get(it.name);
-      items.push(imFn !== undefined ? ({ ...it, attrs: mergeFnAttrs(it.attrs, imFn.attrs), body: imFn.body } as FnDecl) : it);
-    } else if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") {
-      bpTypeNames.add(it.name);
-      items.push(it);
-    } else if (it.kind === "ImplDecl") {
-      const base = implEntityKey(it);
-      const fk = fullKeyOf(it);
-      const allBpMems = allBpMemByBase.get(base) ?? new Set<string>();
-      const allImForBase = imImplsByBase.get(base) ?? [];
-      // 规则 A：优先精确匹配同规范化约束键的 .jn impl 块
-      const exactBlocks = allImForBase.filter((blk) => imFullKey.get(blk) === fk);
-      // 规则 B（跨模块未展开约束别名兜底）：仅在未按规则 A 匹配任何 .jni 块的同目标 .jn 块中，按本块声明的方法名合入函数体，绝不交叉复制其他 .jni 块方法
-      const fallbackBlocks = allImForBase.filter((blk) => !bpFullKeys.has(imFullKey.get(blk) ?? ""));
-      const exactMemByName = new Map<string, { blk: ImplDecl; fn: FnDecl }>();
-      for (const blk of exactBlocks) {
-        for (const m of blk.members) {
-          if (m.kind === "FnDecl" && m.body !== null && !exactMemByName.has(m.name)) {
-            exactMemByName.set(m.name, { blk, fn: m });
-          }
-        }
-      }
-      const fallbackMemByName = new Map<string, { blk: ImplDecl; fn: FnDecl }>();
-      for (const blk of fallbackBlocks) {
-        for (const m of blk.members) {
-          if (m.kind === "FnDecl" && m.body !== null && !fallbackMemByName.has(m.name)) {
-            fallbackMemByName.set(m.name, { blk, fn: m });
-          }
-        }
-      }
-      const members = it.members.map((m) => {
-        if (m.kind !== "FnDecl") return m;
-        const hit = exactMemByName.get(m.name) ?? fallbackMemByName.get(m.name);
-        if (hit !== undefined) {
-          markConsumed(hit.blk, m.name);
-          return { ...m, attrs: mergeFnAttrs(m.attrs, hit.fn.attrs), body: hit.fn.body } as FnDecl;
-        }
-        return m;
-      });
-      // 仅从规则 A 精确匹配的同约束块合入模块私有辅助方法（不在该目标任一 .jni 块声明中），防止跨约束块污染或重复复制
-      for (const blk of exactBlocks) {
-        fullyConsumedImImpls.add(blk);
-        const already = consumedImFns.get(blk);
-        for (const m of blk.members) {
-          if (m.kind === "FnDecl" && !allBpMems.has(m.name) && !(already?.has(m.name) ?? false)) {
-            markConsumed(blk, m.name);
-            members.push(m);
-          }
-        }
-      }
-      items.push({ ...it, members } as ImplDecl);
-    } else {
-      items.push(it);
-    }
-  }
-  for (const it of im.items) {
-    if (it.kind === "FnDecl" && bpFnNames.has(it.name)) continue;
-    if ((it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") && bpTypeNames.has(it.name)) continue;
-    if (it.kind === "ImplDecl") {
-      if (fullyConsumedImImpls.has(it)) continue;
-      const consumed = consumedImFns.get(it);
-      if (consumed === undefined || consumed.size === 0) {
-        items.push(it);
-      } else {
-        const remaining = it.members.filter((m) => !(m.kind === "FnDecl" && consumed.has(m.name)));
-        if (remaining.length > 0) items.push({ ...it, members: remaining } as ImplDecl);
-      }
-      continue;
-    }
-    items.push(it);
-  }
-  return {
-    kind: "ModuleFile",
-    module: im.module ?? bp.module,
-    items,
-    span: im.span ?? bp.span ?? { file: primaryPath, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+    parseWarnings,
   };
 }
 
 /** 包实例标识的唯一铸造点（设计 §2.1）：标准库固定 `"std"`；其余本地路径包取规范化（真实路径、正斜杠、盘符小写）绝对路径 */
-export function mintPkgId(dir: string): PkgId {
+export function mintPkgId(dir: string, adapter?: ModuleSourceAdapter): PkgId {
   let real = resolve(dir);
-  try {
-    real = realpathSync.native(dir);
-  } catch {
-    // 目录不存在时按字面路径
+  if (adapter !== undefined) {
+    real = adapter.realpath(dir);
+  } else {
+    try {
+      real = realpathSync.native(dir);
+    } catch {
+      // 目录不存在时按字面路径
+    }
   }
   if (STD_REAL !== null && real === STD_REAL) return STD_PKG_ID;
   const norm = real.replace(/\\/g, "/").replace(/^([A-Za-z]):/, (_m, d: string) => `${d.toLowerCase()}:`);
@@ -785,116 +845,12 @@ function shortNameOf(raw: string): string {
   return i < 0 ? raw : raw.slice(i + 1);
 }
 
-/** 某个包装载过程里要带着走的上下文 */
-interface PkgLoadCtx {
-  readonly pkgId: PkgId;
-  readonly pkgDir: string;
-  /** 清单里的包名去 scope 后的末段，或目录基名 */
-  readonly pkgName: string;
-  readonly visMap: ReadonlyMap<string, "pub" | "pkg">;
-  readonly diags: PkgDiag[];
-  readonly target: TargetConfig;
-}
-
-function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | null {
-  const { pkgDir, pkgName, visMap, pkgId, target } = ctx;
-  const bpCandidate = `${stemPath}.jni`;
-  const implCandidate = `${stemPath}.jn`;
-  const bpPath = existsSync(bpCandidate) ? resolve(bpCandidate) : null;
-  const implPath = existsSync(implCandidate) ? resolve(implCandidate) : null;
-  if (bpPath === null && implPath === null) return null;
-  const bpRaw = bpPath !== null ? parseRawModuleFile(bpPath) : null;
-  const implRaw = implPath !== null ? parseRawModuleFile(implPath) : null;
-  const bpFile = bpRaw?.file ?? null;
-  let implFile = implRaw?.file ?? null;
-  if (bpFile === null && implFile === null) return null;
-  // R19 §2.1：.jni 蓝图文件禁止 @spin if（任何位置报 E0105_JNI_PARSE_ERROR）
-  const bpSpinErrors: ModuleParseDiag[] =
-    bpFile !== null && bpRaw!.clean
-      ? checkSpinIfInBlueprint(bpFile).map((d) => ({
-          code: d.code,
-          message: `[${d.code}] ${d.message}`,
-          fixRecipe: d.fixRecipe,
-          span: d.span,
-        }))
-      : [];
-  // R19 §2.2：.jn 实现文件在 mergePairedAst 与 scanEdges 之前完成第一类 @spin if 裁剪
-  let spinDiags: readonly SemaDiagnostic[] = [];
-  if (implFile !== null && implRaw!.clean) {
-    const pruned = pruneSpinModule(implFile, target, bpFile !== null ? [bpFile] : undefined);
-    implFile = pruned.file;
-    spinDiags = pruned.diagnostics;
-  }
-  // 同干配对的两个文件都写了 `module` 头却不一致：硬报，不让 `.jn` 静默盖掉 `.jni`（P-13 §2.3、防线 FC-4 ③）
-  if (bpFile?.module != null && implFile?.module != null && bpFile.module.path.join(".") !== implFile.module.path.join(".")) {
-    ctx.diags.push({
-      code: E0501,
-      message: `配对的 \`${basename(bpPath!)}\` 与 \`${basename(implPath!)}\` 顶部 module 路径不一致（\`${bpFile.module.path.join(".")}\` ≠ \`${implFile.module.path.join(".")}\`）`,
-      fixRecipe: FIX_E0501_PAIR,
-      span: implFile.module.span,
-    });
-  }
-  // 台账 D199：配对一致性检查（E0114 / E0115）迁至名字解析与 stampPackage 之后（sema/check.ts），这里只记录两侧是否解析干净
-  const pairClean = bpFile !== null && implFile !== null && bpRaw!.clean && bpSpinErrors.length === 0 && implRaw!.clean;
-  const parseDiags: readonly ModuleParseDiag[] = [...(bpRaw?.parseDiags ?? []), ...bpSpinErrors, ...(implRaw?.parseDiags ?? [])];
-  const primaryPath = implPath ?? bpPath!;
-  const merged = mergePairedAst(bpFile, implFile, primaryPath);
-  const stem = basename(stemPath);
-  const relStem = relative(pkgDir, stemPath).replace(/\\/g, "/");
-  const modDeclPath = merged.module?.path.join(".") ?? "";
-  const isRootFacade =
-    resolve(dirname(stemPath)) === resolve(pkgDir) &&
-    (stem === "mod" || stem === "pkg" || modDeclPath === pkgName);
-  const moduleName = modDeclPath !== "" ? modDeclPath : (isRootFacade ? pkgName : relStem.replace(/\//g, "."));
-  const strippedModDecl =
-    modDeclPath.startsWith(`${pkgName}.`) ? modDeclPath.slice(pkgName.length + 1) : "";
-  const relDirDotted =
-    stem === "mod" || stem === "pkg"
-      ? relative(pkgDir, dirname(stemPath)).replace(/\\/g, "/").replace(/\//g, ".")
-      : "";
-  const configuredVis =
-    visMap.get(resolve(stemPath)) ??
-    visMap.get(modDeclPath) ??
-    (strippedModDecl !== "" ? visMap.get(strippedModDecl) : undefined) ??
-    visMap.get(stem) ??
-    visMap.get(relStem.replace(/\//g, ".")) ??
-    (relDirDotted !== "" && relDirDotted !== "." ? visMap.get(relDirDotted) : undefined);
-  const vis: "pub" | "pkg" = configuredVis ?? (isRootFacade ? "pub" : "pkg");
-  const pkgModKey = pkgModKeyOf(pkgId, modDeclPath);
-  // 模块身份写在每个物理文件对应的 Core 节点上（唯一入口 stampModuleIdentity）：配对的 .jni / .jn 与合并后的节点共享一个键
-  for (const f of new Set<ModuleFile | null>([merged, bpFile, implFile])) {
-    if (f !== null) stampModuleIdentity(coreOf(f), pkgId, pkgModKey);
-  }
-  return {
-    path: primaryPath,
-    bpPath,
-    implPath,
-    bpFile,
-    implFile,
-    pairClean,
-    parseDiags,
-    ...(spinDiags.length > 0 ? { spinDiags } : {}),
-    module: moduleName,
-    file: merged,
-    isBlueprint: implFile === null,
-    pkgDir: resolve(pkgDir),
-    pkgId,
-    pkgModKey,
-    vis,
-  };
-}
-
 const FIX_E0501_PAIR = "同干的 .jni 与 .jn 顶部的 module 路径必须相同：改成同一个路径，或删掉其中一个文件的 module 头。";
 
-function dirStems(dir: string): string[] {
+function dirStemsWithAdapter(dir: string, adapter: ModuleSourceAdapter): string[] {
   const stems = new Set<string>();
-  let names: string[] = [];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  for (const n of names.sort()) {
+  const names = [...adapter.listDir(dir)].sort();
+  for (const n of names) {
     if (!n.endsWith(".jn") && !n.endsWith(".jni")) continue;
     stems.add(resolve(join(dir, n.replace(/\.(jni|jn)$/, ""))));
   }
@@ -902,31 +858,18 @@ function dirStems(dir: string): string[] {
 }
 
 /** 子目录是否自成一个独立包根（P-13 §2.1：Tapestry.toml 为唯一包根标识；兼容含 pkg.jni 门面的依赖子目录），或是本包声明的依赖目录 */
-function isSubPkgRoot(dir: string, depDirSet: ReadonlySet<string>): boolean {
+function isSubPkgRootWithAdapter(dir: string, depDirSet: ReadonlySet<string>, adapter: ModuleSourceAdapter): boolean {
   const abs = resolve(dir);
-  return depDirSet.has(abs) || existsSync(join(abs, "Tapestry.toml")) || existsSync(join(abs, "pkg.jni"));
+  return depDirSet.has(abs) || adapter.exists(join(abs, "Tapestry.toml")) || adapter.exists(join(abs, "pkg.jni"));
 }
 
-function treeIndex(root: string, ctx: PkgLoadCtx, depDirSet: ReadonlySet<string>): LoadedModule[] {
-  const out: LoadedModule[] = [];
-  for (const stem of dirStems(root)) {
-    const m = parsePairedModule(stem, ctx);
-    if (m !== null) out.push(m);
-  }
-  let names: string[] = [];
-  try {
-    names = readdirSync(root);
-  } catch {
-    return out;
-  }
-  for (const n of names.sort()) {
+function treeStemsWithAdapter(root: string, depDirSet: ReadonlySet<string>, adapter: ModuleSourceAdapter): string[] {
+  const out: string[] = [...dirStemsWithAdapter(root, adapter)];
+  const names = [...adapter.listDir(root)].sort();
+  for (const n of names) {
     const sub = join(root, n);
-    try {
-      if (!statSync(sub).isDirectory() || isSubPkgRoot(sub, depDirSet)) continue;
-    } catch {
-      continue;
-    }
-    out.push(...treeIndex(sub, ctx, depDirSet));
+    if (!adapter.isDirectory(sub) || isSubPkgRootWithAdapter(sub, depDirSet, adapter)) continue;
+    out.push(...treeStemsWithAdapter(sub, depDirSet, adapter));
   }
   return out;
 }
@@ -986,19 +929,102 @@ export function resolveImportInPkg(scope: ImportScope, callerPkgId: PkgId, path:
   return { kind: "missing", message: `\`${seg0}\` 不是本包的模块，也没有在本包 Tapestry.toml 的 [dependencies] 里声明（传递依赖不能直接导入）`, undeclaredRoot: true };
 }
 
+/** 内部可变装载节点（仅在 `loadPackageWithAdapter` 构造期内使用，对外暴露为只读 `LoadedModule`） */
+interface MutableLoadedModule {
+  path: string;
+  bpPath: string | null;
+  implPath: string | null;
+  bpFile: ModuleFile | null;
+  implFile: ModuleFile | null;
+  canonical?: CanonicalModule;
+  pairClean: boolean;
+  parseDiags: readonly ModuleParseDiag[];
+  parseWarnings: readonly ModuleParseDiag[];
+  spinDiags?: readonly SemaDiagnostic[];
+  module: string;
+  file: ModuleFile;
+  isBlueprint: boolean;
+  readonly pkgDir: string;
+  readonly pkgId: PkgId;
+  pkgModKey: string;
+  vis: "pub" | "pkg";
+}
+
+interface DiscoveredPkg {
+  readonly pkgId: PkgId;
+  readonly pkgDir: string;
+  readonly pkgName: string;
+  readonly displayName: string;
+  readonly dt: string;
+  readonly man: TomlManifest | null;
+  readonly cat: PkgCatalog;
+  readonly visMap: ReadonlyMap<string, "pub" | "pkg">;
+  readonly pendingDeps: readonly (readonly [string, string])[];
+}
+
+interface StemRecord {
+  readonly pkg: DiscoveredPkg;
+  readonly stemPath: string;
+  readonly bpPath: string | null;
+  readonly implPath: string | null;
+  readonly extraKeys: string[];
+  readonly modEntries: TomlModEntry[];
+  readonly isEntry: boolean;
+  bpRaw: RawParsedModuleFile | null;
+  bpSpinErrors: ModuleParseDiag[];
+  bpDecl: BlueprintModuleDecl | null;
+  implRaw: RawParsedModuleFile | null;
+  implFile: ModuleFile | null;
+  implSpinDiags: readonly SemaDiagnostic[];
+  mod: MutableLoadedModule | null;
+}
+
+function computeModuleMeta(
+  stemPath: string,
+  pkg: DiscoveredPkg,
+  modDeclPath: string,
+): { readonly moduleName: string; readonly vis: "pub" | "pkg"; readonly pkgModKey: string } {
+  const stem = basename(stemPath);
+  const relStem = relative(pkg.pkgDir, stemPath).replace(/\\/g, "/");
+  const isRootFacade =
+    resolve(dirname(stemPath)) === resolve(pkg.pkgDir) &&
+    (stem === "mod" || stem === "pkg" || modDeclPath === pkg.pkgName);
+  const moduleName = modDeclPath !== "" ? modDeclPath : (isRootFacade ? pkg.pkgName : relStem.replace(/\//g, "."));
+  const strippedModDecl =
+    modDeclPath.startsWith(`${pkg.pkgName}.`) ? modDeclPath.slice(pkg.pkgName.length + 1) : "";
+  const relDirDotted =
+    stem === "mod" || stem === "pkg"
+      ? relative(pkg.pkgDir, dirname(stemPath)).replace(/\\/g, "/").replace(/\//g, ".")
+      : "";
+  const configuredVis =
+    pkg.visMap.get(resolve(stemPath)) ??
+    pkg.visMap.get(modDeclPath) ??
+    (strippedModDecl !== "" ? pkg.visMap.get(strippedModDecl) : undefined) ??
+    pkg.visMap.get(stem) ??
+    pkg.visMap.get(relStem.replace(/\//g, ".")) ??
+    (relDirDotted !== "" && relDirDotted !== "." ? pkg.visMap.get(relDirDotted) : undefined);
+  const vis: "pub" | "pkg" = configuredVis ?? (isRootFacade ? "pub" : "pkg");
+  const pkgModKey = pkgModKeyOf(pkg.pkgId, modDeclPath);
+  return { moduleName, vis, pkgModKey };
+}
+
 /**
- * 以入口文件为锚装载依赖闭包。
- *   - 向上搜索 Tapestry.toml 定位根包目录；
- *   - 若未找到 Tapestry.toml，进入无清单单文件模式（仅装载入口文件及同干伴生文件）。
+ * R2a 两阶段统一装载内核（磁盘 `loadPackage` 与内存 `loadPackageFromMemory` 共用）：
+ *   - Phase 0：包发现、Tapestry.toml 解析与物理干名枚举（不读任何 `.jni` / `.jn`）；
+ *   - Phase 1：100% 纯 `.jni` 解析、标准库 `.jni` 挂载与只读 `phase1Table` 构建（零 `.jn` 接触）；
+ *   - Phase 2a：独立解析全部 `.jn`、分离 `W*` 警告（根治 D515）并执行第一类 `@spin if` 裁剪；
+ *   - Phase 2b：全局依赖屏障至不动点（处理仅在 `.jn` 出现的 `import std.*`），必要时发布新只读 `globalDeclTable`；
+ *   - Phase 2c：各模块名字解析、配对校验（`checkBlueprintPairing`）与唯一权威合并（`buildCanonicalModule`，关闭 D513）。
  */
-export function loadPackage(
+function loadPackageWithAdapter(
   entryPath: string,
+  adapter: ModuleSourceAdapter,
   targetPtrBytes: 4 | 8 = 8,
   targetOverrides?: TargetConfigOverrides,
 ): LoadedPackage {
   const absEntry = resolve(entryPath);
   const entryDir = resolve(dirname(absEntry));
-  const foundRoot = findPkgRoot(entryDir);
+  const foundRoot = adapter.findPkgRoot(entryDir);
   const isManifestLess = foundRoot === null;
   const rootDir = foundRoot ?? entryDir;
   let effectiveTarget: TargetConfig = resolveTargetConfig(targetPtrBytes, targetOverrides, undefined, isManifestLess);
@@ -1012,13 +1038,13 @@ export function loadPackage(
   const buildByPkg = new Map<string, PkgBuildConfig>();
   const manifestDiags: PkgDiag[] = [];
   const catalogs = new Map<PkgId, PkgCatalog>();
+  const discoveredPkgs: DiscoveredPkg[] = [];
+  const stems: StemRecord[] = [];
+  const stemByPath = new Map<string, StemRecord>();
   const modules: LoadedModule[] = [];
-  const seenStem = new Set<string>();
   const cAliases = new Set<string>();
   const edges = new Map<LoadedModule, ImportEdge[]>();
-  const queue: LoadedModule[] = [];
-  const byStem = new Map<string, LoadedModule>();
-  const headerSeen = new Map<string, LoadedModule>();
+  const pkgGrants = new Map<PkgId, PkgGrantInfo>();
   let rootPkgName = basename(rootDir);
   grants.set(rootDir, new Set());
 
@@ -1035,35 +1061,49 @@ export function loadPackage(
     return vm;
   };
 
-  /** 把模块登记进它所属包的名字空间（本包路径表、对外子模块表、根门面）并检查同包重复 `module` 路径 */
-  const registerModule = (m0: LoadedModule | null, cat: PkgCatalog, ctx: PkgLoadCtx, extraKeys: readonly string[] = []): void => {
-    if (m0 === null) return;
-    const pkgName = ctx.pkgName;
-    const stemKey = m0.path.replace(/\.(jni|jn)$/, "");
-    const firstTime = !seenStem.has(stemKey);
-    // 同一个物理文件对只有一个模块节点：[modules] 再次指到已登记的文件时沿用先登记的那个
-    const m = byStem.get(stemKey) ?? m0;
-    if (firstTime) {
-      seenStem.add(stemKey);
-      byStem.set(stemKey, m);
-      modules.push(m);
-      queue.push(m);
-      // 同一个包里两个不同文件声明同一个非空 `module` 路径：硬报，不静默丢掉后者（防线 FC-4 ③）
-      if (m.file.module != null && m.file.module.path.length > 0) {
-        const hk = `${cat.pkgId}\u0000${m.file.module.path.join(".")}`;
-        const prior = headerSeen.get(hk);
-        if (prior !== undefined) {
-          manifestDiags.push({
-            code: E0501,
-            message: `模块路径 \`${m.file.module.path.join(".")}\` 在包 \`${pkgName}\` 里重复声明（${basename(prior.path)} 与 ${basename(m.path)}）`,
-            fixRecipe: "同一个包里每个 module 路径只能由一对 .jni/.jn 文件声明：改掉其中一个 module 头。",
-            span: m.file.module.span,
-          });
-        } else {
-          headerSeen.set(hk, m);
-        }
-      }
+  const registerStem = (
+    pkg: DiscoveredPkg,
+    rawStemPath: string,
+    isEntry: boolean,
+    extraKey?: string,
+    modEntry?: TomlModEntry,
+  ): StemRecord | null => {
+    const stemPath = resolve(rawStemPath);
+    const existing = stemByPath.get(stemPath);
+    if (existing !== undefined) {
+      if (extraKey !== undefined && !existing.extraKeys.includes(extraKey)) existing.extraKeys.push(extraKey);
+      if (modEntry !== undefined) existing.modEntries.push(modEntry);
+      return existing;
     }
+    const bpCandidate = `${stemPath}.jni`;
+    const implCandidate = `${stemPath}.jn`;
+    const bpPath = adapter.exists(bpCandidate) ? resolve(bpCandidate) : null;
+    const implPath = adapter.exists(implCandidate) ? resolve(implCandidate) : null;
+    if (bpPath === null && implPath === null) return null;
+    const rec: StemRecord = {
+      pkg,
+      stemPath,
+      bpPath,
+      implPath,
+      extraKeys: extraKey !== undefined ? [extraKey] : [],
+      modEntries: modEntry !== undefined ? [modEntry] : [],
+      isEntry,
+      bpRaw: null,
+      bpSpinErrors: [],
+      bpDecl: null,
+      implRaw: null,
+      implFile: null,
+      implSpinDiags: [],
+      mod: null,
+    };
+    stemByPath.set(stemPath, rec);
+    stems.push(rec);
+    return rec;
+  };
+
+  const registerCatalogKeys = (rec: StemRecord, m: LoadedModule): void => {
+    const cat = rec.pkg.cat;
+    const pkgName = rec.pkg.pkgName;
     const setOwn = (k: string): void => {
       if (!cat.ownByModPath.has(k)) cat.ownByModPath.set(k, m);
     };
@@ -1076,31 +1116,32 @@ export function loadPackage(
       if (stripPkg(m.module) === "") cat.rootModule ??= m;
       else setSub(stripPkg(m.module));
     }
-    const stem = basename(stemKey);
+    const stem = basename(rec.stemPath);
     if (stem !== "mod" && stem !== "pkg") {
       setOwn(`${pkgName}.${stem}`);
       setOwn(stem);
       setSub(stem);
-    } else if (resolve(dirname(stemKey)) === resolve(ctx.pkgDir)) {
+    } else if (resolve(dirname(rec.stemPath)) === resolve(rec.pkg.pkgDir)) {
       setOwn(pkgName);
       cat.rootModule ??= m;
     } else {
       setOwn(pkgName);
     }
-    for (const k of extraKeys) {
+    for (const k of rec.extraKeys) {
       setOwn(k);
       if (!k.startsWith(`${pkgName}.`)) setOwn(`${pkgName}.${k}`);
       setSub(stripPkg(k));
     }
   };
 
-  /** 装载一个包（含它的依赖，递归）；同一个包身份只装一次。返回它的 `PkgId` */
-  const loadOne = (dir: string, isRoot: boolean): PkgId => {
+  // ---- Phase 0：包图发现与物理干名枚举（零 .jni / .jn 源码读取） ----
+  const discoverPkg = (dir: string, isRoot: boolean): { readonly pkgId: PkgId; readonly newStems: StemRecord[] } => {
     const absDir = resolve(dir);
-    const pkgId = isRoot && isManifestLess ? "" : mintPkgId(absDir);
-    if (catalogs.has(pkgId)) return pkgId;
+    const pkgId = isRoot && isManifestLess ? "" : mintPkgId(absDir, adapter);
+    if (catalogs.has(pkgId)) return { pkgId, newStems: [] };
     const dt = join(absDir, "Tapestry.toml");
-    const man: TomlManifest | null = (isRoot && isManifestLess) || !existsSync(dt) ? null : parseToml(readFileSync(dt, "utf8"), dt, absDir);
+    const tomlText = isRoot && isManifestLess ? null : adapter.readText(dt);
+    const man: TomlManifest | null = tomlText === null ? null : parseToml(tomlText, dt, absDir, adapter.exists);
     if (man !== null) {
       manifestDiags.push(...man.diags);
       ffiByPkg.set(absDir, man.ffi);
@@ -1132,9 +1173,7 @@ export function loadPackage(
       depAliases: new Map(),
     };
     catalogs.set(pkgId, cat);
-    const ctx: PkgLoadCtx = { pkgId, pkgDir: absDir, pkgName, visMap: buildVisMap(absDir, man), diags: manifestDiags, target: effectiveTarget };
 
-    // [dependencies]：只属于本包的局部别名（设计 §2.3）。依赖目录先登记再递归，所以依赖环不会无限递归
     const depDirSet = new Set<string>();
     const edgeGrants = new Map<string, Set<string>>();
     if (man !== null) depEdgeGrants.set(absDir, edgeGrants);
@@ -1143,8 +1182,7 @@ export function loadPackage(
       if (isRoot) depGrants.set(e.name, e.allowEffects);
       if (e.name === "std") {
         stdGrantsByPkg.set(absDir, e.allowEffects);
-        // `std` 是工具链内置的保留名：不得绑到别的目录（防线 FC-4 ②）
-        if (e.hasPath && (STD_REAL === null || mintPkgId(resolve(absDir, e.path)) !== STD_PKG_ID)) {
+        if (e.hasPath && (STD_REAL === null || mintPkgId(resolve(absDir, e.path), adapter) !== STD_PKG_ID)) {
           manifestDiags.push({
             code: E0514,
             message: `${dt}：[dependencies].std 是工具链内置标准库的保留名，不得指向别的目录（${e.path}）`,
@@ -1159,8 +1197,7 @@ export function loadPackage(
         continue;
       }
       const depDir = resolve(join(absDir, e.path));
-      if (!existsSync(depDir)) {
-        // 已声明本地路径的依赖不能退化成蓝图不可用：路径无效就是清单错误（防线 FC-2）
+      if (!adapter.exists(depDir)) {
         manifestDiags.push({ code: E0514, message: `${dt}：[dependencies].${e.name} 的 path 不存在（${e.path}）`, fixRecipe: FIX_E0514, span: e.span });
         cat.depAliases.set(e.name, { kind: "invalid", path: e.path });
         continue;
@@ -1171,87 +1208,467 @@ export function loadPackage(
       pendingDeps.push([e.name, depDir]);
     }
 
-    // 保留名与本包模块名互斥：模块先于别名登记，别名撞名在登记后核对
-    const treeMods = isRoot && isManifestLess ? [] : treeIndex(absDir, ctx, depDirSet);
+    const pkgInfo: DiscoveredPkg = {
+      pkgId,
+      pkgDir: absDir,
+      pkgName,
+      displayName,
+      dt,
+      man,
+      cat,
+      visMap: buildVisMap(absDir, man),
+      pendingDeps,
+    };
+    discoveredPkgs.push(pkgInfo);
+    pkgGrants.set(pkgId, {
+      pkgId,
+      pkgDir: absDir,
+      displayName,
+      allowEffects: grants.get(absDir) ?? new Set(),
+      depEdgeGrants: edgeGrants,
+      stdGrant: stdGrantsByPkg.get(absDir) ?? null,
+      ffi: ffiByPkg.get(absDir) ?? new Map(),
+      build: buildByPkg.get(absDir) ?? DEFAULT_PKG_BUILD_CONFIG,
+    });
+
+    const beforeCount = stems.length;
     if (isRoot) {
       const entryStem = absEntry.replace(/\.(jni|jn)$/, "");
-      const entryMod = parsePairedModule(entryStem, ctx);
-      registerModule(entryMod, cat, ctx);
-      entryModule = entryMod;
+      registerStem(pkgInfo, entryStem, true);
     }
-    for (const fm of treeMods) registerModule(fm, cat, ctx);
+    if (!(isRoot && isManifestLess)) {
+      for (const st of treeStemsWithAdapter(absDir, depDirSet, adapter)) {
+        registerStem(pkgInfo, st, false);
+      }
+    }
     for (const me of man?.mods ?? []) {
       if (me.path === null) continue;
       const st = resolve(absDir, me.path).replace(/\.(jni|jn)$/, "");
-      const fm = parsePairedModule(st, ctx);
-      const hdr = fm?.file.module?.path.join(".") ?? "";
-      if (fm !== null && hdr !== "" && hdr !== me.key && hdr !== `${pkgName}.${me.key}` && hdr !== `${displayName}.${me.key}`) {
-        // 文件顶部的 module 头与 [modules] 里的逻辑名不一致（P-13 §2.3、防线 FC-4 ③）
-        manifestDiags.push({
-          code: E0501,
-          message: `${basename(fm.path)} 顶部的 module \`${hdr}\` 与 Tapestry.toml [modules].${me.key} 的逻辑名不一致（应为 \`${me.key}\` 或 \`${pkgName}.${me.key}\`）`,
-          fixRecipe: "让文件顶部的 module 头与 [modules] 的键一致，或改 [modules] 的键。",
-          span: fm.file.module?.span ?? me.span,
-        });
-      }
-      registerModule(fm, cat, ctx, [me.key]);
-    }
-
-    // [dependencies] 别名与本包名字空间互斥（防线 FC-4 ②）
-    for (const [alias] of pendingDeps) {
-      const clashesOwn = alias === pkgName || [...cat.ownByModPath.keys()].some((k) => k === alias || k.startsWith(`${alias}.`));
-      if (clashesOwn) {
-        manifestDiags.push({
-          code: E0514,
-          message: `${dt}：[dependencies].${alias} 与本包 \`${pkgName}\` 自己的模块名冲突——依赖别名与本包模块的首段同名，导入时分不清`,
-          fixRecipe: FIX_E0514,
-          span: man!.deps.find((x) => x.name === alias)!.span,
-        });
-      }
+      registerStem(pkgInfo, st, false, me.key, me);
     }
     for (const [alias, depDir] of pendingDeps) {
-      cat.depAliases.set(alias, { kind: "loaded", targetPkgId: loadOne(depDir, false) });
+      const depRes = discoverPkg(depDir, false);
+      cat.depAliases.set(alias, { kind: "loaded", targetPkgId: depRes.pkgId });
     }
-    return pkgId;
+    return { pkgId, newStems: stems.slice(beforeCount) };
   };
 
-  // 入口所在包（根包）：入口先装、先登记（`modules[0]` 是入口）
-  let entryModule: LoadedModule | null = null;
-  const rootPkgId = loadOne(rootDir, true);
-  void rootPkgId;
-  const entry = entryModule as LoadedModule | null;
+  discoverPkg(rootDir, true);
+  const entryStemPath = resolve(absEntry.replace(/\.(jni|jn)$/, ""));
+  const entryRec = stemByPath.get(entryStemPath) ?? null;
 
-  // 本包自有模块首段不得取保留名 `std`（非标准库包里写 `module std.*`，防线 FC-4 ②）
-  for (const m of modules) {
-    if (m.pkgId !== STD_PKG_ID && m.file.module != null && m.file.module.path[0] === "std") {
+  // ---- Phase 1：100% 纯 .jni 解析与只读 phase1Table 构建（绝不读取任何 .jn） ----
+  const scope: ImportScope = { catalogs };
+  const parsePhase1Blueprints = (targets: readonly StemRecord[]): StemRecord[] => {
+    const parsed: StemRecord[] = [];
+    for (const rec of targets) {
+      if (rec.bpPath === null || rec.bpRaw !== null) continue;
+      const bpRaw = parseRawModuleFileWithAdapter(rec.bpPath, adapter);
+      if (bpRaw === null) continue;
+      rec.bpRaw = bpRaw;
+      const bpSpinErrors: ModuleParseDiag[] = [];
+      if (bpRaw.clean) {
+        for (const f of [bpRaw.file, ...bpRaw.testSegs]) {
+          for (const d of checkSpinIfInBlueprint(f)) {
+            bpSpinErrors.push({
+              code: d.code,
+              message: `[${d.code}] ${d.message}`,
+              fixRecipe: d.fixRecipe,
+              span: d.span,
+            });
+          }
+        }
+      }
+      rec.bpSpinErrors = bpSpinErrors;
+      const modDeclPath = bpRaw.file.module?.path.join(".") ?? "";
+      const meta = computeModuleMeta(rec.stemPath, rec.pkg, modDeclPath);
+      const bpClean = bpRaw.clean && bpSpinErrors.length === 0;
+      const bpParseDiags: readonly ModuleParseDiag[] = [...bpRaw.parseDiags, ...bpSpinErrors];
+      rec.bpDecl = makeBlueprintModuleDecl({
+        pkgModKey: meta.pkgModKey,
+        pkgId: rec.pkg.pkgId,
+        module: meta.moduleName,
+        vis: meta.vis,
+        bpPath: rec.bpPath,
+        bpSurface: bpRaw.file,
+        testSegs: bpRaw.testSegs,
+        clean: bpClean,
+        parseDiags: bpParseDiags,
+        parseWarnings: bpRaw.parseWarnings,
+      });
+      const mod: MutableLoadedModule = {
+        path: rec.implPath ?? rec.bpPath,
+        bpPath: rec.bpPath,
+        implPath: rec.implPath,
+        bpFile: bpRaw.file,
+        implFile: null,
+        pairClean: false,
+        parseDiags: bpParseDiags,
+        parseWarnings: bpRaw.parseWarnings,
+        module: meta.moduleName,
+        file: rec.bpDecl.bpFile as unknown as ModuleFile,
+        isBlueprint: rec.implPath === null,
+        pkgDir: rec.pkg.pkgDir,
+        pkgId: rec.pkg.pkgId,
+        pkgModKey: meta.pkgModKey,
+        vis: meta.vis,
+      };
+      rec.mod = mod;
+      modules.push(mod);
+      registerCatalogKeys(rec, mod);
+      parsed.push(rec);
+    }
+    return parsed;
+  };
+
+  const allowStdMount = adapter.allowStdMount !== false;
+  let phase1Queue: StemRecord[] = parsePhase1Blueprints(stems);
+  const phase1Scanned = new Set<StemRecord>();
+  while (phase1Queue.length > 0) {
+    const rec = phase1Queue.shift()!;
+    if (phase1Scanned.has(rec) || rec.bpDecl === null) continue;
+    phase1Scanned.add(rec);
+    for (const it of rec.bpDecl.bpSurface.items) {
+      if (it.kind === "ImportDecl" && it.path[0] === "std") {
+        if (allowStdMount && !catalogs.has(STD_PKG_ID) && STD_REAL !== null) {
+          const stdRes = discoverPkg(STD_DIR, false);
+          phase1Queue.push(...parsePhase1Blueprints(stdRes.newStems));
+        }
+      }
+    }
+  }
+
+  const buildJniEdgesSnapshot = (bpList: readonly BlueprintModuleDecl[]): ReadonlyMap<string, readonly TypedImportEdge[]> => {
+    const out = new Map<string, readonly TypedImportEdge[]>();
+    for (const bp of bpList) {
+      const es: TypedImportEdge[] = [];
+      for (const it of bp.bpSurface.items) {
+        if (it.kind !== "ImportDecl") continue;
+        const isStd = it.path[0] === "std";
+        const r = resolveImportInPkg(scope, bp.pkgId, it.path);
+        es.push({
+          decl: it,
+          target: r.kind === "module" ? r.mod : null,
+          stdTag: isStd ? (it.path[1] ?? it.path[it.path.length - 1] ?? null) : null,
+          ...(r.kind === "missing" ? { unresolved: r.message } : {}),
+          source: "jni",
+        });
+      }
+      if (!out.has(bp.pkgModKey)) out.set(bp.pkgModKey, es);
+    }
+    return out;
+  };
+
+  const phase1Blueprints = stems.flatMap((r) => (r.bpDecl !== null ? [r.bpDecl] : []));
+  const phase1Table: GlobalDeclTable = buildGlobalDeclTable(
+    {
+      scope,
+      blueprints: phase1Blueprints,
+      edges: buildJniEdgesSnapshot(phase1Blueprints),
+      pkgGrants,
+      resolveImport: resolveImportInPkg,
+    },
+    (mk) => stems.find((r) => r.mod?.pkgModKey === mk)?.pkg.pkgId,
+  );
+
+  // ---- Phase 2a：独立解析全部 .jn 实现文件与第一类 @spin if 裁剪 ----
+  let needPhase2bRebuild = false;
+  const parsePhase2aImpls = (targets: readonly StemRecord[]): StemRecord[] => {
+    const parsed: StemRecord[] = [];
+    for (const rec of targets) {
+      if (rec.implPath === null || rec.implRaw !== null) continue;
+      const implRaw = parseRawModuleFileWithAdapter(rec.implPath, adapter);
+      if (implRaw === null) continue;
+      rec.implRaw = implRaw;
+      let implFile = implRaw.file;
+      let spinDiags: readonly SemaDiagnostic[] = [];
+      if (implRaw.clean) {
+        const pruned = pruneSpinModule(
+          implFile,
+          effectiveTarget,
+          rec.bpDecl !== null ? [rec.bpDecl.bpSurface] : undefined,
+        );
+        implFile = pruned.file;
+        spinDiags = pruned.diagnostics;
+      }
+      rec.implFile = implFile;
+      rec.implSpinDiags = spinDiags;
+
+      // 同干配对的两个文件都写了 `module` 头却不一致：硬报 E0501（P-13 §2.3、防线 FC-4 ③）
+      if (
+        rec.bpDecl !== null &&
+        rec.bpDecl.bpSurface.module != null &&
+        implFile.module != null &&
+        rec.bpDecl.bpSurface.module.path.join(".") !== implFile.module.path.join(".")
+      ) {
+        manifestDiags.push({
+          code: E0501,
+          message: `配对的 \`${basename(rec.bpPath!)}\` 与 \`${basename(rec.implPath)}\` 顶部 module 路径不一致（\`${rec.bpDecl.bpSurface.module.path.join(".")}\` ≠ \`${implFile.module.path.join(".")}\`）`,
+          fixRecipe: FIX_E0501_PAIR,
+          span: implFile.module.span,
+        });
+      }
+
+      if (rec.bpDecl === null) {
+        // 无配对 .jni 的 .jn 文件（如入口或 Q6 错误用例）：在此构造模块节点并入包目录
+        const modDeclPath = implFile.module?.path.join(".") ?? "";
+        const meta = computeModuleMeta(rec.stemPath, rec.pkg, modDeclPath);
+        const mod: MutableLoadedModule = {
+          path: rec.implPath,
+          bpPath: null,
+          implPath: rec.implPath,
+          bpFile: null,
+          implFile,
+          pairClean: false,
+          parseDiags: implRaw.parseDiags,
+          parseWarnings: implRaw.parseWarnings,
+          ...(spinDiags.length > 0 ? { spinDiags } : {}),
+          module: meta.moduleName,
+          file: implFile,
+          isBlueprint: false,
+          pkgDir: rec.pkg.pkgDir,
+          pkgId: rec.pkg.pkgId,
+          pkgModKey: meta.pkgModKey,
+          vis: meta.vis,
+        };
+        rec.mod = mod;
+        modules.push(mod);
+        registerCatalogKeys(rec, mod);
+      } else if (rec.bpDecl.bpSurface.module == null && implFile.module != null) {
+        // 兼容边缘情形：.jni 省略了 module 头、.jn 写了 module 头——生成新 Phase 2b 蓝图快照，绝不回写 phase1Table
+        const modDeclPath = implFile.module.path.join(".");
+        const meta = computeModuleMeta(rec.stemPath, rec.pkg, modDeclPath);
+        const upgradedBpSurface: ModuleFile = { ...rec.bpDecl.bpSurface, module: implFile.module };
+        rec.bpDecl = makeBlueprintModuleDecl({
+          pkgModKey: meta.pkgModKey,
+          pkgId: rec.pkg.pkgId,
+          module: meta.moduleName,
+          vis: meta.vis,
+          bpPath: rec.bpPath!,
+          bpSurface: upgradedBpSurface,
+          testSegs: rec.bpDecl.testSegs,
+          clean: rec.bpDecl.clean,
+          parseDiags: rec.bpDecl.parseDiags,
+          parseWarnings: rec.bpDecl.parseWarnings,
+        });
+        if (rec.mod !== null) {
+          rec.mod.module = meta.moduleName;
+          rec.mod.vis = meta.vis;
+          rec.mod.pkgModKey = meta.pkgModKey;
+          registerCatalogKeys(rec, rec.mod);
+        }
+        needPhase2bRebuild = true;
+      }
+      parsed.push(rec);
+    }
+    return parsed;
+  };
+
+  let phase2aQueue: StemRecord[] = parsePhase2aImpls(stems);
+
+  // ---- Phase 2b：全局依赖屏障至不动点（处理仅在 .jn 中出现的新依赖，如 import std.*） ----
+  const phase2bScanned = new Set<StemRecord>();
+  while (phase2aQueue.length > 0) {
+    const rec = phase2aQueue.shift()!;
+    if (phase2bScanned.has(rec)) continue;
+    phase2bScanned.add(rec);
+    const itemsToScan = [
+      ...(rec.bpDecl?.bpSurface.items ?? []),
+      ...(rec.implFile?.items ?? []),
+    ];
+    for (const it of itemsToScan) {
+      if (it.kind === "ImportDecl" && it.path[0] === "std") {
+        if (allowStdMount && !catalogs.has(STD_PKG_ID) && STD_REAL !== null) {
+          const stdRes = discoverPkg(STD_DIR, false);
+          parsePhase1Blueprints(stdRes.newStems);
+          const newImpls = parsePhase2aImpls(stdRes.newStems);
+          phase2aQueue.push(...stdRes.newStems, ...newImpls);
+          needPhase2bRebuild = true;
+        }
+      }
+    }
+  }
+
+  const allPhase2bBlueprints = stems.flatMap((r) => (r.bpDecl !== null ? [r.bpDecl] : []));
+  const globalDeclTable: GlobalDeclTable = needPhase2bRebuild
+    ? buildGlobalDeclTable(
+        {
+          scope,
+          blueprints: allPhase2bBlueprints,
+          edges: buildJniEdgesSnapshot(allPhase2bBlueprints),
+          pkgGrants,
+          resolveImport: resolveImportInPkg,
+        },
+        (mk) => stems.find((r) => r.mod?.pkgModKey === mk)?.pkg.pkgId,
+      )
+    : phase1Table;
+
+  // 清单与 module 头一致性校验（E0501 / E0514；在所有模块完成发现与解析后统一核对）
+  const headerSeen = new Map<string, LoadedModule>();
+  for (const rec of stems) {
+    const m = rec.mod;
+    if (m === null) continue;
+    const modDecl = rec.implFile?.module ?? rec.bpDecl?.bpSurface.module ?? null;
+    if (modDecl != null && modDecl.path.length > 0) {
+      const hk = `${rec.pkg.pkgId}\u0000${modDecl.path.join(".")}`;
+      const prior = headerSeen.get(hk);
+      if (prior !== undefined && prior !== m) {
+        manifestDiags.push({
+          code: E0501,
+          message: `模块路径 \`${modDecl.path.join(".")}\` 在包 \`${rec.pkg.pkgName}\` 里重复声明（${basename(prior.path)} 与 ${basename(m.path)}）`,
+          fixRecipe: "同一个包里每个 module 路径只能由一对 .jni/.jn 文件声明：改掉其中一个 module 头。",
+          span: modDecl.span,
+        });
+      } else {
+        headerSeen.set(hk, m);
+      }
+    }
+    for (const me of rec.modEntries) {
+      const hdr = modDecl?.path.join(".") ?? "";
+      if (hdr !== "" && hdr !== me.key && hdr !== `${rec.pkg.pkgName}.${me.key}` && hdr !== `${rec.pkg.displayName}.${me.key}`) {
+        manifestDiags.push({
+          code: E0501,
+          message: `${basename(m.path)} 顶部的 module \`${hdr}\` 与 Tapestry.toml [modules].${me.key} 的逻辑名不一致（应为 \`${me.key}\` 或 \`${rec.pkg.pkgName}.${me.key}\`）`,
+          fixRecipe: "让文件顶部的 module 头与 [modules] 的键一致，或改 [modules] 的键。",
+          span: modDecl?.span ?? me.span,
+        });
+      }
+    }
+    if (m.pkgId !== STD_PKG_ID && modDecl != null && modDecl.path[0] === "std") {
       manifestDiags.push({
         code: E0514,
         message: `${basename(m.path)}：module \`${m.module}\` 的首段 \`std\` 是工具链内置标准库的保留名，用户包不得使用`,
         fixRecipe: FIX_E0514,
-        span: m.file.module.span,
+        span: modDecl.span,
       });
     }
   }
+  for (const dp of discoveredPkgs) {
+    for (const [alias] of dp.pendingDeps) {
+      const clashesOwn = alias === dp.pkgName || [...dp.cat.ownByModPath.keys()].some((k) => k === alias || k.startsWith(`${alias}.`));
+      if (clashesOwn) {
+        manifestDiags.push({
+          code: E0514,
+          message: `${dp.dt}：[dependencies].${alias} 与本包 \`${dp.pkgName}\` 自己的模块名冲突——依赖别名与本包模块的首段同名，导入时分不清`,
+          fixRecipe: FIX_E0514,
+          span: dp.man!.deps.find((x) => x.name === alias)!.span,
+        });
+      }
+    }
+  }
 
-  // 标准库：任何包写了 `import std.X` 就按路径包挂载（内置、PkgId 固定 "std"、免在 [dependencies] 声明）
-  const scope: ImportScope = { catalogs };
-  const mountStd = (): void => {
-    if (!catalogs.has(STD_PKG_ID) && STD_REAL !== null) loadOne(STD_DIR, false);
+  // ---- Phase 2c：各模块名字解析、配对校验（E0114/E0115/E0317）与 CanonicalModule 唯一合并 ----
+  const unpairedJnCores: CoreModuleFile[] = [];
+  const unpairedByModKey = new Map<string, CoreModuleFile>();
+  for (const rec of stems) {
+    if (rec.bpDecl === null && rec.implFile !== null && rec.mod !== null) {
+      const ic = coreOf(rec.implFile);
+      stampModuleIdentity(ic, rec.pkg.pkgId, rec.mod.pkgModKey);
+      unpairedJnCores.push(ic);
+      if (!unpairedByModKey.has(rec.mod.pkgModKey)) unpairedByModKey.set(rec.mod.pkgModKey, ic);
+    }
+  }
+  const allResolvedCores: readonly CoreModuleFile[] = [...globalDeclTable.aliases.allBpFiles, ...unpairedJnCores];
+  const phase2cScope: PackageScope = {
+    sharedPackage: false,
+    resolveImport: (callerPkgId, path) => {
+      const r = resolveImportInPkg(scope, callerPkgId, path);
+      if (r.kind !== "module") return r;
+      const bp = globalDeclTable.modules.get(r.mod.pkgModKey);
+      if (bp !== undefined) {
+        if (bp.bpFile.module == null) return { kind: "missing", message: `包 \`${path[0]}\` 里没有模块 \`${path.slice(1).join(".") || path[0]}\`` };
+        return { kind: "module", file: bp.bpFile };
+      }
+      const unp = unpairedByModKey.get(r.mod.pkgModKey);
+      if (unp === undefined || unp.module == null) {
+        return { kind: "missing", message: `包 \`${path[0]}\` 里没有模块 \`${path.slice(1).join(".") || path[0]}\`` };
+      }
+      return { kind: "module", file: unp };
+    },
   };
 
+  for (const rec of stems) {
+    const m = rec.mod;
+    if (m === null) continue;
+    const bpDecl = rec.bpDecl;
+    const imCore = rec.implFile !== null ? coreOf(rec.implFile) : null;
+    if (imCore !== null) {
+      stampModuleIdentity(imCore, rec.pkg.pkgId, m.pkgModKey);
+      const bpCore = bpDecl?.bpFile ?? null;
+      const otherCores = allResolvedCores.filter((f) => f !== bpCore && f !== imCore);
+      // stampBlueprints = false：保护 Phase 1 已定戳的纯 .jni 蓝图不被 .jn 冲突导入覆写（同时守护 phase1Table 不可变）
+      resolveModule(imCore, bpCore !== null ? [pairedBpForImpl(bpCore, imCore)] : [], otherCores, phase2cScope, true, false);
+    }
+
+    const pairClean =
+      bpDecl !== null &&
+      imCore !== null &&
+      bpDecl.clean &&
+      rec.implRaw !== null &&
+      rec.implRaw.clean;
+
+    const resolveModKey = (path: readonly string[]): string | null =>
+      resolveImportTargetModKey(scope, rec.pkg.pkgId, path, resolveImportInPkg);
+
+    const pairing =
+      pairClean && bpDecl !== null && imCore !== null
+        ? checkBlueprintPairing(bpDecl.bpFile, imCore, allResolvedCores, { resolveImportModKey: resolveModKey })
+        : { diagnostics: [], poisonedImFns: new Set<CoreFnDecl>(), poisonedImImpls: new Set<CoreImplDecl>() };
+
+    const canonical = buildCanonicalModule({
+      pkgId: rec.pkg.pkgId,
+      pkgModKey: m.pkgModKey,
+      module: m.module,
+      vis: m.vis,
+      bpDecl,
+      implPath: rec.implPath,
+      implCore: imCore,
+      implClean: rec.implRaw?.clean ?? true,
+      pairClean,
+      pairDiagnostics: pairing.diagnostics,
+      poisonedImFns: pairing.poisonedImFns,
+      poisonedImImpls: pairing.poisonedImImpls,
+      typeAliases: globalDeclTable.aliases.byKey,
+      boundCtx: globalDeclTable.aliases.boundCtx,
+      resolveImportModKey: resolveModKey,
+    });
+
+    const parseDiags: readonly ModuleParseDiag[] = [
+      ...(bpDecl?.parseDiags ?? []),
+      ...(rec.implRaw?.parseDiags ?? []),
+    ];
+    const parseWarnings: readonly ModuleParseDiag[] = [
+      ...(bpDecl?.parseWarnings ?? []),
+      ...(rec.implRaw?.parseWarnings ?? []),
+    ];
+
+    m.canonical = canonical;
+    m.file = canonical.core as unknown as ModuleFile;
+    m.bpFile = bpDecl?.bpSurface ?? null;
+    m.implFile = rec.implFile;
+    m.pairClean = pairClean;
+    m.parseDiags = parseDiags;
+    m.parseWarnings = parseWarnings;
+    if (rec.implSpinDiags.length > 0) m.spinDiags = rec.implSpinDiags;
+    m.isBlueprint = rec.implFile === null;
+  }
+
+  // 从权威 CanonicalModule.imports 构建最终导入边与 FFI 别名表（经 R09 归一与去重）
   const moduleByKey = new Map<string, LoadedModule>();
-  const enqueued = new Set<string>();
-  const scanEdges = (m: LoadedModule): void => {
+  for (const m of modules) {
+    if (!moduleByKey.has(m.pkgModKey)) moduleByKey.set(m.pkgModKey, m);
     const es: ImportEdge[] = [];
-    for (const it of m.file.items) {
+    const importItems = m.canonical !== undefined
+      ? m.canonical.imports.map((r) => r.decl)
+      : m.file.items.filter((it) => it.kind === "ImportDecl" || it.kind === "ImportCDecl");
+    for (const it of importItems) {
       if (it.kind === "ImportCDecl") {
         cAliases.add(it.alias);
         continue;
       }
       if (it.kind !== "ImportDecl") continue;
-      const imp = it;
+      const imp = it as unknown as ImportDecl;
       const isStd = imp.path[0] === "std";
-      if (isStd) mountStd();
       const r = resolveImportInPkg(scope, m.pkgId, imp.path);
       es.push({
         decl: imp,
@@ -1261,16 +1678,9 @@ export function loadPackage(
       });
     }
     edges.set(m, es);
-  };
-
-  // 装载 std 之后新进来的模块也要扫边：队列边扫边长
-  while (queue.length > 0) {
-    const m = queue.shift()!;
-    if (enqueued.has(m.path)) continue;
-    enqueued.add(m.path);
-    scanEdges(m);
   }
-  for (const m of modules) if (!moduleByKey.has(m.pkgModKey)) moduleByKey.set(m.pkgModKey, m);
+
+  const entry: LoadedModule | null = entryRec?.mod ?? null;
 
   return {
     rootDir,
@@ -1291,7 +1701,38 @@ export function loadPackage(
     stdGrantsByPkg,
     buildByPkg,
     targetConfig: effectiveTarget,
+    phase1Table,
+    globalDeclTable,
   };
+}
+
+/**
+ * 以入口文件为锚装载依赖闭包（磁盘数据源适配器）。
+ *   - 向上搜索 Tapestry.toml 定位根包目录；
+ *   - 若未找到 Tapestry.toml，进入无清单单文件模式（仅装载入口文件及同干伴生文件）。
+ */
+export function loadPackage(
+  entryPath: string,
+  targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
+): LoadedPackage {
+  return loadPackageWithAdapter(entryPath, createDiskAdapter(), targetPtrBytes, targetOverrides);
+}
+
+/**
+ * 内存数据源装载入口（R2a：与 `loadPackage` 100% 共享同一两阶段装载管线与 `CanonicalModule` 合并，
+ * 供 `backend/js/corpus.ts`、差分测试与架构单测使用，彻底消灭平行自解析路径）。
+ */
+export function loadPackageFromMemory(opts: LoadMemoryPackageOptions): LoadedPackage {
+  const rootDir = resolve(opts.rootDir ?? "/<memory>");
+  const adapter = createMemoryAdapter(
+    rootDir,
+    opts.files,
+    opts.preserveFileNames ?? false,
+    opts.allowStdMount ?? true,
+  );
+  const absEntry = resolve(rootDir, opts.entryName);
+  return loadPackageWithAdapter(absEntry, adapter, opts.targetPtrBytes ?? 8, opts.targetOverrides);
 }
 
 // ---------------------------------------------------------------------------

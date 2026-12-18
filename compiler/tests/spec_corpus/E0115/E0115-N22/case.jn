@@ -1,0 +1,13 @@
+// case: E0115-N22
+// spec: R05 §1（R2a Q8）：配对模块中对 .jni 对外可见类型实现对外可见 Trait 的 impl Trait for T 仅写在 .jn 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 反例
+
+module case
+
+impl Nm for S {
+  fn nm(self) -> i64 { return self.v }
+}
+pub fn mk() -> S { return S { v: 1 } }

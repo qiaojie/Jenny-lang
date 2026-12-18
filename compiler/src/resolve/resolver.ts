@@ -107,7 +107,7 @@ const KIND_TEXT: Record<NameKind, string> = {
   external: "导入成员",
 };
 
-export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], scope?: PackageScope, quiet = false): ResolveResult {
+export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], scope?: PackageScope, quiet = false, stampBlueprints = true): ResolveResult {
   let chains = new Map<object, PathKind>();
   let opaque = new Set<object>();
   const diagnostics: ResolveDiagnostic[] = [];
@@ -1053,8 +1053,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const top: Scope[] = [prelude, moduleScope];
   for (const d of file.items) walkTop(top, d);
   // 配对蓝图里的类型名同样要有身份（decl_check 的索引包含蓝图的声明）。蓝图自己的名字问题由蓝图那一侧的检查报，这里静默，
-  // 侧表也不写（链分类、opaque、解析结果只对被检的文件有意义）
-  if (blueprints.length > 0) {
+  // 侧表也不写（链分类、opaque、解析结果只对被检的文件有意义）；Phase 1 已在蓝图自有域写过戳时传 stampBlueprints = false
+  if (stampBlueprints && blueprints.length > 0) {
     const saved = { chains, opaque, declRefs, muted };
     chains = new Map();
     opaque = new Set();
@@ -1078,7 +1078,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) scan(o[k]);
   };
   scan(file.items);
-  for (const f of blueprints) scan(f.items);
+  if (stampBlueprints) for (const f of blueprints) scan(f.items);
   return { chains, opaque, declRefs, diagnostics, unstamped: [...unstamped, ...missed] };
 }
 

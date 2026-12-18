@@ -1,7 +1,6 @@
 module acme
 
 impl Gt for Holder {
-  type Item = str
   fn get(self) -> str { return self.s }
 }
 pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }

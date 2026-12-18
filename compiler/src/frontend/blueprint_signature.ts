@@ -46,8 +46,9 @@ import { E0317 } from "../resolve/resolver.ts";
 import type { SourceSpan } from "./span.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../verify/decl_check/decl_index.ts";
 import { isUnresolvedConcreteProj, substSelf } from "../verify/decl_check/type_utils.ts";
-import { concreteAssocProjDeclSegs, substTypeParamsStatic } from "../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, resolveImplTargetType, substTypeParamsStatic } from "../sema/type_subst.ts";
 import { getActiveNames, setActiveNames } from "../sema/type_names.ts";
+import { keyOf } from "../core/ast.ts";
 
 export interface SigMismatch {
   readonly code: typeof E0114 | typeof E0115 | typeof E0317;
@@ -57,9 +58,22 @@ export interface SigMismatch {
   readonly fixRecipe: string;
 }
 
+export interface BlueprintPairingOptions {
+  /** 解析导入路径为目标模块规范键（`pkgModKey`），供 `pub import` 按模块身份比对（R1-2 告知项 #1 / R09） */
+  readonly resolveImportModKey?: (path: readonly string[]) => string | null;
+}
+
+export interface BlueprintPairingResult {
+  readonly diagnostics: readonly SigMismatch[];
+  /** 命中 E0114 结构性签名/形参不匹配的 `.jn` 函数（供 `buildCanonicalModule` 毒化，设计卡 FC-6） */
+  readonly poisonedImFns: ReadonlySet<FnDecl>;
+  /** 命中 E0114 块头形参/约束不匹配的 `.jn` impl 块 */
+  readonly poisonedImImpls: ReadonlySet<ImplDecl>;
+}
+
 export const FIX_E0114 = "让 .jn 的函数/impl 签名、模板形参名、可变参数名、修饰符、声明属性与可见性与 .jni 逐成分一致（声明属性与可见性可在 .jn 省略沿用 .jni；requires/ensures 契约仅写在 .jni）；要改声明，两边一起改。";
-export const FIX_E0115 = "在配对的 .jni 蓝图中声明该 pub/pkg 项或 pub import（无 .jni 的包内脚本需新建同名 .jni），或去掉 pub/pkg 修饰使其成为模块内私有项。";
-export const FIX_E0317_PAIRED = "删去 .jn 中重述的无体声明（struct / enum / error / trait / type / const / static），直接使用 .jni 蓝图里已声明的同名定义。";
+export const FIX_E0115 = "在配对的 .jni 蓝图中声明该 pub/pkg 项、pub import、对外可见类型的 fn drop 或对外 impl Trait（无 .jni 的包内脚本需新建同名 .jni），或将其改为模块内私有项。";
+export const FIX_E0317_PAIRED = "删去 .jn 中重述的无体声明（struct / enum / error / trait / type / const / static / impl 关联常量与关联类型绑定），直接使用 .jni 蓝图里已声明的同名定义。";
 
 interface AliasIndex {
   readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
@@ -425,10 +439,16 @@ function attrDiffs(bpAttrs: readonly Attribute[] | undefined, imAttrs: readonly 
   return out;
 }
 
-/** 一对同键函数的差异清单（空 = 一致） */
-function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex, bpIdx?: DeclIndex, imIdx?: DeclIndex): string[] {
+/** 一对同键函数的差异清单（空 = 一致）；同时区分结构性签名不匹配（用于毒化，设计卡 FC-6）与纯可见性/属性/契约违例 */
+function fnDiffs(
+  bp: FnEntry,
+  im: FnEntry,
+  aliases: AliasIndex,
+  bpIdx?: DeclIndex,
+): { readonly diffs: string[]; readonly structuralMismatch: boolean } {
   const out: string[] = [];
-  const be = envOf(bp, aliases, bpIdx), ie = envOf(im, aliases, imIdx, bp.selfAssoc);
+  let structuralMismatch = false;
+  const be = envOf(bp, aliases, bpIdx), ie = envOf(im, aliases, bpIdx, bp.selfAssoc);
   const bf = bp.fn, mf = im.fn;
   // 可见性（D194）：.jn 可以省略以沿用 .jni；两侧都写须一致
   if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) {
@@ -437,14 +457,17 @@ function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex, bpIdx?: DeclInde
   // const 修饰符一致性（R05 §2.1 / R19 §3.1；不得单侧省略）
   if ((bf.isConst === true) !== (mf.isConst === true)) {
     out.push(`const 修饰符：.jni \`${bf.isConst === true ? "const fn" : "fn"}\`，.jn \`${mf.isConst === true ? "const fn" : "fn"}\``);
+    structuralMismatch = true;
   }
   // iter 修饰符一致性（R05 §1 / P-23b v1.2；不得单侧省略或错配）
   if ((bf.isIter === true) !== (mf.isIter === true)) {
     out.push(`iter 修饰符：.jni \`${bf.isIter === true ? "iter fn" : "fn"}\`，.jn \`${mf.isIter === true ? "iter fn" : "fn"}\``);
+    structuralMismatch = true;
   }
   // async 修饰符一致性（R05 §1 Q3=A；不得单侧省略或错配）
   if ((bf.isAsync === true) !== (mf.isAsync === true)) {
     out.push(`async 修饰符：.jni \`${bf.isAsync === true ? "async fn" : "fn"}\`，.jn \`${mf.isAsync === true ? "async fn" : "fn"}\``);
+    structuralMismatch = true;
   }
   // 属性（D195）：.jn 可以省略以沿用 .jni；写了须与 .jni 一致且不得新增
   out.push(...attrDiffs(bf.attrs, mf.attrs));
@@ -455,119 +478,161 @@ function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex, bpIdx?: DeclInde
   // 类型形参、常量形参与包形参：个数、顺序、逐位名字与约束（R05 §1 Q1=A、设计卡 FC-1）
   if (bf.typeParams.length !== mf.typeParams.length) {
     out.push(`类型形参 / 常量形参个数：.jni ${bf.typeParams.length} 个，.jn ${mf.typeParams.length} 个`);
+    structuralMismatch = true;
   } else {
     bf.typeParams.forEach((tp, i) => {
       const mp = mf.typeParams[i]!;
       if (tp.name !== mp.name) {
         out.push(`第 ${i + 1} 个类型形参 / 常量形参的名字：.jni \`${tp.name}\`，.jn \`${mp.name}\`（R05 §1 Q1=A 须严格同名）`);
+        structuralMismatch = true;
       }
       const a = tpKey(tp, be), b = tpKey(mp, ie);
-      if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+      if (a !== b) {
+        out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+        structuralMismatch = true;
+      }
     });
   }
   // 接收者与形参
   const bSelf = bf.params.find((p) => p.isSelf), mSelf = mf.params.find((p) => p.isSelf);
   if ((bSelf === undefined) !== (mSelf === undefined)) {
     out.push(`接收者：.jni ${bSelf === undefined ? "没有 self" : "有 self"}，.jn ${mSelf === undefined ? "没有 self" : "有 self"}`);
+    structuralMismatch = true;
   } else if (bSelf !== undefined && mSelf !== undefined && bSelf.mode !== mSelf.mode) {
     out.push(`接收者模态：.jni \`${paramMode(bSelf)} self\`，.jn \`${paramMode(mSelf)} self\``);
+    structuralMismatch = true;
   }
   const bp2 = bf.params.filter((p) => !p.isSelf), mp2 = mf.params.filter((p) => !p.isSelf);
   if (bp2.length !== mp2.length) {
     out.push(`形参个数：.jni ${bp2.length} 个，.jn ${mp2.length} 个`);
+    structuralMismatch = true;
   } else {
     bp2.forEach((p, i) => {
       const q = mp2[i]!;
-      if (p.name !== q.name) out.push(`第 ${i + 1} 个形参的名字：.jni \`${p.name}\`，.jn \`${q.name}\`（契约按名字引用形参）`);
-      if (p.mode !== q.mode) out.push(`形参 \`${p.name}\` 的模态：.jni \`${paramMode(p)}\`，.jn \`${paramMode(q)}\``);
+      if (p.name !== q.name) {
+        out.push(`第 ${i + 1} 个形参的名字：.jni \`${p.name}\`，.jn \`${q.name}\`（契约按名字引用形参）`);
+        structuralMismatch = true;
+      }
+      if (p.mode !== q.mode) {
+        out.push(`形参 \`${p.name}\` 的模态：.jni \`${paramMode(p)}\`，.jn \`${paramMode(q)}\``);
+        structuralMismatch = true;
+      }
       const pt = p.type === null ? "" : ser(p.type, be), qt = q.type === null ? "" : ser(q.type, ie);
-      if (pt !== qt) out.push(`形参 \`${p.name}\` 的类型：.jni \`${p.type === null ? "无" : printType(p.type)}\`，.jn \`${q.type === null ? "无" : printType(q.type)}\``);
+      if (pt !== qt) {
+        out.push(`形参 \`${p.name}\` 的类型：.jni \`${p.type === null ? "无" : printType(p.type)}\`，.jn \`${q.type === null ? "无" : printType(q.type)}\``);
+        structuralMismatch = true;
+      }
     });
   }
   if ((bf.variadic === null) !== (mf.variadic === null)) {
     out.push(`可变参数：.jni ${bf.variadic === null ? "没有" : "有"}，.jn ${mf.variadic === null ? "没有" : "有"}`);
+    structuralMismatch = true;
   } else if (bf.variadic !== null && mf.variadic !== null) {
     if (bf.variadic.name !== mf.variadic.name) {
       out.push(`可变参数的名字：.jni \`${bf.variadic.name}\`，.jn \`${mf.variadic.name}\`（R05 §1 Q3=A）`);
+      structuralMismatch = true;
     }
     if (ser(bf.variadic.type, be) !== ser(mf.variadic.type, ie)) {
       out.push(`可变参数的类型：.jni \`${printType(bf.variadic.type)}\`，.jn \`${printType(mf.variadic.type)}\``);
+      structuralMismatch = true;
     }
   }
   // 返回类型与错误域（省略返回类型等同 void）
   const VOID = "void";
   const bRet = bf.ret === null ? VOID : ser(bf.ret.type, be), mRet = mf.ret === null ? VOID : ser(mf.ret.type, ie);
-  if (bRet !== mRet) out.push(`返回类型：.jni \`${printRet(bf)}\`，.jn \`${printRet(mf)}\``);
+  if (bRet !== mRet) {
+    out.push(`返回类型：.jni \`${printRet(bf)}\`，.jn \`${printRet(mf)}\``);
+    structuralMismatch = true;
+  }
   const bErr = errKey(bf.ret?.error ?? null, be), mErr = errKey(mf.ret?.error ?? null, ie);
-  if (bErr !== mErr) out.push(`错误域：.jni \`${printErr(bf.ret?.error ?? null)}\`，.jn \`${printErr(mf.ret?.error ?? null)}\``);
-  return out;
+  if (bErr !== mErr) {
+    out.push(`错误域：.jni \`${printErr(bf.ret?.error ?? null)}\`，.jn \`${printErr(mf.ret?.error ?? null)}\``);
+    structuralMismatch = true;
+  }
+  return { diffs: out, structuralMismatch };
 }
 
-/** 构造 .jn 侧用于具体关联类型归一的模块视图：以 .jn 自身绑定为准，仅回退补齐 .jn 未重述的 .jni 声明、impl 与省略绑定（台账 D265/D266） */
-function buildImAssocView(bp: ModuleFile, im: ModuleFile, aliases: AliasIndex): ModuleFile {
-  const imTopNames = new Set<string>();
-  const imImplKeys = new Set<string>();
-  for (const it of im.items as readonly TopDecl[]) {
-    if (it.kind === "ImplDecl") imImplKeys.add(implKeyOf(it, aliases));
-    else if ("name" in it && typeof it.name === "string") imTopNames.add(it.name);
-  }
-  const bpAssocsByKey = new Map<string, AssocTypeBinding[]>();
-  for (const it of bp.items as readonly TopDecl[]) {
-    if (it.kind !== "ImplDecl") continue;
-    const k = implKeyOf(it, aliases);
-    const list = bpAssocsByKey.get(k) ?? [];
-    for (const m of it.members) {
-      if (m.kind === "AssocTypeBinding" && !list.some((x) => x.name === m.name)) list.push(m);
-    }
-    if (list.length > 0) bpAssocsByKey.set(k, list);
-  }
-  const items: TopDecl[] = [];
-  for (const it of im.items as readonly TopDecl[]) {
-    if (it.kind === "ImplDecl") {
-      const k = implKeyOf(it, aliases);
-      const bpAssocs = bpAssocsByKey.get(k);
-      if (bpAssocs !== undefined) {
-        const have = new Set(it.members.filter((m): m is AssocTypeBinding => m.kind === "AssocTypeBinding").map((m) => m.name));
-        const missing = bpAssocs.filter((a) => !have.has(a.name));
-        items.push(missing.length > 0 ? { ...it, members: [...it.members, ...missing] } : it);
-      } else {
-        items.push(it);
+/** 递归检查类型表达式（展开本地类型别名后）是否引用了 `.jn` 模块私有类型（决策 Q1=A 事项一豁免边界） */
+function typeMentionsPrivateDecl(
+  t: TypeExpr,
+  aliases: AliasIndex,
+  privKeys: ReadonlySet<string>,
+  privNames: ReadonlySet<string>,
+  seen: ReadonlySet<string> = new Set(),
+): boolean {
+  switch (t.kind) {
+    case "TypeName": {
+      const dk = t.declKey;
+      if (dk !== undefined && privKeys.has(dk)) return true;
+      if (dk === undefined && t.path.length === 1 && privNames.has(t.path[0]!)) return true;
+      for (const args of t.segArgs) {
+        for (const a of args) {
+          if (typeMentionsPrivateDecl(a, aliases, privKeys, privNames, seen)) return true;
+        }
       }
-    } else {
-      items.push(it);
+      const alias =
+        (dk !== undefined ? aliases.byKey.get(dk) : undefined) ??
+        (t.path.length === 1 && dk === undefined ? aliases.byName.get(t.path[0]!) : undefined);
+      const seenKey = dk ?? t.path.join(".");
+      if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1) {
+        const nextSeen = new Set([...seen, seenKey]);
+        if (typeMentionsPrivateDecl(alias.targets[0]!, aliases, privKeys, privNames, nextSeen)) return true;
+      }
+      return false;
     }
+    case "TypeNullable":
+    case "TypeRef":
+      return typeMentionsPrivateDecl(t.inner, aliases, privKeys, privNames, seen);
+    case "TypeArray":
+    case "TypeSlice":
+      return typeMentionsPrivateDecl(t.elem, aliases, privKeys, privNames, seen);
+    case "TypeDyn":
+      return typeMentionsPrivateDecl(t.target, aliases, privKeys, privNames, seen);
+    case "TypeTuple":
+      return t.items.some((x) => typeMentionsPrivateDecl(x, aliases, privKeys, privNames, seen));
+    case "TypeFn":
+      return (
+        t.params.some((p) => typeMentionsPrivateDecl(p, aliases, privKeys, privNames, seen)) ||
+        typeMentionsPrivateDecl(t.ret.type, aliases, privKeys, privNames, seen) ||
+        (t.ret.error !== null &&
+          ((t.ret.error.kind === "ErrorSingle" && typeMentionsPrivateDecl(t.ret.error.target, aliases, privKeys, privNames, seen)) ||
+            (t.ret.error.kind === "ErrorUnion" && t.ret.error.targets.some((et) => typeMentionsPrivateDecl(et, aliases, privKeys, privNames, seen)))))
+      );
+    case "TypeResult":
+      return (
+        typeMentionsPrivateDecl(t.ok, aliases, privKeys, privNames, seen) ||
+        (t.error.kind === "ErrorSingle" && typeMentionsPrivateDecl(t.error.target, aliases, privKeys, privNames, seen)) ||
+        (t.error.kind === "ErrorUnion" && t.error.targets.some((et) => typeMentionsPrivateDecl(et, aliases, privKeys, privNames, seen)))
+      );
+    case "TypeConstArg":
+      return false;
   }
-  for (const it of bp.items as readonly TopDecl[]) {
-    if (it.kind === "ImplDecl") {
-      if (!imImplKeys.has(implKeyOf(it, aliases))) items.push(it);
-    } else if ("name" in it && typeof it.name === "string" && !imTopNames.has(it.name)) {
-      items.push(it);
-    }
-  }
-  return { ...im, items };
 }
 
 /**
- * 蓝图文件（.jni）与实现文件（.jn）的配对一致性检查（E0114 / E0115 / E0317）。
- * 应在名字解析与 `stampPackage` 之后调用，使 `TypeName.declKey` 与跨模块别名已就绪。
+ * 蓝图文件（.jni）与实现文件（.jn）的配对一致性检查（E0114 / E0115 / E0317），
+ * 同时返回结构性不匹配毒化集合供 `buildCanonicalModule` 消费（设计卡 FC-6 / FC-8 / FC-9）。
  */
-export function blueprintSignatureMismatches(
+export function checkBlueprintPairing(
   bp: ModuleFile,
   im: ModuleFile,
   allModules: readonly ModuleFile[] = [],
-): SigMismatch[] {
+  opts: BlueprintPairingOptions = {},
+): BlueprintPairingResult {
   const aliases = buildAliases(bp, im, allModules);
   const modKey = moduleKeyOf(bp);
   const otherModules = allModules.filter((f) => moduleKeyOf(f) !== modKey);
   const savedNames = getActiveNames();
+  const poisonedImFns = new Set<FnDecl>();
+  const poisonedImImpls = new Set<ImplDecl>();
   try {
+    // Q5=5A：删除 buildImAssocView；配对 impl 的关联类型绑定唯一以 .jni 为真值源，双侧统一经 bpIdx 归一
     const bpIdx = buildIndex([bp, ...otherModules], undefined, aliases.allFiles);
-    const imIdx = buildIndex([buildImAssocView(bp, im, aliases), ...otherModules], undefined, aliases.allFiles);
-    const bpCol = collectDecls(bp, aliases, bpIdx), imCol = collectDecls(im, aliases, imIdx);
+    const bpCol = collectDecls(bp, aliases, bpIdx), imCol = collectDecls(im, aliases, bpIdx);
     const bpFns = bpCol.fns, imFns = imCol.fns;
     const out: SigMismatch[] = [];
 
-  // 1a. 配对 impl 实体的类型形参约束（台账 D263、设计卡 FC-1）与关联类型绑定一致性（台账 D258，surface/02 §1，E0114）
+  // 1a. 配对 impl 实体的类型形参约束（E0114，台账 D263 / Q1=A）与关联类型绑定禁重述（E0317，Q5=5A / 决策 Q1=A 事项三）
   for (const [key, imBlocks] of imCol.impls) {
     const bpBlocks = bpCol.impls.get(key);
     if (bpBlocks === undefined) continue;
@@ -578,7 +643,6 @@ export function blueprintSignatureMismatches(
       }
     }
     for (const imBlk of imBlocks) {
-      // 台账 D263：trait impl 按 implKey 唯一配对；固有 impl 按共享方法名配对全部对应 .jni 块（跨多不同约束块时失败关闭）
       const imFnNames = new Set(imBlk.decl.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
       let matchedBpBlocks: ImplBlockInfo[];
       if (imBlk.isTraitImpl) {
@@ -596,48 +660,43 @@ export function blueprintSignatureMismatches(
         }
       }
       if (tpDs.length > 0) {
+        poisonedImImpls.add(imBlk.decl);
         out.push({
           code: E0114,
           span: imBlk.decl.span,
-          message: `.jn 的 \`impl ${imBlk.label}\` 类型形参约束与 .jni 声明不一致：${tpDs.join("；")}（surface/02 §1）`,
+          message: `.jn 的 \`impl ${imBlk.label}\` 类型形参约束与 .jni 声明不一致：${tpDs.join("；")}（R05 §1）`,
           fixRecipe: FIX_E0114,
         });
       }
       if (bpAssocs.size === 0) continue;
-      const ds: string[] = [];
+      // Q5=5A（设计卡 FC-8 / 决策 Q1=A 事项三）：.jn 重述 .jni 已声明的 AssocTypeBinding 一律报 E0317；.jn 单侧绑定不新增 E0115
       for (const m of imBlk.decl.members) {
         if (m.kind !== "AssocTypeBinding") continue;
-        const bpEntry = bpAssocs.get(m.name);
-        if (bpEntry === undefined) continue;
-        const bt = ser(bpEntry.bound, bpEntry.env);
-        const mt = ser(m.bound, imBlk.env);
-        if (bt !== mt) {
-          ds.push(`关联类型 \`${m.name}\`：.jni \`${printType(bpEntry.bound)}\`，.jn \`${printType(m.bound)}\``);
-        }
-      }
-      if (ds.length > 0) {
+        if (!bpAssocs.has(m.name)) continue;
         out.push({
-          code: E0114,
-          span: imBlk.decl.span,
-          message: `.jn 的 \`impl ${imBlk.label}\` 关联类型绑定与 .jni 声明不一致：${ds.join("；")}（surface/02 §1）`,
-          fixRecipe: FIX_E0114,
+          code: E0317,
+          span: m.span,
+          message: `.jn 不得重述 .jni 已在 \`impl ${imBlk.label}\` 声明的关联类型绑定 \`type ${m.name}\`（R05 §1 Q5=5A，合并自动沿用 .jni 绑定）`,
+          fixRecipe: FIX_E0317_PAIRED,
         });
       }
     }
   }
 
-  // 1. 同键函数 / 方法签名、声明属性、可见性（E0114；设计卡 FC-2：trait impl 中省略 pub/pkg 的方法同样参与比较）
+  // 1. 同键函数 / 方法签名、声明属性、可见性（E0114；trait impl 方法与 .jni 固有 impl 无修饰符 fn drop 同参比较）
   for (const [key, b] of bpFns) {
-    if (b.fn.vis !== "pub" && b.fn.vis !== "pkg" && !b.isTraitImpl) continue;
+    const isInherentDrop = b.implKey !== null && !b.isTraitImpl && b.fn.name === "drop";
+    if (b.fn.vis !== "pub" && b.fn.vis !== "pkg" && !b.isTraitImpl && !isInherentDrop) continue;
     const m = imFns.get(key);
     if (m === undefined || m.fn.body === null) continue;
-    const ds = fnDiffs(b, m, aliases, bpIdx, imIdx);
+    const { diffs: ds, structuralMismatch } = fnDiffs(b, m, aliases, bpIdx);
     if (ds.length === 0) continue;
+    if (structuralMismatch) poisonedImFns.add(m.fn);
     const name = m.implLabel !== null ? `${m.implLabel}.${m.fn.name}` : m.fn.name;
     out.push({
       code: E0114,
       span: m.fn.span,
-      message: `.jn 实现的 \`fn ${name}\` 与 .jni 声明不一致：${ds.join("；")}（surface/02 §1）`,
+      message: `.jn 实现的 \`fn ${name}\` 与 .jni 声明不一致：${ds.join("；")}（R05 §1）`,
       fixRecipe: FIX_E0114,
     });
   }
@@ -654,9 +713,14 @@ export function blueprintSignatureMismatches(
   };
   const bpNonBodyDecls = new Set<string>();
   const bpTopNames = new Set<string>();
+  const bpPubPkgTypeKeys = new Set<string>();
+  const bpPubPkgTypeNames = new Set<string>();
   const bpImplConsts = new Map<string, Set<string>>();
   const bpPubImportWhole = new Set<string>();
   const bpPubImportMembers = new Map<string, Set<string>>();
+  const pubImportKeyOf = (path: readonly string[]): string =>
+    opts.resolveImportModKey?.(path) ?? path.join(".");
+
   for (const [key, blks] of bpCol.impls) {
     const names = new Set<string>();
     for (const blk of blks) {
@@ -669,23 +733,53 @@ export function blueprintSignatureMismatches(
   for (const it of bp.items as readonly TopDecl[]) {
     if (it.kind === "ImportDecl") {
       if (it.isPub) {
-        const mp = it.path.join(".");
+        const mk = pubImportKeyOf(it.path);
         if (it.names === null) {
-          bpPubImportWhole.add(mp);
+          bpPubImportWhole.add(mk);
         } else {
-          const set = bpPubImportMembers.get(mp) ?? new Set<string>();
+          const set = bpPubImportMembers.get(mk) ?? new Set<string>();
           for (const n of it.names) set.add(n);
-          bpPubImportMembers.set(mp, set);
+          bpPubImportMembers.set(mk, set);
         }
       }
     } else if (it.kind in NON_BODY_LABELS) {
       const name = (it as { readonly name: string }).name;
       bpNonBodyDecls.add(name);
       bpTopNames.add(name);
+      if (
+        (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") &&
+        (it.vis === "pub" || it.vis === "pkg")
+      ) {
+        bpPubPkgTypeKeys.add(declKeyOf(modKey, name));
+        bpPubPkgTypeNames.add(name);
+      }
     } else if (it.kind === "FnDecl") {
       bpTopNames.add(it.name);
     }
   }
+
+  // 收集 .jn 模块内私有类型与私有 Trait（用于 Q8 + 决策 Q1=A 事项一豁免判定）
+  const imModKey = moduleKeyOf(im);
+  const imPrivateTypeKeys = new Set<string>();
+  const imPrivateTypeNames = new Set<string>();
+  const imPrivateTraitKeys = new Set<string>();
+  const imPrivateTraitNames = new Set<string>();
+  for (const it of im.items as readonly TopDecl[]) {
+    if (
+      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TypeAliasDecl") &&
+      it.vis === null &&
+      !bpNonBodyDecls.has(it.name)
+    ) {
+      imPrivateTypeKeys.add(declKeyOf(imModKey, it.name));
+      imPrivateTypeNames.add(it.name);
+    } else if (it.kind === "TraitDecl" && it.vis === null && !bpNonBodyDecls.has(it.name)) {
+      imPrivateTraitKeys.add(declKeyOf(imModKey, it.name));
+      imPrivateTraitNames.add(it.name);
+      imPrivateTypeKeys.add(declKeyOf(imModKey, it.name));
+      imPrivateTypeNames.add(it.name);
+    }
+  }
+
   for (const it of im.items as readonly TopDecl[]) {
     const kw = NON_BODY_LABELS[it.kind];
     if (kw !== undefined) {
@@ -701,13 +795,14 @@ export function blueprintSignatureMismatches(
     }
   }
 
-  // 3. `.jn` 中未在 `.jni` 声明的 `pub` / `pkg` 项与 `pub import`（D198、决策 Q1=A，E0115）及 `impl` 关联常量重述（D264，E0317）
+  // 3. `.jn` 中未在 `.jni` 声明的 `pub` / `pkg` 项、`pub import`（按解析后模块身份比对）、Q8 析构钩子与对外 `impl Trait`（E0115）及 `impl` 关联常量重述（E0317）
   for (const it of im.items as readonly TopDecl[]) {
     if (it.kind === "ImportDecl") {
       if (!it.isPub) continue;
       const mp = it.path.join(".");
+      const mk = pubImportKeyOf(it.path);
       if (it.names === null) {
-        if (!bpPubImportWhole.has(mp)) {
+        if (!bpPubImportWhole.has(mk)) {
           out.push({
             code: E0115,
             span: it.span,
@@ -716,7 +811,7 @@ export function blueprintSignatureMismatches(
           });
         }
       } else {
-        const allowed = bpPubImportMembers.get(mp);
+        const allowed = bpPubImportMembers.get(mk);
         const extra = it.names.filter((n) => !allowed?.has(n));
         if (extra.length > 0) {
           out.push({
@@ -737,17 +832,59 @@ export function blueprintSignatureMismatches(
         });
       }
     } else if (it.kind === "ImplDecl") {
-      const key = implKeyOf(it, aliases, imIdx);
+      const key = implKeyOf(it, aliases, bpIdx);
       const label = printType(it.forType ?? it.target);
       const bpConsts = bpImplConsts.get(key);
-      for (const m of it.members) {
-        if (m.kind === "FnDecl" && (m.vis === "pub" || m.vis === "pkg") && !bpFns.has(`${key}.${m.name}`)) {
+
+      // Q8 + 决策 Q1=A 事项一（设计卡 FC-9）：对外 Trait 的 impl 仅写在 .jn 且目标类型与 Trait 实参均不含 .jn 私有类型时报 E0115
+      if (it.forType !== null && !bpCol.impls.has(key)) {
+        const trDk = it.target.declKey;
+        const trIsPrivate =
+          (trDk !== undefined && imPrivateTraitKeys.has(trDk)) ||
+          (trDk === undefined && it.target.path.length === 1 && imPrivateTraitNames.has(it.target.path[0]!));
+        if (
+          !trIsPrivate &&
+          !typeMentionsPrivateDecl(it.target, aliases, imPrivateTypeKeys, imPrivateTypeNames) &&
+          !typeMentionsPrivateDecl(it.forType, aliases, imPrivateTypeKeys, imPrivateTypeNames)
+        ) {
           out.push({
             code: E0115,
-            span: m.span,
-            message: `.jn 声明了未在 .jni 蓝图出现的 \`${m.vis} fn ${label}.${m.name}\`（R05 §1）`,
+            span: it.span,
+            message: `.jn 声明了未在 .jni 蓝图出现的对外 trait 实现 \`impl ${printType(it.target)} for ${label}\`（R05 §1 Q8 / 决策 Q1=A）`,
             fixRecipe: FIX_E0115,
           });
+        }
+      }
+
+      // Q8 析构钩子检查：固有 impl 展开别名后宿主为 .jni pub/pkg 类型时，fn drop（不论是否写 pub/pkg）须在 .jni 声明
+      let isInherentOnBpPubPkgType = false;
+      if (it.forType === null) {
+        const resolvedHost = resolveImplTargetType(it, aliases.byKey, keyOf);
+        if (resolvedHost.kind === "TypeName") {
+          const hdk = resolvedHost.declKey;
+          isInherentOnBpPubPkgType =
+            (hdk !== undefined && bpPubPkgTypeKeys.has(hdk)) ||
+            (hdk === undefined && resolvedHost.path.length === 1 && bpPubPkgTypeNames.has(resolvedHost.path[0]!));
+        }
+      }
+
+      for (const m of it.members) {
+        if (m.kind === "FnDecl") {
+          if (isInherentOnBpPubPkgType && m.name === "drop" && !bpFns.has(`${key}.drop`)) {
+            out.push({
+              code: E0115,
+              span: m.span,
+              message: `.jn 对蓝图对外可见类型 \`${label}\` 声明了未在 .jni 蓝图出现的析构钩子 \`fn drop\`（R05 §1 Q8）`,
+              fixRecipe: FIX_E0115,
+            });
+          } else if ((m.vis === "pub" || m.vis === "pkg") && !bpFns.has(`${key}.${m.name}`)) {
+            out.push({
+              code: E0115,
+              span: m.span,
+              message: `.jn 声明了未在 .jni 蓝图出现的 \`${m.vis} fn ${label}.${m.name}\`（R05 §1）`,
+              fixRecipe: FIX_E0115,
+            });
+          }
         } else if (m.kind === "ConstDecl") {
           if (bpConsts?.has(m.name)) {
             out.push({
@@ -780,10 +917,20 @@ export function blueprintSignatureMismatches(
     }
   }
 
-    return out;
+    return { diagnostics: out, poisonedImFns, poisonedImImpls };
   } finally {
     setActiveNames(savedNames);
   }
+}
+
+/** 兼容入口：仅返回配对一致性诊断数组（复用唯一实现 `checkBlueprintPairing`） */
+export function blueprintSignatureMismatches(
+  bp: ModuleFile,
+  im: ModuleFile,
+  allModules: readonly ModuleFile[] = [],
+  opts: BlueprintPairingOptions = {},
+): SigMismatch[] {
+  return [...checkBlueprintPairing(bp, im, allModules, opts).diagnostics];
 }
 
 /**

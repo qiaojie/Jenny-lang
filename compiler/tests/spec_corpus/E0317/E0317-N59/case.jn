@@ -1,0 +1,13 @@
+// case: E0317-N59
+// spec: R05 §1（R2a Q5=5A）：泛型配对 impl 中 .jn 重述 .jni 已声明的关联类型绑定 type Item = Vec<T> 报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 反例
+
+module case
+
+impl<T: NonView> Gt for Bx<T> {
+  type Item = Vec<T>
+  pub fn tag(self) -> i64 { return 1 }
+}

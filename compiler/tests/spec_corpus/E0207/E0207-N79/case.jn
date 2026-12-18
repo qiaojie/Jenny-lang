@@ -5,7 +5,6 @@
 // milestone: M5
 
 impl Gt for OwnedBuf {
-  type Item = str
   fn get(self) -> str { return self.buf.as_str() }
 }
 pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }

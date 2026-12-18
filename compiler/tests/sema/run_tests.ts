@@ -18,6 +18,7 @@ import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { runSpinIfTests } from "./spin_if_tests.ts";
 import { runConstFnTests } from "./const_fn_tests.ts";
+import { runCanonicalModuleTests } from "./canonical_module_tests.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const seedRoot = join(here, "..", "..", "..", "benchmarks", "seed_10");
@@ -1294,3 +1295,5 @@ test("FC-10 所有权检查器可变成员字段都已归入“回滚点覆盖 /
 passed += runSpinIfTests();
 // P-30 切片 3（S3-Spin-3）：const fn / const {} 统一 ConstEval 引擎与 G-65 专项自检
 passed += runConstFnTests();
+// 前端重构 R2a：Phase 1/2 两阶段、CanonicalModule 唯一合并、Q5/Q8、R09、D513/D515 与 FC-6/FC-13 专项自检
+passed += runCanonicalModuleTests();

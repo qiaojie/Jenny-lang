@@ -1,0 +1,22 @@
+// case: E0115-P6
+// spec: R05 §1（R2a Q8 + 决策 Q1=A 正例）：fn drop、impl Nm for S 与 impl Nm for i64 均在 .jni 声明后零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl S {
+  fn drop(own self) {}
+}
+impl Nm for S {
+  fn nm(self) -> i64 { return self.v }
+}
+impl Nm for i64 {
+  fn nm(self) -> i64 { return self + 1 }
+}
+pub fn run() -> i64 {
+  val s: S = S { v: 10 }
+  val k: i64 = 5
+  return s.nm() + k.nm()
+}

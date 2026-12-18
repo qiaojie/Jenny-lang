@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+
+pub struct Bx<T: NonView> { pub v: T }
+pub trait Gt {
+  type Item
+  fn tag(self) -> i64
+}
+impl<T: NonView> Gt for Bx<T> {
+  type Item = Vec<T>
+  pub fn tag(self) -> i64
+}
+```

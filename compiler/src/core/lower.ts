@@ -99,3 +99,12 @@ export function coreNodeOf(n: object): unknown {
 export function coreOf(file: S.ModuleFile): C.ModuleFile {
   return lowerAny(file) as C.ModuleFile;
 }
+
+/**
+ * R2a：将权威合并产出的 `CanonicalModule.core` 注册为自身映射（复用既有 `memo` WeakMap，零新增模块级可变状态），
+ * 确保下游调用 `coreOf(canonical.core)` 时返回完全相同的对象身份（`===`），绝不二次降级或丢失 `declKey`/`ty`。
+ */
+export function registerCanonicalCore(core: C.ModuleFile): C.ModuleFile {
+  memo.set(core, core);
+  return core;
+}

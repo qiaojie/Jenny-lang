@@ -1,0 +1,9 @@
+// case: E0104-N6
+// spec: R05 §1（R2a 决策 Q1=A 事项二）：.jni trait impl 中省略 pub/pkg 的方法，.jn 整块漏写缺函数体报 E0104
+// expect: E0104
+// mode: run
+// milestone: M5
+// exec: skip 缺函数体反例
+
+module case
+

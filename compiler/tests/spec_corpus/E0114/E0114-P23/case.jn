@@ -6,11 +6,9 @@
 
 module case
 impl Gt for Holder {
-  type Item = str
   fn get(self) -> Holder.Item { return self.s }
 }
 impl<T: TrivialCopy> Gt for Box2<T> {
-  type Item = T
   fn get(self) -> T { return self.v }
 }
 pub fn free_h(h: Holder) -> str { return h.get() }

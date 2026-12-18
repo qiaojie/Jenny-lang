@@ -36,8 +36,12 @@ import { canonicalImplPairKey, collectPairLocalDeclKeys, collectPairTypeAliases 
 export interface FnFact {
   readonly key: string;
   readonly displayKey: string;
+  readonly fnName: string;
   readonly vis: "pub" | "pkg" | null;
   readonly inTrait: boolean;
+  readonly inTraitImpl: boolean;
+  readonly inherentKey: string | null;
+  readonly traitKey: string | null;
   readonly hasBody: boolean;
   readonly hasEnsures: boolean;
   readonly mutSelf: boolean;
@@ -45,15 +49,17 @@ export interface FnFact {
   readonly span: SourceSpan;
 }
 
-/** P-24：蓝图/实现配对按 impl 实体（声明身份 + 别名展开 + 形参位置归一 + 无歧义模态与错误域），不只按源码文字。 */
+/** P-24 / D513：蓝图/实现配对按 impl 实体（声明身份 + 别名展开 + 形参位置归一 + 无歧义模态与错误域），禁止回退源码文字 implEntityKey（设计卡 FC-5） */
 function implOwner(
-  d: ImplDecl,
+  _d: ImplDecl,
   coreImpl: CoreImplDecl | null,
   typeAliases: ReadonlyMap<string, CoreTypeAliasDecl> | undefined,
   keyFn: ((t: CoreTypeName) => string) | undefined,
 ): string {
-  if (coreImpl !== null) return canonicalImplPairKey(coreImpl, typeAliases, keyFn);
-  return implEntityKey(d);
+  if (coreImpl === null) {
+    throw new Error("内部错误：syntax_checker#implOwner 未收到对应 Core ImplDecl（禁止回退源码文字 implEntityKey，设计卡 FC-5）");
+  }
+  return canonicalImplPairKey(coreImpl, typeAliases, keyFn);
 }
 
 function makePairKeyFn(localDeclKeys: ReadonlyMap<string, string>): ((t: CoreTypeName) => string) | undefined {
@@ -90,12 +96,24 @@ function mutatesSelfField(body: Block): boolean {
   return found;
 }
 
-function factOf(fn: FnDecl, owner: string | null, displayOwner: string | null, inTrait: boolean): FnFact {
+function factOf(
+  fn: FnDecl,
+  owner: string | null,
+  displayOwner: string | null,
+  inTrait: boolean,
+  inTraitImpl = false,
+  inherentKey: string | null = null,
+  traitKey: string | null = null,
+): FnFact {
   return {
     key: fnKey(owner, fn.name),
     displayKey: fnKey(displayOwner, fn.name),
+    fnName: fn.name,
     vis: fn.vis,
     inTrait,
+    inTraitImpl,
+    inherentKey,
+    traitKey,
     hasBody: fn.body !== null,
     hasEnsures: fn.contracts.some((c) => c.kind === "EnsuresClause"),
     mutSelf: fn.params.some((p) => p.isSelf && p.mode === "mut"),
@@ -119,12 +137,18 @@ export function indexFns(
       const coreImpl = cItem !== undefined && cItem.kind === "ImplDecl" ? cItem : null;
       const owner = implOwner(item, coreImpl, typeAliases, keyFn);
       const displayOwner = implEntityKey(item);
+      const isTraitImpl = item.forType !== null;
+      const barIdx = owner.indexOf("|");
+      const inherentKey = isTraitImpl && barIdx >= 0 ? owner.slice(barIdx) : null;
+      const traitKey = isTraitImpl && barIdx > 0 ? owner.slice(0, barIdx) : null;
       for (const m of item.members) {
-        if (m.kind === "FnDecl") out.push(factOf(m, owner, displayOwner, false));
+        if (m.kind === "FnDecl") out.push(factOf(m, owner, displayOwner, false, isTraitImpl, inherentKey, traitKey));
       }
     } else if (item.kind === "TraitDecl") {
+      const cItem = coreFile.items[i];
+      const trName = cItem !== undefined && cItem.kind === "TraitDecl" ? cItem.name : item.name;
       for (const m of item.members) {
-        if (m.kind === "FnDecl") out.push(factOf(m, item.name, item.name, true));
+        if (m.kind === "FnDecl") out.push(factOf(m, trName, item.name, true));
       }
     }
   }
@@ -188,7 +212,7 @@ export function checkMissingEnsures(
   return out;
 }
 
-/** 蓝图 pub/pkg 函数在实现文件里没有同键函数体。trait 方法跳过。 */
+/** 蓝图对外函数（pub/pkg 函数与方法、无修饰符固有 fn drop、显式声明的 trait impl 方法）在实现文件里没有同键函数体报 E0104（决策 Q1=A 事项二；空块盖章与由默认体/固有方法覆盖的不报）。 */
 export function checkMissingImpls(
   blueprints: readonly ModuleFile[],
   impls: readonly ModuleFile[],
@@ -198,6 +222,20 @@ export function checkMissingImpls(
   const aliases = collectPairTypeAliases([...pairedCores, ...extraModules]);
   const keyFn = makePairKeyFn(collectPairLocalDeclKeys(pairedCores));
   const have = new Set<string>();
+  const traitDefaults = new Set<string>();
+  for (const file of [...blueprints, ...impls]) {
+    for (const f of indexFns(file, aliases, keyFn)) {
+      if (f.inTrait && f.hasBody) traitDefaults.add(f.key);
+    }
+  }
+  for (const cm of extraModules) {
+    for (const it of cm.items) {
+      if (it.kind !== "TraitDecl") continue;
+      for (const m of it.members) {
+        if (m.kind === "FnDecl" && m.body !== null) traitDefaults.add(`${it.name}.${m.name}`);
+      }
+    }
+  }
   for (const file of impls) {
     for (const f of indexFns(file, aliases, keyFn)) {
       if (f.hasBody) have.add(f.key);
@@ -207,12 +245,22 @@ export function checkMissingImpls(
   const seen = new Set<string>();
   for (const file of blueprints) {
     for (const f of indexFns(file, aliases, keyFn)) {
-      if (f.inTrait || (f.vis !== "pub" && f.vis !== "pkg") || seen.has(f.key)) continue;
+      if (f.inTrait || seen.has(f.key)) continue;
+      const isInherentDrop = !f.inTraitImpl && f.fnName === "drop";
+      const required = f.vis === "pub" || f.vis === "pkg" || isInherentDrop || f.inTraitImpl;
+      if (!required) continue;
       seen.add(f.key);
       if (have.has(f.key)) continue;
+      // 决策 Q1=A 事项二：trait impl 方法若由固有方法覆盖或 trait 默认方法体提供则不报 E0104
+      if (f.inTraitImpl) {
+        if (f.inherentKey !== null && have.has(fnKey(f.inherentKey, f.fnName))) continue;
+        const trBare = f.traitKey !== null ? (f.traitKey.includes(":") ? f.traitKey.slice(f.traitKey.lastIndexOf(":") + 1) : f.traitKey).replace(/<.*$/, "") : null;
+        if (trBare !== null && traitDefaults.has(`${trBare}.${f.fnName}`)) continue;
+      }
+      const visPrefix = f.vis !== null ? `${f.vis} ` : "";
       out.push({
         code: E0104,
-        message: `蓝图里的 ${f.vis} fn ${showKey(f.displayKey)} 在 .jn 里没有函数体`,
+        message: `蓝图里的 ${visPrefix}fn ${showKey(f.displayKey)} 在 .jn 里没有函数体`,
         fixRecipe: FIX_E0104,
         span: f.span,
       });

@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+pkg struct S { pub v: i64 }
+pkg fn mk() -> S
+```

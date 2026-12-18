@@ -1,0 +1,10 @@
+// case: E0115-P9
+// spec: R05 §1（R2a / R1-2 告知项 #1 R09）：.jni 写 pub import case.sub.{h, k}、.jn 写省略包名的 pub import sub.{k, h}，按解析后模块身份比对零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+pub import sub.{k, h}
+pub fn run() -> i64 { return h() + k() }

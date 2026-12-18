@@ -38,6 +38,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
 import { BUILTIN_FUNCS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { identName } from "../sema/type_names.ts";
+import { coreOf } from "../core/lower.ts";
 import { packageOf, type LoadedPackage } from "../module/package.ts";
 import type { DeclIndex } from "./decl_check/decl_index.ts";
 import type { EffectReport } from "./effect_inferencer.ts";
@@ -174,6 +175,53 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
     for (const [fn, tags] of effects.sets) {
       effectsByFn.set(fn, tags);
       effectsByPos.set(posKey(fn.span), tags);
+    }
+    // R2a：配对模块在 CanonicalModule 上求得的效果集按 `.jn` 节点建键；
+    // 同步桥接到配对 `.jni` `bpFile` 的同源 `FnDecl` 供独立 `jenny_test` 段的 E0801 纯度检查命中（D498/D499 H10）
+    if (pkg !== undefined && pkg !== null) {
+      for (const m of pkg.modules) {
+        if (m.bpFile == null || m.canonical === undefined) continue;
+        const canonCore = m.canonical.core;
+        const bpCore = coreOf(m.bpFile);
+        const topTags = new Map<string, ReadonlySet<string>>();
+        const implTagsByName = new Map<string, Set<string>>();
+        for (const it of canonCore.items) {
+          if (it.kind === "FnDecl") {
+            const t = effects.sets.get(it);
+            if (t !== undefined) topTags.set(it.name, t);
+          } else if (it.kind === "ImplDecl") {
+            for (const mem of it.members) {
+              if (mem.kind !== "FnDecl") continue;
+              const t = effects.sets.get(mem);
+              if (t === undefined || t.size === 0) continue;
+              let acc = implTagsByName.get(mem.name);
+              if (acc === undefined) {
+                acc = new Set();
+                implTagsByName.set(mem.name, acc);
+              }
+              for (const tag of t) acc.add(tag);
+            }
+          }
+        }
+        for (const it of bpCore.items) {
+          if (it.kind === "FnDecl") {
+            const t = topTags.get(it.name);
+            if (t !== undefined) {
+              effectsByFn.set(it, t);
+              effectsByPos.set(posKey(it.span), t);
+            }
+          } else if (it.kind === "ImplDecl") {
+            for (const mem of it.members) {
+              if (mem.kind !== "FnDecl") continue;
+              const t = implTagsByName.get(mem.name);
+              if (t !== undefined) {
+                effectsByFn.set(mem, t);
+                effectsByPos.set(posKey(mem.span), t);
+              }
+            }
+          }
+        }
+      }
     }
   }
 

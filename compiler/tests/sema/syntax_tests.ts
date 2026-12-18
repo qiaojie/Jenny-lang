@@ -352,6 +352,7 @@ impl Counter {
 test("配对：蓝图上的 ensures 盖住 .jn 里没有契约的函数体", () => {
   const blue = parseOk(
     jni(`
+pub struct Counter { n: i64 }
 impl Counter {
   pub fn bump(mut self)
     ensures self.n == old(self.n) + 1
@@ -361,7 +362,6 @@ impl Counter {
   );
   const impl = parseOk(
     `
-struct Counter { n: i64 }
 impl Counter {
   pub fn bump(mut self) {
     self.n += 1
@@ -370,7 +370,18 @@ impl Counter {
 `,
     "b.jn",
   );
-  assert.deepEqual(checkModule(impl).map((d) => d.code), [E0108]);
+  const soloImpl = parseOk(
+    `
+struct Counter { n: i64 }
+impl Counter {
+  pub fn bump(mut self) {
+    self.n += 1
+  }
+}
+`,
+    "solo.jn",
+  );
+  assert.deepEqual(checkModule(soloImpl).map((d) => d.code), [E0108]);
   assert.deepEqual(checkModule(impl, [blue]).map((d) => d.code), []);
   assert.deepEqual(checkMissingImpls([blue], [impl]).map((d) => d.code), []);
 });

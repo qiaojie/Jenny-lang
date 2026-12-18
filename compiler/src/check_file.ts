@@ -20,7 +20,8 @@ import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { coreOf } from "./core/lower.ts";
 import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
 import { collectSafeScopes, spanContains } from "./core/safe_scope.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions, type SemaDiagnostic } from "./sema/check.ts";
+import { blocksSema, checkForbiddenTypes, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode, moduleGateDiags, type GcPolicyOptions, type SemaDiagnostic } from "./sema/check.ts";
+import { checkGcForbidPolicy, resolveEffectiveGcPolicy } from "./verify/gc/index.ts";
 import { checkSpinIfInBlueprint, pruneSpinModule } from "./sema/spin_prune.ts";
 import { resolveTargetConfig, type TargetConfig, type TargetConfigOverrides } from "./sema/target_config.ts";
 import { declKeyOfDecl, installNameTable, unameOfKey } from "./sema/type_names.ts";
@@ -94,18 +95,6 @@ function toSegmentSpan(span: SourceSpan, seg: CodeSegment): SourceSpan {
   );
 }
 
-/**
- * 按物理文件坐标解析代码段（与 package.ts:parseRawModuleFile 同源：前补 lineOffset - 1 个换行）。
- * lineOffset <= 1 的段（如 .jn）直接复用原 AST，零额外开销；
- * 供 checkModule 统一在文件坐标系下运行，消除段内坐标与 pkg / 蓝图文件坐标混用导致的落点错位与去重失配。
- */
-function segmentFileAst(seg: SegmentOutcome, file: string): ModuleFile {
-  const off = seg.segment.fenceKind === "jn" ? 0 : Math.max(0, seg.segment.lineOffset - 1);
-  if (off === 0) return seg.ast;
-  const lexed = lex("\n".repeat(off) + seg.segment.code, file);
-  return parseTokens(lexed.tokens, file).file;
-}
-
 /** 根据文件坐标行号定位当前文件内包含该行的物理代码段（优先当前段） */
 function findOwnerSegment(segs: readonly SegmentOutcome[], preferred: SegmentOutcome, line: number): SegmentOutcome | null {
   const inSeg = (s: SegmentOutcome): boolean => {
@@ -154,23 +143,29 @@ export function loadFile(file: string, allowVnext: boolean, runFeatureGate = tru
   const src = readFileSync(file, "utf8");
   const { segments, diagnostics: fenceDiags } = extractSegments(src, file);
   const segs: SegmentOutcome[] = segments.map((segment) => {
-    const lexed = lex(segment.code, file);
+    // R2a / D515 根治：单次按物理文件坐标解析（消除旧 segmentFileAst 二次解析），
+    // 诊断 span 统一回映至段内坐标以维持 toFileSpan 消费契约
+    const off = segment.fenceKind === "jn" ? 0 : Math.max(0, segment.lineOffset - 1);
+    const lexed = lex(off > 0 ? "\n".repeat(off) + segment.code : segment.code, file);
     const parsed = parseTokens(lexed.tokens, file);
     const parseDiagnostics: CliDiagnostic[] = [
       ...lexed.diagnostics.map((d) => ({
         message: `[词法] ${d.message}`,
-        span: d.span,
+        span: toSegmentSpan(d.span, segment),
         code: d.code ?? parseErrorCode(file),
         fixRecipe: d.fixRecipe ?? FIX_E0105,
       })),
-      ...parsed.diagnostics.map((d) => fromParse(file, d)),
+      ...parsed.diagnostics.map((d) => {
+        const mapped = fromParse(file, d);
+        return { ...mapped, span: toSegmentSpan(mapped.span, segment) };
+      }),
     ];
     const diagnostics: CliDiagnostic[] = [...parseDiagnostics];
     if (runFeatureGate && !allowVnext) {
       for (const g of featureGate(parsed.file)) {
         diagnostics.push({
           message: `[${g.code}] ${g.message}`,
-          span: g.span,
+          span: toSegmentSpan(g.span, segment),
           code: g.code,
           fixRecipe: g.fixRecipe,
         });
@@ -224,15 +219,14 @@ function runFrontendCore(
   const effectReports: EffectReport[] = [];
 
   if (runSema) {
-    // 语义检查阶段统一使用物理文件坐标 AST（与 package.ts:parseRawModuleFile 同源），
-    // 避免第一轮（.jn / .jni）、第二轮（配对侧）与 pkg 跨文件诊断混用段内/文件两套坐标
-    const currentFileAsts = current.segs.map((s) => segmentFileAst(s, file));
+    // R2a / D515 根治：loadFile 已按物理文件坐标单次解析，直接复用 seg.ast（零二次解析）
+    const currentFileAsts = current.segs.map((s) => s.ast);
     const jniFileAsts = jniSide === null
       ? []
-      : (jniSide === current ? currentFileAsts : jniSide.segs.map((s) => segmentFileAst(s, jniSide.file)));
+      : (jniSide === current ? currentFileAsts : jniSide.segs.map((s) => s.ast));
     const jnFileAsts = jnSide === null
       ? []
-      : (jnSide === current ? currentFileAsts : jnSide.segs.map((s) => segmentFileAst(s, jnSide.file)));
+      : (jnSide === current ? currentFileAsts : jnSide.segs.map((s) => s.ast));
     // S1.4 / 台账 D324（设计卡 FC-5）：包/模块图与效果推导需要文件系统视角；
     // 传入 pkgAnchor 时每次仍全新 loadPackage(pkgAnchor)（零 WeakMap 串扰）并在包内按 m.path/bpPath/implPath 切换 entry 视图，未命中时回退 loadPackage(file)
     const pkg: LoadedPackage = (() => {
@@ -252,11 +246,11 @@ function runFrontendCore(
     capturedTarget = effectiveTarget;
     const effectivePtrBytes: 4 | 8 = effectiveTarget.targetPtrBytes;
 
-    // R19 §2.1：.jni 蓝图文件禁止出现任何 @spin if（任何围栏段报 E0105_JNI_PARSE_ERROR 并阻断后续语义）
+    // R19 §2.1 / D515 根治：仅阻断性解析错误跳过 @spin if 校验，W* 警告绝不阻断
     if (jniSide !== null) {
       for (let i = 0; i < jniSide.segs.length; i += 1) {
         const seg = jniSide.segs[i]!;
-        if (seg.parseDiagnostics.length > 0) continue;
+        if (seg.parseDiagnostics.some((d) => !isWarningCode(d.code))) continue;
         const bpSpinDiags = checkSpinIfInBlueprint(jniFileAsts[i]!);
         if (bpSpinDiags.length > 0) {
           const added: CliDiagnostic[] = bpSpinDiags.map((d) => ({
@@ -278,12 +272,12 @@ function runFrontendCore(
       ? jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []))
       : [];
 
-    // R19 §2.2：对 .jn 实现段在 featureGate / checkMissingImpls / checkModuleReport 之前执行第一类 @spin if 裁剪
+    // R19 §2.2 / D515 根治：仅阻断性解析错误跳过第一类 @spin if 裁剪，W* 警告绝不阻断
     const jnSpinDiagsByIndex = new Map<number, readonly SemaDiagnostic[]>();
     if (jnSide !== null) {
       for (let i = 0; i < jnSide.segs.length; i += 1) {
         const seg = jnSide.segs[i]!;
-        if (seg.parseDiagnostics.length > 0) continue;
+        if (seg.parseDiagnostics.some((d) => !isWarningCode(d.code))) continue;
         const pruned = pruneSpinModule(jnFileAsts[i]!, effectiveTarget, jniBlueprintFileAsts);
         if (pruned.file !== jnFileAsts[i]) {
           jnFileAsts[i] = pruned.file;
@@ -296,13 +290,13 @@ function runFrontendCore(
       }
     }
 
-    // 裁剪完成后对当前文件与配对文件的存活 AST 执行 featureGate（死分支已裁剪，不误报 E0109）
+    // 裁剪完成后对当前文件与配对文件的存活 AST 执行 featureGate（死分支已裁剪，不误报 E0109；seg.ast 为文件坐标需回映至段内坐标）
     if (!allowVnext) {
       for (const seg of current.segs) {
         for (const g of featureGate(seg.ast)) {
           seg.diagnostics.push({
             message: `[${g.code}] ${g.message}`,
-            span: g.span,
+            span: toSegmentSpan(g.span, seg.segment),
             code: g.code,
             fixRecipe: g.fixRecipe,
           });
@@ -405,72 +399,105 @@ function runFrontendCore(
       });
     }
     const depParseBlocked = depParseDiags.some((d) => !isWarningCode(d.code));
+    const entryCanonical = pairOk && pkg.entry?.canonical?.pairClean === true ? pkg.entry.canonical : null;
     if (!depParseBlocked) {
       const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
-      const currentIsJni = current === jniSide;
-      // 循环前快照各段解析/门禁阻断状态，避免跨段归属写入的语义错误反向阻断后续段检查
-      const segBlocked = current.segs.map((s) => s.diagnostics.some((d) => blocksSema(d.code)));
-      for (let i = 0; i < current.segs.length; i++) {
-        if (segBlocked[i]) continue;
-        const seg = current.segs[i]!;
-        const segAst = currentFileAsts[i]!;
-        // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
-        const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
-        const curSpinDiags = current === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags, currentIsJni);
-        if (current === jnSide && rep.effects !== undefined) jnEffects = rep.effects;
-        if (rep.runSpecPurity !== undefined) deferredSpecPurity.push({ run: rep.runSpecPurity, preferredSeg: seg });
+      if (entryCanonical !== null) {
+        // R2a：配对入口模块统一走唯一权威 `CanonicalModule.core` 单遍语义检查（与依赖模块 100% 同构），
+        // 独立 `jenny_test` 测试段仍只以纯 `.jni` 蓝图为域（维护 D416 隔离）
+        const rep = checkModuleReport(
+          entryCanonical.core as unknown as ModuleFile,
+          [],
+          fileStem,
+          pkg,
+          allowVnext,
+          gcOpts,
+          effectivePtrBytes,
+          effectiveOverrides,
+          pkg.entry?.spinDiags,
+          false,
+        );
+        if (rep.effects !== undefined) jnEffects = rep.effects;
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
-          recordSemaDiag(s, seg);
+          recordSemaDiag(s, null);
         }
-      }
-      // 台账 D271 + D324（设计卡 FC-1/FC-2/FC-4）：配对单元双侧对称检查（.jn 入口检查配对 .jni 的 jenny_decl 与 jenny_test，
-      // .jni 入口检查配对 .jn 的全部实现段），经唯一入口 checkPairedSide 保证 check 与 run 双侧同口径
-      if (
-        sibling !== null &&
-        fileClean(current) &&
-        sibling.fenceDiags.length === 0 &&
-        sibling.segs.every((s) => s.parseDiagnostics.length === 0)
-      ) {
-        const sibAsts = sibling === jniSide ? jniFileAsts : jnFileAsts;
-        checkPairedSide(sibling, sibAsts, fileStem);
-      }
-      // 两侧均已检查完毕：用 .jn 遍产出的完整效果集统一补跑全部 .jni 段（jenny_decl 与 jenny_test）的 E0801 纯度检查
-      for (const item of deferredSpecPurity) {
-        for (const s of item.run(jnEffects)) {
-          recordSemaDiag(s, item.preferredSeg);
+        // 配对 `.jni` 的 `jenny_test` 段单向以纯 `.jni` `bpFile` 为可见蓝图检查，规约纯度复用主遍效果集
+        const bpSurfaceForTest = pkg.entry?.bpFile != null ? [pkg.entry.bpFile] : jniBlueprintFileAsts;
+        for (const testAst of entryCanonical.testSegs) {
+          const tRep = checkModuleReport(
+            testAst,
+            bpSurfaceForTest,
+            fileStem,
+            pkg,
+            allowVnext,
+            gcOpts,
+            effectivePtrBytes,
+            effectiveOverrides,
+            undefined,
+            true,
+          );
+          if (tRep.runSpecPurity !== undefined) deferredSpecPurity.push({ run: tRep.runSpecPurity, preferredSeg: null });
+          if (captureExtra && tRep.effects !== undefined) effectReports.push(tRep.effects);
+          for (const s of tRep.diagnostics) {
+            recordSemaDiag(s, null);
+          }
+        }
+        for (const item of deferredSpecPurity) {
+          for (const s of item.run(jnEffects)) {
+            recordSemaDiag(s, item.preferredSeg);
+          }
+        }
+        // 保留双侧原始声明头的词法/类型良构/GC forbid 诊断（`.jn` 配对函数头已被 `.jni` 取代进 CanonicalModule，经 seen 按文件坐标去重）
+        const resolvedGcPol = resolveEffectiveGcPolicy(pkg, gcOpts);
+        const rawSourceOrder = current === jnSide ? [...jnFileAsts, ...jniBlueprintFileAsts] : [...jniBlueprintFileAsts, ...jnFileAsts];
+        for (const rawAst of rawSourceOrder) {
+          for (const d of checkForbiddenTypes(rawAst)) recordSemaDiag(d, null);
+          for (const d of checkTypeWellformed(coreOf(rawAst), allowVnext)) recordSemaDiag(d, null);
+          for (const d of checkGcForbidPolicy(coreOf(rawAst), [], pkg, resolvedGcPol)) recordSemaDiag(d, null);
+        }
+      } else {
+        const currentIsJni = current === jniSide;
+        // 循环前快照各段解析/门禁阻断状态，避免跨段归属写入的语义错误反向阻断后续段检查
+        const segBlocked = current.segs.map((s) => s.diagnostics.some((d) => blocksSema(d.code)));
+        for (let i = 0; i < current.segs.length; i++) {
+          if (segBlocked[i]) continue;
+          const seg = current.segs[i]!;
+          const segAst = currentFileAsts[i]!;
+          // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
+          const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
+          const curSpinDiags = current === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
+          const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags, currentIsJni);
+          if (current === jnSide && rep.effects !== undefined) jnEffects = rep.effects;
+          if (rep.runSpecPurity !== undefined) deferredSpecPurity.push({ run: rep.runSpecPurity, preferredSeg: seg });
+          if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
+          for (const s of rep.diagnostics) {
+            recordSemaDiag(s, seg);
+          }
+        }
+        // 台账 D271 + D324 + D515 根治：仅阻断性解析错误阻断配对侧检查，W* 警告绝不阻断
+        if (
+          sibling !== null &&
+          fileClean(current) &&
+          sibling.fenceDiags.length === 0 &&
+          sibling.segs.every((s) => !s.parseDiagnostics.some((d) => !isWarningCode(d.code)))
+        ) {
+          const sibAsts = sibling === jniSide ? jniFileAsts : jnFileAsts;
+          checkPairedSide(sibling, sibAsts, fileStem);
+        }
+        // 两侧均已检查完毕：用 .jn 遍产出的完整效果集统一补跑全部 .jni 段（jenny_decl 与 jenny_test）的 E0801 纯度检查
+        for (const item of deferredSpecPurity) {
+          for (const s of item.run(jnEffects)) {
+            recordSemaDiag(s, item.preferredSeg);
+          }
         }
       }
     }
     if (!depParseBlocked && jniSide !== null && fileClean(jniSide)) {
-      // 台账 D77 ①：.jni 蓝图围栏内无可见性修饰符的顶层声明报 E0118（按文件级坐标去重，直检 .jni 时写入段级坐标）
+      // 台账 D77 ①：.jni 蓝图围栏内无可见性修饰符的顶层声明报 E0118（seg.ast 已是物理文件坐标）
       for (const seg of jniSide.segs) {
         if (!isBlueprintFence(seg.segment.fenceKind)) continue;
         for (const d of checkPrivateInBlueprint(seg.ast)) {
-          const fileSp = toFileSpan(d.span, seg.segment);
-          const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const diag: CliDiagnostic = {
-            message: `[${d.code}] ${d.message}`,
-            span: jniSide === current ? d.span : fileSp,
-            code: d.code,
-            fixRecipe: needFix(d.code, d.fixRecipe),
-          };
-          if (jniSide === current) seg.diagnostics.push(diag);
-          else paired.push({ lines: jniSide.lines, diag });
-        }
-      }
-    }
-    if (!depParseBlocked && pairOk && jniSide !== null && jnSide !== null) {
-      const impls = jnSide.segs.flatMap((s, i) => (s.segment.fenceKind === "jn" ? [jnFileAsts[i]!] : []));
-      const blueprints = jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []));
-      const extraCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
-      for (let i = 0; i < jniSide.segs.length; i += 1) {
-        const seg = jniSide.segs[i]!;
-        if (!isBlueprintFence(seg.segment.fenceKind)) continue;
-        for (const d of checkMissingImpls([jniFileAsts[i]!], impls, extraCores)) {
           const fileSp = d.span;
           const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
           if (seen.has(key)) continue;
@@ -485,24 +512,69 @@ function runFrontendCore(
           else paired.push({ lines: jniSide.lines, diag });
         }
       }
-      if (jniSide === current) {
-        for (let i = 0; i < jnSide.segs.length; i += 1) {
-          const seg = jnSide.segs[i]!;
-          if (seg.segment.fenceKind !== "jn") continue;
-          for (const d of checkMissingEnsures(jnFileAsts[i]!, blueprints, extraCores)) {
+    }
+    if (!depParseBlocked && pairOk && jniSide !== null && jnSide !== null) {
+      // 补充 3 ①：E0104 缺体检查必须基于原始未毒化的 `.jni`/`.jn` AST，绝不读毒化后的 CanonicalModule（防 E0114 叠报假 E0104）；
+      // 当 entryCanonical 就绪时使用 Phase 1/2c 已定戳的 `pkg.entry.bpFile`/`implFile`，确保跨模块别名与限定类型经 declKey 精确配对
+      const extraCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
+      if (entryCanonical !== null && pkg.entry?.bpFile != null && pkg.entry?.implFile != null) {
+        for (const d of checkMissingImpls([pkg.entry.bpFile], [pkg.entry.implFile], extraCores)) {
+          const fileSp = d.span;
+          const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const ownerSeg = jniSide === current && current.segs[0] !== undefined
+            ? findOwnerSegment(current.segs, current.segs[0], fileSp.startLine)
+            : null;
+          const diag: CliDiagnostic = {
+            message: `[${d.code}] ${d.message}`,
+            span: ownerSeg !== null ? toSegmentSpan(fileSp, ownerSeg.segment) : fileSp,
+            code: d.code,
+            fixRecipe: needFix(d.code, d.fixRecipe),
+          };
+          if (ownerSeg !== null) ownerSeg.diagnostics.push(diag);
+          else paired.push({ lines: jniSide.lines, diag });
+        }
+      } else {
+        const impls = jnSide.segs.flatMap((s, i) => (s.segment.fenceKind === "jn" ? [jnFileAsts[i]!] : []));
+        const blueprints = jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []));
+        for (let i = 0; i < jniSide.segs.length; i += 1) {
+          const seg = jniSide.segs[i]!;
+          if (!isBlueprintFence(seg.segment.fenceKind)) continue;
+          for (const d of checkMissingImpls([jniFileAsts[i]!], impls, extraCores)) {
             const fileSp = d.span;
             const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            paired.push({
-              lines: jnSide.lines,
-              diag: {
-                message: `[${d.code}] ${d.message}`,
-                span: fileSp,
-                code: d.code,
-                fixRecipe: needFix(d.code, d.fixRecipe),
-              },
-            });
+            const diag: CliDiagnostic = {
+              message: `[${d.code}] ${d.message}`,
+              span: jniSide === current ? toSegmentSpan(fileSp, seg.segment) : fileSp,
+              code: d.code,
+              fixRecipe: needFix(d.code, d.fixRecipe),
+            };
+            if (jniSide === current) seg.diagnostics.push(diag);
+            else paired.push({ lines: jniSide.lines, diag });
+          }
+        }
+        if (jniSide === current) {
+          for (let i = 0; i < jnSide.segs.length; i += 1) {
+            const seg = jnSide.segs[i]!;
+            if (seg.segment.fenceKind !== "jn") continue;
+            for (const d of checkMissingEnsures(jnFileAsts[i]!, blueprints, extraCores)) {
+              const fileSp = d.span;
+              const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              paired.push({
+                lines: jnSide.lines,
+                diag: {
+                  message: `[${d.code}] ${d.message}`,
+                  span: fileSp,
+                  code: d.code,
+                  fixRecipe: needFix(d.code, d.fixRecipe),
+                },
+              });
+            }
           }
         }
       }
@@ -529,12 +601,11 @@ function runFrontendCore(
       }
     }
 
-    // 台账 T4-M4（设计卡 FC-3）：被检文件自己配对的 `.jni` / `.jn` 同样过门禁；共享 seen 按文件坐标去重，
-    // 避免与 checkPairedSide 中 checkTypeWellformed 产出的同位置 E0109 双报
+    // 台账 T4-M4（设计卡 FC-3）：被检文件自己配对的 `.jni` / `.jn` 同样过门禁；seg.ast 已是物理文件坐标
     if (sibling !== null && !allowVnext && fileClean(sibling)) {
       for (const seg of sibling.segs) {
         for (const g of moduleGateDiags(seg.ast)) {
-          const fileSp = toFileSpan(g.span, seg.segment);
+          const fileSp = g.span;
           const key = `${g.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -722,17 +793,38 @@ export function prepareCheckedCoreProgram(
     if (isEntryBp) entryBlueprintFiles.push(c);
   };
 
-  // 先放入口 .jn 实现段，再放配对 .jni 蓝图与测试段（使 files[0] 保持入口实现身份）
-  if (extra !== undefined) {
-    for (const ast of extra.jnFileAsts) pushCore(coreOf(ast), false, false);
-    if (extra.jniSide !== null) {
-      for (let i = 0; i < extra.jniSide.segs.length; i += 1) {
-        const ast = extra.jniFileAsts[i];
+  // R2a（设计卡 FC-13 / 补充 4）：配对模块只将唯一权威 `canonical.core` 推入 `coreFiles`（绝不入 `blueprintFiles`，
+  // 防止 C99/FV `bpSet.has(f)` 跳过发射或双份契约合取），独立 `testSegs` 推入 `blueprintFiles` / `entryBlueprintFiles`；
+  // 纯 `.jni` 无实现模块与单文件模块维持原分组
+  const pushModuleCores = (extraData: FrontendCoreExtra, isEntry: boolean): void => {
+    const entryMod = extraData.pkg?.entry ?? null;
+    const pairReady =
+      entryMod?.canonical !== undefined &&
+      entryMod.canonical.pairClean &&
+      entryMod.implFile !== null &&
+      extraData.jniSide !== null &&
+      extraData.jnSide !== null &&
+      fileClean(extraData.jniSide) &&
+      fileClean(extraData.jnSide);
+    if (pairReady && entryMod?.canonical !== undefined) {
+      pushCore(entryMod.canonical.core, false, false);
+      for (const tSeg of entryMod.canonical.testSegs) {
+        pushCore(coreOf(tSeg), true, isEntry);
+      }
+      return;
+    }
+    for (const ast of extraData.jnFileAsts) pushCore(coreOf(ast), false, false);
+    if (extraData.jniSide !== null) {
+      for (let i = 0; i < extraData.jniSide.segs.length; i += 1) {
+        const ast = extraData.jniFileAsts[i];
         if (ast === undefined) continue;
-        // .jni 的 jenny_decl 与 jenny_test 段均入 blueprintFiles（前者提供契约，后者提供测试断言与测试块）
-        pushCore(coreOf(ast), true, true);
+        pushCore(coreOf(ast), true, isEntry);
       }
     }
+  };
+
+  if (extra !== undefined) {
+    pushModuleCores(extra, true);
     if (pkg !== null) {
       for (const m of reachableModules(pkg)) {
         if (m === pkg.entry) continue;
@@ -740,8 +832,7 @@ export function prepareCheckedCoreProgram(
         const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, effectivePtrBytes, opts.targetOverrides);
         checks.push(depRes.result);
         if (depRes.extra !== undefined) {
-          for (const ast of depRes.extra.jnFileAsts) pushCore(coreOf(ast), false, false);
-          for (const ast of depRes.extra.jniFileAsts) pushCore(coreOf(ast), true, false);
+          pushModuleCores(depRes.extra, false);
         }
       }
     }
