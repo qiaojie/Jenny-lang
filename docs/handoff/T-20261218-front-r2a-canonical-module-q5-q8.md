@@ -189,3 +189,17 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 - **说明：** 按推荐修复
 - **拍板人与时间：** human，2026-12-18 18:16:58 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q2.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-18）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 答复确认项 1（externalView + FC-R2-7）：同意采用方案 A1。对外视图由 `buildCanonicalModule` 单点构造，覆写方法复用 `canonical.core` 的 `FnDecl`，拿不到实际提供者的摘要时回退保守 `FlowContract`。编码时同时遵守下面第 6～8 条。
+- 答复确认项 2（J42）：同意两码并报 `E0115,E0511`，不改 `cases.jnp`。这是两处独立违例，重放口径按“164/165 匹配 + J42 预期差异”写。除 J42 外再有任何不符，一律按未通过处理，不得并入预期差异。
+- 答复确认项 3（CTFE `[P.C]u8` 连带修复）：同意按实施 SOP §4.3 纳入本单。依据写 R05 §1（无修饰项模块内私有）、R15 `E0344` 行（数组长度不是合法常量表达式）和 R19 §3.3 第 3 条（跨模块求值从配对 `.jn` 读函数体）。实测下游写不存在的 `[P.NOPE]u8` 现在就报 `E0344`，选码与现行一致。若实际改动明显超出约 30 行的小改动门槛，或下面第 5 条的正例保不住，就停下上报，不要硬塞。
+- 更正卡内期望码：本地 `.jni` 写 `[const { P.C }]u8` 实测报 `E0105`（R05 §1 / R19 §3.1 禁止蓝图写 `const {}`），不是 `E0344`。§12.2 第 6 行、§12.3.4、FC-R2-8 和回归第 4 组第 ③ 例须写明：该写法的 `E0344` 反例只放在下游 `.jn`，`.jni` 侧期望 `E0105`。
+- CTFE 门控不得误伤经 `const fn` 的合法间接求值。卡里写“`const { ... }` 块为 undefined”只适用于顶层；`const fn` 体内嵌套的 `const {}` 必须继承外层调用帧的模块键。以下写法当前副本实测均为 check 零诊断且 jrt 可运行，请全部加为正例：① `pub const fn` 体内写 `const { P.C + PK }`，下游用于常量和数组长度；② `const fn` 体内写类型位 `[P.C]u8`（`makeEvalConstInt` 每次新建求值环境，没有调用帧，最容易漏）；③ `.jn` 私有结构体的 `invariant` 读私有常量，经 `const fn` 构造；④ 固有 `pub const fn P.g()` 调私有 `const fn` 再读私有常量，下游写 `[P.g()]u8`；⑤ 两模块有同名私有常量且 `const fn` 互调；⑥ 泛型函数与泛型方法体内写 `[P.C]u8` / `[P.C]T`，下游实例化。另加一个求值次序反例：同一 `.jni` 先写 `pub const K = get_c()` 再写 `[P.C]u8`，当前双入口 0 诊断，修后双入口都须报 `E0344`，防止常量缓存绕过门控。
+- 切换 `sema/check.ts` 装载集时注意对象比较：现在依赖定型和补齐遍都用 `allPkgCores.filter((f) => f !== coreOf(x.file))` 排除模块自身（第 255、347 行）。换成 externalView 后这个比较恒为真，会把模块自己的对外视图也装进来。请改为按 `LoadedModule` 排除自身。第 654 行 `checkMissingEnsures` 也在用 `allPkgCores`，应继续取完整 `canonical.core`，不要整体替换该变量。
+- externalView 的构造要求：每个模块只构造一次、引用稳定；按 `stampModuleIdentity` + `registerCanonicalCore` 登记；结构体、枚举、trait 等也复用 `canonical.core` 的同一对象，因为 `decl_index.ts` 的 invariant 合并按 `StructDecl` 对象身份去重，换对象会重复合并。externalView 绝不能推入 `coreFiles` / `blueprintFiles`，避免重复发射。`impl` 块成员需过滤，必然新建 `ImplDecl`，请确认没有跨文件集按 `ImplDecl` 对象身份匹配的消费点。
+- `unharvestedImplModKeys` 要写明判定口径：当前依赖收获循环只因 `parseDiags` 非空而跳过，`pairClean === false` 的模块实际仍会收获。请定义清楚哪些情形算未洁净。没有 `.jn` 的纯 `.jni` 模块、内建蓝图和标准库模块不得误列为未收获，否则合法使用 trait 默认方法的代码会被保守契约误拒。补一条正例：依赖为纯 `.jni` 模块、空块盖章并使用默认体，下游零诊断。
+- 更正卡内形式化验证断言：§12.3.2 第 6 行和 FC-R2-3 写的“`fnByDecl` 100% 对象全等命中”与实测不符。当前副本中，下游 `@verify` 函数调用配对依赖的 `pub fn inc`，`check` 为 0 诊断，`jenny verify` 却报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数 `inc` 的模块索引记录”。从代码看，`prepareCheckedCoreProgram` 对每个依赖重新运行 `runFrontendCore`，推入的很可能不是入口定型时引用的那批节点，externalView 复用对象解决不了这一点。编码期请用同一探针对照 `develop`：若 `develop` 能通过，属本单退化，必须修好；若 `develop` 同样失败，登记台账，归后续单。两种情况都不得写成“已对齐”，日志按实测更正。
