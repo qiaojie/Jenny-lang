@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：266ea65f
-- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 6h15m（Agent 4h32m + 测试 1h42m）；消耗：agy 4.38M · claude 14.05M ($16.47)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：be1b13f6
+- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 6h26m（Agent 4h43m + 测试 1h42m）；消耗：agy 4.77M · claude 14.05M ($16.47)
 
 ## 状态迁移
 
@@ -26,6 +26,7 @@
 | 2026-12-18 18:16:58 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q2：选 A，续跑（→ STEP0_IMPL）；按推荐修复 |
 | 2026-12-18 18:23:10 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8160e69e 并推送 |
 | 2026-12-18 18:35:02 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
+| 2026-12-18 18:46:00 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 0b5dcb4e 并推送 |
 
 ## 主控实测
 
