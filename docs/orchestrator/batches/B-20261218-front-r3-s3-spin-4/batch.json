@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261218-front-r3-s3-spin-4",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 4500
+  },
+  "tasks": [
+    {
+      "id": "T-20261218-front-r3-s3-spin-4-spin-fn-for-spun",
+      "title": "前端重构 R3：基于 CanonicalModule + Phase 3 新架构新开分支移植并闭环 S3-Spin-4",
+      "handoff_path": "docs/handoff/T-20261218-front-r3-s3-spin-4-spin-fn-for-spun.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}
