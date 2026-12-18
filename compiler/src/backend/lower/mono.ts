@@ -1125,7 +1125,10 @@ function enqueueFn(
       : opts?.implDecl != null
         ? traitDeclKeyOfImpl(opts.implDecl)
         : traitKey;
-  const effTraitTag = effTraitDeclKey ?? traitKey;
+  const traitKeyCollides =
+    traitKey !== null &&
+    new Set((ctx.traitImpls.get(traitKey) ?? []).map((x) => x.traitDeclKey)).size > 1;
+  const effTraitTag = traitKeyCollides ? (effTraitDeclKey ?? traitKey) : (traitKey ?? effTraitDeclKey);
   const declId = ownerTypeKey === null
     ? `${fnModKey}#${fn.name}`
     : `${ownerTypeKey}${effTraitTag !== null ? `:${effTraitTag}` : ""}#${fn.name}`;
@@ -1263,7 +1266,8 @@ function resolveAndEnqueueOperator(
     cand = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : inhCands, cur, true);
   } else if (opCall?.traitDeclKey !== undefined) {
     const tk = opCall.traitDeclKey;
-    const direct = allCands.filter((c) => c.traitDeclKey === tk && !c.viaDefault);
+    const matchTk = (c: OpCand): boolean => c.traitDeclKey === tk || c.traitKey === tk;
+    const direct = allCands.filter((c) => matchTk(c) && !c.viaDefault);
     const byMod = opCall.implModKey !== undefined ? direct.filter((c) => c.modKey === opCall.implModKey) : [];
     cand = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : direct, cur, true);
     if (cand === undefined) {
@@ -1283,7 +1287,7 @@ function resolveAndEnqueueOperator(
       }
     }
     if (cand === undefined) {
-      const defs = allCands.filter((c) => c.traitDeclKey === tk && c.viaDefault);
+      const defs = allCands.filter((c) => matchTk(c) && c.viaDefault);
       cand = pickMatchingImpl(ctx, defs, cur, true);
     }
   } else {

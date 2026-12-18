@@ -458,7 +458,14 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
       const s = boundMemberSig(bound, recv, boundHit.traitKey);
       const node = opts?.node;
       if (node !== undefined && opts?.probe !== true) {
-        const boundInst: CallInst = { recvTy: recv, implArgs: [], dictArgs: [], recvDicts: false, implId: "", traitDeclKey: boundHit.traitKey };
+        const boundInst: CallInst = {
+          recvTy: recv,
+          implArgs: [],
+          dictArgs: [],
+          recvDicts: false,
+          implId: "",
+          traitDeclKey: dc.in.idx.traitDeclKeys.get(boundHit.traitKey) ?? boundHit.traitKey,
+        };
         effect(() => { node.inst = { ...node.inst, opCall: boundInst, callee: { kind: "trait_method", fn: bound, traitKey: boundHit.traitKey, isDyn: false } }; });
       }
       return { k: "user", fn: bound, params: s.params, ret: fullRet(bound.ret !== null ? { ...bound.ret, type: s.ret ?? bound.ret.type } : null, span) };
