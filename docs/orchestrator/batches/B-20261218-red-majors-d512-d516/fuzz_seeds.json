@@ -35,6 +35,18 @@
       "task_id": "T-20261218-d516-trait-contract-const-shadow",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-18T04:17:00Z"
+    },
+    {
+      "seed": 387441005,
+      "task_id": "T-20261218-d516-trait-contract-const-shadow",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-18T04:31:56.691Z"
+    },
+    {
+      "seed": 387441006,
+      "task_id": "T-20261218-d516-trait-contract-const-shadow",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-18T04:32:21.371Z"
     }
   ]
 }
