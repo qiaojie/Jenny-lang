@@ -846,13 +846,19 @@ export class JsGen {
         try {
           const targetMod = pkg !== null ? pkg.moduleByKey.get(moduleKeyOf(inp.ast)) : undefined;
           const implFilter = pkg !== null && targetMod !== undefined ? buildVisibleImplFilter(pkg, targetMod) : undefined;
+          const constFnImplFiles =
+            pkg !== null
+              ? pkg.modules
+                  .filter((m) => m !== targetMod && m.implFile != null)
+                  .map((m) => (m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile!)))
+              : undefined;
           const samePkgInherents =
             pkg !== null && targetMod !== undefined && targetMod.pkgId !== ""
               ? pkg.modules
                   .filter((m) => m !== targetMod && m.pkgId === targetMod.pkgId && m.implFile != null)
                   .map((m) => (m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile!)))
               : undefined;
-          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter, this.targetPtrBytes, undefined, samePkgInherents);
+          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter, this.targetPtrBytes, constFnImplFiles, samePkgInherents);
         } catch {
           // 忽略：拿不到实例化的调用点按缺实例化处理
         }
