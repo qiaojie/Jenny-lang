@@ -1618,9 +1618,15 @@ function loadPackageWithAdapter(
     const resolveModKey = (path: readonly string[]): string | null =>
       resolveImportTargetModKey(scope, rec.pkg.pkgId, path, resolveImportInPkg);
 
+    const bpResolveDiags = globalDeclTable.bpResolveDiags.get(m.pkgModKey);
+    const bpErroredTypes = globalDeclTable.bpErroredTypes.get(m.pkgModKey);
+
     const pairing =
       pairClean && bpDecl !== null && imCore !== null
-        ? checkBlueprintPairing(bpDecl.bpFile, imCore, allResolvedCores, { resolveImportModKey: resolveModKey })
+        ? checkBlueprintPairing(bpDecl.bpFile, imCore, allResolvedCores, {
+            resolveImportModKey: resolveModKey,
+            bpErroredTypes,
+          })
         : { diagnostics: [], poisonedImFns: new Set<CoreFnDecl>(), poisonedImImpls: new Set<CoreImplDecl>() };
 
     const canonical = buildCanonicalModule({
@@ -1634,10 +1640,13 @@ function loadPackageWithAdapter(
       implClean: rec.implRaw?.clean ?? true,
       pairClean,
       pairDiagnostics: pairing.diagnostics,
+      bpResolveDiagnostics: bpResolveDiags,
+      bpErroredTypes,
       poisonedImFns: pairing.poisonedImFns,
       poisonedImImpls: pairing.poisonedImImpls,
       typeAliases: globalDeclTable.aliases.byKey,
       boundCtx: globalDeclTable.aliases.boundCtx,
+      allBpFiles: globalDeclTable.aliases.allBpFiles,
       resolveImportModKey: resolveModKey,
     });
 

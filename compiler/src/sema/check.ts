@@ -163,9 +163,9 @@ export function checkModuleReport(
     });
     const bpCore = bpDecl.bpFile;
     if (rawCore.pkgModKey === undefined) stampModuleIdentity(rawCore, "", synthModKey);
-    resolveModule(bpCore, [], [], undefined, true);
+    const bpRes = resolveModule(bpCore, [], [], undefined, false);
     resolveModule(rawCore, [pairedBpForImpl(bpCore, rawCore)], [], undefined, true, false);
-    const pairing = checkBlueprintPairing(bpCore, rawCore, []);
+    const pairing = checkBlueprintPairing(bpCore, rawCore, [], { bpErroredTypes: bpRes.erroredTypes });
     synthCanonical = buildCanonicalModule({
       pkgId: "",
       pkgModKey: synthModKey,
@@ -176,6 +176,8 @@ export function checkModuleReport(
       implCore: rawCore,
       pairClean: true,
       pairDiagnostics: pairing.diagnostics,
+      bpResolveDiagnostics: bpRes.diagnostics,
+      bpErroredTypes: bpRes.erroredTypes,
       poisonedImFns: pairing.poisonedImFns,
       poisonedImImpls: pairing.poisonedImImpls,
     });
@@ -372,7 +374,23 @@ export function checkModuleReport(
       if (reported) moduleStatus.push({ module: m, status: "reported" });
     }
   }
-  const resolved = resolveModule(core, coreBps, loadedModules, scope);
+  const activeCanonical: CanonicalModule | undefined =
+    pkg !== null && pkg.entry?.canonical !== undefined && core === pkg.entry.canonical.core
+      ? pkg.entry.canonical
+      : (synthCanonical ?? precomputedCanonical);
+  const bpResolveDiags: readonly SemaDiagnostic[] = activeCanonical?.bpResolveDiagnostics ?? [];
+  const bpErroredTypes = activeCanonical?.bpErroredTypes;
+  const resolved = resolveModule(core, coreBps, loadedModules, scope, false, true, bpErroredTypes);
+  const resolvedDiagsDedup: SemaDiagnostic[] = [...bpResolveDiags];
+  if (bpResolveDiags.length > 0) {
+    const bpDiagKeys = new Set(bpResolveDiags.map((d) => `${d.code}@${resolvePath(d.span.file)}:${d.span.startLine}:${d.span.startCol}`));
+    for (const d of resolved.diagnostics) {
+      const k = `${d.code}@${resolvePath(d.span.file)}:${d.span.startLine}:${d.span.startCol}`;
+      if (!bpDiagKeys.has(k)) resolvedDiagsDedup.push(d);
+    }
+  } else {
+    resolvedDiagsDedup.push(...resolved.diagnostics);
+  }
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
   // S3-Spin-3：收集跨模块依赖 .jn 实现体（含当前配对入口的 .jn 实现体，供 .jni 中的 pub const = f(...) 查找 const fn 体）
@@ -389,7 +407,7 @@ export function checkModuleReport(
     }
   }
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
-  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes, constFnImplFiles);
+  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolvedDiagsDedup, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes, constFnImplFiles);
   const declDiags = declRes.diagnostics;
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
@@ -406,7 +424,7 @@ export function checkModuleReport(
     featureGate(file).length > 0 ||
     checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
   // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
-  const preFiltered = applySafeSuppressions(core, [...spinDiags, ...depSpinDiags, ...resolved.diagnostics, ...declDiags], { enableStmt: true, emitUnused: false });
+  const preFiltered = applySafeSuppressions(core, [...spinDiags, ...depSpinDiags, ...resolvedDiagsDedup, ...declDiags], { enableStmt: true, emitUnused: false });
   if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
     for (const f of [core, ...allExternalDecls]) {
@@ -625,7 +643,7 @@ export function checkModuleReport(
   const rawDiags: SemaDiagnostic[] = [
     ...spinDiags,
     ...depSpinDiags,
-    ...resolved.diagnostics,
+    ...resolvedDiagsDedup,
     ...depBpOwnDiags,
     ...ownership.diagnostics,
     ...checkForbiddenTypes(file),

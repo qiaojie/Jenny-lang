@@ -105,7 +105,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpDeclaredFnNames", "bpTargetUnresolved"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -1114,6 +1114,10 @@ export interface ImplDecl extends Node {
   readonly target: TypeName;
   readonly forType: TypeExpr | null; // impl T for U
   readonly members: readonly ImplMember[];
+  /** 配对模块经 CanonicalModule 合并的 trait impl 在 .jni 侧声明的方法名集合（仅 .jni 侧声明可满足 E0511，在 NON_CHILD_KEYS 内） */
+  readonly bpDeclaredFnNames?: ReadonlySet<string>;
+  /** 配对 .jni 的 impl 目标类型在纯 .jni 名字解析阶段已未声明（报 E0347 + E0516，禁止借用 .jn 私有类型复活，在 NON_CHILD_KEYS 内） */
+  readonly bpTargetUnresolved?: true;
 }
 /** [属性] [可见性] static 名: 类型 = 初始化式（2026-10-25 1C G3） */
 export interface StaticDecl extends Node {

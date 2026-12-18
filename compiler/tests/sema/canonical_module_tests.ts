@@ -197,15 +197,57 @@ export function runCanonicalModuleTests(): number {
     });
   });
 
-  test("4. D515 根治锁：W0304 不阻断 @spin if 裁剪与配对校验（V8/V9/V11/V12 + jrt/C99 双端实跑）", () => {
+  test("4. D515 根治锁（含 X1）：W0304 不阻断 @spin if / 配对校验 / 契约（原始 V8/V11 + H04 + jrt/C99 双端）", () => {
     withTmp("jenny-r2a-d515-", (dir) => {
-      // V11/V12 + @spin if + W0304 双端实跑
+      // 原始 V8（D495/H01）：.jni 带 W0304 且含契约，下游 main.jn 调用 jrt/C99 双端通过
+      const v8Dir = join(dir, "orig_v8");
+      mkdirSync(v8Dir, { recursive: true });
+      writeFileSync(join(v8Dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(
+        join(v8Dir, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\npub struct Z { pub v: [2]i64? }\npub fn f(n: i64) -> i64\n  requires n > 100\n```\n",
+      );
+      writeFileSync(join(v8Dir, "bx.jn"), "module pk.bx\npub fn f(n: i64) -> i64 { return 1 }\n");
+      writeFileSync(
+        join(v8Dir, "main.jn"),
+        "module pk.main\nimport pk.bx.{f}\nfn run() -> i64 { return f(200) }\n",
+      );
+      assert.deepEqual(shortCodes(join(v8Dir, "bx.jn")), ["W0304"]);
+      assert.deepEqual(shortCodes(join(v8Dir, "bx.jni")), ["W0304"]);
+      assert.deepEqual(shortCodes(join(v8Dir, "main.jn")), []);
+      runDualBackendInt(join(v8Dir, "main.jn"), "run", 1n, v8Dir);
+
+      // 原始 V11（D495/H02）：.jni 带 W0304 时契约类型错误须从 .jn 与 .jni 双入口报 E0345
+      const v11Dir = join(dir, "orig_v11");
+      mkdirSync(v11Dir, { recursive: true });
+      writeFileSync(join(v11Dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(
+        join(v11Dir, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\npub struct Z { pub v: [2]i64? }\npub fn f(n: i64) -> i64\n  requires n\n```\n",
+      );
+      writeFileSync(join(v11Dir, "bx.jn"), "module pk.bx\npub fn f(n: i64) -> i64 { return 1 }\n");
+      assert.deepEqual(shortCodes(join(v11Dir, "bx.jn")), ["E0345", "W0304"]);
+      assert.deepEqual(shortCodes(join(v11Dir, "bx.jni")), ["E0345", "W0304"]);
+
+      // H04（X1 撤回变异锁）：.jni 带 W0304 时 Q8 仍必报 E0115
+      const h04Dir = join(dir, "h04");
+      mkdirSync(h04Dir, { recursive: true });
+      writeFileSync(join(h04Dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(
+        join(h04Dir, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\npub struct Z { pub v: [2]i64? }\npub trait Nm { fn nm(self) -> i64 }\npub struct P { pub v: i64 }\n```\n",
+      );
+      writeFileSync(
+        join(h04Dir, "bx.jn"),
+        "module pk.bx\nimpl Nm for P { fn nm(self) -> i64 { return self.v } }\n",
+      );
+      assert.deepEqual(shortCodes(join(h04Dir, "bx.jn")), ["E0115", "W0304"]);
+      assert.deepEqual(shortCodes(join(h04Dir, "bx.jni")), ["E0115", "W0304"]);
+
+      // @spin if + W0304 双端实跑
       const jniP = join(dir, "spin_w.jni");
       const jnP = join(dir, "spin_w.jn");
-      writeFileSync(
-        jniP,
-        "```jenny_decl\nmodule spin_w\npub fn pick() -> i64\n```\n",
-      );
+      writeFileSync(jniP, "```jenny_decl\nmodule spin_w\npub fn pick() -> i64\n```\n");
       writeFileSync(
         jnP,
         "module spin_w\nfn helper_w(p: []u8?) -> i64 { return 10 }\npub fn pick() -> i64 {\n  val a: i64 = 10\n  val b: i64 = @spin if spin.target_pointer_width == 64 { 32 } else { 16 }\n  return a + b\n}\n",
@@ -214,20 +256,20 @@ export function runCanonicalModuleTests(): number {
       assert.deepEqual(shortCodes(jniP), ["W0304"], ".jni 入口对称仅报 W0304");
       runDualBackendInt(jnP, "pick", 42n, dir);
 
-      // V8：.jn 含 W0304 且与 .jni 签名错配 → 仍须检出 E0114（不因 W0304 被跳过）
-      const v8Jni = join(dir, "v8.jni");
-      const v8Jn = join(dir, "v8.jn");
-      writeFileSync(v8Jni, "```jenny_decl\nmodule v8\npub fn g(x: i64) -> i64\n```\n");
-      writeFileSync(v8Jn, "module v8\nfn w(p: []u8?) -> i64 { return 0 }\npub fn g(x: i32) -> i64 { return 1 }\n");
-      const v8Codes = shortCodes(v8Jn);
-      assert.ok(v8Codes.includes("E0114") && v8Codes.includes("W0304"), `V8 须同时报 E0114 与 W0304，实得 ${v8Codes.join(",")}`);
+      // .jn 含 W0304 且与 .jni 签名错配 → 仍须检出 E0114
+      const sigJni = join(dir, "sig_w.jni");
+      const sigJn = join(dir, "sig_w.jn");
+      writeFileSync(sigJni, "```jenny_decl\nmodule sig_w\npub fn g(x: i64) -> i64\n```\n");
+      writeFileSync(sigJn, "module sig_w\nfn w(p: []u8?) -> i64 { return 0 }\npub fn g(x: i32) -> i64 { return 1 }\n");
+      const sigCodes = shortCodes(sigJn);
+      assert.ok(sigCodes.includes("E0114") && sigCodes.includes("W0304"), `须同时报 E0114 与 W0304，实得 ${sigCodes.join(",")}`);
 
-      // V9：.jni 含 W0304 且含非法 @spin if → 仍须报 E0105
-      const v9Jni = join(dir, "v9.jni");
-      const v9Jn = join(dir, "v9.jn");
-      writeFileSync(v9Jni, "```jenny_decl\nmodule v9\npub fn w(p: []u8?) -> i64\n@spin if spin.target_pointer_width == 64 {\n  pub fn h() -> i64\n}\n```\n");
-      writeFileSync(v9Jn, "module v9\npub fn w(p: []u8?) -> i64 { return 0 }\npub fn h() -> i64 { return 1 }\n");
-      assert.ok(shortCodes(v9Jni).includes("E0105"), "V9 .jni 含 W0304 时仍须检出 @spin if 的 E0105");
+      // .jni 含 W0304 且含非法 @spin if → 仍须报 E0105
+      const spJni = join(dir, "sp_w.jni");
+      const spJn = join(dir, "sp_w.jn");
+      writeFileSync(spJni, "```jenny_decl\nmodule sp_w\npub fn w(p: []u8?) -> i64\n@spin if spin.target_pointer_width == 64 {\n  pub fn h() -> i64\n}\n```\n");
+      writeFileSync(spJn, "module sp_w\npub fn w(p: []u8?) -> i64 { return 0 }\npub fn h() -> i64 { return 1 }\n");
+      assert.ok(shortCodes(spJni).includes("E0105"), ".jni 含 W0304 时仍须检出 @spin if 的 E0105");
     });
   });
 
@@ -349,6 +391,351 @@ export function runCanonicalModuleTests(): number {
       assert.ok(!prep.blueprintFiles.includes(canonCore), "canonical.core 绝不得进入 blueprintFiles（防 bpSet 跳过与双份契约）");
       assert.equal(prep.blueprintFiles.length, 1, "仅 1 个独立 jenny_test 段入 blueprintFiles");
       assert.equal(prep.entryBlueprintFiles.length, 1, "仅 1 个独立 jenny_test 段入 entryBlueprintFiles");
+    });
+  });
+
+  test("10. F1 蓝图自足锁：纯 .jni 独立名字解析双入口报 E0347，禁借用 .jn 私有名字/导入与叠报 E0114", () => {
+    withTmp("jenny-r2a-f1-", (dir) => {
+      const mkCase = (name: string, files: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(sub, { recursive: true });
+        writeFileSync(join(sub, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+        for (const [k, v] of Object.entries(files)) writeFileSync(join(sub, k), v);
+        return sub;
+      };
+      const mJni = "```jenny_decl\nmodule pk.m\npub struct S1 { pub a: i64 }\n```\n";
+      const mJn = "module pk.m\n";
+
+      // D01: .jni 用到只在 .jn 导入的类型 → 仅 E0347，不叠报 E0114
+      const d01 = mkCase("d01", {
+        "m.jni": mJni, "m.jn": mJn,
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn mk() -> S1\n```\n",
+        "bx.jn": "module pk.bx\nimport pk.m.{S1}\npub fn mk() -> S1 { return S1 { a: 1 } }\n",
+      });
+      assert.deepEqual(shortCodes(join(d01, "bx.jn")), ["E0347"]);
+      assert.deepEqual(shortCodes(join(d01, "bx.jni")), ["E0347"]);
+
+      // D02: .jni 签名用到 .jn 私有类型 → 仅 E0347，不叠报 E0114
+      const d02 = mkCase("d02", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn f(p: Q) -> i64\n```\n",
+        "bx.jn": "module pk.bx\nstruct Q { v: i64 }\npub fn f(p: Q) -> i64 { return p.v }\n",
+      });
+      assert.deepEqual(shortCodes(join(d02, "bx.jn")), ["E0347"]);
+      assert.deepEqual(shortCodes(join(d02, "bx.jni")), ["E0347"]);
+
+      // D03 / D03_jni: .jni 契约调用 .jn 私有函数
+      const d03 = mkCase("d03", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn f(n: i64) -> i64\n  requires hid(n)\n```\n",
+        "bx.jn": "module pk.bx\nfn hid(n: i64) -> bool { return n > 0 }\npub fn f(n: i64) -> i64 { return n }\n",
+      });
+      assert.deepEqual(shortCodes(join(d03, "bx.jn")), ["E0347"]);
+      assert.deepEqual(shortCodes(join(d03, "bx.jni")), ["E0347"]);
+
+      // D04 / D04_jni: .jni 公开字段用 .jn 私有导入
+      const d04 = mkCase("d04", {
+        "m.jni": mJni, "m.jn": mJn,
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct H { pub s: S1 }\n```\n",
+        "bx.jn": "module pk.bx\nimport pk.m.{S1}\nfn u(s: S1) -> i64 { return s.a }\n",
+      });
+      assert.deepEqual(shortCodes(join(d04, "bx.jn")), ["E0347"]);
+      assert.deepEqual(shortCodes(join(d04, "bx.jni")), ["E0347"]);
+
+      // D05 / D05_jni: .jni 常量初值引用 .jn 私有常量
+      const d05 = mkCase("d05", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub const K: i64 = HID + 1\n```\n",
+        "bx.jn": "module pk.bx\nconst HID: i64 = 4\nfn u() -> i64 { return HID }\n",
+      });
+      assert.deepEqual(shortCodes(join(d05, "bx.jn")), ["E0347"]);
+      assert.deepEqual(shortCodes(join(d05, "bx.jni")), ["E0347"]);
+
+      // D06: .jni 整模块限定名只在 .jn 导入
+      const d06 = mkCase("d06", {
+        "m.jni": mJni, "m.jn": mJn,
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn mk() -> m.S1\n```\n",
+        "bx.jn": "module pk.bx\nimport pk.m\npub fn mk() -> m.S1 { return m.S1 { a: 1 } }\n",
+      });
+      assert.deepEqual(shortCodes(join(d06, "bx.jn")), ["E0347"]);
+
+      // D08/D09/D10/D11: 契约私有常量 / 公开别名指向私有 / trait 默认体调用私有 / 公开字段用私有
+      const d08 = mkCase("d08", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn f(n: i64) -> i64\n  requires n < LIM\n```\n",
+        "bx.jn": "module pk.bx\nconst LIM: i64 = 9\npub fn f(n: i64) -> i64 { return n + LIM }\n",
+      });
+      assert.deepEqual(shortCodes(join(d08, "bx.jn")), ["E0347"]);
+
+      const d09 = mkCase("d09", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub type T = Q\n```\n",
+        "bx.jn": "module pk.bx\nstruct Q { v: i64 }\nfn u(q: Q) -> i64 { return q.v }\n",
+      });
+      assert.deepEqual(shortCodes(join(d09, "bx.jn")), ["E0347"]);
+
+      const d10 = mkCase("d10", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Df { fn f(self) -> i64 { return hid() } }\n```\n",
+        "bx.jn": "module pk.bx\nfn hid() -> i64 { return 3 }\n",
+      });
+      assert.deepEqual(shortCodes(join(d10, "bx.jn")), ["E0347"]);
+
+      const d11 = mkCase("d11", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct H { pub q: Q }\n```\n",
+        "bx.jn": "module pk.bx\nstruct Q { v: i64 }\nfn u(q: Q) -> i64 { return q.v }\n",
+      });
+      assert.deepEqual(shortCodes(join(d11, "bx.jn")), ["E0347"]);
+
+      // D12: .jni 为 .jn 私有类型写 impl → 精准 E0347 + E0516（无假 E0317/E0104）
+      const d12 = mkCase("d12", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Nm { fn nm(self) -> i64 }\nimpl Nm for Q { fn nm(self) -> i64 }\n```\n",
+        "bx.jn": "module pk.bx\nstruct Q { v: i64 }\nimpl Nm for Q { fn nm(self) -> i64 { return self.v } }\n",
+      });
+      assert.deepEqual(shortCodes(join(d12, "bx.jn")), ["E0347", "E0516"]);
+
+      // D13 正例：.jn 合法使用 .jni 已导入的类型
+      const d13 = mkCase("d13", {
+        "m.jni": mJni, "m.jn": mJn,
+        "bx.jni": "```jenny_decl\nmodule pk.bx\nimport pk.m.{S1}\npub fn mk() -> S1\n```\n",
+        "bx.jn": "module pk.bx\npub fn mk() -> S1 { return S1 { a: 5 } }\n",
+        "main.jn": "module pk.main\nimport pk.bx.{mk}\nfn run() -> i64 { return mk().a }\n",
+      });
+      assert.deepEqual(shortCodes(join(d13, "main.jn")), []);
+      runDualBackendInt(join(d13, "main.jn"), "run", 5n, d13);
+    });
+  });
+
+  test("11. F2 锁：impl 约束实参普通类型别名展开与声明身份比较（E12 / D495 探针 R15/R18 同形双端实跑）", () => {
+    withTmp("jenny-r2a-f2-", (dir) => {
+      // E12 / D495 R18 同形：约束普通类型实参 m.SA vs S1
+      const e12 = join(dir, "e12");
+      mkdirSync(e12, { recursive: true });
+      writeFileSync(join(e12, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(join(e12, "m.jni"), "```jenny_decl\nmodule pk.m\npub struct S1 { pub a: i64 }\npub type SA = S1\n```\n");
+      writeFileSync(join(e12, "m.jn"), "module pk.m\n");
+      writeFileSync(
+        join(e12, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\nimport pk.m\npub trait Tr<X> { fn q(self) -> i64 }\npub struct P { pub v: i64 }\npub struct W<T> { pub v: T }\nimpl Tr<m.S1> for P { pub fn q(self) -> i64 }\nimpl<T: Tr<m.SA>> W<T> { pub fn f(self) -> i64 }\n```\n",
+      );
+      writeFileSync(
+        join(e12, "bx.jn"),
+        "module pk.bx\nimport pk.m\nimport pk.m.{S1}\nimpl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }\nimpl<T: Tr<S1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }\n",
+      );
+      writeFileSync(
+        join(e12, "main.jn"),
+        "module pk.main\nimport pk.bx.{W, P, Tr}\nfn run() -> i64 { return W<P> { v: P { v: 1 } }.f() }\n",
+      );
+      assert.deepEqual(shortCodes(join(e12, "bx.jn")), []);
+      assert.deepEqual(shortCodes(join(e12, "main.jn")), []);
+      runDualBackendInt(join(e12, "main.jn"), "run", 4n, e12);
+
+      // D495 R15 / S1a 同形：约束函数类型错误域别名 ! m.EA vs ! E1
+      const r15 = join(dir, "r15");
+      mkdirSync(r15, { recursive: true });
+      writeFileSync(join(r15, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(join(r15, "m.jni"), "```jenny_decl\nmodule pk.m\npub error E1 { A }\npub type EA = E1\n```\n");
+      writeFileSync(join(r15, "m.jn"), "module pk.m\n");
+      writeFileSync(
+        join(r15, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\nimport pk.m\npub trait Tr<X> { fn q(self) -> i64 }\npub struct P { pub v: i64 }\npub struct W<T> { pub v: T }\nimpl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 }\nimpl<T: Tr<fn(i64) -> i64 ! m.EA>> W<T> {\n  pub fn f(self, n: i64) -> i64\n    requires n > 100\n}\n```\n",
+      );
+      writeFileSync(
+        join(r15, "bx.jn"),
+        "module pk.bx\nimport pk.m\nimport pk.m.{E1}\nimpl Tr<fn(i64) -> i64 ! m.E1> for P { pub fn q(self) -> i64 { return 7 } }\nimpl<T: Tr<fn(i64) -> i64 ! E1>> W<T> {\n  pub fn f(self, n: i64) -> i64 { return self.v.q() }\n}\n",
+      );
+      writeFileSync(
+        join(r15, "main.jn"),
+        "module pk.main\nimport pk.bx.{W, P, Tr}\nfn run() -> i64 { return W<P> { v: P { v: 1 } }.f(200) }\n",
+      );
+      assert.deepEqual(shortCodes(join(r15, "bx.jn")), []);
+      assert.deepEqual(shortCodes(join(r15, "main.jn")), []);
+      runDualBackendInt(join(r15, "main.jn"), "run", 7n, r15);
+    });
+  });
+
+  test("12. F3 + F4 锁：多 .jni 固有块合并零 E0317 + trait impl 按 .jni 侧查完整性报 E0511", () => {
+    withTmp("jenny-r2a-f3f4-", (dir) => {
+      // F3 (E01 / E01a): .jni 两块对应 .jn 一块含私有辅助与关联常量
+      const e01 = join(dir, "e01");
+      mkdirSync(e01, { recursive: true });
+      writeFileSync(join(e01, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(
+        join(e01, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\npub struct P { pub v: i64 }\nimpl P { pub fn x(self) -> i64 }\nimpl P { pub fn y(self) -> i64 }\n```\n",
+      );
+      writeFileSync(
+        join(e01, "bx.jn"),
+        "module pk.bx\nimpl P {\n  const C: i64 = 10\n  fn h(self) -> i64 { return self.v + P.C }\n  pub fn x(self) -> i64 { return self.h() }\n  pub fn y(self) -> i64 { return self.h() * 2 }\n}\n",
+      );
+      writeFileSync(
+        join(e01, "main.jn"),
+        "module pk.main\nimport pk.bx.{P}\nfn run() -> i64 { return P { v: 1 }.x() + P { v: 1 }.y() }\n",
+      );
+      assert.deepEqual(shortCodes(join(e01, "bx.jn")), []);
+      assert.deepEqual(shortCodes(join(e01, "main.jn")), []);
+      runDualBackendInt(join(e01, "main.jn"), "run", 33n, e01);
+
+      // F4 (E06 / E06_jni): .jni 空 trait impl 块、必需方法仅写在 .jn → 双入口均报 E0511
+      const e06 = join(dir, "e06");
+      mkdirSync(e06, { recursive: true });
+      writeFileSync(join(e06, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(
+        join(e06, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\npub trait Nm { fn nm(self) -> i64 }\npub struct P { pub v: i64 }\nimpl Nm for P {}\n```\n",
+      );
+      writeFileSync(
+        join(e06, "bx.jn"),
+        "module pk.bx\nimpl Nm for P { fn nm(self) -> i64 { return self.v } }\n",
+      );
+      assert.deepEqual(shortCodes(join(e06, "bx.jn")), ["E0511"]);
+      assert.deepEqual(shortCodes(join(e06, "bx.jni")), ["E0511"]);
+
+      // F4 (E11): 多方法 trait .jni 漏列一个 → E0511
+      const e11 = join(dir, "e11");
+      mkdirSync(e11, { recursive: true });
+      writeFileSync(join(e11, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(
+        join(e11, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\npub trait N2 { fn a(self) -> i64\n  fn b(self) -> i64 }\npub struct P { pub v: i64 }\nimpl N2 for P { fn a(self) -> i64 }\n```\n",
+      );
+      writeFileSync(
+        join(e11, "bx.jn"),
+        "module pk.bx\nimpl N2 for P { fn a(self) -> i64 { return 1 }\n  fn b(self) -> i64 { return 2 } }\n",
+      );
+      assert.deepEqual(shortCodes(join(e11, "bx.jn")), ["E0511"]);
+    });
+  });
+
+  test("13. F5 锁：jenny_test 规约纯度按语义 impl 配对键桥接（F01/F03 零诊断，F02 必报 E0801）", () => {
+    withTmp("jenny-r2a-f5-", (dir) => {
+      const f01 = join(dir, "f01");
+      mkdirSync(f01, { recursive: true });
+      writeFileSync(join(f01, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\nallow_effects = ["IO"]\n`);
+      writeFileSync(
+        join(f01, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\nimport std.io\npub struct A { pub v: i64 }\npub struct B { pub v: i64 }\nimpl A { pub fn lg(self) -> bool }\nimpl B { pub fn lg(self) -> bool }\n```\n\n```jenny_test\ntest \"t\" {\n  var i: i64 = 0\n  val x: A = A { v: 1 }\n  while i < 3 invariant x.lg() { i = i + 1 }\n  assert(i == 3)\n}\n```\n",
+      );
+      writeFileSync(
+        join(f01, "bx.jn"),
+        "module pk.bx\nimport std.io\nimpl A { pub fn lg(self) -> bool { return self.v > 0 } }\nimpl B { pub fn lg(self) -> bool { io.println(\"x\")\n  return true } }\n",
+      );
+      assert.deepEqual(shortCodes(join(f01, "bx.jn")), []);
+      assert.deepEqual(shortCodes(join(f01, "bx.jni")), []);
+
+      const f02 = join(dir, "f02");
+      mkdirSync(f02, { recursive: true });
+      writeFileSync(join(f02, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\nallow_effects = ["IO"]\n`);
+      writeFileSync(
+        join(f02, "bx.jni"),
+        "```jenny_decl\nmodule pk.bx\nimport std.io\npub struct A { pub v: i64 }\npub struct B { pub v: i64 }\nimpl A { pub fn lg(self) -> bool }\nimpl B { pub fn lg(self) -> bool }\n```\n\n```jenny_test\ntest \"t\" {\n  var i: i64 = 0\n  val x: B = B { v: 1 }\n  while i < 3 invariant x.lg() { i = i + 1 }\n  assert(i == 3)\n}\n```\n",
+      );
+      writeFileSync(
+        join(f02, "bx.jn"),
+        "module pk.bx\nimport std.io\nimpl A { pub fn lg(self) -> bool { return self.v > 0 } }\nimpl B { pub fn lg(self) -> bool { io.println(\"x\")\n  return true } }\n",
+      );
+      assert.deepEqual(shortCodes(join(f02, "bx.jn")), ["E0801"]);
+    });
+  });
+
+  test("14. F6 + X3 锁：Q8 别名展开（B02/B03 锁 X3；B05/B09/B10/B13 报 E0115；B11 豁免放行）", () => {
+    withTmp("jenny-r2a-f6-", (dir) => {
+      const mk = (name: string, files: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(sub, { recursive: true });
+        writeFileSync(join(sub, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+        for (const [k, v] of Object.entries(files)) writeFileSync(join(sub, k), v);
+        return sub;
+      };
+
+      // B02 / B03（锁撤回变异 X3：Q8 drop 必须展开公开/私有别名）
+      const b02 = mk("b02", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub v: i64 }\npub type AP = P\n```\n",
+        "bx.jn": "module pk.bx\nimpl AP { fn drop(own self) {} }\n",
+      });
+      assert.deepEqual(shortCodes(join(b02, "bx.jn")), ["E0115"]);
+
+      const b03 = mk("b03", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub v: i64 }\n```\n",
+        "bx.jn": "module pk.bx\ntype LP = P\nimpl LP { fn drop(own self) {} }\n",
+      });
+      assert.deepEqual(shortCodes(join(b03, "bx.jn")), ["E0115"]);
+
+      // B05/B09/B10/B13：私有别名指向公开/内建/外部类型 → 不豁免，报 E0115
+      const b05 = mk("b05", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Nm { fn nm(self) -> i64 }\npub struct P { pub v: i64 }\n```\n",
+        "bx.jn": "module pk.bx\ntype LP = P\nimpl Nm for LP { fn nm(self) -> i64 { return self.v } }\n",
+      });
+      assert.deepEqual(shortCodes(join(b05, "bx.jn")), ["E0115"]);
+
+      const b09 = mk("b09", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Nm { fn nm(self) -> i64 }\npub struct W<T> { pub v: T }\n```\n",
+        "bx.jn": "module pk.bx\ntype LI = i64\nimpl Nm for W<LI> { fn nm(self) -> i64 { return self.v } }\n",
+      });
+      assert.deepEqual(shortCodes(join(b09, "bx.jn")), ["E0115"]);
+
+      const b10 = mk("b10", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Cv<T> { fn cv(self) -> i64 }\npub struct P { pub v: i64 }\n```\n",
+        "bx.jn": "module pk.bx\ntype LI = i64\nimpl Cv<LI> for P { fn cv(self) -> i64 { return self.v } }\n",
+      });
+      assert.deepEqual(shortCodes(join(b10, "bx.jn")), ["E0115"]);
+
+      const b13 = mk("b13", {
+        "m.jni": "```jenny_decl\nmodule pk.m\npub struct S1 { pub a: i64 }\n```\n",
+        "m.jn": "module pk.m\n",
+        "bx.jni": "```jenny_decl\nmodule pk.bx\nimport pk.m\npub trait Nm { fn nm(self) -> i64 }\n```\n",
+        "bx.jn": "module pk.bx\nimport pk.m\ntype LS = m.S1\nimpl Nm for LS { fn nm(self) -> i64 { return self.a } }\n",
+      });
+      assert.deepEqual(shortCodes(join(b13, "bx.jn")), ["E0115"]);
+
+      // B11 正例：私有别名指向私有类型 → 仍豁免，双端实跑通过
+      const b11 = mk("b11", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Nm { fn nm(self) -> i64 }\npub struct W<T> { pub v: i64 }\npub fn go() -> i64\n```\n",
+        "bx.jn": "module pk.bx\nstruct Q { v: i64 }\ntype LQ = Q\nimpl Nm for W<LQ> { fn nm(self) -> i64 { return self.v } }\npub fn go() -> i64 { return W<Q> { v: 9 }.nm() }\n",
+        "main.jn": "module pk.main\nimport pk.bx.{go}\nfn run() -> i64 { return go() }\n",
+      });
+      assert.deepEqual(shortCodes(join(b11, "main.jn")), []);
+      runDualBackendInt(join(b11, "main.jn"), "run", 9n, b11);
+    });
+  });
+
+  test("15. F7 + X4 + X5 锁：E0104 默认体按 trait 声明身份查（C03/C04a/C05）+ 无依据固有方法豁免已删除", () => {
+    withTmp("jenny-r2a-f7-", (dir) => {
+      const mk = (name: string, files: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(sub, { recursive: true });
+        writeFileSync(join(sub, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+        for (const [k, v] of Object.entries(files)) writeFileSync(join(sub, k), v);
+        return sub;
+      };
+
+      // C03: 同名异源 a.Nm 无默认体，z.Nm 有默认体 → 缺体必报 E0104
+      const c03 = mk("c03", {
+        "a.jni": "```jenny_decl\nmodule pk.a\npub trait Nm { fn nm(self) -> i64 }\n```\n",
+        "a.jn": "module pk.a\n",
+        "z.jni": "```jenny_decl\nmodule pk.z\npub trait Nm { fn nm(self) -> i64 { return 0 } }\n```\n",
+        "z.jn": "module pk.z\n",
+        "bx.jni": "```jenny_decl\nmodule pk.bx\nimport pk.a.{Nm}\npub struct P { pub v: i64 }\nimpl Nm for P { fn nm(self) -> i64 }\n```\n",
+        "bx.jn": "module pk.bx\nfn u() -> i64 { return 1 }\n",
+      });
+      assert.deepEqual(shortCodes(join(c03, "bx.jn")), ["E0104"]);
+
+      // C04a（锁撤回变异 X4）：带默认体的 trait，.jni 显式列出方法、.jn 省略 → 0 诊断
+      const c04a = mk("c04a", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Df { fn f(self) -> i64 { return 7 } }\npub struct P { pub v: i64 }\nimpl Df for P { fn f(self) -> i64 }\n```\n",
+        "bx.jn": "module pk.bx\nfn u() -> i64 { return 1 }\n",
+      });
+      assert.deepEqual(shortCodes(join(c04a, "bx.jn")), []);
+
+      // C05: 泛型 trait 实参含模块限定类型 Cv<m.S1>，默认体豁免不因冒号失效 → 0 诊断
+      const c05 = mk("c05", {
+        "m.jni": "```jenny_decl\nmodule pk.m\npub struct S1 { pub a: i64 }\n```\n",
+        "m.jn": "module pk.m\n",
+        "bx.jni": "```jenny_decl\nmodule pk.bx\nimport pk.m\npub trait Cv<T> { fn f(self) -> i64 { return 7 } }\npub struct P { pub v: i64 }\nimpl Cv<m.S1> for P { fn f(self) -> i64 }\n```\n",
+        "bx.jn": "module pk.bx\nfn u() -> i64 { return 1 }\n",
+      });
+      assert.deepEqual(shortCodes(join(c05, "bx.jn")), []);
+
+      // C09a（R05 §1 规范锁：删除无规范依据的 X5 固有方法豁免后，显式声明 trait impl 方法缺体必报 E0104 + E0317）
+      const c09a = mk("c09a", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub trait Nm { fn nm(self) -> i64 }\npub struct P { pub v: i64 }\nimpl P { pub fn nm(self) -> i64 }\nimpl Nm for P { fn nm(self) -> i64 }\n```\n",
+        "bx.jn": "module pk.bx\nimpl P { pub fn nm(self) -> i64 { return self.v } }\n",
+      });
+      assert.deepEqual(shortCodes(join(c09a, "bx.jn")), ["E0104", "E0317"]);
     });
   });
 

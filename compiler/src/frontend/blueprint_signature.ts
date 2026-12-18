@@ -37,6 +37,7 @@ import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 import {
   buildBoundAliasContextFromFiles,
   expandTypeParamConstraints,
+  typeParamHasMatchingType,
   type BoundAliasContext,
   type ExpandedConstraints,
 } from "../sema/bound_alias.ts";
@@ -61,6 +62,8 @@ export interface SigMismatch {
 export interface BlueprintPairingOptions {
   /** 解析导入路径为目标模块规范键（`pkgModKey`），供 `pub import` 按模块身份比对（R1-2 告知项 #1 / R09） */
   readonly resolveImportModKey?: (path: readonly string[]) => string | null;
+  /** Phase 1b 纯 `.jni` 独立名字解析中已报错（如 E0347）的 `TypeName` 节点集合，避免对未解析类型叠报误导性 E0114（F1） */
+  readonly bpErroredTypes?: ReadonlySet<TypeName>;
 }
 
 export interface BlueprintPairingResult {
@@ -381,8 +384,52 @@ function tpKey(tp: TypeParam, env: Env): string {
   return serExpandedConstraints(expandTypeParamConstraints(tp, env.aliases.boundCtx), env);
 }
 
+function typeHasErrored(t: TypeExpr | null | undefined, errored: ReadonlySet<TypeName> | undefined): boolean {
+  if (t === null || t === undefined || errored === undefined || errored.size === 0) return false;
+  switch (t.kind) {
+    case "TypeName":
+      if (errored.has(t)) return true;
+      for (const sa of t.segArgs) {
+        for (const a of sa) if (typeHasErrored(a, errored)) return true;
+      }
+      return false;
+    case "TypeNullable":
+    case "TypeRef":
+      return typeHasErrored(t.inner, errored);
+    case "TypeArray":
+    case "TypeSlice":
+      return typeHasErrored(t.elem, errored);
+    case "TypeDyn":
+      return typeHasErrored(t.target, errored);
+    case "TypeTuple":
+      return t.items.some((x) => typeHasErrored(x, errored));
+    case "TypeFn":
+      return (
+        t.params.some((p) => typeHasErrored(p, errored)) ||
+        typeHasErrored(t.ret.type, errored) ||
+        errSpecHasErrored(t.ret.error, errored)
+      );
+    case "TypeResult":
+      return typeHasErrored(t.ok, errored) || errSpecHasErrored(t.error, errored);
+    case "TypeConstArg":
+      return false;
+  }
+}
+
+function errSpecHasErrored(e: ErrorSpec | null | undefined, errored: ReadonlySet<TypeName> | undefined): boolean {
+  if (e === null || e === undefined || errored === undefined || errored.size === 0) return false;
+  if (e.kind === "ErrorSingle") return typeHasErrored(e.target, errored);
+  if (e.kind === "ErrorUnion") return e.targets.some((t) => typeHasErrored(t, errored));
+  return false;
+}
+
+function tpHasErrored(tp: TypeParam, errored: ReadonlySet<TypeName> | undefined): boolean {
+  if (errored === undefined || errored.size === 0) return false;
+  return typeParamHasMatchingType(tp, (t) => typeHasErrored(t, errored));
+}
+
 /** 配对 impl 块的类型形参 / 常量形参 / 包形参一致性差异（Q1=A 逐位同名、台账 D263、设计卡 FC-1） */
-function implTypeParamDiffs(bpBlk: ImplBlockInfo, imBlk: ImplBlockInfo): string[] {
+function implTypeParamDiffs(bpBlk: ImplBlockInfo, imBlk: ImplBlockInfo, bpErroredTypes?: ReadonlySet<TypeName>): string[] {
   const out: string[] = [];
   const bTps = bpBlk.decl.typeParams;
   const mTps = imBlk.decl.typeParams;
@@ -394,8 +441,10 @@ function implTypeParamDiffs(bpBlk: ImplBlockInfo, imBlk: ImplBlockInfo): string[
       if (tp.name !== mp.name) {
         out.push(`第 ${i + 1} 个类型形参 / 常量形参的名字：.jni \`${tp.name}\`，.jn \`${mp.name}\`（R05 §1 Q1=A 须严格同名）`);
       }
-      const a = tpKey(tp, bpBlk.env), b = tpKey(mp, imBlk.env);
-      if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+      if (!tpHasErrored(tp, bpErroredTypes)) {
+        const a = tpKey(tp, bpBlk.env), b = tpKey(mp, imBlk.env);
+        if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+      }
     });
   }
   return out;
@@ -445,6 +494,7 @@ function fnDiffs(
   im: FnEntry,
   aliases: AliasIndex,
   bpIdx?: DeclIndex,
+  bpErroredTypes?: ReadonlySet<TypeName>,
 ): { readonly diffs: string[]; readonly structuralMismatch: boolean } {
   const out: string[] = [];
   let structuralMismatch = false;
@@ -486,10 +536,12 @@ function fnDiffs(
         out.push(`第 ${i + 1} 个类型形参 / 常量形参的名字：.jni \`${tp.name}\`，.jn \`${mp.name}\`（R05 §1 Q1=A 须严格同名）`);
         structuralMismatch = true;
       }
-      const a = tpKey(tp, be), b = tpKey(mp, ie);
-      if (a !== b) {
-        out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
-        structuralMismatch = true;
+      if (!tpHasErrored(tp, bpErroredTypes)) {
+        const a = tpKey(tp, be), b = tpKey(mp, ie);
+        if (a !== b) {
+          out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+          structuralMismatch = true;
+        }
       }
     });
   }
@@ -517,10 +569,12 @@ function fnDiffs(
         out.push(`形参 \`${p.name}\` 的模态：.jni \`${paramMode(p)}\`，.jn \`${paramMode(q)}\``);
         structuralMismatch = true;
       }
-      const pt = p.type === null ? "" : ser(p.type, be), qt = q.type === null ? "" : ser(q.type, ie);
-      if (pt !== qt) {
-        out.push(`形参 \`${p.name}\` 的类型：.jni \`${p.type === null ? "无" : printType(p.type)}\`，.jn \`${q.type === null ? "无" : printType(q.type)}\``);
-        structuralMismatch = true;
+      if (!typeHasErrored(p.type, bpErroredTypes)) {
+        const pt = p.type === null ? "" : ser(p.type, be), qt = q.type === null ? "" : ser(q.type, ie);
+        if (pt !== qt) {
+          out.push(`形参 \`${p.name}\` 的类型：.jni \`${p.type === null ? "无" : printType(p.type)}\`，.jn \`${q.type === null ? "无" : printType(q.type)}\``);
+          structuralMismatch = true;
+        }
       }
     });
   }
@@ -532,27 +586,31 @@ function fnDiffs(
       out.push(`可变参数的名字：.jni \`${bf.variadic.name}\`，.jn \`${mf.variadic.name}\`（R05 §1 Q3=A）`);
       structuralMismatch = true;
     }
-    if (ser(bf.variadic.type, be) !== ser(mf.variadic.type, ie)) {
+    if (!typeHasErrored(bf.variadic.type, bpErroredTypes) && ser(bf.variadic.type, be) !== ser(mf.variadic.type, ie)) {
       out.push(`可变参数的类型：.jni \`${printType(bf.variadic.type)}\`，.jn \`${printType(mf.variadic.type)}\``);
       structuralMismatch = true;
     }
   }
   // 返回类型与错误域（省略返回类型等同 void）
   const VOID = "void";
-  const bRet = bf.ret === null ? VOID : ser(bf.ret.type, be), mRet = mf.ret === null ? VOID : ser(mf.ret.type, ie);
-  if (bRet !== mRet) {
-    out.push(`返回类型：.jni \`${printRet(bf)}\`，.jn \`${printRet(mf)}\``);
-    structuralMismatch = true;
+  if (!typeHasErrored(bf.ret?.type, bpErroredTypes)) {
+    const bRet = bf.ret === null ? VOID : ser(bf.ret.type, be), mRet = mf.ret === null ? VOID : ser(mf.ret.type, ie);
+    if (bRet !== mRet) {
+      out.push(`返回类型：.jni \`${printRet(bf)}\`，.jn \`${printRet(mf)}\``);
+      structuralMismatch = true;
+    }
   }
-  const bErr = errKey(bf.ret?.error ?? null, be), mErr = errKey(mf.ret?.error ?? null, ie);
-  if (bErr !== mErr) {
-    out.push(`错误域：.jni \`${printErr(bf.ret?.error ?? null)}\`，.jn \`${printErr(mf.ret?.error ?? null)}\``);
-    structuralMismatch = true;
+  if (!errSpecHasErrored(bf.ret?.error, bpErroredTypes)) {
+    const bErr = errKey(bf.ret?.error ?? null, be), mErr = errKey(mf.ret?.error ?? null, ie);
+    if (bErr !== mErr) {
+      out.push(`错误域：.jni \`${printErr(bf.ret?.error ?? null)}\`，.jn \`${printErr(mf.ret?.error ?? null)}\``);
+      structuralMismatch = true;
+    }
   }
   return { diffs: out, structuralMismatch };
 }
 
-/** 递归检查类型表达式（展开本地类型别名后）是否引用了 `.jn` 模块私有类型（决策 Q1=A 事项一豁免边界） */
+/** 递归检查类型表达式（先展开普通类型别名，私有别名本身不算私有类型）是否引用了 `.jn` 模块私有类型（决策 Q1=A 事项一豁免边界） */
 function typeMentionsPrivateDecl(
   t: TypeExpr,
   aliases: AliasIndex,
@@ -563,20 +621,28 @@ function typeMentionsPrivateDecl(
   switch (t.kind) {
     case "TypeName": {
       const dk = t.declKey;
-      if (dk !== undefined && privKeys.has(dk)) return true;
-      if (dk === undefined && t.path.length === 1 && privNames.has(t.path[0]!)) return true;
-      for (const args of t.segArgs) {
-        for (const a of args) {
-          if (typeMentionsPrivateDecl(a, aliases, privKeys, privNames, seen)) return true;
-        }
-      }
+      const segs = dk !== undefined ? (t.declSegs ?? t.path.length) : t.path.length;
+      const hostArgs = t.segArgs[segs - 1] ?? [];
       const alias =
         (dk !== undefined ? aliases.byKey.get(dk) : undefined) ??
         (t.path.length === 1 && dk === undefined ? aliases.byName.get(t.path[0]!) : undefined);
       const seenKey = dk ?? t.path.join(".");
       if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1) {
         const nextSeen = new Set([...seen, seenKey]);
-        if (typeMentionsPrivateDecl(alias.targets[0]!, aliases, privKeys, privNames, nextSeen)) return true;
+        if (alias.typeParams.length === 0) {
+          return typeMentionsPrivateDecl(alias.targets[0]!, aliases, privKeys, privNames, nextSeen);
+        }
+        if (alias.typeParams.length === hostArgs.length) {
+          const subTarget = substTypeParamsStatic(alias.targets[0]!, alias.typeParams, hostArgs);
+          return typeMentionsPrivateDecl(subTarget, aliases, privKeys, privNames, nextSeen);
+        }
+      }
+      if (dk !== undefined && privKeys.has(dk)) return true;
+      if (dk === undefined && t.path.length === 1 && privNames.has(t.path[0]!)) return true;
+      for (const args of t.segArgs) {
+        for (const a of args) {
+          if (typeMentionsPrivateDecl(a, aliases, privKeys, privNames, seen)) return true;
+        }
       }
       return false;
     }
@@ -655,7 +721,7 @@ export function checkBlueprintPairing(
       }
       const tpDs: string[] = [];
       for (const bpBlk of matchedBpBlocks) {
-        for (const d of implTypeParamDiffs(bpBlk, imBlk)) {
+        for (const d of implTypeParamDiffs(bpBlk, imBlk, opts.bpErroredTypes)) {
           if (!tpDs.includes(d)) tpDs.push(d);
         }
       }
@@ -689,7 +755,7 @@ export function checkBlueprintPairing(
     if (b.fn.vis !== "pub" && b.fn.vis !== "pkg" && !b.isTraitImpl && !isInherentDrop) continue;
     const m = imFns.get(key);
     if (m === undefined || m.fn.body === null) continue;
-    const { diffs: ds, structuralMismatch } = fnDiffs(b, m, aliases, bpIdx);
+    const { diffs: ds, structuralMismatch } = fnDiffs(b, m, aliases, bpIdx, opts.bpErroredTypes);
     if (ds.length === 0) continue;
     if (structuralMismatch) poisonedImFns.add(m.fn);
     const name = m.implLabel !== null ? `${m.implLabel}.${m.fn.name}` : m.fn.name;
@@ -758,7 +824,7 @@ export function checkBlueprintPairing(
     }
   }
 
-  // 收集 .jn 模块内私有类型与私有 Trait（用于 Q8 + 决策 Q1=A 事项一豁免判定）
+  // 收集 .jn 模块内私有名义类型与私有 Trait（用于 Q8 + 决策 Q1=A 事项一豁免判定；私有 TypeAliasDecl 本身不算私有类型，须按展开结果判断）
   const imModKey = moduleKeyOf(im);
   const imPrivateTypeKeys = new Set<string>();
   const imPrivateTypeNames = new Set<string>();
@@ -766,7 +832,7 @@ export function checkBlueprintPairing(
   const imPrivateTraitNames = new Set<string>();
   for (const it of im.items as readonly TopDecl[]) {
     if (
-      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TypeAliasDecl") &&
+      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") &&
       it.vis === null &&
       !bpNonBodyDecls.has(it.name)
     ) {

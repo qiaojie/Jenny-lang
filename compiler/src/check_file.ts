@@ -518,7 +518,7 @@ function runFrontendCore(
       // 当 entryCanonical 就绪时使用 Phase 1/2c 已定戳的 `pkg.entry.bpFile`/`implFile`，确保跨模块别名与限定类型经 declKey 精确配对
       const extraCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
       if (entryCanonical !== null && pkg.entry?.bpFile != null && pkg.entry?.implFile != null) {
-        for (const d of checkMissingImpls([pkg.entry.bpFile], [pkg.entry.implFile], extraCores)) {
+        for (const d of checkMissingImpls([pkg.entry.bpFile], [pkg.entry.implFile], extraCores, entryCanonical.bpErroredTypes)) {
           const fileSp = d.span;
           const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
           if (seen.has(key)) continue;

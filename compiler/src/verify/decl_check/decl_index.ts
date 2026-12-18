@@ -527,9 +527,11 @@ export function buildIndex(
         // P-24 IT-1(b)/IT-3：目标里的名字必须是已声明的 impl 形参或可见类型——
         // 撤销隐式绑定（`impl Gb<T>` 未声明 T 不再是 `impl<T> Gb<T>` 简写，报 E0516）；
         // impl<…> 声明了未在目标出现的形参，或目标含关联类型投影 → malformed
-        let malformed: string | null = implicit.size > 0
-          ? `目标含未声明的形参名 \`${[...implicit].join("、")}\`（须写在 impl<…> 中，P-24 IT-1(b)）`
-          : null;
+        let malformed: string | null = d.bpTargetUnresolved === true
+          ? `impl 目标类型未在 .jni 蓝图声明（P-24 IT-1(b)）`
+          : implicit.size > 0
+            ? `目标含未声明的形参名 \`${[...implicit].join("、")}\`（须写在 impl<…> 中，P-24 IT-1(b)）`
+            : null;
         {
           const used = new Set<string>();
           const walkP = (p: ImplPat): void => {

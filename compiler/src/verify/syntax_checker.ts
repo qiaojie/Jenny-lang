@@ -10,10 +10,13 @@
 // ============================================================================
 
 import {
+  declKeyOf,
+  moduleKeyOf,
   NON_CHILD_KEYS,
   type ImplDecl as CoreImplDecl,
   type ModuleFile as CoreModuleFile,
   type TypeAliasDecl as CoreTypeAliasDecl,
+  type TypeExpr as CoreTypeExpr,
   type TypeName as CoreTypeName,
 } from "../core/ast.ts";
 import { coreOf } from "../core/lower.ts";
@@ -40,13 +43,53 @@ export interface FnFact {
   readonly vis: "pub" | "pkg" | null;
   readonly inTrait: boolean;
   readonly inTraitImpl: boolean;
-  readonly inherentKey: string | null;
-  readonly traitKey: string | null;
+  /** trait 声明或 trait impl 目标 trait 的规范声明身份（`declKey`，按声明身份查默认体，F7） */
+  readonly traitDeclKey: string | null;
+  /** 配对 `.jni` 中该 impl 块的目标或 trait 本身在纯 `.jni` 名字解析阶段已报 E0347，跳过叠报 E0104（F1） */
+  readonly hasErroredImplType: boolean;
   readonly hasBody: boolean;
   readonly hasEnsures: boolean;
   readonly mutSelf: boolean;
   readonly mutatesField: boolean;
   readonly span: SourceSpan;
+}
+
+function coreTypeHasErrored(t: CoreTypeExpr | null | undefined, errored: ReadonlySet<CoreTypeName> | undefined): boolean {
+  if (t === null || t === undefined || errored === undefined || errored.size === 0) return false;
+  switch (t.kind) {
+    case "TypeName":
+      if (errored.has(t)) return true;
+      for (const sa of t.segArgs) {
+        for (const a of sa) if (coreTypeHasErrored(a, errored)) return true;
+      }
+      return false;
+    case "TypeNullable":
+    case "TypeRef":
+      return coreTypeHasErrored(t.inner, errored);
+    case "TypeArray":
+    case "TypeSlice":
+      return coreTypeHasErrored(t.elem, errored);
+    case "TypeDyn":
+      return coreTypeHasErrored(t.target, errored);
+    case "TypeTuple":
+      return t.items.some((x) => coreTypeHasErrored(x, errored));
+    case "TypeFn":
+      return t.params.some((p) => coreTypeHasErrored(p, errored)) || coreTypeHasErrored(t.ret.type, errored);
+    case "TypeResult":
+      return coreTypeHasErrored(t.ok, errored);
+    case "TypeConstArg":
+      return false;
+  }
+}
+
+function traitDeclIdentity(modKey: string, traitName: string): string {
+  return modKey !== "" && modKey !== "<main>" ? declKeyOf(modKey, traitName) : traitName;
+}
+
+function traitTargetIdentity(target: CoreTypeName, keyFn?: (t: CoreTypeName) => string): string {
+  if (target.declKey !== undefined) return target.declKey;
+  if (keyFn !== undefined) return keyFn(target);
+  return target.path.join(".");
 }
 
 /** P-24 / D513：蓝图/实现配对按 impl 实体（声明身份 + 别名展开 + 形参位置归一 + 无歧义模态与错误域），禁止回退源码文字 implEntityKey（设计卡 FC-5） */
@@ -102,8 +145,8 @@ function factOf(
   displayOwner: string | null,
   inTrait: boolean,
   inTraitImpl = false,
-  inherentKey: string | null = null,
-  traitKey: string | null = null,
+  traitDeclKey: string | null = null,
+  hasErroredImplType = false,
 ): FnFact {
   return {
     key: fnKey(owner, fn.name),
@@ -112,8 +155,8 @@ function factOf(
     vis: fn.vis,
     inTrait,
     inTraitImpl,
-    inherentKey,
-    traitKey,
+    traitDeclKey,
+    hasErroredImplType,
     hasBody: fn.body !== null,
     hasEnsures: fn.contracts.some((c) => c.kind === "EnsuresClause"),
     mutSelf: fn.params.some((p) => p.isSelf && p.mode === "mut"),
@@ -126,9 +169,11 @@ export function indexFns(
   file: ModuleFile,
   typeAliases?: ReadonlyMap<string, CoreTypeAliasDecl>,
   keyFn?: (t: CoreTypeName) => string,
+  erroredTypes?: ReadonlySet<CoreTypeName>,
 ): FnFact[] {
   const out: FnFact[] = [];
   const coreFile = coreOf(file);
+  const modKey = moduleKeyOf(coreFile);
   for (let i = 0; i < file.items.length; i += 1) {
     const item = file.items[i]!;
     if (item.kind === "FnDecl") out.push(factOf(item, null, null, false));
@@ -138,17 +183,19 @@ export function indexFns(
       const owner = implOwner(item, coreImpl, typeAliases, keyFn);
       const displayOwner = implEntityKey(item);
       const isTraitImpl = item.forType !== null;
-      const barIdx = owner.indexOf("|");
-      const inherentKey = isTraitImpl && barIdx >= 0 ? owner.slice(barIdx) : null;
-      const traitKey = isTraitImpl && barIdx > 0 ? owner.slice(0, barIdx) : null;
+      const traitDeclKey = isTraitImpl && coreImpl !== null ? traitTargetIdentity(coreImpl.target, keyFn) : null;
+      const hasErroredImplType =
+        coreImpl !== null &&
+        (coreTypeHasErrored(coreImpl.target, erroredTypes) || coreTypeHasErrored(coreImpl.forType, erroredTypes));
       for (const m of item.members) {
-        if (m.kind === "FnDecl") out.push(factOf(m, owner, displayOwner, false, isTraitImpl, inherentKey, traitKey));
+        if (m.kind === "FnDecl") out.push(factOf(m, owner, displayOwner, false, isTraitImpl, traitDeclKey, hasErroredImplType));
       }
     } else if (item.kind === "TraitDecl") {
       const cItem = coreFile.items[i];
       const trName = cItem !== undefined && cItem.kind === "TraitDecl" ? cItem.name : item.name;
+      const trDeclKey = traitDeclIdentity(modKey, trName);
       for (const m of item.members) {
-        if (m.kind === "FnDecl") out.push(factOf(m, trName, item.name, true));
+        if (m.kind === "FnDecl") out.push(factOf(m, trDeclKey, item.name, true, false, trDeclKey));
       }
     }
   }
@@ -212,11 +259,12 @@ export function checkMissingEnsures(
   return out;
 }
 
-/** 蓝图对外函数（pub/pkg 函数与方法、无修饰符固有 fn drop、显式声明的 trait impl 方法）在实现文件里没有同键函数体报 E0104（决策 Q1=A 事项二；空块盖章与由默认体/固有方法覆盖的不报）。 */
+/** 蓝图对外函数（pub/pkg 函数与方法、无修饰符固有 fn drop、显式声明的 trait impl 方法）在实现文件里没有同键函数体报 E0104（决策 Q1=A 事项二；仅空块盖章与按声明身份匹配的 trait 默认方法体豁免）。 */
 export function checkMissingImpls(
   blueprints: readonly ModuleFile[],
   impls: readonly ModuleFile[],
   extraModules: readonly CoreModuleFile[] = [],
+  bpErroredTypes?: ReadonlySet<CoreTypeName>,
 ): SemaDiagnostic[] {
   const pairedCores = [...blueprints.map(coreOf), ...impls.map(coreOf)];
   const aliases = collectPairTypeAliases([...pairedCores, ...extraModules]);
@@ -225,14 +273,16 @@ export function checkMissingImpls(
   const traitDefaults = new Set<string>();
   for (const file of [...blueprints, ...impls]) {
     for (const f of indexFns(file, aliases, keyFn)) {
-      if (f.inTrait && f.hasBody) traitDefaults.add(f.key);
+      if (f.inTrait && f.hasBody && f.traitDeclKey !== null) traitDefaults.add(`${f.traitDeclKey}.${f.fnName}`);
     }
   }
   for (const cm of extraModules) {
+    const modKey = moduleKeyOf(cm);
     for (const it of cm.items) {
       if (it.kind !== "TraitDecl") continue;
+      const trDeclKey = traitDeclIdentity(modKey, it.name);
       for (const m of it.members) {
-        if (m.kind === "FnDecl" && m.body !== null) traitDefaults.add(`${it.name}.${m.name}`);
+        if (m.kind === "FnDecl" && m.body !== null) traitDefaults.add(`${trDeclKey}.${m.name}`);
       }
     }
   }
@@ -244,18 +294,16 @@ export function checkMissingImpls(
   const out: SemaDiagnostic[] = [];
   const seen = new Set<string>();
   for (const file of blueprints) {
-    for (const f of indexFns(file, aliases, keyFn)) {
-      if (f.inTrait || seen.has(f.key)) continue;
+    for (const f of indexFns(file, aliases, keyFn, bpErroredTypes)) {
+      if (f.inTrait || f.hasErroredImplType || seen.has(f.key)) continue;
       const isInherentDrop = !f.inTraitImpl && f.fnName === "drop";
       const required = f.vis === "pub" || f.vis === "pkg" || isInherentDrop || f.inTraitImpl;
       if (!required) continue;
       seen.add(f.key);
       if (have.has(f.key)) continue;
-      // 决策 Q1=A 事项二：trait impl 方法若由固有方法覆盖或 trait 默认方法体提供则不报 E0104
-      if (f.inTraitImpl) {
-        if (f.inherentKey !== null && have.has(fnKey(f.inherentKey, f.fnName))) continue;
-        const trBare = f.traitKey !== null ? (f.traitKey.includes(":") ? f.traitKey.slice(f.traitKey.lastIndexOf(":") + 1) : f.traitKey).replace(/<.*$/, "") : null;
-        if (trBare !== null && traitDefaults.has(`${trBare}.${f.fnName}`)) continue;
+      // 决策 Q1=A 事项二 / F7：trait impl 方法若由同声明身份的 trait 默认方法体提供则不报 E0104（按 R05 §1 仅豁免空块盖章与默认方法体，删除无规范依据的固有方法豁免）
+      if (f.inTraitImpl && f.traitDeclKey !== null && traitDefaults.has(`${f.traitDeclKey}.${f.fnName}`)) {
+        continue;
       }
       const visPrefix = f.vis !== null ? `${f.vis} ` : "";
       out.push({

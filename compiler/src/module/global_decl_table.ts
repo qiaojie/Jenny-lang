@@ -19,6 +19,7 @@ import {
   type ModuleFile as CoreModuleFile,
   type TopDecl as CoreTopDecl,
   type TypeAliasDecl as CoreTypeAliasDecl,
+  type TypeName as CoreTypeName,
 } from "../core/ast.ts";
 import { coreOf } from "../core/lower.ts";
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, type BoundAliasContext } from "../sema/bound_alias.ts";
@@ -26,7 +27,7 @@ import { BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { canonicalImplPairKey } from "../sema/type_subst.ts";
 import type { PkgBuildConfig } from "../sema/target_config.ts";
 import type { PackageScope } from "../resolve/module_paths.ts";
-import { resolveModule } from "../resolve/resolver.ts";
+import { resolveModule, type ResolveDiagnostic } from "../resolve/resolver.ts";
 import type {
   ImplVisibilityFilter,
   ImportEdge,
@@ -113,6 +114,10 @@ export interface GlobalDeclTable {
   readonly implIndex: GlobalImplIndex;
   readonly implFilterFor: (modKey: string) => ImplVisibilityFilter;
   readonly pkgGrants: ReadonlyMap<PkgId, PkgGrantInfo>;
+  /** Phase 1b 纯 `.jni` 独立名字解析诊断（`modKey` → 诊断列表，绝不借用 `.jn` 私有名字/私有导入，F1） */
+  readonly bpResolveDiags: ReadonlyMap<string, readonly ResolveDiagnostic[]>;
+  /** Phase 1b 纯 `.jni` 独立名字解析中已报错的 `TypeName` 节点集合（`modKey` → 节点集） */
+  readonly bpErroredTypes: ReadonlyMap<string, ReadonlySet<CoreTypeName>>;
 }
 
 export interface BuildGlobalDeclTableInput {
@@ -346,12 +351,18 @@ export function buildGlobalDeclTable(
     }
   }
 
-  // Phase 1b：按纯 .jni 作用域对每个 .jni Core AST 统一写 declKey 身份戳
+  // Phase 1b：按纯 .jni 作用域对每个 .jni Core AST 统一写 declKey 身份戳，并收集纯 .jni 独立名字解析诊断（F1）
   const pkgScope = pureJniPackageScope(input.scope, modules, input.resolveImport);
+  const bpResolveDiags = new Map<string, readonly ResolveDiagnostic[]>();
+  const bpErroredTypes = new Map<string, ReadonlySet<CoreTypeName>>();
   for (let i = 0; i < allBpFiles.length; i += 1) {
     const bpFile = allBpFiles[i]!;
+    const modKey = moduleKeyOf(bpFile);
+    const bp = modules.get(modKey);
     const rest = allBpFiles.filter((_, j) => j !== i);
-    resolveModule(bpFile, [], rest, pkgScope, true);
+    const res = resolveModule(bpFile, [], rest, pkgScope, !(bp?.clean ?? true));
+    if (res.diagnostics.length > 0) bpResolveDiags.set(modKey, res.diagnostics);
+    if (res.erroredTypes.size > 0) bpErroredTypes.set(modKey, res.erroredTypes);
   }
 
   // 构建全局只读 declByKey 与 aliases
@@ -382,7 +393,7 @@ export function buildGlobalDeclTable(
     const list: GlobalImplEntry[] = [];
     for (const it of bp.bpFile.items) {
       if (it.kind !== "ImplDecl") continue;
-      const canonicalKey = `${canonicalImplPairKey(it, aliasByKey, keyOf)}${canonImplBoundsSuffix(it, boundCtx)}`;
+      const canonicalKey = `${canonicalImplPairKey(it, aliasByKey, keyOf)}${canonImplBoundsSuffix(it, boundCtx, aliasByKey)}`;
       const entry: GlobalImplEntry = {
         modKey,
         pkgId: bp.pkgId,
@@ -421,6 +432,8 @@ export function buildGlobalDeclTable(
     implIndex,
     implFilterFor,
     pkgGrants: new Map(input.pkgGrants),
+    bpResolveDiags,
+    bpErroredTypes,
   };
 }
 

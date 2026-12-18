@@ -21,23 +21,30 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import type {
-  Block,
-  CallArg,
-  CallExpr,
-  Expr,
-  FnDecl,
-  ModuleFile,
-  Pattern,
-  ResolvedCallee,
-  Stmt,
-  TopDecl,
+import {
+  declKeyOf,
+  keyOf,
+  moduleKeyOf,
+  type Block,
+  type CallArg,
+  type CallExpr,
+  type Expr,
+  type FnDecl,
+  type ImplDecl,
+  type ModuleFile,
+  type Pattern,
+  type ResolvedCallee,
+  type Stmt,
+  type TopDecl,
+  type TypeAliasDecl,
 } from "../core/ast.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
+import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix } from "../sema/bound_alias.ts";
 import { BUILTIN_FUNCS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { identName } from "../sema/type_names.ts";
+import { canonicalImplPairKey } from "../sema/type_subst.ts";
 import { coreOf } from "../core/lower.ts";
 import { packageOf, type LoadedPackage } from "../module/package.ts";
 import type { DeclIndex } from "./decl_check/decl_index.ts";
@@ -176,30 +183,41 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
       effectsByFn.set(fn, tags);
       effectsByPos.set(posKey(fn.span), tags);
     }
-    // R2a：配对模块在 CanonicalModule 上求得的效果集按 `.jn` 节点建键；
-    // 同步桥接到配对 `.jni` `bpFile` 的同源 `FnDecl` 供独立 `jenny_test` 段的 E0801 纯度检查命中（D498/D499 H10）
+    // R2a（F5）：配对模块在 CanonicalModule 上求得的效果集按 `.jn` 节点建键；
+    // 按语义 impl 配对键（声明身份 + 别名展开 + 规范约束）加方法名精确桥接到配对 `.jni` `bpFile` 的同源 `FnDecl`（严禁按裸方法名合并）
     if (pkg !== undefined && pkg !== null) {
+      const globalAliases = pkg.globalDeclTable?.aliases.byKey;
+      const globalBoundCtx = pkg.globalDeclTable?.aliases.boundCtx;
+      const globalBpFiles = pkg.globalDeclTable?.aliases.allBpFiles;
       for (const m of pkg.modules) {
         if (m.bpFile == null || m.canonical === undefined) continue;
         const canonCore = m.canonical.core;
         const bpCore = coreOf(m.bpFile);
+        const aliasMap = new Map<string, TypeAliasDecl>(globalAliases ?? []);
+        for (const f of [bpCore, canonCore]) {
+          const mk = moduleKeyOf(f);
+          for (const it of f.items) {
+            if (it.kind === "TypeAliasDecl") aliasMap.set(declKeyOf(mk, it.name), it);
+          }
+        }
+        const boundCtx =
+          globalBoundCtx !== undefined && !canonCore.items.some((it) => it.kind === "TypeAliasDecl" || it.kind === "TraitDecl")
+            ? globalBoundCtx
+            : buildBoundAliasContextFromFiles([...(globalBpFiles ?? [bpCore]), canonCore]);
+        const implKeyOf = (d: ImplDecl): string =>
+          `${canonicalImplPairKey(d, aliasMap, keyOf)}${canonImplBoundsSuffix(d, boundCtx, aliasMap)}`;
         const topTags = new Map<string, ReadonlySet<string>>();
-        const implTagsByName = new Map<string, Set<string>>();
+        const implTagsByKey = new Map<string, ReadonlySet<string>>();
         for (const it of canonCore.items) {
           if (it.kind === "FnDecl") {
             const t = effects.sets.get(it);
             if (t !== undefined) topTags.set(it.name, t);
           } else if (it.kind === "ImplDecl") {
+            const ik = implKeyOf(it);
             for (const mem of it.members) {
               if (mem.kind !== "FnDecl") continue;
               const t = effects.sets.get(mem);
-              if (t === undefined || t.size === 0) continue;
-              let acc = implTagsByName.get(mem.name);
-              if (acc === undefined) {
-                acc = new Set();
-                implTagsByName.set(mem.name, acc);
-              }
-              for (const tag of t) acc.add(tag);
+              if (t !== undefined) implTagsByKey.set(`${ik}\u0000${mem.name}`, t);
             }
           }
         }
@@ -211,9 +229,10 @@ export function checkSpecPurity(opts: SpecPurityOptions): SemaDiagnostic[] {
               effectsByPos.set(posKey(it.span), t);
             }
           } else if (it.kind === "ImplDecl") {
+            const ik = implKeyOf(it);
             for (const mem of it.members) {
               if (mem.kind !== "FnDecl") continue;
-              const t = implTagsByName.get(mem.name);
+              const t = implTagsByKey.get(`${ik}\u0000${mem.name}`);
               if (t !== undefined) {
                 effectsByFn.set(mem, t);
                 effectsByPos.set(posKey(mem.span), t);
