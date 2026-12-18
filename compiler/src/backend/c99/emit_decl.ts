@@ -6,6 +6,7 @@
 
 import {
   lastTypeArgs,
+  type CallInst,
   type Expr,
   type FnDecl,
   type TypeExpr,
@@ -904,15 +905,15 @@ export function emitRetainIfShared(ctx: C99CodegenCtx, expr: string, rawTy: Type
   return null;
 }
 
-/** 查找用户手写 trait impl 方法单态化符号 */
+/** 查找用户手写 trait impl 方法单态化符号（核对补充 #8 ②：先精确匹配 traitKey === traitName，再查 mono 合法固有覆盖表，绝不盲吃无关私有固有方法） */
 function findManualTraitMethod(ctx: C99CodegenCtx, traitName: string, methodName: string, concreteTy: TypeExpr): MonoFnInst | null {
   const selfKey = ctx.serializeTypeKey(concreteTy);
   for (const fn of ctx.mono.fns) {
-    if (fn.decl.name === methodName && (fn.traitKey === traitName || fn.traitKey === null) && fn.selfType !== null) {
+    if (fn.decl.name === methodName && fn.traitKey === traitName && fn.selfType !== null) {
       if (ctx.serializeTypeKey(fn.selfType) === selfKey) return fn;
     }
   }
-  return null;
+  return ctx.mono.coveredTraitMethods?.get(`${traitName}|${selfKey}|${methodName}`) ?? null;
 }
 
 /** 按需生成 P-40 v1.1 32 位全雪崩哈希函数 `static uint32_t __jn_hash_<key>(const T* p)` */
@@ -1159,6 +1160,7 @@ export function tryFindMonoOperator(
   rawRecvTy: TypeExpr,
   op: string,
   arity: number,
+  opCall?: CallInst,
 ): MonoFnInst | null {
   let ty = ctx.substType(rawRecvTy);
   if (ty.kind === "TypeRef") {
@@ -1182,6 +1184,10 @@ export function tryFindMonoOperator(
     key = `${ctx.serializeTypeKey(ty)}|${op}|${arity}`;
   } catch {
     return null;
+  }
+  if (opCall?.traitDeclKey !== undefined) {
+    const spec = ctx.mono.operatorFns.get(`${key}|${opCall.traitDeclKey ?? "inh"}`);
+    if (spec !== undefined) return spec;
   }
   return ctx.mono.operatorFns.get(key) ?? null;
 }

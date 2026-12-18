@@ -372,7 +372,10 @@ export function checkTraitImpl(
     // P-06 v2.2：@builtin(builtin_default) 成员禁止由固有同名方法覆盖（由 E0317 重叠检验统一拦截，不叠报 E0511）；
     // 设计卡 FC-R2-1（根治 G1）：完整性检查已由架构不变量 B（纯 .jni 隔离遍）独立负责；主遍对合并后 d.members 中全部实际存在的方法
     // （无论 .jni 是否显式列出、无论 trait 是否有默认体或 @builtin(builtin_default)）一律执行 sigCompat 与里氏契约检查
-    const inherentCand = isBuiltinDefault ? undefined : (inherentProviderFor(idx, mem.name, d.forType!) ?? undefined);
+    const implModKey = idx.implEntities.find((e) => e.decl === d)?.modKey ?? moduleKeyOf(dc.in.file);
+    const inherentCand = isBuiltinDefault
+      ? undefined
+      : (inherentProviderFor(idx, mem.name, d.forType!, implModKey, d.typeParams) ?? undefined);
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name) ?? inherentCand;
     if (cand === undefined && (delegated || mem.body !== null || isBuiltinDefault)) continue; // delegate 合成 / trait 默认体 / @builtin(builtin_default) 兜底：不强制覆盖
     if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!, idx)) {

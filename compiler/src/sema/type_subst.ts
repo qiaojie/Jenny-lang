@@ -7,6 +7,7 @@
 import {
   NON_CHILD_KEYS,
   SYNTAX_MARK_KEYS,
+  inherentMethodCoversTraitImpl,
   lastTypeArgs,
   moduleKeyOf,
   type AssocTypeBinding,
@@ -961,6 +962,48 @@ export function pickMatchingImplDecl<T extends { readonly impl: ImplDecl }>(
     }
   }
   return opts.strictMatch === true ? undefined : (list.length === 1 ? list[0] : list[0]);
+}
+
+/**
+ * Q3=A + R03 §1.5 IT-4(e) 唯一“固有 impl 涵盖 trait impl”判定（含模块/包可见性与单向模式涵盖）：
+ * 1. 先按 `core/ast.ts#inherentMethodCoversTraitImpl` 判模块/包提供者资格；
+ * 2. 再把 `traitImpl` 的目标 `τ` 视作刚性模式（将其泛型形参替换为刚性哨兵，不参与代换），
+ *    用 `matchImplTargetPattern` 判定固有 `impl` 目标模式是否单向涵盖 `τ`（绝不按调用点具体实例类型判断）。
+ */
+export function inherentImplCoversTraitImpl(
+  inherentImpl: ImplDecl,
+  inherentModKey: string,
+  inherentVis: "pub" | "pkg" | null | undefined,
+  traitImpl: ImplDecl,
+  traitImplModKey: string,
+  opts: MatchImplTargetOptions = {},
+): boolean {
+  if (!inherentMethodCoversTraitImpl(inherentModKey, inherentVis, traitImplModKey)) return false;
+  const inhTarget =
+    opts.typeAliases !== undefined && opts.typeAliases.size > 0
+      ? resolveImplTargetType(inherentImpl, opts.typeAliases)
+      : (inherentImpl.forType ?? inherentImpl.target);
+  const trTarget =
+    opts.typeAliases !== undefined && opts.typeAliases.size > 0
+      ? resolveImplTargetType(traitImpl, opts.typeAliases)
+      : (traitImpl.forType ?? traitImpl.target);
+  const inhTps = new Set(inherentImpl.typeParams.map((tp) => tp.name));
+  const rigidTarget =
+    traitImpl.typeParams.length > 0
+      ? substTypeParamsStatic(
+          trTarget,
+          traitImpl.typeParams,
+          traitImpl.typeParams.map((tp) => ({
+            kind: "TypeName" as const,
+            path: [`\0rigid:${tp.name}`],
+            segArgs: [[]],
+            span: tp.span,
+          })),
+          undefined,
+          { substConstArgs: true },
+        )
+      : trTarget;
+  return matchImplTargetPattern(inhTarget, rigidTarget, inhTps, new Map(), opts);
 }
 
 /** 失败关闭异常：具体关联类型投影无法归约（缺失 impl、多 trait 歧义或超跳数/成环），严禁静默退化宿主 */

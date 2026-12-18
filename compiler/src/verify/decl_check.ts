@@ -23,19 +23,21 @@
 // （约束来源按 core/01 §1.1 第④条）。未知名字按 Q4 口径跳过。
 // ============================================================================
 
-import type { ImplDecl, ModuleFile } from "../core/ast.ts";
+import type { ImplDecl, ModuleFile, TypeExpr } from "../core/ast.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 
 import type { DeclRef } from "../resolve/module_paths.ts";
 import type { ImplVisibilityFilter } from "../module/package.ts";
+import { nomName } from "../sema/type_names.ts";
 
-import { E0317, FIX } from "./decl_check/codes.ts";
+import { E0317, E0511, FIX } from "./decl_check/codes.ts";
 import { type ImplEntity, serPat, unifyPat, type ImplProvider } from "./decl_check/impl_pat.ts";
-import { buildIndex, type DeclIndex } from "./decl_check/decl_index.ts";
+import { buildIndex, inherentProviderFor, type DeclIndex } from "./decl_check/decl_index.ts";
 import { createDeclCheckCtx } from "./decl_check/context.ts";
 import { checkAliasCycles, initCtfe, checkConstDecls } from "./decl_check/ctfe.ts";
 import { checkErrorDeclsAndTypeTree } from "./decl_check/bounds.ts";
-import { checkModulePairing, checkVariadicTypeParams, registerNominalTypeIds, checkTopDecls, checkIterFnCallGraph, settleModuleChecks } from "./decl_check/decl_rules.ts";
+import { checkModulePairing, checkVariadicTypeParams, registerNominalTypeIds, checkTopDecls, checkIterFnCallGraph, settleModuleChecks, sigCompat } from "./decl_check/decl_rules.ts";
+import { keyOf } from "./decl_check/type_utils.ts";
 /** S5c-3：已由检查器定型的 Core 文件（取代 sema_notes 的“有没有注解表”判断；gen 的 R7-B4 路径据此决定是否就地定型） */
 export const typedCore: WeakSet<object> = new WeakSet();
 
@@ -46,10 +48,14 @@ export const typedCore: WeakSet<object> = new WeakSet();
  * (b) 同一 trait 头、目标可合一；(a)/(d) 同名成员有两个提供者且目标可合一 → E0317。
  * 同一模块内的重叠由 checkDeclRules 报，这里只报跨模块的对（报在后一个 impl 上）。
  */
-export function checkPackageImplOverlap(files: readonly ModuleFile[]): SemaDiagnostic[] {
+export function checkPackageImplOverlap(
+  files: readonly ModuleFile[],
+  entryFile?: ModuleFile,
+): SemaDiagnostic[] {
   if (files.length < 2) return [];
   const idx = buildIndex(files);
   const fileOf = new Map<ImplDecl, number>();
+  const entryIdx = entryFile !== undefined ? files.indexOf(entryFile) : -1;
   files.forEach((f, i) => {
     for (const it of f.items) if (it.kind === "ImplDecl") fileOf.set(it, i);
   });
@@ -103,6 +109,44 @@ export function checkPackageImplOverlap(files: readonly ModuleFile[]): SemaDiagn
       }
     }
   }
+  // Q3=A（设计卡 FC-R3-3）：同包跨模块 trait impl 被另一模块的固有方法（含私有）覆盖但签名不符时，在 check 阶段直接报 E0511（捕获 S05）；
+  // 入口模块自身已由主遍 checkTraitImpl 检查，此处仅检非入口模块避免重复报码
+  for (const e of ents) {
+    if (e.trait === null || e.decl.forType === null) continue;
+    const fIdx = fileOf.get(e.decl);
+    if (fIdx === undefined || fIdx === entryIdx) continue;
+    const tr = idx.traits.get(e.trait);
+    if (tr === undefined) continue;
+    const ownerT = e.decl.forType;
+    const ownerName = ownerT.kind === "TypeName" ? nomName(ownerT) : keyOf(ownerT);
+    const assoc = new Map<string, TypeExpr>();
+    for (const m of e.decl.members) {
+      if (m.kind === "AssocTypeBinding") assoc.set(m.name, m.bound);
+    }
+    for (const mem of tr.members) {
+      if (mem.kind !== "FnDecl") continue;
+      if (e.decl.members.some((m) => m.kind === "FnDecl" && m.name === mem.name)) continue;
+      const isBuiltinDef =
+        mem.attrs?.some(
+          (a) =>
+            a.name === "builtin" &&
+            a.args.some((arg) => arg.kind === "ident" && arg.text === "builtin_default"),
+        ) === true;
+      if (isBuiltinDef) continue;
+      const inhCand = inherentProviderFor(idx, mem.name, ownerT, e.modKey, e.decl.typeParams);
+      if (inhCand === null) continue;
+      const inhEnt = idx.implEntities.find((h) => h.trait === null && h.decl.members.includes(inhCand));
+      if (inhEnt !== undefined && fileOf.get(inhEnt.decl) === fIdx) continue;
+      if (!sigCompat(mem, inhCand, ownerName, assoc, ownerT, idx)) {
+        out.push({
+          code: E0511,
+          message: `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（同包固有方法覆盖签名不符）`,
+          fixRecipe: FIX[E0511],
+          span: e.decl.span,
+        });
+      }
+    }
+  }
   return out;
 }
 
@@ -118,8 +162,9 @@ export function checkDeclRulesWithIndex(
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
   constFnImplFiles: readonly ModuleFile[] = [],
+  samePkgInherentFiles: readonly ModuleFile[] = [],
 ): { readonly diagnostics: SemaDiagnostic[]; readonly idx: DeclIndex } {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles, samePkgInherentFiles);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);
@@ -155,6 +200,8 @@ export function checkDeclRules(
   targetPtrBytes: 4 | 8 = 8,
   /** S3-Spin-3：跨模块依赖 `.jn` 实现文件列表（仅用于查找 `const fn` 函数体与结构体 `invariant`，不泄漏私有符号到可见表） */
   constFnImplFiles: readonly ModuleFile[] = [],
+  /** Q3=A：同包其他模块的完整核心文件（仅用于 trait impl 固有覆盖判定，绝不暴露私有成员给直接调用） */
+  samePkgInherentFiles: readonly ModuleFile[] = [],
 ): SemaDiagnostic[] {
-  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles).diagnostics;
+  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles, samePkgInherentFiles).diagnostics;
 }

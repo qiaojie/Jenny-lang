@@ -20,7 +20,7 @@ import {
 } from "../../core/ast.ts";
 import { evalLayout, type TypeQueryContext } from "../../sema/type_id.ts";
 import { buildConstIntIndex, makeEvalConstInt } from "../../sema/const_eval.ts";
-import { moduleKeyOf } from "../../core/ast.ts";
+import { inherentMethodCoversTraitImpl, moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, NOMINAL_BUILTIN_TYPES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
@@ -46,6 +46,7 @@ import {
   makeProjTraitLookup,
   reduceTypeWithAssoc,
   resolveImplTargetType,
+  substTypeParamsStatic,
   type AssocReduceContext,
   type ProjTraitLookup,
 } from "../../sema/type_subst.ts";
@@ -90,6 +91,8 @@ export interface DeclIndex {
   readonly onlyEnums: Map<string, EnumDecl>;
   readonly errors: Map<string, ErrorDecl>;
   readonly traits: Map<string, TraitDecl>;
+  /** Q3=A（设计卡 FC-R3-4）：trait 唯一名 → 稳定声明键（declKey，内建 trait 为裸名），免疫跨 nameFiles 的 uname 漂移 */
+  readonly traitDeclKeys: Map<string, string>;
   readonly variants: Map<string, VariantInfo>; // "Owner.V" 与裸 "V"
   readonly fns: Map<string, FnDecl>;
   readonly methods: Map<string, FnDecl>; // "Type.name"；impl Trait for Type 的方法登记在具体类型名下
@@ -98,6 +101,8 @@ export interface DeclIndex {
   readonly customDrops: Set<string>;
   // ---- P-24/R8：impl 实体层（完整目标模式为一等键；上方 head 键仅作遗留兜底）----
   readonly implEntities: ImplEntity[];
+  /** Q3=A（设计卡 FC-R3-2）：同包依赖 `.jn` 私有固有 impl 实体（仅供 inherentCover / inherentProviderFor / borrow_cfg 消费，绝不入 memberCands / memberAll / implConsts） */
+  readonly samePkgPrivateInherents: ImplEntity[];
   readonly memberCands: Map<string, ImplProvider[]>; // "${bucket}.${member}" → 提供者
   readonly memberAll: Map<string, ImplProvider[]>; // member → 全部提供者（重叠判定用）
   readonly opCands: Map<string, ImplProvider[]>; // "${bucket}.${op}.${arity}"
@@ -145,6 +150,7 @@ export function buildIndex(
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
   constFnImplFiles: readonly ModuleFile[] = [],
+  samePkgInherentFiles: readonly ModuleFile[] = [],
 ): DeclIndex {
   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块；
   // 依赖实现定型时传入与被检单元一致的 `nameFiles`（与 borrow_cfg/build.ts 同口径），保证 `inst`/`implId` 唯一名一致
@@ -159,6 +165,7 @@ export function buildIndex(
   const onlyEnums = new Map<string, EnumDecl>();
   const errors = new Map<string, ErrorDecl>();
   const traits = new Map<string, TraitDecl>();
+  const traitDeclKeys = new Map<string, string>();
   const variants = new Map<string, VariantInfo>();
   const fns = new Map<string, FnDecl>();
   const methods = new Map<string, FnDecl>();
@@ -231,6 +238,7 @@ export function buildIndex(
     onlyEnums,
     errors,
     traits,
+    traitDeclKeys,
     variants,
     fns,
     methods,
@@ -238,6 +246,7 @@ export function buildIndex(
     impls,
     customDrops,
     implEntities: [],
+    samePkgPrivateInherents: [],
     memberCands: new Map(),
     memberAll: new Map(),
     opCands: new Map(),
@@ -278,7 +287,10 @@ export function buildIndex(
   }
   for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone", "FmtWrite", "Display", "Debug"] as const) {
     const d = BASE_BUILTIN_INDEX.decls.traits[tName];
-    if (d) idx.traits.set(tName, d as unknown as TraitDecl);
+    if (d) {
+      idx.traits.set(tName, d as unknown as TraitDecl);
+      idx.traitDeclKeys.set(tName, tName);
+    }
   }
   for (const eName of ["Ordering", "FaultCode", "SlotPut"] as const) {
     const d = BASE_BUILTIN_INDEX.decls.enums[eName] as unknown as EnumDecl | undefined;
@@ -332,7 +344,10 @@ export function buildIndex(
           if (!idx.variants.has(v.name)) idx.variants.set(v.name, { owner: d, ownerName: un, ownerDeclKey, variant: v });
         }
       } else if (d.kind === "TraitDecl") {
-        idx.traits.set(U(f, d.name), d);
+        const dk = declKeyOfDecl(modKeyOf(f), d.name);
+        const un = unameOfKey(dk);
+        idx.traits.set(un, d);
+        idx.traitDeclKeys.set(un, dk);
       } else if (d.kind === "FnDecl") {
         // 配对 .jni 蓝图在 files 中位于 .jn 之后：不要用无函数体的蓝图桩覆盖已登记的 .jn 实现体（台账 D127）
         const fnKey = U(f, d.name);
@@ -595,19 +610,81 @@ export function buildIndex(
         });
       }
     }
+    // Q3=A（设计卡 FC-R3-2）：收集同包其他模块 .jn 私有固有 impl（仅用于 trait impl 固有覆盖与签名校验，绝不入 memberCands / memberAll / implConsts）
+    if (samePkgInherentFiles.length > 0) {
+      const visibleImplDecls = new Set<ImplDecl>(idx.implEntities.map((e) => e.decl));
+      const knownHeadPriv = (n: string): boolean =>
+        SCALARS.has(n) || n === "str" || n === "String" || n === "bool" || n === "literal" || n === "void" || n === "never" ||
+        BUILTIN_HOSTS.has(n) || NOMINAL_BUILTIN_TYPES.has(n) ||
+        idx.structs.has(n) || idx.onlyEnums.has(n) || idx.errors.has(n) || idx.typeAliases.has(n) || idx.constDecls.has(n);
+      for (const sf of samePkgInherentFiles) {
+        if (files.includes(sf)) continue;
+        const sfModKey = modKeyOf(sf);
+        for (const d of sf.items) {
+          if (d.kind !== "ImplDecl" || d.forType !== null) continue;
+          if (visibleImplDecls.has(d)) continue;
+          const privFns = d.members.filter((m): m is FnDecl => m.kind === "FnDecl" && (m.vis === null || m.vis === undefined));
+          if (privFns.length === 0) continue;
+          const ownerT = resolveImplTargetType(d, idx.typeAliases);
+          const tpSet = new Set(d.typeParams.map((tp) => tp.name));
+          const implicit = new Set<string>();
+          const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHeadPriv, implicit, targetPtrBytes, neutralEvalConstInt);
+          if (implicit.size > 0) continue;
+          idx.samePkgPrivateInherents.push({
+            id: -(idx.samePkgPrivateInherents.length + 1),
+            decl: d,
+            target,
+            head: patBucket(target),
+            tps: [...d.typeParams.map((tp) => tp.name)],
+            malformed: null,
+            trait: null,
+            forType: ownerT,
+            modKey: sfModKey,
+            boundsSuffix: canonImplBoundsSuffix(d, idx.boundAliasCtx),
+          });
+        }
+      }
+    }
     const pushP = (m: Map<string, ImplProvider[]>, k: string, p: ImplProvider): void => {
       let l = m.get(k);
       if (l === undefined) { l = []; m.set(k, l); }
       l.push(p);
     };
+    const rigidForTypeOf = (e: ImplEntity): TypeExpr =>
+      e.decl.typeParams.length > 0
+        ? substTypeParamsStatic(
+            e.forType,
+            e.decl.typeParams,
+            e.decl.typeParams.map((tp) => ({ kind: "TypeName" as const, path: [`\0rigid:${tp.name}`], segArgs: [[]], span: tp.span })),
+            undefined,
+            { substConstArgs: true },
+          )
+        : e.forType;
+    const samePkgInherentCover = (e: ImplEntity, mem: string): { readonly entity: ImplEntity; readonly fn: FnDecl } | null => {
+      const eModKey = e.modKey ?? "";
+      const rigidT = rigidForTypeOf(e);
+      for (const h of idx.samePkgPrivateInherents) {
+        const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem && (m.vis === null || m.vis === undefined));
+        if (hm === undefined) continue;
+        if (!inherentMethodCoversTraitImpl(h.modKey ?? "", hm.vis, eModKey)) continue;
+        if (matchPat(h.target, rigidT, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes, neutralEvalConstInt)) {
+          return { entity: h, fn: hm };
+        }
+      }
+      return null;
+    };
     const inherentCover = (e: ImplEntity, mem: string): FnDecl | null => {
+      const eModKey = e.modKey ?? "";
+      const rigidT = rigidForTypeOf(e);
       for (const h of idx.implEntities) {
         if (h.trait !== null || h.id === e.id) continue;
         const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
         if (hm === undefined) continue;
-        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes, neutralEvalConstInt)) return hm;
+        if (!inherentMethodCoversTraitImpl(h.modKey ?? "", hm.vis, eModKey)) continue;
+        if (matchPat(h.target, rigidT, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes, neutralEvalConstInt)) return hm;
       }
-      return null;
+      const priv = samePkgInherentCover(e, mem);
+      return priv !== null ? priv.fn : null;
     };
     // 台账 D290 + D320（设计卡 §14.3）：提供者枚举、配对 .jni/.jn 收敛（U1）、trait 默认体织入与
     // explicitEq 汇总统一复用中立单源 sema/user_eq.ts#enumerateImplProviders（回调注入 matchPat inherentCover 保逐位不变）
@@ -645,6 +722,30 @@ export function buildIndex(
         pushP(idx.memberCands, `${e.head}.${p.fn.name}`, prov);
         pushP(idx.memberAll, p.fn.name, prov);
         if (p.op !== null) pushP(idx.opCands, `${e.head}.${p.op}.${p.fn.params.length}`, prov);
+      }
+      // Q3=A（设计卡 FC-R3-2 / 核对补充 #6）：同包私有固有方法覆盖空块 trait impl 时，以 trait impl 自身目标（e.target）
+      // 登记覆盖提供者（绝不以私有泛型固有 impl 目标扩可见范围，保未盖章实例 W<u8>.hid() 仍报 E0339）
+      if (e.trait !== null && idx.samePkgPrivateInherents.length > 0) {
+        const tr = idx.traits.get(e.trait);
+        if (tr !== undefined) {
+          const ownNames = new Set(e.decl.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
+          for (const tm of tr.members) {
+            if (tm.kind !== "FnDecl" || ownNames.has(tm.name)) continue;
+            const isBuiltinDef =
+              tm.attrs?.some(
+                (a) =>
+                  a.name === "builtin" &&
+                  a.args.some((arg) => arg.kind === "ident" && arg.text === "builtin_default"),
+              ) === true;
+            if (isBuiltinDef) continue;
+            const privHit = samePkgInherentCover(e, tm.name);
+            if (privHit === null) continue;
+            const op = operatorOf(privHit.fn, tm);
+            const prov: ImplProvider = { entity: e, fn: privHit.fn, viaDefault: false, coveredByInherent: privHit };
+            pushP(idx.memberCands, `${e.head}.${tm.name}`, prov);
+            if (op !== null) pushP(idx.opCands, `${e.head}.${op}.${privHit.fn.params.length}`, prov);
+          }
+        }
       }
     }
   }
@@ -1058,14 +1159,39 @@ export function resolveAssocChain(
   return r.kind === "ok" ? r.type : null;
 }
 
-/** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
-export function inherentProviderFor(idx: DeclIndex, mem: string, forType: TypeExpr): FnDecl | null {
+/** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法（Q3=A + IT-4(e)：按 traitImplModKey 判同包/跨包资格并把 traitImplTypeParams 视作刚性） */
+export function inherentProviderFor(
+  idx: DeclIndex,
+  mem: string,
+  forType: TypeExpr,
+  traitImplModKey?: string,
+  traitImplTypeParams?: readonly TypeParam[],
+): FnDecl | null {
   const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const rigidT =
+    traitImplTypeParams !== undefined && traitImplTypeParams.length > 0
+      ? substTypeParamsStatic(
+          forType,
+          traitImplTypeParams,
+          traitImplTypeParams.map((tp) => ({ kind: "TypeName" as const, path: [`\0rigid:${tp.name}`], segArgs: [[]], span: tp.span })),
+          undefined,
+          { substConstArgs: true },
+        )
+      : forType;
   for (const h of idx.implEntities) {
     if (h.trait !== null) continue;
     const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
     if (hm === undefined) continue;
-    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases, pb, idx.typeQueryContext.evalConstInt)) return hm;
+    if (traitImplModKey !== undefined && !inherentMethodCoversTraitImpl(h.modKey ?? "", hm.vis, traitImplModKey)) continue;
+    if (matchPat(h.target, rigidT, new Map(), new Set(h.tps), idx.typeAliases, pb, idx.typeQueryContext.evalConstInt)) return hm;
+  }
+  if (traitImplModKey !== undefined) {
+    for (const h of idx.samePkgPrivateInherents) {
+      const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem && (m.vis === null || m.vis === undefined));
+      if (hm === undefined) continue;
+      if (!inherentMethodCoversTraitImpl(h.modKey ?? "", hm.vis, traitImplModKey)) continue;
+      if (matchPat(h.target, rigidT, new Map(), new Set(h.tps), idx.typeAliases, pb, idx.typeQueryContext.evalConstInt)) return hm;
+    }
   }
   return null;
 }

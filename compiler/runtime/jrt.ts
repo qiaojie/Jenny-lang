@@ -15,7 +15,7 @@
 import { BUILTIN_ERRORS_ALL, BUILTIN_PRECONDITIONS, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
 import { lookupBuiltinMethod } from "../src/sema/builtin_index.ts";
 import type { ArenaOpKind } from "../src/core/arena_access.ts";
-import { parseTupleFieldIndex } from "../src/core/ast.ts";
+import { inherentMethodCoversTraitImpl, parseTupleFieldIndex } from "../src/core/ast.ts";
 import { BUILTIN_PRECOND_HOST, type BuiltinPrecondHost } from "../src/core/builtin_precond_hosts.ts";
 import {
   GlobalArenaTable,
@@ -737,6 +737,12 @@ export type RPat =
   | { readonly k: "res"; readonly h: string; readonly o: RPat }
   | { readonly k: "never" };
 
+/** 设计卡 FC-R3-4：运行期方法/算符分派提示（由检查器写入 e.inst.call / e.inst.opCall，jrt 严格按已解析 impl 派发） */
+export interface DispatchHint {
+  readonly modKey?: string;
+  readonly traitKey?: string | null;
+}
+
 /** R8：方法/算符分派的 impl 元数据（emitMethodAndOp 按 impl 实体下发） */
 export interface ImplMeta {
   /** impl 层形参名（__td 序）——匹配环境按此序取 impl 层字典 */
@@ -751,6 +757,14 @@ export interface ImplMeta {
   readonly id?: string;
   /** P-24 §10.8：trait 默认织入的提供者——固有/写明候选先行匹配 */
   readonly viaDefault?: boolean;
+  /** 设计卡 FC-R3-4：impl 声明所在规范模块键（Q3=A 同包/跨包分派隔离） */
+  readonly modKey?: string;
+  /** 设计卡 FC-R3-4：null 表示固有 impl，非空字符串表示 trait 规范声明键 */
+  readonly traitKey?: string | null;
+  /** 设计卡 FC-R3-4：方法可见性（pub / pkg / null） */
+  readonly vis?: "pub" | "pkg" | null;
+  /** 设计卡 FC-R3-3（IT-4(e)）：空块 trait impl 编译期确认被合法固有方法覆盖时的桥接目标 */
+  readonly coverInh?: { readonly modKey: string; readonly implId: string };
 }
 
 export interface AssocDef {
@@ -4301,7 +4315,7 @@ export class Runtime {
    * 按与 Runtime.call 同口径查 recv 上 name 的 self 模态（mut → Reserve，其余 → Read），
    * 找不到方法时立即抛 TypeConfusion 失败关闭，绝不静默跳过守卫。
    */
-  gcEnterMethodGuard(gcRef: Value, recv: Value, name: string, site: string): GcGuardV {
+  gcEnterMethodGuard(gcRef: Value, recv: Value, name: string, site: string, hint?: DispatchHint): GcGuardV {
     const v0 = this.val(recv, site);
     if (v0 === null) {
       if (name === "take") return this.gcEnterGuard(gcRef, "Reserve", site);
@@ -4328,7 +4342,7 @@ export class Runtime {
     const base = this.deref(v0, site);
     const node = this.recvNode(base);
     const sel = node !== null && !(name === "format" && this.errors.has(node.head))
-      ? this.selectMethodForNode(node, name)
+      ? this.selectMethodForNode(node, name, hint)
       : null;
     if (sel !== null) {
       return this.gcEnterGuard(gcRef, sel.m.self === "mut" ? "Reserve" : "Read", site);
@@ -4390,7 +4404,7 @@ export class Runtime {
   }
 
   /** 经 gc 路径的下标写 `g[i] = rhs` / `g.items[i] = rhs`（自定义 @operator("[]=") 走 Write 守卫，内建走写检查点 + 回滚） */
-  gcIndexSet(gcRef: Value, containerLoc: Loc, idx: Value, rhsTmp: Loc, unchk: boolean, site: string): void {
+  gcIndexSet(gcRef: Value, containerLoc: Loc, idx: Value, rhsTmp: Loc, unchk: boolean, site: string, hint?: DispatchHint): void {
     const d = this.gcRefVal(gcRef, site);
     const base = this.deref(this.val(containerLoc, site), site);
     if (
@@ -4400,7 +4414,7 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base));
+      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base), hint);
       if (opSel !== null) {
         let g: GcGuardV;
         try {
@@ -4412,7 +4426,7 @@ export class Runtime {
         try {
           const rv = this.take(rhsTmp, site);
           this.unlinkCellGcRoot(rhsTmp.cell, site);
-          this.indexSet(containerLoc, idx, rv, unchk, site);
+          this.indexSet(containerLoc, idx, rv, unchk, site, hint);
         } finally {
           gcExitGuard(this.gcHost, g, site);
         }
@@ -4427,11 +4441,11 @@ export class Runtime {
     }
     const rv = this.take(rhsTmp, site);
     this.unlinkCellGcRoot(rhsTmp.cell, site);
-    this.indexSet(containerLoc, idx, rv, unchk, site);
+    this.indexSet(containerLoc, idx, rv, unchk, site, hint);
   }
 
   /** 经 gc 路径的复合赋值 `g.f op= rhs` / `*g op= rhs`（core/02 §3.1 #7：先算新值，再过 KB 写检查点并失败回滚，再写） */
-  gcCompoundAssign(gcRef: Value, binOp: string, loc: Loc, rhs0: Value, site: string): void {
+  gcCompoundAssign(gcRef: Value, binOp: string, loc: Loc, rhs0: Value, site: string, hint?: DispatchHint): void {
     const d = this.gcRefVal(gcRef, site);
     const cur = this.lread(loc, site);
     const base = this.deref(cur, site);
@@ -4442,12 +4456,12 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(base.t)?.get(`${binOp}#2`), this.recvNode(base));
+      const opSel = this.selectDef(this.operators.get(base.t)?.get(`${binOp}#2`), this.recvNode(base), hint);
       if (opSel !== null) {
         const opDef = opSel.m;
         if (opDef.self === "own") {
           gcWriteCheck(this.gcHost, d, site);
-          this.compoundAssign(binOp, loc, false, rhs0, site);
+          this.compoundAssign(binOp, loc, false, rhs0, site, hint);
           return;
         }
         const opLead = this.leadOf(opDef, opSel.env, undefined, opSel.node);
@@ -6918,7 +6932,7 @@ export class Runtime {
     // 2. 用户 impl Display for T：优先分派用户 fmt_display
     const node = this.recvNode(base);
     if (node !== null) {
-      const sel = this.selectMethodForNode(node, "fmt_display");
+      const sel = this.selectMethodForNode(node, "fmt_display", { traitKey: "Display" });
       if (sel !== null) {
         const res = this.call(val, "fmt_display", [out], site, effHint);
         if (!isRes(res)) throw new TypeConfusion(`jrt：Display.fmt_display 期望返回 Result，得到 ${describe(res)} @${site}`);
@@ -6950,7 +6964,7 @@ export class Runtime {
       const baseCheck = (isBox(rawV) || isGcRef(rawV) || isGuard(rawV)) ? null : rawV;
       if (baseCheck !== null && typeof baseCheck === "object" && "k" in baseCheck && (baseCheck.k === "rec" || baseCheck.k === "enum") && baseCheck.t !== "[]" && !this.errors.has(baseCheck.t)) {
         const node = this.recvNode(baseCheck);
-        const sel = node !== null ? this.selectMethodForNode(node, "fmt_debug") : null;
+        const sel = node !== null ? this.selectMethodForNode(node, "fmt_debug", { traitKey: "Debug" }) : null;
         if (sel !== null) {
           const res = this.call(val, "fmt_debug", [out], site);
           if (!isRes(res)) throw new TypeConfusion(`jrt：Debug.fmt_debug 期望返回 Result，得到 ${describe(res)} @${site}`);
@@ -8648,11 +8662,11 @@ export class Runtime {
     return isLoc(arg) ? arg : this.tmp(arg, site);
   }
 
-  binop(op: string, a0: Value, b0: Value, site: string): Value {
+  binop(op: string, a0: Value, b0: Value, site: string, hint?: DispatchHint): Value {
     const a = this.deref(this.val(a0, site), site);
     const b = this.deref(this.val(b0, site), site);
-    if (op === "==") return this.eq(a0, b0, site);
-    if (op === "!=") return !this.eq(a0, b0, site);
+    if (op === "==") return this.eq(a0, b0, site, hint);
+    if (op === "!=") return !this.eq(a0, b0, site, hint);
     const baseA = a;
     if (
       baseA !== null &&
@@ -8661,7 +8675,7 @@ export class Runtime {
       (baseA.k === "rec" || baseA.k === "enum") &&
       baseA.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(baseA.t)?.get(`${op}#2`), this.recvNode(baseA));
+      const opSel = this.selectDef(this.operators.get(baseA.t)?.get(`${op}#2`), this.recvNode(baseA), hint);
       if (opSel !== null) {
         const { m: opDef, env } = opSel;
         const selfArg = this.prepOpSelf(opDef, a0, site);
@@ -8669,11 +8683,12 @@ export class Runtime {
         return opDef.fn(...this.leadOf(opDef, env, undefined, opSel.node), selfArg, rhsArg);
       }
       if (op === "<" || op === "<=" || op === ">" || op === ">=") {
-        const cmpMethod = (this.methods.get(baseA.t)?.get("cmp")?.length ?? 0) > 0;
+        const aNode = this.recvNode(baseA);
+        const cmpMethod = aNode !== null && this.selectMethodForNode(aNode, "cmp", { traitKey: "Ord" }) !== null;
         if (cmpMethod) {
           const selfArg = isLoc(a0) ? a0 : this.tmp(a0, site);
           const rhsArg = isLoc(b0) ? b0 : this.tmp(b0, site);
-          const ord = this.call(selfArg, "cmp", [rhsArg], site);
+          const ord = this.call(selfArg, "cmp", [rhsArg], site, undefined, undefined, false, { traitKey: "Ord" });
           if (ord !== null && typeof ord === "object" && "k" in ord && ord.k === "enum" && ord.t === "Ordering") {
             if (op === "<") return ord.v === "Less";
             if (op === "<=") return ord.v === "Less" || ord.v === "Equal";
@@ -8772,7 +8787,7 @@ export class Runtime {
     throw new TypeConfusion(`jrt：不支持的运算 ${describe(a)} ${op} ${describe(b)} @${site}`);
   }
 
-  unop(op: string, a0: Value, site: string): Value {
+  unop(op: string, a0: Value, site: string, hint?: DispatchHint): Value {
     const a = this.deref(this.val(a0, site), site);
     const baseA = a;
     if (
@@ -8782,7 +8797,7 @@ export class Runtime {
       (baseA.k === "rec" || baseA.k === "enum") &&
       baseA.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(baseA.t)?.get(`${op}#1`), this.recvNode(baseA));
+      const opSel = this.selectDef(this.operators.get(baseA.t)?.get(`${op}#1`), this.recvNode(baseA), hint);
       if (opSel !== null) {
         return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
       }
@@ -8795,16 +8810,16 @@ export class Runtime {
   }
 
   /** 按指定候选类型 `typeName` 执行二元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
-  binopForType(typeName: string, op: string, a0: Value, b0: Value, site: string): Value {
+  binopForType(typeName: string, op: string, a0: Value, b0: Value, site: string, hint?: DispatchHint): Value {
     const isFlt = typeName === "f32" || typeName === "f64";
     if (op === "==" || op === "!=") {
       const av = isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(a0, site), site)) : a0;
       const bv = isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(b0, site), site)) : b0;
-      const r = this.eq(av, bv, site);
+      const r = this.eq(av, bv, site, hint);
       return op === "==" ? r : !r;
     }
     const aD = this.deref(this.val(a0, site), site);
-    const opSel = this.selectDef(this.operators.get(this.normHead(typeName))?.get(`${op}#2`), this.recvNode(aD));
+    const opSel = this.selectDef(this.operators.get(this.normHead(typeName))?.get(`${op}#2`), this.recvNode(aD), hint);
     if (opSel !== null) {
       const selfArg = this.prepOpSelf(opSel.m, a0, site);
       const rhsArg = this.prepOpArg(opSel.m.argModes[0], b0, site);
@@ -8821,7 +8836,7 @@ export class Runtime {
       : isFlt
         ? this.coerceFloatLitForType(typeName, bv0)
         : b0;
-    const res = this.binop(op, lhsArg, rhsArg, site);
+    const res = this.binop(op, lhsArg, rhsArg, site, hint);
     if (isIntTy(typeName) && isInt(res)) {
       return this.int(this.fit(res.v, typeName, site), typeName);
     }
@@ -8832,14 +8847,14 @@ export class Runtime {
   }
 
   /** 按指定候选类型 `typeName` 执行一元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
-  unopForType(typeName: string, op: string, a0: Value, site: string): Value {
+  unopForType(typeName: string, op: string, a0: Value, site: string, hint?: DispatchHint): Value {
     const aD = this.deref(this.val(a0, site), site);
-    const opSel = this.selectDef(this.operators.get(this.normHead(typeName))?.get(`${op}#1`), this.recvNode(aD));
+    const opSel = this.selectDef(this.operators.get(this.normHead(typeName))?.get(`${op}#1`), this.recvNode(aD), hint);
     if (opSel !== null) {
       return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
     }
     const isFlt = typeName === "f32" || typeName === "f64";
-    const res = this.unop(op, isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(a0, site), site)) : a0, site);
+    const res = this.unop(op, isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(a0, site), site)) : a0, site, hint);
     if (isIntTy(typeName) && isInt(res)) {
       return this.int(this.fit(res.v, typeName, site), typeName);
     }
@@ -8850,7 +8865,7 @@ export class Runtime {
   }
 
   /** 相等（R0 §12 G4：标量、字符串、变体与平凡记录；支持自定义 @operator("==") 与 impl Eq） */
-  eq(a0: Value, b0: Value, site: string): boolean {
+  eq(a0: Value, b0: Value, site: string, hint?: DispatchHint): boolean {
     const a = this.unwrapArenaGuard(this.val(a0, site), site);
     const b = this.unwrapArenaGuard(this.val(b0, site), site);
     // Result 不能直接参与比较：须先 ? / catch 解包（core/04 §4）
@@ -8917,17 +8932,17 @@ export class Runtime {
       if (a.t !== b.t) throw new TypeConfusion(`jrt：跨类型比较 ${a.t} == ${b.t} @${site}`);
       if (a.t !== "[]") {
         const aNode = this.recvNode(a);
-        const opSel = this.selectDef(this.operators.get(a.t)?.get("==#2"), aNode);
+        const opSel = this.selectDef(this.operators.get(a.t)?.get("==#2"), aNode, hint);
         if (opSel !== null) {
           const selfArg = this.prepOpSelf(opSel.m, isLoc(a0) ? a0 : this.tmpBorrow(a, site), site);
           const rhsArg = this.prepOpArg(opSel.m.argModes[0], isLoc(b0) ? b0 : this.tmpBorrow(b, site), site);
           return this.truth(opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, rhsArg), site);
         }
-        const mEq = (this.methods.get(a.t)?.get("eq")?.length ?? 0) > 0;
+        const mEq = aNode !== null && this.selectMethodForNode(aNode, "eq", { traitKey: "Eq" }) !== null;
         if (mEq) {
           const selfArg = isLoc(a0) ? a0 : this.tmpBorrow(a, site);
           const rhsArg = isLoc(b0) ? b0 : this.tmpBorrow(b, site);
-          return this.truth(this.call(selfArg, "eq", [rhsArg], site), site);
+          return this.truth(this.call(selfArg, "eq", [rhsArg], site, undefined, undefined, false, { traitKey: "Eq" }), site);
         }
       }
       if (a.k === "enum" && b.k === "enum") {
@@ -8997,11 +9012,12 @@ export class Runtime {
         // 设计卡 FC-4：与 eq() 统一口径，不同具名 struct / enum 类型间全序比较抛 TypeConfusion
         if (a.t !== b.t) throw new TypeConfusion(`jrt：跨类型全序比较 ${a.t} cmp ${b.t} @${site}`);
         if (a.t !== "[]") {
-          const mCmp = (this.methods.get(a.t)?.get("cmp")?.length ?? 0) > 0;
+          const aNode = this.recvNode(a);
+          const mCmp = aNode !== null && this.selectMethodForNode(aNode, "cmp", { traitKey: "Ord" }) !== null;
           if (mCmp) {
             const selfArg = isLoc(a0) ? a0 : this.tmpBorrow(a, site);
             const rhsArg = isLoc(b0) ? b0 : this.tmpBorrow(b, site);
-            const ord = this.call(selfArg, "cmp", [rhsArg], site);
+            const ord = this.call(selfArg, "cmp", [rhsArg], site, undefined, undefined, false, { traitKey: "Ord" });
             if (ord !== null && typeof ord === "object" && "k" in ord && ord.k === "enum" && ord.t === "Ordering") {
               return ord.v as "Less" | "Equal" | "Greater";
             }
@@ -9063,10 +9079,11 @@ export class Runtime {
           }
           return BigInt(h);
         }
-        const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
+        const vNode = this.recvNode(v);
+        const mHash = vNode !== null && this.selectMethodForNode(vNode, "hash", { traitKey: "Hash" }) !== null;
         if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
-          const res = this.call(selfArg, "hash", [], site);
+          const res = this.call(selfArg, "hash", [], site, undefined, undefined, false, { traitKey: "Hash" });
           return isInt(res) ? BigInt.asUintN(32, res.v) : 0n;
         }
         const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
@@ -9077,10 +9094,11 @@ export class Runtime {
         return BigInt(h);
       }
       if (v.k === "enum") {
-        const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
+        const vNode = this.recvNode(v);
+        const mHash = vNode !== null && this.selectMethodForNode(vNode, "hash", { traitKey: "Hash" }) !== null;
         if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
-          const res = this.call(selfArg, "hash", [], site);
+          const res = this.call(selfArg, "hash", [], site, undefined, undefined, false, { traitKey: "Hash" });
           return isInt(res) ? BigInt.asUintN(32, res.v) : 0n;
         }
         const variants = this.enumVariants.get(v.t);
@@ -9172,8 +9190,8 @@ export class Runtime {
   }
 
   /** 下标位置或切片/自定义索引结果：越界为故障，先于访问（core/01 §2；next/01 §1.7 @operator("[]")） */
-  index(place: Value, i0: Value, site: string): Loc {
-    return this.withRoot(this.indexAt(place, i0, site), place);
+  index(place: Value, i0: Value, site: string, hint?: DispatchHint): Loc {
+    return this.withRoot(this.indexAt(place, i0, site, hint), place);
   }
 
   /** 下标位置带上宿主的根单元（RF-6）：元素单元自己丢了宿主，围栏根上的计数靠它拦住元素写 */
@@ -9182,7 +9200,7 @@ export class Runtime {
     return root !== null && root !== l.cell && l.root === undefined ? { ...l, root } : l;
   }
 
-  private indexAt(place: Value, i0: Value, site: string): Loc {
+  private indexAt(place: Value, i0: Value, site: string, hint?: DispatchHint): Loc {
     const base = this.deref(this.val(place, site), site);
     if (
       base !== null &&
@@ -9191,7 +9209,7 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]#2"), this.recvNode(base));
+      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]#2"), this.recvNode(base), hint);
       if (opSel !== null) {
         const selfArg = this.prepOpSelf(opSel.m, place, site);
         const idxArg = this.prepOpArg(opSel.m.argModes[0], i0, site);
@@ -9266,7 +9284,7 @@ export class Runtime {
   }
 
   /** 下标写入：优先命中自定义 @operator("[]=")，否则按内建容器位置写入 */
-  indexSet(place: Value, i0: Value, rhs0: Value, unchk: boolean, site: string): void {
+  indexSet(place: Value, i0: Value, rhs0: Value, unchk: boolean, site: string, hint?: DispatchHint): void {
     const base = this.deref(this.val(place, site), site);
     if (
       base !== null &&
@@ -9275,7 +9293,7 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base));
+      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base), hint);
       if (opSel !== null) {
         let selfArg: Value;
         let idxArg: Value;
@@ -9302,7 +9320,7 @@ export class Runtime {
   }
 
   /** 复合赋值 lv op= rhs（next/00 §4.2 / next/01 §1.7）：lv 只定位一次，支持自定义 @operator(op) */
-  compoundAssign(binOp: string, target: Cell | Loc, isCell: boolean, rhs0: Value, site: string): void {
+  compoundAssign(binOp: string, target: Cell | Loc, isCell: boolean, rhs0: Value, site: string, hint?: DispatchHint): void {
     const loc = isCell ? this.place(target as Cell, site) : (target as Loc);
     const cur = this.lread(loc, site);
     const base = this.deref(cur, site);
@@ -9313,7 +9331,7 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opSel = this.selectDef(this.operators.get(base.t)?.get(`${binOp}#2`), this.recvNode(base));
+      const opSel = this.selectDef(this.operators.get(base.t)?.get(`${binOp}#2`), this.recvNode(base), hint);
       if (opSel !== null) {
         const opDef = opSel.m;
         const opLead = this.leadOf(opDef, opSel.env, undefined, opSel.node);
@@ -9653,25 +9671,99 @@ export class Runtime {
     }
   }
 
-  /** 候选选择：写明/固有候选先于 trait 默认织入（P-24 §10.8）；无模式候选仅在无模式信息时兜底 */
+  /**
+   * 候选选择（设计卡 FC-R3-4）：
+   * - 有 hint.traitKey 时按已解析 impl 精确分派（null=仅固有；非空=按 traitKey 匹配，命中 coverInh 桥接时展开到覆盖固有 impl 并以该固有 impl 的 pat 重新绑定 env）；
+   * - 无 hint.traitKey 但有 hint.modKey 时过滤跨包私有固有方法；
+   * - 写明/桥接候选先于 trait 默认织入（P-24 §10.8）。
+   */
   private selectDef<M extends { impl?: ImplMeta }>(
     list: readonly M[] | undefined,
     node: { head: string; args: readonly Value[]; arrLen?: bigint } | null,
+    hint?: DispatchHint,
   ): { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null {
     if (list === undefined || list.length === 0) return null;
-    for (const pass of [false, true]) {
-      for (const m of list) {
-        if ((m.impl?.viaDefault ?? false) !== pass) continue;
-        const env = new Map<string, Value>();
-        if (m.impl?.pat === undefined || m.impl.pat === null) {
-          if (list.length === 1 || node === null) return { m, env, node };
-          continue;
+    const matchIn = (
+      pool: readonly M[],
+    ): { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null => {
+      for (const pass of [false, true]) {
+        for (const m of pool) {
+          if ((m.impl?.viaDefault ?? false) !== pass) continue;
+          const env = new Map<string, Value>();
+          if (m.impl?.pat === undefined || m.impl.pat === null) {
+            if (pool.length === 1 || node === null) return { m, env, node };
+            continue;
+          }
+          if (node === null) continue;
+          if (this.matchRPat(m.impl.pat, node, env)) return { m, env, node };
         }
-        if (node === null) continue;
-        if (this.matchRPat(m.impl.pat, node, env)) return { m, env, node };
       }
+      return null;
+    };
+    const derefCover = (
+      sel: { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null,
+    ): { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null => {
+      if (sel === null || sel.m.impl?.coverInh === undefined) return sel;
+      const cov = sel.m.impl.coverInh;
+      const inhCands = list.filter(
+        (x) =>
+          x.impl?.id === cov.implId &&
+          (x.impl.traitKey === null || x.impl.traitKey === undefined) &&
+          (cov.modKey === "" || x.impl.modKey === cov.modKey),
+      );
+      const hit = matchIn(inhCands);
+      if (hit !== null) return hit;
+      const fallback = inhCands[0];
+      return fallback !== undefined ? { m: fallback, env: new Map(), node } : sel;
+    };
+
+    if (hint !== undefined && hint.traitKey !== undefined) {
+      if (hint.traitKey === null) {
+        const inhPool = list.filter((m) => m.impl?.traitKey === null || m.impl?.traitKey === undefined);
+        if (hint.modKey !== undefined && hint.modKey !== "") {
+          const byMod = inhPool.filter((m) => m.impl?.modKey === hint.modKey);
+          const hitMod = matchIn(byMod);
+          if (hitMod !== null) return hitMod;
+        }
+        return matchIn(inhPool);
+      }
+      const tk = hint.traitKey;
+      const matchesTrait = (m: M): boolean => {
+        const mtk = m.impl?.traitKey;
+        if (mtk === undefined || mtk === null) return false;
+        return mtk === tk || (!tk.includes("::") && mtk.endsWith(`::${tk}`));
+      };
+      const trPool = list.filter(matchesTrait);
+      if (trPool.length > 0) {
+        if (hint.modKey !== undefined && hint.modKey !== "") {
+          const byMod = trPool.filter((m) => m.impl?.modKey === hint.modKey);
+          const hitMod = derefCover(matchIn(byMod));
+          if (hitMod !== null) return hitMod;
+        }
+        const hitTr = derefCover(matchIn(trPool));
+        if (hitTr !== null) return hitTr;
+      }
+      // 超 trait 方法调用回落：当 hint.traitKey 为子 trait 而实现在超 trait 上时，优先搜其他 trait 候选
+      const isBuiltinTrait = tk === "Eq" || tk === "Ord" || tk === "Hash" || tk === "Clone" || tk === "Default" || tk === "Display" || tk === "Debug" || tk === "FmtWrite";
+      if (isBuiltinTrait) return null;
+      const otherTraitPool = list.filter((m) => m.impl?.traitKey !== null && m.impl?.traitKey !== undefined);
+      const hitOther = derefCover(matchIn(otherTraitPool));
+      if (hitOther !== null) return hitOther;
+      return null;
     }
-    return null;
+
+    if (hint?.modKey !== undefined && hint.modKey !== "") {
+      const visPool = list.filter(
+        (m) =>
+          !(
+            m.impl?.traitKey === null &&
+            !inherentMethodCoversTraitImpl(m.impl.modKey ?? "", m.impl.vis ?? null, hint.modKey!)
+          ),
+      );
+      return derefCover(matchIn(visPool));
+    }
+
+    return derefCover(matchIn(list));
   }
 
   /** impl 层字典：按 tps 序取——模式变量位由匹配环境绑定；具体实参位（如
@@ -9787,7 +9879,7 @@ export class Runtime {
       dicts = __td 序前导字典（impl 层在前、声明层在后，R7-B2）。
       R8：t 可为 TypeDict（bound T.f() 的具体类型字典）——按目标模式选 impl；
       implId 给静态直选（检查器已证唯一提供者）；dicts 作为 __td 序前导直传 */
-  callStatic(t: string | TypeDict, name: string, args: readonly Value[], site: string, dicts?: readonly Value[], implId?: string): Value {
+  callStatic(t: string | TypeDict, name: string, args: readonly Value[], site: string, dicts?: readonly Value[], implId?: string, hint?: DispatchHint): Value {
     let user: MethodDef | undefined;
     let env: ReadonlyMap<string, Value> = new Map();
     let selNode: { head: string; args: readonly Value[]; arrLen?: bigint } | null = null;
@@ -9796,7 +9888,7 @@ export class Runtime {
     if (typeof t === "object" && t !== null && t.k === "tdict") {
       const node = this.dictNode(t);
       head = node.head;
-      const sel = this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node);
+      const sel = this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node, hint);
       if (sel !== null) {
         user = sel.m;
         env = sel.env;
@@ -9805,10 +9897,19 @@ export class Runtime {
       }
     } else {
       head = t as string;
-      if (implId !== undefined) user = this.methodById.get(`${implId}#${name}`);
+      if (implId !== undefined) {
+        const byId = this.methodById.get(`${implId}#${name}`);
+        if (byId !== undefined) {
+          if (byId.impl?.coverInh !== undefined) {
+            user = this.methodById.get(`${byId.impl.coverInh.implId}#${name}`) ?? byId;
+          } else {
+            user = byId;
+          }
+        }
+      }
       if (user === undefined) {
         // 无 implId/未命中：按 {head, dicts 前缀} 试探——dicts 的前段恰是 impl 实参位
-        const sel = this.selectDef(this.methods.get(this.normHead(head))?.get(name), { head, args: (dicts ?? []) });
+        const sel = this.selectDef(this.methods.get(this.normHead(head))?.get(name), { head, args: (dicts ?? []) }, hint);
         if (sel !== null) {
           user = sel.m;
           env = sel.env;
@@ -9985,13 +10086,14 @@ export class Runtime {
     scalarHint?: string,
     mdicts?: readonly Value[],
     internalClone = false,
+    hint?: DispatchHint,
   ): Value {
     const v0 = this.val(recv, site);
     // P-31 #7A：heap T 的 Clone.clone(self) -> heap T 须在 deref 之前处理，深拷贝内层并分配新堆盒
     if (isBox(v0) && name === "clone" && args.length === 0) {
       if (!v0.res.live) throw new Violation("UAF", `堆对象（分配于 ${v0.res.site}）已释放`, site);
       if (!internalClone) this.noteExplicitClone();
-      const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site, undefined, undefined, true);
+      const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site, undefined, undefined, true, { traitKey: "Clone" });
       return this.box(v0.res.type, innerClone, site);
     }
     // Q6 / FC-7 / D357：gc T / gc dyn / gc fn 经唯一入口分派内建闭集与可空 gc? fn .take()
@@ -10011,7 +10113,7 @@ export class Runtime {
     const node = this.recvNode(base);
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
     const sel = node !== null && !(name === "format" && this.errors.has(node.head))
-      ? this.selectMethodForNode(node, name)
+      ? this.selectMethodForNode(node, name, hint)
       : null;
     if (sel !== null) {
       if (name === "clone" && args.length === 0 && !internalClone) this.noteExplicitClone();
@@ -10113,7 +10215,7 @@ export class Runtime {
   }
 
   /** 泛型形参 `x: T` 上的受约束方法分派（next/01 §3.4 JnWitnessDict）：校验方法属于 Trait 约束见证字典 */
-  callBound(td: TypeDict | undefined, recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
+  callBound(td: TypeDict | undefined, recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[], hint?: DispatchHint): Value {
     if (td !== undefined && td.allowedMethods !== null && !td.allowedMethods.has(name)) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含方法 ${name} @${site}`);
     }
@@ -10121,7 +10223,7 @@ export class Runtime {
       const fd = this.fmtDebugDescFromDict(td, 0);
       if (fd !== null) return this.fmtDebug(recv, args[0], site, fd);
     }
-    return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined), mdicts);
+    return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined), mdicts, false, hint);
   }
 
   /** S1.6 M2：泛型体内对类型形参值调用 bound 之外的方法（绕过检查器时才会到这里） */
@@ -10133,21 +10235,22 @@ export class Runtime {
   private selectMethodForNode(
     node: { head: string; args: readonly Value[]; arrLen?: bigint } | null,
     name: string,
+    hint?: DispatchHint,
   ) {
     if (node === null) return null;
-    const direct = this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node);
+    const direct = this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node, hint);
     if (direct !== null) return direct;
     if (node.head === "mut []") {
-      const ro = this.selectDef(this.methods.get("[]")?.get(name), { ...node, head: "[]" });
+      const ro = this.selectDef(this.methods.get("[]")?.get(name), { ...node, head: "[]" }, hint);
       if (ro !== null && ro.m.self !== "mut") return ro;
     }
     return null;
   }
 
-  /** 用户析构钩子的目标模式分派（impl 层字典由匹配环境取回，fail-closed） */
+  /** 用户析构钩子的目标模式分派（仅限固有 impl，trait 方法不得劫持 drop，fail-closed） */
   dropDispatch(self: Value, name: string, site: string): Value {
     const node = this.recvNode(this.deref(this.val(self, site), site));
-    const sel = node !== null ? this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node) : null;
+    const sel = node !== null ? this.selectDef(this.methods.get(this.normHead(node.head))?.get(name), node, { traitKey: null }) : null;
     if (sel === null) {
       throw new TypeConfusion(`jrt：未定义的析构钩子 ${name}（${node?.head ?? describe(self)}）@${site}`);
     }
@@ -10157,16 +10260,16 @@ export class Runtime {
   /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict）——
       R8：td 本身是目标模式的匹配输入（`T := W<i32>` 时按 `W<i32>` 选 impl），
       impl 层字典由匹配环境取回，方法层字典走注解 */
-  callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string, dicts?: readonly Value[]): Value {
+  callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string, dicts?: readonly Value[], hint?: DispatchHint): Value {
     if (td === undefined || td.name === null || (td.allowedMethods !== null && !td.allowedMethods.has(name))) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含关联函数 ${name} @${site}`);
     }
-    return this.callStatic(td, name, args, site, dicts);
+    return this.callStatic(td, name, args, site, dicts, undefined, hint);
   }
 
   /** 按指定候选类型 `typeName` 分派实例方法（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4）。
       R8：分派以接收者的具体字典树为准（typeName 仅作 format 覆写屏蔽与标量提示） */
-  callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string, mdicts?: readonly Value[]): Value {
+  callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string, mdicts?: readonly Value[], hint?: DispatchHint): Value {
     const v0 = this.val(recv, site);
     if (isGcRef(v0)) {
       const hit = this.dispatchGcRefBuiltin(recv, v0, name, args, site, false);
@@ -10178,7 +10281,7 @@ export class Runtime {
     const base0 = this.deref(v0, site);
     const node = this.recvNode(base0);
     const sel = node !== null && !(name === "format" && this.errors.has(typeName))
-      ? this.selectMethodForNode(node, name)
+      ? this.selectMethodForNode(node, name, hint)
       : null;
     if (sel !== null) {
       if (name === "clone" && args.length === 0) this.noteExplicitClone();
@@ -10587,7 +10690,7 @@ export class Runtime {
           return { k: "res", ok: d.ok, v: this.valClone(d.v, site) };
         case "enum": {
           const node = this.recvNode(d);
-          const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get("clone"), node) : null;
+          const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get("clone"), node, { traitKey: "Clone" }) : null;
           if (sel !== null) {
             return sel.m.fn(...this.leadOf(sel.m, sel.env, undefined, sel.node), d);
           }
@@ -10601,7 +10704,7 @@ export class Runtime {
         }
         case "rec": {
           const node = this.recvNode(d);
-          const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get("clone"), node) : null;
+          const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get("clone"), node, { traitKey: "Clone" }) : null;
           if (sel !== null) {
             return sel.m.fn(...this.leadOf(sel.m, sel.env, undefined, sel.node), d);
           }
@@ -11827,7 +11930,7 @@ export class Runtime {
         return this.displayToString(recv, site, scalarHint);
       }
       const dNode = this.recvNode(base);
-      if (dNode !== null && this.selectMethodForNode(dNode, "fmt_display") !== null) {
+      if (dNode !== null && this.selectMethodForNode(dNode, "fmt_display", { traitKey: "Display" }) !== null) {
         return this.displayToString(recv, site, scalarHint);
       }
     }

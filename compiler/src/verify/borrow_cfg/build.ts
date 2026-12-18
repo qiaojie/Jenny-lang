@@ -20,7 +20,7 @@ import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.
 import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { boundsExcludeView, extractSpinPredRefinements } from "../../sema/predicates.ts";
-import { computeImplId, intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { computeImplId, inherentImplCoversTraitImpl, intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { implIdOf, type ImplEntity } from "../decl_check/impl_pat.ts";
 import { assocProjName, SCALARS } from "./types.ts";
@@ -1803,20 +1803,55 @@ export function buildBorrowCfg(
       }
     }
   }
-  // P-24 §10.8：trait impl 未自带方法体时织入 trait 默认成员——但固有 impl 覆盖时固有胜出，
-  // 不登记默认候选（默认候选让位给非默认候选由选择侧 viaDefault 保证）。
+  // P-24 §10.8 / 设计卡 FC-R3-5（Q3=A）：trait impl 未自带方法体时按唯一可见性/目标覆盖规则判定：
+  // 1) 同包固有 impl（含同包其他模块的私有固有方法，由 declIdx.samePkgPrivateInherents 传入）覆盖时，
+  //    优先登记该固有方法的签名与 implId（取其已收获 FlowImpl，严禁套用默认体摘要）；
+  // 2) 仅未被任何有权限的固有方法覆盖时，才织入 trait 默认体。
   for (const ie of implDecls) {
     const traitDecl = ie.d.forType !== null ? traitDecls.get(nomName(ie.d.target)) : undefined;
     if (traitDecl === undefined) continue;
+    const matchOpts = {
+      typeAliases: bctx.typeAliases,
+      targetPtrBytes: bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8,
+    } as const;
     for (const tm of traitDecl.members) {
-      if (tm.kind !== "FnDecl" || tm.body === null) continue;
+      if (tm.kind !== "FnDecl") continue;
       if (ie.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name)) continue;
-      const covered = implDecls.some(
-        (h) => h.d.forType === null &&
-          h.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name) &&
-          matchCorePattern(h.target, new Set(h.implTps), ie.target, new Map(), bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8) !== null,
-      );
-      if (covered) continue;
+      const coveredVis = implDecls.some((h) => {
+        if (h.d.forType !== null) return false;
+        const hfn = h.d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name);
+        if (hfn === undefined) return false;
+        return inherentImplCoversTraitImpl(h.d, h.modKey, hfn.vis, ie.d, ie.modKey, matchOpts);
+      });
+      if (coveredVis) continue;
+      let samePkgPriv: { readonly ent: ImplEntity; readonly fn: FnDecl; readonly modKey: string } | undefined;
+      for (const sh of bctx.declIdx?.samePkgPrivateInherents ?? []) {
+        const shModKey = sh.modKey ?? "";
+        const shFn = sh.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name);
+        if (shFn !== undefined && inherentImplCoversTraitImpl(sh.decl, shModKey, shFn.vis, ie.d, ie.modKey, matchOpts)) {
+          samePkgPriv = { ent: sh, fn: shFn, modKey: shModKey };
+          break;
+        }
+      }
+      if (samePkgPriv !== undefined) {
+        registerSig(
+          bctx,
+          samePkgPriv.fn,
+          ie.owner,
+          ie.target,
+          { implId: implIdFor(samePkgPriv.ent.decl), target: ie.target, implTps: ie.implTps, modKey: samePkgPriv.modKey },
+          false,
+          tab,
+          null,
+          hostOfImpl(samePkgPriv.ent.decl),
+          null,
+          [],
+          resolveImplTargetType(ie.d, bctx.typeAliases),
+          nomName(ie.d.target),
+        );
+        continue;
+      }
+      if (tm.body === null) continue;
       registerSig(bctx, tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps, modKey: ie.modKey }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, bctx.typeAliases), nomName(ie.d.target));
     }
   }

@@ -74,6 +74,8 @@ export interface ImplProvider {
   readonly entity: ImplEntity;
   readonly fn: FnDecl;
   readonly viaDefault: boolean;
+  /** Q3=A（设计卡 FC-R3-2 / 核对补充 #6）：同包私有固有方法覆盖空块 trait impl 时，provider.entity 保持为 trait impl（锁定匹配目标，不扩可见范围），实际被调固有实体记于此处 */
+  readonly coveredByInherent?: { readonly entity: ImplEntity; readonly fn: FnDecl };
 }
 
 /** 目标模式中的变量名集（`{k:"p"}` 与可绑常量位）——impl 形参是模式变量时缺绑定即未定；

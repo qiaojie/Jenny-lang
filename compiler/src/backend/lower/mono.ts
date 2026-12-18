@@ -13,10 +13,13 @@
 // ============================================================================
 
 import {
+  inherentMethodCoversTraitImpl,
   lastTypeArgs,
+  traitDeclKeyOfImpl,
   type Block,
   type BlueprintAssert,
   type BlueprintTestBlock,
+  type CallInst,
   type EnumDecl,
   type ErrorDecl,
   type Expr,
@@ -61,6 +64,7 @@ import {
   expandAliasWithMap,
   extractStaticTypePathWithKey,
   implTargetHeadKey,
+  inherentImplCoversTraitImpl,
   isAbstractAssocProj,
   isConcreteAssocProj,
   lookupFnBlueprintDecl,
@@ -130,8 +134,10 @@ export interface MonoFnInst {
   readonly decl: FnDecl;
   /** 归属模块规范键（来自 fnModKeys，供 emit_modules 按模块分组与 .h 防火墙发射） */
   readonly modKey: string;
+  readonly implModKey?: string;
   readonly ownerTypeKey: string | null;
   readonly traitKey: string | null;
+  readonly traitDeclKey?: string | null;
   readonly selfType: TypeExpr | null;
   readonly typeArgs: readonly TypeExpr[];
   readonly depth: number;
@@ -203,6 +209,8 @@ export interface MonoProgram {
   readonly derivedTraits: readonly MonoDerivedTraitInst[];
   /** D405：按 `${concreteSelfKey}|${op}|${arity}` 索引的单态化用户 @operator 方法（14 串 / 15 形态唯一真值表） */
   readonly operatorFns: ReadonlyMap<string, MonoFnInst>;
+  /** 设计卡 FC-R3-3（核对补充 #8 ②）：被合法固有方法覆盖的空块内建 Trait 实现（`${traitName}|${concreteTypeKey}|${methodName}`） */
+  readonly coveredTraitMethods?: ReadonlyMap<string, MonoFnInst>;
   readonly vtables: readonly MonoVTableInst[];
   /** 设计卡 FC-8：程序可达签名与函数体中出现的所有 dyn Trait 键（含 supertraits，即使无本地具体擦除） */
   readonly dynTraitKeys: readonly string[];
@@ -491,9 +499,19 @@ interface MonoUsageState {
 
 interface OpCand {
   readonly impl: ImplDecl;
+  readonly modKey: string;
   readonly fn: FnDecl;
   readonly traitKey: string | null;
+  readonly traitDeclKey: string | null;
   readonly viaDefault: boolean;
+}
+
+interface MonoTraitImplEntry {
+  readonly impl: ImplDecl;
+  readonly modKey: string;
+  readonly traitKey: string;
+  readonly traitDeclKey: string;
+  readonly targetKey: string;
 }
 
 /** 文件内私有单态化收集器共享上下文（全部可变标志与计数器经 ctx 原位读写，零局部副本） */
@@ -508,11 +526,14 @@ interface MonoCtx {
   readonly fnDecls: Map<string, FnDecl>;
   readonly fnModKeys: Map<FnDecl, string>;
   readonly traits: Map<string, TraitDecl>;
+  readonly traitsByDeclKey: Map<string, TraitDecl>;
   traitSuperMap: ReadonlyMap<string, readonly string[]>;
   readonly impls: { readonly modKey: string; readonly decl: ImplDecl }[];
+  readonly implModKeys: Map<ImplDecl, string>;
   readonly implById: Map<string, ImplDecl>;
-  readonly inherentMethods: Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl }[]>;
-  readonly traitImpls: Map<string, { readonly impl: ImplDecl; readonly traitKey: string; readonly targetKey: string }[]>;
+  readonly inherentMethods: Map<string, { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl }[]>;
+  readonly traitImpls: Map<string, MonoTraitImplEntry[]>;
+  readonly traitImplsByDeclKey: Map<string, MonoTraitImplEntry[]>;
   readonly errorDecls: Map<string, { readonly modKey: string; readonly decl: ErrorDecl }>;
   readonly operatorIndex: Map<string, OpCand[]>;
 
@@ -520,6 +541,7 @@ interface MonoCtx {
   readonly mangler: MangleTable;
   readonly fnMap: Map<string, MonoFnInst>;
   readonly operatorFns: Map<string, MonoFnInst>;
+  readonly coveredTraitMethods: Map<string, MonoFnInst>;
   readonly structMap: Map<string, MonoStructInst>;
   readonly enumMap: Map<string, MonoEnumInst>;
   readonly derivedMap: Map<string, MonoDerivedTraitInst>;
@@ -560,11 +582,14 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     fnDecls: new Map<string, FnDecl>(),
     fnModKeys: new Map<FnDecl, string>(),
     traits: new Map<string, TraitDecl>(),
+    traitsByDeclKey: new Map<string, TraitDecl>(),
     traitSuperMap: new Map<string, readonly string[]>(),
     impls: [],
+    implModKeys: new Map<ImplDecl, string>(),
     implById: new Map<string, ImplDecl>(),
     inherentMethods: new Map(),
     traitImpls: new Map(),
+    traitImplsByDeclKey: new Map(),
     errorDecls: new Map(),
     operatorIndex: new Map<string, OpCand[]>(),
     layoutRegistry: new LayoutRegistry({
@@ -574,6 +599,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     mangler: createMangleTable(),
     fnMap: new Map<string, MonoFnInst>(),
     operatorFns: new Map<string, MonoFnInst>(),
+    coveredTraitMethods: new Map<string, MonoFnInst>(),
     structMap: new Map<string, MonoStructInst>(),
     enumMap: new Map<string, MonoEnumInst>(),
     derivedMap: new Map<string, MonoDerivedTraitInst>(),
@@ -603,12 +629,16 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
   // P-06 v2.2：预装内建 Trait 声明（FmtWrite / Display / Debug 等）供 recordVTable 收集方法槽
   for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone", "FmtWrite", "Display", "Debug"] as const) {
     const bd = BASE_BUILTIN_INDEX.decls.traits[tName];
-    if (bd !== undefined) ctx.traits.set(tName, bd as unknown as TraitDecl);
+    if (bd !== undefined) {
+      ctx.traits.set(tName, bd as unknown as TraitDecl);
+      ctx.traitsByDeclKey.set(tName, bd as unknown as TraitDecl);
+    }
   }
   // D464（设计卡 FC-16）：先从 input.traits 预置配对 .jni 蓝图 Trait（保留契约），再合并 input.files
   if (input.traits !== undefined) {
     for (const [k, td] of input.traits) {
       ctx.traits.set(k, td);
+      ctx.traitsByDeclKey.set(k, td);
     }
   }
   // 第一步：建立模块声明索引并扫描顶层并发/外部线程触发标志
@@ -633,9 +663,11 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         continue;
       }
       if (it.kind === "TraitDecl") {
-        const un = unameOfKey(declKeyOfDecl(mk, it.name));
-        const merged = mergeTraitDeclContracts(ctx.traits.get(un), it);
+        const dkey = declKeyOfDecl(mk, it.name);
+        const un = unameOfKey(dkey);
+        const merged = mergeTraitDeclContracts(ctx.traitsByDeclKey.get(dkey) ?? ctx.traits.get(un), it);
         ctx.traits.set(un, merged);
+        ctx.traitsByDeclKey.set(dkey, merged);
         ctx.traits.set(it.name, mergeTraitDeclContracts(ctx.traits.get(it.name), merged));
         continue;
       }
@@ -646,7 +678,9 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         continue;
       }
       if (it.kind === "ImplDecl") {
-        ctx.impls.push({ modKey: mk, decl: it });
+        const implModKey = mk;
+        ctx.impls.push({ modKey: implModKey, decl: it });
+        ctx.implModKeys.set(it, implModKey);
         const host = hostOfImpl(it);
         const resolvedTarget = input.typeAliases !== undefined ? resolveImplTargetType(it, input.typeAliases) : (it.forType ?? it.target);
         const tpNames = new Set(it.typeParams.map((tp) => tp.name));
@@ -659,22 +693,27 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         if (host === "inherent") {
           for (const m of it.members) {
             if (m.kind === "FnDecl") {
-              ctx.fnModKeys.set(m, mk);
+              ctx.fnModKeys.set(m, implModKey);
               const k = `${ownerKey}.${m.name}`;
               const list = ctx.inherentMethods.get(k) ?? [];
-              list.push({ impl: it, fn: m });
+              list.push({ impl: it, modKey: implModKey, fn: m });
               ctx.inherentMethods.set(k, list);
               if (m.isAsync) ctx.usage.hasAsyncOrConcurrency = true;
             }
           }
         } else {
           const traitKey = nomName(it.target);
+          const traitDeclKey = traitDeclKeyOfImpl(it) ?? traitKey;
+          const entry: MonoTraitImplEntry = { impl: it, modKey: implModKey, traitKey, traitDeclKey, targetKey: ownerKey };
           const list = ctx.traitImpls.get(traitKey) ?? [];
-          list.push({ impl: it, traitKey, targetKey: ownerKey });
+          list.push(entry);
           ctx.traitImpls.set(traitKey, list);
+          const dkList = ctx.traitImplsByDeclKey.get(traitDeclKey) ?? [];
+          dkList.push(entry);
+          ctx.traitImplsByDeclKey.set(traitDeclKey, dkList);
           for (const m of it.members) {
             if (m.kind === "FnDecl") {
-              ctx.fnModKeys.set(m, mk);
+              ctx.fnModKeys.set(m, implModKey);
               if (m.isAsync) ctx.usage.hasAsyncOrConcurrency = true;
             }
           }
@@ -719,11 +758,12 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
       }
     }
   }
-  for (const { decl: it } of ctx.impls) {
+  for (const { modKey: implModKey, decl: it } of ctx.impls) {
     const resolvedTarget = input.typeAliases !== undefined ? resolveImplTargetType(it, input.typeAliases) : (it.forType ?? it.target);
     const ownerKey = monoHeadKey(ctx, resolvedTarget);
     const traitKey = it.forType !== null ? nomName(it.target) : null;
-    const trDecl = traitKey !== null ? ctx.traits.get(traitKey) : undefined;
+    const traitDeclKey = traitDeclKeyOfImpl(it);
+    const trDecl = traitDeclKey !== null ? (ctx.traitsByDeclKey.get(traitDeclKey) ?? (traitKey !== null ? ctx.traits.get(traitKey) : undefined)) : undefined;
     const overridden = new Set<string>();
     for (const m of it.members) {
       if (m.kind !== "FnDecl") continue;
@@ -734,7 +774,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         opSym = bpOpStubs.get(`${ownerKey}|${traitKey ?? ""}|${m.name}`) ?? null;
       }
       if (opSym !== null) {
-        pushOpCand(ownerKey, opSym, { impl: it, fn: m, traitKey, viaDefault: false });
+        pushOpCand(ownerKey, opSym, { impl: it, modKey: implModKey, fn: m, traitKey, traitDeclKey, viaDefault: false });
       }
     }
     if (trDecl !== undefined) {
@@ -742,7 +782,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
         if (tm.kind !== "FnDecl" || tm.body === null || overridden.has(tm.name)) continue;
         const opSym = operatorOf(tm, null);
         if (opSym !== null) {
-          pushOpCand(ownerKey, opSym, { impl: it, fn: tm, traitKey, viaDefault: true });
+          pushOpCand(ownerKey, opSym, { impl: it, modKey: implModKey, fn: tm, traitKey, traitDeclKey, viaDefault: true });
         }
       }
     }
@@ -1023,6 +1063,30 @@ function enqueueUserDropIfAny(ctx: MonoCtx, declName: string, concreteTy: TypeEx
   });
 }
 
+/**
+ * 设计卡 FC-R3-3 / 核对补充 #5（IT-4(e)）：按 trait impl 目标（而非具体调用点实参）判定同包/可见固有 impl 是否覆盖该 trait impl 方法。
+ */
+function findCoveringInherentInMono(
+  ctx: MonoCtx,
+  ownerKey: string,
+  mName: string,
+  traitImpl: ImplDecl,
+  traitImplModKey: string,
+  concreteSelfTy: TypeExpr | null,
+): { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl } | undefined {
+  const inhList = [
+    ...(ctx.inherentMethods.get(`${ownerKey}.${mName}`) ?? []),
+    ...(ownerKey !== "*" ? (ctx.inherentMethods.get(`*.${mName}`) ?? []) : []),
+  ];
+  const covering = inhList.filter(
+    (h) =>
+      h.fn.body !== null &&
+      inherentImplCoversTraitImpl(h.impl, h.modKey, h.fn.vis, traitImpl, traitImplModKey, ctx.implMatchOpts),
+  );
+  if (covering.length === 0) return undefined;
+  return pickMatchingImpl(ctx, covering, concreteSelfTy, true) ?? covering[0];
+}
+
 function enqueueFn(
   ctx: MonoCtx,
   fn: FnDecl,
@@ -1033,6 +1097,8 @@ function enqueueFn(
     readonly kind?: "fn" | "method" | "trait_default";
     readonly ownerTypeKey?: string | null;
     readonly traitKey?: string | null;
+    readonly traitDeclKey?: string | null;
+    readonly implModKey?: string;
     readonly selfType?: TypeExpr | null;
     readonly extraEnv?: ReadonlyMap<string, TypeExpr>;
     readonly implDecl?: ImplDecl | null;
@@ -1052,9 +1118,17 @@ function enqueueFn(
   const argKeys = typeArgs.map((a) => serializeConcreteKey(a, input.query, input.typeAliases));
   const selfKey = selfType !== null ? serializeConcreteKey(selfType, input.query, input.typeAliases) : "";
   const fnModKey = ctx.fnModKeys.get(fn) ?? ctx.headKey;
+  const effImplModKey = opts?.implModKey ?? (opts?.implDecl != null ? ctx.implModKeys.get(opts.implDecl) : undefined) ?? fnModKey;
+  const effTraitDeclKey =
+    opts?.traitDeclKey !== undefined
+      ? opts.traitDeclKey
+      : opts?.implDecl != null
+        ? traitDeclKeyOfImpl(opts.implDecl)
+        : traitKey;
+  const effTraitTag = effTraitDeclKey ?? traitKey;
   const declId = ownerTypeKey === null
     ? `${fnModKey}#${fn.name}`
-    : `${ownerTypeKey}${traitKey !== null ? `:${traitKey}` : ""}#${fn.name}`;
+    : `${ownerTypeKey}${effTraitTag !== null ? `:${effTraitTag}` : ""}#${fn.name}`;
   const instKey = `${declId}[${selfKey}]<${argKeys.join(",")}>`;
 
   if (opts?.callerModKey !== undefined && opts.callerModKey !== fnModKey) {
@@ -1075,11 +1149,11 @@ function enqueueFn(
   });
 
   const mangledName = ctx.mangler.mangle({
-    pkgModKey: fnModKey,
+    pkgModKey: effTraitTag !== null ? effImplModKey : fnModKey,
     declKind: kind === "fn" ? "fn" : traitKey !== null ? "trait_method" : "method",
     name: fn.name,
     ownerTypeKey: selfKey || ownerTypeKey || undefined,
-    traitKey: traitKey ?? undefined,
+    traitKey: effTraitTag ?? undefined,
     monoTypeArgs: argKeys,
   });
 
@@ -1094,8 +1168,10 @@ function enqueueFn(
     kind: kind === "trait_default" ? "trait_default" : traitKey !== null ? "trait_method" : kind,
     decl: fn,
     modKey: fnModKey,
+    implModKey: effImplModKey,
     ownerTypeKey: selfKey || ownerTypeKey,
     traitKey,
+    traitDeclKey: effTraitDeclKey,
     selfType,
     typeArgs,
     depth,
@@ -1127,6 +1203,8 @@ function resolveAndEnqueueOperator(
   arity: number,
   depth: number,
   chain: readonly string[],
+  opCall?: CallInst,
+  callerModKey?: string,
 ): MonoFnInst | null {
   const input = ctx.input;
   let cur = input.typeAliases !== undefined && input.typeAliases.size > 0
@@ -1166,31 +1244,78 @@ function resolveAndEnqueueOperator(
   } catch {
     return null;
   }
-  const opKey = `${concreteSelfKey}|${op}|${arity}`;
-  const cached = ctx.operatorFns.get(opKey);
+  const baseOpKey = `${concreteSelfKey}|${op}|${arity}`;
+  const specOpKey =
+    opCall?.traitDeclKey !== undefined
+      ? `${baseOpKey}|${opCall.traitDeclKey ?? "inh"}`
+      : baseOpKey;
+  const cached = ctx.operatorFns.get(specOpKey);
   if (cached !== undefined) return cached;
-  const allCands = ctx.operatorIndex.get(`${ownerKey}|${op}|${arity}`) ?? [];
+  const allCands = [
+    ...(ctx.operatorIndex.get(`${ownerKey}|${op}|${arity}`) ?? []),
+    ...(ownerKey !== "*" ? (ctx.operatorIndex.get(`*|${op}|${arity}`) ?? []) : []),
+  ];
   if (allCands.length === 0) return null;
-  // 优先级：固有 impl > 非默认 trait impl > trait 默认体
-  const inherentCands = allCands.filter((c) => c.traitKey === null && !c.viaDefault);
-  const directTraitCands = allCands.filter((c) => c.traitKey !== null && !c.viaDefault);
-  const defaultCands = allCands.filter((c) => c.viaDefault);
-  const cand =
-    (inherentCands.length > 0 ? pickMatchingImpl(ctx, inherentCands, cur, true) : undefined) ??
-    (directTraitCands.length > 0 ? pickMatchingImpl(ctx, directTraitCands, cur, true) : undefined) ??
-    (defaultCands.length > 0 ? pickMatchingImpl(ctx, defaultCands, cur, true) : undefined);
+  let cand: OpCand | undefined;
+  if (opCall?.traitDeclKey === null) {
+    const inhCands = allCands.filter((c) => c.traitDeclKey === null && !c.viaDefault);
+    const byMod = opCall.implModKey !== undefined ? inhCands.filter((c) => c.modKey === opCall.implModKey) : [];
+    cand = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : inhCands, cur, true);
+  } else if (opCall?.traitDeclKey !== undefined) {
+    const tk = opCall.traitDeclKey;
+    const direct = allCands.filter((c) => c.traitDeclKey === tk && !c.viaDefault);
+    const byMod = opCall.implModKey !== undefined ? direct.filter((c) => c.modKey === opCall.implModKey) : [];
+    cand = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : direct, cur, true);
+    if (cand === undefined) {
+      // 查找该 trait impl（空块）是否由有权限的固有算符覆盖（IT-4(e)）
+      const trImpls = (ctx.traitImplsByDeclKey.get(tk) ?? ctx.traitImpls.get(tk) ?? []).filter(
+        (x) => x.targetKey === ownerKey || x.targetKey === "*",
+      );
+      const trHit = pickMatchingImpl(ctx, trImpls, cur, true);
+      if (trHit !== undefined) {
+        const inhCands = allCands.filter(
+          (c) =>
+            c.traitDeclKey === null &&
+            !c.viaDefault &&
+            inherentImplCoversTraitImpl(c.impl, c.modKey, c.fn.vis, trHit.impl, trHit.modKey, ctx.implMatchOpts),
+        );
+        cand = pickMatchingImpl(ctx, inhCands, cur, true);
+      }
+    }
+    if (cand === undefined) {
+      const defs = allCands.filter((c) => c.traitDeclKey === tk && c.viaDefault);
+      cand = pickMatchingImpl(ctx, defs, cur, true);
+    }
+  } else {
+    // 无 opCall 提示（如 recordDerivedTrait("Eq")）：按 callerModKey 过滤跨包私有固有算符
+    const inherentCands = allCands.filter(
+      (c) =>
+        c.traitKey === null &&
+        !c.viaDefault &&
+        (callerModKey === undefined || inherentMethodCoversTraitImpl(c.modKey, c.fn.vis, callerModKey)),
+    );
+    const directTraitCands = allCands.filter((c) => c.traitKey !== null && !c.viaDefault);
+    const defaultCands = allCands.filter((c) => c.viaDefault);
+    cand =
+      (inherentCands.length > 0 ? pickMatchingImpl(ctx, inherentCands, cur, true) : undefined) ??
+      (directTraitCands.length > 0 ? pickMatchingImpl(ctx, directTraitCands, cur, true) : undefined) ??
+      (defaultCands.length > 0 ? pickMatchingImpl(ctx, defaultCands, cur, true) : undefined);
+  }
   if (cand === undefined) return null;
   const implEnv = bindImplTypeParams(ctx, cand.impl, cur, [], (x) => x);
   const instKey = enqueueFn(ctx, cand.fn, [], depth + 1, chain, {
     kind: cand.viaDefault ? "trait_default" : "method",
     ownerTypeKey: ownerKey,
     traitKey: cand.traitKey,
+    traitDeclKey: cand.traitDeclKey,
+    implModKey: cand.modKey,
     selfType: cur,
     extraEnv: implEnv,
     implDecl: cand.impl,
   });
   const inst = ctx.fnMap.get(instKey)!;
-  ctx.operatorFns.set(opKey, inst);
+  ctx.operatorFns.set(specOpKey, inst);
+  if (!ctx.operatorFns.has(baseOpKey)) ctx.operatorFns.set(baseOpKey, inst);
   return inst;
 }
 
@@ -1236,54 +1361,63 @@ function recordDerivedTrait(
   const concreteTypeKey = serializeConcreteKey(r, input.query, input.typeAliases);
   const key = `${traitName}:${concreteTypeKey}`;
   if (ctx.derivedMap.has(key)) return;
-  // D405 / FC-8：若存在用户手写 impl Eq / @operator("==") / impl Ord，必须将其方法入队单态化，绝不静默跳过
+  // D405 / FC-8 + 核对补充 #8 ②：若存在用户手写 impl Eq/Ord/Hash/Clone/Default（含空块由合法固有方法覆盖），入队单态化并登记覆盖映射
+  const enqueueBuiltinTraitMethod = (
+    trName: AutoDerivedTrait,
+    mName: string,
+  ): boolean => {
+    const hit = pickMatchingImpl(
+      ctx,
+      (ctx.traitImpls.get(trName) ?? []).filter((x) => x.targetKey === declName || x.targetKey === "*"),
+      r,
+    );
+    if (hit === undefined) return false;
+    const ownFn = hit.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
+    if (ownFn !== undefined) {
+      const implEnv = bindImplTypeParams(ctx, hit.impl, r, [], (x) => x);
+      enqueueFn(ctx, ownFn, [], depth + 1, chain, {
+        kind: "method",
+        ownerTypeKey: declName,
+        traitKey: trName,
+        traitDeclKey: hit.traitDeclKey,
+        implModKey: hit.modKey,
+        selfType: r,
+        extraEnv: implEnv,
+        implDecl: hit.impl,
+      });
+      return true;
+    }
+    const cov = findCoveringInherentInMono(ctx, declName, mName, hit.impl, hit.modKey, r);
+    if (cov !== undefined) {
+      const implEnv = bindImplTypeParams(ctx, cov.impl, r, [], (x) => x);
+      const ik = enqueueFn(ctx, cov.fn, [], depth + 1, chain, {
+        kind: "method",
+        ownerTypeKey: declName,
+        traitKey: null,
+        traitDeclKey: null,
+        implModKey: cov.modKey,
+        selfType: r,
+        extraEnv: implEnv,
+        implDecl: cov.impl,
+      });
+      const inst = ctx.fnMap.get(ik);
+      if (inst !== undefined) ctx.coveredTraitMethods.set(`${trName}|${concreteTypeKey}|${mName}`, inst);
+      return true;
+    }
+    return true;
+  };
   if (traitName === "Eq") {
     const userOpEq = resolveAndEnqueueOperator(ctx, r, "==", 2, depth, chain);
-    const eqImpl = pickMatchingImpl(
-      ctx,
-      (ctx.traitImpls.get("Eq") ?? []).filter((x) => x.targetKey === declName),
-      r,
-    );
-    if (eqImpl !== undefined) {
-      const eqFn = eqImpl.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "eq" && m.body !== null);
-      if (eqFn !== undefined) {
-        const implEnv = bindImplTypeParams(ctx, eqImpl.impl, r, [], (x) => x);
-        enqueueFn(ctx, eqFn, [], depth + 1, chain, {
-          kind: "method",
-          ownerTypeKey: declName,
-          traitKey: "Eq",
-          selfType: r,
-          extraEnv: implEnv,
-          implDecl: eqImpl.impl,
-        });
-      }
-      return;
-    }
+    if (enqueueBuiltinTraitMethod("Eq", "eq")) return;
     if (userOpEq !== null) return;
   } else if (traitName === "Ord") {
-    const ordImpl = pickMatchingImpl(
-      ctx,
-      (ctx.traitImpls.get("Ord") ?? []).filter((x) => x.targetKey === declName),
-      r,
-    );
-    if (ordImpl !== undefined) {
-      const cmpFn = ordImpl.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "cmp" && m.body !== null);
-      if (cmpFn !== undefined) {
-        const implEnv = bindImplTypeParams(ctx, ordImpl.impl, r, [], (x) => x);
-        enqueueFn(ctx, cmpFn, [], depth + 1, chain, {
-          kind: "method",
-          ownerTypeKey: declName,
-          traitKey: "Ord",
-          selfType: r,
-          extraEnv: implEnv,
-          implDecl: ordImpl.impl,
-        });
-      }
-      return;
-    }
-  } else {
-    const hasManual = (ctx.traitImpls.get(traitName) ?? []).some((x) => x.targetKey === declName);
-    if (hasManual) return;
+    if (enqueueBuiltinTraitMethod("Ord", "cmp")) return;
+  } else if (traitName === "Hash") {
+    if (enqueueBuiltinTraitMethod("Hash", "hash")) return;
+  } else if (traitName === "Clone") {
+    if (enqueueBuiltinTraitMethod("Clone", "clone")) return;
+  } else if (traitName === "Default") {
+    if (enqueueBuiltinTraitMethod("Default", "default")) return;
   }
   const mangledName = ctx.mangler.mangle({
     pkgModKey: input.query.pkgModPrefix ?? ctx.headKey,
@@ -1367,17 +1501,47 @@ function enqueueFmtTraitImpls(
     true,
   );
   if (hit !== null && hit !== undefined) {
+    const concreteTypeKey = serializeConcreteKey(ty, input.query, input.typeAliases);
     const implEnv = bindImplTypeParams(ctx, hit.impl, ty, [], (x) => x);
+    const ownNames = new Set<string>();
     for (const m of hit.impl.members) {
       if (m.kind === "FnDecl" && m.body !== null && m.typeParams.length === 0) {
+        ownNames.add(m.name);
         enqueueFn(ctx, m, [], depth + 1, chain, {
           kind: "method",
           ownerTypeKey: owner,
           traitKey: traitName,
+          traitDeclKey: hit.traitDeclKey,
+          implModKey: hit.modKey,
           selfType: ty,
           extraEnv: implEnv,
           implDecl: hit.impl,
         });
+      }
+    }
+    const fmtMethods =
+      traitName === "Display"
+        ? ["fmt_display", "to_string"]
+        : traitName === "Debug"
+          ? ["fmt_debug"]
+          : ["write_char", "write_str"];
+    for (const fm of fmtMethods) {
+      if (ownNames.has(fm)) continue;
+      const cov = findCoveringInherentInMono(ctx, owner, fm, hit.impl, hit.modKey, ty);
+      if (cov !== undefined && cov.fn.typeParams.length === 0) {
+        const covEnv = bindImplTypeParams(ctx, cov.impl, ty, [], (x) => x);
+        const ik = enqueueFn(ctx, cov.fn, [], depth + 1, chain, {
+          kind: "method",
+          ownerTypeKey: owner,
+          traitKey: null,
+          traitDeclKey: null,
+          implModKey: cov.modKey,
+          selfType: ty,
+          extraEnv: covEnv,
+          implDecl: cov.impl,
+        });
+        const inst = ctx.fnMap.get(ik);
+        if (inst !== undefined) ctx.coveredTraitMethods.set(`${traitName}|${concreteTypeKey}|${fm}`, inst);
       }
     }
     return;
@@ -1489,30 +1653,62 @@ function recordVTable(ctx: MonoCtx, concreteRaw: TypeExpr, traitTarget: TypeName
   collectTraitMethods(traitKey, new Set(), allTraitMethods);
 
   const concreteOwner = monoHeadKey(ctx, concrete);
-  const matchingImpl = pickMatchingImpl(
-    ctx,
-    (ctx.traitImpls.get(traitKey) ?? []).filter((x) => x.targetKey === concreteOwner || x.targetKey === "*"),
-    concrete,
-    true,
-  )?.impl ?? null;
+  const findTraitImplEntry = (tk: string): MonoTraitImplEntry | null => {
+    const list = ctx.traitImplsByDeclKey.get(tk) ?? ctx.traitImpls.get(tk) ?? [];
+    return (
+      pickMatchingImpl(
+        ctx,
+        list.filter((x) => x.targetKey === concreteOwner || x.targetKey === "*"),
+        concrete,
+        true,
+      ) ?? null
+    );
+  };
+  const matchingEntry = findTraitImplEntry(traitKey);
+  const matchingImpl = matchingEntry?.impl ?? null;
 
   const methods: MonoVTableMethodSlot[] = [];
   for (const { traitKey: slotTraitKey, fn: tm } of allTraitMethods) {
-    const slotImpl = pickMatchingImpl(
-      ctx,
-      (ctx.traitImpls.get(slotTraitKey) ?? []).filter((x) => x.targetKey === concreteOwner || x.targetKey === "*"),
-      concrete,
-      true,
-    )?.impl ?? matchingImpl;
-    const slotEnv = slotImpl !== null ? bindImplTypeParams(ctx, slotImpl, concrete, [], (x) => x) : new Map<string, TypeExpr>();
-    const implFn = slotImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name) ?? null;
-    const targetFn = implFn ?? (tm.body !== null ? tm : null);
-    let monoFnKey = `${concreteTypeKey}:${slotTraitKey}#${tm.name}`;
-    if (targetFn !== null && targetFn.typeParams.length === 0) {
-      monoFnKey = enqueueFn(ctx, targetFn, [], depth + 1, chain, {
-        kind: implFn !== null ? "method" : "trait_default",
+    const slotEntry = findTraitImplEntry(slotTraitKey) ?? matchingEntry;
+    const slotImpl = slotEntry?.impl ?? null;
+    const implFn = slotImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name && m.body !== null) ?? null;
+    const covInh =
+      implFn === null && slotEntry !== null
+        ? findCoveringInherentInMono(ctx, concreteOwner, tm.name, slotEntry.impl, slotEntry.modKey, concrete)
+        : undefined;
+    let monoFnKey = `${concreteTypeKey}:${slotEntry?.traitDeclKey ?? slotTraitKey}#${tm.name}`;
+    if (implFn !== null && implFn.typeParams.length === 0) {
+      const slotEnv = bindImplTypeParams(ctx, slotImpl!, concrete, [], (x) => x);
+      monoFnKey = enqueueFn(ctx, implFn, [], depth + 1, chain, {
+        kind: "method",
         ownerTypeKey: concreteOwner,
-        traitKey: slotTraitKey,
+        traitKey: slotEntry?.traitKey ?? slotTraitKey,
+        traitDeclKey: slotEntry?.traitDeclKey ?? slotTraitKey,
+        implModKey: slotEntry?.modKey,
+        selfType: concrete,
+        extraEnv: slotEnv,
+        implDecl: slotImpl,
+      });
+    } else if (covInh !== undefined && covInh.fn.typeParams.length === 0) {
+      const covEnv = bindImplTypeParams(ctx, covInh.impl, concrete, [], (x) => x);
+      monoFnKey = enqueueFn(ctx, covInh.fn, [], depth + 1, chain, {
+        kind: "method",
+        ownerTypeKey: concreteOwner,
+        traitKey: null,
+        traitDeclKey: null,
+        implModKey: covInh.modKey,
+        selfType: concrete,
+        extraEnv: covEnv,
+        implDecl: covInh.impl,
+      });
+    } else if (tm.body !== null && tm.typeParams.length === 0) {
+      const slotEnv = slotImpl !== null ? bindImplTypeParams(ctx, slotImpl, concrete, [], (x) => x) : new Map<string, TypeExpr>();
+      monoFnKey = enqueueFn(ctx, tm, [], depth + 1, chain, {
+        kind: "trait_default",
+        ownerTypeKey: concreteOwner,
+        traitKey: slotEntry?.traitKey ?? slotTraitKey,
+        traitDeclKey: slotEntry?.traitDeclKey ?? slotTraitKey,
+        implModKey: slotEntry?.modKey,
         selfType: concrete,
         extraEnv: slotEnv,
         implDecl: slotImpl,
@@ -1847,52 +2043,123 @@ function resolveCallAndOp(
     }
 
     if (ownerKey !== null) {
-      const tryEnqueueForOwner = (candOwnerKey: string, candSelfTy: TypeExpr | null): boolean => {
-        // 先查固有 impl 方法（多特化 impl 时按具体宿主类型精确/合一匹配）
-        const inhList = [
-          ...(ctx.inherentMethods.get(`${candOwnerKey}.${mName}`) ?? []),
-          ...(candOwnerKey !== "*" ? (ctx.inherentMethods.get(`*.${mName}`) ?? []) : []),
-        ];
-        const inh = pickMatchingImpl(ctx, inhList, candSelfTy, true);
-        if (inh !== undefined && inh.fn.body !== null) {
-          const implEnv = bindImplTypeParams(ctx, inh.impl, candSelfTy, explicitImplArgs, subTy);
-          const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
-          if (inh.fn.typeParams.length === dictArgs.length) {
-            enqueueFn(ctx, inh.fn, dictArgs, item.depth + 1, item.chain, {
+      const callInst = e.inst?.call;
+      const dictArgs = (callInst?.dictArgs ?? []).map(subTy);
+      const enqueueInhEntry = (
+        inh: { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl },
+        candOwnerKey: string,
+        candSelfTy: TypeExpr | null,
+      ): boolean => {
+        if (inh.fn.body === null) return false;
+        const implEnv = bindImplTypeParams(ctx, inh.impl, candSelfTy, explicitImplArgs, subTy);
+        if (inh.fn.typeParams.length === dictArgs.length) {
+          enqueueFn(ctx, inh.fn, dictArgs, item.depth + 1, item.chain, {
+            kind: "method",
+            ownerTypeKey: candOwnerKey,
+            traitKey: null,
+            traitDeclKey: null,
+            implModKey: inh.modKey,
+            selfType: candSelfTy,
+            extraEnv: implEnv,
+            implDecl: inh.impl,
+            callerModKey,
+            fromCrossModIter,
+          });
+        }
+        return true;
+      };
+      const enqueueForTraitHit = (
+        hit: MonoTraitImplEntry,
+        candOwnerKey: string,
+        candSelfTy: TypeExpr | null,
+      ): boolean => {
+        // 三步单源解析（设计卡 FC-R3-3 / Q3=A / IT-4(e)）：① trait impl 自带体 → ② 同包/可见覆盖固有体 → ③ trait 默认体
+        const implFn = hit.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
+        if (implFn !== undefined) {
+          const implEnv = bindImplTypeParams(ctx, hit.impl, candSelfTy, explicitImplArgs, subTy);
+          if (implFn.typeParams.length === dictArgs.length) {
+            enqueueFn(ctx, implFn, dictArgs, item.depth + 1, item.chain, {
               kind: "method",
               ownerTypeKey: candOwnerKey,
+              traitKey: hit.traitKey,
+              traitDeclKey: hit.traitDeclKey,
+              implModKey: hit.modKey,
               selfType: candSelfTy,
               extraEnv: implEnv,
-              implDecl: inh.impl,
+              implDecl: hit.impl,
               callerModKey,
               fromCrossModIter,
             });
           }
           return true;
         }
-        // 再查 Trait impl（含继承的 Trait 默认方法与不相交特化）
-        for (const [traitKey, list] of ctx.traitImpls) {
+        const covInh = findCoveringInherentInMono(ctx, candOwnerKey, mName, hit.impl, hit.modKey, candSelfTy);
+        if (covInh !== undefined) {
+          return enqueueInhEntry(covInh, candOwnerKey, candSelfTy);
+        }
+        const traitDecl = ctx.traitsByDeclKey.get(hit.traitDeclKey) ?? ctx.traits.get(hit.traitKey);
+        const defFn = traitDecl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
+        if (defFn !== undefined) {
+          const implEnv = bindImplTypeParams(ctx, hit.impl, candSelfTy, explicitImplArgs, subTy);
+          if (defFn.typeParams.length === dictArgs.length) {
+            enqueueFn(ctx, defFn, dictArgs, item.depth + 1, item.chain, {
+              kind: "trait_default",
+              ownerTypeKey: candOwnerKey,
+              traitKey: hit.traitKey,
+              traitDeclKey: hit.traitDeclKey,
+              implModKey: hit.modKey,
+              selfType: candSelfTy,
+              extraEnv: implEnv,
+              implDecl: hit.impl,
+              callerModKey,
+              fromCrossModIter,
+            });
+          }
+          return true;
+        }
+        return false;
+      };
+      const tryEnqueueForOwner = (candOwnerKey: string, candSelfTy: TypeExpr | null): boolean => {
+        const inhAll = [
+          ...(ctx.inherentMethods.get(`${candOwnerKey}.${mName}`) ?? []),
+          ...(candOwnerKey !== "*" ? (ctx.inherentMethods.get(`*.${mName}`) ?? []) : []),
+        ];
+        // 1) 检查器明确解析为固有 impl 调用（traitDeclKey === null）：仅搜固有 impl
+        if (callInst?.traitDeclKey === null) {
+          const byMod =
+            callInst.implModKey !== undefined && callInst.implModKey !== ""
+              ? inhAll.filter((h) => h.modKey === callInst.implModKey)
+              : [];
+          const inh = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : inhAll, candSelfTy, true);
+          return inh !== undefined && enqueueInhEntry(inh, candOwnerKey, candSelfTy);
+        }
+        // 2) 检查器明确解析为 Trait impl / 泛型约束 / 抽象 Self / 静态关联调用（traitDeclKey 非空）：按三步单源解析
+        if (callInst?.traitDeclKey !== undefined) {
+          const tk = callInst.traitDeclKey;
+          const list = ctx.traitImplsByDeclKey.get(tk) ?? ctx.traitImpls.get(tk) ?? [];
+          const ownerHits = list.filter((x) => x.targetKey === candOwnerKey || x.targetKey === "*");
+          const byMod =
+            callInst.implModKey !== undefined && callInst.implModKey !== ""
+              ? ownerHits.filter((x) => x.modKey === callInst.implModKey)
+              : [];
+          const hit = pickMatchingImpl(ctx, byMod.length > 0 ? byMod : ownerHits, candSelfTy, true);
+          if (hit !== undefined && enqueueForTraitHit(hit, candOwnerKey, candSelfTy)) return true;
+          // 约束超 trait 方法调用：沿 supertrait 链查找
+          for (const sup of ctx.traitSuperMap.get(tk) ?? []) {
+            const sList = ctx.traitImplsByDeclKey.get(sup) ?? ctx.traitImpls.get(sup) ?? [];
+            const sHit = pickMatchingImpl(ctx, sList.filter((x) => x.targetKey === candOwnerKey || x.targetKey === "*"), candSelfTy, true);
+            if (sHit !== undefined && enqueueForTraitHit(sHit, candOwnerKey, candSelfTy)) return true;
+          }
+          return false;
+        }
+        // 3) 无 callInst 提示（如未注解的 .jni 契约表达式）：先搜当前模块可见固有 impl，再搜 trait impl
+        const visInh = inhAll.filter((h) => inherentMethodCoversTraitImpl(h.modKey, h.fn.vis, callerModKey));
+        const inh = pickMatchingImpl(ctx, visInh, candSelfTy, true);
+        if (inh !== undefined && enqueueInhEntry(inh, candOwnerKey, candSelfTy)) return true;
+        for (const list of ctx.traitImpls.values()) {
           const ownerHits = list.filter((x) => x.targetKey === candOwnerKey || x.targetKey === "*");
           const hit = pickMatchingImpl(ctx, ownerHits, candSelfTy, true);
-          if (hit === undefined) continue;
-          const implFn = hit.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName);
-          const traitDecl = ctx.traits.get(traitKey);
-          const defFn = implFn ?? traitDecl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
-          if (defFn !== undefined && defFn.body !== null) {
-            const implEnv = bindImplTypeParams(ctx, hit.impl, candSelfTy, explicitImplArgs, subTy);
-            const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
-            if (defFn.typeParams.length === dictArgs.length) {
-              enqueueFn(ctx, defFn, dictArgs, item.depth + 1, item.chain, {
-                kind: implFn !== undefined ? "method" : "trait_default",
-                ownerTypeKey: candOwnerKey,
-                traitKey,
-                selfType: candSelfTy,
-                extraEnv: implEnv,
-                implDecl: hit.impl,
-              });
-            }
-            return true;
-          }
+          if (hit !== undefined && enqueueForTraitHit(hit, candOwnerKey, candSelfTy)) return true;
         }
         return false;
       };
@@ -2133,7 +2400,8 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
       if (e.op === "-" || e.op === "~") {
         const opRecv = e.inst?.opCall?.recvTy ?? e.operand.ty;
         if (opRecv !== undefined && opRecv !== null) {
-          resolveAndEnqueueOperator(ctx, subTy(opRecv), e.op, 1, item.depth, item.chain);
+          const opCallerMk = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey;
+          resolveAndEnqueueOperator(ctx, subTy(opRecv), e.op, 1, item.depth, item.chain, e.inst?.opCall, opCallerMk);
         }
       }
       return;
@@ -2142,11 +2410,12 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
     case "BinaryExpr": {
       scanExpr(ctx, e.left, item);
       scanExpr(ctx, e.right, item);
+      const opCallerMk = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey;
       if (e.op === "==" || e.op === "!=") {
         const eqRecv = e.inst?.opCall?.recvTy ?? (e.left.kind !== "NullExpr" ? e.left.ty : e.right.ty);
         if (eqRecv !== undefined && eqRecv !== null) {
           const concreteEq = subTy(eqRecv);
-          resolveAndEnqueueOperator(ctx, concreteEq, "==", 2, item.depth, item.chain);
+          resolveAndEnqueueOperator(ctx, concreteEq, "==", 2, item.depth, item.chain, e.inst?.opCall, opCallerMk);
           recordDerivedTrait(ctx, "Eq", concreteEq, item.depth, item.chain);
         }
       } else if (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
@@ -2156,7 +2425,7 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
       } else if (["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"].includes(e.op)) {
         const binRecv = e.inst?.opCall?.recvTy ?? e.left.ty;
         if (binRecv !== undefined && binRecv !== null) {
-          resolveAndEnqueueOperator(ctx, subTy(binRecv), e.op, 2, item.depth, item.chain);
+          resolveAndEnqueueOperator(ctx, subTy(binRecv), e.op, 2, item.depth, item.chain, e.inst?.opCall, opCallerMk);
         }
       }
       return;
@@ -2253,7 +2522,8 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
       scanExpr(ctx, e.index, item);
       const idxRecv = e.inst?.opCall?.recvTy ?? e.target.ty;
       if (idxRecv !== undefined && idxRecv !== null) {
-        resolveAndEnqueueOperator(ctx, subTy(idxRecv), "[]", 2, item.depth, item.chain);
+        const opCallerMk = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey;
+        resolveAndEnqueueOperator(ctx, subTy(idxRecv), "[]", 2, item.depth, item.chain, e.inst?.opCall, opCallerMk);
       }
       return;
     }
@@ -2398,10 +2668,11 @@ function scanStmt(ctx: MonoCtx, s: Stmt, item: WorkItem): void {
       // D405：用户 `[]=` 与只读 self 复合赋值 `op=` 入队单态化（优先消费检查器 s.inst.opCall.recvTy）
       if (s.inst?.opCall?.recvTy !== undefined && s.inst.opCall.recvTy !== null) {
         const opRecv = subTy(s.inst.opCall.recvTy);
+        const opCallerMk = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey;
         if (s.op === "=" && s.target.path.length > 0 && s.target.path[s.target.path.length - 1]!.kind === "index") {
-          resolveAndEnqueueOperator(ctx, opRecv, "[]=", 3, item.depth, item.chain);
+          resolveAndEnqueueOperator(ctx, opRecv, "[]=", 3, item.depth, item.chain, s.inst.opCall, opCallerMk);
         } else if (s.op !== "=") {
-          resolveAndEnqueueOperator(ctx, opRecv, s.op.slice(0, -1), 2, item.depth, item.chain);
+          resolveAndEnqueueOperator(ctx, opRecv, s.op.slice(0, -1), 2, item.depth, item.chain, s.inst.opCall, opCallerMk);
         }
       }
       return;
@@ -2573,6 +2844,7 @@ function materializeMonoItems(ctx: MonoCtx): MonoProgram {
     enums: [...ctx.enumMap.values()],
     derivedTraits: [...ctx.derivedMap.values()],
     operatorFns: ctx.operatorFns,
+    coveredTraitMethods: ctx.coveredTraitMethods,
     vtables: [...ctx.vtableMap.values()],
     dynTraitKeys: [...ctx.reachableDynTraits],
     errorRegistry,

@@ -71,6 +71,12 @@ export interface CallInst {
   readonly dictArgs: readonly TypeExpr[];
   readonly recvDicts: boolean;
   readonly implId?: string;
+  /** Q3=A（设计卡 FC-R3-4）：具体调用解析到的权威 impl 所属模块键（与 activeNames 无关的稳定身份） */
+  readonly implModKey?: string;
+  /** Q3=A（设计卡 FC-R3-4）：目标 trait 稳定声明键（null = 固有 impl；非空串 = 具体/泛型 bound/dyn/抽象 Self 目标 trait 的 declKey） */
+  readonly traitDeclKey?: string | null;
+  /** Q3=A（设计卡 FC-R3-4）：该调用点解析到的提供者是否为 trait 默认方法体 */
+  readonly viaDefault?: boolean;
 }
 
 /** 调用点经检查器（decl_check sigOf）解析出的被调单源摘要，供下游规约纯度等检查直接消费，不再平行查表 */
@@ -259,6 +265,32 @@ export function pkgModKeyOf(pkgId: string, modPath: string | null): string {
 export function splitPkgModKey(key: string): { readonly pkgId: string; readonly modPath: string } {
   const i = key.indexOf("::");
   return i < 0 ? { pkgId: "", modPath: key } : { pkgId: key.slice(0, i), modPath: key.slice(i + 2) };
+}
+
+/**
+ * Q3=A 唯一固有方法跨模块/跨包提供者判定（设计卡 FC-R3-1；R03 §1.5 IT-4 + R05 §1）：
+ * 判定固有 `impl`（所在模块 `inherentModKey`）中的方法（可见性 `inherentVis`）能否充当另一模块（`traitImplModKey`）
+ * 中 trait `impl` 的提供者：
+ * - `pub` / `pkg` 固有方法保持现行口径返回 `true`（跨包 `pkg` 另记规范缺口 `G-66` 待用户裁定）；
+ * - 模块私有（`null` / `undefined`）固有方法：同模块或同非空 `pkgId` 包内返回 `true`（按 `IT-4` 判定范围是包），
+ *   跨包或无清单单文件模式返回 `false`。
+ */
+export function inherentMethodCoversTraitImpl(
+  inherentModKey: string,
+  inherentVis: "pub" | "pkg" | null | undefined,
+  traitImplModKey: string,
+): boolean {
+  if (inherentVis === "pub" || inherentVis === "pkg") return true;
+  if (inherentModKey === traitImplModKey) return true;
+  const iPkg = splitPkgModKey(inherentModKey).pkgId;
+  const uPkg = splitPkgModKey(traitImplModKey).pkgId;
+  return iPkg !== "" && iPkg === uPkg;
+}
+
+/** `ImplDecl` 的稳定 trait 声明键：固有 `impl` 为 `null`，trait `impl` 为 `target.declKey`（内建 trait 为裸名） */
+export function traitDeclKeyOfImpl(d: Pick<ImplDecl, "forType" | "target">): string | null {
+  if (d.forType === null) return null;
+  return d.target.declKey ?? d.target.path[d.target.path.length - 1] ?? "";
 }
 
 /**
