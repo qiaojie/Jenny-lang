@@ -157,7 +157,12 @@ export function pureJniPackageScope(
       const r = resolveImport(scope, callerPkgId, path);
       if (r.kind !== "module") return r;
       const bp = bpByKey.get(r.mod.pkgModKey);
-      if (bp === undefined || bp.bpFile.module == null) {
+      if (bp === undefined) {
+        // 模块存在但无配对 .jni（如被导入的无蓝图 .jn 模块，由 checkModuleGraph 报 E0501）：
+        // 绝不暴露其 .jn 私有声明，也不伪报 missing 叠报假 E0347
+        return { kind: "unloaded" };
+      }
+      if (bp.bpFile.module == null) {
         return { kind: "missing", message: `包 \`${path[0]}\` 里没有模块 \`${path.slice(1).join(".") || path[0]}\`` };
       }
       return { kind: "module", file: bp.bpFile };

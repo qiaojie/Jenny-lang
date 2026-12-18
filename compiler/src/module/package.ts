@@ -1442,6 +1442,8 @@ function loadPackageWithAdapter(
         rec.mod = mod;
         modules.push(mod);
         registerCatalogKeys(rec, mod);
+        // 包目录新增了无 .jni 模块（如被其他 .jni 误导入报 E0501 的 .jn 模块），须在 Phase 2b 重建 globalDeclTable 避免 Phase 1b 伪报 missing E0347（绝不回写 phase1Table）
+        needPhase2bRebuild = true;
       } else if (rec.bpDecl.bpSurface.module == null && implFile.module != null) {
         // 兼容边缘情形：.jni 省略了 module 头、.jn 写了 module 头——生成新 Phase 2b 蓝图快照，绝不回写 phase1Table
         const modDeclPath = implFile.module.path.join(".");
