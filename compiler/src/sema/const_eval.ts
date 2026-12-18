@@ -13,7 +13,6 @@
 //      零模块级可变状态（过 E37 与 E43 双向守卫）。
 // ============================================================================
 
-import { resolve as resolvePath } from "node:path";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../core/string_lit.ts";
 import {
   type Block,
@@ -376,10 +375,22 @@ export type ResolvedConstParam =
   | { readonly kind: "abstract"; readonly ty: string | null }
   | { readonly kind: "shadowed" };
 
+function normConstFilePath(p: string): string {
+  const slash = p.replace(/\\/g, "/");
+  const isAbs = slash.startsWith("/");
+  const out: string[] = [];
+  for (const seg of slash.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === ".." && out.length > 0 && out[out.length - 1] !== "..") out.pop();
+    else out.push(seg);
+  }
+  return (isAbs ? "/" : "") + out.join("/");
+}
+
 /** 同文件私有常量访问判定（设计卡 FC-R2-8）：.jn 私有常量仅允许由同一源文件中的 AST 表达式引用（含 const fn / 嵌套 const {} / 泛型体） */
 export function sameConstSourceFile(refSpan: SourceSpan | undefined, declSpan: SourceSpan): boolean {
   if (refSpan === undefined || refSpan.file === "" || declSpan.file === "") return false;
-  return refSpan.file === declSpan.file || resolvePath(refSpan.file) === resolvePath(declSpan.file);
+  return refSpan.file === declSpan.file || normConstFilePath(refSpan.file) === normConstFilePath(declSpan.file);
 }
 
 export interface ConstIntEvalEnv {
