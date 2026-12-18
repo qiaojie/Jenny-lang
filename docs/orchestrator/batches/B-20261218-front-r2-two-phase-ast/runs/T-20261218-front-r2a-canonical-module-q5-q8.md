@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：38d18829
-- 当前阶段：PREFLIGHT（主控预检）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 14h52m（Agent 10h49m + 测试 4h2m）；消耗：agy 7.93M · claude 23.79M ($31.41)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：abfa5291
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 15h4m（Agent 10h49m + 测试 4h14m）；消耗：agy 7.93M · claude 23.79M ($31.41)
 
 ## 状态迁移
 
@@ -39,14 +39,15 @@
 | 2026-12-19 02:28:37 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q4.md |
 | 2026-12-19 02:35:17 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-19 03:46:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3e13a4e7 |
+| 2026-12-19 03:58:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 5m4s · regress 11m32s · regress --catalog 0s；合计 16m36s
 - verify：通过 @41bfac0a（第 1 次，996.4s；regress 52/52）
-- 预检分步耗时：preflight 17s · regress 11m29s · regress --catalog 0s；合计 11m47s
+- 预检分步耗时：preflight 17s · regress 11m16s · regress --catalog 0s；合计 11m33s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m49s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 53s · fuzz --gc-fault 38s；合计 6m23s
 - patch_census：| 合计 | 108 | 45 | 7 | 213 | 173 | 40（+1） | 13 |
 - impact_scan：可比 7310 个，预测外 0 处
