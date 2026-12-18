@@ -178,6 +178,8 @@
 | [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 已拍板 | 已排单 `B-20261218-const-generic-and-jrt32` |
 | [**D519**](#d519) | 函数 `fn f<const A: isize>()` 内的闭包使用 `A` 时，`check` 零诊断、C99 正常，`jrt` 报“未定义的名字 `A`” | `T-20261216-d496-trait-const-param-rebind` 验收探针 `G01`、`D13`、`D14`（基线既有） | backend/js/gen.ts（闭包作用域） | 🟡 Minor | 开放 | 待排期 |
 | [**D520**](#d520) | 非 `isize` 的常量泛型形参（`const N: u8`）实参不按形参类型定型：`check` 零诊断，`jrt` 调用即报 `illtyped`；C99 把字面量实参当 64 位，`N.leading_zeros()` 对 `5` 得不到 `5` | `T-20261216-d496-trait-const-param-rebind` 返工复核探针 `H36`～`H38`（基线既有） | 常量泛型实参定型（decl_check / backend/js/gen.ts / backend/c99） | 🟡 Minor | 开放 | 待排期 |
+| [**D521**](#d521) | 固有 `impl` 里写 `type It = i64` 并在方法签名用 `Self.It` 时，`check` 零诊断、`jrt` 正常，C99 报 `ASSOC_PROJ_UNRESOLVED`“无法解析具体关联类型投影 `P.It`” | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `A03`、`A07`（基线既有） | backend/c99（固有 `impl` 关联类型投影归一） | 🟡 Minor | 开放 | 待排期 |
+| [**D522**](#d522) | `.jni` 的 `impl Trait for T` 显式列出一个有默认体的方法、`.jn` 不写函数体时，`check` 零诊断，但调用该方法 `jrt` 报 `unrunnable`“外部蓝图方法无实现体”，C99 报 `BUILTIN_METHOD_UNSUPPORTED` | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `C04`、`C08`（基线既有） | Trait 默认体织入（无体方法声明挡住默认体） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2521,6 +2523,32 @@
 - **修法 / 关闭条件**：检查阶段把常量泛型实参（含字面量与复合表达式）按形参声明类型定型，两个后端按该类型传递；`H30`、`H33`、`H36`～`H38` 双后端符合后关闭
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 返工复核发现，基线既有，与 `D496` 根因独立）
+
+### D521
+
+> **固有 `impl` 的关联类型在 C99 上不能归一**
+
+- **来源**：[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance.md`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance.md) 探针 `A03`（配对模块）、`A07`（单文件），merge-base `dbb629e5` 基线副本同样复现
+- **归属**：C99 后端对具体关联类型投影的归一，只看 trait `impl` 的绑定（据现象判断，未试改）
+- **运行违例**：否；C99 生成阶段失败关闭
+- **现象**：`impl P { type It = i64  fn h(self) -> Self.It { … } }`，`check` 零诊断，`jrt` 结果正确，C99 报 `ASSOC_PROJ_UNRESOLVED`。单文件同样出现，与配对合并无关
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=A03,A07 --verbose`
+- **修法 / 关闭条件**：C99 归一具体投影时同时查固有 `impl` 的关联类型；`A03`、`A07` 双端通过后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收发现，基线既有，与该单根因独立）
+
+### D522
+
+> **`.jni` 显式列出有默认体的 trait 方法、`.jn` 省略函数体时，双后端都不能执行**
+
+- **来源**：[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance.md`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance.md) 探针 `C04`（同模块 trait）、`C08`（外部模块 trait），merge-base `dbb629e5` 基线副本同样复现
+- **归属**：Trait 默认体织入。`impl` 里已有同名的无体方法声明，后端据此认为方法已提供，不再回落到默认体（据现象判断，未试改）
+- **运行违例**：否；双后端都报错，不会静默算错
+- **现象**：`pub trait Df { fn f(self) -> i64 { return 7 } }`，`.jni` 写 `impl Df for P { fn f(self) -> i64 }`，`.jn` 不写。决策单 Q1（选 A）与 `R05 §1` 明确这种写法不报 `E0104`，`check` 也是零诊断，但 `P.f()` 在 `jrt` 报 `unrunnable`，C99 报 `BUILTIN_METHOD_UNSUPPORTED`。空块盖章 `impl Df for P {}` 不在此列
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=C04,C08 --verbose`
+- **修法 / 关闭条件**：合并后仍无函数体的 trait `impl` 方法按“未覆写”处理，回落到 trait 默认体；`C04`、`C08` 双端通过后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收发现，基线既有，与该单根因独立）
 
 ## 临时措施
 

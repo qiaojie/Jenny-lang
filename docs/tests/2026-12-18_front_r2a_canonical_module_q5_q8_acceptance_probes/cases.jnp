@@ -1,0 +1,1287 @@
+=== A01 | ok | Q5 成员导入：绑定为 m.S1，.jn 省略，方法签名写成员导入的 S1
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait It { type Item
+  fn get(self) -> Self.Item }
+pub struct P { pub v: i64 }
+impl It for P { type Item = m.S1
+  fn get(self) -> Self.Item }
+```
+--- bx.jn
+module pk.bx
+import pk.m.{S1}
+impl It for P { fn get(self) -> S1 { return S1 { a: self.v + 1 } } }
+--- main.jn
+module pk.main
+import pk.bx.{P, It}
+fn main() { assert(P { v: 4 }.get().a == 5) }
+=== A02 | E0317 | Q5 重述：经 .jn 私有别名写成同一类型仍须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait It { type Item
+  fn get(self) -> Self.Item }
+pub struct P { pub v: i64 }
+impl It for P { type Item = i64
+  fn get(self) -> Self.Item }
+```
+--- bx.jn
+module pk.bx
+type L = i64
+impl It for P { type Item = L
+  fn get(self) -> Self.Item { return self.v } }
+=== A03 | known:D521 | Q1=A 事项三：固有 impl 的单侧绑定随私有成员合入
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { pub fn dbl(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { type It = i64
+  fn h(self) -> Self.It { return self.v }
+  pub fn dbl(self) -> i64 { return self.h() * 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+fn main() { assert(P { v: 4 }.dbl() == 8) }
+=== A04 | E0511 | Q1=A 事项三：trait impl 的单侧绑定仍报 E0511，不报 E0115
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait It { type Item
+  fn get(self) -> Self.Item }
+pub struct P { pub v: i64 }
+impl It for P { fn get(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl It for P { type Item = i64
+  fn get(self) -> i64 { return self.v } }
+=== A05 | ok | Q5 模块限定 trait + 泛型投影 T.Item 下游调用
+--- t.jni
+```jenny_decl
+module pk.t
+pub trait It { type Item
+  fn get(self) -> Self.Item }
+```
+--- t.jn
+module pk.t
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.t
+pub struct P { pub v: i64 }
+impl t.It for P { type Item = i64
+  fn get(self) -> Self.Item }
+```
+--- bx.jn
+module pk.bx
+import pk.t
+impl t.It for P { fn get(self) -> Self.Item { return self.v + 2 } }
+--- main.jn
+module pk.main
+import pk.t.{It}
+import pk.bx.{P}
+fn g<T: It>(x: T) -> T.Item { return x.get() }
+fn main() { assert(g(P { v: 4 }) == 6) }
+=== A06 | E0317 | Q5 泛型 impl 重述
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait It { type Item
+  fn get(self) -> Self.Item }
+pub struct W<T> { pub v: T }
+impl<T: TrivialCopy> It for W<T> { type Item = T
+  fn get(self) -> Self.Item }
+```
+--- bx.jn
+module pk.bx
+impl<T: TrivialCopy> It for W<T> { type Item = T
+  fn get(self) -> Self.Item { return self.v } }
+=== B01 | E0115 | Q8 drop 仅在 .jn
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { fn drop(own self) {} }
+=== B02 | E0115 | Q8 drop：经 .jni 公开别名
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+pub type AP = P
+```
+--- bx.jn
+module pk.bx
+impl AP { fn drop(own self) {} }
+=== B03 | E0115 | Q8 drop：经 .jn 私有别名指向公开类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+type LP = P
+impl LP { fn drop(own self) {} }
+=== B04 | E0115 | Q8 对外 impl Trait 仅在 .jn
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+impl Nm for P { fn nm(self) -> i64 { return self.v } }
+=== B05 | E0115 | Q8 对外 impl Trait：目标写成 .jn 私有别名（别名指向公开类型 P，按声明身份与 B04 相同）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+type LP = P
+impl Nm for LP { fn nm(self) -> i64 { return self.v } }
+=== B06 | E0115 | Q8 模块限定 Trait
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+impl m.Tr for P { fn q(self) -> i64 { return self.v } }
+=== B07 | ok | Q8 豁免：.jn 私有类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub fn go() -> i64
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+impl Nm for Q { fn nm(self) -> i64 { return self.v } }
+pub fn go() -> i64 { return Q { v: 7 }.nm() }
+--- main.jn
+module pk.main
+import pk.bx.{go}
+fn main() { assert(go() == 7) }
+=== B08 | E0115 | 同名异源：目标是外部 m.S1，.jn 另有私有同名 struct S1，不得被豁免
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Nm { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+struct S1 { z: i64 }
+fn u(s: S1) -> i64 { return s.z }
+impl Nm for m.S1 { fn nm(self) -> i64 { return self.a } }
+=== B09 | E0115 | Q8 目标为 W<私有别名>，别名指向 i64（不含私有类型）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct W<T> { pub v: T }
+```
+--- bx.jn
+module pk.bx
+type LI = i64
+impl Nm for W<LI> { fn nm(self) -> i64 { return self.v } }
+=== B10 | E0115 | Q8 Trait 实参为私有别名，别名指向 i64
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Cv<T> { fn cv(self) -> i64 }
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+type LI = i64
+impl Cv<LI> for P { fn cv(self) -> i64 { return self.v } }
+=== B11 | ok | Q8 豁免：私有别名指向私有类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct W<T> { pub v: i64 }
+pub fn go() -> i64
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+type LQ = Q
+impl Nm for W<LQ> { fn nm(self) -> i64 { return self.v } }
+pub fn go() -> i64 { return W<Q> { v: 9 }.nm() }
+--- main.jn
+module pk.main
+import pk.bx.{go}
+fn main() { assert(go() == 9) }
+=== B12 | E0115 | Q8 泛型 drop 仅在 .jn
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: T }
+```
+--- bx.jn
+module pk.bx
+impl<T> W<T> { fn drop(own self) {} }
+=== B13 | E0115 | Q8 .jn 私有别名套模块限定外部类型
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Nm { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+type LS = m.S1
+impl Nm for LS { fn nm(self) -> i64 { return self.a } }
+=== B14 | ok | Q8 正例：drop 与对外 impl 写进 .jni，双端运行
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl P { fn drop(own self) }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { fn drop(own self) {} }
+impl Nm for P { fn nm(self) -> i64 { return self.v } }
+--- main.jn
+module pk.main
+import pk.bx.{P, Nm}
+fn main() { assert(P { v: 3 }.nm() == 3) }
+=== C01 | E0104 | drop 无修饰符缺体
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { fn drop(own self) }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== C02 | E0104 | trait impl 方法缺体
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== C03 | E0104 | 同名异源：实现的是无默认体的 a.Nm，同包另有带默认体的 z.Nm，缺体不得被放过
+--- a.jni
+```jenny_decl
+module pk.a
+pub trait Nm { fn nm(self) -> i64 }
+```
+--- a.jn
+module pk.a
+--- z.jni
+```jenny_decl
+module pk.z
+pub trait Nm { fn nm(self) -> i64 { return 0 } }
+```
+--- z.jn
+module pk.z
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.a.{Nm}
+pub struct P { pub v: i64 }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== C03b | E0104 | C03 对照：包内没有 z 模块
+--- a.jni
+```jenny_decl
+module pk.a
+pub trait Nm { fn nm(self) -> i64 }
+```
+--- a.jn
+module pk.a
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.a.{Nm}
+pub struct P { pub v: i64 }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== C04 | known:D522 | 默认方法体提供：.jni 显式列出、.jn 省略（无实参 trait）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Df { fn f(self) -> i64 { return 7 } }
+pub struct P { pub v: i64 }
+impl Df for P { fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.bx.{P, Df}
+fn main() { assert(P { v: 1 }.f() == 7) }
+=== C05 | ok-check | C04 同构：trait 实参是模块限定类型 Cv<m.S1>，默认体豁免不得失效
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Cv<T> { fn f(self) -> i64 { return 7 } }
+pub struct P { pub v: i64 }
+impl Cv<m.S1> for P { fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== C06 | E0104 | 模块限定 trait 方法缺体
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub struct P { pub v: i64 }
+impl m.Tr for P { fn q(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== C07 | ok | 空块盖章由固有方法提供
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl P { pub fn nm(self) -> i64 }
+impl Nm for P {}
+```
+--- bx.jn
+module pk.bx
+impl P { pub fn nm(self) -> i64 { return self.v } }
+--- main.jn
+module pk.main
+import pk.bx.{P, Nm}
+fn g<T: Nm>(x: T) -> i64 { return x.nm() }
+fn main() { assert(g(P { v: 5 }) == 5) }
+=== C08 | known:D522 | 默认体在外部模块的 trait 上
+--- a.jni
+```jenny_decl
+module pk.a
+pub trait Nm { fn nm(self) -> i64 }
+```
+--- a.jn
+module pk.a
+--- z.jni
+```jenny_decl
+module pk.z
+pub trait Nm { fn nm(self) -> i64 { return 0 } }
+```
+--- z.jn
+module pk.z
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.z.{Nm}
+pub struct P { pub v: i64 }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.z.{Nm}
+import pk.bx.{P}
+fn main() { assert(P { v: 1 }.nm() == 0) }
+=== D01 | E0347 | .jni 用到只在 .jn 导入的类型（蓝图须自足）
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn mk() -> S1
+```
+--- bx.jn
+module pk.bx
+import pk.m.{S1}
+pub fn mk() -> S1 { return S1 { a: 1 } }
+=== D02 | E0347 | .jni 公开签名用到 .jn 私有类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(p: Q) -> i64
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+pub fn f(p: Q) -> i64 { return p.v }
+=== D03 | E0347 | .jni 契约调用 .jn 私有函数
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(n: i64) -> i64
+  requires hid(n)
+```
+--- bx.jn
+module pk.bx
+fn hid(n: i64) -> bool { return n > 0 }
+pub fn f(n: i64) -> i64 { return n }
+=== D04 | E0347 | .jni 公开字段用到只在 .jn 导入的类型
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct H { pub s: S1 }
+```
+--- bx.jn
+module pk.bx
+import pk.m.{S1}
+fn u(s: S1) -> i64 { return s.a }
+=== D05 | E0347 | .jni 常量初值引用 .jn 私有常量
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub const K: i64 = HID + 1
+```
+--- bx.jn
+module pk.bx
+const HID: i64 = 4
+fn u() -> i64 { return HID }
+=== D06 | E0347 | .jni 整模块限定名只在 .jn 导入
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn mk() -> m.S1
+```
+--- bx.jn
+module pk.bx
+import pk.m
+pub fn mk() -> m.S1 { return m.S1 { a: 1 } }
+=== E01 | ok | M10 私有关联常量 + 私有辅助 + .jni 两个固有块合并到 .jn 一个块
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { pub fn x(self) -> i64 }
+impl P { pub fn y(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { const C: i64 = 10
+  fn h(self) -> i64 { return self.v + P.C }
+  pub fn x(self) -> i64 { return self.h() }
+  pub fn y(self) -> i64 { return self.h() * 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+fn main() { assert(P { v: 1 }.x() == 11)
+  assert(P { v: 1 }.y() == 22) }
+=== E02 | ok | .jni 一个块、.jn 拆两个块，各有私有辅助
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { pub fn x(self) -> i64
+  pub fn y(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { fn h1(self) -> i64 { return self.v + 1 }
+  pub fn x(self) -> i64 { return self.h1() } }
+impl P { fn h2(self) -> i64 { return self.h1() + 1 }
+  pub fn y(self) -> i64 { return self.h2() } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+fn main() { assert(P { v: 1 }.x() == 2)
+  assert(P { v: 1 }.y() == 3) }
+=== E03 | ok | D513 同名异源 W<a.S>/W<b.S>，.jn 用别名且次序对调
+--- a.jni
+```jenny_decl
+module pk.a
+pub struct S { pub a: i64 }
+```
+--- a.jn
+module pk.a
+--- b.jni
+```jenny_decl
+module pk.b
+pub struct S { pub b: i64 }
+```
+--- b.jn
+module pk.b
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.a
+import pk.b
+pub struct W<T> { pub v: i64 }
+impl W<a.S> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<b.S> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+import pk.a
+import pk.b
+type BS = b.S
+type AS = a.S
+impl W<BS> { pub fn f(self, n: i64) -> i64 { return 2 } }
+impl W<AS> { pub fn f(self, n: i64) -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() { assert(W<a.S> { v: 0 }.f(arg(200)) == 1)
+  assert(W<b.S> { v: 0 }.f(arg(5)) == 2) }
+=== E04 | fault | E03 违约：W<b.S>.f(50) 违反自己的契约
+--- a.jni
+```jenny_decl
+module pk.a
+pub struct S { pub a: i64 }
+```
+--- a.jn
+module pk.a
+--- b.jni
+```jenny_decl
+module pk.b
+pub struct S { pub b: i64 }
+```
+--- b.jn
+module pk.b
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.a
+import pk.b
+pub struct W<T> { pub v: i64 }
+impl W<a.S> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<b.S> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+import pk.a
+import pk.b
+type BS = b.S
+type AS = a.S
+impl W<BS> { pub fn f(self, n: i64) -> i64 { return 2 } }
+impl W<AS> { pub fn f(self, n: i64) -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() { assert(W<a.S> { v: 0 }.f(arg(200)) == 1)
+  assert(W<b.S> { v: 0 }.f(arg(50)) == 2) }
+=== E05 | fault | E03 违约：W<a.S>.f(5) 违反自己的契约
+--- a.jni
+```jenny_decl
+module pk.a
+pub struct S { pub a: i64 }
+```
+--- a.jn
+module pk.a
+--- b.jni
+```jenny_decl
+module pk.b
+pub struct S { pub b: i64 }
+```
+--- b.jn
+module pk.b
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.a
+import pk.b
+pub struct W<T> { pub v: i64 }
+impl W<a.S> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<b.S> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+import pk.a
+import pk.b
+type BS = b.S
+type AS = a.S
+impl W<BS> { pub fn f(self, n: i64) -> i64 { return 2 } }
+impl W<AS> { pub fn f(self, n: i64) -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.a
+import pk.b
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() { assert(W<a.S> { v: 0 }.f(arg(5)) == 1)
+  assert(W<b.S> { v: 0 }.f(arg(5)) == 2) }
+=== E06 | E0511 | trait impl 必需方法 .jni 未列、仅 .jn 提供（基线口径对照）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl Nm for P { }
+```
+--- bx.jn
+module pk.bx
+impl Nm for P { fn nm(self) -> i64 { return self.v } }
+=== E07 | E0114 | 毒化：签名错配函数不叠报，其他函数仍可调用它
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(x: i64) -> i64
+pub fn g() -> i64
+```
+--- bx.jn
+module pk.bx
+pub fn f(y: i64) -> i64 { return y }
+pub fn g() -> i64 { return f(1) }
+=== E08 | E0114 | 毒化：impl 约束错配块里的私有辅助被同块方法调用
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: i64 }
+impl<T: Eq> W<T> { pub fn x(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl<T: Ord> W<T> { fn h(self) -> i64 { return self.v }
+  pub fn x(self) -> i64 { return self.h() } }
+=== E09 | E0104,E0115,E0317,E0339 | 成员导入同名异源：.jni 导入 a.S、.jn 导入 b.S
+--- a.jni
+```jenny_decl
+module pk.a
+pub struct S { pub a: i64 }
+```
+--- a.jn
+module pk.a
+--- b.jni
+```jenny_decl
+module pk.b
+pub struct S { pub b: i64 }
+```
+--- b.jn
+module pk.b
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.a.{S}
+pub fn f(s: S) -> i64
+```
+--- bx.jn
+module pk.bx
+import pk.b.{S}
+fn u(s: S) -> i64 { return s.b }
+pub fn g0() -> i64 { return 1 }
+=== G01 | ok | pub import 省略包名（成员），下游经门面使用
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub import pk.m.{S1}
+pub fn mk() -> S1
+```
+--- bx.jn
+module pk.bx
+pub import m.{S1}
+pub fn mk() -> S1 { return S1 { a: 6 } }
+--- main.jn
+module pk.main
+import pk.bx.{mk, S1}
+fn main() { val s: S1 = mk()
+  assert(s.a == 6) }
+=== G02 | E0115 | .jni 整模块重导出不放行 .jn 成员重导出
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub import pk.m
+```
+--- bx.jn
+module pk.bx
+pub import m.{S1}
+fn u(s: S1) -> i64 { return s.a }
+=== G03 | E0115 | 成员名多出：.jni 只导出 S1，.jn 多导出 Tr
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub import pk.m.{S1}
+```
+--- bx.jn
+module pk.bx
+pub import m.{S1, Tr}
+=== H01 | ok | D515 原始 V8：.jni 带 W0304 时 C99 正常
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+  requires n > 100
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.bx.{f}
+fn main() { assert(f(200) == 1) }
+=== H02 | E0345 | D515 原始 V11：.jni 带 W0304 时契约类型错误须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+  requires n
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+=== H03 | E0104 | .jni 带 W0304 时缺体仍须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== H04 | E0115 | .jni 带 W0304 时 Q8 仍须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+```
+--- bx.jn
+module pk.bx
+impl Nm for P { fn nm(self) -> i64 { return self.v } }
+=== H05 | fault | .jni 带 W0304 时契约仍织入
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct Z { pub v: [2]i64? }
+pub fn f(n: i64) -> i64
+  requires n > 100
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return 1 }
+--- main.jn
+module pk.main
+import pk.bx.{f}
+fn arg(n: i64) -> i64 { return n }
+fn main() { assert(f(arg(5)) == 1) }
+=== F01 | ok-check | jenny_test 规约调用纯方法 A.lg，同名的 B.lg 有 IO，不得误报
+--- bx.jni
+```jenny_decl
+module pk.bx
+import std.io
+pub struct A { pub v: i64 }
+pub struct B { pub v: i64 }
+impl A { pub fn lg(self) -> bool }
+impl B { pub fn lg(self) -> bool }
+```
+
+```jenny_test
+test "t" {
+  var i: i64 = 0
+  val x: A = A { v: 1 }
+  while i < 3 invariant x.lg() { i = i + 1 }
+  assert(i == 3)
+}
+```
+--- bx.jn
+module pk.bx
+import std.io
+impl A { pub fn lg(self) -> bool { return self.v > 0 } }
+impl B { pub fn lg(self) -> bool { io.println("x")
+  return true } }
+=== F02 | E0801 | F01 对照：规约调用有 IO 的 B.lg 必须报
+--- bx.jni
+```jenny_decl
+module pk.bx
+import std.io
+pub struct A { pub v: i64 }
+pub struct B { pub v: i64 }
+impl A { pub fn lg(self) -> bool }
+impl B { pub fn lg(self) -> bool }
+```
+
+```jenny_test
+test "t" {
+  var i: i64 = 0
+  val x: B = B { v: 1 }
+  while i < 3 invariant x.lg() { i = i + 1 }
+  assert(i == 3)
+}
+```
+--- bx.jn
+module pk.bx
+import std.io
+impl A { pub fn lg(self) -> bool { return self.v > 0 } }
+impl B { pub fn lg(self) -> bool { io.println("x")
+  return true } }
+=== D03_jni | E0347 | D03 从 .jni 入口检查
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(n: i64) -> i64
+  requires hid(n)
+```
+--- bx.jn
+module pk.bx
+fn hid(n: i64) -> bool { return n > 0 }
+pub fn f(n: i64) -> i64 { return n }
+=== D04_jni | E0347 | D04 从 .jni 入口检查
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct H { pub s: S1 }
+```
+--- bx.jn
+module pk.bx
+import pk.m.{S1}
+fn u(s: S1) -> i64 { return s.a }
+=== D05_jni | E0347 | D05 从 .jni 入口检查
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub const K: i64 = HID + 1
+```
+--- bx.jn
+module pk.bx
+const HID: i64 = 4
+fn u() -> i64 { return HID }
+=== D07 | E0347 | D03 对照：.jn 里也没有 hid
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(n: i64) -> i64
+  requires hid(n)
+```
+--- bx.jn
+module pk.bx
+pub fn f(n: i64) -> i64 { return n }
+=== D08 | E0347 | .jni 契约引用 .jn 私有常量
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(n: i64) -> i64
+  requires n < LIM
+```
+--- bx.jn
+module pk.bx
+const LIM: i64 = 9
+pub fn f(n: i64) -> i64 { return n + LIM }
+=== D09 | E0347 | .jni 公开别名指向 .jn 私有类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub type T = Q
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+fn u(q: Q) -> i64 { return q.v }
+=== D10 | E0347 | .jni trait 默认体调用 .jn 私有函数
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Df { fn f(self) -> i64 { return hid() } }
+```
+--- bx.jn
+module pk.bx
+fn hid() -> i64 { return 3 }
+=== D11 | E0347 | .jni 公开结构体字段用 .jn 私有类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct H { pub q: Q }
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+fn u(q: Q) -> i64 { return q.v }
+=== D12 | E0347,E0516 | .jni 为 .jn 私有类型写 impl（决策单 Q1 事项一记录的基线诊断）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+impl Nm for Q { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+impl Nm for Q { fn nm(self) -> i64 { return self.v } }
+=== D13 | ok | 反向合法：.jn 使用 .jni 已导入的类型
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m.{S1}
+pub fn mk() -> S1
+```
+--- bx.jn
+module pk.bx
+pub fn mk() -> S1 { return S1 { a: 5 } }
+--- main.jn
+module pk.main
+import pk.bx.{mk}
+fn main() { assert(mk().a == 5) }
+=== D14 | known:观察 | D03 下游运行：契约引用私有函数时下游能否通过
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub fn f(n: i64) -> i64
+  requires hid(n)
+```
+--- bx.jn
+module pk.bx
+fn hid(n: i64) -> bool { return n > 0 }
+pub fn f(n: i64) -> i64 { return n }
+--- main.jn
+module pk.main
+import pk.bx.{f}
+fn main() { assert(f(3) == 3) }
+=== D15 | known:观察 | D11 下游：公开字段类型为私有类型
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct H { pub q: Q }
+pub fn mk() -> H
+```
+--- bx.jn
+module pk.bx
+struct Q { v: i64 }
+pub fn mk() -> H { return H { q: Q { v: 2 } } }
+--- main.jn
+module pk.main
+import pk.bx.{mk}
+fn main() { assert(mk().q.v == 2) }
+=== E06_jni | E0511 | E06 从 .jni 入口检查
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl Nm for P { }
+```
+--- bx.jn
+module pk.bx
+impl Nm for P { fn nm(self) -> i64 { return self.v } }
+=== E10 | known:观察 | E06 下游运行
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl Nm for P { }
+```
+--- bx.jn
+module pk.bx
+impl Nm for P { fn nm(self) -> i64 { return self.v } }
+--- main.jn
+module pk.main
+import pk.bx.{P, Nm}
+fn main() { assert(P { v: 2 }.nm() == 2) }
+=== E11 | E0511 | 多方法 trait：.jni 只列一个，另一个仅在 .jn
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait N2 { fn a(self) -> i64
+  fn b(self) -> i64 }
+pub struct P { pub v: i64 }
+impl N2 for P { fn a(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl N2 for P { fn a(self) -> i64 { return 1 }
+  fn b(self) -> i64 { return 2 } }
+=== F03 | ok-check | 同 F01：trait impl 方法同名，另一类型有 IO
+--- bx.jni
+```jenny_decl
+module pk.bx
+import std.io
+pub trait Lg { fn lg(self) -> bool }
+pub struct A { pub v: i64 }
+pub struct B { pub v: i64 }
+impl A { pub fn ck(self) -> bool }
+impl B { fn drop(own self)
+  pub fn zz(self) -> i64 }
+impl Lg for B { fn lg(self) -> bool }
+```
+
+```jenny_test
+test "t" {
+  var i: i64 = 0
+  val x: A = A { v: 1 }
+  while i < 3 invariant x.ck() { i = i + 1 }
+  assert(i == 3)
+}
+```
+--- bx.jn
+module pk.bx
+import std.io
+impl A { pub fn ck(self) -> bool { return self.v > 0 } }
+impl B { fn drop(own self) {}
+  pub fn zz(self) -> i64 { return 1 }
+  fn ck(self) -> bool { io.println("x")
+  return true } }
+impl Lg for B { fn lg(self) -> bool { return true } }
+=== C09 | known:观察 | .jni 显式列出 trait impl 方法，.jn 只有同名固有方法（实现额外豁免 E0104）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl P { pub fn nm(self) -> i64 }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { pub fn nm(self) -> i64 { return self.v } }
+--- main.jn
+module pk.main
+import pk.bx.{P, Nm}
+fn g<T: Nm>(x: T) -> i64 { return x.nm() }
+fn main() { assert(g(P { v: 5 }) == 5) }
+=== C09a | E0317 | C09 同形，直接检查 bx.jn（基线既有诊断）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Nm { fn nm(self) -> i64 }
+pub struct P { pub v: i64 }
+impl P { pub fn nm(self) -> i64 }
+impl Nm for P { fn nm(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { pub fn nm(self) -> i64 { return self.v } }
+=== C04a | ok-check | C04 同形，直接检查 bx.jn（默认体豁免）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait Df { fn f(self) -> i64 { return 7 } }
+pub struct P { pub v: i64 }
+impl Df for P { fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+fn u() -> i64 { return 1 }
+=== A07 | known:D521 | A03 对照：单文件（无蓝图）固有 impl 关联类型，判断 C99 失败是否与配对有关
+--- bx.jn
+module pk.bx
+struct P { v: i64 }
+impl P { type It = i64
+  fn h(self) -> Self.It { return self.v }
+  fn dbl(self) -> i64 { return self.h() * 2 } }
+fn main() { assert(P { v: 4 }.dbl() == 8) }
+=== E12 | ok | impl 约束实参写法不同（m.SA 对 S1，D495 探针 R18 同形）
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub v: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.SA>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+--- main.jn
+module pk.main
+import pk.bx.{W, P, Tr}
+fn main() { assert(W<P> { v: P { v: 1 } }.f() == 4) }
+=== E12a | ok-check | E12 直接检查 bx.jn
+--- m.jni
+```jenny_decl
+module pk.m
+pub struct S1 { pub a: i64 }
+pub type SA = S1
+pub trait Tr { fn q(self) -> i64 }
+```
+--- m.jn
+module pk.m
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m
+pub trait Tr<X> { fn q(self) -> i64 }
+pub struct P { pub v: i64 }
+pub struct W<T> { pub v: T }
+impl Tr<m.S1> for P { pub fn q(self) -> i64 }
+impl<T: Tr<m.SA>> W<T> { pub fn f(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+import pk.m
+import pk.m.{S1}
+impl Tr<m.S1> for P { pub fn q(self) -> i64 { return 4 } }
+impl<T: Tr<S1>> W<T> { pub fn f(self) -> i64 { return self.v.q() } }
+=== E01a | ok-check | E01 直接检查 bx.jn
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { pub fn x(self) -> i64 }
+impl P { pub fn y(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { pub fn x(self) -> i64 { return 1 }
+  pub fn y(self) -> i64 { return 2 } }
