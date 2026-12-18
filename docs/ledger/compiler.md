@@ -181,7 +181,8 @@
 | [**D521**](#d521) | 固有 `impl` 里写 `type It = i64` 并在方法签名用 `Self.It` 时，`check` 零诊断、`jrt` 正常，C99 报 `ASSOC_PROJ_UNRESOLVED`“无法解析具体关联类型投影 `P.It`” | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `A03`、`A07`（基线既有） | backend/c99（固有 `impl` 关联类型投影归一） | 🟡 Minor | 开放 | 待排期 |
 | [**D522**](#d522) | `.jni` 的 `impl Trait for T` 显式列出一个有默认体的方法、`.jn` 不写函数体时，`check` 零诊断，但调用该方法 `jrt` 报 `unrunnable`“外部蓝图方法无实现体”，C99 报 `BUILTIN_METHOD_UNSUPPORTED` | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `C04`、`C08`（基线既有） | Trait 默认体织入（无体方法声明挡住默认体） | 🟡 Minor | 开放 | 待排期 |
 | [**D523**](#d523) | `impl` 方法的错误域与 trait 声明不同（trait 写 `-> i64`，`impl` 写 `-> i64!Er`）时 `check` 零诊断，经 trait 约束调用时 `jrt` 报 `illtyped` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `M02`、`M03`、`L08`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🔴 Major | 开放 | 待排期 |
-| [**D524**](#d524) | 下游模块能直接调用 `.jn` 里没写 `pub` 的固有方法和关联函数，`check` 零诊断且双后端可运行 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `K04`、`N03`（基线既有） | 成员查找（未按声明模块过滤私有成员） | 🟡 Minor | 开放 | 待排期 |
+| [**D524**](#d524) | 下游模块能直接调用 `.jn` 里没写 `pub` 的固有方法和关联函数，`check` 零诊断且双后端可运行 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `K04`、`N03`（基线既有） | 成员查找（未按声明模块过滤私有成员） | 🟡 Minor | 待验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
+| [**D525**](#d525) | 跨模块 `@verify` 函数调用配对依赖模块的 `pub fn` 时，`check` 零诊断，但 `jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数的模块索引记录” | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 核对补充 #9 实测（`develop` 基线既有） | check_file.ts（`prepareCheckedCoreProgram` 对依赖重复 `runFrontendCore` 生成新 `FnDecl` 对象，与 `fv/call_graph.ts` `fnByDecl` 对象身份脱节） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2429,6 +2430,7 @@
   - → 本单范围已验收（报告 2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md），条目仍开放（2026-12-18 `claude-acceptance`：`D495` 返工改按声明身份配对后，`K04` 与别名写法 `Q05`、`Q22` 双端通过，`Q22` 已入常驻单测；`module/package.ts` 的合并仍用按文字的 `implEntityKey`，未见可观察问题，是否关闭留台账整理时定）
   - → **已修（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8`：删除 `module/package.ts#mergePairedAst` 及其源码文字 `implEntityKey` 合并与“规则 B”兜底，由 `module/canonical_merge.ts#buildCanonicalModule` 经 `canonicalImplPairKey + canonImplBoundsSuffix` 唯一语义合并；同步将 `verify/syntax_checker.ts#implOwner` 改为缺失 `Core ImplDecl` 时失败关闭抛错；新增 `canonical_module_tests.ts` #3 直接锁住跨模块限定/别名 `impl` 合并为唯一 `ImplDecl` 并保留 M10 私有关联 `const` 与 `mask`/`decreases`）
   - → **返工补全约束实参别名展开（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 1 处置 F2：统一 `sema/bound_alias.ts#canonImplBoundsSuffix` 与 `E0114` `tpKey` 口径，递归展开 `impl` 约束实参及错误域中的普通类型别名并按 `declKey` 比较；`E12`/`E12a` 与 D495 141 格探针（含 `R15`/`R18`/`S1a`/`S1b`/`S2a`/`S2b`）全部 0 不符，补锁 `canonical_module_tests.ts` #11）
+  - → **返工 2 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 提交 `0c9b09e0`：落地不变量 A/B 与 G1～G3 结构方案后重放 D495 141 格探针仍 0 不符，导出副本撤回变异 `Y8` 击杀）
 
 ### D514
 
@@ -2459,6 +2461,7 @@
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核发现，基线既有，与 `D495`、`D514` 根因独立）
   - → **已修（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8`：删除 `check_file.ts#segmentFileAst` 二次解析并统一单次物理坐标解析；`package.ts#parseRawModuleFileWithAdapter` 将 `W*` 警告分离至 `parseWarnings` 不阻断 `clean`，`check_file.ts` 同源三处 `:259`/`:286`/`:434` 改为 `!isWarningCode(d.code)`；新增 `canonical_module_tests.ts` #4 锁住 `W0304` + `@spin if` / `V8` / `V9` / `V11` / `V12` 双端实跑）
   - → **返工更正并补齐原始 `V8`/`V11` 常驻回归锁（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 1 处置 F8/F9：更正上条轨迹表述——首轮 #4 中 `v8`/`v9` 为自写夹具，非 D495 原始 `V8`/`V11`；返工已将原始 `V8`（双端 jrt/C99）、原始 `V11`（双入口 `E0345`+`W0304`）与 `H04`（锁死 `X1`）补入 `canonical_module_tests.ts` #4，且重放 D495 141 格确认原始 `V8`/`V9`/`V11`/`V12` 全部符合）
+  - → **返工 2 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 提交 `0c9b09e0`：重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿，原始 `V8`/`V9`/`V11`/`V12` 保持符合）
 
 ### D516
 
@@ -2579,6 +2582,20 @@
 - **修法 / 关闭条件**：成员查找对非本模块的调用方只给出 `pub` / 同包 `pkg` 成员；`K04`、`N03` 报错，本模块内调用不受影响后关闭。`R2a` 返工若采用成员来源标记，可一并处理
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核发现，基线既有，与该单根因独立）
+  - → **已修（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 提交 `0c9b09e0` 随架构不变量 A `CanonicalModule.externalView` 一并根治：下游经 `externalViewOf` 仅消费 `.jni` 声明的固有成员，彻底剥除 `.jn` 私有固有方法与私有关联函数；`K04`/`N03` 实测均报 `E0339` 并锁入 `canonical_module_tests.ts` #17，导出副本撤回变异 `M-G2b` 击杀；是否关闭由独立验收复核决定）
+
+### D525
+
+> **跨模块 `@verify` 函数调用配对依赖 `pub fn` 时，`jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`**
+
+- **来源**：[`T-20261218-front-r2a-canonical-module-q5-q8.md`](../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) 第 0 步核对补充 #9 实测；`develop` 基线导出副本同探针复现
+- **归属**：`compiler/src/check_file.ts` 的 `prepareCheckedCoreProgram` 对依赖模块重新运行 `runFrontendCore` 生成新的 `FnDecl` 对象，与入口定型写入 `e.inst.callee.fn` 的 `FnDecl` 对象身份不一致，导致 `fv/call_graph.ts` 按对象身份建表后 `fv/vir_call.ts:1134` 查 `fnByDecl.get(resolved.fn)` 返回 `undefined`
+- **运行违例**：否（形式化验证入口失败关闭）
+- **现象**：包内配对依赖 `dep.jni`/`dep.jn` 声明 `pub fn inc(x: i64) -> i64`，入口 `main.jn` 写 `@verify fn f(x: i64) -> i64 { return inc(x) }`；`jenny check main.jn` 返回 0 诊断，但 `jenny verify main.jn` 报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数 `inc` 的模块索引记录”
+- **复现**：构造含 `Tapestry.toml`、配对 `dep.jni`/`dep.jn`（`pub fn inc`）与 `main.jn`（`@verify fn f` 调 `inc`）的临时包，运行 `node compiler/src/jenny.ts verify main.jn`
+- **修法 / 关闭条件**：让 `prepareCheckedCoreProgram` 复用同一批已定型模块 `CoreModuleFile`（或 `fv/call_graph.ts` 按 `declKey` / 语义键而非跨次解析 `FnDecl` 对象身份解析跨模块被调函数）；跨模块 `@verify` 调用配对依赖 `pub fn` 通过 `jenny verify` 并补入常驻回归后关闭
+- **状态轨迹**：
+  - 开放（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 核查核对补充 #9 时确认属 `develop` 基线既有，领号登记留后续单）
 
 ## 临时措施
 

@@ -203,3 +203,23 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 - externalView 的构造要求：每个模块只构造一次、引用稳定；按 `stampModuleIdentity` + `registerCanonicalCore` 登记；结构体、枚举、trait 等也复用 `canonical.core` 的同一对象，因为 `decl_index.ts` 的 invariant 合并按 `StructDecl` 对象身份去重，换对象会重复合并。externalView 绝不能推入 `coreFiles` / `blueprintFiles`，避免重复发射。`impl` 块成员需过滤，必然新建 `ImplDecl`，请确认没有跨文件集按 `ImplDecl` 对象身份匹配的消费点。
 - `unharvestedImplModKeys` 要写明判定口径：当前依赖收获循环只因 `parseDiags` 非空而跳过，`pairClean === false` 的模块实际仍会收获。请定义清楚哪些情形算未洁净。没有 `.jn` 的纯 `.jni` 模块、内建蓝图和标准库模块不得误列为未收获，否则合法使用 trait 默认方法的代码会被保守契约误拒。补一条正例：依赖为纯 `.jni` 模块、空块盖章并使用默认体，下游零诊断。
 - 更正卡内形式化验证断言：§12.3.2 第 6 行和 FC-R2-3 写的“`fnByDecl` 100% 对象全等命中”与实测不符。当前副本中，下游 `@verify` 函数调用配对依赖的 `pub fn inc`，`check` 为 0 诊断，`jenny verify` 却报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数 `inc` 的模块索引记录”。从代码看，`prepareCheckedCoreProgram` 对每个依赖重新运行 `runFrontendCore`，推入的很可能不是入口定型时引用的那批节点，externalView 复用对象解决不了这一点。编码期请用同一探针对照 `develop`：若 `develop` 能通过，属本单退化，必须修好；若 `develop` 同样失败，登记台账，归后续单。两种情况都不得写成“已对齐”，日志按实测更正。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-18
+- **返工 2 代码最终提交：** `0c9b09e0c`（前序：`3edb8abab`、`5dca3ccd0`；详细改动与实测见 [`docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md`](../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) §12～§13）
+- **核心改动（全部根本解决，无临时补丁）：**
+  1. **G1 健全性根治**：彻底删除 `ImplDecl.bpDeclaredFnNames` 旁路，解耦 `.jni` 侧完整性（不变量 B）与 `canonical.core` 主遍全成员签名/契约核对（`checkTraitImpl`），覆写带默认体 trait 方法必检（`L01`～`L05`/`L09`/`L10`/`L13`/`M01b` 恢复 `E0511`，`L06`/`J43` 通过）。
+  2. **架构不变量 A（方案 A1 `CanonicalModule.externalView`）+ `FC-R2-7` + `D524`**：在 `buildCanonicalModule` 单点构造只读对外投影 `externalView`（复用 `canonical.core` 主声明与合并后 `FnDecl` 对象、剥除 `.jn` 私有项与私有固有成员、保留配对 trait `impl` 中对 trait 已声明方法的 `.jn` 覆写），下游一律经 `externalViewOf` 消费；同步为 `ownership/origin.ts#calleeKey` 增加 `overrideKey` 优先与 `unharvestedModKeys` 保守 `FlowContract` 失败关闭防线（纯 `.jni`、内建、`std` 纯蓝图绝不误列）；为 `PackageScope` 新增只读布尔谓词 `hasPrivateMember` 保 `E0504-N3` 不叠报 `E0347`。
+  3. **架构不变量 B（本模块 `.jni` 自足隔离遍）**：在 `sema/check.ts` 对 `cloneCoreFileForCheck(bpSourceCore)` 执行单点纯 `.jni` 声明检查遍，不写回 `GlobalDeclTable`、按 `code@file:line:col` 去重，统一拦截 `.jni` 越权访问 `.jn` 私有成员与 `.jni` 侧 trait impl 完整性（`J01`～`J03`/`K01_jni`/`K05`～`K07`/`K11`/`N01`/`N02`/`N04`/`K04`/`N03` 恢复 `E0339`，`J42` 双入口并报 `E0115,E0511`）。
+  4. **G3 防叠报与单一坏类型遍历**：`bpHeadUnresolved` 消除 `J07` 多报 `E0317`（不设 `malformed`），`resolver.ts` 将 `badImports` 并入 `erroredTypes` 消除 `J81` 多报 `E0114`；`core/ast.ts` 导出唯一 `typeExprHasTypeName` / `errorSpecHasTypeName` 替换三处重复副本并补齐 `syntax_checker.ts` 错误域遍历。
+  5. **CTFE `[P.C]u8` 基线既有泄漏连带根治（`FC-R2-8`，SOP §4.3）**：`constPrivateConsts` 与 `ConstIntIndex` `extraImplFiles` 私有常量分桶均按纯词法 `sameConstSourceFile(refSpan, declSpan)` 收口（零 `node:path` 依赖过 `E43`），同步使 `unameOfKey` 对已有 `名字~模块` 形式幂等；封堵本地 `.jni` / 下游 `[P.C]u8`（含缓存次序反例）与 `[const { P.C }]u8`（`.jni` `E0105` / 下游 `E0339,E0355`），保留全部 6 类 `const fn` 合法正例并双端通过。
+  6. **常驻回归与台账**：`canonical_module_tests.ts` 扩至 21 项（覆盖 G1～G3、`D524`、`J41`/`J20`/`J23`、2 例 `FlowImpl` UAF 反例 + 对照/正例 + 纯 `.jni` 默认体正例、跨模块 `spec_purity` 反例、CTFE 4 反例 + 6 正例、2-依赖同名私有声明探针）；`docs/ledger/compiler.md` 为 `D513`/`D515` 追加返工 2 轨迹、为 `D524` 更新为待验收并追加“已修，待独立验收”、领号新登记 `develop` 基线既有缺陷 **`D525`**（跨模块 `jenny verify` `FV_UNSUPPORTED_CONSTRUCT`）。
+- **提交态实测结果（基于代码最终提交 `0c9b09e0c`）：**
+  - `node tools/orchestrator.ts verify`：✅ **通过**（耗时 963.6s，已由主控入账；`regress` **52 / 52**、`regress --catalog` **一致**、`impact_scan` **预测外 0**、`patch_census` `S=108 F=45 T=7 R=213 W=173 K=39 G=13`、`formal_check` SKIP）。
+  - 本单 **165 格验收探针**重放（未改动只读 `cases.jnp`）：**164 / 165 匹配**，唯一不符为核对答复 #2 已确认的预期差异 **`J42`**（实测 `E0115,E0511` vs `cases.jnp` 冻标 `E0115`）；除 `J42` 外 **0 不符**。
+  - 历史 `.jnp` 探针全量重放：**D494 258/258（0 不符）**、**D495 141/141（0 不符）**、**D496 129/129（0 不符）**。
+  - 导出副本撤回变异（`git archive 0c9b09e0`）：**9 / 9 全部击杀**（`Y3`、`Y8`、`M-G1`、`M-G2a`、`M-G2b`、`M-G3a`、`M-G3b`、`M-FlowImpl`、`M-CtfePriv`）。

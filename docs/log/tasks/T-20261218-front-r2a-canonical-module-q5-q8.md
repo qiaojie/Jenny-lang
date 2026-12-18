@@ -659,7 +659,7 @@ flowchart TD
 | **3** | **规约纯度检查（`E0801`）**<br>`verify/spec_purity.ts:179-245, 268-342` | 消费 `decl_check` 写入的 `e.inst.callee` 查 `effects.sets` | 下游 `decl_check` 基于 `externalView` 选中配对 trait `impl` 的 `.jn` 覆写 `FnDecl`（与 `canonical.core` 对象全等），`e.inst.callee.fn` 直接按对象身份命中 `effectsByFn` → 捕获“纯默认体 + 含副作用 `.jn` 覆写”在下游 `invariant`/`decreases` 的 `E0801`；原有 F5 语义键桥接继续保留兜底纯 `.jni` `jenny_test` 段 |
 | **4** | **析构事实与自定义 `drop`**<br>`sema/check.ts:256-278, 489-493`<br>`verify/decl_check/decl_index.ts:1073`<br>`verify/borrow_cfg/build.ts:1525` | `FnDropFacts`/`DropSigma` 按 `Block` 对象身份从依赖收齐；下游 `dropProviderFor`/`userDrop`/`customDrops` 判定类型 `NeedsDrop` | `dropFacts` 仍在 `sema/check.ts:256-278` 从 `dep.canonical.core` 收获（`Block` 对象与 `effect_inferencer` 一致）；下游 `userDrop`/`customDrops` 读 `externalView`，因 Q8 强制所有对外可见类型的 `fn drop` 声明于 `.jni`，100% 完整可见且不泄漏私有类型 `drop` |
 | **5** | **重叠提供者判定（IT-4）**<br>`sema/check.ts:504-538` (`checkPackageImplOverlap`) | 按包收集 `pkg.modules` 的 `coreOf(m.file)` 查全部 `impl` 重叠 | **继续消费 `pkg.modules` 的 `m.canonical.core`**，覆盖 `.jni` 与 `.jn` 全部公私 `impl`，零漏检 |
-| **6** | **形式化验证调用图与降级（`inst.callee` 消费方）**<br>`fv/call_graph.ts:169-172, 465-469, 639-641, 726`<br>`fv/vir_call.ts:1118-1155`<br>`fv/vir_lower.ts:897, 1795`<br>`fv/views.ts:534` | `fv/call_graph.ts` 对 `coreFiles`（即 `canonical.core`）的 `FnDecl` 按**对象身份**建 `fnByDecl`；`vir_call.ts:1134` 用 `e.inst.callee.fn` 查 `fnByDecl` | `externalView` 直接引用 `canonical.core` 的同一 `FnDecl` 对象（非无体 `bpFile` 副本）→ 下游 `e.inst.callee.fn` 与 `callPlan.fnByDecl` **100% 对象全等命中**，不会抛出 `FV_UNSUPPORTED_CONSTRUCT`，也无需把 `bpFile` 塞回 `blueprintFiles` 冒双份契约风险；`vir_lower.ts`/`views.ts` 仅判 `kind !== "builtin"` 零影响 |
+| **6** | **形式化验证调用图与降级（`inst.callee` 消费方）**<br>`fv/call_graph.ts:169-172, 465-469, 639-641, 726`<br>`fv/vir_call.ts:1118-1155`<br>`fv/vir_lower.ts:897, 1795`<br>`fv/views.ts:534` | `fv/call_graph.ts` 对 `coreFiles` 的 `FnDecl` 按对象身份建 `fnByDecl`；`vir_call.ts:1134` 用 `e.inst.callee.fn` 查 `fnByDecl` | **（核对补充 #9 实测更正）**在 `develop` 导出副本与当前分支同探针实测：下游 `@verify` 调用配对依赖 `pub fn inc` 在两处均 `check` 0 诊断、`jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`（`找不到被调函数 inc 的模块索引记录`），根因是 `prepareCheckedCoreProgram` 对每个依赖重新跑 `runFrontendCore` 产生新 `FnDecl` 对象（与 `externalView` 无关，属 `develop` 基线既有缺陷）；已领号登记台账 **`D525`** 留后续单，绝不写成“已对齐” |
 | **7** | **泛型实例化后复查与 GC 强环闭包**<br>`verify/decl_check/post_inst.ts:601`<br>`verify/gc/gc_cycle_graph.ts:707` | 调用 `findImplEntityForMethod(idx, implId, name)` 并检查返回的 `fn.body` | `externalView` 中所有已配对 `FnDecl` 与 trait 覆写 `FnDecl` 均指向 `canonical.core` 含体节点（`body !== null`）→ 跨模块泛型实例化后复查与 `W0308` 强环追踪 100% 保持有效（彻底规避方案 A2 无体蓝图桩导致的静默漏检） |
 | **8** | **后端代码生成（`jrt` / `C99`）**<br>`backend/js/gen.ts`、`backend/c99/**` | 消费 `prep.coreFiles`（即 `canonical.core`）与 `prep.blueprintFiles`（仅 `testSegs`） | 全仓 `grep` 确认两后端均**不读取 `e.inst.callee`**；发射继续消费 `canonical.core`，确保 `J43` 等 `.jn` 覆写运行期生效、零变更 |
 
@@ -689,11 +689,15 @@ flowchart TD
 1. `compiler/src/verify/decl_check/ctfe.ts:255-290`（`makeDeclConstEvalEnv` 的 `lookupTopConst` 与 `lookupAssocConst`）在查不到 `constDecls` / `resolveStaticAssocConst` 时，**无条件回退**到 `dc.in.idx.constPrivateConsts`（无论当前是否在 `const fn` 体内，即使 `sess.callDepth === 0` 的 `.jni` / 下游数组长度直写位也会命中）；
 2. `compiler/src/verify/decl_check/decl_index.ts:499`（`buildConstIntIndex(constSourceFiles, ...)`）把 `constFnImplFiles` 直接混入 `constIntIndex`，使 `neutralEvalConstInt` 同样在顶层无条件查到 `.jn` 私有常量。
 
-**按 SOP §4.3 4 项门槛评估并纳入连带修复**：
-- **同触点**（直接决定不变量 B 与不变量 A 的常量隔离闭环，且触点仅限 `sema/const_eval.ts` + `decl_check/ctfe.ts` + `decl_check/decl_index.ts`）、**规范明文**（`R05 §1` 无修饰项模块内私有 + `R19 §3` `const fn` 体内可访问所属模块私有常量但不直接向外暴露）、**小改动**（约 25 行 + 4 条正反例）、**边界可控**（预期对既有语料影响为 0），满足 SOP §4.3 全部 4 项门槛，纳入本单连带根治：
-  1. 在 `sema/const_eval.ts` 的 `EvalFrame` 上增只读字段 `constFnModKey?: string`（顶层 `callDepth === 0` 及 `const { ... }` 块为 `undefined`；进入 `evalConstCall` 执行 `const fn` 时设为该 `const fn` 所属模块键，并在其体内求值依赖常量初值时继承），并将 `activeConstFnModKey` 作为第 3 个可选参数传给 `ConstEvalEnv.lookupTopConst` / `lookupAssocConst`；
-  2. `decl_index.ts` 的 `constPrivateConsts` 值记录 `{ decl: ConstDecl; modKey: string }`（`buildConstIntIndex` 同样将 `constFnImplFiles` 的私有常量分桶存放，不混入公开表）；
-  3. `ctfe.ts:255-290` 与 `const_eval.ts#makeConstEvalEnvFromIndex` **仅当 `activeConstFnModKey !== undefined` 且目标私有常量的 `modKey === activeConstFnModKey` 时**才允许回退查 `constPrivateConsts`；顶层书写位（`[P.C]u8`、`[const { P.C }]u8`、下游 `[P.C]u8`、乃至下游 `main.jn` 自己的 `const fn` 体内跨模块读 `bx` 私有常量）一律拒绝回退 → `bounds.ts:1393` 统一报 **`E0344`**，同时 P5/P6（`bx.jni` 与下游经 `bx.get_c()` 求值 `PRIV_C + P.AC`）100% 保持通过！
+**按 SOP §4.3 4 项门槛评估并纳入连带修复（按核对补充 #4/#5 修订最终实现口径）**：
+- **同触点**（直接决定不变量 B 与不变量 A 的常量隔离闭环，且触点仅限 `sema/const_eval.ts` + `decl_check/ctfe.ts` + `decl_check/decl_index.ts`）、**规范明文**（`R05 §1` 无修饰项模块内私有、`R15 E0344` 数组长度非合法常量表达式、`R19 §3.3` 第 3 条跨模块求值从配对 `.jn` 读函数体）、**小改动**（约 30 行 + 4 反例/6 正例）、**边界可控**（对既有语料影响为 0），满足 SOP §4.3 全部 4 项门槛，纳入本单连带根治：
+  1. **同源物理文件门控（替代原初稿调用帧方案，一次性覆盖核对补充 #5 全部 6 类正例）**：在 `sema/const_eval.ts` 导出纯词法路径规范化判定 `sameConstSourceFile(refSpan, declSpan)`（无 `node:path` 导入，满足 `E43`），并在 `ConstEvalEnv.lookupTopConst` / `lookupAssocConst` 透传当前求值表达式 `expr.span`；`ctfe.ts` 的 `constPrivateConsts` 回退与 `const_eval.ts#buildConstIntIndex` 的 `extraImplFiles` 私有常量分桶均仅当 `sameConstSourceFile(refSpan, privDecl.span)` 为真时放行；
+  2. **期望码精确口径（核对补充 #4 更正）**：
+     - 本地 `.jni` 直接写 `[P.C]u8`（含先求 `pub const K = get_c()` 再写 `[P.C]u8` 的缓存次序反例）→ 双入口均报 **`E0344`**；
+     - 本地 `.jni` 写 `[const { P.C }]u8` → 按 `R05 §1` / `R19 §3.1` 蓝图禁止 `const {}` 报 **`E0105`**（不是 `E0344`）；
+     - 下游 `main.jn` 直接写 `[P.C]u8` → 报 **`E0344`**；下游写 `[const { P.C }]u8` → `decl_rules` 报 `E0339` + `const {}` 报 `E0355`（按 `R19 §3.2`）；
+     - 核对补充 #5 全部 6 类合法正例（`const fn` 内嵌套 `const {}`、`const fn` 内类型位 `[P.C]u8`、私有 `struct` `invariant` 读私有常量、固有 `pub const fn` 调私有 `const fn`、双模块同名私有常量 `const fn` 互调、泛型函数/方法体内 `[P.C]u8`/`[P.C]T` 下游实例化）因 AST 表达式 `span.file` 均落在对应 `.jn` 内，全部 **0 诊断且双端通过**！
+  3. **附带清理**：为防止未入 `nameFiles` 的 `.jn` 私有结构体在 `const fn` 跨模块求值时（正例 ③）经 `ctfe.ts#lookupStruct` 触发 `unameOfKey` 二次转码失真，同步使 `sema/type_names.ts#unameOfKey` 对已有 `名字~模块` 形式幂等；并在 `ctfe.ts#evalConstDecl` 对已知宿主缺成员 `unresolved_field` 交由 `checkTopDecls` 报 `E0339`（保持 `K05` 精准单报 `E0339`、不叠报 `E0344`）。
 
 #### 12.3.5 G1、G3 与三份坏类型遍历收口
 
@@ -749,12 +753,12 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **FC-R2-1** | `checkTraitImpl` 消费 `ImplDecl.members`（`decl_rules.ts`） | 完整性检查（纯 `.jni` 遍）与覆写签名/契约检查（`canonical.core` 主遍）彻底解耦；凡合并后 `d.members` 中存在同名覆写（无论 `.jni` 是否列出、无论 trait 是否有默认体或 `@builtin(builtin_default)`），**必须**进入 `sigCompat` 与 `E0507`/`E0508` 检查，严禁因默认体存在而跳过 | 签名错配必报 `E0511`（`L01`～`L05`/`L09`/`L10`/`M01b`/`L13`），阻断 C99 double free 与 `jrt` `illtyped` |
 | **FC-R2-2** | 纯 `.jni` 自足遍消费全部 `.jni` 表达式位（`sema/check.ts`） | 对 `cloneCoreFileForCheck(bpCore)` 完整运行 `resolveModule` + `checkDeclRulesWithIndex`：覆盖 `FnDecl.contracts`、`ConstDecl.value`、`StaticDecl.value`、`StructDecl.invariants`、`StructDecl.fields[].defaultValue`、`TraitDecl` 默认体、`TypeConstArg`、`ImplDecl` 目标/关联常量/方法/完整性；禁止访问任何 `.jn` 私有顶层声明、私有导入、私有方法、私有关联函数、私有关联常量、私有 trait 与私有固有关联类型 | 顶层名隔离报 `E0347`，成员/算符/关联项隔离报 `E0339`，`.jni` 缺必需方法报 `E0511`（含 `J42` 双入口并报 `E0115,E0511`），双入口诊断 100% 一致 |
-| **FC-R2-3** | 下游模块消费依赖对外投影 `externalView`（`canonical_merge.ts` + `sema/check.ts` + `stamp_package.ts`） | `externalView` 仅包含 `.jni` 声明项 + 配对 trait `impl` 中 `.jn` 对该 trait 已声明方法的覆写（共享 `canonical.core` 的 `FnDecl` 对象身份）；彻底剥除依赖 `.jn` 私有顶层项、私有固有方法（`K04`）、私有关联函数（`N03`）、私有关联常量（`N04`）、私有 trait impl 与非 trait 声明方法 | 下游越权访问报 `E0339`；`fv/call_graph.ts` 对象身份 100% 命中、`spec_purity.ts` 捕获覆写 `IO` 报 `E0801`、`post_inst`/`gc_cycle_graph` 零退化 |
+| **FC-R2-3** | 下游模块消费依赖对外投影 `externalView`（`canonical_merge.ts` + `sema/check.ts` + `stamp_package.ts`） | `externalView` 仅包含 `.jni` 声明项 + 配对 trait `impl` 中 `.jn` 对该 trait 已声明方法的覆写（共享 `canonical.core` 的 `StructDecl`/`EnumDecl`/`ErrorDecl`/`TraitDecl`/`TypeAliasDecl`/`ConstDecl`/`StaticDecl`/`FnDecl` 对象身份），每模块单次构造、绝不入 `coreFiles`/`blueprintFiles`；彻底剥除依赖 `.jn` 私有顶层项、私有固有方法（`K04`）、私有关联函数（`N03`）、私有关联常量（`N04`）、私有 trait impl 与非 trait 声明方法；`PackageScope.hasPrivateMember` 仅提供只读布尔谓词供成员导入区分 `E0504` 与 `E0347`（不暴露声明节点） | 下游越权访问报 `E0339`；`spec_purity.ts` 捕获覆写 `IO` 报 `E0801`、`post_inst`/`gc_cycle_graph` 零退化、`E0504-N3` 精准报 `E0504`（跨模块 `jenny verify` 基线既有缺陷已单列 `D525`） |
 | **FC-R2-4** | `cloneCoreFileForCheck` 只读与零污染边界（`core/ast.ts` + `sema/check.ts`） | 纯 `.jni` 自足遍仅操作剥除注解后的深拷贝 `bpClone`，绝不向 `GlobalDeclTable` 的 `bpFile` 写入任何 `ty`/`coerce`/`inst`，绝不与 `canonical.core` 共享表达式节点对象 | `E36` `ty_audit` 冲突 = 0、`E37` 0 新增状态、`phase1Table` 架构锁不变 |
 | **FC-R2-5** | `badImports` 与 `bpHeadUnresolved` 坏类型防叠报（`resolver.ts` + `canonical_merge.ts` + `decl_rules.ts` + `decl_index.ts`） | 导入失败名（`badImports`）引用的 `TypeName` 必入 `erroredTypes`（`J81` 消 `E0114`）；`.jni` trait impl `target` 含坏节点时标 `bpHeadUnresolved`（`J07` 消 `E0317` 且不伪报 `E0516`）；`forType` 含坏节点时标 `bpTargetUnresolved`（`D12`/`J06` 仍报 `E0347,E0516`） | `J07` 精确报 `E0347`，`J81` 精确报 `E0317,E0347`，`D12`/`J06` 精确报 `E0347,E0516` |
 | **FC-R2-6** | 单一 `typeExprHasTypeName` 穷尽遍历（`core/ast.ts`） | 全编译器仅此一处判断 `TypeExpr` 是否含指定 `TypeName` 集合，穷尽全部 10 种 `TypeExpr`（含 `TypeFn.ret.error` 与 `TypeResult.error`），`canonical_merge.ts`、`blueprint_signature.ts`、`syntax_checker.ts` 全部复用 | 零重复副本、`syntax_checker.ts` 不再漏看错误域 |
 | **FC-R2-7** | **下游 trait 方法 `FlowImpl` 失败关闭防线**（`ownership/origin.ts` + `sema/check.ts`） | 配对 trait `impl` 覆写默认方法时，下游 `buildBorrowCfg` 以 `viaDefault = false` 查 `${implId}#m`；即使某路径出现 `viaDefault = true`，`calleeKey` 先查已收获的 `${implId}#m`，且凡所属模块未洁净收获（无法静态证实未覆写）一律返回 `null` 触发 `callApply` 回退保守 `FlowContract`，**严禁套用 trait 默认体摘要** | 两例 UAF 反例稳定报 `E0203` / `E0202`；拿不到实际提供者摘要时一律走 `FlowContract` 保守封堵，绝不借用默认体放行 |
-| **FC-R2-8** | **CTFE `constPrivateConsts` 调用帧模块作用域门控**（`sema/const_eval.ts` + `decl_check/ctfe.ts` + `decl_index.ts`） | `lookupTopConst` / `lookupAssocConst` 与 `makeConstEvalEnvFromIndex` 仅在 `sess.callDepth > 0`（处于 `const fn` 调用帧内）且私有常量 `modKey === frame.constFnModKey` 时才回退查 `constPrivateConsts`；顶层书写位（`[P.C]u8`、`[const { P.C }]u8`、下游 `[P.C]u8`）与跨模块 `const fn` 严禁回退 | `.jni` 与下游直接写 `[P.C]u8` / `[const { P.C }]u8` 必报 `E0344`；`.jni` 与下游经配对 `pub const fn` 间接读私有常量保持 0 诊断 |
+| **FC-R2-8** | **CTFE `constPrivateConsts` 同源文件门控**（`sema/const_eval.ts` + `decl_check/ctfe.ts` + `decl_index.ts`） | `lookupTopConst` / `lookupAssocConst` 与 `buildConstIntIndex` 的 `extraImplFiles` 私有常量分桶仅当 `sameConstSourceFile(refSpan, privDecl.span)` 为真时才允许回退命中；`.jni` 顶层位（含缓存次序反例）与下游模块严禁回退，`.jn` 内部 `const fn` / 嵌套 `const {}` / 私有 `invariant` / 泛型体天然放行 | 本地 `.jni` 与下游 `[P.C]u8`（含先 `pub const K = get_c()` 缓存次序）必报 `E0344`；本地 `.jni` `[const { P.C }]u8` 报 `E0105`；下游 `[const { P.C }]u8` 报 `E0339,E0355`；6 类正例全部 0 诊断且双端通过 |
 
 ### 12.6 `impact-predict` 核对与探针/变异规划
 
@@ -791,12 +795,74 @@ flowchart TD
 
 ---
 
+## 13. 返工 2 实施记录与提交态实测
+
+### 13.1 代码改动与提交清单（全部根治，零临时补丁）
+
+| 提交短哈希 | 性质 | 改动摘要 |
+| :--- | :---: | :--- |
+| `3edb8abab` | 根本解决 | 落地 §12 返工 2 结构方案与核对补充 #1～#8：`core/ast.ts`（删 `bpDeclaredFnNames`、增 `bpHeadUnresolved` / `typeExprHasTypeName` / `errorSpecHasTypeName` / `cloneCoreFileForCheck`）、`canonical_merge.ts`（构造只读 `CanonicalModule.externalView` 方案 A1 + `bpHeadUnresolved`）、`decl_rules.ts` / `decl_index.ts`（G1 解耦 + `J07` 防叠报 + `ConstIntIndex` 私有常量分桶）、`resolver.ts`（`J81` `badImports` 并入 `erroredTypes`）、`sema/check.ts`（不变量 A `externalViewOf` + 按 `LoadedModule` 排除自身 + `unharvestedModKeys` + 不变量 B `bpClone` 隔离自检遍）、`ownership/origin.ts` / `context.ts` / `ownership_checker.ts` / `borrow_cfg/build.ts` / `core/types.ts`（`FC-R2-7` `FlowContract` 失败关闭防线）、`sema/const_eval.ts` / `decl_check/ctfe.ts` / `sema/type_names.ts`（`FC-R2-8` 同源文件私有常量门控 + `unameOfKey` 幂等化）、`blueprint_signature.ts` / `syntax_checker.ts`（复用单一坏类型遍历）；`typed_core_tests.ts` 同步 `NON_CHILD_KEYS`；`canonical_module_tests.ts` 扩至 21 项 |
+| `5dca3ccd0` | 根本解决 | `resolve/module_paths.ts` + `resolve/stamp_package.ts`：为 `PackageScope` 新增只读布尔谓词 `hasPrivateMember(modKey, name)`（仅判 `.jn` 私有顶层名是否存在，绝不暴露声明节点或类型身份），消除不变量 A 落地后 `E0504-N3`（`import lib.a.{hidden}`）叠报 `E0347` 的预测外变化 |
+| `0c9b09e0c` | 根本解决 | `sema/const_eval.ts`：用纯词法路径规范化 `normConstFilePath` 替换 `node:path` 导入，满足 `E43`（`lower_import_guard`）单向导入守卫 |
+
+> **核对补充逐项落实情况**：
+> - **核对补充 #1～#3（确认项 1～3）**：全部落地（方案 A1 `externalView` + `FC-R2-7` 保守 `FlowContract`；`J42` 双入口并报 `E0115,E0511` 且未改 `cases.jnp`；CTFE `[P.C]u8` 连带根治）。
+> - **核对补充 #4（`[const { P.C }]u8` 期望码更正）**：已更正 §12.3.4 与 `FC-R2-8`，并在 `canonical_module_tests.ts` #20 分别锁住本地 `.jni` 报 `E0105`、下游 `main.jn` 报 `E0339,E0355`（以及本地 `.jni` 与下游 `[P.C]u8` 报 `E0344`）。
+> - **核对补充 #5（6 类 CTFE 正例 + 缓存次序反例）**：`canonical_module_tests.ts` #20 全量锁住 4 反例（含先 `pub const K = get_c()` 再 `pub struct S { pub a: [P.C]u8 }` 缓存次序反例）+ 全部 6 类正例并实跑 `jrt` + `C99` 双端（`posAll` 得 `19`，`posCross` 得 `3`）。
+> - **核对补充 #6（对象排除与 `allPkgCores`）**：`sema/check.ts` 依赖定型与补齐遍均改为 `pkg.modules.filter((x) => x !== dep).map(externalViewOf)` 按 `LoadedModule` 排除自身，`allPkgCores` 保留完整 `canonical.core` 供 `checkMissingEnsures` 使用。
+> - **核对补充 #7（`externalView` 构造与无跨文件 `ImplDecl` 对象身份消费点）**：`externalView` 每模块只构造一次、`stampModuleIdentity` + `registerCanonicalCore` 登记、主声明与合并后 `FnDecl` 全部复用 `canonical.core` 同一对象、绝不入 `coreFiles`/`blueprintFiles`；全仓检索 `Map<...ImplDecl>` / `Set<...ImplDecl>` 确认无跨文件集按 `ImplDecl` 对象身份匹配（`borrow_cfg/build.ts#declImplEntityByDecl` 与 `decl_index.ts` 消费同一 `externalView`）。
+> - **核对补充 #8（`unharvestedModKeys` 精确口径与纯 `.jni` 正例）**：仅当依赖模块存在 `.jn` 实现体（`dep.implFile != null`）且 `dep.parseDiags.length > 0` 或 `dep.canonical?.pairClean === false` 时记入 `unharvestedModKeys`；纯 `.jni` 模块、内建与 `std` 纯蓝图绝不进入；`canonical_module_tests.ts` #19 补锁纯 `.jni` 依赖空块盖章使用默认体下游零诊断 + 双端运行。
+> - **核对补充 #9（跨模块 `jenny verify` 基线实测与建档）**：在 `develop` 导出副本上用同探针实测，确认 `develop` 同样在 `check` 0 诊断下 `jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`（`找不到被调函数 inc 的模块索引记录`）；已运行 `node tools/ledger_seq.ts alloc D 1 --task T-20261218-front-r2a-canonical-module-q5-q8` 领取 **`D525`** 写入 `docs/ledger/compiler.md` 并如实更正 §12.3.2 #6 与 `FC-R2-3`。
+
+### 13.2 提交态实测结果（基于代码最终提交 `0c9b09e0c`）
+
+1. **主控自检门禁（`node tools/orchestrator.ts verify` on `0c9b09e0`，耗时 963.6s，已由主控入账）**：
+   - **结果**：✅ **通过**
+   - `preflight`：通过（跳过第 2 项三件套闭环留待 PREFLIGHT 核对）
+   - 第 6 项 `impact_scan`：✅ **预测外变化 0**（含 `E0504-N3` 修复后全量语料 0 预测外差异）
+   - 第 8 项 `patch_census`：✅ `S=108 F=45 T=7 R=213 W=173 K=39 G=13`
+   - 第 9 项形式化门禁：SKIP（未触及 `formal/`）
+   - `regress`：**52 / 52 全部通过**（含 E9 `canonical_module_tests` 21/21、E16 规范语料 `run 3641/3641`、E19 `tsc 0 错误`、E23 差分健全性缺陷 0/0、E24 模糊健全性缺陷 0/0、E27/E28/E29 健全性矩阵异常 0、E31 `typed_core_tests` 22/22、E32 转换网格 3143/3143、E33 R15 探针 1145/1145、E36 `typeOf` 冲突 0、E37 模块状态 9/9 一致、E43 导入方向 0 违规 47/47、E49 C99 ABI 28/28、E50 双后端黄金差分 `runtimeDiffPassed=91 + compileOnlyDriverLimitPassed=4, failed=0`、E52 Z3 健全性 75/75）
+   - `regress --catalog`：✅ **一致**
+   - 注：返工 2 未触及 `E16X_FULL_TRIGGERS`（`state_reset.ts`/`check_file.ts`/`jenny.ts` 等）且 `E37` 0 新增模块状态，按实施 SOP §5 无需另跑 `--full` / `--cross-check`。
+2. **本单 165 格验收探针重放**（`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler`，未改动只读 `cases.jnp`）：
+   - **合计 165 格，待验侧匹配 164 / 165，唯一不符为预期内的 `J42`**：
+     - `J42`：实测 `check=E0115,E0511`（与 `develop` `check bx.jni` 及核对答复 #2 批准口径完全一致；`cases.jnp` 冻标 `want=E0115` 未改动）；
+     - G1 全组（`L01`～`L05`/`L09`/`L10`/`L13`/`M01b` → `E0511`；`L06`/`J43` → `0 诊断`）、G2 全组（`J01`～`J03`/`K01_jni`/`K05`～`K07`/`K11`/`N01`/`N02`/`N04` → `E0339`）、`D524`（`K04`/`N03` → `E0339`）、G3（`J07` → `E0347`，`J81` → `E0317,E0347`）全部符合，除 `J42` 外 **0 不符**。
+3. **历史 `.jnp` 探针全量重放**：
+   - `D494`（`2026-12-17_d494_alias_head_args_acceptance_probes`）：**合计 258 格，不符 0**；
+   - `D495`（`2026-12-17_d495_fn_type_impl_overlap_acceptance_probes`）：**合计 141 格，不符 0**（含 `V8`/`V9`/`V11`/`V12`、`R15`/`R18`、`S1a`～`S2b`）；
+   - `D496`（`2026-12-17_d496_trait_const_param_rebind_acceptance_probes`）：**合计 129 格，不符 0**。
+4. **导出副本撤回变异实测（基于 `git archive 0c9b09e0`，9 / 9 全部击杀）**：
+
+| 编号 | 变异内容 | 结果 | 捕获用例（`canonical_module_tests.ts`） |
+| :--- | :--- | :---: | :--- |
+| `Y3` | 跳过 `bpClone` 产出的 `E0511` | **KILLED** | #12 (`:585`) / #17 (`J41`) |
+| `Y8` | `bound_alias.ts` 约束实参改回按源码文字 | **KILLED** | #11 (`:523`) / #17 (`J20`/`J23`) |
+| `M-G1` | `decl_rules.ts#checkTraitImpl` 跳过默认体方法覆写签名核对 | **KILLED** | #16 (`:757`, `L01`/`M01b`) |
+| `M-G2a` | `sema/check.ts` 关闭 `bpClone` 纯 `.jni` 隔离遍 | **KILLED** | #12 (`:585`) / #17 (`J01`～`N02`) |
+| `M-G2b` | `stamp_package.ts#externalViewOf` 退回返回完整 `canonical.core` | **KILLED** | #17 (`:864`, `N04`/`K04`/`N03`) |
+| `M-G3a` | 移除 `decl_index.ts`/`decl_rules.ts` 的 `bpHeadUnresolved` 守卫 | **KILLED** | #18 (`:921`, `J07`) |
+| `M-G3b` | 移除 `resolver.ts` `badImports` 并入 `erroredTypes` | **KILLED** | #18 (`:931`, `J81`) |
+| `M-FlowImpl` | `externalView` 剔除 `.jn` 默认体覆写且 `origin.ts#calleeKey` 撤销 `overrideKey` 优先 | **KILLED** | #19 (`:952`, UAF 反例 ①/② + `spec_purity`) |
+| `M-CtfePriv` | `const_eval.ts#sameConstSourceFile` 恒返回 `true` | **KILLED** | #20 (`:1011`, `[P.C]u8` 本地 `.jni`/下游/缓存次序反例) |
+
+### 13.3 没做 / 交接与台账同步
+
+- **未做 / 留后续单**：R2b/R2c 清理（`LoadedModule.bpFile`/`implFile` 过渡期只读兼容字段与历史兼容分支）、基线既有台账 `D521`（C99 固有 `impl` 关联类型归一）、`D522`（`.jni` 显式列出默认体方法 `.jn` 省略时后端织入）、`D523`（`sigCompat` 错误域比较）、**`D525`**（`prepareCheckedCoreProgram` 重解析导致跨模块 `jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`）。
+- **台账更新（`docs/ledger/compiler.md`）**：
+  - `D513`、`D515`：追加返工 2 验证轨迹，状态保持“待验收”；
+  - `D524`：随不变量 A 一并根治且 `K04`/`N03` 锁入 `canonical_module_tests.ts` #17，按核对答复 #7 在总览更新短状态为“待验收”、在详情卡片追加“已修（根本解决），待独立验收”轨迹（是否关闭由独立验收复核决定）；
+  - **`D525`**（经 `node tools/ledger_seq.ts alloc D 1` 领号）：新登记 `develop` 基线既有的跨模块 `jenny verify` `FV_UNSUPPORTED_CONSTRUCT` 缺陷，开放待排期。
+
+---
+
 ## 需留意事项（告知）
 
-1. **返工 2 结构方案已完成修订（回应核对 6 项必改与 4 项确认）**：本轮仍仅修改任务日志 §12 设计卡，未改任何实现代码；将不变量 A 升级为 `CanonicalModule.externalView`（方案 A1）+ `FlowContract` 失败关闭防线（`FC-R2-7`），完成 8 类下游消费点全量清点，并补齐 §12.2 遗漏的 4 项基线检查归宿。
-2. **实测确认 `[P.C]u8` 私有常量泄漏属 `develop` 基线既有问题并纳入连带根治**：在 `develop` 导出副本实测，本地 `.jni` 与下游 `main.jn` 直接写 `[P.C]u8` 均返回 0 诊断；按 SOP §4.3 规划以 `EvalFrame.constFnModKey` 门控 `constPrivateConsts`（`FC-R2-8`），同时保留经 `pub const fn` 间接求值私有常量的正例。
-3. **实测确认 `J42` 在 `develop` 基线 `check bx.jni` 已报 `E0115,E0511`**：新架构双入口统一两码并报，不修改历史探针 `cases.jnp`，165 格重放目标如实修订为 `164 / 165` 匹配 + `J42` 预期差异。
-4. **`D524`（`K04`/`N03`）按核对答复计划在编码期锁入回归并追加“已修，待独立验收”轨迹**；既有 `D513`/`D515` 与 `D521`～`D523` 台账本轮暂不动。
+1. **新登记基线既有台账 `D525`**：实测 `develop` 导出副本与当前分支在“下游 `@verify` 函数调用配对依赖 `pub fn inc`”上均 `check` 0 诊断、`jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`（`prepareCheckedCoreProgram` 对依赖重复 `runFrontendCore` 生成新 `FnDecl` 对象），已领号建档 `D525` 并更正设计卡 §12.3.2 #6 与 `FC-R2-3`。
+2. **顺手根治基线既有台账 `D524` 与 CTFE `[P.C]u8` 私有常量泄漏**：随架构不变量 A 根治 `D524`（`K04`/`N03` 均报 `E0339` 并锁入常驻回归，台账已追加“已修，待独立验收”待验收线复核关闭）；按 SOP §4.3 与核对答复 #3～#5 连带根治 `develop` 基线既有的 CTFE `[P.C]u8` 私有常量泄漏（4 反例含缓存次序 + 6 正例双端通过，并顺带使 `unameOfKey` 对已有 `名字~模块` 形式幂等）。
+3. **165 格验收探针唯一差异为核对已确认的 `J42`**：`cases.jnp` 只读未改，重放结果 `164 / 165` 精确匹配，唯一差异为 `J42` 双入口统一报 `E0115,E0511`（与 `develop` `check bx.jni` 及核对答复 #2 批准口径一致）；除 `J42` 外 0 不符，D494（258）/ D495（141）/ D496（129）均 0 不符。
+4. **验证时捕获并根治 `E0504-N3` 与 `E43` 两项问题**：`verify` 首次执行通过 `impact_scan` 捕获不变量 A 导致 `E0504-N3` 叠报 `E0347`（以只读布尔谓词 `PackageScope.hasPrivateMember` 根治，不暴露声明节点）及 `const_eval.ts` 引入 `node:path` 触发 `E43`（改用纯词法路径规范化 `normConstFilePath`），最终在 `0c9b09e0` 上 `orchestrator.ts verify` 全绿（`regress 52/52`、`--catalog 一致`、`impact_scan 0 预测外`）。
 
 ## 流程摩擦
 
