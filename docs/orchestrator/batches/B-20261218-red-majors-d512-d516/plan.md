@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
+| T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
 | T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
 <!-- ORCH:END:tasks -->
 
@@ -62,6 +62,12 @@
 - **做了什么**：本单把参考执行器在运行期匹配 impl 目标时的几处粗糙兜底一次连根拔掉了：现在只读切片和可变切片严格区分，dyn 目标按可变性、跨模块唯一身份和泛型实参精准比对，不再出现两个互不重叠的 impl 并存时总是错调到前面那个的问题。顺着把剩余兜底全部清查了一遍，还一并补齐了结果类型和带修饰符的引用构造器（如主柄、可变 arena、弱托管引用）的精确区分，并彻底删掉了静默通配分支，遇到未知形态直接失败关闭。主控全量回归 52 项、原 141 格探针（含全部复现用例）、新加的 10 组正逆序双端单测、3000 次新种子模糊测试以及 5 刀撤回变异全部一次通过，已可交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m43s · 测试耗时 11m2s · Token 434.1k（in 346.5k / out 87.6k / think 33.3k / cache 13.02M） · 1 轮
 - **相关产出**：提交 `db338a43` · [docs/log/tasks/T-20261218-d512-jrt-rpat-slice-dyn.md](../../../log/tasks/T-20261218-d512-jrt-rpat-slice-dyn.md) · [docs/handoff/T-20261218-d512-jrt-rpat-slice-dyn.md](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md)
+
+#### 步骤 2：主控预检（复用上一轮回归结果）（2026-12-18 12:47:28 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 0ea5a929 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261218-d512-jrt-rpat-slice-dyn。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+- **相关产出**：提交 `7af5713a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -69,8 +75,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-d512-jrt-rpat-slice-dyn · D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 29m44s（Agent 18m43s + 测试 11m2s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 29m50s（Agent 18m43s + 测试 11m7s）
 - **累计 Token 与费用**：agy 434.1k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-d512-jrt-rpat-slice-dyn.md) · [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [详细流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md)
 - **需你留意的任务事项（共 1 项）**：
