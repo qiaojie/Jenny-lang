@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -79,6 +79,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md)
+
+#### 步骤 4：编码与自检（2026-12-18 14:12:26 +09:00）
+
+- **做了什么**：完成了前端重构 R2a 全部实施：落地了只读纯 .jni 全局声明表、三段式 Phase 2 装载管线、唯一权威 CanonicalModule 合并以及磁盘/内存统一数据源适配器，彻底废除旧源码文字配对合并与二次解析并根治 D513、D515；同步按决策 Q1=A 落地了 Q5 关联类型沿用、Q8 对外 drop 与 trait impl 强制入蓝图（豁免含私有类型）、E0104 补齐及 pub import 目标模块身份比对。提交态经主控自检 52/52 项全绿、影响面预测外变化 0、5 遍交叉校验 0 差异、影子对比 0 分叉，7 刀撤回变异全部击杀，现已更新台账与交接汇总待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h21m · 测试耗时 16m58s · Token 1.53M（in 1.25M / out 279.3k / think 87.4k / cache 61.75M） · 2 轮
+- **相关产出**：提交 `50febfb3` · [docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,11 +92,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 17m13s（Agent 17m13s + 测试 0s）
-- **累计 Token 与费用**：agy 538.6k · claude 1.56M ($2.32)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h55m（Agent 1h38m + 测试 16m58s）
+- **累计 Token 与费用**：agy 2.07M · claude 1.56M ($2.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 触及敏感入口 compiler/src/check_file.ts（E16X_FULL_TRIGGERS），已实跑 spec_corpus --cross-check（3663×5 遍 + 16 条 CLI 抽检差异 0），提醒独立验收按 SOP 复核。
+  - 顺手根治 3 处同源小问题：drop_eff.ts 跳过 InlineBuf 常量容量实参 N 消除 E0515-P50.jn 的 E0204-dropeff 能力跳过；CanonicalModule 正确继承 .jni pub 修饰符与合并函数声明后，既有 E0108 漏报（h05_inv_pub）与 E0801 漏报（H07_jn_spec_paired_callee）现被正常检出。
+  - docs/ledger/compiler.md 中 D513 与 D515 已更新为“待验收”并追加根本解决轨迹，待独立验收确认关闭。
+  - docs/tests/ 下历史探针因 Q8、R09、H07 真实 E0801、h05 真实 E0108 及配对单遍去重产生 4 处新增拒绝、5 处新增接受与 63 处其他诊断变化，均已录入任务日志 impact-predict（预测外 0），未改动历史探针文件。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait for T”，没有带上总计划和 R0 日志里“对 .jni 中声明的对外可见类型”这一限定，导致设计卡把范围扩大到内建和外部类型；已转 NEED_HUMAN 裁定。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模式拒绝；改为只新增子目录后重跑成功，最后单独删除了该临时目录。
