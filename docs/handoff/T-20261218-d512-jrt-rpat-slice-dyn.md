@@ -91,3 +91,14 @@
   - 新种子 fuzz 3000（seed `387441000`，已登记至本批次 `fuzz_seeds.json`）：变异体 2063，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0；
   - 导出副本 5 刀撤回变异：**5/5 击杀（100%）**。
 - **任务日志**：[`docs/log/tasks/T-20261218-d512-jrt-rpat-slice-dyn.md`](../log/tasks/T-20261218-d512-jrt-rpat-slice-dyn.md)
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`（2026-12-18），待验提交 `4bb6bf55`
+- **报告**：[`docs/tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance.md`](../tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance.md)；留出探针 `docs/tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance_probes/cases.jnp`
+- **要点**：主控 `regress --full --fast` 52/52、catalog 一致、`impact_scan` 预测外 0、`patch_census` 净增 0、两颗新种子 fuzz 健全性缺陷 0；验收线复测 `d512` 常驻 10/10、`d495` 常驻 11/11、D495 原探针 141 格不符 0（`K01`–`K03`、`R11a` 双端 ok）；五维留出探针 18 格不符 0（基线不符 13）；验收线自行设计的 7 刀撤回变异全部击杀。5 项修法均为根本解决，无临时措施。
+- **台账**：`D512` → 已验收（根本）。fuzz 种子 `387441001` 的 1 个 GC 审计缺陷为已登记基线既有 `D384`，仍开放，不计入本单。
+- **告知**：本单同源修复了 C99 与检查器两侧的 `mut dyn`、`dyn Tr<T>` 泛型实参、结果类型错误域区分，对 `impl<T> W<T ! E1>`、`impl<T> W<gc dyn Tr<T>>`、跨模块同名 trait 的 `dyn` 目标，接受集合按 `R03 §1.5 IT-1` 扩大（原为误拒）。
