@@ -980,7 +980,7 @@ flowchart TD
 
 ### 14.6 `impact-predict`、回归锁与撤回变异规划
 
-- **`impact-predict`**：复用本日志 §7 既有 ```json impact-predict 代码块（三个数组均为空 `[]`）。检索 `compiler/tests/spec_corpus/E0317/` 与 `E0511/` 均无跨包 `[dependencies]` 用例，同包维持基线行为，预期较 `develop` 预测外变化 = 0。
+- **`impact-predict`**：沿用本日志 §7 现有清单，本轮不新增条目（不改动 §7 `impact-predict` 代码块）。检索 `compiler/tests/spec_corpus/E0317/` 与 `E0511/` 均无跨包 `[dependencies]` 用例，同包维持基线行为，预期较 `develop` 预测外变化 = 0。
 - **常驻回归新增组（`canonical_module_tests.ts`）**：
   1. 同包 H1 全组：`R01`/`R02`/`R05`（`E0317`）、`R03`/`S04`（`E0345,E0511`）、`S01`（`E0511`）、`S05`（`check main.jn` 报 `E0511`）、`S02`（双端实跑返回 **`5`**，含直接 `p.hid()` 与泛型 `g(p)`）；
   2. 跨包 H1 全组 + `D350`：`X01`～`X04`（`check` 0 诊断 + `jrt`/`C99` 双端通过，含 `X03`/`X04` `Vec` 所有权防 double free）、`X05`（`E0339`）、`R04_xpkg`（跨包空块必需方法报 `E0511`）、`D350`（`h02`/`h02b` 双端通过且各自契约独立生效）、跨包 `dyn My`、两包同名私有 `trait My` 防 `uname` 漂移、跨包自定义 `@operator("+")`；
@@ -1018,12 +1018,83 @@ flowchart TD
 
 ---
 
+## 15. 返工 3 实施与实测记录（Q3 = A 落地与核对补充 #1～#12 全量收口）
+
+### 15.1 代码改动与提交清单（全部根治，零临时补丁）
+
+| 提交短哈希 | 性质 | 改动摘要 |
+| :--- | :---: | :--- |
+| `aee360f8b` | 根本解决 | 落地 §14 结构方案与核对补充 #1～#12：`core/ast.ts`（`inherentMethodCoversTraitImpl` 保持 `pub`/`pkg` 放行、仅模块私有按同非空 `pkgId` 判定；`traitDeclKeyOfImpl`；`CallInst.{implModKey, traitDeclKey, viaDefault}`）、`sema/type_subst.ts`（`inherentImplCoversTraitImpl` 实现 IT-4(e) 单向目标模式涵盖判定）、`docs/design/specs/reference/03_traits_and_generics.md`（R03 §1.5 `IT-4` 仅增补模块私有固有方法跨包不充当提供者与按已解析 `impl` 派发明文）、`verify/decl_check/{impl_pat,decl_index,context,decl_rules,call_sig,synth,operators}.ts` + `verify/decl_check.ts`（`samePkgPrivateInherents` 仅挂目标 `traitImpl` 不扩可见面；`checkPackageImplOverlap` 跨模块覆盖签名校验捕获 `S05`；全部 7 类调用点含默认体内抽象 `Self` 写入稳定 `implModKey`/`traitDeclKey`/`viaDefault`）、`sema/check.ts`（主遍、`bpClone` 排除本模块 `.jn` 的同包固有、依赖补齐遍统一透传 `samePkgInherentFiles`）、`verify/borrow_cfg/build.ts`（同步接入同包私有固有覆盖）、`verify/effect_inferencer.ts`（默认体织入改用 `inherentImplCoversTraitImpl` 且 `selectImplNodes` 按已解析 `CallInst`/`callerModKey` 筛选）、`backend/lower/{index,gc_guards,mono}.ts`（`LowerMethodInfo` 补 `implId`/`implModKey`/`traitDeclKey`、`gc_guards` 按稳定键匹配、`mono` 统一 `resolveMonoMethodProvider` + `coveredTraitMethods`）、`backend/c99/{emit_call,emit_decl}.ts`（删除无条件偏选 `traitKey === null`，`findManualTraitMethod` 按 `traitKey === traitName` + `mono.coveredTraitMethods` 覆盖全部 8 项内建 trait）、`backend/js/gen.ts` + `runtime/jrt.ts`（`defineTraitImpl` + 稳定 `DispatchHint` + 共享 `inherentMethodCoversTraitImpl` 三段式派发）；`canonical_module_tests.ts` 扩至 **28 / 28** 双端用例 |
+| `762d379be` | 根本解决 | `verify/decl_check/operators.ts`（bound 算符 `traitDeclKey` 补查 `dc.in.idx.traitDeclKeys` 写入稳定声明键）+ `backend/lower/mono.ts`（`enqueueFn` 仅在多模块同名 trait 冲突时才扩充 `declId` 尾标），修复 `E49` `T10`/`T12` 泛型算符与 `d487` / `domains_modules` / `p1a_lower` |
+| `6231abc56` | 根本解决 | `backend/js/gen.ts`（切换 `declsSeenBy` 至 `externalViewOf` 后向原地 `checkDeclRules` 透传 `constFnImplFiles` 与同包固有文件），恢复 `E50` G8 `const_fn_cross_module_pkg` 双端通过 |
+| `f0d9f4cb1` | 根本解决 | `backend/js/gen.ts`（单文件 `<main>` 无 `traitDeclKey` 时省略冗余 `{modKey:"<main>"}` `DispatchHint`）+ `tests/exec/exec_tests.ts`（U5 生成代码正则允许可选尾随 `DispatchHint`），恢复 `E20` 201/201 全绿 |
+
+> **核对补充 #1～#12 逐项落实核对**：
+> - **#1（`R04` / `S02`）**：`S02` 双端实测返 **`5`**，同包 `R04` 返 `ok`（与 `develop` 一致），跨包 `R04_xpkg` 报 `E0511`；只读 `cases.jnp` 零改动。
+> - **#2（`D350`）**：`h02`、`h02b`、`X01`～`X05` 全部锁入 `canonical_module_tests.ts` #24～#25 双端通过；`docs/ledger/compiler.md` 为 `D350` 追加“已修，待独立验收”轨迹并保持原有 `🟡 Minor` 严重等级留待验收线与用户定。
+> - **#3（`R03` 增补与跨包 `pkg`）**：`R03 §1.5 IT-4` 增补句严格仅写“模块私有固有方法”（不含 `pkg`）；`inherentMethodCoversTraitImpl` 保持 `pub`/`pkg` 返回 `true`；已用 `node tools/ledger_seq.ts alloc G 1` 领号 **`G-66`** 写入 `docs/ledger/spec_gap_ledger.md` 待用户裁定；`canonical_module_tests.ts` #26 锁住跨包 `pkg` 3 条回归（同签名空块得 `5`、必需方法空块通过、签名不符报 `E0511`）。
+> - **#4（`core/ast.ts` 落点）**：`lower_import_guard` 159 文件 / 0 违规（47/47），未改 `E43` 白名单。
+> - **#5（IT-4(e) 单向涵盖）**：`sema/type_subst.ts#inherentImplCoversTraitImpl` 以刚性形参 `\0rigid:<T>` 实现固有目标单向涵盖 trait `impl` 目标，并在检查器、`borrow_cfg`、`effect_inferencer`、`mono`、C99、`js/gen`、`jrt` 统一生效；`canonical_module_tests.ts` #26 锁住 `it4e_bool` 与 `it4e_own` 两格零诊断且双端走默认体、零 double free。
+> - **#6（同包覆盖不扩大可见范围）**：`decl_index.ts` 将同包私有覆盖挂在 `{ entity: e, fn: privHit.fn, viaDefault: false, coveredByInherent: privHit }`（按 trait `impl` 目标 `e` 匹配），`canonical_module_tests.ts` #22 `gen_cov` 锁住 `W<u8>.hid()` 报 `E0339`、`W<i64>` 经泛型得私有方法返回值。
+> - **#7（`bpClone` 与 `c2.jni` `R04`）**：在 `develop` 导出副本上实测 `c2.jni` `R04` 为 0 诊断；`sema/check.ts` 向 `bpClone` 传入 `samePkgInherentFilesFor(entry)`（仅含同包其他模块 `.jn`，排除本模块自身 `.jn`），实测 `c2.jni` `R04` 0 诊断且 `J41`/`J42` 零退化（锁入 `canonical_module_tests.ts` #22）。
+> - **#8（补齐 4 处消费点审计）**：
+>   1. `backend/lower/index.ts`（`collectLowerMethods`）：已改——为普通方法与默认体补填 `implId`/`implModKey`/`traitDeclKey`，供 `gc_guards.ts` 按 `(traitDeclKey, implModKey)` + `implId` 精确定位；
+>   2. `backend/c99/emit_decl.ts`（`findManualTraitMethod`，`:909`）：已改——统一改为先匹配 `fn.traitKey === traitName`，再查 `ctx.mono.coveredTraitMethods.get("${traitName}|${selfKey}|${methodName}")`（仅收录经 `inherentImplCoversTraitImpl` 认证的合法覆盖），彻底消除盲吃无关私有固有方法；全部 8 项内建 trait（`Hash`:940、`Eq`:1216、`Ord`:1445、`Clone`:1589、`Default`:1785、`Display`:2154/:2670、`Debug`:2248、`FmtWrite`:2711/:2712）全部共享此唯一入口，零盲回退；
+>   3. `verify/gc/gc_cycle_graph.ts:424` 与 `frontend/blueprint_signature.ts:657`：不改——前者仅遍历结构体/枚举字段与 `impl` 目标的可达引用图、不查方法提供者；后者仅在 `bp + otherModules` 上构造别名/名义头索引计算 `canonicalImplTargetKey`、不查 `memberCands`；
+>   4. `sema/check.ts` 依赖补齐遍：已改——传入 `samePkgInherentFilesFor(dep)`，使同包依赖模块定型与主遍保持同一提供者视图。
+> - **#9（效果推导全量按已解析提供者筛选）**：`verify/effect_inferencer.ts` 除默认体补齐改用 `inherentImplCoversTraitImpl` 外，调用点 `selectImplNodes` 同步按 `e.inst.call.{implModKey, traitDeclKey}` 与 `callerModKey` 筛选，不再盲取首个候选或把跨包无关私有方法效果算到下游；`canonical_module_tests.ts` #27 锁住“跨包私有方法返回类型不同 + 对返回值链式调用 `IO` 方法”稳定报 `E0204` 与自动派生 `Hash` 不误调跨包私有 `fn hash`。
+> - **#10（两类派发探针 + `FC-R3-4` 补全）**：① trait 默认体内部经抽象 `Self` 调 `self.hid()`（`FC-R3-4` 增补第 7 类调用点：默认体内抽象 `Self` 接收者按当前 `traitDeclKey` 注解派发）；② 泛型静态调用 `T.mk()` 撞依赖包同名私有关联函数；两类均已锁入 `canonical_module_tests.ts` #24 双端通过。
+> - **#11（11 刀导出副本撤回变异）**：原 7 刀 + 核对补充新增 4 刀（`M-IT4e-Cover`、`M-SamePkg-Scope`、`M-Xpkg-Pkg`、`M-Borrow-S02`）全部击杀（见 §15.2）。
+> - **#12（修正 §14.6 文字）**：已将 §14.6 更正为“沿用本日志 §7 现有清单，本轮不新增条目”，未改写 §7 `impact-predict` 代码块。
+
+### 15.2 提交态实测结果（基于代码最终提交 `f0d9f4cb1`）
+
+1. **主控自检门禁（`node tools/orchestrator.ts verify` on `f0d9f4cb1`，耗时 985.1s，已由主控入账）**：
+   - **结果**：✅ **通过**
+   - `preflight`：通过（跳过第 2 项三件套闭环留待 PREFLIGHT 核对）
+   - 第 6 项 `impact_scan`：✅ **预测外变化 0**
+   - 第 8 项 `patch_census`：✅ `S=108 F=45 T=7 R=213 W=173 K=40(+1) G=13`
+   - 第 9 项形式化门禁：SKIP（未触及 `formal/`）
+   - `regress`：**52 / 52 全部通过**（含 E9 `canonical_module_tests` **28 / 28**、E19 `tsc 0 错误`、E20 `exec_tests` **201 / 201**、E37 模块状态 9/9 一致、E43 `lower_import_guard` 159 文件 0 违规 47/47、E49 C99 ABI 28/28、E50 双后端黄金差分 `91 + 4, failed=0`、E52 Z3 健全性 75/75）
+   - `regress --catalog`：✅ **一致**
+   - 注：返工 3 未触及 `E16X_FULL_TRIGGERS` 且 `E37` 零新增模块状态，按实施 SOP §5 无需另跑 `--full` / `--cross-check`。
+2. **本单全量验收探针重放（合计 733 格，未改动任何只读 `cases.jnp` / `run_xpkg.mjs`）**：
+   - **跨包 5 格（`run_xpkg.mjs compiler`）**：**5 / 5 全部通过**（`X01_expl` 0/0/0、`X02_empty` 0/0/0、`X03_own_expl` 0/0/0、`X04_own_empty` 0/0/0、`X05_call` `E0339`）；
+   - **本单 200 格（`run_probes.mjs compiler`）**：**199 / 200 精确匹配，唯一差异为核对答复 #1 批准的预期差异 `R04`**（实测 `ok` vs 冻标 `E0511`）；`S02` 按已登记公开双端实测值均为 **`5`**；`R01`/`R02`/`R05`=`E0317`，`R03`/`S04`=`E0345,E0511`，`S01`/`S05`=`E0511`，`R09`=`E0339`，`R52`=`E0504`；除 `R04` 外 **0 不符**；
+   - **D494（`2026-12-17_d494_alias_head_args_acceptance_probes`）**：**258 / 258，不符 0**；
+   - **D495（`2026-12-17_d495_fn_type_impl_overlap_acceptance_probes`）**：**141 / 141，不符 0**；
+   - **D496（`2026-12-17_d496_trait_const_param_rebind_acceptance_probes`）**：**129 / 129，不符 0**。
+3. **导出副本撤回变异实测（基于 `git archive f0d9f4cb1`，11 / 11 全部击杀）**：
+
+| 编号 | 变异目标与动作 | 结果 | 捕获用例（`canonical_module_tests.ts`） |
+| :--- | :--- | :---: | :--- |
+| `Z1` | `sema/check.ts` 下游绕过 `externalViewOf` | **KILLED** | #28（`R09`） |
+| `Z3` | `resolve/module_paths.ts:331` 去掉 `hasPrivateMember` 判真 | **KILLED** | #28（`R52` 叠报 `E0347`） |
+| `M-Q3-SamePkg` | `core/ast.ts:287` 同包私有分支改为恒返 `false` | **KILLED** | #22（`R03`/`R04`/`S01`/`S04`/`S05`）/ #23（`S02`） |
+| `M-Q3-CrossPkg` | `core/ast.ts#inherentMethodCoversTraitImpl` 恒返 `true` | **KILLED** | #24（`X01`/`X02` `jrt` `illtyped`） |
+| `M-Q3-JrtDispatch` | `runtime/jrt.ts#selectDef` 忽略 `hint.traitKey` | **KILLED** | #24（`X01`/`X02` `jrt` `illtyped`） |
+| `M-Q3-C99Dispatch` | `backend/c99/emit_call.ts` 多候选恢复偏选 `traitKey === null` | **KILLED** | #24（`X01`/`X02` C99 错值 `3` vs `85`） |
+| `M-Q3-OverlapCheck` | `verify/decl_check.ts:117` 跳过跨模块覆盖签名核对循环 | **KILLED** | #22（`S05`） |
+| `M-IT4e-Cover` | `sema/type_subst.ts:1006` 涵盖判定放开反向匹配（具体 `W<i64>` 误盖泛型 `W<T>`） | **KILLED** | #26（`it4e_bool`/`it4e_own`） |
+| `M-SamePkg-Scope` | `verify/decl_check/decl_index.ts:744` 同包覆盖登记到 `privHit.entity` | **KILLED** | #22（`gen_cov` `W<u8>.hid()` 漏报 `E0339`） |
+| `M-Xpkg-Pkg` | `core/ast.ts#inherentMethodCoversTraitImpl` 拒绝跨包 `pkg` 固有方法 | **KILLED** | #26（`pkg_same_sig` `jrt` 返回 `42` vs `5`） |
+| `M-Borrow-S02` | `verify/borrow_cfg/build.ts` 跳过 `samePkgPrivateInherents` 覆盖检查 | **KILLED** | #23（`s02_borrow` 漏报 `E0202`） |
+
+### 15.3 没做 / 交接与台账同步
+
+- **未做 / 留后续单**：R2b/R2c 清理（`LoadedModule.bpFile`/`implFile` 过渡期只读字段与兼容分支）、规范缺口 **`G-66`**（跨包 `pkg` 固有方法是否算提供者，待用户裁定）、既有编译器台账 `D521`/`D522`/`D523`/`D525`。
+- **台账更新**：
+  - `docs/ledger/compiler.md`：`D350` 总览更新为“待验收”、详情追加“已修，待独立验收”轨迹（严重等级保持 `🟡 Minor` 留验收线与用户定）；`D513`/`D515`/`D524` 追加返工 3 重验通过轨迹（均保持“待独立验收”）。
+  - `docs/ledger/spec_gap_ledger.md`：经 `node tools/ledger_seq.ts alloc G 1 --task T-20261218-front-r2a-canonical-module-q5-q8` 领号新登记 **`G-66`**（状态 `待裁定`）。
+
+---
+
 ## 需留意事项（告知）
 
-1. **返工 3 第 0 步结构设计卡（§14）已完成，未改动任何实现代码**：按用户决策 Q3 = A 完整清点全仓 15 处“方法由谁提供”消费点及其各自输入，统一收口到 `core/ast.ts#inherentMethodCoversTraitImpl` 与稳定调用点注解 `CallInst.{implModKey, traitDeclKey, viaDefault}`（规避跨 `nameFiles` 的 `uname` 漂移风险）。
-2. **请核对线确认同包 `R04` 期望随 Q3 = A 回到基线 `ok`**：`cases.jnp` 只读不改，因同包 `R04` 与 `S02` 共享同一 `IT-4` 固有覆盖判定，`S02` 按 Q3 = A 取 `5`、同包 `R04` 随之与 `develop` 基线一致返回 `ok`，同时补跨包版 `R04_xpkg` 锁死 `E0511`。
-3. **顺手根治基线既有台账 `D350`（`h02`/`h02b`/`X01`）**：后端按已解析 `impl` 派发一并覆盖跨包同名 trait 方法与契约分派，编码期锁入常驻回归并追加“已修，待独立验收”轨迹；`D513`/`D515`/`D524`/`D525` 延续既有口径。
-4. **`impact-predict` 保持为空（预期较 `develop` 预测外变化 = 0）**：检索 `E0317`/`E0511` 规范语料零跨包 `[dependencies]` 用例，同包行为与基线一致。
+1. **新登记规范缺口台账 `G-66`（待用户裁定，不阻塞本单）**：按返工 3 第 0 步核对补充 #3，Q3 = A 仅裁定“模块私有固有方法”跨包不算提供者，未涵盖 `pkg` 固有方法；本单在 `R03 §1.5 IT-4` 仅写明模块私有固有方法、在代码侧维持跨包 `pkg` 算提供者现状并锁 3 条回归（`canonical_module_tests.ts` #26），已领号登记 `G-66` 待后续裁定。
+2. **顺手根治基线既有台账 `D350`（`h02`/`h02b`/`X01`）**：双后端按已解析 `impl` 派发与按实体绑定契约一并根治跨包同名 trait 方法分派错位，`h02`/`h02b` 与 `X01`～`X05` 已锁入常驻双端回归，`D350` 已追加“已修，待独立验收”轨迹（关闭与严重等级留待独立验收与用户定）。
+3. **200 格探针中 `R04` 呈预期差异 1 格、`S02` 双端实测返 `5`**：按核对答复 #1，不修改只读 `cases.jnp`；同包 `R04` 随 Q3 = A 回到与 `develop` 一致的 `ok`（跨包 `R04_xpkg` 锁死 `E0511`），`S02` 双端实测返 `5`，待验收期由验收线同步 `cases.jnp` 冻标。
+4. **`R03 §1.5 IT-4` 增补明文与基线既有留待项**：`docs/design/specs/reference/03_traits_and_generics.md` 仅在 §1.5 `IT-4` 按 Q3 = A 增补模块私有固有方法跨包不充当提供者与按已解析 `impl` 派发的明文；`D521`/`D522`/`D523`/`D525` 及 R2b/R2c 过渡清理按原边界留待后续单。
 
 ## 流程摩擦
 

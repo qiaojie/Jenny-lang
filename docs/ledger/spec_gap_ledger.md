@@ -19,6 +19,7 @@
 | [**G-63**](#g-63) | 泛型可空目标 `impl<T: Tr> Tr for T?`：`R03 §1.5 IT-1(d)` 只禁裸形参 `T`，未提 `T?`；编译器把内层为裸形参的 `T?` 按裸形参报 `E0516`，而 `E0516` 修复建议又把“可空”列为合法目标。规范未表态是否开放把用户 trait 提升到可空类型 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q04`（`ledger_seq.ts alloc G 2` 领号） | 规范-编译器口径差 / 表达力缺口 | R03 §1.5 IT-1 / IT-2 / IT-4、R15（`E0516` 文案） | 已拍板 | 2026-12-12 拍板选 **A**（开放，限内层为单个形参）；前置 `G-64` 落地与 `D455`/`D456` 修复，排在 `std.json`（S2c）之前 |
 | [**G-64**](#g-64) | 嵌套可空 `(T?)?` 的语义未定义：检查器接受；`jrt` 把 `some(null)` 与 `null` 合成一层；C99 编译失败（`opt_opt_i64` 与 `opt_i64` 赋值不兼容） | `T-20261211-metaprog-proposals-review` 评审探针 `p01`/`p01b`/`p02`/`p02b`（`ledger_seq.ts alloc G 2` 领号） | 规范缺口（类型系统）+ 双后端不一致 | R02 §6、R14（`TypeExpr` 可空后缀）、R15 | 已拍板 | 2026-12-12 拍板选 **B**（允许嵌套且不合并：`some(null) != null`，源码仍不接受裸 `T??`）；同批改 `R02 §6` 与 `jrt`/C99 双后端，排在 `G-63` 与 S2a/S2c 前 |
 | [**G-65**](#g-65) | `R19` `spin.target_arch` / `spin.target_os` 封闭值集（`{"x86_64","aarch64","riscv64","wasm32"}` 与 `{"linux","macos","windows","wasi","freestanding"}`）未覆盖真 32 位 x86（`i686` / `x86`）、32 位 ARM（`armv7` / `arm`）及 `freebsd` 等目标，现行 `--target=i686-pc-windows-msvc` 等 32 位构建在求值 `spin.target_arch` 时只能失败关闭 | `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨平台目标封闭值集） | R19 §3（`P-30 §3.2.1`） | 已验收 | `T-20261213-s3-spin-3-const-fn-eval-g65` 已同批回填 `R19 §3`、`target_config.ts`、`jenny_cli.ts` 与 `spin_if_tests.ts`，自检通过，待独立验收 |
+| [**G-66**](#g-66) | 跨包场景下依赖包中 `pkg` 可见性的固有方法是否充当另一包 `trait impl` 的提供者：Q3 = A 仅裁定“模块私有固有方法”跨包不算提供者，未涉及 `pkg`；编译器现状维持 `pkg` 跨包仍算提供者 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨包可见性与方法提供者次序） | R03 §1.5 `IT-4`、R05 §1 | 待裁定 | 本单按核对补充 #3 维持跨包 `pkg` 算提供者的现行行为并锁 3 条回归（同签名空块得 `5`、必需方法空块通过、签名不符报 `E0511`），待用户裁定 A/B 后再决定是否收紧 |
 
 ## 条目详情
 
@@ -141,6 +142,23 @@
   - **已拍板**（2026-12-12 用户拍板选 **A**：向 `R19 §3` `spin.target_arch` 扩充 `"x86"`（三元组 `i386`/`i686`/`ia32` 归一）与 `"arm"`（`arm`/`armv7` 归一），`spin.target_os` 扩充 `"freebsd"`；待随后续 `R19` 切片或小单同步改 `R19 §3` 与 `target_config.ts` 落地）
   - **已回填**（2026-12-13 `agy-code` 于 `T-20261213-s3-spin-3-const-fn-eval-g65` 同批落地：`R19 §3` 封闭集合、`compiler/src/sema/target_config.ts` 三元组/CLI 归一（`i386`/`i686`/`ia32`→`"x86"`、`arm`/`armv7`/`armv7a`/`armv7l`→`"arm"`、`freebsd`→`"freebsd"`）、`compiler/src/jenny_cli.ts` 帮助文案与 `compiler/tests/sema/spin_if_tests.ts` 测试；自检通过，待独立验收）
   - → **已验收（根本，报告 2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_rework2.md）**（2026-12-14 `claude-acceptance`，`T-20261213-s3-spin-3-const-fn-eval-g65` 返工复核 2；探针 `pos/g01_exp1..4` 在 `i686-pc-windows-msvc` / `i586-pc-windows-gnu` / `armv7-unknown-linux-gnueabihf` / `x86_64-unknown-freebsd` / `aarch64-apple-darwin` 下均走对分支，`mips-*` / `riscv32imac-*` / `*-solaris` 仍失败关闭报 `E0344`）
+
+### G-66
+
+> **跨包场景下依赖包的 `pkg` 固有方法是否充当另一包 `trait impl` 的提供者**
+
+- **来源**：2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3 提出，`agy-code` 经 `node tools/ledger_seq.ts alloc G 1 --task T-20261218-front-r2a-canonical-module-q5-q8` 领号登记。
+- **类别**：规范缺口（跨包可见性与方法提供者次序；不阻塞 `R2a`，当前维持现行一致行为且双端无健全性分叉）。
+- **触及卷**：[`R03`](../design/specs/reference/03_traits_and_generics.md) §1.5 `IT-4`、[`R05`](../design/specs/reference/05_modules_and_blueprints.md) §1。
+- **缺口**：
+  1. 决策 Q3 = A 明确裁定“同包内私有固有方法按 `IT-4` 字面算提供者，跨包模块私有固有方法不算另一包 `trait impl` 的提供者”，但未涉及声明在依赖包 `.jni` 中的 `pkg` 固有方法；
+  2. `R05 §1` 规定 `pkg` 仅对同包可见、跨包不可直接调用；而按现行编译器行为（`develop` 基线与 `R2a` 返工 3 一致），依赖包 `pkg fn hid(self) -> i64` 仍被纳入外部视图并充当下游包空块 `impl My for P {}` 的固有提供者（必需方法空块通过、同签名默认体返回 `5`、签名不符报 `E0511`，`canonical_module_tests.ts` #26 已锁 3 条回归）；
+  3. 需要裁定跨包 `pkg` 固有方法究竟应当与模块私有固有方法同等对待（跨包不算提供者），还是维持“在 `.jni` 蓝图可见即参与提供者次序”的现状。
+- **待裁定**：
+  - **A**：跨包 `pkg` 固有方法与模块私有固有方法一致，均不充当另一包 `trait impl` 的提供者（将 `core/ast.ts#inherentMethodCoversTraitImpl` 中 `inherentVis === "pkg"` 收口到同包分支，同步增补 `R03 §1.5 IT-4`）；
+  - **B**：维持现行行为——仅“模块私有固有方法”跨包不充当提供者，凡在 `.jni` 声明的 `pub`/`pkg` 固有方法均参与提供者次序（同步在 `R03 §1.5 IT-4` 写明）。
+- **状态轨迹**：
+  - **待裁定**（2026-12-18 `agy-code` 按 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3 领号登记，不阻塞本单）
 
 ## 不入台账的已裁定项
 
