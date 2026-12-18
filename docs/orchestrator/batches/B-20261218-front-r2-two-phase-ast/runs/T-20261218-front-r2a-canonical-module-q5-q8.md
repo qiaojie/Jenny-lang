@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：e39c5639
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h27m（Agent 2h31m + 测试 55m32s）；消耗：agy 2.07M · claude 7.00M ($7.44)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：04984271
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h49m（Agent 3h23m + 测试 1h26m）；消耗：agy 3.83M · claude 7.00M ($7.44)
 
 ## 状态迁移
 
@@ -20,11 +20,12 @@
 | 2026-12-18 14:12:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 50febfb3 |
 | 2026-12-18 14:23:17 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
 | 2026-12-18 15:44:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-18 17:06:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7604e88a |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 5m54s · regress 11m4s · regress --catalog 0s；合计 16m58s
-- verify：通过 @7b8ea0fc（第 1 次，1018.2s；regress 52/52）
+- 自检分步耗时：preflight 16s · regress 10m55s · regress --catalog 0s；合计 11m11s
+- verify：通过 @1684a502（第 3 次，671.4s；regress 52/52）
 - 预检分步耗时：preflight 15s · regress 10m26s · regress --catalog 0s；合计 10m42s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
@@ -44,6 +45,10 @@
 - develop 随本次合并带入 D512、D516 对 jrt、双后端与 sema 的修复（compiler/src、compiler/runtime 共 12 个文件）。两侧除台账外没有改到同一文件，双方关键套件合并后全过，但全量回归仍须在 aa06553d5 上重测，实施方在 7b8ea0fc0 上的 52/52 不能沿用。
 - 用户决策 Q1=A 的口径（内建与外部类型纳入 E0115、含 .jn 私有类型的 impl 豁免、E0104 补到 drop 与 trait impl 方法）在合并后仍由 canonical_module_tests 第 6 项锁住并通过；规范文字与留出探针的核对留到正式验收。
 - D514 索引行状态为“已验收”，末列仍写着“自检通过，待独立验收”；合并前两侧都是这样，本次未改，留台账整理时处理。
+- 按 R05 §1 与决策 Q1=A 删除无规范依据的 X5 固有方法豁免后，77 格历史验收探针中 C09a 实测从 E0317 变为 E0104,E0317（其余 76 格全符合），全量 regress 52/52 零影响。
+- 敏感入口 check_file.ts 在提交态 1684a5022 已实跑 spec_corpus --cross-check（3663 条 × 5 遍 + 16 条 CLI 抽检，差异 0）。
+- 历史 .jnp 探针全量重放全部 0 不符：D494 258/258、D495 141/141（含原始 V8/V9/V11/V12 与 R15/R18/S1a/S1b/S2a/S2b）、D496 129/129。
+- docs/ledger/compiler.md 中 D513/D515 已按只追加规则补记返工根本解决与 V8/V11 轨迹更正，保持“待验收”待独立验收复核关闭。
 
 ## 流程摩擦
 

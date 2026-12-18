@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -104,6 +104,12 @@
 - **做了什么**：这一单把接口文件和实现文件合并成一份再检查，主要功能都做出来了，自动门禁也全绿。但合并后丢了几项原有检查，最重的一项是：接口文件误用了实现文件里的私有名字，以前会报错，现在大多不报了。它还改坏了之前已修好的 D495，个别正确程序会让编译器直接崩溃。这些问题原因都清楚，也都在本单范围内，所以退回实施线修复并补测试，不需要您拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 49m24s · 测试耗时 27m52s · Token 4.99M（in 2.6k / out 54.2k / think 15.5k / cache 4.65M） · $4.30 · 34 轮
 - **相关产出**：提交 `e39c5639` · [docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance.md](../../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance.md) · [docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp](../../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp) · [docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs](../../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-18 17:06:51 +09:00）
+
+- **做了什么**：独立验收退回的九项问题已全部从根因修好，没有留补丁，且删掉了之前多加的一条不在规范里的固有方法豁免。主控自检 52 项全绿、规范语料五遍交叉校验零差异，补齐后的 15 项常驻回归把十刀撤回变异全部击杀。旧的 D494、D495、D496 全部 528 格探针零不符，本单 77 格验收探针 76 格通过、唯一差异 C09a 是删掉无依据豁免后按规范同时报 E0104 与 E0317，现已收口交独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 51m15s · 测试耗时 30m58s · Token 1.77M（in 1.64M / out 125.3k / think 45.6k / cache 24.10M） · 3 轮
+- **相关产出**：提交 `7604e88a` · [docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,11 +117,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h27m（Agent 2h31m + 测试 55m32s）
-- **累计 Token 与费用**：agy 2.07M · claude 7.00M ($7.44)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 4h49m（Agent 3h23m + 测试 1h26m）
+- **累计 Token 与费用**：agy 3.83M · claude 7.00M ($7.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - 触及敏感入口 compiler/src/check_file.ts（E16X_FULL_TRIGGERS），已实跑 spec_corpus --cross-check（3663×5 遍 + 16 条 CLI 抽检差异 0），提醒独立验收按 SOP 复核。
   - 顺手根治 3 处同源小问题：drop_eff.ts 跳过 InlineBuf 常量容量实参 N 消除 E0515-P50.jn 的 E0204-dropeff 能力跳过；CanonicalModule 正确继承 .jni pub 修饰符与合并函数声明后，既有 E0108 漏报（h05_inv_pub）与 E0801 漏报（H07_jn_spec_paired_callee）现被正常检出。
   - docs/ledger/compiler.md 中 D513 与 D515 已更新为“待验收”并追加根本解决轨迹，待独立验收确认关闭。
@@ -123,6 +129,10 @@
   - develop 随本次合并带入 D512、D516 对 jrt、双后端与 sema 的修复（compiler/src、compiler/runtime 共 12 个文件）。两侧除台账外没有改到同一文件，双方关键套件合并后全过，但全量回归仍须在 aa06553d5 上重测，实施方在 7b8ea0fc0 上的 52/52 不能沿用。
   - 用户决策 Q1=A 的口径（内建与外部类型纳入 E0115、含 .jn 私有类型的 impl 豁免、E0104 补到 drop 与 trait impl 方法）在合并后仍由 canonical_module_tests 第 6 项锁住并通过；规范文字与留出探针的核对留到正式验收。
   - D514 索引行状态为“已验收”，末列仍写着“自检通过，待独立验收”；合并前两侧都是这样，本次未改，留台账整理时处理。
+  - 按 R05 §1 与决策 Q1=A 删除无规范依据的 X5 固有方法豁免后，77 格历史验收探针中 C09a 实测从 E0317 变为 E0104,E0317（其余 76 格全符合），全量 regress 52/52 零影响。
+  - 敏感入口 check_file.ts 在提交态 1684a5022 已实跑 spec_corpus --cross-check（3663 条 × 5 遍 + 16 条 CLI 抽检，差异 0）。
+  - 历史 .jnp 探针全量重放全部 0 不符：D494 258/258、D495 141/141（含原始 V8/V9/V11/V12 与 R15/R18/S1a/S1b/S2a/S2b）、D496 129/129。
+  - docs/ledger/compiler.md 中 D513/D515 已按只追加规则补记返工根本解决与 V8/V11 轨迹更正，保持“待验收”待独立验收复核关闭。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait for T”，没有带上总计划和 R0 日志里“对 .jni 中声明的对外可见类型”这一限定，导致设计卡把范围扩大到内建和外部类型；已转 NEED_HUMAN 裁定。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模式拒绝；改为只新增子目录后重跑成功，最后单独删除了该临时目录。
