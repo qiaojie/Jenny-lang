@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
+| T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
 | T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
 <!-- ORCH:END:tasks -->
 
@@ -68,6 +68,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 0ea5a929 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261218-d512-jrt-rpat-slice-dyn。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `7af5713a`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-18 13:04:01 +09:00）
+
+- **做了什么**：这一单修的是参考执行器（jrt）选 impl 选错的问题：同时写了“只读切片”和“可变切片”两个版本，或者 heap dyn A 和 heap dyn B 两个版本时，jrt 原来总调到写在前面的那个，现在会精确区分。实施方还顺手补齐了几处同类缺口：C99 后端原把 mut dyn 和只读 dyn、带不同泛型实参的 dyn、错误类型不同的结果类型混为一谈；检查器原把 impl<T> W<T ! E1> 这类写法误判为非法。我另写了 18 个留出探针，现在全部通过，基线上有 13 个不符；又自己设计了 7 刀撤回变异，全部被测试抓到。全量回归 52/52，fuzz 没有健全性缺陷。fuzz 报的那 1 个 GC 审计问题是已登记、仍开放的旧问题 D384，与本单无关，所以给“通过（附说明）”。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m40s · 测试耗时 1m49s · Token 4.56M（in 80 / out 39.6k / think 8.6k / cache 4.35M） · $3.02 · 42 轮
+- **相关产出**：提交 `9f995802` · [docs/tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance.md](../../../tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance.md) · [docs/tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance_probes/cases.jnp](../../../tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance_probes/cases.jnp) · [docs/handoff/T-20261218-d512-jrt-rpat-slice-dyn.md](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-18 13:04:03 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（cc6d1f36，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `cc6d1f36`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -75,12 +87,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-d512-jrt-rpat-slice-dyn · D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 29m50s（Agent 18m43s + 测试 11m7s）
-- **累计 Token 与费用**：agy 434.1k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 46m19s（Agent 33m22s + 测试 12m57s）
+- **累计 Token 与费用**：agy 434.1k · claude 4.56M ($3.02)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-d512-jrt-rpat-slice-dyn.md) · [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [详细流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md)
-- **需你留意的任务事项（共 1 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 穷尽审计 rpatCode/ImplPat/dictCode 剩余 any/oth 兜底时，顺手根治了三处同源缺口并补入双端常驻测试：TypeRef 修饰参数丢弃（handle(own)/arena(mut)/gc(weak)/borrow(mut)）、TypeResult 落入 any 且错误联合退化为 AnyError 以及匹配器漏比错误域、TypeDyn 泛型实参与 heap/gc mut dyn 在双端类型键中的区分补齐（既有只读 heap_dyn/gc_dyn 键保持零变化）。
+  - fuzz 种子 387441001 的 1 个 GC 审计缺陷（E0345-P105 去掉类型标注，GC_AUDIT_MISSED_ROOT scope[3].o）就是台账已登记的基线既有 D384（仍开放），本单不重复登记，也不计入健全性缺陷。
+  - 本单除修 jrt 外，还同源修了 C99 侧（heap/gc mut dyn 规范键、dyn 泛型实参、结果类型错误域匹配）与检查器侧的误拒：impl<T> W<T ! E1>、impl<T> W<gc dyn Tr<T>>、跨模块同名 trait 的 dyn 目标原报 E0516/E0339，现按 R03 §1.5 IT-1/IT-4 放行或报 E0317，接受集合扩大，合入后这些写法开始能通过检查。
+  - jrt 运行期字典头有变化：结果类型由 Result+[ok,err] 改为 Result!<错误键>+[ok]，dyn 头带上 mut 前缀和泛型实参；仓内没有别处依赖旧头（已 grep 核实），regress 52/52。
+  - D495 原探针文件里的 K01–K03、R11a 仍标 known:D512，不计失败，那份脚本对本单没有回归保护力；回归保护靠常驻 E49 T27 和本单留出探针 docs/tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance_probes/cases.jnp。
+  - docs/plan/todo.md 里对应的是批次级待办（D512→D516 两单），批次还没完成，这次没有勾选。
 
 #### T-20261218-d516-trait-contract-const-shadow · D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量
 
