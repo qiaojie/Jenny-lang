@@ -7461,7 +7461,7 @@ export class JsGen {
       parts.push(`traitKey: ${JSON.stringify(inst.traitDeclKey)}`);
       return `{${parts.join(", ")}}`;
     }
-    if (this.curModKey !== "") {
+    if (this.curModKey !== "" && this.curModKey !== "<main>") {
       return `{modKey: ${JSON.stringify(this.curModKey)}}`;
     }
     return null;
