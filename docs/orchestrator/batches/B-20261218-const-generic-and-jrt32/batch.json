@@ -42,6 +42,15 @@
       "depends_on": [
         "T-20261218-d517-d519-const-param-default-closure"
       ]
+    },
+    {
+      "id": "T-20261218-d518-trait-method-generic-rename",
+      "title": "D518：impl Trait 方法级泛型形参按位置对应与 R03 明文补齐",
+      "handoff_path": "docs/handoff/T-20261218-d518-trait-method-generic-rename.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261218-d520-const-generic-arg-typing"
+      ]
     }
   ]
 }

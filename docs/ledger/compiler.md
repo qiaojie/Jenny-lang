@@ -175,7 +175,7 @@
 | [**D515**](#d515) | `.jni` 只要带解析期警告（如 `W0304`），从 `.jn` 入口检查时就整个跳过蓝图一侧：契约里的类型错误 `check` 不报，带契约的正确程序在 C99 上报 `MISSING_EXPR_TYPE` | `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核探针 `V8`、`V11`（基线既有） | check_file.ts（配对侧检查的放行条件） | 🟡 Minor | 开放 | 待排期 |
 | [**D516**](#d516) | Trait 契约里引用的模块常量（`requires a <= LIM`），若 `impl` 侧恰有同名的常量形参或值形参，双后端都取成形参的值：违约调用静默通过，或合法调用被拦；`check` 零诊断 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `F01`～`F03`、`B01`（基线既有） | backend/js/gen.ts、backend/c99/emit_expr.ts（标识符求值） | 🔴 Major | 已验收 | `T-20261218-d516-trait-contract-const-shadow` |
 | [**D517**](#d517) | `trait Tr<const N: isize>` 的默认方法没有被 `impl Tr<5> for S {}` 覆写时，契约和函数体里的 `N` 都没有代换成 `5`：`check` 零诊断，双后端不可执行 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A06`、`A07`、`A36`（基线既有） | Trait 默认体织入（backend/js/gen.ts、backend/lower/mono.ts） | 🟡 Minor | 开放 | 待排期 |
-| [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 开放 | 待排期 |
+| [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 已拍板 | 已排单 `B-20261218-const-generic-and-jrt32` |
 | [**D519**](#d519) | 函数 `fn f<const A: isize>()` 内的闭包使用 `A` 时，`check` 零诊断、C99 正常，`jrt` 报“未定义的名字 `A`” | `T-20261216-d496-trait-const-param-rebind` 验收探针 `G01`、`D13`、`D14`（基线既有） | backend/js/gen.ts（闭包作用域） | 🟡 Minor | 开放 | 待排期 |
 | [**D520**](#d520) | 非 `isize` 的常量泛型形参（`const N: u8`）实参不按形参类型定型：`check` 零诊断，`jrt` 调用即报 `illtyped`；C99 把字面量实参当 64 位，`N.leading_zeros()` 对 `5` 得不到 `5` | `T-20261216-d496-trait-const-param-rebind` 返工复核探针 `H36`～`H38`（基线既有） | 常量泛型实参定型（decl_check / backend/js/gen.ts / backend/c99） | 🟡 Minor | 开放 | 待排期 |
 
@@ -2492,6 +2492,7 @@
 - **修法 / 关闭条件**：签名比较前把两侧方法级泛型形参按位置对应；`R03` 没有明文写 Trait 与 `impl` 之间方法泛型形参可否改名，修前先确认口径。`A35`、`A40` 符合后关闭
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d496-trait-const-param-rebind` 验收发现，基线既有，与 `D496` 根因独立）
+  - → **已拍板（选 A）**（2026-12-18 用户拍板：允许 `impl Trait` 侧对 Trait 方法级类型/常量泛型形参按位置改名，与 `D496` Trait 契约按位置重绑定口径一致，与 `Q1`“同一函数 `.jni`/`.jn` 配对禁止改名”分界清晰；随单在 `R03` 补明文并排入 `T-20261218-d518-trait-method-generic-rename`）
 
 ### D519
 
