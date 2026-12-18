@@ -84,3 +84,12 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 5. `node compiler/tools/docs_audit.ts` 退出码 `0`、`patch_census` 记入日志；
 6. `node tools/preflight.ts --task T-20261218-front-r2a-canonical-module-q5-q8 --base develop` 退出码 `0`；
 7. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+---
+
+## 人工决策记录（Q1：第 0 步核对：两阶段装载、唯一合并与失败关闭清单的结构合格，Q8 影响面清单经独立扫描（1,224 对配对文件）吻合；）
+
+- **选择：** A（按推荐口径放行（推荐）：事项一扩大到内建和外部类型，但豁免含 .jn 私有类型的 impl；事项二把 E0104 补到 drop 和 trait impl 方法；事项三不新增 E0115）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-18 12:33:53 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q1.md`
