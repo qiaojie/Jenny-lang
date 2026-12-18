@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -199,6 +199,12 @@
 - **做了什么**：这版方案按你选的 A 来做：检查器和两个后端对“这个方法由谁提供”只用同一套判断，方向正确，可以开工。但方案多走了一步，把“仅包内可见”的方法也一并改成跨包不算数，而你当时只定了私有方法；照做会让一些现在能正常运行的程序编译不过，所以我要求这部分先保持现状，单独登记，等你以后定。我还实测到一种同类写法，检查通过但运行时会重复释放内存，原方案没写清楚怎么覆盖，已列为编码时必须修好并加测试的项目。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m40s · 测试耗时 0s · Token 852.6k（in 313 / out 7.8k / think 1.2k / cache 814.5k） · $0.56 · 5 轮
 - **相关产出**：提交 `997a5a6b` · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
+
+#### 步骤 23：返工修改（第 3 轮）（2026-12-19 01:22:57 +09:00）
+
+- **做了什么**：返工 3 已按用户拍板的 Q3=A 口径和核对补充全部落地：检查器、重叠检查、借用分析、效果推导与 jrt、C99 两个后端现在共用同一份方法提供者判定，并且后端统一按编译期解析出的实现来派发。这样同包下私有固有方法按规范参与覆盖校验、不再放行后运行出错，跨包下私有固有方法不再干扰下游实现，原先的跨包同名方法串台问题 D350 也一并根治。主控全量回归 52 项全部通过，跨包 5 格和历史三套大探针全部 0 不符，200 格探针除预期内的 R04 回到基线通过、S02 双端实测得 5 外其余 199 格全中，11 项撤回变异全部击杀。跨包 pkg 固有方法是否算提供者已按要求保持现状、补齐回归并登记规范缺口 G-66 待后续裁定。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2h5m · 测试耗时 50m42s · Token 1.30M（in 1.03M / out 266.8k / think 75.8k / cache 87.10M） · 8 轮
+- **相关产出**：提交 `3b131e62` · [docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -206,11 +212,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 9h39m（Agent 7h1m + 测试 2h37m）
-- **累计 Token 与费用**：agy 6.15M · claude 20.03M ($27.01)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 12h35m（Agent 9h7m + 测试 3h28m）
+- **累计 Token 与费用**：agy 7.45M · claude 20.03M ($27.01)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
-- **需你留意的任务事项（共 15 项）**：
+- **需你留意的任务事项（共 19 项）**：
   - 触及敏感入口 compiler/src/check_file.ts（E16X_FULL_TRIGGERS），已实跑 spec_corpus --cross-check（3663×5 遍 + 16 条 CLI 抽检差异 0），提醒独立验收按 SOP 复核。
   - 顺手根治 3 处同源小问题：drop_eff.ts 跳过 InlineBuf 常量容量实参 N 消除 E0515-P50.jn 的 E0204-dropeff 能力跳过；CanonicalModule 正确继承 .jni pub 修饰符与合并函数声明后，既有 E0108 漏报（h05_inv_pub）与 E0801 漏报（H07_jn_spec_paired_callee）现被正常检出。
   - docs/ledger/compiler.md 中 D513 与 D515 已更新为“待验收”并追加根本解决轨迹，待独立验收确认关闭。
@@ -226,6 +232,10 @@
   - 随架构不变量 A 顺手根治基线既有台账 D524（K04/N03 均报 E0339 并锁入回归，已追加“已修，待独立验收”待验收线复核关闭），并按 SOP §4.3 与核对答复连带根治基线既有 CTFE [P.C]u8 私有常量泄漏（4 反例含缓存次序 + 6 正例双端通过，同时使 unameOfKey 对已有唯一名形式幂等）。
   - 本单 165 格只读验收探针重放结果为 164/165 匹配，唯一预期差异为核对答复 #2 批准双入口并报 E0115,E0511 的 J42（未改 cases.jnp）；除 J42 外 0 不符，D494(258)/D495(141)/D496(129) 均 0 不符，9/9 撤回变异击杀。
   - 自检 verify 捕获并根治两项问题：以 PackageScope.hasPrivateMember 只读布尔谓词消除不变量 A 导致的 E0504-N3 叠报 E0347，以纯词法路径规范化消除 const_eval.ts 的 node:path 依赖以过 E43 守卫，最终 0c9b09e0 全绿入账。
+  - 新登记规范缺口台账 G-66（跨包 pkg 固有方法是否算 trait impl 提供者，待用户裁定，不阻塞本单）；本单按核对补充 #3 维持跨包 pkg 算提供者现状并在 R03 §1.5 IT-4 仅写明模块私有固有方法，已锁 3 条常驻回归。
+  - 顺手根治基线既有台账 D350（跨包同名 trait 方法与契约分派错位），h02/h02b 与 X01～X05 已锁入常驻双端回归，D350 已更新为待验收并追加“已修，待独立验收”轨迹（关闭与严重等级留待独立验收与用户定）。
+  - 200 格验收探针中同包 R04 随 Q3=A 回到与基线一致的通过（相对未改动的只读冻标 E0511 为核对答复 #1 批准的预期差异 1 格，跨包 R04_xpkg 已锁死 E0511），S02 双端实测均返回 5，待验收期由验收线同步 cases.jnp。
+  - R03 §1.5 IT-4 已按 Q3=A 仅增补模块私有固有方法跨包不充当提供者与按已解析 impl 派发一句明文；D521/D522/D523/D525 与 R2b/R2c 过渡清理按原边界留待后续单。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait for T”，没有带上总计划和 R0 日志里“对 .jni 中声明的对外可见类型”这一限定，导致设计卡把范围扩大到内建和外部类型；已转 NEED_HUMAN 裁定。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模式拒绝；改为只新增子目录后重跑成功，最后单独删除了该临时目录。

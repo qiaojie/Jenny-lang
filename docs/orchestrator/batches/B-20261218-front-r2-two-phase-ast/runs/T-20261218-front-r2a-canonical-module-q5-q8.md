@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：997a5a6b
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 9h39m（Agent 7h1m + 测试 2h37m）；消耗：agy 6.15M · claude 20.03M ($27.01)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：1b8e002a
+- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 12h35m（Agent 9h7m + 测试 3h28m）；消耗：agy 7.45M · claude 20.03M ($27.01)
 
 ## 状态迁移
 
@@ -34,11 +34,12 @@
 | 2026-12-18 21:45:23 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q3：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-18 21:56:15 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 a373acc9 并推送 |
 | 2026-12-18 22:26:15 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-19 01:22:57 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3b131e62 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 4m40s · regress 11m23s · regress --catalog 0s；合计 16m3s
-- verify：通过 @0c9b09e0（第 3 次，963.6s；regress 52/52）
+- 自检分步耗时：preflight 4m43s · regress 11m42s · regress --catalog 0s；合计 16m25s
+- verify：通过 @f0d9f4cb（第 4 次，985.1s；regress 52/52）
 - 预检分步耗时：preflight 17s · regress 11m8s · regress --catalog 0s；合计 11m25s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -66,6 +67,10 @@
 - 随架构不变量 A 顺手根治基线既有台账 D524（K04/N03 均报 E0339 并锁入回归，已追加“已修，待独立验收”待验收线复核关闭），并按 SOP §4.3 与核对答复连带根治基线既有 CTFE [P.C]u8 私有常量泄漏（4 反例含缓存次序 + 6 正例双端通过，同时使 unameOfKey 对已有唯一名形式幂等）。
 - 本单 165 格只读验收探针重放结果为 164/165 匹配，唯一预期差异为核对答复 #2 批准双入口并报 E0115,E0511 的 J42（未改 cases.jnp）；除 J42 外 0 不符，D494(258)/D495(141)/D496(129) 均 0 不符，9/9 撤回变异击杀。
 - 自检 verify 捕获并根治两项问题：以 PackageScope.hasPrivateMember 只读布尔谓词消除不变量 A 导致的 E0504-N3 叠报 E0347，以纯词法路径规范化消除 const_eval.ts 的 node:path 依赖以过 E43 守卫，最终 0c9b09e0 全绿入账。
+- 新登记规范缺口台账 G-66（跨包 pkg 固有方法是否算 trait impl 提供者，待用户裁定，不阻塞本单）；本单按核对补充 #3 维持跨包 pkg 算提供者现状并在 R03 §1.5 IT-4 仅写明模块私有固有方法，已锁 3 条常驻回归。
+- 顺手根治基线既有台账 D350（跨包同名 trait 方法与契约分派错位），h02/h02b 与 X01～X05 已锁入常驻双端回归，D350 已更新为待验收并追加“已修，待独立验收”轨迹（关闭与严重等级留待独立验收与用户定）。
+- 200 格验收探针中同包 R04 随 Q3=A 回到与基线一致的通过（相对未改动的只读冻标 E0511 为核对答复 #1 批准的预期差异 1 格，跨包 R04_xpkg 已锁死 E0511），S02 双端实测均返回 5，待验收期由验收线同步 cases.jnp。
+- R03 §1.5 IT-4 已按 Q3=A 仅增补模块私有固有方法跨包不充当提供者与按已解析 impl 派发一句明文；D521/D522/D523/D525 与 R2b/R2c 过渡清理按原边界留待后续单。
 
 ## 流程摩擦
 
