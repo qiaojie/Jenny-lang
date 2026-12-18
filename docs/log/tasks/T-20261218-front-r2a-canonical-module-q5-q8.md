@@ -1089,12 +1089,70 @@ flowchart TD
 
 ---
 
+## 16. 返工 4 实施与实测记录（Q4 = A：H2 根治、D350 跨包私有 `==` 残留清理与全量包组合覆盖矩阵）
+
+### 16.1 代码改动与提交清单（全部根治，零临时补丁）
+
+| 提交短哈希 | 性质 | 改动摘要 |
+| :--- | :---: | :--- |
+| `41bfac0a3` | 根本解决 | 按用户决策 **Q4 = A** 落地返工 4 全量修复与 4 组常驻双端回归（`canonical_module_tests.ts` 扩至 **32 / 32**）：① **H2 根治**：`sema/check.ts#samePkgInherentFilesFor` 与 `backend/js/gen.ts` 就地定型同步改为传入所有非 `curMod` 的有包模块核心文件（仍严格排除 `curMod` 自身保不变量 B / `J41`/`J42`，是否同包由唯一判定 `inherentMethodCoversTraitImpl(h.modKey, hm.vis, traitImplModKey)` 裁定），使下游包检查器完整看到依赖包内跨模块私有固有覆盖，`T01`/`T04`/`T39`/`T40` 全部恢复拒绝；② **D350 跨包私有 `@operator("==")` 残留根治**：`backend/lower/mono.ts` 向 `recordDerivedTrait` 透传 `callerModKey` 并将模块私有固有算符隔离至 `|priv|<modKey>` 槽（绝不污染无可见性标签的 `baseOpKey`），`backend/c99/emit_decl.ts` 的 `tryFindMonoOperator` 与 `ensureEqFn` 按 `ctx.activeFn?.modKey ?? ctx.headKey` 与 `inherentMethodCoversTraitImpl` 过滤跨包私有 `==`（且支持同程序依赖内调私有 `==` 与下游结构相等并存），`runtime/jrt.ts#eq` 与 `builtin("eq")` 将调用方 `modKey` 经 `recHint` 逐层透传至外层结构体/枚举/视图/元组字段递归，`T47`/`T15` 及同程序内外并存双端全通过；③ **`(B,A,A)` C99 泛型约束覆写查找根治**：构建全量包组合矩阵时发现 `app` 泛型函数 `fn g<T: My>` 调用 `dep` 内由私有固有方法覆盖的空块 `impl My for P {}` 在 C99 抛 `BUILTIN_METHOD_UNSUPPORTED`（原因：`emit_call.ts` 以 `callInst.implModKey ?? callerModKey` 回退到了 `app`），改为由 `mono.ts#enqueueForTraitHit` 直接将合法固有覆盖登记至 `ctx.coveredTraitMethods`、由 `c99/emit_call.ts` 直接查表零重猜；④ 新增 `canonical_module_tests.ts` #29～#32 覆盖 `T01`/`T04`/`T39`/`T40`/`T42`（锁 `V6`）、`T47`/`T15`、**`T25`**（锁 `V4`）及全部 reachable 包组合的 5 维（签名/借用/契约/效果/取值）。 |
+
+### 16.2 入口所在包 × 盖章所在包 × 方法所在包 全部组合覆盖矩阵（返工要求 #3）
+
+设 **E = 入口所在包**、**S = 空块盖章（`impl Trait for T {}`）所在包**、**M = 私有固有方法所在包**。三个变量在集合等价划分下共有 5 种全部可能组合（贝尔数 $B_3 = 5$）：
+
+| 组合 `(E, S, M)` | Q3 = A 提供者判定 | 签名（Signature） | 借用（Borrow / `FlowImpl`） | 契约（Contract） | 效果（Effect / `spec_purity`） | 取值（Value，双端 `jrt` + `C99`） |
+| :--- | :---: | :--- | :--- | :--- | :--- | :--- |
+| **`(A, A, A)`**<br>三者同包（含 `E=S ≠ M` 与 `E ≠ S ≠ M` 三模块） | **算提供者**<br>（`S == M` 同包） | #22 `R03`/`S04`（`E0345,E0511`）、`S01`/`S05`（`E0511`）、`R04`/`c2.jni R04`（`0 诊断`）、`gen_cov`（未盖章 `W<u8>` 报 `E0339`） | #23 `s02_borrow`（默认体返字面量、私有方法返 `self.s` → `E0202`） | #31 `aaa_contract`（trait `requires`/`ensures` 织入私有覆盖者，双端 `5`） | #31 `aaa_eff`（私有方法含 `IO` 进 `while invariant` → `E0801`） | #23 `S02`（双端 `5`）；#31 **`T25`**（同包泛型 `impl<T> W<T>` + 泛型 + `dyn` + 默认体自调，双端 `35`，锁 **`V4`**） |
+| **`(B, A, A)`**<br>下游包 `B` 入口，依赖包 `A` 内跨模块盖章 + 私有方法（**H2 核心组合**） | **算提供者**<br>（`S == M` 同在包 `A`） | #29 `baa_sig`（`dep.bx` 返回 `bool` vs `dep.c2` trait `-> i64`，`app` 入口报 `E0511`） | #29 **`T01`**（`E0202`）、**`T04`**（`E0202`）、**`T40`**（`E0202,E0203`）、**`T42`**（经 `dep.c2.h` 转手报 `E0202`，锁 **`V6`**） | #29 `baa_val_contract`（`dep.c2` trait `requires x > 0` / `ensures result > 0` + `dep.bx` 私有覆盖者，双端通过） | #29 **`T39`**（`dep.bx` 私有方法含 `IO`、`dep.c2` 默认体纯，`app` `while invariant` 报 `E0801`） | #29 `baa_val_contract`（直接 `p.hid(3)` + 泛型 `g<P>(p, 4)` 双端返 `11`） |
+| **`(B, B, A)`**<br>下游包 `B` 入口并盖章，依赖包 `A` 有私有方法（**H1 核心组合**） | **不算提供者**<br>（`S ≠ M` 跨包，走默认体或自带体） | #24 `X01`～`X04`（`0 诊断`）、`R04_xpkg`（跨包空块必需方法报 `E0511`）、`X05`（直接调报 `E0339`） | #24 `X03`/`X04`（`dep` `own self` vs `app` `self` 零 double free）；#32 `bba_borrow_eff`（`dep` 私有返 `self.s`、`app` 默认体返 `"lit"`，`drop p` 双端合法） | #25 **`D350`** `h02`/`h02b`（两包各自 trait 契约独立生效，双端 `101`） | #27 `eff_chain`（跨包链式 `IO` 报 `E0204`）；#32 `bba_borrow_eff`（`dep` 私有含 `IO` 不污染 `app` 纯默认体 `invariant`，双端通过） | #24 `X01`～`X04`/`def_self`/`gen_static`/`dyn`/`op`/`same_trait`；#30 **`T47`**/`T15` + 同程序内外并存（双端 `1`/`31`） |
+| **`(C, B, A)`**<br>三包链：`A` 私有方法 ← `B` 跨包盖章 ← `C` 入口调用 | **不算提供者**<br>（`S ≠ M` 跨包，走 `B` 默认体） | #32 `cba`（`pkga` 私有 `hid -> bool` 不干扰 `pkgb` 空块 `-> i64` 与 `pkgc` 调用，`0 诊断`） | #32 `cba`（`pkga` 私有 `view` 返 `self.s`、`pkgb` 默认体返 `"lit"`，`pkgc` `drop p` 后用 `v.len()` 双端合法） | #32 `cba`（`pkgb` trait `ensures result == 42` 在 `pkgc` 双端通过） | #32 `cba`（`pkga` 私有 `hid` 含 `IO` 不污染 `pkgb` 纯默认体，`pkgc` `while invariant` 零诊断且双端通过） | #32 `cba`（直接 `p.hid()` + 泛型 `g(p)` + `v.len()` 双端返 `87`） |
+| **`(A, B, A)`**<br>入口与方法在包 `A`，盖章在另一包 `B` | **无环包图下不可达** | — | — | — | — | —（依据 `R03 §1.5` `E0513`，固有 `impl T` 须在类型 `T` 所在包 `A`；包 `B` 写 `impl Tr for T` 必依赖 `A`（`B → A`），入口在 `A` 导入 `B` 盖章需 `A → B`，触发包循环依赖 `E0503` 禁止） |
+
+> 附：全部 4 类可达组合的 20 个单元格均已落入 `compiler/tests/sema/canonical_module_tests.ts`（#22～#32）并经双端实测通过。
+
+### 16.3 提交态实测结果（基于代码最终提交 `41bfac0a3`）
+
+1. **主控自检门禁（`node tools/orchestrator.ts verify` on `41bfac0a`，耗时 996.4s，已由主控入账）**：
+   - **结果**：✅ **通过**
+   - `preflight`：通过（跳过第 2 项三件套闭环留待 PREFLIGHT 核对）
+   - 第 6 项 `impact_scan`：✅ **预测外变化 0**
+   - 第 8 项 `patch_census`：✅ `S=108 F=45 T=7 R=213 W=173 K=40(+1) G=13`
+   - 第 9 项形式化门禁：SKIP（未触及 `formal/`）
+   - `regress`：**52 / 52 全部通过**（含 `canonical_module_tests` **32 / 32**、`tsc 0 错误`、`state_guard` `src 9 / runtime 0`、`lower_import_guard` `159 文件 0 违规 47/47`）
+   - `regress --catalog`：✅ **一致**
+   - 注：返工 4 未触及 `E16X_FULL_TRIGGERS` 且 `E37` 零新增模块状态，按实施 SOP §5 无需另跑 `--full` / `--cross-check`。
+2. **全量验收探针重放（合计 774 格，全部 0 不符，未改动任何只读探针文件）**：
+   - **本单 241 格（`run_probes.mjs compiler`）**：**合计 241 格，待验侧不符 0**（`T01`=`E0202`、`T04`=`E0202`、`T39`=`E0801`、`T40`=`E0202,E0203`、`T42`=`E0202`、`T15`=`ok/ok/ok`、`T47`=`ok/ok/ok`、`T25`=`ok/ok/ok`）；
+   - **跨包 5 格（`run_xpkg.mjs compiler`）**：**5 / 5 全部通过**（`X01_expl`～`X04_own_empty` 0/0/0、`X05_call` `E0339`）；
+   - **D494（`2026-12-17_d494_alias_head_args_acceptance_probes`）**：**合计 258 格，不符 0**；
+   - **D495（`2026-12-17_d495_fn_type_impl_overlap_acceptance_probes`）**：**合计 141 格，不符 0**；
+   - **D496（`2026-12-17_d496_trait_const_param_rebind_acceptance_probes`）**：**合计 129 格，不符 0**。
+3. **导出副本撤回变异实测（基于 `git archive 41bfac0a3`，6 / 6 全部击杀，含点名 `V4`、`V6`）**：
+
+| 编号 | 变异目标与动作 | 结果 | 捕获用例（`canonical_module_tests.ts`） |
+| :--- | :--- | :---: | :--- |
+| **`V4`** | `backend/lower/mono.ts:1695` `recordVTable` 虚表槽跳过 `findCoveringInherentInMono` | **KILLED** | #31 **`T25`**（C99 期望 `35`，实得 `257`） |
+| **`V6`** | `sema/check.ts:281` 依赖模块定型传 `[]` 代替 `samePkgInherentFilesFor(dep)` | **KILLED** | #29 **`T42`**（期望 `["E0202"]`，实得 `[]`） |
+| `M-H2` | `sema/check.ts:262` `samePkgInherentFilesFor` 退回只收 `m.pkgId === curMod.pkgId` | **KILLED** | #29 `T01`（期望 `["E0202"]`，实得 `[]`） |
+| `M-Eq-Mono` | `backend/lower/mono.ts:1422` `recordDerivedTrait("Eq")` 不传 `callerModKey` | **KILLED** | #30 `T47`（C99 期望 `1`，实得 `0`） |
+| `M-Eq-Jrt` | `runtime/jrt.ts:8919` `eq` 递归不透传 `recHint` | **KILLED** | #30 `T15`（`jrt` 期望 `31`，实得 `7`） |
+| `M-Baa-C99Cov` | `backend/c99/emit_call.ts:1497` 禁用 `ctx.mono.coveredTraitMethods` 直查 | **KILLED** | #29 `baa_val_contract`（C99 报 `BUILTIN_METHOD_UNSUPPORTED`） |
+
+### 16.4 没做 / 交接与台账同步
+
+- **未做 / 留后续单**：R2b/R2c 过渡清理（`LoadedModule.bpFile`/`implFile` 只读兼容字段与兼容分支）、待裁定规范缺口 **`G-66`**（跨包 `pkg` 固有方法是否算提供者）、基线既有编译器台账 `D521`/`D522`/`D523`/`D525`/`D526`/`D527`。
+- **台账更新（`docs/ledger/compiler.md`）**：
+  - **`D350`**：追加返工 4 轨迹——已彻底清除跨包私有 `@operator("==")` 残留（`T15`/`T47` 及同程序内外并存双端通过，`M-Eq-Mono`/`M-Eq-Jrt` 击杀），状态保持“待验收”（关闭与严重等级留待独立验收与用户定）；
+  - **`D513`、`D515`、`D524`**：追加返工 4 复验通过轨迹（均保持“待独立验收”）。
+
+---
+
 ## 需留意事项（告知）
 
-1. **新登记规范缺口台账 `G-66`（待用户裁定，不阻塞本单）**：按返工 3 第 0 步核对补充 #3，Q3 = A 仅裁定“模块私有固有方法”跨包不算提供者，未涵盖 `pkg` 固有方法；本单在 `R03 §1.5 IT-4` 仅写明模块私有固有方法、在代码侧维持跨包 `pkg` 算提供者现状并锁 3 条回归（`canonical_module_tests.ts` #26），已领号登记 `G-66` 待后续裁定。
-2. **顺手根治基线既有台账 `D350`（`h02`/`h02b`/`X01`）**：双后端按已解析 `impl` 派发与按实体绑定契约一并根治跨包同名 trait 方法分派错位，`h02`/`h02b` 与 `X01`～`X05` 已锁入常驻双端回归，`D350` 已追加“已修，待独立验收”轨迹（关闭与严重等级留待独立验收与用户定）。
-3. **200 格探针中 `R04` 呈预期差异 1 格、`S02` 双端实测返 `5`**：按核对答复 #1，不修改只读 `cases.jnp`；同包 `R04` 随 Q3 = A 回到与 `develop` 一致的 `ok`（跨包 `R04_xpkg` 锁死 `E0511`），`S02` 双端实测返 `5`，待验收期由验收线同步 `cases.jnp` 冻标。
-4. **`R03 §1.5 IT-4` 增补明文与基线既有留待项**：`docs/design/specs/reference/03_traits_and_generics.md` 仅在 §1.5 `IT-4` 按 Q3 = A 增补模块私有固有方法跨包不充当提供者与按已解析 `impl` 派发的明文；`D521`/`D522`/`D523`/`D525` 及 R2b/R2c 过渡清理按原边界留待后续单。
+1. **`D350` 残留跨包私有 `@operator("==")` 已彻底根治并补充台账轨迹**：`T47`、`T15` 与同程序内外并存（`dep` 内部调用自身私有 `==`、`app` 按结构相等比较 `P`/`same<P>`/`Q{p}`/`(P,i64)`）均双端通过并锁入 `canonical_module_tests.ts` #30，待独立验收复核关闭。
+2. **构建 `(E, S, M)` 全量包组合矩阵时顺手根治 `(B,A,A)` C99 泛型约束覆写查找缺陷**：`mono.ts#enqueueForTraitHit` 统一把合法固有覆盖登记至 `ctx.coveredTraitMethods` 供 `c99/emit_call.ts` 直查，避免 `callInst.implModKey === undefined` 时错误回退到调用方 `callerModKey`。
+3. **规范缺口 `G-66`（跨包 `pkg` 固有方法是否算提供者）仍待用户裁定，不阻塞本单**；`D521`/`D522`/`D523`/`D525`/`D526`/`D527` 等基线既有台账及 R2b/R2c 过渡清理按原边界留待后续单。
 
 ## 流程摩擦
 

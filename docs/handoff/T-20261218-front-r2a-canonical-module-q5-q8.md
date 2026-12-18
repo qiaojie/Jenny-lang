@@ -304,3 +304,22 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-19 02:35:17 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q4.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-19
+- **返工 4 代码最终提交：** `41bfac0a3`（详细改动、全量 `(E, S, M)` 包组合 5 维覆盖矩阵与实测记录见 [`docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md`](../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) §16）
+- **核心改动（全部根本解决，无临时补丁）：**
+  1. **H2 根治（Q4 = A）**：`compiler/src/sema/check.ts#samePkgInherentFilesFor` 与 `compiler/src/backend/js/gen.ts` 就地定型同步改为传入所有非 `curMod` 的有包模块核心文件（仍严格排除 `curMod` 自身保不变量 B / `J41`/`J42`，是否同包统一由 `core/ast.ts#inherentMethodCoversTraitImpl` 裁定），使下游包检查器看到依赖包内部同包私有覆盖，`T01`/`T04`/`T39`/`T40` 全部恢复拒绝。
+  2. **`D350` 跨包私有 `@operator("==")` 残留根治**：`compiler/src/backend/lower/mono.ts` 向 `recordDerivedTrait` 透传 `callerModKey` 并将模块私有固有算符隔离至 `|priv|<modKey>` 槽不污染 `baseOpKey`；`compiler/src/backend/c99/emit_decl.ts` 的 `tryFindMonoOperator` 与 `ensureEqFn` 按调用方模块键与 `inherentMethodCoversTraitImpl` 过滤跨包私有 `==`（且支持同程序内外并存）；`compiler/runtime/jrt.ts#eq` 与 `builtin("eq")` 将调用方 `modKey` 经 `recHint` 递归透传至外层结构体/枚举/视图/元组字段；`T47`/`T15` 及同程序内外并存双端全通过。
+  3. **`(B, A, A)` C99 泛型约束覆写查找根治**：`compiler/src/backend/lower/mono.ts#enqueueForTraitHit` 直接将合法固有覆盖登记至 `ctx.coveredTraitMethods`，`compiler/src/backend/c99/emit_call.ts` 直接查表不再对 `callInst.implModKey === undefined` 回退到调用方 `callerModKey`。
+  4. **全量 `(E, S, M)` 包组合覆盖与常驻回归锁**：`compiler/tests/sema/canonical_module_tests.ts` 扩至 **32 / 32**（新增 #29～#32，锁入 `T01`/`T04`/`T39`/`T40`/`T42`〔锁 `V6`〕、`T47`/`T15`、`T25`〔锁 `V4`〕与 `(A,A,A)`/`(B,A,A)`/`(B,B,A)`/`(C,B,A)` 全部 4 类可达组合 × 签名/借用/契约/效果/取值 5 维完整矩阵）；`docs/ledger/compiler.md` 为 `D350`/`D513`/`D515`/`D524` 追加返工 4 状态轨迹。
+- **提交态实测结果（基于代码最终提交 `41bfac0a3`）：**
+  - `node tools/orchestrator.ts verify`：✅ **通过**（耗时 996.4s，已由主控入账；`regress` **52 / 52**、`regress --catalog` **一致**、`impact_scan` **预测外 0**、`patch_census` `S=108 F=45 T=7 R=213 W=173 K=40(+1) G=13`、`formal_check` SKIP）。
+  - **本单 241 格（`run_probes.mjs compiler`）**：**合计 241 格，待验侧不符 0**。
+  - **跨包 5 格（`run_xpkg.mjs compiler`）**：**5 / 5 全部通过**。
+  - **历史 `.jnp` 探针全量重放**：**D494 258/258（0 不符）**、**D495 141/141（0 不符）**、**D496 129/129（0 不符）**。
+  - **导出副本撤回变异（`git archive 41bfac0a3`）**：**6 / 6 全部击杀**（**`V4`**、**`V6`**、`M-H2`、`M-Eq-Mono`、`M-Eq-Jrt`、`M-Baa-C99Cov`）。
