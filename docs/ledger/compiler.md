@@ -2426,6 +2426,7 @@
   - 开放（2026-12-17 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 独立验收发现，基线既有）
   - → 本单范围已验收（报告 2026-12-17_d495_fn_type_impl_overlap_acceptance_rework2.md），条目仍开放（2026-12-18 `claude-acceptance`：`D495` 返工改按声明身份配对后，`K04` 与别名写法 `Q05`、`Q22` 双端通过，`Q22` 已入常驻单测；`module/package.ts` 的合并仍用按文字的 `implEntityKey`，未见可观察问题，是否关闭留台账整理时定）
   - → **已修（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8`：删除 `module/package.ts#mergePairedAst` 及其源码文字 `implEntityKey` 合并与“规则 B”兜底，由 `module/canonical_merge.ts#buildCanonicalModule` 经 `canonicalImplPairKey + canonImplBoundsSuffix` 唯一语义合并；同步将 `verify/syntax_checker.ts#implOwner` 改为缺失 `Core ImplDecl` 时失败关闭抛错；新增 `canonical_module_tests.ts` #3 直接锁住跨模块限定/别名 `impl` 合并为唯一 `ImplDecl` 并保留 M10 私有关联 `const` 与 `mask`/`decreases`）
+  - → **返工补全约束实参别名展开（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 1 处置 F2：统一 `sema/bound_alias.ts#canonImplBoundsSuffix` 与 `E0114` `tpKey` 口径，递归展开 `impl` 约束实参及错误域中的普通类型别名并按 `declKey` 比较；`E12`/`E12a` 与 D495 141 格探针（含 `R15`/`R18`/`S1a`/`S1b`/`S2a`/`S2b`）全部 0 不符，补锁 `canonical_module_tests.ts` #11）
 
 ### D514
 
@@ -2455,6 +2456,7 @@
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核发现，基线既有，与 `D495`、`D514` 根因独立）
   - → **已修（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8`：删除 `check_file.ts#segmentFileAst` 二次解析并统一单次物理坐标解析；`package.ts#parseRawModuleFileWithAdapter` 将 `W*` 警告分离至 `parseWarnings` 不阻断 `clean`，`check_file.ts` 同源三处 `:259`/`:286`/`:434` 改为 `!isWarningCode(d.code)`；新增 `canonical_module_tests.ts` #4 锁住 `W0304` + `@spin if` / `V8` / `V9` / `V11` / `V12` 双端实跑）
+  - → **返工更正并补齐原始 `V8`/`V11` 常驻回归锁（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 1 处置 F8/F9：更正上条轨迹表述——首轮 #4 中 `v8`/`v9` 为自写夹具，非 D495 原始 `V8`/`V11`；返工已将原始 `V8`（双端 jrt/C99）、原始 `V11`（双入口 `E0345`+`W0304`）与 `H04`（锁死 `X1`）补入 `canonical_module_tests.ts` #4，且重放 D495 141 格确认原始 `V8`/`V9`/`V11`/`V12` 全部符合）
 
 ### D516
 

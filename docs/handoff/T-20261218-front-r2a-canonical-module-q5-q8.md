@@ -141,3 +141,29 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
   9. 更正任务日志里 `V8`/`V9`/`V11`/`V12` 与影子对拍范围的说法；返工后重放 D494、D495、D496 的 `.jnp` 探针。
 - **台账：** `D513`、`D515` 本轮不关闭；新登记基线既有的 `D521`、`D522`，不要求本单修。
 - **返工完成后：** 在本文末追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261218-front-r2a-canonical-module-q5-q8`）
+- **返工提交**：
+  - `99dbe572f`：返工根治独立验收 F1–F8（14 文件：纯 `.jni` 独立名字解析上报 `E0347` + 禁借用 `.jn` 私有名字/导入与禁叠报 `E0114`、`canonImplBoundsSuffix` 展开约束实参及错误域普通类型别名、多 `.jni` 固有块预认领消假 `E0317`、配对 trait `impl` 按 `.jni` 侧 `bpDeclaredFnNames` 恢复 `E0511`、`spec_purity.ts` 按语义 `impl` 键桥接效果、Q8 私有别名按展开结果判断、`syntax_checker.ts` 按 trait 声明身份查默认体并删除无规范依据的 X5 固有方法豁免、`canonical_module_tests.ts` 扩充至 15 项）
+  - `0005fe267`：Phase 2a 新增无 `.jni` 模块后触发 Phase 2b 重建只读 `globalDeclTable` 且 `pureJniPackageScope` 对现存无 `.jni` 模块返回 `unloaded`（消除 `H05` 叠报假 `E0347`，`impact_scan` 预测外归零）
+  - `1684a5022`：同步 `compiler/tests/core/typed_core_tests.ts` 的 `NON_CHILD_KEYS` 断言纳入 `bpDeclaredFnNames` 与 `bpTargetUnresolved`
+  - 本次纯文档收口提交：更新任务日志 §11（含 F9 更正声明与提交态实测）、台账 `docs/ledger/compiler.md`（`D513`/`D515` 只追加返工与更正轨迹，保持“待验收”）及本完成情况汇总（不触碰代码，PREFLIGHT 复用 `1684a5022` 入账结果）
+- **提交态验证实测（提交 `1684a5022`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 671.4s，主控已入账）
+    - `preflight`：通过；`impact_scan` 预测外变化 **0**
+    - `patch_census`：`S=108 F=45 T=7 R=213 W=173 K=39 G=13`（较基准 **0 增量**）
+    - `regress.ts`：**52 / 52 全绿**（含 E9 `canonical_module_tests` 15/15、E16 3641/3641、E19 `tsc` 0 错误、E31 22/22、E37 9/9、E40 0 绕过、E43 0 违规、E49 28/28、E50 clang+gcc 91+4、E51/E52 全绿）
+    - `regress --catalog`：一致
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3663 条 × 5 遍 + CLI 壳抽检 16 条，差异 0**（耗时 355.0s）
+  - **全量留出探针重放**：
+    - 本单 77 格验收探针（`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes`）：**76 / 77 符合**（全部 F1–F7 相关的 28 格回归与漏报全部消除；唯一 1 格 `C09a` 因按 `R05 §1` 与决策 Q1=A 删除无规范依据的 X5 固有方法豁免，实测报 `E0104,E0317`）
+    - D494 探针：**258 / 258，不符 0**
+    - D495 探针：**141 / 141，不符 0**（含 `R15`/`R18`/`S1a`/`S1b`/`S2a`/`S2b` 及原始 `V8`/`V9`/`V11`/`V12` 全符合）
+    - D496 探针：**129 / 129，不符 0**
+  - **导出副本撤回变异**：对照基线 15/15 全绿，变异 `X1`、`X3`、`X4` 与 `M-F1`～`M-F7`/`M-F6b` **10 / 10 全部击杀变红**；`X5` 已按规范删除并由 `#15` `C09a` 反向锁死必报 `E0104`。
+- **台账与文档更正（F9）**：已在任务日志 §11.2 与台账 `D515` 轨迹末尾只追加更正首轮对 `V8`/`V9`/`V11`/`V12` 与影子对拍范围的表述；`D513`/`D515` 保持“待验收”待独立验收复核关闭。详情见 [`docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md`](../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md)。

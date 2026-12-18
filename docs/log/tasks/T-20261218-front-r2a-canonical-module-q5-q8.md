@@ -534,15 +534,62 @@ flowchart TD
 
 ---
 
+## 11. 返工轮 1 实施记录与提交态实测（处理独立验收 F1–F9）
+
+### 11.1 逐项根治清单（全部为根本解决，零补丁）
+
+| 返工项 | 修法性质 | 根治落点与关键改动 |
+| :--- | :---: | :--- |
+| **F1（纯 `.jni` 蓝图自足与防叠报 `E0114`）** | 根本解决 | ① `compiler/src/resolve/resolver.ts`：`ResolveResult` 暴露 `erroredTypes: ReadonlySet<TypeName>`，`resolveModule` 新增可选 `skipTypeNames`，Phase 3 严禁为已在纯 `.jni` 阶段报错的 `TypeName` 借用 `.jn` 私有声明/私有导入盖戳复活；② `compiler/src/module/global_decl_table.ts`：Phase 1b 取消静默（`quiet = !(bp?.clean ?? true)`）并记录 `bpResolveDiags` / `bpErroredTypes`，`pureJniPackageScope` 命中已存在但无 `.jni` 的模块返回 `unloaded`（防 `H05` 叠报假 `E0347`）；③ `compiler/src/module/package.ts`：Phase 2a 注册无 `.jni` 模块时重建只读 `globalDeclTable`（绝不回写 `phase1Table`）；④ `compiler/src/frontend/blueprint_signature.ts`：跳过含 `bpErroredTypes` 节点的类型位置比对，消除 `D01`/`D02`/`D06` 误导性 `E0114`；⑤ `compiler/src/module/canonical_merge.ts` + `compiler/src/core/ast.ts` + `decl_index.ts` + `decl_rules.ts` + `sema/check.ts` + `check_file.ts`：向入口上报去重后的 `bpResolveDiagnostics`，坏 `.jni` 函数头不嫁接体，坏 `.jni` `impl` 目标标 `bpTargetUnresolved` 精准报 `E0347` + `E0516`（不叠报 `E0317`/`E0104`）。`D01`～`D13` 及 `D03_jni`～`D05_jni` 全部通过。 |
+| **F2（`impl` 约束实参别名展开，根治 `D513` 与 D495 回归）** | 根本解决 | `compiler/src/sema/bound_alias.ts`：`BoundAliasContext` 增加 `valueAliasesByDeclKey`，`serImplBoundType` 与 `serImplBoundErrorSpec` 递归展开普通值类型别名（含无参、带参泛型别名与函数错误域别名）并统一按 `@declKey` 序列化；`canonical_merge.ts` 在 `.jn` 含私有别名/Trait 时扩展本模块 `boundCtx` 并向 `canonImplBoundsSuffix` 透传 `aliasMap`；`global_decl_table.ts` 同步透传 `aliasByKey`。`E12`/`E12a` 与 D495 141 格（含 `R15`/`R18`/`S1a`/`S1b`/`S2a`/`S2b`）全部 0 不符，零 `TyCoverageError`。 |
+| **F3（多 `.jni` 固有块对单 `.jn` 块合写误报 `E0317`）** | 根本解决 | `compiler/src/module/canonical_merge.ts`：在合并前跨同键全部 `.jni` 块预认领对应的 `.jn` 方法（`claimedImByBpFn` / `claimedImImplFns`），仅将 `.jn` 侧未被任何同键 `.jni` 块认领的同名方法归入 `dupMembers` 保留给 IT-4。`E01`/`E01a` 双端通过，`E0317-N28` 保持不退化。 |
+| **F4（按 `.jni` 侧检查 trait `impl` 方法完整性）** | 根本解决 | `compiler/src/core/ast.ts` + `canonical_merge.ts` + `verify/decl_check/decl_rules.ts`：合并配对 trait `ImplDecl` 时在只读元数据 `bpDeclaredFnNames`（已入 `NON_CHILD_KEYS`）记录 `.jni` 侧声明的方法名集合，`checkTraitImpl` 仅认 `.jni` 侧声明的方法（及对外可见固有方法空块盖章）满足 trait 方法要求。`E06`/`E06_jni`/`E11` 恢复精准报 `E0511`，`C07` 空块盖章双端通过。 |
+| **F5（`jenny_test` 效果桥接消除裸名补丁）** | 根本解决 | `compiler/src/verify/spec_purity.ts`：彻底替换首轮按裸方法名合并的 `implTagsByName`，改按 `${canonicalImplPairKey(d, aliasMap, keyOf)}${canonImplBoundsSuffix(d, boundCtx, aliasMap)}\u0000${mem.name}` 精确桥接。`F01`/`F03` 零诊断，`F02` 仍报 `E0801`。 |
+| **F6（Q8 私有别名按展开结果判断）** | 根本解决 | `compiler/src/frontend/blueprint_signature.ts`：从 `imPrivateTypeKeys`/`imPrivateTypeNames` 移除 `TypeAliasDecl`，且 `typeMentionsPrivateDecl` 先递归展开普通类型别名（含泛型别名实参代换）再判定是否涉及私有名义类型。`B05`/`B09`/`B10`/`B13` 精准报 `E0115`，`B11` 仍豁免双端通过。 |
+| **F7 + X5（`E0104` 默认体按 trait 声明身份查 + 删除无依据固有方法豁免）** | 根本解决 | `compiler/src/verify/syntax_checker.ts`：彻底替换从配对键截字符串取裸名的补丁，在 `FnFact` 记录精确 `traitDeclKey`（`declKey`），`traitDefaults` 全按完整 trait 声明身份建键（`C03` 报 `E0104`，`C05` 零诊断）；核对 `R05 §1`、`R15` 与决策 Q1 选 A 确认规范仅豁免“空块盖章与由 `trait` 默认方法体提供”，删除无规范依据的 X5 固有方法豁免行（`C09a` 现按规范报 `E0104,E0317`）。 |
+| **F8（常驻回归锁与撤回变异）** | 根本解决 | `compiler/tests/sema/canonical_module_tests.ts` 从 9 项扩充至 15 项（含原始 `V8`/`V11`、`H04`、`D01`～`D13`、`E12`/`R15`/`R18`、`E01`/`E06`/`E11`、`F01`/`F02`、`B02`/`B03`/`B05`/`B09`/`B10`/`B11`/`B13`、`C03`/`C04a`/`C05`/`C09a`）；同步 `compiler/tests/core/typed_core_tests.ts` 的 `NON_CHILD_KEYS` 断言纳入 `bpDeclaredFnNames` 与 `bpTargetUnresolved`。导出副本撤回变异 `X1`、`X3`、`X4` 与 `M-F1`～`M-F7`/`M-F6b` 全部 10/10 击杀变红。 |
+| **F9（文档/台账更正与旧探针重放）** | 文本更正 | 见 §11.2 更正声明与 §11.3 提交态实测；`docs/ledger/compiler.md` 中 `D513`/`D515` 按只追加规范补记返工轨迹与更正，不删改既有行。 |
+
+### 11.2 首轮记录更正声明（F9）
+
+1. **更正 §10 关于 `V8`/`V9`/`V11`/`V12` 的表述**：首轮 `canonical_module_tests.ts` 第 4 项中的 `v8`/`v9` 为自写夹具，并非 D495 原始 `V8`/`V9`/`V11`/`V12` 探针，首轮任务日志与台账 `D515` 轨迹写为“`V8`/`V9`/`V11`/`V12` 双端实跑”不准确。返工轮已将原始 `V8`（`pub struct Z { pub v: [2]i64? }` + `requires n > 100` 双端运行）、原始 `V11`（`W0304` + `requires n` 双入口报 `E0345`）与 `H04` 补入 `canonical_module_tests.ts` 第 4 项，并在提交态全量重放 D495 141 格确认原始 `V8`/`V9`/`V11`/`V12` 全部符合。
+2. **更正 §10.3 关于影子对比范围的表述**：首轮实施方自跑的影子对比仅覆盖 13 个单元，并非全量配对语料；全量 1,156 个配对 `.jn`（其中 666 个两侧零错单元，效果集 0 差异、流摘要 2 处可解释差异）系独立验收阶段扩大复核实测所得。
+
+### 11.3 返工提交与提交态实测结果
+
+- **代码与测试提交**：
+  - `99dbe572f`：根治 F1–F8（14 文件，含 `canonical_module_tests.ts` 扩充至 15 项）；
+  - `0005fe267`：Phase 2a 注册无 `.jni` 模块后触发 Phase 2b 重建只读 `globalDeclTable` 且 `pureJniPackageScope` 对无 `.jni` 现存模块返回 `unloaded`（消除 `impact_scan` 捕获的 `H05` 假 `E0347`）；
+  - `1684a5022`：同步 `compiler/tests/core/typed_core_tests.ts` `NON_CHILD_KEYS` 断言纳入 `bpDeclaredFnNames` 与 `bpTargetUnresolved`。
+- **主控提交态自检 `node tools/orchestrator.ts verify`（提交 `1684a5022`，耗时 671.4s，主控已入账）**：
+  - **`preflight`**：通过（跳过第 2 项三件套闭环待 PREFLIGHT 核对）；
+  - **`impact_scan` 预测比对**：**PASS**（预测外变化 **0**）；
+  - **`patch_census`**：**PASS**（合计 `S=108 F=45 T=7 R=213 W=173 K=39 G=13`，较基准 **0 增量**）；
+  - **`regress.ts`**：**52 / 52 全绿**（含 E9 `canonical_module_tests` 15/15、E16 规范语料 3641/3641、E19 `tsc` 0 错误、E31 `typed_core_tests` 21+1/22、E37 9/9、E40 0 绕过、E43 0 违规、E49 28/28、E50 clang+gcc 91+4、E51/E52 全绿）；
+  - **`regress --catalog`**：一致。
+- **敏感入口 5 遍交叉校验（提交 `1684a5022`）**：
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3663 条 × 5 遍 + CLI 壳抽检 16 条，差异 0**（耗时 355.0s）。
+- **全量留出探针重放（F9）**：
+  - **本单 77 格验收探针**（`docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs`，提交态 `1684a5022`）：**76 / 77 符合**（含 8 格 `KNOWN`，全部 F1–F7 相关的 28 格回归与漏报全部修复通过）；唯一 1 格 `C09a` 实测报 `E0104,E0317`（探针原期望 `E0317` 系首轮额外豁免所致，返工按 `R05 §1` 与决策 Q1=A 删除无规范依据的 X5 固有方法豁免后，`C09a` 显式声明的 trait impl 方法缺体按规范同时报 `E0104` 与 `E0317`）。
+  - **D494 探针**（`2026-12-17_d494_alias_head_args_acceptance_probes`）：**258 / 258，不符 0**；
+  - **D495 探针**（`2026-12-17_d495_fn_type_impl_overlap_acceptance_probes`）：**141 / 141，不符 0**（含 `R15`/`R18`/`S1a`/`S1b`/`S2a`/`S2b` 及原始 `V8`/`V9`/`V11`/`V12` 全符合）；
+  - **D496 探针**（`2026-12-17_d496_trait_const_param_rebind_acceptance_probes`）：**129 / 129，不符 0**。
+- **返工导出副本撤回变异实测（对照基线 15/15 全绿后逐刀变异）**：
+  - `X1`（`.jni` `W*` 警告重算阻断）：✅ KILLED（`#4` 失败）；
+  - `X3`（Q8 `fn drop` 不展开别名）：✅ KILLED（`#14` 失败）；
+  - `X4`（撤掉 `E0104` 默认体豁免）：✅ KILLED（`#15` 失败）；
+  - `X5`（固有方法豁免）：已按 `R05 §1` 与决策 Q1=A **删除**无规范依据的豁免代码，由 `#15` `C09a` 反向锁死必报 `E0104`；
+  - `M-F1`～`M-F7`（含 `M-F6b`）：7 / 7 全部 ✅ KILLED。
+
+---
+
 ## 需留意事项（告知）
 
-1. **敏感入口 `E16x` 实测已完备**：本单修改 `compiler/src/check_file.ts`（位于 `E16X_FULL_TRIGGERS`），已实跑 `spec_corpus.ts --cross-check`（3663×5 遍 + 16 条 CLI 抽检，差异 0），提醒独立验收按 SOP 复核。
-2. **顺手修复的 3 处同源小问题**：
-   - `compiler/src/sema/drop_eff.ts:497`：`corpus.ts` 统一走 `loadPackage` 后，原先因路径不匹配被静默跳过的 `E0515-P50.jn`（`SmallVec<i64, 4>` 含 `InlineBuf<T, N>`）首次真实进入 `dropEffOf`，暴露 `InlineBuf` 常量容量实参 `N` 未切片跳过导致 1 条 `E0204-dropeff` 能力跳过；按与 `gc_cycle_graph.ts:651` 同口径 1 行修复后 `E34` 归零。
-   - `CanonicalModule` 合并后，配对模块中 `.jni` 标 `pub` 而 `.jn` 省略 `pub` 的 `mut self` 改字段方法现正确继承 `vis: "pub"` 并按 `R05 §2.2` 报 `E0108`（此前存在漏报；`std_bugfix_2_tests.ts` `h05_inv_pub` 已调整为经私有辅助方法改字段以保留其无契约 `pub` 结构体不变式测试本意，历史探针 `docs/tests/.../h05_inv_pub` 列入 `impact-predict`）。
-   - `CanonicalModule` 统一配对函数后，历史探针 `docs/tests/2026-12-16_front_r1_1_probes/H07_jn_spec_paired_callee` 原先因配对调用解析到 `.jni` 桩函数而漏报的 `E0801` 现被正确检出（列入 `impact-predict` `expected_new_reject`）。
-3. **既有 `docs/tests/` 历史探针受 Q8 / `R09` / 合并去重预期影响**：`impact_scan` 实测 7310 个可比文件中 4 个新增拒绝（2 个 Q8 `fn drop` + 2 个 `H07` 真实 `E0801`）、5 个新增接受（`R09`）、63 个其他诊断变化（28 个 Q8 叠加 + 3 个 `H01/H01d/H02` 不再从 `.jn` 误重导出 `pub import` + 2 个 `h07` 消除 `D513` 伪重叠 + 2 个 `h05` 真实 `E0108` + 其余为配对单遍去重或修改 `.jn` 引起 `.jni` 侧行号偏移），已全部录入 `impact-predict`（预测外 = 0），未修改任何历史探针文件。
-4. **台账状态更新**：`docs/ledger/compiler.md` 中 `D513` 与 `D515` 已更新为“待验收”并追加根本解决轨迹，待独立验收确认关闭。
+1. **敏感入口 `E16x` 实测已完备**：本单修改 `compiler/src/check_file.ts`（位于 `E16X_FULL_TRIGGERS`），返工提交态 `1684a5022` 已实跑 `spec_corpus.ts --cross-check`（3663×5 遍 + 16 条 CLI 抽检，差异 0），提醒独立验收复核。
+2. **X5 固有方法豁免已按规范删除（`C09a` 口径说明）**：`R05 §1`、`R15` 与决策单 Q1 选 A 对 trait impl 方法的 `E0104` 仅豁免“空块盖章与由 `trait` 默认方法体提供”，不包含“由固有方法覆盖显式声明的 trait impl 方法”。返工删除该无依据豁免后，77 格历史探针中 `C09a` 实测从 `E0317` 变为 `E0104,E0317`（符合规范），全量 `spec_corpus` 与 `regress` 52/52 零影响。
+3. **顺手修复的 3 处同源小问题**（首轮保留）：`drop_eff.ts` `InlineBuf` 常量容量实参跳过、`pub` 继承触发真实 `E0108`、`H07_jn_spec_paired_callee` 检出真实 `E0801`。
+4. **既有 `docs/tests/` 历史探针与旧 `.jnp` 探针复核**：`impact_scan` 预测外变化为 0；D494（258/258）、D495（141/141）、D496（129/129）历史 `.jnp` 探针返工后全部 0 不符；基线既有 `D521`/`D522` 不属本单范围。
+5. **台账状态更新**：`docs/ledger/compiler.md` 中 `D513` 与 `D515` 已按只追加规则补记返工根本解决与 `V8`/`V11` 更正轨迹，保持“待验收”待独立验收确认关闭。
 
 ## 流程摩擦
 
