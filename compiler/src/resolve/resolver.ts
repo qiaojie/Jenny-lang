@@ -447,7 +447,11 @@ export function resolveModule(
     if (owner !== moduleScope || (kind !== "type" && kind !== "external")) return; // prelude 的内建类型
     const key = typeKeys.get(head);
     if (key !== undefined) stampDeclKey(t, key, 1);
-    else if (badImports.has(head)) return;
+    else if (badImports.has(head)) {
+      // R2a G3（J81，设计卡 FC-R2-5）：引用导入失败成员名的 TypeName 纳入 erroredTypes，防叠报误导性 E0114 与 .jn 私有同名复活
+      erroredTypes.add(t);
+      return;
+    }
     else if (!PRELUDE_BUILTIN_NAMES.has(head)) unstamped.push(t); // 内建名在库自己的蓝图里声明时（`std.io` 的 `IoError`）键就是裸名（设计 §3.1）
   };
   /** 点分链首段 / 单独的标识符：名字落在模块作用域里（不是局部绑定、泛型形参、prelude）时写身份——类型写类型键，值声明写值键 */

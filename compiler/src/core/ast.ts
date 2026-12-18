@@ -105,7 +105,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpDeclaredFnNames", "bpTargetUnresolved"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpTargetUnresolved", "bpHeadUnresolved"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -1114,10 +1114,10 @@ export interface ImplDecl extends Node {
   readonly target: TypeName;
   readonly forType: TypeExpr | null; // impl T for U
   readonly members: readonly ImplMember[];
-  /** 配对模块经 CanonicalModule 合并的 trait impl 在 .jni 侧声明的方法名集合（仅 .jni 侧声明可满足 E0511，在 NON_CHILD_KEYS 内） */
-  readonly bpDeclaredFnNames?: ReadonlySet<string>;
-  /** 配对 .jni 的 impl 目标类型在纯 .jni 名字解析阶段已未声明（报 E0347 + E0516，禁止借用 .jn 私有类型复活，在 NON_CHILD_KEYS 内） */
+  /** 配对 .jni 的 impl 目标类型（forType ?? target）在纯 .jni 名字解析阶段已未声明（报 E0347 + E0516，在 NON_CHILD_KEYS 内） */
   readonly bpTargetUnresolved?: true;
+  /** 配对 .jni 的 impl 头（target 或 forType）在纯 .jni 名字解析阶段含未声明类型（跳过重叠与重复提供者叠报 E0317，在 NON_CHILD_KEYS 内） */
+  readonly bpHeadUnresolved?: true;
 }
 /** [属性] [可见性] static 名: 类型 = 初始化式（2026-10-25 1C G3） */
 export interface StaticDecl extends Node {
@@ -1280,4 +1280,110 @@ export function shellOf(e: Expr): Shell | null {
 /** 臂的值表达式：块取块尾（可能为 null），表达式臂与成功侧取表达式本身，`missing` 为 null */
 export function armValue(a: ShellArm): Expr | null {
   return a.kind === "block" ? a.block.tail : a.kind === "missing" ? null : a.expr;
+}
+
+/**
+ * 唯一真值源（设计卡 FC-R2-6）：穷尽检查 `ErrorSpec` 子树是否包含指定 `TypeName` 集合中的任一节点。
+ */
+export function errorSpecHasTypeName(
+  e: ErrorSpec | null | undefined,
+  targets: ReadonlySet<TypeName> | undefined,
+): boolean {
+  if (e === null || e === undefined || targets === undefined || targets.size === 0) return false;
+  switch (e.kind) {
+    case "ErrorAny":
+      return false;
+    case "ErrorSingle":
+      return typeExprHasTypeName(e.target, targets);
+    case "ErrorUnion":
+      return e.targets.some((t) => typeExprHasTypeName(t, targets));
+  }
+}
+
+/**
+ * 唯一真值源（设计卡 FC-R2-6）：穷尽检查全部 10 种 `TypeExpr` 子树（含 `TypeFn.ret.error` 与 `TypeResult.error`）
+ * 是否包含指定 `TypeName` 集合中的任一节点；`canonical_merge` / `blueprint_signature` / `syntax_checker` 统一复用。
+ */
+export function typeExprHasTypeName(
+  t: TypeExpr | null | undefined,
+  targets: ReadonlySet<TypeName> | undefined,
+): boolean {
+  if (t === null || t === undefined || targets === undefined || targets.size === 0) return false;
+  switch (t.kind) {
+    case "TypeName":
+      if (targets.has(t)) return true;
+      for (const sa of t.segArgs) {
+        for (const a of sa) if (typeExprHasTypeName(a, targets)) return true;
+      }
+      return false;
+    case "TypeNullable":
+    case "TypeRef":
+      return typeExprHasTypeName(t.inner, targets);
+    case "TypeArray":
+    case "TypeSlice":
+      return typeExprHasTypeName(t.elem, targets);
+    case "TypeDyn":
+      return typeExprHasTypeName(t.target, targets);
+    case "TypeTuple":
+      return t.items.some((x) => typeExprHasTypeName(x, targets));
+    case "TypeFn":
+      return (
+        t.params.some((p) => typeExprHasTypeName(p, targets)) ||
+        typeExprHasTypeName(t.ret.type, targets) ||
+        errorSpecHasTypeName(t.ret.error, targets)
+      );
+    case "TypeResult":
+      return typeExprHasTypeName(t.ok, targets) || errorSpecHasTypeName(t.error, targets);
+    case "TypeConstArg":
+      return false;
+  }
+}
+
+/** 纯 `.jni` 自足隔离检查用深拷贝剥除的定型/注解/身份戳字段（保留 `span` / `pkgId` / `pkgModKey`，设计卡 FC-R2-4） */
+const CLONE_STRIP_KEYS: ReadonlySet<string> = new Set([
+  "ty",
+  "coerce",
+  "inst",
+  "iterFn",
+  "itemTy",
+  "secondTy",
+  "binderTy",
+  "ext",
+  "constVal",
+  "declKey",
+  "declSegs",
+  "projTrait",
+]);
+
+/**
+ * 构造 `ModuleFile` 的纯结构隔离副本（设计卡 FC-R2-4）：
+ * 剥除全部定型、注解与类型身份戳，保留 `span` 与模块身份（`pkgId`/`pkgModKey`），
+ * 绝不写回原 `GlobalDeclTable` 的 `bpFile`，绝不与 `CanonicalModule.core` 共享任何 AST 节点对象。
+ */
+export function cloneCoreFileForCheck(file: ModuleFile): ModuleFile {
+  const seen = new Map<object, unknown>();
+  const cloneVal = (v: unknown): unknown => {
+    if (v === null || typeof v !== "object") return v;
+    const cached = seen.get(v);
+    if (cached !== undefined) return cached;
+    if (Array.isArray(v)) {
+      const arr: unknown[] = [];
+      seen.set(v, arr);
+      for (const item of v) arr.push(cloneVal(item));
+      return arr;
+    }
+    const rec = v as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    seen.set(v, out);
+    for (const [k, val] of Object.entries(rec)) {
+      if (CLONE_STRIP_KEYS.has(k)) continue;
+      if (k === "span") {
+        out[k] = val;
+        continue;
+      }
+      out[k] = cloneVal(val);
+    }
+    return out;
+  };
+  return cloneVal(file) as ModuleFile;
 }

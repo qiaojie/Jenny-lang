@@ -496,7 +496,7 @@ export function buildIndex(
       }
     }
   }
-  const constIntIndex = buildConstIntIndex(constSourceFiles, idx.typeAliases, headKey);
+  const constIntIndex = buildConstIntIndex(files, idx.typeAliases, headKey, constFnImplFiles);
   const neutralEvalConstInt = makeEvalConstInt(
     constIntIndex,
     (tq) => {
@@ -626,7 +626,8 @@ export function buildIndex(
     }
     for (const row of providerRows) {
       const e = row.entity;
-      if (e.malformed !== null) continue; // P-24：非法目标 impl 不注册提供者（声明处 E0516 收口）
+      // P-24：非法目标 impl 不注册提供者（声明处 E0516 收口）；设计卡 FC-R2-5（J07）：坏 trait 实参头不注册提供者防叠报 E0317，且不设 malformed 防误报 E0516
+      if (e.malformed !== null || e.decl.bpHeadUnresolved === true) continue;
       for (const m of e.decl.members) {
         if (m.kind === "ConstDecl") {
           const l = idx.implConsts.get(m.name) ?? [];

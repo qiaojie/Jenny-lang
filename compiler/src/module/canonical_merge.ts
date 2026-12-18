@@ -18,9 +18,11 @@ import type { ModuleFile as SurfaceModuleFile } from "../frontend/surface_ast.ts
 import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 import {
   declKeyOf,
+  errorSpecHasTypeName,
   keyOf,
   moduleKeyOf,
   stampModuleIdentity,
+  typeExprHasTypeName,
   type Attribute,
   type FnDecl as CoreFnDecl,
   type ImplDecl as CoreImplDecl,
@@ -30,12 +32,12 @@ import {
   type ModuleFile as CoreModuleFile,
   type TopDecl as CoreTopDecl,
   type TypeAliasDecl as CoreTypeAliasDecl,
-  type TypeExpr as CoreTypeExpr,
   type TypeName as CoreTypeName,
 } from "../core/ast.ts";
 import { registerCanonicalCore } from "../core/lower.ts";
 import type { ResolveDiagnostic } from "../resolve/resolver.ts";
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, typeParamHasMatchingType, type BoundAliasContext } from "../sema/bound_alias.ts";
+import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
 import { assertNoUnprunedSpinIf } from "../sema/spin_prune.ts";
 import { canonicalImplPairKey } from "../sema/type_subst.ts";
 import type { SigMismatch } from "../frontend/blueprint_signature.ts";
@@ -91,6 +93,13 @@ export interface CanonicalModule {
   readonly implPath: string | null;
   /** 唯一权威合并 Core AST（已 `stampModuleIdentity` + `registerCanonicalCore`） */
   readonly core: CoreModuleFile;
+  /**
+   * 架构不变量 A（方案 A1）：供其他模块作为外部接口消费的只读对外投影（每模块单次构造、引用稳定）。
+   * 仅保留 `.jni` 声明项（与 `core` 共享同一 `StructDecl`/`EnumDecl`/`ErrorDecl`/`TraitDecl`/`TypeAliasDecl`/`ConstDecl`/`StaticDecl`/`FnDecl` 对象引用），
+   * 彻底剥除 `.jn` 私有项与私有固有成员，并在配对 trait `impl` 中保留 `.jn` 对该 trait 已声明方法的覆写（保证下游 `FlowImpl` 与 `spec_purity` 指向真实提供者）。
+   * 绝不推入 `coreFiles` 或 `blueprintFiles`。
+   */
+  readonly externalView: CoreModuleFile;
   /** 去重并保留来源的 `import` / `import c` 记录 */
   readonly imports: readonly CanonicalImportRecord[];
   /** 独立保留的 `.jni` `jenny_test` 段（不进 `core`、`GlobalDeclTable` 与 `.jnsum`） */
@@ -139,59 +148,17 @@ export interface BuildCanonicalModuleInput {
   readonly resolveImportModKey?: (path: readonly string[]) => string | null;
 }
 
-/** 递归检查类型表达式子树是否包含纯 `.jni` 名字解析已报错的 `TypeName` 节点 */
-function typeContainsErrored(t: CoreTypeExpr | null | undefined, errored: ReadonlySet<CoreTypeName>): boolean {
-  if (t === null || t === undefined || errored.size === 0) return false;
-  switch (t.kind) {
-    case "TypeName":
-      if (errored.has(t)) return true;
-      for (const sa of t.segArgs) {
-        for (const a of sa) if (typeContainsErrored(a, errored)) return true;
-      }
-      return false;
-    case "TypeNullable":
-    case "TypeRef":
-      return typeContainsErrored(t.inner, errored);
-    case "TypeArray":
-    case "TypeSlice":
-      return typeContainsErrored(t.elem, errored);
-    case "TypeDyn":
-      return typeContainsErrored(t.target, errored);
-    case "TypeTuple":
-      return t.items.some((x) => typeContainsErrored(x, errored));
-    case "TypeFn":
-      return (
-        t.params.some((p) => typeContainsErrored(p, errored)) ||
-        typeContainsErrored(t.ret.type, errored) ||
-        (t.ret.error !== null &&
-          ((t.ret.error.kind === "ErrorSingle" && typeContainsErrored(t.ret.error.target, errored)) ||
-            (t.ret.error.kind === "ErrorUnion" && t.ret.error.targets.some((et) => typeContainsErrored(et, errored)))))
-      );
-    case "TypeResult":
-      return (
-        typeContainsErrored(t.ok, errored) ||
-        (t.error.kind === "ErrorSingle" && typeContainsErrored(t.error.target, errored)) ||
-        (t.error.kind === "ErrorUnion" && t.error.targets.some((et) => typeContainsErrored(et, errored)))
-      );
-    case "TypeConstArg":
-      return false;
-  }
-}
-
 /** 检查 `.jni` 函数签名是否包含纯 `.jni` 阶段未解析的坏类型（若含，则不嫁接 `.jn` 函数体防级联 E0345） */
 function fnHeaderHasErroredType(fn: CoreFnDecl, errored: ReadonlySet<CoreTypeName>): boolean {
   if (errored.size === 0) return false;
   for (const tp of fn.typeParams) {
-    if (typeParamHasMatchingType(tp, (t) => typeContainsErrored(t, errored))) return true;
+    if (typeParamHasMatchingType(tp, (t) => typeExprHasTypeName(t, errored))) return true;
   }
-  for (const p of fn.params) if (typeContainsErrored(p.type, errored)) return true;
-  if (fn.variadic !== null && typeContainsErrored(fn.variadic.type, errored)) return true;
+  for (const p of fn.params) if (typeExprHasTypeName(p.type, errored)) return true;
+  if (fn.variadic !== null && typeExprHasTypeName(fn.variadic.type, errored)) return true;
   if (fn.ret !== null) {
-    if (typeContainsErrored(fn.ret.type, errored)) return true;
-    if (fn.ret.error !== null) {
-      if (fn.ret.error.kind === "ErrorSingle" && typeContainsErrored(fn.ret.error.target, errored)) return true;
-      if (fn.ret.error.kind === "ErrorUnion" && fn.ret.error.targets.some((et) => typeContainsErrored(et, errored))) return true;
-    }
+    if (typeExprHasTypeName(fn.ret.type, errored)) return true;
+    if (errorSpecHasTypeName(fn.ret.error, errored)) return true;
   }
   return false;
 }
@@ -398,6 +365,7 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
       bpPath: null,
       implPath,
       core: implCore,
+      externalView: implCore,
       imports: records,
       testSegs,
       pairDiagnostics,
@@ -419,6 +387,7 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
       bpPath,
       implPath: null,
       core: bpCore,
+      externalView: bpCore,
       imports: records,
       testSegs,
       pairDiagnostics,
@@ -514,6 +483,33 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
 
   const { decls: mergedImports, records: importRecords } = mergeImports(bp.items, im.items, resolveModKey);
   const items: CoreTopDecl[] = [...mergedImports];
+  const extItems: CoreTopDecl[] = [];
+  for (const rec of importRecords) {
+    if (rec.sources.includes("jni")) extItems.push(rec.decl);
+  }
+
+  // 为 externalView 的配对 trait impl 过滤建立 trait 声明方法名索引（含全包 .jni 声明与内建 trait）
+  const traitFnNamesByKey = new Map<string, ReadonlySet<string>>();
+  for (const f of [...(input.allBpFiles ?? [bp]), bp]) {
+    const mk = moduleKeyOf(f);
+    for (const d of f.items) {
+      if (d.kind !== "TraitDecl") continue;
+      const names = new Set<string>(d.members.filter((m): m is CoreFnDecl => m.kind === "FnDecl").map((m) => m.name));
+      traitFnNamesByKey.set(declKeyOf(mk, d.name), names);
+      if (mk === "<main>" && !traitFnNamesByKey.has(d.name)) traitFnNamesByKey.set(d.name, names);
+    }
+  }
+  const traitDeclaredFnNamesOf = (target: CoreTypeName): ReadonlySet<string> | undefined => {
+    const k = keyOf(target);
+    const hit = traitFnNamesByKey.get(k);
+    if (hit !== undefined) return hit;
+    const bare = target.path[target.path.length - 1] ?? "";
+    const bi = BASE_BUILTIN_INDEX.decls.traits[bare];
+    if (bi !== undefined) {
+      return new Set<string>(bi.members.filter((m) => m.kind === "FnDecl").map((m) => m.name));
+    }
+    return undefined;
+  };
 
   // 记录已合并到某个 .jni 块里的 .jn 私有成员，避免同键多 .jni 块重复拷贝
   const emittedPrivImImpls = new Set<CoreImplDecl>();
@@ -524,23 +520,27 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
 
     if (it.kind === "FnDecl") {
       const imFn = imFnByName.get(it.name);
+      let emittedFn: CoreFnDecl;
       if (imFn === undefined) {
-        items.push(it);
+        emittedFn = it;
       } else if (poisonedImFns.has(imFn) || fnHeaderHasErroredType(it, bpErroredTypes)) {
         // 设计卡 FC-6 / F1：签名错配或 .jni 函数头含未声明类型时绝不将 .jn 函数体嫁接到坏 .jni 头，阻断级联伪报错
         consumedImFns.add(imFn);
         poisonedImplFns.push({ fn: imFn, implDecl: null });
-        items.push(it);
+        emittedFn = it;
       } else {
         consumedImFns.add(imFn);
-        items.push(mergePairedFnDecl(it, imFn));
+        emittedFn = mergePairedFnDecl(it, imFn);
       }
+      items.push(emittedFn);
+      extItems.push(emittedFn);
       continue;
     }
 
     if (NON_BODY_TOP_KINDS.has(it.kind)) {
       bpNonBodyNames.add((it as { readonly name: string }).name);
       items.push(it);
+      extItems.push(it);
       continue;
     }
 
@@ -549,28 +549,32 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
       const matchedImBlocks = imImplsByKey.get(fk) ?? [];
       const bpConstSet = allBpConstNamesByKey.get(fk) ?? new Set<string>();
       const bpAssocSet = allBpAssocNamesByKey.get(fk) ?? new Set<string>();
-      const bpTargetUnresolved = typeContainsErrored(it.forType ?? it.target, bpErroredTypes);
-      const bpDeclaredFnNames = it.forType !== null
-        ? new Set<string>(it.members.filter((m): m is CoreFnDecl => m.kind === "FnDecl").map((m) => m.name))
-        : undefined;
+      const bpTargetUnresolved = typeExprHasTypeName(it.forType ?? it.target, bpErroredTypes);
+      const bpHeadUnresolved = bpTargetUnresolved || (it.forType !== null && typeExprHasTypeName(it.target, bpErroredTypes));
+      const allowedTraitOverrideNames = it.forType !== null && !bpHeadUnresolved ? traitDeclaredFnNamesOf(it.target) : undefined;
 
       const members: CoreImplMember[] = [];
+      const extMembers: CoreImplMember[] = [];
       for (const m of it.members) {
         if (m.kind !== "FnDecl") {
           // DelegateClause / AssocTypeBinding（Q5=5A） / pub|pkg ConstDecl 100% 取 .jni
           members.push(m);
+          extMembers.push(m);
           continue;
         }
         const hit = claimedImByBpFn.get(m);
+        let emittedMem: CoreFnDecl;
         if (hit === undefined) {
-          members.push(m);
+          emittedMem = m;
         } else if (poisonedImFns.has(hit.fn) || poisonedImImpls.has(hit.blk) || fnHeaderHasErroredType(m, bpErroredTypes)) {
           // 设计卡 FC-6 / F1：毒化方法或坏 .jni 头不嫁接 .jn 体
           poisonedImplFns.push({ fn: hit.fn, implDecl: hit.blk });
-          members.push(m);
+          emittedMem = m;
         } else {
-          members.push(mergePairedFnDecl(m, hit.fn));
+          emittedMem = mergePairedFnDecl(m, hit.fn);
         }
+        members.push(emittedMem);
+        extMembers.push(emittedMem);
       }
 
       // 将精确同键 .jn 块中的私有辅助方法与私有关联常量（M10）合入首个对应 .jni 块；
@@ -592,15 +596,20 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
                 dupMembers.push(m);
               } else {
                 members.push(m);
+                // 方案 A1（设计卡 FC-R2-3）：配对 trait impl 中 .jn 对该 trait 已声明方法的覆写（如空块 impl Df for P {} + .jn 覆写默认体）
+                // 同步暴露进 externalView（共享同一 FnDecl 对象），确保下游 FlowImpl 与 spec_purity 命中真实提供者；固有 impl 私有方法绝不进入
+                if (it.forType !== null && allowedTraitOverrideNames?.has(m.name) === true) {
+                  extMembers.push(m);
+                }
               }
             }
           } else if (m.kind === "ConstDecl") {
-            // 修复 M10：合入配对块中的 .jn 私有关联 const（.jni 已声明的重述已报 E0317，不重复写入）
+            // 修复 M10：合入配对块中的 .jn 私有关联 const（.jni 已声明的重述已报 E0317，不重复写入）；绝不入 externalView
             if (!bpConstSet.has(m.name)) {
               members.push(m);
             }
           } else if (m.kind === "AssocTypeBinding") {
-            // 决策 Q1=A 事项三：固有 impl 的单侧 AssocTypeBinding 随私有成员从 .jn 合入；trait impl 仅认 .jni
+            // 决策 Q1=A 事项三：固有 impl 的单侧 AssocTypeBinding 随私有成员从 .jn 合入；trait impl 仅认 .jni；绝不入 externalView
             if (it.forType === null && !bpAssocSet.has(m.name)) {
               members.push(m);
             }
@@ -611,17 +620,29 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
         }
       }
 
-      items.push({
+      const mergedImpl: CoreImplDecl = {
         ...it,
         members,
-        ...(bpDeclaredFnNames !== undefined ? { bpDeclaredFnNames } : {}),
         ...(bpTargetUnresolved ? { bpTargetUnresolved: true as const } : {}),
-      });
+        ...(bpHeadUnresolved ? { bpHeadUnresolved: true as const } : {}),
+      };
+      items.push(mergedImpl);
+      extItems.push(
+        extMembers.length === members.length
+          ? mergedImpl
+          : {
+              ...it,
+              members: extMembers,
+              ...(bpTargetUnresolved ? { bpTargetUnresolved: true as const } : {}),
+              ...(bpHeadUnresolved ? { bpHeadUnresolved: true as const } : {}),
+            },
+      );
       for (const dupBlk of duplicateImBlocks) items.push(dupBlk);
       continue;
     }
 
     items.push(it);
+    extItems.push(it);
   }
 
   // 合入仅存在于 .jn 的私有顶层声明、未消费的重复顶层函数（D290）与未配对 impl 块
@@ -652,6 +673,15 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
   stampModuleIdentity(canonicalCore, pkgId, pkgModKey);
   registerCanonicalCore(canonicalCore);
 
+  const externalView: CoreModuleFile = {
+    kind: "ModuleFile",
+    module: bp.module ?? im.module,
+    items: extItems,
+    span: bp.span,
+  };
+  stampModuleIdentity(externalView, pkgId, pkgModKey);
+  registerCanonicalCore(externalView);
+
   return {
     pkgId,
     pkgModKey,
@@ -660,6 +690,7 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
     bpPath,
     implPath,
     core: canonicalCore,
+    externalView,
     imports: importRecords,
     testSegs,
     pairDiagnostics,

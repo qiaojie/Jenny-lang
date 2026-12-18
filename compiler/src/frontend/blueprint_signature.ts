@@ -18,7 +18,7 @@
 //   7. 未在蓝图声明的导出项（D198、Q6、决策 Q1=A，E0115）：配对 `.jn` 中未在 `.jni` 声明的 `pub` / `pkg` 项或 `pub import` 报 E0115；包模式下无配对 `.jni` 的 `.jn` 中声明顶层 / `impl` 内 `pub` / `pkg` 项或 `pub import` 同报 E0115；私有项与无清单单文件模式豁免。
 // ============================================================================
 
-import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
+import { declKeyOf, errorSpecHasTypeName, moduleKeyOf, NON_CHILD_KEYS, typeExprHasTypeName } from "../core/ast.ts";
 import type {
   AssocTypeBinding,
   Attribute,
@@ -384,48 +384,9 @@ function tpKey(tp: TypeParam, env: Env): string {
   return serExpandedConstraints(expandTypeParamConstraints(tp, env.aliases.boundCtx), env);
 }
 
-function typeHasErrored(t: TypeExpr | null | undefined, errored: ReadonlySet<TypeName> | undefined): boolean {
-  if (t === null || t === undefined || errored === undefined || errored.size === 0) return false;
-  switch (t.kind) {
-    case "TypeName":
-      if (errored.has(t)) return true;
-      for (const sa of t.segArgs) {
-        for (const a of sa) if (typeHasErrored(a, errored)) return true;
-      }
-      return false;
-    case "TypeNullable":
-    case "TypeRef":
-      return typeHasErrored(t.inner, errored);
-    case "TypeArray":
-    case "TypeSlice":
-      return typeHasErrored(t.elem, errored);
-    case "TypeDyn":
-      return typeHasErrored(t.target, errored);
-    case "TypeTuple":
-      return t.items.some((x) => typeHasErrored(x, errored));
-    case "TypeFn":
-      return (
-        t.params.some((p) => typeHasErrored(p, errored)) ||
-        typeHasErrored(t.ret.type, errored) ||
-        errSpecHasErrored(t.ret.error, errored)
-      );
-    case "TypeResult":
-      return typeHasErrored(t.ok, errored) || errSpecHasErrored(t.error, errored);
-    case "TypeConstArg":
-      return false;
-  }
-}
-
-function errSpecHasErrored(e: ErrorSpec | null | undefined, errored: ReadonlySet<TypeName> | undefined): boolean {
-  if (e === null || e === undefined || errored === undefined || errored.size === 0) return false;
-  if (e.kind === "ErrorSingle") return typeHasErrored(e.target, errored);
-  if (e.kind === "ErrorUnion") return e.targets.some((t) => typeHasErrored(t, errored));
-  return false;
-}
-
 function tpHasErrored(tp: TypeParam, errored: ReadonlySet<TypeName> | undefined): boolean {
   if (errored === undefined || errored.size === 0) return false;
-  return typeParamHasMatchingType(tp, (t) => typeHasErrored(t, errored));
+  return typeParamHasMatchingType(tp, (t) => typeExprHasTypeName(t, errored));
 }
 
 /** 配对 impl 块的类型形参 / 常量形参 / 包形参一致性差异（Q1=A 逐位同名、台账 D263、设计卡 FC-1） */
@@ -569,7 +530,7 @@ function fnDiffs(
         out.push(`形参 \`${p.name}\` 的模态：.jni \`${paramMode(p)}\`，.jn \`${paramMode(q)}\``);
         structuralMismatch = true;
       }
-      if (!typeHasErrored(p.type, bpErroredTypes)) {
+      if (!typeExprHasTypeName(p.type, bpErroredTypes)) {
         const pt = p.type === null ? "" : ser(p.type, be), qt = q.type === null ? "" : ser(q.type, ie);
         if (pt !== qt) {
           out.push(`形参 \`${p.name}\` 的类型：.jni \`${p.type === null ? "无" : printType(p.type)}\`，.jn \`${q.type === null ? "无" : printType(q.type)}\``);
@@ -586,21 +547,21 @@ function fnDiffs(
       out.push(`可变参数的名字：.jni \`${bf.variadic.name}\`，.jn \`${mf.variadic.name}\`（R05 §1 Q3=A）`);
       structuralMismatch = true;
     }
-    if (!typeHasErrored(bf.variadic.type, bpErroredTypes) && ser(bf.variadic.type, be) !== ser(mf.variadic.type, ie)) {
+    if (!typeExprHasTypeName(bf.variadic.type, bpErroredTypes) && ser(bf.variadic.type, be) !== ser(mf.variadic.type, ie)) {
       out.push(`可变参数的类型：.jni \`${printType(bf.variadic.type)}\`，.jn \`${printType(mf.variadic.type)}\``);
       structuralMismatch = true;
     }
   }
   // 返回类型与错误域（省略返回类型等同 void）
   const VOID = "void";
-  if (!typeHasErrored(bf.ret?.type, bpErroredTypes)) {
+  if (!typeExprHasTypeName(bf.ret?.type, bpErroredTypes)) {
     const bRet = bf.ret === null ? VOID : ser(bf.ret.type, be), mRet = mf.ret === null ? VOID : ser(mf.ret.type, ie);
     if (bRet !== mRet) {
       out.push(`返回类型：.jni \`${printRet(bf)}\`，.jn \`${printRet(mf)}\``);
       structuralMismatch = true;
     }
   }
-  if (!errSpecHasErrored(bf.ret?.error, bpErroredTypes)) {
+  if (!errorSpecHasTypeName(bf.ret?.error, bpErroredTypes)) {
     const bErr = errKey(bf.ret?.error ?? null, be), mErr = errKey(mf.ret?.error ?? null, ie);
     if (bErr !== mErr) {
       out.push(`错误域：.jni \`${printErr(bf.ret?.error ?? null)}\`，.jn \`${printErr(mf.ret?.error ?? null)}\``);

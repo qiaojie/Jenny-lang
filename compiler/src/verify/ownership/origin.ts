@@ -1078,11 +1078,17 @@ export function calleeKey(ctx: OwnershipCtx, call: Extract<BcExpr, { kind: "call
     }
     const ms = selectMethodSig(ctx.in.model, rt, c.name);
     if (ms !== null) {
+      const overrideKey = `${ms.ms.implId}#${c.name}`;
       if (ms.ms.viaDefault) {
+        // 设计卡 FC-R2-7：已收获该 impl 覆写摘要时绝不落回默认体；所属模块未洁净收获（无法证实 .jn 未覆写）时返回 null 回退保守 FlowContract
+        if (ctx.ledger.impls.has(overrideKey)) return overrideKey;
+        if (ms.ms.modKey !== undefined && ctx.in.unharvestedModKeys?.has(ms.ms.modKey) === true) {
+          return null;
+        }
         const bar = ms.ms.implId.indexOf("|");
         if (bar > 0) return `${ms.ms.implId.slice(0, bar)}.${c.name}`;
       }
-      return `${ms.ms.implId}#${c.name}`;
+      return overrideKey;
     }
     if (t.kind === "name") return `${t.name}.${c.name}`;
   }

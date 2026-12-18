@@ -24,6 +24,7 @@ import {
   evalConstExpr,
   fitConstIntVal,
   resolveConstHostAlias,
+  sameConstSourceFile,
   wrapConstInt as wrapConstIntNeutral,
   type ConstEvalEnv,
   type ConstEvalErr,
@@ -177,6 +178,7 @@ const emitConstEvalErr = (
   err: ConstEvalErr,
   emitDiag: boolean,
   forceE0355 = false,
+  deferUnresolvedFieldToTypeCheck = false,
 ): null => {
   if (!emitDiag) return null;
   if (err.errKind === "cycle") {
@@ -191,6 +193,10 @@ const emitConstEvalErr = (
   }
   if (err.errKind === "unresolved_query" && !err.isInsideConstFnOrBlock && !forceE0355) {
     // 非 const fn / const {} 直接常量里的 TypeQueryExpr 合法性交由 checkRulesAt 统一报 E0340（不抢报 E0344 遮盖 E0340）
+    return null;
+  }
+  if (err.errKind === "unresolved_field" && deferUnresolvedFieldToTypeCheck && !err.isInsideConstFnOrBlock && !forceE0355) {
+    // 非 const fn / const {} 的 ConstDecl 初值里访问不存在/私有字段或关联常量，交由 checkTopDecls 统一报 E0339（避免 K05 等叠报 E0344）
     return null;
   }
   const useE0355 =
@@ -252,13 +258,18 @@ function makeDeclConstEvalEnv(
       if (cpTy === undefined) return null;
       return { kind: "abstract", ty: scalarOfResolved(dc, cpTy) };
     },
-    lookupTopConst: (declKey, bareName) => {
+    lookupTopConst: (declKey, bareName, refSpan) => {
       const key = declKey !== undefined ? unameOfKey(declKey) : bareName;
-      const d =
-        dc.in.idx.constDecls.get(key) ??
-        dc.in.idx.constPrivateConsts.get(key) ??
-        (declKey !== undefined ? dc.in.idx.constPrivateConsts.get(declKey) : undefined);
-      return d !== undefined ? { cycleKey: key, decl: d } : null;
+      const pubDecl = dc.in.idx.constDecls.get(key);
+      if (pubDecl !== undefined) return { cycleKey: key, decl: pubDecl };
+      // 设计卡 FC-R2-8：.jn 私有常量仅允许由同一源文件中的 AST 表达式引用（含 const fn / 嵌套 const {} / 私有 invariant）
+      const privDecl =
+        (declKey !== undefined ? dc.in.idx.constPrivateConsts.get(declKey) : undefined) ??
+        dc.in.idx.constPrivateConsts.get(key);
+      if (privDecl !== undefined && sameConstSourceFile(refSpan, privDecl.span)) {
+        return { cycleKey: declKey ?? key, decl: privDecl };
+      }
+      return null;
     },
     resolveHostName: (target) => {
       const hostRaw =
@@ -267,7 +278,7 @@ function makeDeclConstEvalEnv(
       if (hostRaw === null) return null;
       return resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
     },
-    lookupAssocConst: (target, memberName) => {
+    lookupAssocConst: (target, memberName, refSpan) => {
       const hostRaw =
         hostNameOf(dc, target) ??
         (target.kind === "FieldExpr" && target.declKey !== undefined ? unameOfKey(target.declKey) : null);
@@ -284,7 +295,9 @@ function makeDeclConstEvalEnv(
         const host = resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
         const assocKey = `${host}.${memberName}`;
         const d = dc.in.idx.constPrivateConsts.get(assocKey);
-        return d !== undefined ? { cycleKey: assocKey, decl: d } : null;
+        if (d !== undefined && sameConstSourceFile(refSpan, d.span)) {
+          return { cycleKey: assocKey, decl: d };
+        }
       }
       return null;
     },
@@ -459,7 +472,7 @@ export function evalConstDecl(
   }
   const nextVisiting = new Set(visiting);
   nextVisiting.add(key);
-  const val = evalConstVal(dc, decl.value, expandTypeAlias(dc, decl.type), nextVisiting, new Map(), emitDiag);
+  const val = evalConstVal(dc, decl.value, expandTypeAlias(dc, decl.type), nextVisiting, new Map(), emitDiag, true);
   dc.cache.constValCache.set(key, val);
   if (val !== null) {
     commitConstVal(dc, decl, val);
@@ -486,6 +499,7 @@ export function evalConstVal(
   visiting: Set<string>,
   constParams: ReadonlyMap<string, TypeExpr>,
   emitDiag: boolean,
+  deferUnresolvedFieldToTypeCheck = false,
 ): ConstVal | null {
   // 对 `typeid<T>()` 保留原 E0344 UnresolvedConstArgError 精确文案与视角
   if (e.kind === "TypeQueryExpr" && e.op === "typeid") {
@@ -504,7 +518,7 @@ export function evalConstVal(
   const env = makeDeclConstEvalEnv(dc, visiting, constParams, false);
   const res = evalConstExpr(e, env, expandTypeAlias(dc, expected));
   if (res.kind === "err") {
-    return emitConstEvalErr(dc, res, emitDiag, false);
+    return emitConstEvalErr(dc, res, emitDiag, false, deferUnresolvedFieldToTypeCheck);
   }
   return res.val;
 }

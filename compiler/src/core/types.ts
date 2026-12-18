@@ -77,6 +77,8 @@ export interface MethodSig {
   readonly sig: FnSig;
   /** true = trait 默认体织入的提供者（选择时让位给非默认提供者，P-24 §10.8） */
   readonly viaDefault: boolean;
+  /** 该 impl 所在模块的包级模块键（供 FC-R2-7 判定未洁净收获依赖时回退保守 FlowContract） */
+  readonly modKey?: string;
 }
 
 /** 头名归一（R02 §1：64 位 isize→i64/usize→u64；32 位 isize→i32/usize→u32 目标别名） */

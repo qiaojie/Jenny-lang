@@ -1486,7 +1486,7 @@ function registerSig(
   bctx: BorrowCfgBuildCtx, fn: FnDecl,
   owner: string | null,
   selfTy: CoreType | null,
-  implCtx: { readonly implId: string; readonly target: CoreType; readonly implTps: readonly string[] } | null,
+  implCtx: { readonly implId: string; readonly target: CoreType; readonly implTps: readonly string[]; readonly modKey?: string } | null,
   viaDefault: boolean,
   tab: SigTables,
   freeKey: string | null = null,
@@ -1517,7 +1517,16 @@ function registerSig(
       ...(fn.isAsync === true ? { isAsync: true } : {}),
     };
     if (implCtx !== null && owner !== null) {
-      const ms: MethodSig = { implId: implCtx.implId, owner, member: fn.name, target: implCtx.target, implTps: implCtx.implTps, sig, viaDefault };
+      const ms: MethodSig = {
+        implId: implCtx.implId,
+        owner,
+        member: fn.name,
+        target: implCtx.target,
+        implTps: implCtx.implTps,
+        sig,
+        viaDefault,
+        ...(implCtx.modKey !== undefined ? { modKey: implCtx.modKey } : {}),
+      };
       pushBucket(tab.methodSigs, `${owner}.${fn.name}`, ms);
       const opSym = operatorOf(fn, traitMember);
       if (opSym !== null) pushBucket(tab.operators, `${owner}.${opSym}.${params.length}`, ms);
@@ -1654,7 +1663,7 @@ export function buildBorrowCfg(
   const tab: SigTables = { sigs, methodSigs, operators, userDrop };
   const fns: BcFn[] = [];
   // P-24：impl 实体表（trait impl 默认织入与固有覆盖判定用）
-  const implDecls: { d: ImplDecl; owner: string; target: CoreType; implTps: string[]; implId: string }[] = [];
+  const implDecls: { d: ImplDecl; owner: string; target: CoreType; implTps: string[]; implId: string; modKey: string }[] = [];
   const traitDecls = new Map<string, TraitDecl>();
   for (const mod of [...externalDecls, file]) {
     for (const item of mod.items) {
@@ -1773,11 +1782,12 @@ export function buildBorrowCfg(
           const implTps = item.typeParams.map((tp) => tp.name);
           const traitName = item.forType !== null ? nomName(item.target) : null;
           const implId = implIdFor(item);
-          implDecls.push({ d: item, owner, target, implTps, implId });
+          const implModKey = modKeyIn(mod, headKey);
+          implDecls.push({ d: item, owner, target, implTps, implId, modKey: implModKey });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           const selfAst = resolveImplTargetType(item, bctx.typeAliases);
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(bctx, m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
+            if (m.kind === "FnDecl") registerSig(bctx, m, owner, target, { implId, target, implTps, modKey: implModKey }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
           }
           break;
         }
@@ -1807,7 +1817,7 @@ export function buildBorrowCfg(
           matchCorePattern(h.target, new Set(h.implTps), ie.target, new Map(), bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8) !== null,
       );
       if (covered) continue;
-      registerSig(bctx, tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, bctx.typeAliases), nomName(ie.d.target));
+      registerSig(bctx, tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps, modKey: ie.modKey }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, bctx.typeAliases), nomName(ie.d.target));
     }
   }
   const assocBounds = new Map<string, readonly string[]>();

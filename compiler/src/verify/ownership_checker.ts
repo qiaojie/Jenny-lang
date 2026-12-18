@@ -32,8 +32,9 @@ export function checkOwnership(
   model: BcModule,
   externalImpls?: ReadonlyMap<string, FlowImpl>,
   opts?: RunOwnershipOptions,
+  unharvestedModKeys?: ReadonlySet<string>,
 ): OwnershipReport {
-  const ctx = createOwnershipCtx(model, externalImpls);
+  const ctx = createOwnershipCtx(model, externalImpls, unharvestedModKeys);
   runOwnership(ctx, opts);
   return {
     diagnostics: ctx.ledger.diagnostics,

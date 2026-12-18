@@ -370,17 +370,10 @@ export function checkTraitImpl(
       ) === true;
     // P-24/R8：Type 自身方法兜底按实体级目标匹配（`impl<T> W<T>` 的方法覆盖 `impl A for W<i32>`）；
     // P-06 v2.2：@builtin(builtin_default) 成员禁止由固有同名方法覆盖（由 E0317 重叠检验统一拦截，不叠报 E0511）；
-    // R2a F4：配对 trait impl 按 .jni 一侧声明的方法完整性核对（`d.bpDeclaredFnNames`），.jni 漏列仅写在 .jn 的必需方法仍须报 E0511
+    // 设计卡 FC-R2-1（根治 G1）：完整性检查已由架构不变量 B（纯 .jni 隔离遍）独立负责；主遍对合并后 d.members 中全部实际存在的方法
+    // （无论 .jni 是否显式列出、无论 trait 是否有默认体或 @builtin(builtin_default)）一律执行 sigCompat 与里氏契约检查
     const inherentCand = isBuiltinDefault ? undefined : (inherentProviderFor(idx, mem.name, d.forType!) ?? undefined);
-    const validInherentCand =
-      inherentCand !== undefined && (d.bpDeclaredFnNames === undefined || inherentCand.vis === "pub" || inherentCand.vis === "pkg")
-        ? inherentCand
-        : undefined;
-    const cand = d.members.find((m): m is FnDecl =>
-      m.kind === "FnDecl" &&
-      m.name === mem.name &&
-      (d.bpDeclaredFnNames === undefined || d.bpDeclaredFnNames.has(m.name)),
-    ) ?? validInherentCand;
+    const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name) ?? inherentCand;
     if (cand === undefined && (delegated || mem.body !== null || isBuiltinDefault)) continue; // delegate 合成 / trait 默认体 / @builtin(builtin_default) 兜底：不强制覆盖
     if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!, idx)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);
@@ -657,7 +650,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       // P-24：impl 实体提前取——重复判定按结构目标（`impl Tr for Vec<i64>`/`Vec<u8>` 不同实体）
       const me = dc.in.idx.implEntities.find((x) => x.decl === d);
       const implKey = me !== undefined ? implIdOf(me) : ownerName;
-      if (d.forType !== null && d.bpTargetUnresolved !== true) {
+      if (d.forType !== null && d.bpTargetUnresolved !== true && d.bpHeadUnresolved !== true) {
         const trName = nomName(d.target);
         const traitImplKey = `tr|${implKey}`;
         if (seenTraitImpls.has(traitImplKey)) {

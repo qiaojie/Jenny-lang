@@ -13,10 +13,10 @@ import {
   declKeyOf,
   moduleKeyOf,
   NON_CHILD_KEYS,
+  typeExprHasTypeName,
   type ImplDecl as CoreImplDecl,
   type ModuleFile as CoreModuleFile,
   type TypeAliasDecl as CoreTypeAliasDecl,
-  type TypeExpr as CoreTypeExpr,
   type TypeName as CoreTypeName,
 } from "../core/ast.ts";
 import { coreOf } from "../core/lower.ts";
@@ -52,34 +52,6 @@ export interface FnFact {
   readonly mutSelf: boolean;
   readonly mutatesField: boolean;
   readonly span: SourceSpan;
-}
-
-function coreTypeHasErrored(t: CoreTypeExpr | null | undefined, errored: ReadonlySet<CoreTypeName> | undefined): boolean {
-  if (t === null || t === undefined || errored === undefined || errored.size === 0) return false;
-  switch (t.kind) {
-    case "TypeName":
-      if (errored.has(t)) return true;
-      for (const sa of t.segArgs) {
-        for (const a of sa) if (coreTypeHasErrored(a, errored)) return true;
-      }
-      return false;
-    case "TypeNullable":
-    case "TypeRef":
-      return coreTypeHasErrored(t.inner, errored);
-    case "TypeArray":
-    case "TypeSlice":
-      return coreTypeHasErrored(t.elem, errored);
-    case "TypeDyn":
-      return coreTypeHasErrored(t.target, errored);
-    case "TypeTuple":
-      return t.items.some((x) => coreTypeHasErrored(x, errored));
-    case "TypeFn":
-      return t.params.some((p) => coreTypeHasErrored(p, errored)) || coreTypeHasErrored(t.ret.type, errored);
-    case "TypeResult":
-      return coreTypeHasErrored(t.ok, errored);
-    case "TypeConstArg":
-      return false;
-  }
 }
 
 function traitDeclIdentity(modKey: string, traitName: string): string {
@@ -186,7 +158,7 @@ export function indexFns(
       const traitDeclKey = isTraitImpl && coreImpl !== null ? traitTargetIdentity(coreImpl.target, keyFn) : null;
       const hasErroredImplType =
         coreImpl !== null &&
-        (coreTypeHasErrored(coreImpl.target, erroredTypes) || coreTypeHasErrored(coreImpl.forType, erroredTypes));
+        (typeExprHasTypeName(coreImpl.target, erroredTypes) || typeExprHasTypeName(coreImpl.forType, erroredTypes));
       for (const m of item.members) {
         if (m.kind === "FnDecl") out.push(factOf(m, owner, displayOwner, false, isTraitImpl, traitDeclKey, hasErroredImplType));
       }

@@ -8,12 +8,12 @@
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
-import { pkgModKeyOf, stampModuleIdentity, STD_PKG_ID } from "../core/ast.ts";
+import { cloneCoreFileForCheck, pkgModKeyOf, stampModuleIdentity, STD_PKG_ID } from "../core/ast.ts";
 import type { CallInst, FnDecl as CoreFnDecl, ImplDecl as CoreImplDecl, ModuleFile as CoreModuleFile, TopDecl as CoreTopDecl } from "../core/ast.ts";
 import { NON_CHILD_KEYS, withStampRollback } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
-import { pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
+import { externalViewOf, pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
 import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import { checkOwnership, type FlowImpl, type FnDropFacts } from "../verify/ownership_checker.ts";
 import { skipMark, skipRollback } from "../verify/skip_audit.ts";
@@ -139,6 +139,7 @@ export function checkModuleReport(
   let core: CoreModuleFile = rawCore;
   let coreBps: readonly CoreModuleFile[] = rawCoreBps;
   let synthCanonical: CanonicalModule | undefined;
+  let synthBpCore: CoreModuleFile | null = null;
   const synthBpPrivateDiags: SemaDiagnostic[] = [];
   if (pkg === null && rawCoreBps.length > 0 && file.span.file.endsWith(".jn")) {
     for (const bp of blueprints) {
@@ -162,6 +163,7 @@ export function checkModuleReport(
       parseWarnings: [],
     });
     const bpCore = bpDecl.bpFile;
+    synthBpCore = bpCore;
     if (rawCore.pkgModKey === undefined) stampModuleIdentity(rawCore, "", synthModKey);
     const bpRes = resolveModule(bpCore, [], [], undefined, false);
     resolveModule(rawCore, [pairedBpForImpl(bpCore, rawCore)], [], undefined, true, false);
@@ -222,18 +224,20 @@ export function checkModuleReport(
       }
     }
   }
-  for (const dep of depMods) externalDecls.push(coreOf(dep.file));
+  // 架构不变量 A（方案 A1，设计卡 FC-R2-3）：下游模块一律消费依赖的只读对外投影 externalViewOf(dep)
+  for (const dep of depMods) externalDecls.push(externalViewOf(dep));
   const allExternalDecls = [...coreBps, ...externalDecls];
   // 名字解析的“蓝图可用”范围是包里全部已装载的模块（含还没导入的，如 `import std.nope` 时的 `std` 各模块），不止入口导入闭包；
   // decl_check 的声明索引仍只用导入闭包（externalDecls）
-  const loadedModules = pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m) => coreOf(m.file)) : [];
+  const loadedModules = pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map(externalViewOf) : [];
   // 包作用域：导入路径只在调用方包自己的名字空间里解析（本包模块、本包 [dependencies] 的别名、内置 std）
   const scope = pkg !== null ? scopeForPkg(pkg) : undefined;
-  // 依赖模块的流摘要用与被检单元相同的名字表文件集，同名异源声明的唯一名在两处一致，摘要的键才不串
+  // 依赖模块的流摘要与入口定型共用同一份名字表文件集（核对补充 #10），同名异源声明的唯一名在两处一致，摘要的键才不串
   const nameFiles = [core, ...allExternalDecls];
   const pkgLabels = pkg !== null ? pkgLabelsFor(pkg) : undefined;
   // 类型身份（S2.1b-4 D56，设计 §4.4；D72 前置）：先对包内全部模块写类型身份，确保依赖实现定型时所引用的跨模块声明均已带 declKey
   const pkgUnstamped = pkg !== null ? stampPackage(pkg) : [];
+  // 保留完整 canonical.core 全集供 checkMissingEnsures 消费（核对补充 #3）
   const allPkgCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
   const hasTraitDefaultBody = (f: CoreModuleFile): boolean =>
     f.items.some((it) => it.kind === "TraitDecl" && it.members.some((m) => m.kind === "FnDecl" && m.body !== null));
@@ -247,12 +251,22 @@ export function checkModuleReport(
   // 入口模块的事实来自主遍与本模块蓝图默认体那一遍（被检文件另解析的物理坐标语法树），按位置键对到包内入口语法树（§10.2 v2 修订）
   const entryFacts: FnDropFacts[] = [];
   const harvested: LoadedModule[] = [];
+  // 设计卡 FC-R2-7（核对补充 #5）：仅记录存在 .jn 实现体但未洁净收获 FlowImpl 的依赖模块键（纯 .jni 模块、内建与 std 纯蓝图不入此集）
+  const unharvestedModKeys = new Set<string>();
   for (const dep of depMods) {
-    if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) continue;
+    const depHasImpl = dep.implFile !== null && dep.implFile !== undefined;
+    if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) {
+      if (depHasImpl) unharvestedModKeys.add(dep.pkgModKey);
+      continue;
+    }
+    if (depHasImpl && dep.canonical !== undefined && !dep.canonical.pairClean) {
+      unharvestedModKeys.add(dep.pkgModKey);
+    }
     harvested.push(dep);
-    const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
+    const depSubMods = collectImportedModules(pkg!, dep).map(externalViewOf);
     const depImplFilter = buildVisibleImplFilter(pkg!, dep);
-    const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
+    // 核对补充 #3：按 LoadedModule 身份排除模块自身，防止 externalView !== coreOf(dep.file) 把自身对外视图装入 depLoaded
+    const depLoaded = pkg!.modules.filter((x) => x !== dep).map(externalViewOf);
     if (dep.canonical !== undefined) {
       // R2a：依赖模块统一基于 `CanonicalModule.core` 单遍定型并收集 FlowImpl / dropFacts；
       // 跳过无默认体的纯抽象 TraitDecl 契约检查（其 `self` 仍为抽象 `Self`，避免依赖模块向调用方泄漏 E34 skip），
@@ -342,9 +356,9 @@ export function checkModuleReport(
       const runImpl = implCore !== null;
       const runBp = bpRaw !== null && hasTraitDefaultBody(bpRaw);
       if (!runImpl && !runBp) continue;
-      const subMods = collectImportedModules(pkg, m).map((x) => coreOf(x.file));
+      const subMods = collectImportedModules(pkg, m).map(externalViewOf);
       const mImplFilter = buildVisibleImplFilter(pkg, m);
-      const loaded = allPkgCores.filter((f) => f !== coreOf(m.file));
+      const loaded = pkg.modules.filter((x) => x !== m).map(externalViewOf);
       const mark = skipMark();
       let reported = false;
       // 名字解析写下的身份戳在本遍结束时恢复（见 withStampRollback）：补齐遍对包内语法树不留身份副作用
@@ -396,7 +410,9 @@ export function checkModuleReport(
   // S3-Spin-3：收集跨模块依赖 .jn 实现体（含当前配对入口的 .jn 实现体，供 .jni 中的 pub const = f(...) 查找 const fn 体）
   const constFnImplFiles: CoreModuleFile[] = [];
   for (const dep of depMods) {
-    if (dep.implFile !== null && dep.implFile !== undefined) {
+    if (dep.canonical !== undefined && dep.implFile != null) {
+      constFnImplFiles.push(dep.canonical.core);
+    } else if (dep.implFile !== null && dep.implFile !== undefined) {
       constFnImplFiles.push(coreOf(dep.implFile));
     }
   }
@@ -405,10 +421,60 @@ export function checkModuleReport(
     if (entryImpl !== core && !constFnImplFiles.includes(entryImpl)) {
       constFnImplFiles.push(entryImpl);
     }
+  } else if (synthCanonical !== undefined && rawCore !== core && !constFnImplFiles.includes(rawCore)) {
+    constFnImplFiles.push(rawCore);
+  }
+  // 架构不变量 B（设计卡 FC-R2-2 / FC-R2-4）：对配对模块在纯结构隔离副本 bpClone 上运行单点纯 .jni 自足声明检查遍，
+  // 统一拦截 .jni 全部表达式位对 .jn 私有成员/常量/方法/私有 trait 的越权访问（G2）及 .jni 侧 trait impl 完整性（F4/J41/J42），
+  // 绝不写回 GlobalDeclTable 的 bpFile，绝不与 canonical.core 共享任何 AST 节点
+  const bpSourceCore: CoreModuleFile | null =
+    pkg !== null &&
+    pkg.entry !== null &&
+    pkg.entry.canonical !== undefined &&
+    core === pkg.entry.canonical.core &&
+    pkg.entry.bpFile != null &&
+    pkg.entry.implFile != null
+      ? coreOf(pkg.entry.bpFile)
+      : synthBpCore;
+  const bpSelfCheckDiags: SemaDiagnostic[] = [];
+  if (bpSourceCore !== null) {
+    const bpClone = cloneCoreFileForCheck(bpSourceCore);
+    const bpMark = skipMark();
+    try {
+      const bpSelfRes = resolveModule(bpClone, [], loadedModules, scope, false);
+      const bpSelfDecl = checkDeclRulesWithIndex(
+        bpClone,
+        externalDecls,
+        fileStem,
+        bpSelfRes.diagnostics,
+        bpSelfRes.declRefs,
+        pkgLabels,
+        [bpClone, ...externalDecls],
+        allowVnext,
+        entryImplFilter,
+        effectivePtrBytes,
+        constFnImplFiles,
+      );
+      bpSelfCheckDiags.push(...bpSelfDecl.diagnostics);
+    } finally {
+      skipRollback(bpMark);
+    }
   }
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
-  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolvedDiagsDedup, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes, constFnImplFiles);
-  const declDiags = declRes.diagnostics;
+  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolvedDiagsDedup, resolved.declRefs, pkgLabels, nameFiles, allowVnext, entryImplFilter, effectivePtrBytes, constFnImplFiles);
+  const declDiags: SemaDiagnostic[] = [...declRes.diagnostics];
+  if (bpSelfCheckDiags.length > 0) {
+    const seenDeclDiagKeys = new Set<string>(
+      [...resolvedDiagsDedup, ...declDiags].map((d) => `${d.code}@${resolvePath(d.span.file)}:${d.span.startLine}:${d.span.startCol}`),
+    );
+    for (const d of bpSelfCheckDiags) {
+      const k = `${d.code}@${resolvePath(d.span.file)}:${d.span.startLine}:${d.span.startCol}`;
+      if (!seenDeclDiagKeys.has(k)) {
+        seenDeclDiagKeys.add(k);
+        declDiags.push(d);
+      }
+    }
+  }
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
@@ -434,7 +500,12 @@ export function checkModuleReport(
     }
     assertTyCoverage(core, resolved.opaque, typeNames);
   }
-  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx, entryImplFilter), externalImpls);
+  const ownership = checkOwnership(
+    buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx, entryImplFilter),
+    externalImpls,
+    undefined,
+    unharvestedModKeys,
+  );
   entryFacts.push(...ownership.dropFacts);
   // 被检文件自身有错误时，入口模块的事实可能不全：按 reported 归类（FC-2 / FC-3）；命中门禁的入口本遍已报门禁错误，同样按 reported，
   // 只有放开 vNext 检查时（门禁不报）才按 gated
