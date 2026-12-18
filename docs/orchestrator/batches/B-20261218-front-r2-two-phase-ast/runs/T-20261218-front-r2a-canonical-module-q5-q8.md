@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：bb4061df
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 13h41m（Agent 9h54m + 测试 3h46m）；消耗：agy 7.45M · claude 23.79M ($31.41)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：38d18829
+- 当前阶段：PREFLIGHT（主控预检）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 14h52m（Agent 10h49m + 测试 4h2m）；消耗：agy 7.93M · claude 23.79M ($31.41)
 
 ## 状态迁移
 
@@ -38,11 +38,12 @@
 | 2026-12-19 01:34:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
 | 2026-12-19 02:28:37 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q4.md |
 | 2026-12-19 02:35:17 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-19 03:46:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3e13a4e7 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 4m43s · regress 11m42s · regress --catalog 0s；合计 16m25s
-- verify：通过 @f0d9f4cb（第 4 次，985.1s；regress 52/52）
+- 自检分步耗时：preflight 5m4s · regress 11m32s · regress --catalog 0s；合计 16m36s
+- verify：通过 @41bfac0a（第 1 次，996.4s；regress 52/52）
 - 预检分步耗时：preflight 17s · regress 11m29s · regress --catalog 0s；合计 11m47s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -74,6 +75,9 @@
 - 顺手根治基线既有台账 D350（跨包同名 trait 方法与契约分派错位），h02/h02b 与 X01～X05 已锁入常驻双端回归，D350 已更新为待验收并追加“已修，待独立验收”轨迹（关闭与严重等级留待独立验收与用户定）。
 - 200 格验收探针中同包 R04 随 Q3=A 回到与基线一致的通过（相对未改动的只读冻标 E0511 为核对答复 #1 批准的预期差异 1 格，跨包 R04_xpkg 已锁死 E0511），S02 双端实测均返回 5，待验收期由验收线同步 cases.jnp。
 - R03 §1.5 IT-4 已按 Q3=A 仅增补模块私有固有方法跨包不充当提供者与按已解析 impl 派发一句明文；D521/D522/D523/D525 与 R2b/R2c 过渡清理按原边界留待后续单。
+- D350 残留跨包私有 @operator("==") 已彻底根治并补充台账轨迹，T47、T15 及同程序内外并存均双端通过并锁入常驻回归，待独立验收复核关闭。
+- 构建 (E, S, M) 全量包组合覆盖矩阵时顺手根治 (B, A, A) 下 C99 泛型约束调用覆写查找缺陷：mono.ts#enqueueForTraitHit 将合法固有覆盖写入 coveredTraitMethods 供 c99/emit_call.ts 直查，避免回退调用方 callerModKey。
+- 规范缺口 G-66（跨包 pkg 固有方法是否算提供者）仍待用户裁定、不阻塞本单；D521/D522/D523/D525/D526/D527 等基线既有台账及 R2b/R2c 过渡清理按原边界留待后续单。
 
 ## 流程摩擦
 
