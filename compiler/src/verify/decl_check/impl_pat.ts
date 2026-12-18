@@ -40,6 +40,17 @@ export type ImplPat =
       readonly ret: ImplPat | null;
       readonly retError: string | null;
     }
+  | {
+      readonly k: "dyn";
+      readonly mutable: boolean;
+      readonly trait: string;
+      readonly args: readonly ImplPatArg[];
+    }
+  | {
+      readonly k: "res";
+      readonly ok: ImplPat;
+      readonly err: string;
+    }
   | { readonly k: "oth"; readonly s: string };
 
 export interface ImplEntity {
@@ -76,6 +87,8 @@ export function patVarsOf(p: ImplPat | ImplPatArg, acc: Set<string> = new Set())
   else if (p.k === "tup") for (const a of p.items) patVarsOf(a, acc);
   else if (p.k === "nul" || p.k === "ref") patVarsOf(p.inner, acc);
   else if (p.k === "fn") { for (const a of p.params) patVarsOf(a, acc); if (p.ret !== null) patVarsOf(p.ret, acc); }
+  else if (p.k === "dyn") for (const a of p.args) patVarsOf(a, acc);
+  else if (p.k === "res") patVarsOf(p.ok, acc);
   return acc;
 }
 
@@ -160,6 +173,14 @@ export function patOfType(
     }
     return false;
   };
+  const patOfArgs = (args: readonly TypeExpr[]): readonly ImplPatArg[] =>
+    args.map((a) => {
+      if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt);
+      const ck = constKeyOf(a, tpNames, evalConstInt);
+      // 常量位的未声明名同样是 IT-1(b) 违例（已声明形参走 bind，已知常量名不算）
+      if (!ck.bind && known !== undefined && a.expr.kind === "IdentExpr" && !known(a.expr.name) && !ck.s.startsWith("#")) implicitOut?.add(a.expr.name);
+      return { k: "c", ...ck };
+    });
   switch (x.kind) {
     case "TypeName": {
       const n = nomName(x);
@@ -167,13 +188,7 @@ export function patOfType(
       if (args.length === 0 && asVar(n)) return { k: "p", name: n };
       return {
         k: "t", name: normHead(n, ptrBytes),
-        args: args.map((a) => {
-          if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt);
-          const ck = constKeyOf(a, tpNames, evalConstInt);
-          // 常量位的未声明名同样是 IT-1(b) 违例（已声明形参走 bind，已知常量名不算）
-          if (!ck.bind && known !== undefined && a.expr.kind === "IdentExpr" && !known(a.expr.name) && !ck.s.startsWith("#")) implicitOut?.add(a.expr.name);
-          return { k: "c", ...ck };
-        }),
+        args: patOfArgs(args),
       };
     }
     case "TypeArray": {
@@ -206,6 +221,19 @@ export function patOfType(
         ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) : null,
         retError: x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null,
       };
+    case "TypeDyn":
+      return {
+        k: "dyn",
+        mutable: x.mode === "mut",
+        trait: nomName(x.target),
+        args: patOfArgs(lastTypeArgs(x.target)),
+      };
+    case "TypeResult":
+      return {
+        k: "res",
+        ok: patOfType(x.ok, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt),
+        err: canonicalErrorSpecKey(x.error, aliases) ?? "AnyError",
+      };
     default:
       return { k: "oth", s: keyOf(x) };
   }
@@ -237,6 +265,12 @@ export function serPat(p: ImplPat | ImplPatArg): string {
       const retStr = p.ret !== null ? (p.ret.k === "fn" ? `(${serPat(p.ret)})` : serPat(p.ret)) : "void";
       return `fn(${ps})->${retStr}${formatFnErrorSuffix(p.retError)}`;
     }
+    case "dyn": {
+      const head = `${p.mutable ? "mut " : ""}dyn ${p.trait}`;
+      return p.args.length === 0 ? head : `${head}<${p.args.map(serPat).join(",")}>`;
+    }
+    case "res":
+      return `${serPat(p.ok)}${formatFnErrorSuffix(p.err)}`;
     case "oth": return `~${p.s}`;
   }
 }
@@ -258,42 +292,44 @@ export function matchPat(
     env.set(pat.name, x);
     return true;
   }
+  const matchPatArgs = (pArgs: readonly ImplPatArg[], xs: readonly TypeExpr[]): boolean => {
+    if (xs.length !== pArgs.length) return false;
+    for (let i = 0; i < pArgs.length; i++) {
+      const pa = pArgs[i]!, xa = xs[i]!;
+      if (pa.k === "c") {
+        if (pa.bind) {
+          const prevC = env.get(pa.s);
+          if (prevC !== undefined) {
+            const pk = constKeyOf(prevC, new Set(), evalConstInt);
+            const xk = constKeyOf(xa, new Set(), evalConstInt);
+            if (pk.s !== xk.s) return false;
+            continue;
+          }
+          env.set(pa.s, xa);
+          continue;
+        }
+        const k = constKeyOf(xa, new Set(), evalConstInt);
+        if (k.s !== pa.s || k.bind) return false;
+        continue;
+      }
+      if (pa.k === "p") {
+        const prev = env.get(pa.name);
+        if (prev !== undefined) {
+          if (!structuralTypeEqForMatch(prev, xa, { targetPtrBytes: ptrBytes, typeAliases: aliases, evalConstInt })) return false;
+          continue;
+        }
+        env.set(pa.name, xa);
+        continue;
+      }
+      if (!matchPat(pa, xa, env, tpNames, aliases, ptrBytes, evalConstInt)) return false;
+    }
+    return true;
+  };
   switch (pat.k) {
     case "t": {
       if (x.kind !== "TypeName" || isConcreteAssocProj(x) || isAbstractAssocProj(x)) return false;
       if (normHead(nomName(x), ptrBytes) !== pat.name) return false;
-      const xs = lastTypeArgs(x);
-      if (xs.length !== pat.args.length) return false;
-      for (let i = 0; i < pat.args.length; i++) {
-        const pa = pat.args[i]!, xa = xs[i]!;
-        if (pa.k === "c") {
-          if (pa.bind) {
-            const prevC = env.get(pa.s);
-            if (prevC !== undefined) {
-              const pk = constKeyOf(prevC, new Set(), evalConstInt);
-              const xk = constKeyOf(xa, new Set(), evalConstInt);
-              if (pk.s !== xk.s) return false;
-              continue;
-            }
-            env.set(pa.s, xa);
-            continue;
-          }
-          const k = constKeyOf(xa, new Set(), evalConstInt);
-          if (k.s !== pa.s || k.bind) return false;
-          continue;
-        }
-        if (pa.k === "p") {
-          const prev = env.get(pa.name);
-          if (prev !== undefined) {
-            if (!structuralTypeEqForMatch(prev, xa, { targetPtrBytes: ptrBytes, typeAliases: aliases, evalConstInt })) return false;
-            continue;
-          }
-          env.set(pa.name, xa);
-          continue;
-        }
-        if (!matchPat(pa, xa, env, tpNames, aliases, ptrBytes, evalConstInt)) return false;
-      }
-      return true;
+      return matchPatArgs(pat.args, lastTypeArgs(x));
     }
     case "arr": {
       if (x.kind !== "TypeArray") return false;
@@ -319,6 +355,16 @@ export function matchPat(
       if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes, evalConstInt))) return false;
       if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases, ptrBytes, evalConstInt);
       return true;
+    }
+    case "dyn": {
+      if (x.kind !== "TypeDyn") return false;
+      if ((x.mode === "mut") !== pat.mutable || nomName(x.target) !== pat.trait) return false;
+      return matchPatArgs(pat.args, lastTypeArgs(x.target));
+    }
+    case "res": {
+      if (x.kind !== "TypeResult") return false;
+      const xErr = canonicalErrorSpecKey(x.error, aliases) ?? "AnyError";
+      return pat.err === xErr && matchPat(pat.ok, x.ok, env, tpNames, aliases, ptrBytes, evalConstInt);
     }
     default:
       return keyOf(x) === pat.s;
@@ -373,6 +419,17 @@ export function unifyPat(
         a.retError === bb.retError &&
         a.params.every((x, i) => unifyPat(x, bb.params[i]!, env)) &&
         (a.ret === null || bb.ret === null || unifyPat(a.ret, bb.ret, env));
+    }
+    case "dyn": {
+      const bb = b as Extract<ImplPat, { k: "dyn" }>;
+      return a.mutable === bb.mutable &&
+        a.trait === bb.trait &&
+        a.args.length === bb.args.length &&
+        a.args.every((x, i) => unifyPat(x, bb.args[i]!, env));
+    }
+    case "res": {
+      const bb = b as Extract<ImplPat, { k: "res" }>;
+      return a.err === bb.err && unifyPat(a.ok, bb.ok, env);
     }
     default: return a.k === "oth" && b.k === "oth" && a.s === b.s;
   }

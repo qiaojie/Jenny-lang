@@ -32,6 +32,8 @@ import { runD491ConstRecvMethodTests } from "../c99/d491_const_recv_method_tests
 import { runD494AliasHeadArgsTests } from "../c99/d494_alias_head_args_tests.ts";
 import { runD495FnTypeImplOverlapTests } from "../c99/d495_fn_type_impl_overlap_tests.ts";
 import { runD496TraitConstParamRebindTests } from "../c99/d496_trait_const_param_rebind_tests.ts";
+import { runD512JrtRpatSliceDynTests } from "../c99/d512_jrt_rpat_slice_dyn_tests.ts";
+import { runD516TraitContractConstShadowTests } from "../c99/d516_trait_contract_const_shadow_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1809,6 +1811,24 @@ fn main() -> i64 { return inf(1) }
   runTest("T26 D496 Trait 继承契约补齐常量泛型形参按位置重绑定（改名/互换/Trait 级多引/捕获规避/保型，双端 + 32 位，10 项全绿）", () => {
     const summary = runD496TraitConstParamRebindTests(true);
     assert.equal(summary.failed, 0, `d496_trait_const_param_rebind_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T27：D512 jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性、dyn 目标及剩余 any 审计（10 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T27 D512 jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性、dyn 目标及剩余 any/oth 审计（正逆序/跨模块/泛型/契约，双端 10 项全绿）", () => {
+    const summary = runD512JrtRpatSliceDynTests(true);
+    assert.equal(summary.failed, 0, `d512_jrt_rpat_slice_dyn_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T28：D516 双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量（9 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T28 D516 双后端带 declKey 的 IdentExpr 优先按声明身份求值（F01-F04/B01/ensures/同根函数与关联常量/反向遮蔽锁，双端 9 项全绿）", () => {
+    const summary = runD516TraitContractConstShadowTests(true);
+    assert.equal(summary.failed, 0, `d516_trait_contract_const_shadow_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

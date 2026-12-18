@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
+import { armValue, declKeyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
@@ -231,6 +231,22 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
       return JSON.stringify({ kind: "TypeNullable", inner: h() });
     case "TypeRef":
       return JSON.stringify({ kind: "TypeRef", ctor: r.ctor, params: r.params, inner: h() });
+    case "TypeDyn": {
+      const targs = lastTypeArgs(r.target);
+      return JSON.stringify({
+        kind: "TypeDyn",
+        mode: r.mode,
+        target: { kind: "TypeName", path: [nm ?? nomName(r.target)], segArgs: [targs.map(() => h())] },
+      });
+    }
+    case "TypeResult": {
+      const normErr = r.error.kind === "ErrorAny"
+        ? { kind: "ErrorAny" }
+        : r.error.kind === "ErrorSingle"
+          ? { kind: "ErrorSingle", target: { kind: "TypeName", path: [nomName(r.error.target)], segArgs: [[]] } }
+          : { kind: "ErrorUnion", targets: r.error.targets.map((et) => ({ kind: "TypeName", path: [nomName(et)], segArgs: [[]] })) };
+      return JSON.stringify({ kind: "TypeResult", ok: h(), error: normErr });
+    }
     default:
       return JSON.stringify(strip(r));
   }
@@ -340,6 +356,30 @@ export function fnDictHead(
 }
 
 /**
+ * 引用构造器类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("ref").c`）中的单一规范编码入口：
+ * 保留 `params` 修饰（`handle` vs `handle(own)`、`arena` vs `arena(mut)`、`gc` vs `gc(weak)`、`borrow` vs `borrow(mut)`）。
+ */
+export function refDictHead(ctor: string, params: readonly string[]): string {
+  return ctor === "heap" ? "heap" : params.length > 0 ? `${ctor}(${params.join(",")})` : ctor;
+}
+
+/**
+ * Trait 对象类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("dyn").h`）中的单一规范编码入口：
+ * 区分可变模态（`dyn <trait>` vs `mut dyn <trait>`），trait 名须为跨模块唯一名（`nomName`）。
+ */
+export function dynDictHead(mutable: boolean, traitName: string): string {
+  return `${mutable ? "mut " : ""}dyn ${traitName}`;
+}
+
+/**
+ * 结果类型在 jrt 字典头（`TypeDict.head`）与运行期模式（`RPat("res").h`）中的单一规范编码入口：
+ * 精确保留规范化错误域（`Result!<canonicalErrorSpecKey>`），杜绝 ErrorUnion 退化为 AnyError。
+ */
+export function resDictHead(errKey: string): string {
+  return `Result!${errKey}`;
+}
+
+/**
  * 后端侧计算类型在 jrt TypeDict.name 中的字典名（与 dictCode + jrt.dictOfInst / dictOfArr 同构；
  * M2：这是 jrt 字典命名规则的平行定义，由 tests/runtime/exec_tests.ts 逐形态单元测试守着不漂移）。
  */
@@ -369,7 +409,7 @@ export function tsDictKeyOf(
     case "TypeArray":
       return `[${evalArrLen(r)}]${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}`;
     case "TypeSlice":
-      return `[]<${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}>`;
+      return `${r.mutable === true ? "mut []" : "[]"}<${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}>`;
     case "TypeTuple":
       return `tup<${r.items.map((i) => tsDictKeyOf(i, resolveName, evalArrLen, evalConst)).join(",")}>`;
     case "TypeFn": {
@@ -389,14 +429,29 @@ export function tsDictKeyOf(
     }
     case "TypeNullable":
       return `T?<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
-    case "TypeDyn":
-      return `dyn ${nomName(r.target)}`;
+    case "TypeDyn": {
+      const head = dynDictHead(r.mode === "mut", resolveName(nomName(r.target)));
+      const targs = lastTypeArgs(r.target);
+      return targs.length === 0
+        ? head
+        : `${head}<${targs.map((a) => tsDictKeyOf(a, resolveName, evalArrLen, evalConst)).join(",")}>`;
+    }
+    case "TypeResult": {
+      let errKey = "AnyError";
+      if (r.error.kind === "ErrorSingle") {
+        const k = resolveName(nomName(r.error.target));
+        errKey = k === "AnyError" ? "AnyError" : k;
+      } else if (r.error.kind === "ErrorUnion") {
+        errKey = Array.from(new Set(r.error.targets.map((x) => resolveName(nomName(x))))).sort().join("|");
+      }
+      return `${resDictHead(errKey)}<${tsDictKeyOf(r.ok, resolveName, evalArrLen, evalConst)}>`;
+    }
     case "TypeRef": {
-      const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
+      const head = refDictHead(r.ctor, r.params);
       return `${head}<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
     }
     default:
-      throw new UnresolvedConstArgError(`类型集候选包含不支持的字典名形态：${r.kind}`);
+      throw new UnresolvedConstArgError(`类型集候选包含不支持的字典名形态：${(r as { kind?: string }).kind ?? "?"}`);
   }
 }
 
@@ -650,7 +705,7 @@ export class JsGen {
   private readonly resolveExprArenaTy = (x: Expr): TypeExpr | null => {
     const t = this.tyOf(x);
     if (t !== null) return this.resolveType(t);
-    if (x.kind === "IdentExpr") {
+    if (x.kind === "IdentExpr" && x.declKey === undefined) {
       const js = this.lookup(x.name);
       if (js !== null) return this.resolveType(this.declTypes.get(js) ?? null);
     }
@@ -1574,7 +1629,14 @@ export class JsGen {
    * `raw` 是源码里的末段名，`owner` 是唯一名（别名已展开）
    */
   private staticOwnerOf(t: Expr): { readonly raw: string; readonly owner: string } | null {
-    if (t.kind === "IdentExpr") return this.lookup(t.name) === null ? { raw: t.name, owner: this.resolveOwnerName(identName(t)) } : null;
+    if (t.kind === "IdentExpr") {
+      if (t.declKey !== undefined) {
+        const uk = unameOfKey(t.declKey);
+        if (this.consts.has(uk) || this.fns.has(uk)) return null;
+        return { raw: t.name, owner: this.resolveOwnerName(uk) };
+      }
+      return this.lookup(t.name) === null ? { raw: t.name, owner: this.resolveOwnerName(identName(t)) } : null;
+    }
     if (t.kind === "FieldExpr" && t.declKey !== undefined) return { raw: t.name, owner: this.resolveOwnerName(unameOfKey(t.declKey)) };
     return null;
   }
@@ -2219,13 +2281,15 @@ export class JsGen {
       case "slice": return `{k:"s",${p.mutable ? "m:true," : ""}e:${this.rpatCode(p.elem, span)}}`;
       case "tup": return `{k:"tup",a:[${p.items.map((i) => this.rpatCode(i, span)).join(", ")}]}`;
       case "nul": return `{k:"nul",e:${this.rpatCode(p.inner, span)}}`;
-      case "ref": return `{k:"ref",c:${JSON.stringify(p.ctor)},e:${this.rpatCode(p.inner, span)}}`;
+      case "ref": return `{k:"ref",c:${JSON.stringify(refDictHead(p.ctor, p.params))},e:${this.rpatCode(p.inner, span)}}`;
       case "fn": {
         const h = fnDictHead(p.paramModes, p.retError);
         const hProp = h !== "fn" ? `h:${JSON.stringify(h)},` : "";
         return `{k:"fn",${hProp}p:[${p.params.map((i) => this.rpatCode(i, span)).join(", ")}],r:${p.ret !== null ? this.rpatCode(p.ret, span) : "null"}}`;
       }
-      default: return `{k:"any"}`;
+      case "dyn": return `{k:"dyn",h:${JSON.stringify(dynDictHead(p.mutable, p.trait))},a:[${p.args.map((a) => this.rpatCode(a, span)).join(", ")}]}`;
+      case "res": return `{k:"res",h:${JSON.stringify(resDictHead(p.err))},o:${this.rpatCode(p.ok, span)}}`;
+      default: return `{k:"never"}`;
     }
   }
 
@@ -3336,7 +3400,7 @@ export class JsGen {
         const tpIdx =
           this.bareTypeParamIdx(s.typeAnn) >= 0
             ? this.bareTypeParamIdx(s.typeAnn)
-            : s.value.kind === "IdentExpr"
+            : s.value.kind === "IdentExpr" && s.value.declKey === undefined
               ? (this.bindTypeParams.get(this.lookup(s.value.name) ?? "") ?? -1)
               : -1;
         if (tpIdx >= 0) this.bindTypeParams.set(js, tpIdx);
@@ -3391,7 +3455,7 @@ export class JsGen {
         const tpIdx =
           this.bareTypeParamIdx(s.typeAnn) >= 0
             ? this.bareTypeParamIdx(s.typeAnn)
-            : s.value.kind === "IdentExpr"
+            : s.value.kind === "IdentExpr" && s.value.declKey === undefined
               ? (this.bindTypeParams.get(this.lookup(s.value.name) ?? "") ?? -1)
               : -1;
         if (tpIdx >= 0) this.bindTypeParams.set(js, tpIdx);
@@ -4092,7 +4156,7 @@ export class JsGen {
       const { root, segs: prefixSegs } = gcForPlan.prefix;
       const hasForGuard = this.lookupGuardSites(s, "for_unique_iter").length > 0;
       const isSimplePlaceRoot =
-        (root.kind === "IdentExpr" && this.lookup(root.name) !== null) ||
+        (root.kind === "IdentExpr" && root.declKey === undefined && this.lookup(root.name) !== null) ||
         root.kind === "SelfExpr" ||
         root.kind === "ResultExpr" ||
         root.kind === "OldExpr";
@@ -5304,7 +5368,7 @@ export class JsGen {
     for (const a of sh.arms) {
       const v = armValue(a);
       if (v === null) continue;
-      const t = v.kind === "IdentExpr" ? (this.declTypes.get(this.lookup(v.name) ?? "") ?? null) : this.tyOf(v);
+      const t = v.kind === "IdentExpr" && v.declKey === undefined ? (this.declTypes.get(this.lookup(v.name) ?? "") ?? null) : this.tyOf(v);
       const r = this.resolveType(t);
       if (r !== null && (r.kind === "TypeTuple" || r.kind === "TypeArray")) return r;
     }
@@ -5505,16 +5569,31 @@ export class JsGen {
       case "NullExpr":
         return { code: "null", isPlace: false };
       case "IdentExpr": {
+        // D516：携带前端声明身份键 declKey 的标识符已由解析器静态绑定到模块级声明，
+        // 严格按声明身份求值，杜绝跨模块契约织入后被 impl 侧同名形参/局部绑定劫持；未命中即失败关闭不回退局部
+        if (e.declKey !== undefined) {
+          const uk = unameOfKey(e.declKey);
+          const k = this.consts.get(uk);
+          if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
+          const f = this.fns.get(uk);
+          if (f !== undefined) {
+            const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? (f.key ?? uk) : `${f.owner}.${f.decl.name}`));
+            if (tps.length > 0) {
+              const lead = this.genericFnLead(f, tps, e, st);
+              if (typeof lead === "string") return { code: lead, isPlace: false };
+              return { code: this.tmp(`((...$a) => ${f.js}(${[...lead, "...$a"].join(", ")}))`), isPlace: false };
+            }
+            return { code: f.js, isPlace: false };
+          }
+          throw new Unsupported(`未定义的名字 ${e.name}`, e.span);
+        }
         const c = this.lookup(e.name);
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
-        const k = e.declKey !== undefined ? this.consts.get(unameOfKey(e.declKey)) : this.consts.get(e.name);
+        const k = this.consts.get(e.name);
         if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
-        // D463（设计卡 FC-11）：函数值与常量同口径按声明身份键 unameOfKey(declKey) 精准解析，消除同名遮蔽
-        const fnKey = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
-        const f = this.fns.get(fnKey);
+        const f = this.fns.get(e.name);
         if (f !== undefined) {
-          // R9-M5（next/01 §3.4）：泛型函数名作值——按作值点注解补前导，包成同元数的函数值
-          const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? (f.key ?? fnKey) : `${f.owner}.${f.decl.name}`));
+          const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? (f.key ?? e.name) : `${f.owner}.${f.decl.name}`));
           if (tps.length > 0) {
             const lead = this.genericFnLead(f, tps, e, st);
             if (typeof lead === "string") return { code: lead, isPlace: false };
@@ -6617,7 +6696,7 @@ export class JsGen {
     const so = this.staticOwnerOf(e.target);
     if (so === null) return null;
     const rawName = so.raw;
-    const identOwner = e.target.kind === "IdentExpr";
+    const identOwner = e.target.kind === "IdentExpr" && e.target.declKey === undefined;
     const cands = identOwner ? this.fn?.typeSetParams.get(rawName) : undefined;
     if (cands !== undefined && cands.length > 0) {
       return {
@@ -6840,6 +6919,7 @@ export class JsGen {
     if (annTy !== null) return this.bareTypeSetParam(annTy);
     switch (e.kind) {
       case "IdentExpr": {
+        if (e.declKey !== undefined) return null;
         const js = this.lookup(e.name);
         return js !== null ? (this.bindTypeSetParams.get(js) ?? null) : null;
       }
@@ -6912,6 +6992,7 @@ export class JsGen {
       case "InterpStringExpr":
         return e.slots.length === 0 ? "literal" : "String";
       case "IdentExpr": {
+        if (e.declKey !== undefined) return null;
         const js = this.lookup(e.name);
         return js !== null ? (this.bindConcreteTypes.get(js) ?? null) : null;
       }
@@ -6938,6 +7019,10 @@ export class JsGen {
   private exprScalar(e: Expr): string | null {
     switch (e.kind) {
       case "IdentExpr": {
+        if (e.declKey !== undefined) {
+          const k = this.consts.get(unameOfKey(e.declKey));
+          return k !== undefined ? this.scalarOf(k.decl.type) : null;
+        }
         const js = this.lookup(e.name);
         return js !== null ? (this.bindScalars.get(js) ?? null) : null;
       }
@@ -7090,16 +7175,20 @@ export class JsGen {
       case "TypeResult": {
         const okCode = this.dictCode(r.ok, null, st);
         if (okCode === null) return null;
-        const errTy: TypeExpr =
-          r.error.kind === "ErrorSingle"
-            ? r.error.target
-            : { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: r.span };
-        const errCode = this.dictCode(errTy, null, st);
-        if (errCode === null) return null;
-        return wrapGc(`rt.dictOfInst("Result", [${okCode}, ${errCode}], ${st}${al}${tm(null)})`);
+        const errKey = canonicalErrorSpecKey(r.error, this.rawTypeAliases) ?? "AnyError";
+        return wrapGc(`rt.dictOfInst(${JSON.stringify(resDictHead(errKey))}, [${okCode}], ${st}${al}${tm(null)})`);
       }
-      case "TypeDyn":
-        return wrapGc(`rt.dictOfType(${JSON.stringify(`dyn ${nomName(r.target)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`);
+      case "TypeDyn": {
+        const trName = this.resolveOwnerName(nomName(r.target));
+        const head = dynDictHead(r.mode === "mut", trName);
+        const targs = lastTypeArgs(r.target);
+        if (targs.length > 0) {
+          const codes = targs.map((a) => this.dictCode(a, null, st));
+          if (codes.some((x) => x === null)) return null;
+          return wrapGc(`rt.dictOfInst(${JSON.stringify(head)}, [${codes.join(", ")}], ${st}${al}${tm(trName)})`);
+        }
+        return wrapGc(`rt.dictOfType(${JSON.stringify(head)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, trName))})`);
+      }
       case "TypeRef": {
         // `heap T` 之外：句柄、guard（S2.2-3）、托管堆引用（S2.4-3）与 Arena 胖指针（D322）。
         // 字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)` / `gc` / `gc(weak)` / `arena` / `arena(mut)`），
@@ -7107,7 +7196,7 @@ export class JsGen {
         if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc" && r.ctor !== "arena" && r.ctor !== "raw") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
-        const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
+        const head = refDictHead(r.ctor, r.params);
         return wrapGc(`rt.dictOfInst(${JSON.stringify(head)}, [${inn}], ${st}${al}${tm(null)})`);
       }
       default:
@@ -7412,7 +7501,7 @@ export class JsGen {
       const rawOwner = staticOwner.raw;
       const owner = staticOwner.owner;
       // 类型形参、类型集、导入别名只会以标识符出现；模块限定的 `a.Box` 只可能是声明过的类型（台账 D66）
-      const identOwner = c.target.kind === "IdentExpr";
+      const identOwner = c.target.kind === "IdentExpr" && c.target.declKey === undefined;
       const v = this.variants.get(`${owner}.${c.name}`) ?? this.variants.get(`${rawOwner}.${c.name}`);
       if (v !== undefined) {
         const enumDecl = this.enums.get(v.owner);
@@ -7704,7 +7793,7 @@ export class JsGen {
       const sc = this.scalarOf(this.tyOf(c.target)) ?? this.exprScalar(c.target);
       const scArg = sc === "f32" ? `, "f32"` : "";
       const recvTpIdx =
-        c.target.kind === "IdentExpr"
+        c.target.kind === "IdentExpr" && c.target.declKey === undefined
           ? (this.bindTypeParams.get(this.lookup(c.target.name) ?? "") ?? -1)
           : -1;
       if (recvTpIdx >= 0) {
@@ -7752,7 +7841,7 @@ export class JsGen {
       // 设计卡 FC-13：未改写的 OptChainExpr 被调（如 --unchecked 绕过 E0351）绝不静默跳过守卫
       throw new Unsupported("经 ?. 可空链直接调用方法（E0351）", e.span);
     }
-    if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
+    if (c.kind === "IdentExpr" && (c.declKey !== undefined || this.lookup(c.name) === null)) {
       if (isBuiltinAssertCall(e, false)) {
         const aMark = this.emitExclMark();
         const v = this.gp(e.args[0]?.value ?? c).code;

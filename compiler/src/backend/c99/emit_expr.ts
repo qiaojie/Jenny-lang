@@ -435,6 +435,24 @@ function emitInterpStringExpr(
 }
 
 export function emitIdentExpr(ctx: C99CodegenCtx, e: IdentExpr, expectedTy?: TypeExpr): EmittedVal {
+  // 0. D516：携带前端声明身份键 declKey 的标识符已由解析器静态绑定到模块级声明，
+  // 严格按声明身份解析顶层常量或顶层具名函数，跳过局部绑定与常量泛型形参；未命中即失败关闭不回退局部
+  if (e.declKey !== undefined) {
+    const un = unameOfKey(e.declKey);
+    const cd = ctx.constDecls.get(un);
+    if (cd !== undefined) {
+      if (cd.constVal !== undefined) {
+        return emitConstValC99(ctx, cd.constVal, cd.type, e.span);
+      }
+      return emitExpr(ctx, cd.value, cd.type, true);
+    }
+    const fnDecl = ctx.fns.get(un);
+    if (fnDecl !== undefined && fnDecl.body !== null) {
+      return emitNamedFnValue(ctx, fnDecl, e, expectedTy);
+    }
+    throw new C99CodegenError("UNRESOLVED_IDENT", `未解析标识符 \`${e.name}\``, e.span);
+  }
+
   // 1. 局部作用域绑定（若声明类型为 T? 但前端在该控制流分支已窄化为非空 T，同步解包并保留原位 addrExpr）
   const loc = ctx.lookupLocal(e.name);
   if (loc !== null) {
@@ -478,21 +496,13 @@ export function emitIdentExpr(ctx: C99CodegenCtx, e: IdentExpr, expectedTy?: Typ
     return emitExpr(ctx, constParamVal.expr, exprTypeOf(ctx, e), true);
   }
 
-  // 2. 顶层 const 常量（已带 declKey 时严格按唯一名查表，绝不回退裸名防串台）
-  const cd = e.declKey !== undefined ? ctx.constDecls.get(unameOfKey(e.declKey)) : ctx.constDecls.get(e.name);
+  // 2. 兜底裸名顶层 const 常量（仅限未盖戳的合成 AST）
+  const cd = ctx.constDecls.get(e.name);
   if (cd !== undefined) {
     if (cd.constVal !== undefined) {
       return emitConstValC99(ctx, cd.constVal, cd.type, e.span);
     }
     return emitExpr(ctx, cd.value, cd.type, true);
-  }
-
-  // 3. 顶层具名函数作为一等函数值（只认前端身份键 declKey，精确单态匹配 + 统一 TypeFn ABI 桥接，设计卡 FC-7/FC-8）
-  if (e.declKey !== undefined) {
-    const fnDecl = ctx.fns.get(unameOfKey(e.declKey));
-    if (fnDecl !== undefined && fnDecl.body !== null) {
-      return emitNamedFnValue(ctx, fnDecl, e, expectedTy);
-    }
   }
 
   throw new C99CodegenError("UNRESOLVED_IDENT", `未解析标识符 \`${e.name}\``, e.span);

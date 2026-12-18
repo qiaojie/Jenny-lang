@@ -1,0 +1,303 @@
+# D512 独立验收留出探针（claude-acceptance，2026-12-18）
+# 运行：node docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/run_probes.mjs compiler --file=docs/tests/2026-12-18_d512_jrt_rpat_slice_dyn_acceptance_probes/cases.jnp
+=== H01 | ok | 维度1 本地：约束泛型经运行期字典分派 fn([]i64) vs fn(mut []i64)（逆序书写，含嵌套元组/可空）
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl Tag for W<fn((mut []i64, i64)?) -> i64> { fn tag(self) -> i64 { return 4 } }
+impl Tag for W<fn(([]i64, i64)?) -> i64> { fn tag(self) -> i64 { return 3 } }
+impl Tag for W<fn(mut []i64) -> i64> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<fn([]i64) -> i64> { fn tag(self) -> i64 { return 1 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(g(W<fn([]i64) -> i64> { v: 1 }) == 1)
+  assert(g(W<fn(mut []i64) -> i64> { v: 1 }) == 2)
+  assert(g(W<fn(([]i64, i64)?) -> i64> { v: 1 }) == 3)
+  assert(g(W<fn((mut []i64, i64)?) -> i64> { v: 1 }) == 4)
+}
+=== H02 | ok | 维度1 本地：只读切片目标 W<[]i64> 与 W<[]bool> 经约束泛型分派，mut []i64 直接接收者调 []i64 trait 方法不误伤
+trait Tag { fn tag(self) -> i64 }
+trait SliceExt { fn first_plus(self, k: i64) -> i64 }
+impl SliceExt for []i64 { fn first_plus(self, k: i64) -> i64 { return self[0] + k } }
+struct W<T> { v: i64 }
+impl Tag for W<[]bool> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<[]i64> { fn tag(self) -> i64 { return 1 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn h(ms: mut []i64) -> i64 { return ms.first_plus(10) }
+fn main() {
+  assert(g(W<[]i64> { v: 1 }) == 1)
+  assert(g(W<[]bool> { v: 1 }) == 2)
+  var buf: [2]i64 = [3, 4]
+  assert(h(buf.as_mut_slice()) == 13)
+}
+=== H03 | ok | 维度1 本地：约束泛型分派 heap dyn A / heap dyn B / heap mut dyn A / gc mut dyn A / gc dyn A
+trait A { fn a(self) -> i64 }
+trait B { fn b(self) -> i64 }
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl Tag for W<gc mut dyn A> { fn tag(self) -> i64 { return 4 } }
+impl Tag for W<heap mut dyn A> { fn tag(self) -> i64 { return 3 } }
+impl Tag for W<heap dyn B> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<heap dyn A> { fn tag(self) -> i64 { return 1 } }
+impl Tag for W<gc dyn A> { fn tag(self) -> i64 { return 5 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(g(W<heap dyn A> { v: 1 }) == 1)
+  assert(g(W<heap dyn B> { v: 1 }) == 2)
+  assert(g(W<heap mut dyn A> { v: 1 }) == 3)
+  assert(g(W<gc mut dyn A> { v: 1 }) == 4)
+  assert(g(W<gc dyn A> { v: 1 }) == 5)
+  assert(W<gc mut dyn A> { v: 1 }.tag() == 4)
+}
+=== H04 | ok | 维度1 本地：dyn Tr<i64> vs dyn Tr<bool> 固定实参 + impl<T> 泛型绑定（约束泛型分派）
+trait Tr<T> { fn q(self) -> i64 }
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl Tag for W<heap dyn Tr<bool>> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<heap dyn Tr<i64>> { fn tag(self) -> i64 { return 1 } }
+impl<T> Tag for W<gc dyn Tr<T>> { fn tag(self) -> i64 { return sizeof<T>().as<i64>() } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(W<heap dyn Tr<i64>> { v: 1 }.tag() == 1)
+  assert(W<heap dyn Tr<bool>> { v: 1 }.tag() == 2)
+  assert(g(W<heap dyn Tr<bool>> { v: 1 }) == 2)
+  assert(g(W<heap dyn Tr<i64>> { v: 1 }) == 1)
+  assert(W<gc dyn Tr<i64>> { v: 1 }.tag() == 8)
+  assert(g(W<gc dyn Tr<i32>> { v: 1 }) == 4)
+}
+=== H05 | ok | 维度1 本地：结果类型错误域区分（单错/并集换序/任意错）约束泛型分派
+error E1 { A }
+error E2 { B }
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl Tag for W<i64 ! (E2 | E1)> { fn tag(self) -> i64 { return 3 } }
+impl Tag for W<i64 ! E2> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<i64 ! E1> { fn tag(self) -> i64 { return 1 } }
+impl Tag for W<i64!> { fn tag(self) -> i64 { return 4 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(W<i64 ! E1> { v: 1 }.tag() == 1)
+  assert(W<i64 ! (E1 | E2)> { v: 1 }.tag() == 3)
+  assert(g(W<i64 ! E2> { v: 1 }) == 2)
+  assert(g(W<i64 ! (E1 | E2)> { v: 1 }) == 3)
+  assert(g(W<i64!> { v: 1 }) == 4)
+  assert(g(W<i64 ! E1> { v: 1 }) == 1)
+}
+=== H06 | ok | 维度1 本地：引用修饰 handle / handle(own) / gc / gc(weak) 约束泛型分派
+struct S { x: i64 }
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl Tag for W<handle(own) S> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<handle S> { fn tag(self) -> i64 { return 1 } }
+impl Tag for W<gc(weak) S> { fn tag(self) -> i64 { return 4 } }
+impl Tag for W<gc S> { fn tag(self) -> i64 { return 3 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(g(W<handle S> { v: 1 }) == 1)
+  assert(g(W<handle(own) S> { v: 1 }) == 2)
+  assert(g(W<gc S> { v: 1 }) == 3)
+  assert(g(W<gc(weak) S> { v: 1 }) == 4)
+}
+=== H07 | ok | 维度2 成员导入 + 维度4 同名异源：两模块同名 trait A 的 heap dyn 目标（约束泛型 + 直接调用）
+--- m1.jni
+```jenny_decl
+module pk.m1
+pub trait A { fn a(self) -> i64 }
+```
+--- m1.jn
+module pk.m1
+--- m2.jni
+```jenny_decl
+module pk.m2
+pub trait A { fn a(self) -> i64 }
+```
+--- m2.jn
+module pk.m2
+--- bx.jni
+```jenny_decl
+module pk.bx
+import pk.m1
+import pk.m2
+pub trait Tag { fn tag(self) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl Tag for W<heap dyn m2.A> { fn tag(self) -> i64 }
+impl Tag for W<heap dyn m1.A> { fn tag(self) -> i64 }
+pub fn g<U: Tag>(w: U) -> i64
+```
+--- bx.jn
+module pk.bx
+import pk.m1
+import pk.m2
+impl Tag for W<heap dyn m2.A> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<heap dyn m1.A> { fn tag(self) -> i64 { return 1 } }
+pub fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+--- main.jn
+module pk.main
+import pk.m2
+import pk.m1.{A}
+import pk.bx.{W, Tag, g}
+fn main() {
+  assert(W<heap dyn A> { v: 1 }.tag() == 1)
+  assert(W<heap dyn m2.A> { v: 1 }.tag() == 2)
+  assert(g(W<heap dyn m2.A> { v: 1 }) == 2)
+  assert(g(W<heap dyn A> { v: 1 }) == 1)
+}
+=== H08 | ok | 维度3 模块限定：模块限定 trait 带泛型实参的 dyn（含 mut）与模块限定错误类型结果
+--- m.jni
+```jenny_decl
+module pk.m
+pub trait Tr<T> { fn q(self) -> i64 }
+pub error E1 { A }
+pub error E2 { B }
+```
+--- m.jn
+module pk.m
+--- main.jn
+module pk.main
+import pk.m
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl Tag for W<heap mut dyn m.Tr<i64>> { fn tag(self) -> i64 { return 2 } }
+impl Tag for W<heap dyn m.Tr<i64>> { fn tag(self) -> i64 { return 1 } }
+impl Tag for W<bool ! m.E2> { fn tag(self) -> i64 { return 4 } }
+impl Tag for W<bool ! m.E1> { fn tag(self) -> i64 { return 3 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(g(W<heap dyn m.Tr<i64>> { v: 1 }) == 1)
+  assert(g(W<heap mut dyn m.Tr<i64>> { v: 1 }) == 2)
+  assert(g(W<bool ! m.E1> { v: 1 }) == 3)
+  assert(g(W<bool ! m.E2> { v: 1 }) == 4)
+}
+=== H09 | ok | 维度5 配对 .jni/.jn：fn 切片可变性 + mut dyn 契约分派（逆序实现，合法调用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait A { fn a(self) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl W<fn([]i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64
+  requires n == 50 }
+impl W<heap mut dyn A> { pub fn f(self, n: i64) -> i64
+  requires n == 60 }
+```
+--- bx.jn
+module pk.bx
+impl W<heap mut dyn A> { pub fn f(self, n: i64) -> i64 { return 4 } }
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64 { return 3 } }
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+impl W<fn([]i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, A}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  assert(W<fn([]i64) -> i64> { v: 1 }.f(arg(200)) == 1)
+  assert(W<fn(mut []i64) -> i64> { v: 1 }.f(arg(5)) == 2)
+  assert(W<heap dyn A> { v: 1 }.f(arg(50)) == 3)
+  assert(W<heap mut dyn A> { v: 1 }.f(arg(60)) == 4)
+}
+=== H10 | fault | 维度5 配对：heap mut dyn A 的契约违约必须触发（不可串到只读 dyn 的契约）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub trait A { fn a(self) -> i64 }
+pub struct W<T> { pub v: i64 }
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64
+  requires n == 50 }
+impl W<heap mut dyn A> { pub fn f(self, n: i64) -> i64
+  requires n == 60 }
+```
+--- bx.jn
+module pk.bx
+impl W<heap dyn A> { pub fn f(self, n: i64) -> i64 { return 3 } }
+impl W<heap mut dyn A> { pub fn f(self, n: i64) -> i64 { return 4 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, A}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<heap mut dyn A> { v: 1 }.f(arg(50))
+  assert(r == 4)
+}
+=== H11 | fault | 维度5 配对：fn(mut []i64) 目标违约必须触发（不可串到只读切片的契约）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: i64 }
+impl W<fn([]i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n > 100 }
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64
+  requires n < 10 }
+```
+--- bx.jn
+module pk.bx
+impl W<fn([]i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 1 } }
+impl W<fn(mut []i64) -> i64> { pub fn f(self, n: i64) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W}
+fn arg(n: i64) -> i64 { return n }
+fn main() {
+  val r: i64 = W<fn(mut []i64) -> i64> { v: 1 }.f(arg(200))
+  assert(r == 2)
+}
+=== H13 | ok | 维度1 本地：impl<T> 泛型绑定结果类型 T ! E1 vs T ! E2 约束泛型分派
+error E1 { A }
+error E2 { B }
+trait Tag { fn tag(self) -> i64 }
+struct W<T> { v: i64 }
+impl<T> Tag for W<T ! E2> { fn tag(self) -> i64 { return 200 + sizeof<T>().as<i64>() } }
+impl<T> Tag for W<T ! E1> { fn tag(self) -> i64 { return 100 + sizeof<T>().as<i64>() } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(g(W<i64 ! E1> { v: 1 }) == 108)
+  assert(g(W<i32 ! E2> { v: 1 }) == 204)
+  assert(W<bool ! E2> { v: 1 }.tag() == 201)
+}
+=== H16 | E0317 | IT-4 不相交：impl<T> W<T ! E1> 与 impl W<i64 ! E1> 可合一须报 E0317
+error E1 { A }
+struct W<T> { v: i64 }
+impl<T> W<T ! E1> { fn tag(self) -> i64 { return 1 } }
+impl W<i64 ! E1> { fn tag(self) -> i64 { return 2 } }
+fn main() {}
+=== H17 | E0317 | IT-4 不相交：impl<T> W<heap dyn Tr<T>> 与 impl W<heap dyn Tr<i64>> 可合一须报 E0317
+trait Tr<T> { fn q(self) -> i64 }
+struct W<T> { v: i64 }
+impl<T> W<heap dyn Tr<T>> { fn tag(self) -> i64 { return 1 } }
+impl W<heap dyn Tr<i64>> { fn tag(self) -> i64 { return 2 } }
+fn main() {}
+=== H18 | E0516 | IT-1(c)：dyn 泛型实参内含关联类型投影须报 E0516
+trait It { type Item }
+trait Tr<T> { fn q(self) -> i64 }
+struct W<T> { v: i64 }
+impl<T: It> W<heap dyn Tr<T.Item>> { fn tag(self) -> i64 { return 1 } }
+fn main() {}
+=== H19 | E0516 | IT-1(c)：结果类型 ok 位含关联类型投影须报 E0516
+trait It { type Item }
+error E1 { A }
+struct W<T> { v: i64 }
+impl<T: It> W<T.Item ! E1> { fn tag(self) -> i64 { return 1 } }
+fn main() {}
+=== H20 | ok | IT-4：heap dyn A 与 heap mut dyn A、i64 ! E1 与 i64 ! E2 不相交（无 E0317）且非线性 Pr<T,T> 绑定 dyn
+trait A { fn a(self) -> i64 }
+error E1 { X }
+error E2 { Y }
+trait Tag { fn tag(self) -> i64 }
+struct Pr<T, U> { v: i64 }
+impl<T> Tag for Pr<T, T> { fn tag(self) -> i64 { return 1 } }
+impl Tag for Pr<heap dyn A, heap mut dyn A> { fn tag(self) -> i64 { return 2 } }
+impl Tag for Pr<i64 ! E1, i64 ! E2> { fn tag(self) -> i64 { return 3 } }
+fn g<U: Tag>(w: U) -> i64 { return w.tag() }
+fn main() {
+  assert(g(Pr<heap dyn A, heap dyn A> { v: 0 }) == 1)
+  assert(g(Pr<heap dyn A, heap mut dyn A> { v: 0 }) == 2)
+  assert(g(Pr<i64 ! E1, i64 ! E2> { v: 0 }) == 3)
+  assert(g(Pr<i64 ! E1, i64 ! E1> { v: 0 }) == 1)
+}
+=== H21 | E0339 | IT-2 无匹配：W<heap mut dyn A> 不得命中仅有的 impl W<heap dyn A>
+trait A { fn a(self) -> i64 }
+struct W<T> { v: i64 }
+impl W<heap dyn A> { fn tag(self) -> i64 { return 1 } }
+fn main() { assert(W<heap mut dyn A> { v: 1 }.tag() == 1) }
