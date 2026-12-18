@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：237e0728
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 6h30m（Agent 4h47m + 测试 1h42m）；消耗：agy 4.77M · claude 15.36M ($18.52)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：c5b73dda
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 8h17m（Agent 5h57m + 测试 2h19m）；消耗：agy 5.65M · claude 15.36M ($18.52)
 
 ## 状态迁移
 
@@ -28,11 +28,12 @@
 | 2026-12-18 18:35:02 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-12-18 18:46:00 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 0b5dcb4e 并推送 |
 | 2026-12-18 18:50:01 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-18 20:37:37 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b0e1f85b |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 16s · regress 10m55s · regress --catalog 0s；合计 11m11s
-- verify：通过 @1684a502（第 3 次，671.4s；regress 52/52）
+- 自检分步耗时：preflight 4m40s · regress 11m23s · regress --catalog 0s；合计 16m3s
+- verify：通过 @0c9b09e0（第 3 次，963.6s；regress 52/52）
 - 预检分步耗时：preflight 15s · regress 10m28s · regress --catalog 0s；合计 10m44s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -56,6 +57,10 @@
 - 敏感入口 check_file.ts 在提交态 1684a5022 已实跑 spec_corpus --cross-check（3663 条 × 5 遍 + 16 条 CLI 抽检，差异 0）。
 - 历史 .jnp 探针全量重放全部 0 不符：D494 258/258、D495 141/141（含原始 V8/V9/V11/V12 与 R15/R18/S1a/S1b/S2a/S2b）、D496 129/129。
 - docs/ledger/compiler.md 中 D513/D515 已按只追加规则补记返工根本解决与 V8/V11 轨迹更正，保持“待验收”待独立验收复核关闭。
+- 新登记基线既有台账 D525：实测 develop 与当前分支在跨模块 @verify 调用配对依赖 pub fn 时均 check 零诊断但 jenny verify 报 FV_UNSUPPORTED_CONSTRUCT，已领号建档并更正设计卡 §12.3.2 #6 与 FC-R2-3。
+- 随架构不变量 A 顺手根治基线既有台账 D524（K04/N03 均报 E0339 并锁入回归，已追加“已修，待独立验收”待验收线复核关闭），并按 SOP §4.3 与核对答复连带根治基线既有 CTFE [P.C]u8 私有常量泄漏（4 反例含缓存次序 + 6 正例双端通过，同时使 unameOfKey 对已有唯一名形式幂等）。
+- 本单 165 格只读验收探针重放结果为 164/165 匹配，唯一预期差异为核对答复 #2 批准双入口并报 E0115,E0511 的 J42（未改 cases.jnp）；除 J42 外 0 不符，D494(258)/D495(141)/D496(129) 均 0 不符，9/9 撤回变异击杀。
+- 自检 verify 捕获并根治两项问题：以 PackageScope.hasPrivateMember 只读布尔谓词消除不变量 A 导致的 E0504-N3 叠报 E0347，以纯词法路径规范化消除 const_eval.ts 的 node:path 依赖以过 E43 守卫，最终 0c9b09e0 全绿入账。
 
 ## 流程摩擦
 
