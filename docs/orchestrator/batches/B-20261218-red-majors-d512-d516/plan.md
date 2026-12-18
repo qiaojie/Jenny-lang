@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261218-d512-jrt-rpat-slice-dyn | D512：jrt 运行期 matchRPat 与 rpatCode 精确匹配切片可变性与 dyn 目标并审计剩余 any 兜底 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261218-d512-jrt-rpat-slice-dyn | [交接单](../../../handoff/T-20261218-d512-jrt-rpat-slice-dyn.md) · [流水](runs/T-20261218-d512-jrt-rpat-slice-dyn.md) |
-| T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
+| T-20261218-d516-trait-contract-const-shadow | D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量 | T-20261218-d512-jrt-rpat-slice-dyn | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261218-d516-trait-contract-const-shadow | [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [流水](runs/T-20261218-d516-trait-contract-const-shadow.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -101,7 +101,7 @@
 
 #### T-20261218-d516-trait-contract-const-shadow · D516：双后端带 declKey 的 IdentExpr 优先按声明身份求值，杜绝同名形参劫持模块常量
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-d516-trait-contract-const-shadow.md) · [交接单](../../../handoff/T-20261218-d516-trait-contract-const-shadow.md) · [详细流水](runs/T-20261218-d516-trait-contract-const-shadow.md)
