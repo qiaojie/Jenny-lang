@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：c5b73dda
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 8h17m（Agent 5h57m + 测试 2h19m）；消耗：agy 5.65M · claude 15.36M ($18.52)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：7271040e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 8h29m（Agent 5h57m + 测试 2h31m）；消耗：agy 5.65M · claude 15.36M ($18.52)
 
 ## 状态迁移
 
@@ -29,14 +29,15 @@
 | 2026-12-18 18:46:00 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 0b5dcb4e 并推送 |
 | 2026-12-18 18:50:01 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-18 20:37:37 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b0e1f85b |
+| 2026-12-18 20:49:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 4m40s · regress 11m23s · regress --catalog 0s；合计 16m3s
 - verify：通过 @0c9b09e0（第 3 次，963.6s；regress 52/52）
-- 预检分步耗时：preflight 15s · regress 10m28s · regress --catalog 0s；合计 10m44s
+- 预检分步耗时：preflight 17s · regress 11m8s · regress --catalog 0s；合计 11m25s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m26s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 48s · fuzz --gc-fault 23s；合计 5m40s
 - patch_census：| 合计 | 108 | 45 | 7 | 213 | 173 | 39 | 13 |
 - impact_scan：可比 7310 个，预测外 0 处
