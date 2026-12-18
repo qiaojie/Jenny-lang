@@ -644,8 +644,8 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
   // 路径 1：裸标识符调用（局部函数值变量 / ok / err / 内建自由函数 / 用户顶层函数；设计卡 FC-13 用户声明优先于内建）
   if (e.callee.kind === "IdentExpr") {
     const name = e.callee.name;
-    // 1b. 先检查是否是局部函数值/闭包变量（遮蔽同名顶层函数及内建名）
-    const loc = ctx.lookupLocal(name);
+    // 1b. 先检查是否是局部函数值/闭包变量（仅无模块声明 declKey 时查局部，杜绝同名形参劫持跨模块契约函数调用）
+    const loc = e.callee.declKey === undefined ? ctx.lookupLocal(name) : null;
     if (loc !== null) {
       const fnVal = ctx.emitOps.emitIdentExpr(ctx, e.callee);
       return emitIndirectFnCall(ctx, fnVal, e.args, requireResTy(), e.span, e, arenaCallScoped);

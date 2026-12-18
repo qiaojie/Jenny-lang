@@ -680,19 +680,22 @@ export function tryExtractStaticTypeHead(ctx: C99CodegenCtx, e: Expr): string[] 
   if (e.ty !== undefined) return null;
   const path = tryExtractStaticTypePath(e);
   if (path === null) return null;
+  const dk = exprDeclKeyOf(e);
+  if (dk !== undefined) {
+    const un = unameOfKey(dk);
+    if (ctx.constDecls.has(un) || ctx.fns.has(un)) return null;
+    return path;
+  }
   if (ctx.lookupLocal(path[0]!) !== null) return null;
   const constParam = ctx.activeFn?.typeEnv.get(path[0]!);
   if (constParam !== undefined && constParam.kind === "TypeConstArg") return null;
-  const dk = exprDeclKeyOf(e);
   const tail = path[path.length - 1]!;
   const isModuleConst =
-    dk !== undefined
-      ? ctx.constDecls.has(unameOfKey(dk))
-      : (ctx.constDecls.has(tail) &&
-        !ctx.structs.has(tail) &&
-        !ctx.enums.has(tail) &&
-        !ctx.errors.has(tail) &&
-        !ctx.typeAliases.has(tail));
+    ctx.constDecls.has(tail) &&
+    !ctx.structs.has(tail) &&
+    !ctx.enums.has(tail) &&
+    !ctx.errors.has(tail) &&
+    !ctx.typeAliases.has(tail);
   if (isModuleConst) return null;
   return path;
 }

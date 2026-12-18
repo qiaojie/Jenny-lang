@@ -478,7 +478,7 @@ export function evalConstIntExpr(
       return makeErr("unsupported_expr", expr.span);
     }
     case "IdentExpr": {
-      if (env.resolveConstParam !== undefined) {
+      if (expr.declKey === undefined && env.resolveConstParam !== undefined) {
         const cp = env.resolveConstParam(expr.name);
         if (cp !== null) {
           if (cp.kind === "shadowed" || cp.kind === "abstract") {
@@ -2782,35 +2782,37 @@ function evalExprRt(
     }
 
     case "IdentExpr": {
-      // 1. 局部绑定优先
-      const loc = lookupLocal(frame, expr.name);
-      if (loc !== null) return { kind: "normal", val: cloneRtVal(loc.val) };
+      if (expr.declKey === undefined) {
+        // 1. 局部绑定优先
+        const loc = lookupLocal(frame, expr.name);
+        if (loc !== null) return { kind: "normal", val: cloneRtVal(loc.val) };
 
-      // 2. 当前帧泛型常量形参替换
-      const substBound = frame.typeSubst.get(expr.name);
-      if (substBound !== undefined && substBound.kind === "TypeConstArg") {
-        return evalExprRt(sess, substBound.expr, expected, frame);
-      }
+        // 2. 当前帧泛型常量形参替换
+        const substBound = frame.typeSubst.get(expr.name);
+        if (substBound !== undefined && substBound.kind === "TypeConstArg") {
+          return evalExprRt(sess, substBound.expr, expected, frame);
+        }
 
-      // 3. 外部活动常量形参
-      if (sess.env.resolveConstParam !== undefined) {
-        const cp = sess.env.resolveConstParam(expr.name);
-        if (cp !== null) {
-          if (cp.kind === "shadowed") {
-            return sess.err("unresolved_ident", `标识符 \`${expr.name}\` 不是编译期常量`, expr.span, frame.inConstFnOrBlock, { name: expr.name });
-          }
-          if (cp.kind === "abstract") {
-            return { kind: "normal", val: { kind: "abstract", ty: cp.ty } };
-          }
-          const pk = `$param:${expr.name}`;
-          if (sess.visitingConsts.has(pk)) {
-            return sess.err("cycle", `常量泛型形参 \`${expr.name}\` 存在循环依赖`, expr.span, frame.inConstFnOrBlock, { key: pk });
-          }
-          sess.visitingConsts.add(pk);
-          try {
-            return evalExprRt(sess, cp.expr, expected, frame);
-          } finally {
-            sess.visitingConsts.delete(pk);
+        // 3. 外部活动常量形参
+        if (sess.env.resolveConstParam !== undefined) {
+          const cp = sess.env.resolveConstParam(expr.name);
+          if (cp !== null) {
+            if (cp.kind === "shadowed") {
+              return sess.err("unresolved_ident", `标识符 \`${expr.name}\` 不是编译期常量`, expr.span, frame.inConstFnOrBlock, { name: expr.name });
+            }
+            if (cp.kind === "abstract") {
+              return { kind: "normal", val: { kind: "abstract", ty: cp.ty } };
+            }
+            const pk = `$param:${expr.name}`;
+            if (sess.visitingConsts.has(pk)) {
+              return sess.err("cycle", `常量泛型形参 \`${expr.name}\` 存在循环依赖`, expr.span, frame.inConstFnOrBlock, { key: pk });
+            }
+            sess.visitingConsts.add(pk);
+            try {
+              return evalExprRt(sess, cp.expr, expected, frame);
+            } finally {
+              sess.visitingConsts.delete(pk);
+            }
           }
         }
       }
@@ -2825,8 +2827,8 @@ function evalExprRt(
         }
       }
 
-      // 5. 裸单元枚举变体（由表达式类型推断属主）
-      if (expResolved !== null && expResolved.kind === "TypeName" && sess.env.lookupEnum !== undefined) {
+      // 5. 裸单元枚举变体（由表达式类型推断属主；带 declKey 的顶层声明不落入此处）
+      if (expr.declKey === undefined && expResolved !== null && expResolved.kind === "TypeName" && sess.env.lookupEnum !== undefined) {
         const enumKey = nomName(expResolved);
         const ed = sess.env.lookupEnum(enumKey);
         if (ed !== null) {
@@ -2889,7 +2891,7 @@ function evalExprRt(
 
       // 先尝试把 target 作为值求值（若 target 是局部变量、结构体、元组等）
       const targetIsLocal =
-        (expr.target.kind === "IdentExpr" && lookupLocal(frame, expr.target.name) !== null) ||
+        (expr.target.kind === "IdentExpr" && expr.target.declKey === undefined && lookupLocal(frame, expr.target.name) !== null) ||
         expr.target.kind === "SelfExpr" ||
         (expr.target.kind !== "IdentExpr" && !(expr.target.kind === "FieldExpr" && expr.target.declKey !== undefined));
 
