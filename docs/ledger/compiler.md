@@ -926,6 +926,7 @@
 - **修法 / 关闭条件**：二选一需先定口径：① 规范允许跨包同名（两个 Trait 都是本地 Trait，孤儿规则不禁止），则后端方法表与调用点按 `CallInst.implId` 精确分派，契约按实体键登记；② 规范要求跨包同名也算重叠，则 `E0317` 判定覆盖跨包可见 impl。`h02` / `h02b` 按定下的口径转为正例或反例并补 `spec_corpus` 多包用例
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 验收 `T-20261202-std-prep-frontend` 检出；基线既有，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
+  - → 现象补充，仍开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 复核，报告 [`rework2`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework2.md) 探针 `X01`）：依赖包 `.jn` 的私有固有方法与下游 trait `impl` 写出的方法同名时，后端同样按名分派。返回类型不同则 `check` 零诊断、`jrt` 报 `illtyped`、C99 得到错误的值，属类型健全性问题；merge-base `dbb629e5` 同样复现。建议优先级改为 🔴，待用户定。复现：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_xpkg.mjs compiler`
 
 ### D351
 
@@ -1216,6 +1217,7 @@
 - **修法 / 关闭条件**：trait `impl` 签名比对的 `Self` 与形参类型统一经 `resolveImplTargetType` / 别名展开后比较；补 `E0511` 正反例语料
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 登记；merge-base `484c2a53` 基线副本 1:1 复现，非本单引入；`D396` 方案 A1 只覆盖固有 `impl`）
+  - → 现象补充，仍开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 复核，报告 [`rework2`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework2.md) 探针 `R24`、`S06`）：`impl` 目标不是别名、只有普通形参写别名时也误报，例如 `type S2 = S`，trait 写 `s: S`、`impl` 写 `s: S2`；merge-base `dbb629e5` 同样复现
 
 ### D410
 
@@ -2583,6 +2585,7 @@
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核发现，基线既有，与该单根因独立）
   - → **已修（根本解决），待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 提交 `0c9b09e0` 随架构不变量 A `CanonicalModule.externalView` 一并根治：下游经 `externalViewOf` 仅消费 `.jni` 声明的固有成员，彻底剥除 `.jn` 私有固有方法与私有关联函数；`K04`/`N03` 实测均报 `E0339` 并锁入 `canonical_module_tests.ts` #17，导出副本撤回变异 `M-G2b` 击杀；是否关闭由独立验收复核决定）
+  - → 本条现象已核对修复，暂不关闭（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 复核，报告 [`rework2`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework2.md)）：`K04`、`N03` 与 `R07`、`R09`、`R50`、`R51`、跨包 `X05` 都报 `E0339`；但同一改动引入健全性缺陷 H1（检查器看不到私有方法，后端仍按名派发到它），整单未通过
 
 ### D525
 
