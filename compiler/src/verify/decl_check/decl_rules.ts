@@ -707,7 +707,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       {
         if (me !== undefined) {
           const illegalTarget = (p: ImplPat): boolean =>
-            p.k === "p" || p.k === "oth" ||
+            p.k === "p" || p.k === "oth" || p.k === "dyn" || p.k === "res" ||
             (p.k === "nul" && p.inner.k === "p") ||
             // P-20 裁定 9（next/05 §1.1）：引用构造器（heap / handle / handle(own) / borrow 等）一律不是 impl 目标，不止裸形参内层
             p.k === "ref";

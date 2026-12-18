@@ -624,7 +624,11 @@ function layoutInstKey(t: TypeExpr, ctx: TypeQueryContext): string {
     case "TypeTuple": return `(${t.items.map((x) => layoutInstKey(x, ctx)).join(",")})`;
     case "TypeNullable": return `?(${layoutInstKey(t.inner, ctx)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
     case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${layoutInstKey(t.inner, ctx)}`;
-    case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
+    case "TypeDyn": {
+      const head = `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
+      const args = lastTypeArgs(t.target);
+      return args.length === 0 ? head : `${head}<${args.map((a) => layoutInstKey(a, ctx)).join(",")}>`;
+    }
     case "TypeFn": {
       const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], layoutInstKey(p, ctx))).join(",");
       const retStr = t.ret.type.kind === "TypeFn" ? `(${layoutInstKey(t.ret.type, ctx)})` : layoutInstKey(t.ret.type, ctx);
@@ -885,7 +889,8 @@ export function canonicalTypeParts(
     case "TypeRef": {
       if (t.ctor === "heap") {
         if (t.inner.kind === "TypeDyn") {
-          return { pkgModKey: "builtin", canonicalKey: `heap_dyn<${fullName(t.inner.target)}>` };
+          const tag = t.inner.mode === "mut" ? "heap_mut_dyn" : "heap_dyn";
+          return { pkgModKey: "builtin", canonicalKey: `${tag}<${fullName(t.inner.target)}>` };
         }
         if (t.inner.kind === "TypeFn") {
           return { pkgModKey: "builtin", canonicalKey: `heap_${canonicalTypeParts(t.inner, ctx).canonicalKey}` };
@@ -897,7 +902,8 @@ export function canonicalTypeParts(
           return { pkgModKey: "builtin", canonicalKey: `gc_weak<${full(t.inner)}>` };
         }
         if (t.inner.kind === "TypeDyn") {
-          return { pkgModKey: "builtin", canonicalKey: `gc_dyn<${fullName(t.inner.target)}>` };
+          const tag = t.inner.mode === "mut" ? "gc_mut_dyn" : "gc_dyn";
+          return { pkgModKey: "builtin", canonicalKey: `${tag}<${fullName(t.inner.target)}>` };
         }
         if (t.inner.kind === "TypeFn") {
           return { pkgModKey: "builtin", canonicalKey: `gc_${canonicalTypeParts(t.inner, ctx).canonicalKey}` };

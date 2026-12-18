@@ -733,7 +733,8 @@ export type RPat =
   | { readonly k: "nul"; readonly e: RPat }
   | { readonly k: "ref"; readonly c: string; readonly e: RPat }
   | { readonly k: "fn"; readonly h?: string; readonly p: readonly RPat[]; readonly r: RPat | null }
-  | { readonly k: "any" }
+  | { readonly k: "dyn"; readonly h: string; readonly a: readonly RPat[] }
+  | { readonly k: "res"; readonly h: string; readonly o: RPat }
   | { readonly k: "never" };
 
 /** R8：方法/算符分派的 impl 元数据（emitMethodAndOp 按 impl 实体下发） */
@@ -9630,7 +9631,7 @@ export class Runtime {
         return node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
       }
       case "s":
-        return (pat.m === true ? node.head === "mut []" : node.head === "[]" || node.head === "mut []") &&
+        return (pat.m === true ? node.head === "mut []" : node.head === "[]") &&
           node.args.length >= 1 &&
           this.matchRPat(pat.e, node.args[0]!, env);
       case "tup":
@@ -9644,7 +9645,10 @@ export class Runtime {
         if (!pat.p.every((p, i) => this.matchRPat(p, node.args[i]!, env))) return false;
         return pat.r === null || this.matchRPat(pat.r, node.args[pat.p.length]!, env);
       }
-      case "any": return true;
+      case "dyn":
+        return node.head === pat.h && node.args.length === pat.a.length && pat.a.every((p, i) => this.matchRPat(p, node.args[i]!, env));
+      case "res":
+        return node.head === pat.h && node.args.length === 1 && this.matchRPat(pat.o, node.args[0]!, env);
       default: return false;
     }
   }

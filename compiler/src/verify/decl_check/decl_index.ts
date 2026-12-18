@@ -545,7 +545,7 @@ export function buildIndex(
                 }
               }
             }
-            for (const key of ["elem", "inner", "ret"] as const) {
+            for (const key of ["elem", "inner", "ret", "ok"] as const) {
               const sub = (p as unknown as Record<string, unknown>)[key];
               if (sub !== null && typeof sub === "object" && "k" in (sub as object)) walkP(sub as ImplPat);
             }
@@ -556,6 +556,10 @@ export function buildIndex(
           if (malformed === null && unused.length > 0) malformed = `impl 形参 \`${unused.join("、")}\` 未出现在目标中`;
           if (malformed === null) {
             const hasProj = (t: TypeExpr): boolean => {
+              if (t.kind === "TypeDyn") {
+                for (const s of t.target.segArgs) for (const a of s) if (hasProj(a)) return true;
+                return false;
+              }
               if (t.kind === "TypeName" && t.path.length > 1 && (tpSet.has(t.path[0]!) || !knownHead(nomName(t)))) return true;
               const sa = (t as unknown as { segArgs?: readonly (readonly TypeExpr[])[] }).segArgs ?? [];
               for (const s of sa) for (const a of s) if (hasProj(a)) return true;

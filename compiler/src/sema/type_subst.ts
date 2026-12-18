@@ -785,7 +785,10 @@ export function structuralTypeEqForMatch(a0: TypeExpr, b0: TypeExpr, opts: Match
     }
     case "TypeDyn": {
       const bd = b as Extract<TypeExpr, { kind: "TypeDyn" }>;
-      return a.mode === bd.mode && nomName(a.target) === nomName(bd.target);
+      if (a.mode !== bd.mode || nomName(a.target) !== nomName(bd.target)) return false;
+      const aArgs = lastTypeArgs(a.target);
+      const bArgs = lastTypeArgs(bd.target);
+      return aArgs.length === bArgs.length && aArgs.every((x, i) => structuralTypeEqForMatch(x, bArgs[i]!, opts));
     }
   }
 }
@@ -897,8 +900,11 @@ export function matchImplTargetPattern(
       if (p.items.length !== aTup.items.length) return false;
       return p.items.every((it, idx) => matchImplTargetPattern(it, aTup.items[idx]!, tpNames, out, opts));
     }
-    case "TypeResult":
-      return matchImplTargetPattern(p.ok, (a as Extract<TypeExpr, { kind: "TypeResult" }>).ok, tpNames, out, opts);
+    case "TypeResult": {
+      const aRes = a as Extract<TypeExpr, { kind: "TypeResult" }>;
+      if (canonicalErrorSpecKey(p.error, opts.typeAliases) !== canonicalErrorSpecKey(aRes.error, opts.typeAliases)) return false;
+      return matchImplTargetPattern(p.ok, aRes.ok, tpNames, out, opts);
+    }
     case "TypeFn": {
       const aFn = a as Extract<TypeExpr, { kind: "TypeFn" }>;
       if (p.params.length !== aFn.params.length) return false;
@@ -909,7 +915,11 @@ export function matchImplTargetPattern(
     }
     case "TypeDyn": {
       const aDyn = a as Extract<TypeExpr, { kind: "TypeDyn" }>;
-      return p.mode === aDyn.mode && nomName(p.target) === nomName(aDyn.target);
+      if (p.mode !== aDyn.mode || nomName(p.target) !== nomName(aDyn.target)) return false;
+      const pArgs = lastTypeArgs(p.target);
+      const aArgs = lastTypeArgs(aDyn.target);
+      if (pArgs.length !== aArgs.length) return false;
+      return pArgs.every((pa, idx) => matchImplTargetPattern(pa, aArgs[idx]!, tpNames, out, opts));
     }
   }
 }
@@ -1002,7 +1012,11 @@ function normPatternKey(
     case "TypeTuple": return `(${t.items.map((x) => normPatternKey(x, tpIdxMap, typeAliases)).join(",")})`;
     case "TypeNullable": return `(${normPatternKey(t.inner, tpIdxMap, typeAliases)})?`;
     case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${normPatternKey(t.inner, tpIdxMap, typeAliases)}`;
-    case "TypeDyn": return `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
+    case "TypeDyn": {
+      const args = lastTypeArgs(t.target);
+      const head = `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
+      return args.length === 0 ? head : `${head}<${args.map((a) => normPatternKey(a, tpIdxMap, typeAliases)).join(",")}>`;
+    }
     case "TypeResult": return `${normPatternKey(t.ok, tpIdxMap, typeAliases)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error, typeAliases))}`;
     case "TypeFn": {
       const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], normPatternKey(p, tpIdxMap, typeAliases))).join(",");
@@ -1535,8 +1549,11 @@ export function blueprintImplTargetKey(
         const errKey = x.ret !== null ? canonicalErrorSpecKey(x.ret.error, typeAliases) : null;
         return `fn(${ps})->${retStr}${formatFnErrorSuffix(errKey)}`;
       }
-      case "TypeDyn":
-        return `${x.mode === "mut" ? "mut " : ""}dyn ${nomName(x.target)}`;
+      case "TypeDyn": {
+        const args = lastTypeArgs(x.target);
+        const head = `${x.mode === "mut" ? "mut " : ""}dyn ${nomName(x.target)}`;
+        return args.length === 0 ? head : `${head}<${args.map((a) => go(a) ?? "?").join(",")}>`;
+      }
       case "TypeResult":
         return `${go(x.ok) ?? "?"}${formatFnErrorSuffix(canonicalErrorSpecKey(x.error, typeAliases))}`;
       case "TypeConstArg": {
@@ -2668,6 +2685,15 @@ export function computeImplId(impl: ImplDecl, opts?: ComputeImplIdOptions): stri
         const errKey = x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null;
         return `fn(${ps})->${retStr}${formatFnErrorSuffix(errKey)}`;
       }
+      case "TypeDyn": {
+        const head = `${x.mode === "mut" ? "mut " : ""}dyn ${nomName(x.target)}`;
+        const args = lastTypeArgs(x.target);
+        if (args.length === 0) return head;
+        const sa = args.map((a) => (a.kind === "TypeConstArg" ? serConstArg(a) : serType(a)));
+        return `${head}<${sa.join(",")}>`;
+      }
+      case "TypeResult":
+        return `${serType(x.ok)}${formatFnErrorSuffix(canonicalErrorSpecKey(x.error, aliases) ?? "AnyError")}`;
       default:
         return `~${astKeyOf(x)}`;
     }
