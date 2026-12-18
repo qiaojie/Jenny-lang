@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：fe87ffce
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 3 次；预检重试 0 次；第 0 步退回 1 次
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：bb4061df
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 4 次；预检重试 0 次；第 0 步退回 1 次
 - 耗时拆解：总 13h41m（Agent 9h54m + 测试 3h46m）；消耗：agy 7.45M · claude 23.79M ($31.41)
 
 ## 状态迁移
@@ -37,6 +37,7 @@
 | 2026-12-19 01:22:57 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3b131e62 |
 | 2026-12-19 01:34:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
 | 2026-12-19 02:28:37 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q4.md |
+| 2026-12-19 02:35:17 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 
 ## 主控实测
 
