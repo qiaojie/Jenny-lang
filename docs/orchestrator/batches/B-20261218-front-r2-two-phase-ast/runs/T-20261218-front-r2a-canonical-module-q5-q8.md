@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：74e20fd5
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 5 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 16h18m（Agent 11h57m + 测试 4h21m）；消耗：agy 8.45M · claude 25.98M ($37.55)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：ba51df61
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 5 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 16h25m（Agent 12h4m + 测试 4h21m）；消耗：agy 8.45M · claude 27.74M ($42.58)
 
 ## 状态迁移
 
@@ -43,6 +43,7 @@
 | 2026-12-19 05:06:42 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q5.md |
 | 2026-12-19 12:03:57 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q5：选 A，续跑（→ STEP0_IMPL）；@operator("==") 与 impl Eq 同等纳入 Q8 E0115（含 .jn 私有类型的目标同样豁免），规范同步补写。做减法：只删除 == 与派生 Eq 的按调用方包过滤及包参数；普通方法派发的 Q3=A 过滤（私有固有方法跨包不算提供者）必须保留。另须在本单内修复一处本单引入的回退：依赖包有 pub struct W<T>，.jn 写 impl Eq for W<K>（K 为 .jn 私有类型），下游比较 W<i64> 时 develop 报 E0339，现在零诊断且 C99 编译失败；对外视图须保留“该类型已有显式 Eq”的信息（R03 IT-8），并加进常驻回归。提供者多处推算的结构债不在本单扩改，留给手动单 T-20261219-front-r2a-post-provider-debt-design。 |
 | 2026-12-19 12:10:28 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 d134d742 并推送 |
+| 2026-12-19 12:17:26 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
