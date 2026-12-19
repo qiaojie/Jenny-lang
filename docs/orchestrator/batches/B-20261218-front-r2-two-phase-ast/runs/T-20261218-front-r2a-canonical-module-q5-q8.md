@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：f35e3af5
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 5 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 18h8m（Agent 13h15m + 测试 4h52m）；消耗：agy 9.21M · claude 27.74M ($42.58)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：fd488ca9
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 5 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 19h7m（Agent 14h8m + 测试 4h59m）；消耗：agy 9.21M · claude 30.84M ($46.35)
 
 ## 状态迁移
 
@@ -46,6 +46,7 @@
 | 2026-12-19 12:17:26 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-19 13:48:16 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 825b4c12 |
 | 2026-12-19 14:01:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
+| 2026-12-19 15:00:19 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q6.md |
 
 ## 主控实测
 
@@ -53,13 +54,13 @@
 - verify：通过 @1b11f0ee（第 1 次，1141.3s；regress 52/52）
 - 预检分步耗时：preflight 18s · regress 12m30s · regress --catalog 0s；合计 12m48s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 4m41s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 54s · fuzz --gc-fault 51s；合计 6m30s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 5m2s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 1m · fuzz --gc-fault 24s；合计 6m30s
 - patch_census：| 合计 | 108 | 45 | 7 | 213 | 173 | 40（+1） | 13 |
 - impact_scan：可比 7310 个，预测外 0 处
-- fuzz：种子 375481008，健全性缺陷 0/0
-- fuzz_gc_fault：种子 375481009，健全性缺陷 0/0
-- regress --full：52/52（全量复用 PREFLIGHT 在 abfa5291 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 375481010，健全性缺陷 0/0
+- fuzz_gc_fault：种子 375481011，健全性缺陷 0/0
+- regress --full：52/52（全量复用 PREFLIGHT 在 f35e3af5 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
