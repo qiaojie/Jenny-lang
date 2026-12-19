@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -58,6 +58,12 @@
 - **做了什么**：第 0 步设计卡已完成并提交，目前没有需要您额外拍板的事项。我们在 380 个包共 827 处实现上做了实测，确认结算点全部类型身份完备、零漏戳，而且原先担心的两条关联类型旧账也能随着新表顺带解决，不必拆单。下一步等验收线核对完设计卡和 3 条工程细节确认项后，即可按方案一次性完成建表、五层切换与四项已拍板规则落地。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m50s · 测试耗时 0s · Token 417.6k（in 359.5k / out 58.1k / think 26.0k / cache 10.07M） · 1 轮
 - **相关产出**：提交 `b1eeeb43` · [docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-19 17:55:59 +09:00）
+
+- **做了什么**：这一步只审方案，还没有改代码。方案是把“某个方法到底由谁提供”只算一次、存成一张表，检查器、两个后端和验证工具都来查这张表，方向和你已拍板的四条规则一致，可以开始编码。我另外发现几处要补的地方：规范里还有两处写着“允许给任何内建类型实现自己的 trait”，要补上“不能借此提供 ==”的例外；已报错的 impl 在执行阶段不能被悄悄忽略；旧的关联类型索引要写明怎么退役。这些都是工程补充，不需要你再拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m27s · 测试耗时 0s · Token 1.38M（in 1.2k / out 27.7k / think 10.4k / cache 1.11M） · $2.77 · 35 轮
+- **相关产出**：提交 `be99ff4e` · [docs/handoff/T-20261219-front-r2p-impl-provider-table.md](../../../handoff/T-20261219-front-r2p-impl-provider-table.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,9 +71,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 10m50s（Agent 10m50s + 测试 0s）
-- **累计 Token 与费用**：agy 417.6k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 15m17s（Agent 15m17s + 测试 0s）
+- **累计 Token 与费用**：agy 417.6k · claude 1.38M ($2.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
