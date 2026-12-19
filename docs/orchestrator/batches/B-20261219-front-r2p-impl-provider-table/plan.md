@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261219-front-r2p-impl-provider-table | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 待处理 | [issues/T-20261219-front-r2p-impl-provider-table.md](issues/T-20261219-front-r2p-impl-provider-table.md) | — |
+| P01 | T-20261219-front-r2p-impl-provider-table | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 已处理 | [issues/T-20261219-front-r2p-impl-provider-table.md](issues/T-20261219-front-r2p-impl-provider-table.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -81,6 +81,12 @@
 - **做了什么**：本单把原来分散在检查器、效果分析、两个后端和形式化验证核里的 impl 提供者判定收口成一张只读的提供者解析表，并把四项已拍板的语言规则（跨包 pkg 固有方法不覆盖外部 trait、禁止下游给外部或内建类型经自定义 trait 新增相等算符、对外类型相等算符不得藏在实现文件、固有方法覆盖带算符的 trait 时继承该算符）同批落进规范与编译器，顺带收口了 11 项关联台账。全套 52 项回归、378 格专项探针、3000 轮新种子模糊测试以及 12 项逐层撤回变异验证全部通过，除已预测的复现用例外全仓无其他诊断变化。现已完成文档与台账待验收登记，进入独立验收阶段。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m37s · 测试耗时 0s · Token 121.9k（in 92.2k / out 29.6k / think 5.3k / cache 6.70M） · 3 轮
 - **相关产出**：提交 `e2a88da5` · [docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [docs/handoff/T-20261219-front-r2p-impl-provider-table.md](../../../handoff/T-20261219-front-r2p-impl-provider-table.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-19 21:37:06 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261219-front-r2p-impl-provider-table。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12m1s
+- **相关产出**：提交 `62ac57a3`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -88,8 +94,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h43m（Agent 2h39m + 测试 1h3m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h55m（Agent 2h39m + 测试 1h15m）
 - **累计 Token 与费用**：agy 2.27M · claude 1.38M ($2.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)
 - **需你留意的任务事项（共 6 项）**：

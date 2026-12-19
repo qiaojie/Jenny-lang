@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261219-front-r2p-impl-provider-table
-- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：dfbb4d87
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h43m（Agent 2h39m + 测试 1h3m）；消耗：agy 2.27M · claude 1.38M ($2.77)
+- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：62ac57a3
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h55m（Agent 2h39m + 测试 1h15m）；消耗：agy 2.27M · claude 1.38M ($2.77)
 
 ## 状态迁移
 
@@ -19,11 +19,15 @@
 | 2026-12-19 21:16:33 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | agy 超时，现场保留；决策单 docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q1.md |
 | 2026-12-19 21:17:13 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；继续跑 |
 | 2026-12-19 21:24:56 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e2a88da5 |
+| 2026-12-19 21:37:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261219-front-r2p-impl-provider-table |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 4m41s · regress 12m28s · regress --catalog 0s；合计 17m10s
 - verify：通过 @08965a99（第 5 次，1030.1s；regress 52/52）
+- 预检分步耗时：preflight 17s · regress 11m44s · regress --catalog 0s；合计 12m1s
+- preflight：退出码 0；regress 52/52；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
