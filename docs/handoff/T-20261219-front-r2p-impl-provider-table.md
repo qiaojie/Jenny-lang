@@ -142,3 +142,30 @@
   - 专项探针与常驻单测：`impl_provider_table_tests.ts` **7/7**、`canonical_module_tests.ts` **34/34**、`2026-12-19_impl_provider_table_probes/cases.jnp` **50/50（0 不符）**、`fv_h2/app/h2.jn` 报 `E0513`、`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp` **328/328（0 不符）**；`formal_check.ts` X1–X6 全通过；
   - G4 撤回变异（`git archive 08965a990` 独立导出副本）：**12 / 12 击杀**（P1、P2、P3、P4、`D522`、执行侧 `reported`、`D529` `autoDeriveBlocked`、以及检查器 / 效果借用GC / C99 / `jrt` / `fv` 五层逐层变异）。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md`](../log/tasks/T-20261219-front-r2p-impl-provider-table.md) §6。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期：** `claude-acceptance`，2026-12-19（首轮）
+- **报告：** [`2026-12-19_front_r2p_impl_provider_table_acceptance.md`](../tests/2026-12-19_front_r2p_impl_provider_table_acceptance.md)
+- **本单健全性缺陷：** 1（`fv` 误证）
+
+**必改：**
+
+1. **`fv` 误证（健全性）**：`sema/impl_providers.ts#typeTreeContainsUserEq` 的去重键只含类型头和实参个数，`Box<Box<K>>` 的内层被跳过，漏掉 `K` 的用户 `==`。恢复为含全部类型实参的稳定序列化；把 `Box<Box<K>>`、`Box<Box<K>?>`、`Opt<Opt<K>>`、`Box<(Box<K>, i64)>` 加进常驻用例，须为 `FV_UNSUPPORTED_CONSTRUCT`，`Box<Box<i64>>` 须仍证毕；附撤回变异。
+2. **无体声明桩回落**：trait 有默认体时依次回落 ② 固有方法、③ 默认体。探针 `H31`、`H33` 在检查、`jrt`、C99 上得 5，效果与借用同口径，补常驻用例。`H34`（trait 无默认体）涉及规范矛盾 [`G-67`](../ledger/spec_gap_ledger.md#g-67)，裁定前维持现状；若两者无法分开处理，报 `NEED_HUMAN`。
+3. **`D529` 常驻测试**：补“未导入的依赖模块写 `impl Eq for W<K>`，下游比较报 `E0339`”（含聚合分量）；重做“`autoDeriveBlocked` 只收已导入模块”变异并确认变红；更正日志 `M7` 说明与单测文件头的表述。
+4. **换入口确定性测试**：同一多模块包换入口文件，表内共有键逐键一致（§5 第 3 条原有要求，行为实测正确，只缺测试）。
+
+**复跑命令：**
+
+```
+node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --file=$PWD/docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/cases.jnp
+node docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/run_fv.mjs compiler
+```
+
+**不在返工范围：** `D532`、`D533` 与 `D501` 的补充现象，均为基线既有，已登记。
+
+返工方完成后须在文末追加 `## 完成情况汇总（返工）`。

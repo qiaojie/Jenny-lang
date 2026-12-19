@@ -1,0 +1,26 @@
+module app.fv
+struct K { v: i64 }
+impl K { @operator("==") fn eq(self, o: K) -> bool { return false } }
+struct Box<T> { v: T }
+enum Opt<T> { None, Some(T) }
+@verify
+fn f1(a: Box<Box<K>>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f2(a: Box<Box<K>?>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f3(a: Opt<Opt<K>>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f4(a: Box<(Box<K>, i64)>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f5(a: Box<Box<i64>>) -> bool
+  ensures result == true
+{ return a == a }
+fn main() { val r: bool = f1(Box<Box<K>> { v: Box<K> { v: K { v: 1 } } }) }

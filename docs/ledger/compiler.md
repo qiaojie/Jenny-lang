@@ -189,6 +189,8 @@
 | [**D529**](#d529) | `impl Eq for W<K>` 写在依赖包的另一个模块、下游未导入该模块时，下游比较 `W<i64>` 不报 `E0339` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V05`（基线既有） | verify/decl_check/decl_index.ts（显式 `Eq` 类型头的收集范围） | 🟡 Minor | 待验收 | `T-20261219-front-r2p-impl-provider-table` |
 | [**D530**](#d530) | 公开 trait 默认体带 `@operator("==")`、`.jn` 写 `impl Df for W<K> {}`（`K` 私有）时，下游比较 `W<i64>` 漏报 `E0339` / `E0515` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V02`、`V04`、`V07`、`V31`～`V33`（该单引入） | module/canonical_merge.ts（`recordHiddenExplicitImpl`） | 🟡 Minor | 待验收 | `T-20261219-front-r2p-impl-provider-table` |
 | [**D531**](#d531) | 目标是对外类型、只有 trait 实参是 `.jn` 私有类型时，`@operator("==")` 只写在 `.jn` 不报 `E0115`，`R05 §1` 豁免与 `R03 §1.2` 冲突 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V12`、`V13`、`V35`、`V36`（`V35` 漏报 `E0801` 为该单引入） | frontend/blueprint_signature.ts、module/canonical_merge.ts、`R05 §1`、`R15` | 🟡 Minor | 待验收 | `T-20261219-front-r2p-impl-provider-table`（P3 选 A） |
+| [**D532**](#d532) | 元组、定长数组、结构体的自动相等不计入分量 `==` 的效果：分量 `==` 带 `IO` 时写进循环 `invariant` 漏报 `E0801`（可空类型与直接比较正常报出） | `T-20261219-front-r2p-impl-provider-table` 验收探针 `H17`、`H43`、`H44`、`H47`、`H49`（基线既有） | verify/effect_inferencer.ts（`BinaryExpr` 分支） | 🟡 Minor | 开放 | 待排期 |
+| [**D533**](#d533) | 空块盖章由另一模块的固有方法满足时，签名按源码写法比较：同一类型在定义处写 `P`、盖章处写 `bx.P` 即误报 `E0511` | `T-20261219-front-r2p-impl-provider-table` 验收探针 `H41`、`H42`（基线既有） | verify/decl_check/decl_rules.ts（`keyNorm` / `sigCompat`） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2276,6 +2278,7 @@
 - **修法 / 关闭条件**：规约纯度检查对泛型被调按调用点实参实例化 `dropCalls` 后再判空；`H15` 两个入口均报 `E0801`，实参为 `i64` 的对照保持零诊断，补入规范语料
 - **状态轨迹**：
   - 开放（2026-12-16 `claude-acceptance` 于 `T-20261216-front-r1-1-pkg-jni-stubs` 返工复核发现，基线既有、与该单根因独立）
+  - → 现象补充，仍开放（2026-12-19 `claude-acceptance` 于 `T-20261219-front-r2p-impl-provider-table` 首轮验收，报告 [`2026-12-19_front_r2p_impl_provider_table_acceptance.md`](../tests/2026-12-19_front_r2p_impl_provider_table_acceptance.md) 探针 `H16`、`H45`）：不限析构效果，规约直接调用泛型函数时，约束方法或约束算符按实参解析出的 `IO` 也漏计；包进普通函数再调用（`H46`）正常报 `E0801`；merge-base `45dbc1fa` 同样复现
 
 ### D502
 
@@ -2720,6 +2723,32 @@
   - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现；用户决策 Q6=B 同意登记后交 `T-20261219-front-r2a-post-provider-debt-design`，收尾报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）
   - → **已拍板（选 A）**：2026-12-19 用户拍板 P3 = **A**——目标类型对外可见时，即使只有 trait 实参含私有类型，2 参 `@operator("==")` 亦不得藏于 `.jn`（报 `E0115`）；同步 `R05 §1` 与 `R15` 并排入 `T-20261219-front-r2p-impl-provider-table` 落地（`agy-design`）
   - → **已修，待独立验收**（2026-12-19 `agy-code`，`T-20261219-front-r2p-impl-provider-table`，提交 `08965a990`）：`blueprint_signature.ts` 消费 `implDeclProvidesOpEq` 对对外可见目标的 `.jn` 未配对 2 参 `==` 统一报 `E0115`（同步更新 `R05 §1`/`R15`）；新增语料 `E0115-N25`/`N26`，探针 `V12`/`V13`/`V35`/`V36` 全部单报 `E0115`。
+
+### D532
+
+> **聚合类型自动相等不计入分量 `==` 的效果，规约纯度漏报 `E0801`**
+
+- **来源**：[`2026-12-19_front_r2p_impl_provider_table_acceptance.md`](../tests/2026-12-19_front_r2p_impl_provider_table_acceptance.md) §5，探针 `H17`、`H43`、`H44`（元组）、`H47`（结构体）、`H49`（定长数组）；merge-base `45dbc1fa` 基线副本同样零诊断
+- **归属**：`compiler/src/verify/effect_inferencer.ts` 的 `BinaryExpr` 分支只登记左操作数类型自身的 `==`，没有展开到自动相等会调用的分量（据代码判断，未试改）
+- **运行违例**：否（规约纯度漏报，未见内存或类型后果）
+- **现象**：`struct C` 的 `@operator("==")` 会打印。`invariant (a, 1) == (b, 1)` 零诊断；包进普通函数再由规约调用也零诊断，说明函数本身的效果集就少了 `IO`。对照 `H50`（直接 `a == b`）与 `H48`（`C?` 比较）正常报 `E0801`
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --file=$PWD/docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/cases.jnp --only=H17,H43,H44,H47,H48,H49,H50`
+- **修法 / 关闭条件**：自动相等的效果按分量递归并入，与双后端实际调用的 `==` 同源；`H17`、`H43`、`H44`、`H47`、`H49` 报 `E0801`，分量 `==` 无效果的对照保持零诊断，并进常驻回归后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261219-front-r2p-impl-provider-table` 首轮验收发现，基线既有，与该单根因独立）
+
+### D533
+
+> **空块盖章比较签名时按源码写法区分同一类型，误报 `E0511`**
+
+- **来源**：[`2026-12-19_front_r2p_impl_provider_table_acceptance.md`](../tests/2026-12-19_front_r2p_impl_provider_table_acceptance.md) §5，探针 `H41`（私有固有方法）、`H42`（公开固有方法）；merge-base `45dbc1fa` 基线副本同样报 `E0511`
+- **归属**：`compiler/src/verify/decl_check/decl_rules.ts` 的 `keyNorm` 序列化类型名的源码路径，没有归一到声明身份（与 `D408` 的别名展开、`D527` 的固有形参代入同在签名比较处，触发条件不同）
+- **运行违例**：否（检查器保守误拒）
+- **现象**：模块 `bx` 写 `impl P { pub fn add(self, o: P) -> i64 }`，模块 `c2` 写 `import pk.bx` 与 `impl AP for bx.P {}`，trait 成员形参为 `Self`，报 `E0511`。形参改写 `Self`（`H11`）或盖章处按名导入后写 `impl AP for P {}`（`H51`）都通过
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --file=$PWD/docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/cases.jnp --only=H11,H41,H42,H51`
+- **修法 / 关闭条件**：签名比较前把类型名归一到稳定声明键，可与 `D408`、`D527` 一并处理；`H41`、`H42` 双端通过，同名异源类型仍报 `E0511` 后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261219-front-r2p-impl-provider-table` 首轮验收发现，基线既有，与该单根因独立）
 
 ## 临时措施
 
