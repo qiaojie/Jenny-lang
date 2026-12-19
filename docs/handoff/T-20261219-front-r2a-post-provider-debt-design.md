@@ -33,3 +33,23 @@
 4. **修订交接单并解锁 `R2b`**：
    - 将已确认方案回写至 [`T-20261218-front-r2b-phase3-derived-tables.md`](./T-20261218-front-r2b-phase3-derived-tables.md) 与 [`T-20261218-front-r2c-backend-fv-cleanup.md`](./T-20261218-front-r2c-backend-fv-cleanup.md)；
    - 经用户确认后，勾选/移除 `R2b` 交接单中的 `## 开跑前待用户确认` 门禁标记并提交到 `develop`，随后通过 `node tools/orchestrator.ts decide T-20261218-front-r2b-phase3-derived-tables --choice A` 放行 `R2b`。
+
+---
+
+## 交接单勘误（2026-12-19，`claude-code`）
+
+1. §2 第 3 项的台账范围由 `D521`～`D527` 扩为 `D521`～`D531`。`D528`～`D531` 按用户决策 Q6=B 交本单。
+2. 同类的 `D477`、`D478`、`D190`、`D76` 一并给出归属：`D477` 不裁定，表里就得不出唯一提供者。
+3. `D522` 的现状已变：C99 已通过，只剩 `jrt` 失败。
+4. §2 第 1 项的盘点另外查到 `verify/gc/gc_cycle_graph.ts`、`sema/const_eval.ts`、`frontend/blueprint_signature.ts`、`backend/lower/index.ts` 也在自行推算；`verify/ownership/origin.ts` 只消费结果，不推算。
+5. 若 P5 选 A，§2 第 4 项“确认后即放行 `R2b`”不适用：`R2b` 的门禁须保持到实施单验收合入。
+
+## 完成情况汇总
+
+- **状态：** ⏸ 暂停，等用户拍板 5 项
+- **Agent 和时间：** `claude-code`，2026-12-19
+- **结果：** 盘点、表设计、规则口径与台账归属已写成[设计文档](../plan/2026-12-19_impl_provider_table_design.md)；`V15` 已进常驻回归。盘点中发现 `R2a` 引入一处 `jrt` 回归，已记入 `D477`。
+- **验证：** 见[任务日志](../log/tasks/T-20261219-front-r2a-post-provider-debt-design.md)。
+- **没做：** 没改规范，没改编译器源码，没回写 `R2b`/`R2c` 交接单，没动 `R2b` 门禁，没写实施单。都要等拍板。
+- **下一步：** 用户拍板设计文档 §1 的 P1～P5；之后由本线写实施单，并按结论修订 `R2b`、`R2c` 交接单。
+- **任务日志：** [`T-20261219-front-r2a-post-provider-debt-design`](../log/tasks/T-20261219-front-r2a-post-provider-debt-design.md)

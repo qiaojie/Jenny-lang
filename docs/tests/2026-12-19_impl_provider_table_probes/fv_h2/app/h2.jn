@@ -1,0 +1,5 @@
+module app.h2
+import d.by.{P, inner}
+trait My { @operator("==") fn my(self, o: Self) -> bool { return true } }
+impl My for P {}
+fn main() { assert(!inner(P { id: 1, c: 1 }, P { id: 1, c: 2 })) }

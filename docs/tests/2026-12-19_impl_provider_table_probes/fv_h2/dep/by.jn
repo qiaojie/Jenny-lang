@@ -1,0 +1,6 @@
+module dep.by
+@verify("full")
+fn eqs(a: P, b: P) -> bool
+    ensures result == (a.id == b.id && a.c == b.c)
+{ return a == b }
+pub fn inner(a: P, b: P) -> bool { return eqs(a, b) }

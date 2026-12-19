@@ -1,0 +1,5 @@
+```jenny_decl
+module dep.by
+pub struct P { pub id: i64, pub c: i64 }
+pub fn inner(a: P, b: P) -> bool
+```

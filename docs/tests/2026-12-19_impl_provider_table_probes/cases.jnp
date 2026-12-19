@@ -1,0 +1,704 @@
+=== GA1 | known:D76 | G-66：下游直接调用依赖的 pkg 方法
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { pkg fn hid(self) -> i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pkg fn hid(self) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 }.hid() == 5) }
+
+=== GA2 | ok | G-66 现状：pkg 同签名、下游空块，取依赖的 5（选 A 后应为 42）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { pkg fn hid(self) -> i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pkg fn hid(self) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { fn hid(self) -> i64 { return 42 } }
+impl My for P {}
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(g(P { v: 1 }) == 5)
+  assert(P { v: 1 }.hid() == 5) }
+
+=== GA3 | known:G-66 | G-66：pkg 异签名、下游空块加默认体，现报 E0511（选 A 后双端通过）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { pkg fn hid(self) -> bool }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pkg fn hid(self) -> bool { return true } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { fn hid(self) -> i64 { return 42 } }
+impl My for P {}
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(g(P { v: 1 }) == 42) }
+
+=== GA4 | ok | G-66：pkg 同签名，下游写出方法体 42
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { pkg fn hid(self) -> i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pkg fn hid(self) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { fn hid(self) -> i64 }
+impl My for P { fn hid(self) -> i64 { return 42 } }
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(g(P { v: 1 }) == 42)
+  assert(P { v: 1 }.hid() == 42) }
+
+=== GA5 | ok | 对照：私有同签名，下游写出方法体 42
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { fn hid(self) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { fn hid(self) -> i64 }
+impl My for P { fn hid(self) -> i64 { return 42 } }
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(g(P { v: 1 }) == 42)
+  assert(P { v: 1 }.hid() == 42) }
+
+=== GA6 | ok | 对照：pub 同签名、下游写出方法体；IT-4 判定范围是包，不报重叠
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { pub fn hid(self) -> i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pub fn hid(self) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { fn hid(self) -> i64 }
+impl My for P { fn hid(self) -> i64 { return 42 } }
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(g(P { v: 1 }) == 42) }
+
+=== GA7 | known:D76 | G-66 算符：下游直接用依赖的 pkg +
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { @operator("+") pkg fn add(self, o: P) -> i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("+") pkg fn add(self, o: P) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 } + P { v: 2 } == 5) }
+
+=== GA8 | known:G-66 | G-66 算符：依赖有 pkg +，下游 trait 默认体得 7
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { @operator("+") pkg fn add(self, o: P) -> i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("+") pkg fn add(self, o: P) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { @operator("+") fn add(self, o: Self) -> i64 { return 7 } }
+impl My for P {}
+fn g<T: My>(a: T, b: T) -> i64 { return a + b }
+fn main() { assert(P { v: 1 } + P { v: 2 } == 7)
+  assert(g(P { v: 1 }, P { v: 2 }) == 7) }
+
+=== GA9 | known:D76 | pkg 可见性：下游直接调用 pkg 关联函数
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+impl P { pkg fn mk() -> P }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { pkg fn mk() -> P { return P { v: 3 } } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P.mk().v == 3) }
+
+=== GA10 | E0504 | pkg 可见性：下游导入 pkg 自由函数（对照）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pkg fn q() -> i64
+```
+--- dep/bx.jn
+module dep.bx
+pkg fn q() -> i64 { return 3 }
+--- app/main.jn
+module app.main
+import d.bx.{q}
+fn main() { assert(q() == 3) }
+
+=== GA11 | E0519 | pkg 可见性：下游读 pkg 字段（对照）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64, pkg w: i64 }
+pub fn mk() -> P
+```
+--- dep/bx.jn
+module dep.bx
+pub fn mk() -> P { return P { v: 1, w: 2 } }
+--- app/main.jn
+module app.main
+import d.bx.{P, mk}
+fn main() { assert(mk().w == 2) }
+
+=== GA12 | ok | pkg 可见性：同包另一模块调用 pkg 方法（必须可用）
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct P { pub v: i64 }
+impl P { pkg fn hid(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+impl P { pkg fn hid(self) -> i64 { return 5 } }
+--- main.jn
+module pk.main
+import pk.bx.{P}
+fn main() { assert(P { v: 1 }.hid() == 5) }
+
+=== BA1 | known:D528 | D528：下游 trait 给外部类型 ==，依赖内契约按逐字段
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub c: i64 }
+pub fn inner(a: P, b: P) -> bool
+    ensures result == (a.id == b.id && a.c == b.c)
+```
+--- dep/bx.jn
+module dep.bx
+pub fn inner(a: P, b: P) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, inner}
+trait My { @operator("==") fn my(self, o: Self) -> bool { return true } }
+impl My for P {}
+fn main() { assert(!inner(P { id: 1, c: 1 }, P { id: 1, c: 2 })) }
+
+=== BA2 | known:D528 | D528：下游 impl 块自带体
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub c: i64 }
+pub fn inner(a: P, b: P) -> bool
+    ensures result == (a.id == b.id && a.c == b.c)
+```
+--- dep/bx.jn
+module dep.bx
+pub fn inner(a: P, b: P) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, inner}
+trait My { @operator("==") fn my(self, o: Self) -> bool }
+impl My for P { fn my(self, o: P) -> bool { return true } }
+fn main() { assert(!inner(P { id: 1, c: 1 }, P { id: 1, c: 2 })) }
+
+=== BA3 | E0513 | D528 对照：下游直接 impl Eq for P
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub c: i64 }
+pub fn inner(a: P, b: P) -> bool
+    ensures result == (a.id == b.id && a.c == b.c)
+```
+--- dep/bx.jn
+module dep.bx
+pub fn inner(a: P, b: P) -> bool { return a == b }
+--- app/main.jn
+module app.main
+import d.bx.{P, inner}
+impl Eq for P { fn eq(self, o: P) -> bool { return true } }
+fn main() { assert(inner(P { id: 1, c: 1 }, P { id: 1, c: 1 })) }
+
+=== BA4 | known:D528 | D528：给内建 i64 经 trait 加 ==
+--- main.jn
+module pk.main
+trait My { @operator("==") fn my(self, o: Self) -> bool { return true } }
+impl My for i64 {}
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(!(1 == 2))
+  assert(!g(1, 2)) }
+
+=== BA5 | known:D528 | D528：给内建 str 经 trait 加 ==
+--- main.jn
+module pk.main
+trait My { @operator("==") fn my(self, o: Self) -> bool { return true } }
+impl My for str {}
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(!("a" == "b"))
+  assert(!g("a", "b")) }
+
+=== BA6b | known:D528 | D528 三包：dep 与 app 各给 base.P 不同的 ==
+--- base/bx.jni
+```jenny_decl
+module base.bx
+pub struct P { pub id: i64, pub c: i64 }
+```
+--- base/bx.jn
+module base.bx
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub import b.bx.{P}
+pub trait Dq { @operator("==") fn dq(self, o: Self) -> bool { return true } }
+impl Dq for P {}
+pub fn inner(p: P, q: P) -> bool
+```
+--- dep/bx.jn
+module dep.bx
+pub import b.bx.{P}
+pub fn inner(p: P, q: P) -> bool { return p == q }
+--- app/main.jn
+module app.main
+import d.bx.{P, inner}
+trait My { @operator("==") fn my(self, o: Self) -> bool { return false } }
+impl My for P {}
+fn main() { val p: P = P { id: 1, c: 1 }
+  val q: P = P { id: 1, c: 1 }
+  assert(!(p == q))
+  assert(inner(p, q)) }
+
+=== BA7 | ok | D528 不误伤：下游给外部类型经 trait 加 +
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub id: i64, pub c: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{P}
+trait My { @operator("+") fn my(self, o: Self) -> i64 { return 7 } }
+impl My for P {}
+fn main() { assert(P { id: 1, c: 1 } + P { id: 1, c: 2 } == 7) }
+
+=== BA9 | known:D528 | D528：下游为依赖的泛型类型本包实例加 ==（W<Mine>）
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{W}
+struct Mine { q: i64 }
+trait My { @operator("==") fn my(self, o: Self) -> bool { return true } }
+impl My for W<Mine> {}
+fn main() { assert(W<Mine> { v: Mine { q: 1 } } == W<Mine> { v: Mine { q: 2 } }) }
+
+=== BA10 | E0513 | 对照：下游直接 impl Eq for W<Mine>
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{W}
+struct Mine { q: i64 }
+impl Eq for W<Mine> { fn eq(self, o: W<Mine>) -> bool { return true } }
+fn main() { assert(W<Mine> { v: Mine { q: 1 } } == W<Mine> { v: Mine { q: 2 } }) }
+
+=== CA1 | known:D477 | D477：直接 ==（false=固有，true=默认体或逐字段）
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+impl C { fn eq(self, o: C) -> bool { return false } }
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn h<T: AE>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(C { v: 1 } == C { v: 1 }) }
+
+=== CA2 | known:D477 | D477：直接 == 不同值（true=默认体）
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+impl C { fn eq(self, o: C) -> bool { return false } }
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn h<T: AE>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(C { v: 1 } == C { v: 2 }) }
+
+=== CA3 | known:D477 | D477：T: Eq 泛型
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+impl C { fn eq(self, o: C) -> bool { return false } }
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn h<T: AE>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(g(C { v: 1 }, C { v: 2 })) }
+
+=== CA4 | known:D477 | D477：T: AE 泛型
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+impl C { fn eq(self, o: C) -> bool { return false } }
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn h<T: AE>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(h(C { v: 1 }, C { v: 2 })) }
+
+=== CA5 | known:D477 | D477：点调用
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+impl C { fn eq(self, o: C) -> bool { return false } }
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn h<T: AE>(a: T, b: T) -> bool { return a == b }
+fn main() { assert(C { v: 1 }.eq(C { v: 1 })) }
+
+=== CA6 | known:D477 | D477：元组内
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+impl C { fn eq(self, o: C) -> bool { return false } }
+fn g<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn h<T: AE>(a: T, b: T) -> bool { return a == b }
+fn main() { assert((C { v: 1 }, 0) == (C { v: 2 }, 0)) }
+
+=== CA7 | known:D477 | D477 的 + 版：固有同名 fn add 无 @operator，trait 默认体 + 得 7
+--- main.jn
+module pk.main
+trait AP { @operator("+") fn add(self, o: Self) -> i64 { return 7 } }
+struct C { v: i64 }
+impl AP for C {}
+impl C { fn add(self, o: C) -> i64 { return 5 } }
+fn h<T: AP>(a: T, b: T) -> i64 { return a + b }
+fn main() { assert(C { v: 1 } + C { v: 2 } == 5)
+  assert(h(C { v: 1 }, C { v: 2 }) == 5) }
+
+=== OA1 | ok | impl 写出的方法不带 @operator，trait 带 +
+--- main.jn
+module pk.main
+trait Q { @operator("+") fn add(self, o: Self) -> i64 }
+struct P { x: i64 }
+impl Q for P { fn add(self, o: P) -> i64 { return 5 } }
+fn main() { assert(P { x: 1 } + P { x: 2 } == 5) }
+
+=== OA2 | ok | impl 写出的方法不带 @operator，trait 带 ==
+--- main.jn
+module pk.main
+trait Q { @operator("==") fn eq(self, o: Self) -> bool }
+struct P { x: i64 }
+impl Q for P { fn eq(self, o: P) -> bool { return true } }
+fn main() { assert(P { x: 1 } == P { x: 2 }) }
+
+=== OA3 | known:D477 | 固有方法（带同名 +）覆盖必需槽位
+--- main.jn
+module pk.main
+trait Q { @operator("+") fn add(self, o: Self) -> i64 }
+struct P { x: i64 }
+impl P { fn add(self, o: P) -> i64 { return 5 } }
+impl Q for P {}
+fn main() { assert(P { x: 1 } + P { x: 2 } == 5) }
+
+=== OA4 | known:D477 | 同 OA3，经 T: Q 泛型用 +
+--- main.jn
+module pk.main
+trait Q { @operator("+") fn add(self, o: Self) -> i64 }
+struct P { x: i64 }
+impl P { fn add(self, o: P) -> i64 { return 5 } }
+impl Q for P {}
+fn g<T: Q>(a: T, b: T) -> i64 { return a + b }
+fn main() { assert(g(P { x: 1 }, P { x: 2 }) == 5) }
+
+=== OA5 | known:D477 | CA7 同形（有默认体 7），经 T: Q 泛型用 +
+--- main.jn
+module pk.main
+trait Q { @operator("+") fn add(self, o: Self) -> i64 { return 7 } }
+struct P { x: i64 }
+impl P { fn add(self, o: P) -> i64 { return 5 } }
+impl Q for P {}
+fn g<T: Q>(a: T, b: T) -> i64 { return a + b }
+fn main() { assert(g(P { x: 1 }, P { x: 2 }) == 5) }
+
+=== HA1 | E0339,E0345 | 私有 trait 给对外类型加 +，下游用 +
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+trait Pv { @operator("+") fn add(self, o: Self) -> i64 { return 5 } }
+impl Pv for P {}
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 } + P { v: 2 } == 5) }
+
+=== HA2 | E0339,E0345 | 固有私有 + 写在 .jn，下游用 +
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("+") fn add(self, o: P) -> i64 { return 5 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 } + P { v: 2 } == 5) }
+
+=== HA3 | E0339 | 固有私有 < 写在 .jn，下游用 <
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl P { @operator("<") fn lt(self, o: P) -> bool { return true } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 2 } < P { v: 1 }) }
+
+=== HB1 | E0115 | Hash：.jn 为对外类型写 impl Hash
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl Hash for P { fn hash(self) -> u64 { return 1 } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 }.v == 1) }
+
+=== HB1n | ok | Hash 对照：无显式 impl，下游 W<i64> 当 T: Hash 是否自动合成
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{W}
+fn need<T: Hash>(x: T) -> void {}
+fn main() { need(W<i64> { v: 1 }) }
+
+=== HB2 | E0115 | Ord：.jn 为对外类型写 impl Ord
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl Ord for P { fn cmp(self, o: P) -> Ordering { return Ordering.Less } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 }.v == 1) }
+
+=== HB2k | E0515 | Ord：.jn 为 W<K> 写 impl Ord，下游 W<i64> 当 T: Ord
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+struct K { x: i64 }
+impl Ord for W<K> { fn cmp(self, o: W<K>) -> Ordering { return Ordering.Less } }
+--- app/main.jn
+module app.main
+import d.bx.{W}
+fn need<T: Ord>(x: T) -> void {}
+fn main() { need(W<i64> { v: 1 }) }
+
+=== HB2n | E0515 | Ord 对照：无显式 impl，下游 W<i64> 当 T: Ord 是否自动合成
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{W}
+fn need<T: Ord>(x: T) -> void {}
+fn main() { need(W<i64> { v: 1 }) }
+
+=== HB3 | E0115 | Clone：.jn 为对外类型写 impl Clone
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+```
+--- dep/bx.jn
+module dep.bx
+impl Clone for P { fn clone(self) -> P { return P { v: 9 } } }
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { assert(P { v: 1 }.v == 1) }
+
+=== HB3k | E0515 | Clone：.jn 为 W<K> 写 impl Clone，下游 W<i64> 当 T: Clone
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+struct K { x: i64 }
+impl Clone for W<K> { fn clone(self) -> W<K> { return W<K> { v: K { x: 9 } } } }
+--- app/main.jn
+module app.main
+import d.bx.{W}
+fn need<T: Clone>(x: T) -> void {}
+fn main() { need(W<i64> { v: 1 }) }
+
+=== HB3n | E0515 | Clone 对照：无显式 impl，下游 W<i64> 当 T: Clone 是否自动合成
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct W<T> { pub v: T }
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{W}
+fn need<T: Clone>(x: T) -> void {}
+fn main() { need(W<i64> { v: 1 }) }
+
+=== EA1 | E0355 | D478：trait 默认体 == 恒真，const 块比较不同值
+--- main.jn
+module pk.main
+trait AE { @operator("==") fn same(self, o: Self) -> bool { return true } }
+struct C { v: i64 }
+impl AE for C {}
+fn main() { val r: bool = const { C { v: 1 } == C { v: 2 } }
+  assert(r) }
+
+=== EA2 | E0355 | D478：固有 == 恒真，const 块比较不同值
+--- main.jn
+module pk.main
+struct C { v: i64 }
+impl C { @operator("==") fn same(self, o: C) -> bool { return true } }
+fn main() { val r: bool = const { C { v: 1 } == C { v: 2 } }
+  assert(r) }
+
+=== EA3 | E0355 | D478 跨包：依赖蓝图公开 trait 默认体 ==，app const 比较
+--- dep/bx.jni
+```jenny_decl
+module dep.bx
+pub struct P { pub v: i64 }
+pub trait Df { @operator("==") fn same(self, o: Self) -> bool { return true } }
+impl Df for P {}
+```
+--- dep/bx.jn
+module dep.bx
+
+--- app/main.jn
+module app.main
+import d.bx.{P}
+fn main() { val r: bool = const { P { v: 1 } == P { v: 2 } }
+  assert(r)
+  assert(P { v: 1 } == P { v: 2 }) }
+
+=== EA4b | E0344 | D478：数组长度位 const 比较（固有 == 恒真）
+--- main.jn
+module pk.main
+struct C { x: i64 }
+impl C { @operator("==") fn same(self, o: C) -> bool { return true } }
+const SAME: bool = C { x: 1 } == C { x: 2 }
+fn main() { assert(SAME) }
+
+=== FA1 | E0317 | IT-4(b)：隐藏 impl Df for W<K> 与同包另一模块 impl<T> Df for W<T> 重叠，从 main 检查
+--- bx.jni
+```jenny_decl
+module pk.bx
+pub struct W<T> { pub v: T }
+pub trait Df { fn t(self) -> i64 }
+```
+--- bx.jn
+module pk.bx
+struct K { x: i64 }
+impl Df for W<K> { fn t(self) -> i64 { return 1 } }
+--- by.jni
+```jenny_decl
+module pk.by
+import pk.bx
+pub struct Z { pub q: i64 }
+impl<T> bx.Df for bx.W<T> { fn t(self) -> i64 }
+```
+--- by.jn
+module pk.by
+import pk.bx
+impl<T> bx.Df for bx.W<T> { fn t(self) -> i64 { return 2 } }
+--- main.jn
+module pk.main
+import pk.bx.{W, Df}
+import pk.by
+fn main() { assert(W<i64> { v: 1 }.t() == 2) }

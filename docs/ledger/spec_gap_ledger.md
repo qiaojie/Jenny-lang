@@ -159,6 +159,7 @@
   - **B**：维持现行行为——仅“模块私有固有方法”跨包不充当提供者，凡在 `.jni` 声明的 `pub`/`pkg` 固有方法均参与提供者次序（同步在 `R03 §1.5 IT-4` 写明）。
 - **状态轨迹**：
   - **待裁定**（2026-12-18 `agy-code` 按 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3 领号登记，不阻塞本单）
+  - **待裁定（补充证据）**：现状下依赖包的 `pkg` 方法签名不同会让下游报 `E0511`（`GA3`），签名相同会替换下游默认体（`GA2`）；`library/`、`benchmarks/` 没有 `impl` 内的 `pkg fn`。建议选 A，见[设计](../plan/2026-12-19_impl_provider_table_design.md) §1 P1（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
 
 ## 不入台账的已裁定项
 

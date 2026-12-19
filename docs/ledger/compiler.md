@@ -1972,6 +1972,7 @@
 - **修法 / 关闭条件**：请用户裁定在 `IT-4` 与算符分派语义下“不带 `@operator` 的固有同名方法是否应遮蔽 trait 默认体 `@operator`”：① 若按 `IT-4` 遮蔽，则修正 `jrt`/C99 算符分派使其不调用被遮蔽的默认体；② 若 `@operator` 槽位与普通方法槽位独立（固有无 `@operator` 不遮蔽 trait 默认 `@operator`），则同步修订 `R03 §1.5 IT-4` 与 `decl_index.ts`；闭环后补双端语料。注：`FVM-3a` 在 `fv` 侧已通过保守视图（不做 `inherentCover` 过滤）对此情形一律失败关闭，确保验证健全性。
 - **状态轨迹**：
   - 待裁定（🟡 Minor，2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步据验收线实测登记；基线既有三方分歧，不在本单修复）
+  - → 现状更正：`R2a` 合入后 `jrt` 不再执行默认体，改报 `unrunnable: coverInh bridge`，属 `R2a` 引入的回归（探针 `CA1`～`CA4`、`CA6`；`dbb629e5` 基线副本双端通过），C99 仍执行默认体。同根的必需方法场景 `OA4`：`T: Q` 泛型用 `+`，`check` 零诊断，双端都不能执行，基线也不能执行。待用户拍板，选项见[设计](../plan/2026-12-19_impl_provider_table_design.md) §1 P4（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
 
 ### D478
 
@@ -1987,6 +1988,7 @@
 - **状态轨迹**：
   - 开放（⚪ 结构债，2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 第 0 步登记；受本单不改 `compiler/tools/lower_import_guard.ts` 边界限制，待后续统一收敛）
   - → 补充记录（2026-12-14 `agy-code` 于 `T-20261214-fvm-3a-aggregates-invariant-calls` Q1 返工实施轮，按第 0 步核对补充 A）：`compiler/src/verify/decl_check/decl_index.ts:459-469` 的 `constPrivateExplicitEq` 在本单保持逐位不动以零改变 CTFE 行为，后续随本条目一并收敛至 `sema/user_eq.ts` 检查器视图。
+  - → 实测 const 块与数组长度位共 4 格都已拒绝（`EA1`～`EA3` 报 `E0355`，`EA4b` 报 `E0344`），未见放行错误值，仍作结构债开放（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
 
 ### D479
 
@@ -2578,6 +2580,7 @@
 - **修法 / 关闭条件**：合并后仍无函数体的 trait `impl` 方法按“未覆写”处理，回落到 trait 默认体；`C04`、`C08` 双端通过后关闭
 - **状态轨迹**：
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收发现，基线既有，与该单根因独立）
+  - → 现状更正：当前 `develop` 上 `C04`、`C08` 的 C99 已通过，只剩 `jrt` 报 `illtyped`“未定义的方法”，仍开放（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
 
 ### D523
 
@@ -2663,6 +2666,7 @@
 - **状态轨迹**：
   - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现，基线既有）
   - → 按用户决策 Q6=B 交 `T-20261219-front-r2a-post-provider-debt-design` 处理，仍开放（2026-12-19 `claude-acceptance`）
+  - → 补充证据：① 给 `i64` 经 trait 加 `==`，`jrt` 与 C99 结果不同（`BA4`）；② 依赖包函数经 `jenny verify` 为 `verified`，下游加 `==` 后其 `ensures` 在运行期不成立（`2026-12-19_impl_provider_table_probes/fv_h2`）。待用户拍板，见[设计](../plan/2026-12-19_impl_provider_table_design.md) §1 P2（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
 
 ### D529
 

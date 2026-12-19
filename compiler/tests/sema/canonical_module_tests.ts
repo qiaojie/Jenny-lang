@@ -2077,6 +2077,15 @@ export function runCanonicalModuleTests(): number {
       assert.deepEqual(shortCodes(join(pairedTraitOverride, "bx.jn")), []);
       assert.deepEqual(shortCodes(join(pairedTraitOverride, "main.jn")), []);
       runDualBackendInt(join(pairedTraitOverride, "main.jn"), "run", 1n, pairedTraitOverride);
+
+      // ⑥ V15（锁“对外类型只认本模块蓝图”的撤回变异）：== 写在 c3.jn，目标是另一配对模块 bx 的对外类型 → E0115
+      const crossModTarget = mkSingle("cross_mod_target", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub id: i64, pub c: i64 }\n```\n",
+        "bx.jn": "module pk.bx\n",
+        "c3.jni": "```jenny_decl\nmodule pk.c3\nimport pk.bx\npub fn g() -> i64\n```\n",
+        "c3.jn": "module pk.c3\nimport pk.bx\nimpl bx.P { @operator(\"==\") fn same(self, o: bx.P) -> bool { return self.id == o.id } }\npub fn g() -> i64 { return 1 }\n",
+      });
+      assert.deepEqual(shortCodes(join(crossModTarget, "c3.jn")), ["E0115"]);
     });
   });
 
