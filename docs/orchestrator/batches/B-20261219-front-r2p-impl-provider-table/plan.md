@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -53,7 +53,11 @@
 ### 附 3：实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-19 17:51:22 +09:00）
+
+- **做了什么**：第 0 步设计卡已完成并提交，目前没有需要您额外拍板的事项。我们在 380 个包共 827 处实现上做了实测，确认结算点全部类型身份完备、零漏戳，而且原先担心的两条关联类型旧账也能随着新表顺带解决，不必拆单。下一步等验收线核对完设计卡和 3 条工程细节确认项后，即可按方案一次性完成建表、五层切换与四项已拍板规则落地。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m50s · 测试耗时 0s · Token 417.6k（in 359.5k / out 58.1k / think 26.0k / cache 10.07M） · 1 轮
+- **相关产出**：提交 `b1eeeb43` · [docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -61,9 +65,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 10m50s（Agent 10m50s + 测试 0s）
+- **累计 Token 与费用**：agy 417.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
