@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 3/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261219-front-r2p-impl-provider-table | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 待处理 | [issues/T-20261219-front-r2p-impl-provider-table.md](issues/T-20261219-front-r2p-impl-provider-table.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261219-front-r2p-impl-provider-table | 运行异常：agy 调用超时（7200 秒（含宽限 30m 无操作）） | 待拍板 | — | [decisions/T-20261219-front-r2p-impl-provider-table_Q1.md](decisions/T-20261219-front-r2p-impl-provider-table_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -64,6 +64,11 @@
 - **做了什么**：这一步只审方案，还没有改代码。方案是把“某个方法到底由谁提供”只算一次、存成一张表，检查器、两个后端和验证工具都来查这张表，方向和你已拍板的四条规则一致，可以开始编码。我另外发现几处要补的地方：规范里还有两处写着“允许给任何内建类型实现自己的 trait”，要补上“不能借此提供 ==”的例外；已报错的 impl 在执行阶段不能被悄悄忽略；旧的关联类型索引要写明怎么退役。这些都是工程补充，不需要你再拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m27s · 测试耗时 0s · Token 1.38M（in 1.2k / out 27.7k / think 10.4k / cache 1.11M） · $2.77 · 35 轮
 - **相关产出**：提交 `be99ff4e` · [docs/handoff/T-20261219-front-r2p-impl-provider-table.md](../../../handoff/T-20261219-front-r2p-impl-provider-table.md)
+
+#### 步骤 3：编码与自检（超时）（2026-12-19 21:16:33 +09:00）
+
+- **做了什么**：agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已自动终止并保留现场等待决策。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3h20m · 测试耗时 0s · Token 1.73M（in 1.35M / out 388.3k / think 109.3k / cache 96.33M） · 2 轮
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -71,9 +76,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 15m17s（Agent 15m17s + 测试 0s）
-- **累计 Token 与费用**：agy 417.6k · claude 1.38M ($2.77)
+- **结论**：当前等待你拍板（运行异常：agy 调用超时（7200 秒（含宽限 30m 无操作）））。
+- **总耗时拆解**：总 4h39m（Agent 3h35m + 测试 1h3m）
+- **累计 Token 与费用**：agy 2.15M · claude 1.38M ($2.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
