@@ -67,6 +67,8 @@ export interface PackageScope {
   /** 生成用：所有输入算同一个包，`pkg` 可见性不拦（运行期不判可见性） */
   readonly sharedPackage?: boolean;
   readonly resolveImport: (callerPkgId: string, path: readonly string[]) => ScopeResolution;
+  /** 某已装载模块是否存在同名不可见（私有）顶层声明：仅用于成员导入处避免与 checkModuleGraph 的 E0504 叠报 E0347（设计 §10 裁定 4），绝不暴露任何声明节点或类型身份 */
+  readonly hasPrivateMember?: (modKey: string, name: string) => boolean;
 }
 
 /** 没有包图时的作用域：已知文件按 `module` 头的点分路径查（单文件、单元测试直接调用名字解析的场景） */
@@ -324,8 +326,11 @@ export class ModulePaths {
     for (const n of d.names ?? []) {
       const m = this.members(modKey).get(n);
       if (m !== undefined) { kinds.set(n, m.kind); found.set(n, m); }
-      // 存在但不可见（私有、跨包的 pkg）：归导入处的 E0504（checkModuleGraph），这里不再报 E0347（设计 §10 裁定 4）
-      else if (!this.members(modKey, new Set(), true).has(n)) problems.push(`模块 \`${shown}\` 没有可见成员 \`${n}\``);
+      // 存在但不可见（私有、跨包的 pkg）：归导入处的 E0504（checkModuleGraph），这里不再报 E0347（设计 §10 裁定 4）；
+      // 下游仅消费 externalView 时，私有成员由 scope.hasPrivateMember 只读布尔谓词识别（不暴露任何声明节点）
+      else if (!this.members(modKey, new Set(), true).has(n) && !(this.scope.hasPrivateMember?.(modKey, n) ?? false)) {
+        problems.push(`模块 \`${shown}\` 没有可见成员 \`${n}\``);
+      }
     }
     return { problems, kinds, modKey, members: found };
   }

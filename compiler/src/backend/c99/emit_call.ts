@@ -8,12 +8,14 @@
 
 import type { ArenaRefType } from "../../core/arena_access.ts";
 import {
+  inherentMethodCoversTraitImpl,
   lastTypeArgs,
   splitPkgModKey,
   stdFmtSinkKindOf,
   stdMemIntrinsicOf,
   type CallArg,
   type CallExpr,
+  type CallInst,
   type ClosureExpr,
   type EnumDecl,
   type Expr,
@@ -214,8 +216,9 @@ export function findMonoOperator(
   op: string,
   arity: number,
   span: SourceSpan,
+  opCall?: CallInst,
 ): MonoFnInst {
-  const hit = tryFindMonoOperator(ctx, rawRecvTy, op, arity);
+  const hit = tryFindMonoOperator(ctx, rawRecvTy, op, arity, opCall);
   if (hit !== null) return hit;
   throw new C99CodegenError(
     "MONO_OPERATOR_NOT_FOUND",
@@ -263,7 +266,7 @@ export function emitUserOperatorCall(
       const aDesc = ctx.lowerLayout(rTy);
       ctx.emitLine(`${aDesc.cTypeName} ${aTmp} = ${recv.expr};`);
       const innerTy = ctx.substType(rTy.inner);
-      const peekOp = tryFindMonoOperator(ctx, innerTy, op, 1 + argVals.length);
+      const peekOp = tryFindMonoOperator(ctx, innerTy, op, 1 + argVals.length, opCall);
       const isMutSelf = peekOp?.decl.params[0]?.isSelf === true && peekOp.decl.params[0].mode === "mut";
       emitArenaSafeDirectCheck(ctx, aTmp, rTy as ArenaRefType, isMutSelf ? "write_single" : "read_field", span);
       const innerDesc = ctx.lowerLayout(innerTy);
@@ -275,7 +278,7 @@ export function emitUserOperatorCall(
   }
 
   const lookupTy = opCall?.recvTy !== undefined && opCall.recvTy !== null ? ctx.substType(opCall.recvTy) : rTy;
-  const target = findMonoOperator(ctx, lookupTy, op, 1 + argVals.length, span);
+  const target = findMonoOperator(ctx, lookupTy, op, 1 + argVals.length, span, opCall);
   const actualModes = target.decl.params.map((p) => p.mode);
   const selfMode = actualModes[0] ?? null;
   if ((selfMode === "mut" || selfMode === "own") && recvExpr !== null) {
@@ -854,7 +857,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       if (!isConcreteAssocProj(hostTy)) {
         const hostImplArgs = subImplArgs.length > 0 ? subImplArgs : (hostTy.kind === "TypeName" ? lastTypeArgs(hostTy) : []);
 
-        const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, hostImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "static");
+        const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, hostImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "static", e.inst?.call);
         if (userStatic !== null) {
           const resTy = hintResTy ?? monoReturnTypeOf(ctx, userStatic);
           return emitCallWithNamedReorder(ctx, userStatic, null, e.args, resTy, e.span, e, arenaCallScoped);
@@ -1070,7 +1073,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       const aDesc = ctx.lowerLayout(recvTy);
       ctx.emitLine(`${aDesc.cTypeName} ${aTmp} = ${recvVal.expr};`);
       const innerTy = ctx.substType(recvTy.inner);
-      const peekMethod = tryFindMonoMethod(ctx, innerTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "instance");
+      const peekMethod = tryFindMonoMethod(ctx, innerTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "instance", e.inst?.call);
       const isMutSelf = peekMethod?.decl.params[0]?.isSelf === true && peekMethod.decl.params[0].mode === "mut";
       emitArenaSafeDirectCheck(ctx, aTmp, recvTy as ArenaRefType, isMutSelf ? "write_single" : "read_field", e.span);
       const innerDesc = ctx.lowerLayout(innerTy);
@@ -1083,7 +1086,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
     const methodReserveGuards: string[] = methodGuardSites.length > 0 ? enterMethodGcGuards(directGcPtrForGuard) : [];
 
     // 2c-iii. 查找用户单态化实例方法
-    const userMethod = tryFindMonoMethod(ctx, recvTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "instance");
+    const userMethod = tryFindMonoMethod(ctx, recvTy, fieldName, e.inst?.call?.implArgs ?? [], e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span, "instance", e.inst?.call);
     if (userMethod !== null) {
       // 若为 mut self / own self 且接收者是 rcheck 根变量，调用前强制写前断言
       const selfMode = userMethod.decl.params[0]?.isSelf ? userMethod.decl.params[0].mode : null;
@@ -1424,6 +1427,7 @@ function tryFindMonoMethod(
   dictArgs: readonly TypeExpr[],
   span?: SourceSpan,
   callKind: "any" | "static" | "instance" = "any",
+  callInst?: CallInst,
 ): MonoFnInst | null {
   const selfKey = ctx.serializeTypeKey(recvTy);
   const subDict = dictArgs.map((t) => ctx.serializeTypeKey(t));
@@ -1438,7 +1442,7 @@ function tryFindMonoMethod(
   );
   if (cands.length === 0) {
     if (recvTy.kind === "TypeSlice" && recvTy.mutable) {
-      return tryFindMonoMethod(ctx, { kind: "TypeSlice", elem: recvTy.elem, span: recvTy.span }, methodName, implArgs, dictArgs, span, callKind);
+      return tryFindMonoMethod(ctx, { kind: "TypeSlice", elem: recvTy.elem, span: recvTy.span }, methodName, implArgs, dictArgs, span, callKind, callInst);
     }
     return null;
   }
@@ -1448,21 +1452,98 @@ function tryFindMonoMethod(
     (allWant.length > 0 && c.typeArgs.length === allWant.length && c.typeArgs.every((a, i) => ctx.serializeTypeKey(a) === allWant[i]));
 
   const matched = cands.filter(matchArgs);
-  if (matched.length === 1) return matched[0]!;
-  if (matched.length > 1) {
-    const inherent = matched.filter((c) => c.traitKey === null);
-    if (inherent.length === 1) return inherent[0]!;
+  const pool =
+    matched.length > 0
+      ? matched
+      : subDict.length === 0
+        ? cands.filter((c) => c.decl.typeParams.length === 0)
+        : [];
+  if (pool.length === 0) return null;
+
+  const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
+  const traitKeyOf = (c: MonoFnInst): string | null => c.traitDeclKey !== undefined ? c.traitDeclKey : c.traitKey;
+
+  if (callInst?.traitDeclKey === null) {
+    const inh = pool.filter((c) => traitKeyOf(c) === null);
+    if (inh.length === 0) return null;
+    if (inh.length === 1) return inh[0]!;
+    if (callInst.implModKey !== undefined && callInst.implModKey !== "") {
+      const byMod = inh.filter((c) => (c.implModKey ?? c.modKey) === callInst.implModKey);
+      if (byMod.length === 1) return byMod[0]!;
+    }
     throw new C99CodegenError(
       "MONO_METHOD_AMBIGUOUS",
-      `方法 \`${selfKey}.${methodName}\` 匹配到多个候选单态化实例（count=${matched.length}）`,
+      `方法 \`${selfKey}.${methodName}\` 匹配到多个固有单态化实例（count=${inh.length}）`,
       span,
     );
   }
-  // 零泛型参数且存在唯一非泛型实例（允许 impl 级类型参数已折叠进 selfType）
-  if (subDict.length === 0 && cands.length === 1 && cands[0]!.decl.typeParams.length === 0) {
-    return cands[0]!;
+
+  if (callInst?.traitDeclKey !== undefined) {
+    const tk = callInst.traitDeclKey;
+    const byTrait = pool.filter((c) => traitKeyOf(c) === tk || c.traitKey === tk);
+    if (byTrait.length > 0) {
+      const byMod =
+        callInst.implModKey !== undefined && callInst.implModKey !== ""
+          ? byTrait.filter((c) => (c.implModKey ?? c.modKey) === callInst.implModKey)
+          : [];
+      const narrowed = byMod.length > 0 ? byMod : byTrait;
+      const nonDef = narrowed.filter((c) => c.kind !== "trait_default");
+      const pick = nonDef.length > 0 ? nonDef : narrowed;
+      if (pick.length === 1) return pick[0]!;
+      return pick[0]!;
+    }
+    // mono.ts 已按 trait impl 所在包 modKey（而非调用方 callerModKey）认证合法固有覆盖并记入 coveredTraitMethods；
+    // 先查 coveredTraitMethods（覆盖 (B,A,A) 泛型约束调用 callInst.implModKey === undefined 的情形），再兜底按 implModKey/callerModKey 筛选
+    const covDirect = ctx.mono.coveredTraitMethods?.get(`${tk}|${selfKey}|${methodName}`);
+    if (covDirect !== undefined) {
+      if (pool.includes(covDirect)) return covDirect;
+      const byCovMod = pool.filter(
+        (c) => traitKeyOf(c) === null && (c.implModKey ?? c.modKey) === (covDirect.implModKey ?? covDirect.modKey),
+      );
+      if (byCovMod.length === 1) return byCovMod[0]!;
+    }
+    const covInh = pool.filter(
+      (c) =>
+        traitKeyOf(c) === null &&
+        inherentMethodCoversTraitImpl(c.implModKey ?? c.modKey, c.decl.vis, callInst.implModKey ?? callerModKey),
+    );
+    if (covInh.length === 1) return covInh[0]!;
+    if (covInh.length > 1) {
+      const byMod =
+        callInst.implModKey !== undefined && callInst.implModKey !== ""
+          ? covInh.filter((c) => (c.implModKey ?? c.modKey) === callInst.implModKey)
+          : [];
+      if (byMod.length === 1) return byMod[0]!;
+      return covInh[0]!;
+    }
+    // 超 trait 成员调用：回落其他 trait 候选
+    const otherTrait = pool.filter((c) => traitKeyOf(c) !== null);
+    if (otherTrait.length === 1) return otherTrait[0]!;
+    if (otherTrait.length > 1) {
+      const nonDef = otherTrait.filter((c) => c.kind !== "trait_default");
+      if (nonDef.length === 1) return nonDef[0]!;
+    }
+    return null;
   }
-  return null;
+
+  // 无 callInst 提示（如自动派生内建 Trait 调用或未注解契约表达式）：过滤跨包私有固有方法；
+  // 若全部被过滤则直接返回 null（交内建派生分派，绝不回落跨包私有固有方法）
+  const visPool = pool.filter(
+    (c) =>
+      !(
+        traitKeyOf(c) === null &&
+        !inherentMethodCoversTraitImpl(c.implModKey ?? c.modKey, c.decl.vis, callerModKey)
+      ),
+  );
+  if (visPool.length === 0) return null;
+  if (visPool.length === 1) return visPool[0]!;
+  const inherent = visPool.filter((c) => traitKeyOf(c) === null);
+  if (inherent.length === 1) return inherent[0]!;
+  throw new C99CodegenError(
+    "MONO_METHOD_AMBIGUOUS",
+    `方法 \`${selfKey}.${methodName}\` 匹配到多个候选单态化实例（count=${visPool.length}）`,
+    span,
+  );
 }
 
 function findMonoMethod(

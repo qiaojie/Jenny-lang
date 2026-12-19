@@ -1,6 +1,5 @@
 module case.dep
 impl Gt for Own {
-  type Item = i64
   pub fn get(self) -> i64 { return self.n }
 }
 pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }

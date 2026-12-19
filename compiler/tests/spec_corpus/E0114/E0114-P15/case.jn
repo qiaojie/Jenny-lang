@@ -7,7 +7,6 @@
 module case
 
 impl Tr for H {
-  type Item = i64
   pub fn f1(self, a: i64?, b: (i64, i64), c: []i64, d: [2]i64) -> Vec<i64> ! E { return Vec.new() }
   pub fn f2(self, p: heap i64, cb: fn(i64) -> i64) -> i64 { return cb(*p) }
 }

@@ -1481,12 +1481,13 @@ test("T55 D247-C（核对补充 #5 .jni 诊断严格隔离 + D271 Q2-A 双侧对
     assert.equal(jnCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 2,
       `检 .jn 须与 .jni 对称恰报 2 条 E0203（BadS 1 条 + BadDef.leak 1 条，不翻倍），实得：[${jnCodes.join(", ")}]`);
 
-    // sema/check.ts 单层 traitDefaultOnly(bp) 隔离不变式仍由 checkModule 直接锁定（不泄漏 BadS）
+    // R2a 统一合并口径：直调 checkModule(.jn, [bp]) 亦经 CanonicalModule 合并 `.jni` + `.jn`，
+    // 统一产出 2 条 E0203（BadS 1 条 + BadDef.leak 1 条），三入口完全一致且绝不翻倍
     const bpAst = parseSource(readFileSync(jniPath, "utf8"), jniPath).inputs[0]!.ast;
     const jnAst = parseSource(readFileSync(jnPath, "utf8"), jnPath).inputs[0]!.ast;
     const modCodes = checkModule(jnAst, [bpAst]).map((d) => d.code);
-    assert.equal(modCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 1,
-      `checkModule(.jn, [bp]) 须恰报 1 条 E0203（仅 BadDef.leak，不泄漏 BadS），实得：[${modCodes.join(", ")}]`);
+    assert.equal(modCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 2,
+      `checkModule(.jn, [bp]) 须与 checkFile 对齐恰报 2 条 E0203（BadS + BadDef.leak，绝不翻倍），实得：[${modCodes.join(", ")}]`);
   });
 });
 
@@ -1607,8 +1608,8 @@ fn bad(x: OwnedBuf.Item) -> OwnedBuf { return x }
     const jnPath = join(dir, "case.jn");
     writeFileSync(jnPath, [
       "module case",
-      "impl Gt for Holder { type Item = str; fn get(self) -> Self.Item { return self.s } }",
-      "impl Gt for OwnedBuf { type Item = str; fn get(self) -> str { return self.buf.as_str() } }",
+      "impl Gt for Holder { fn get(self) -> Self.Item { return self.s } }",
+      "impl Gt for OwnedBuf { fn get(self) -> str { return self.buf.as_str() } }",
       "pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }",
       "pub fn ok() -> i64 { val h: Holder = Holder { s: \"abc\" }; val v: str = via_gt(h); return v.len() }",
       "pub fn f() -> i64 { val v: str = via_gt(OwnedBuf { buf: String.from_str(\"abc\") }); return v.len() }",

@@ -1,0 +1,27 @@
+// case: E0115-P7
+// spec: R05 §1（R2a Q8 + 决策 Q1=A 事项一豁免正例）：私有类型的 fn drop 与 impl Nm for Priv / W<Priv> / Vec<Priv> 合法留在 .jn 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+struct Priv { x: i64 }
+impl Priv {
+  fn drop(own self) {}
+}
+impl Nm for Priv {
+  fn nm(self) -> i64 { return self.x }
+}
+impl Nm for W<Priv> {
+  fn nm(self) -> i64 { return self.v.x + 1 }
+}
+impl Nm for Vec<Priv> {
+  fn nm(self) -> i64 { return self.len() }
+}
+pub fn run() -> i64 {
+  val p: Priv = Priv { x: 3 }
+  val w: W<Priv> = W { v: Priv { x: 4 } }
+  val vs: Vec<Priv> = Vec.new()
+  return p.nm() + w.nm() + vs.nm()
+}

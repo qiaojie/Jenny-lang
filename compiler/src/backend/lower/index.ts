@@ -9,6 +9,7 @@
 //   - 零模块级可变状态（E37 安全）；仅依赖 core/、sema 纯数据层与 frontend/{span,ast_printer}（E43 安全）。
 // ============================================================================
 
+import { moduleKeyOf, traitDeclKeyOfImpl } from "../../core/ast.ts";
 import type {
   BlueprintAssert,
   BlueprintTestBlock,
@@ -36,6 +37,7 @@ import type { PredAnswer, PredIndex } from "../../sema/predicates.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   buildAssocTypeIndex,
+  computeImplId,
   makeProjTraitLookup,
   resolveImplTargetType,
   tryResolveConcreteAssocProj,
@@ -409,12 +411,26 @@ export function buildLowerGcInput(
     builtinTypeSets,
   });
 
+  const boundAliasCtx: BoundAliasContext = {
+    typeSets: classified.typeSets,
+    boundAliases: classified.boundAliases,
+    valueAliases: classified.valueAliases,
+    isTraitKey,
+    userTraitSupertraits,
+  };
+  const implIdOpts = {
+    typeAliases: classified.valueAliases,
+    boundAliasCtx,
+    targetPtrBytes: 8 as const,
+  };
+
   // D396 / FC-15：ImplDecl 归属扫描延后至 classifyTypeAliases 之后，经唯一入口 resolveImplTargetType 展开别名
   for (const f of files) {
     for (const it of f.items) {
       if (it.kind !== "ImplDecl") continue;
       const owner = implOwnerName(it, classified.valueAliases);
       const host = hostOfImpl(it);
+      const implId = computeImplId(it, implIdOpts);
       for (const m of it.members) {
         if (m.kind === "AssocTypeBinding") {
           continue;
@@ -434,20 +450,28 @@ export function buildLowerGcInput(
           methods.set(owner, tbl);
         }
         const list = tbl.get(m.name);
-        const info: LowerMethodInfo = { decl: m, owner, implDecl: it };
+        const info: LowerMethodInfo = {
+          decl: m,
+          owner,
+          implDecl: it,
+          implId,
+          implModKey: moduleKeyOf(f),
+          traitDeclKey: traitDeclKeyOfImpl(it),
+        };
         if (list === undefined) tbl.set(m.name, [info]);
         else list.push(info);
       }
     }
   }
 
-  // 二遍扫描：将未覆写的 trait 默认方法登记到 owner 的 methods 表（对齐 gen.ts:1528-1541 viaDefault）
+  // 二遍扫描：将未覆写的 trait 默认方法登记到 owner 的 methods 表（对齐 gen.ts viaDefault；带上 implId/implModKey/traitDeclKey）
   for (const f of files) {
     for (const it of f.items) {
       if (it.kind !== "ImplDecl" || it.forType === null) continue;
       const trait = traits.get(nomName(it.target));
       if (trait === undefined) continue;
       const owner = implOwnerName(it, classified.valueAliases);
+      const implId = computeImplId(it, implIdOpts);
       const overridden = new Set(
         it.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name),
       );
@@ -459,19 +483,20 @@ export function buildLowerGcInput(
           methods.set(owner, tbl);
         }
         const list = tbl.get(m.name);
-        const info: LowerMethodInfo = { decl: m, owner, implDecl: it, viaDefault: true };
+        const info: LowerMethodInfo = {
+          decl: m,
+          owner,
+          implDecl: it,
+          implId,
+          implModKey: moduleKeyOf(f),
+          traitDeclKey: traitDeclKeyOfImpl(it),
+          viaDefault: true,
+        };
         if (list === undefined) tbl.set(m.name, [info]);
         else list.push(info);
       }
     }
   }
-  const boundAliasCtx: BoundAliasContext = {
-    typeSets: classified.typeSets,
-    boundAliases: classified.boundAliases,
-    valueAliases: classified.valueAliases,
-    isTraitKey,
-    userTraitSupertraits,
-  };
 
   const assocReduceCtx: AssocReduceContext = {
     assocIndex: buildAssocTypeIndex(files, classified.valueAliases),

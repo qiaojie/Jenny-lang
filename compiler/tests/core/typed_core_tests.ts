@@ -57,8 +57,8 @@ function exprs(root: unknown): Expr[] {
 const tyName = (e: Expr): string | null =>
   e.ty?.kind === "TypeName" ? e.ty.path.join(".") : e.ty === undefined ? null : e.ty.kind;
 
-test("NON_CHILD_KEYS：span、ty、coerce、constVal（S3-Spin-3）、inst、iterFn（S5c-3）、ext（S5e）、itemTy、secondTy、binderTy（S2.1b-4 第 2 步，台账 D44）、declKey、declSegs（S2.1b-4 D56，类型身份）、projTrait（D248/D257，投影归属 trait）、pkgId、pkgModKey（S2.1c T3b，模块身份，只写在 ModuleFile 上）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
-  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["binderTy", "coerce", "constVal", "declKey", "declSegs", "ext", "inst", "itemTy", "iterFn", "pkgId", "pkgModKey", "projTrait", "secondTy", "span", "ty"]);
+test("NON_CHILD_KEYS：span、ty、coerce、constVal（S3-Spin-3）、inst、iterFn（S5c-3）、ext（S5e）、itemTy、secondTy、binderTy（S2.1b-4 第 2 步，台账 D44）、declKey、declSegs（S2.1b-4 D56，类型身份）、projTrait（D248/D257，投影归属 trait）、pkgId、pkgModKey（S2.1c T3b，模块身份，只写在 ModuleFile 上）、bpTargetUnresolved、bpHeadUnresolved（R2a CanonicalModule 坏蓝图头元数据）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
+  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["binderTy", "bpHeadUnresolved", "bpTargetUnresolved", "coerce", "constVal", "declKey", "declSegs", "ext", "hiddenExplicitDebugDeclKeys", "hiddenExplicitEqDeclKeys", "inst", "itemTy", "iterFn", "pkgId", "pkgModKey", "projTrait", "secondTy", "span", "ty"]);
 });
 
 test("循环绑定与 catch 绑定的类型写到 Core 节点（S2.1b-4 第 2 步，台账 D44）：区间变量遍历、Vec 元素、双绑定、catch 错误类型", () => {
@@ -118,8 +118,9 @@ test("inst：泛型调用点的实例化写在调用节点上（S5c-3 起是唯�
 test("反射遍历跳过 ty：.jni 的 trait 契约没挂 ty、.jn 的 impl 契约挂了，关系域比较照旧，不误报 E0507（附录 T S5-T1 例一）", () => {
   // 同 E0507-P3 的关系：`x >= 1` 与 `x > 0` 在整数域等价；relBound 的左值键由 keyOf 求出。
   // 配对 .jni 里的 trait 不进 .jn 的表达式定型：先检查 .jn 时，trait 契约上还没有 ty，impl 侧的 `x` 带 ty
-  const jni = "```jenny_decl\npub trait Validator {\n  fn check(x: i64) -> bool\n    requires x > 0\n}\npub struct MyVal { k: i64 }\n```\n";
-  const jn = "impl Validator for MyVal {\n  fn check(x: i64) -> bool requires x >= 1 { return x > 0 }\n}\n";
+  // R2a Q8 / 决策 Q1=A 事项一：MyVal 设为 .jn 私有类型，使单侧 `impl Validator for MyVal` 合法留在 .jn，继续锁住 S5-T1 反射跳过 ty 不变式
+  const jni = "```jenny_decl\npub trait Validator {\n  fn check(x: i64) -> bool\n    requires x > 0\n}\n```\n";
+  const jn = "struct MyVal { k: i64 }\nimpl Validator for MyVal {\n  fn check(x: i64) -> bool requires x >= 1 { return x > 0 }\n}\n";
   const r = check([{ name: "m.jn", text: jn }, { name: "m.jni", text: jni }]);
   assert.equal(r.verdict, "accepted", `不应报错：${r.codes.join(",")}`);
 });

@@ -5,7 +5,9 @@
 // ============================================================================
 
 import {
+  inherentMethodCoversTraitImpl,
   lastTypeArgs,
+  type CallInst,
   type Expr,
   type FnDecl,
   type TypeExpr,
@@ -904,15 +906,15 @@ export function emitRetainIfShared(ctx: C99CodegenCtx, expr: string, rawTy: Type
   return null;
 }
 
-/** 查找用户手写 trait impl 方法单态化符号 */
+/** 查找用户手写 trait impl 方法单态化符号（核对补充 #8 ②：先精确匹配 traitKey === traitName，再查 mono 合法固有覆盖表，绝不盲吃无关私有固有方法） */
 function findManualTraitMethod(ctx: C99CodegenCtx, traitName: string, methodName: string, concreteTy: TypeExpr): MonoFnInst | null {
   const selfKey = ctx.serializeTypeKey(concreteTy);
   for (const fn of ctx.mono.fns) {
-    if (fn.decl.name === methodName && (fn.traitKey === traitName || fn.traitKey === null) && fn.selfType !== null) {
+    if (fn.decl.name === methodName && fn.traitKey === traitName && fn.selfType !== null) {
       if (ctx.serializeTypeKey(fn.selfType) === selfKey) return fn;
     }
   }
-  return null;
+  return ctx.mono.coveredTraitMethods?.get(`${traitName}|${selfKey}|${methodName}`) ?? null;
 }
 
 /** 按需生成 P-40 v1.1 32 位全雪崩哈希函数 `static uint32_t __jn_hash_<key>(const T* p)` */
@@ -1159,6 +1161,7 @@ export function tryFindMonoOperator(
   rawRecvTy: TypeExpr,
   op: string,
   arity: number,
+  opCall?: CallInst,
 ): MonoFnInst | null {
   let ty = ctx.substType(rawRecvTy);
   if (ty.kind === "TypeRef") {
@@ -1183,10 +1186,33 @@ export function tryFindMonoOperator(
   } catch {
     return null;
   }
-  return ctx.mono.operatorFns.get(key) ?? null;
+  const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
+  if (opCall?.traitDeclKey !== undefined) {
+    if (opCall.traitDeclKey === null) {
+      const byMod = ctx.mono.operatorFns.get(`${key}|inh|${opCall.implModKey ?? ""}`);
+      if (byMod !== undefined) return byMod;
+      const inh = ctx.mono.operatorFns.get(`${key}|inh`);
+      if (inh !== undefined) return inh;
+      const priv = ctx.mono.operatorFns.get(`${key}|priv|${opCall.implModKey ?? ""}`);
+      if (priv !== undefined) return priv;
+    } else {
+      const spec = ctx.mono.operatorFns.get(`${key}|${opCall.traitDeclKey}`);
+      if (spec !== undefined) return spec;
+    }
+  }
+  const pubOrTrait = ctx.mono.operatorFns.get(key);
+  if (pubOrTrait !== undefined) return pubOrTrait;
+  const privPrefix = `${key}|priv|`;
+  for (const [k, inst] of ctx.mono.operatorFns) {
+    if (!k.startsWith(privPrefix)) continue;
+    if (inherentMethodCoversTraitImpl(inst.implModKey ?? "", inst.decl.vis, callerModKey)) {
+      return inst;
+    }
+  }
+  return null;
 }
 
-/** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)` */
+/** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)`（决策 Q5=A：按类型唯一缓存） */
 export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
   const ty = ctx.substType(rawTy);
   const desc = ctx.lowerLayout(ty);

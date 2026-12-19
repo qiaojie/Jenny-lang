@@ -10,13 +10,11 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreOf } from "../../core/lower.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
-import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
-import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
-import { importedParseDiagnostics, loadPackage } from "../../module/package.ts";
+import { importedParseDiagnostics, loadPackage, loadPackageFromMemory } from "../../module/package.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, type GcPolicyOptions, isWarningCode } from "../../sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, type GcPolicyOptions, isWarningCode } from "../../sema/check.ts";
 import type { GcAuditMode } from "../../../runtime/gc_rt.ts";
-import { parseSource, type TestOutcome } from "./run.ts";
+import { type TestOutcome } from "./run.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..", "..", "..");
@@ -101,7 +99,7 @@ export function seed10(): Unit[] {
     }));
 }
 
-// ---- 检查器结论（与 jenny check 同序：解析、门禁、语义；进程内） -------------------
+// ---- 检查器结论（R2a：磁盘与内存单元统一经 loadPackage / loadPackageFromMemory → CanonicalModule） -------------------
 
 export function checkerVerdict(
   u: Unit,
@@ -109,58 +107,76 @@ export function checkerVerdict(
 ): { verdict: Verdict; codes: string[]; asts: ModuleFile[]; warnings: string[] } {
   const codes: string[] = [];
   const asts: ModuleFile[] = [];
-  let parseFail = false;
-  let gated = false;
-  // 逐文件解析与门禁（stem 配对按双侧各自 clean 判定，与 jenny.ts 的 fileClean/pairOk 一致）
-  const files = u.files.map((f) => {
-    const p = parseSource(f.text, f.name);
-    if (p.parseErrors.length > 0) parseFail = true;
-    const segs: SegInput[] = p.inputs.map((i) => ({ fenceKind: i.fenceKind ?? "jn", ast: i.ast }));
-    let clean = p.parseErrors.length === 0;
-    for (const inp of p.inputs) {
-      asts.push(inp.ast);
-      if (featureGate(inp.ast).length > 0) {
-        gated = true;
-        clean = false;
-      }
-    }
-    return { name: f.name, segs, clean };
-  });
-  if (parseFail) return { verdict: "parse", codes: ["E0105"], asts, warnings: [] };
-  if (gated) return { verdict: "vnext", codes: ["E0109"], asts, warnings: [] };
-
   const stemOf = (n: string): string => n.replace(/\.(jn|jni)$/, "");
-  // .jni 文件 → 同主干 .jn 的配对蓝图域（.jni 的非蓝图段以同文件蓝图段为域，与 jenny.ts 共用 segBlueprints）
-  const blueprintFiles = new Map<string, { asts: ModuleFile[]; clean: boolean }>();
-  for (const f of files) {
-    if (!f.name.endsWith(".jni")) continue;
-    blueprintFiles.set(stemOf(f.name), {
-      asts: f.segs.filter((s) => isBlueprintFence(s.fenceKind)).map((s) => s.ast),
-      clean: f.clean,
-    });
-  }
   const diskPath = (name: string): string | null =>
     u.src === undefined ? null : u.files.length === 1 && !statSync(u.src).isDirectory() ? u.src : join(u.src, name);
-  for (const f of files) {
-    const fileStem = stemOf(f.name).replace(/.*[\\/]/, "");
-    // 与 check_file.frontendRun 相同：以入口文件为锚装载包（模块图、依赖、效果推导）
-    const dp = diskPath(f.name);
-    const pkg = dp === null ? null : loadPackage(dp);
-    // 台账 D226：导入闭包内存在解析期错误时，与本文件 parseFail（:124）同口径返回 verdict: "parse"、短码 ["E0105"]
-    if (pkg !== null && importedParseDiagnostics(pkg).length > 0) {
+
+  // 按模块干归并：同干 .jni + .jn 只经 CanonicalModule 装载检查一次（优先取 .jn 为入口，与 jenny check 同口径）
+  const entryByStem = new Map<string, string>();
+  for (const f of u.files) {
+    if (!f.name.endsWith(".jn") && !f.name.endsWith(".jni")) continue;
+    const st = stemOf(f.name);
+    const prev = entryByStem.get(st);
+    if (prev === undefined || (prev.endsWith(".jni") && f.name.endsWith(".jn"))) {
+      entryByStem.set(st, f.name);
+    }
+  }
+
+  const hasManifest = u.files.some((f) => f.name === "Tapestry.toml" || f.name.endsWith("/Tapestry.toml"));
+  const loadedPkgs: { readonly entryName: string; readonly pkg: ReturnType<typeof loadPackage>; readonly passPkg: boolean }[] = [];
+  for (const entryName of entryByStem.values()) {
+    const dp = diskPath(entryName);
+    const pkg = dp !== null
+      ? loadPackage(dp)
+      : loadPackageFromMemory({
+          entryName,
+          files: u.files,
+          preserveFileNames: !hasManifest,
+          allowStdMount: hasManifest,
+        });
+    const entry = pkg.entry;
+    if (entry === null || (entry.parseDiags?.length ?? 0) > 0 || importedParseDiagnostics(pkg).length > 0) {
       return { verdict: "parse", codes: ["E0105"], asts, warnings: [] };
     }
-    const pair = f.name.endsWith(".jn") ? blueprintFiles.get(stemOf(f.name)) : undefined;
-    const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
-    for (const s of f.segs) {
-      const segBps = f.name.endsWith(".jn") ? paired : segBlueprints(f.name, f.segs, s.ast, []);
-      for (const d of checkModule(s.ast, segBps, fileStem, pkg, false, gcOpts)) codes.push(d.code);
+    const rawSurfaces: ModuleFile[] = [
+      ...(entry.bpFile != null ? [entry.bpFile] : []),
+      ...(entry.implFile != null ? [entry.implFile] : []),
+      ...(entry.canonical?.testSegs ?? []),
+    ];
+    for (const s of rawSurfaces) {
+      asts.push(s);
+      if (featureGate(s).length > 0) {
+        return { verdict: "vnext", codes: ["E0109"], asts, warnings: [] };
+      }
     }
-    if (f.name.endsWith(".jn") && paired.length > 0) {
-      const implAsts = f.segs.map((s) => s.ast);
-      const extraCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
-      for (const d of checkMissingImpls(paired, implAsts, extraCores)) codes.push(d.code);
-      for (const a of implAsts) for (const d of checkMissingEnsures(a, paired, extraCores)) codes.push(d.code);
+    loadedPkgs.push({ entryName, pkg, passPkg: dp !== null || hasManifest });
+  }
+
+  for (const { entryName, pkg, passPkg } of loadedPkgs) {
+    const entry = pkg.entry!;
+    const fileStem = stemOf(entryName).replace(/.*[\\/]/, "");
+    for (const w of entry.parseWarnings ?? []) codes.push(w.code);
+    const mainAst = (entry.canonical?.core ?? entry.file) as unknown as ModuleFile;
+    const pkgArg = passPkg ? pkg : null;
+    if (!passPkg) {
+      if (entry.bpFile != null) {
+        for (const d of checkPrivateInBlueprint(entry.bpFile)) codes.push(d.code);
+      }
+      for (const mm of entry.canonical?.pairDiagnostics ?? []) codes.push(mm.code);
+    }
+    for (const d of checkModule(mainAst, [], fileStem, pkgArg, false, gcOpts, 8, undefined, entry.spinDiags, !passPkg ? entry.canonical : undefined)) {
+      codes.push(d.code);
+    }
+    for (const tSeg of entry.canonical?.testSegs ?? []) {
+      const bpList = entry.bpFile != null ? [entry.bpFile] : [];
+      for (const d of checkModule(tSeg, bpList, fileStem, pkgArg, false, gcOpts)) {
+        codes.push(d.code);
+      }
+    }
+    if (entry.bpFile != null && entry.implFile != null) {
+      const extraCores = pkg.modules.map((m) => coreOf(m.file));
+      for (const d of checkMissingImpls([entry.bpFile], [entry.implFile], extraCores)) codes.push(d.code);
+      for (const d of checkMissingEnsures(entry.implFile, [entry.bpFile], extraCores)) codes.push(d.code);
     }
   }
   const errors = codes.filter((c) => !isWarningCode(c) && !blocksSema(c));

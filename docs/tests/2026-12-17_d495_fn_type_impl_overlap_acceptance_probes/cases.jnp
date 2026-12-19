@@ -608,7 +608,7 @@ fn main() {
   assert(a.tag() == 1)
   assert(c.tag() == 3)
 }
-=== K04 | known:D513 | 维度5 配对：.jni 写 m.S1、.jn 写成员导入 S1（普通类型实参位）
+=== K04 | ok | 维度5 配对：.jni 写 m.S1、.jn 写成员导入 S1（普通类型实参位）
 --- m.jni
 ```jenny_decl
 module pk.m
@@ -3067,7 +3067,7 @@ fn main() {
   val r: i64 = W<fn(i64) -> [2](i64?)> { v: 1 }.f(arg(5))
   assert(r == 1)
 }
-=== V8 | known:D515 | .jni 有 W0304 警告时契约仍可生成 C99：自由函数，警告在无关结构体字段上
+=== V8 | ok | .jni 有 W0304 警告时契约仍可生成 C99：自由函数，警告在无关结构体字段上
 --- bx.jni
 ```jenny_decl
 module pk.bx
@@ -3111,7 +3111,7 @@ pub fn f(n: i64) -> i64 { return 1 }
 module pk.main
 import pk.bx.{f}
 fn main() { assert(f(200) == 1) }
-=== V11 | known:D515 | .jni 有 W0304 警告时，蓝图契约里的类型错误仍须从 .jn 入口报出
+=== V11 | E0345 | .jni 有 W0304 警告时，蓝图契约里的类型错误仍须从 .jn 入口报出
 --- bx.jni
 ```jenny_decl
 module pk.bx

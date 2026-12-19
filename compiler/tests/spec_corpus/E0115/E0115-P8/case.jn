@@ -1,0 +1,19 @@
+// case: E0115-P8
+// spec: R05 §1（R2a Q8 豁免正例）：对 .jni 对外类型编写 .jn 私有 Trait impl 与私有辅助固有方法合法留在 .jn 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+trait PrivTr { fn p(self) -> i64 }
+impl PrivTr for S {
+  fn p(self) -> i64 { return self.v + 2 }
+}
+impl S {
+  fn helper(self) -> i64 { return self.v * 2 }
+}
+pub fn run() -> i64 {
+  val s: S = S { v: 5 }
+  return s.p() + s.helper()
+}

@@ -1,5 +1,5 @@
 // case: E0511-N7
-// spec: surface/02 §1、next/01 §1.1（台账 D258，设计卡 FC-6）：配对模块中 .jni 写 `type Item = str; pub fn get(self) -> Self.Item`、.jn 省略 `type Item` 绑定但保留 `-> Self.Item`，仅由 trait 契约报 E0511，不重复叠加 E0114
+// spec: R05 §1、R03 §1.1（R2a Q5=5A + 决策 Q1=A 事项三）：配对模块中 .jni 遗漏 `type Item` 绑定、仅 .jn 单侧写 `type Item = str`，仍由 trait 契约报 E0511 且不新增 E0115
 // expect: E0511
 // mode: run
 // milestone: M5
@@ -8,5 +8,6 @@
 module case
 
 impl Gt for Holder {
-  pub fn get(self) -> Self.Item { return self.s }
+  type Item = str
+  pub fn get(self) -> str { return self.s }
 }

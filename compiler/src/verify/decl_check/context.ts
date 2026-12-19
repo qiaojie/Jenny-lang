@@ -211,10 +211,11 @@ export function createDeclCheckCtx(
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
   constFnImplFiles: readonly ModuleFile[] = [],
+  samePkgInherentFiles: readonly ModuleFile[] = [],
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
-const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter, targetPtrBytes, constFnImplFiles);
+const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter, targetPtrBytes, constFnImplFiles, samePkgInherentFiles);
 
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记）；无清单单文件 `.jni` 的 `jenny_test` 段无 `module` 头时沿用同文件蓝图段的模块键 */
 const sameFileBp = file.pkgModKey === undefined && file.module === null

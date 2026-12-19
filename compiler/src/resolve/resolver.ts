@@ -43,6 +43,8 @@ export interface ResolveResult {
   readonly diagnostics: ResolveDiagnostic[];
   /** 类型身份覆盖（S2.1b-4 D56）：没写 `declKey` 又不是内建名 / 泛型形参 / `Self` / 已报错位置的 `TypeName`；应为空，非空是内部错误（`assertTypeKeys`） */
   readonly unstamped: readonly TypeName[];
+  /** 本遍名字解析中因未声明/歧义/非类型等已报错的 `TypeName` 节点集合（供 F1 禁止 Phase 3 借用 `.jn` 复活与禁叠报 `E0114`） */
+  readonly erroredTypes: ReadonlySet<TypeName>;
 }
 
 /** 类型身份没写全：名字解析之后，仍有用户类型的 `TypeName` 没有 `declKey`（设计 §4.4 覆盖断言） */
@@ -107,7 +109,15 @@ const KIND_TEXT: Record<NameKind, string> = {
   external: "导入成员",
 };
 
-export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], scope?: PackageScope, quiet = false): ResolveResult {
+export function resolveModule(
+  file: ModuleFile,
+  blueprints: readonly ModuleFile[] = [],
+  loaded: readonly ModuleFile[] = [],
+  scope?: PackageScope,
+  quiet = false,
+  stampBlueprints = true,
+  skipTypeNames?: ReadonlySet<TypeName>,
+): ResolveResult {
   let chains = new Map<object, PathKind>();
   let opaque = new Set<object>();
   const diagnostics: ResolveDiagnostic[] = [];
@@ -116,6 +126,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   let diagCount = 0;
   const unstamped: TypeName[] = [];
   const visitedTypes = new Set<object>();
+  const erroredTypes = new Set<TypeName>();
   const variants = new Map<string, Set<string>>(); // 枚举 / 错误类型 → 变体名
   for (const err of BUILTIN_ERRORS_ACTIVE) {
     variants.set(err.name, new Set(err.variants));
@@ -436,7 +447,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (owner !== moduleScope || (kind !== "type" && kind !== "external")) return; // prelude 的内建类型
     const key = typeKeys.get(head);
     if (key !== undefined) stampDeclKey(t, key, 1);
-    else if (badImports.has(head)) return;
+    else if (badImports.has(head)) {
+      // R2a G3（J81，设计卡 FC-R2-5）：引用导入失败成员名的 TypeName 纳入 erroredTypes，防叠报误导性 E0114 与 .jn 私有同名复活
+      erroredTypes.add(t);
+      return;
+    }
     else if (!PRELUDE_BUILTIN_NAMES.has(head)) unstamped.push(t); // 内建名在库自己的蓝图里声明时（`std.io` 的 `IoError`）键就是裸名（设计 §3.1）
   };
   /** 点分链首段 / 单独的标识符：名字落在模块作用域里（不是局部绑定、泛型形参、prelude）时写身份——类型写类型键，值声明写值键 */
@@ -451,8 +466,14 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (key !== undefined) stampIdentKey(e, key);
   };
   const checkTypeName = (stack: readonly Scope[], t: TypeName, inTypeArg = false): void => {
-    const d0 = diagCount;
     visitedTypes.add(t);
+    // R2a F1：已在纯 .jni 独立名字解析报错的 TypeName 严禁在 Phase 3 被 .jn 私有声明/私有导入复活盖戳
+    if (skipTypeNames?.has(t)) {
+      erroredTypes.add(t);
+      for (const args of t.segArgs) walkTypeArgList(stack, args as TypeExpr[]);
+      return;
+    }
+    const d0 = diagCount;
     // 台账 D29：类型 / 构造位置的首段必须在可见作用域里（本模块或蓝图的声明、泛型形参、`Self`、prelude、成员导入、
     // 已导入的模块和导入路径的首段，台账 D47）。不再有"未声明的裸名算外部成员"的特例
     const head = t.path[0]!;
@@ -476,6 +497,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       }
     }
     if (diagCount === d0) stampTypeName(stack, t);
+    else erroredTypes.add(t);
     // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
     if (hit?.kind === "module" && t.segArgs[0].length > 0) {
       diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);
@@ -1053,8 +1075,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const top: Scope[] = [prelude, moduleScope];
   for (const d of file.items) walkTop(top, d);
   // 配对蓝图里的类型名同样要有身份（decl_check 的索引包含蓝图的声明）。蓝图自己的名字问题由蓝图那一侧的检查报，这里静默，
-  // 侧表也不写（链分类、opaque、解析结果只对被检的文件有意义）
-  if (blueprints.length > 0) {
+  // 侧表也不写（链分类、opaque、解析结果只对被检的文件有意义）；Phase 1 已在蓝图自有域写过戳时传 stampBlueprints = false
+  if (stampBlueprints && blueprints.length > 0) {
     const saved = { chains, opaque, declRefs, muted };
     chains = new Map();
     opaque = new Set();
@@ -1078,8 +1100,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) scan(o[k]);
   };
   scan(file.items);
-  for (const f of blueprints) scan(f.items);
-  return { chains, opaque, declRefs, diagnostics, unstamped: [...unstamped, ...missed] };
+  if (stampBlueprints) for (const f of blueprints) scan(f.items);
+  return { chains, opaque, declRefs, diagnostics, unstamped: [...unstamped, ...missed], erroredTypes };
 }
 
 /** 模块级声明登记（类型 / 值声明 / 模块 / 外部成员）与变体表 */

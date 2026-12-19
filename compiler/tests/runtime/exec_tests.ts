@@ -8119,7 +8119,7 @@ test("S2.6-3 U5 守卫审计报告条目集合 = 生成代码守卫调用点集�
     let m: RegExpExecArray | null;
     while ((m = re.exec(jsCode)) !== null) {
       const argsStr = m[1]!;
-      const siteMatch = /"([^"]+:\d+:\d+)"\s*$/.exec(argsStr);
+      const siteMatch = /"([^"]+:\d+:\d+)"(?:\s*,\s*\{[^}]*\})?\s*$/.exec(argsStr);
       assert.ok(siteMatch !== null, `守卫调用点缺少 site 字面量：${m[0]}`);
       out.push(siteMatch[1]!);
     }

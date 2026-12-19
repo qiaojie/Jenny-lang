@@ -646,9 +646,12 @@ pub fn h05_inv_bad() -> i64
       writeFileSync(
         jn,
         `impl S {
-  fn bump(mut self, d: i64) -> i64 {
+  fn apply_delta(mut self, d: i64) -> i64 {
     self.x = self.x + d
     return self.x
+  }
+  fn bump(mut self, d: i64) -> i64 {
+    return self.apply_delta(d)
   }
 }
 pub fn h05_inv_ok() -> i64 {

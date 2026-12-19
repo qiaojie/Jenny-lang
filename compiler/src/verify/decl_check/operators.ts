@@ -1,5 +1,5 @@
 // decl_check/operators.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type CallInst, type Expr, type FnDecl, type Inst, type ResolvedCallee, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
+import { type CallInst, type Expr, type FnDecl, type Inst, type ResolvedCallee, type TypeExpr, type TypeName, type TypeParam, traitDeclKeyOfImpl } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
@@ -326,7 +326,17 @@ export const memberCallSig = (dc: DeclCheckCtx,
       retUsesUndet(m.ret?.type ?? null, implTps, implPh);
     if (call.commit === true && call.node !== null) {
       if (!reportUndetInst(dc, call.node, allPh)) {
-        writeCallInst(call.node, { recvTy: bt ?? recv.noteTy ?? null, implArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(sel.prov.entity) });
+        const effEntity = sel.prov.coveredByInherent?.entity ?? sel.prov.entity;
+        writeCallInst(call.node, {
+          recvTy: bt ?? recv.noteTy ?? null,
+          implArgs,
+          dictArgs: mArgs,
+          recvDicts: false,
+          implId: implIdOf(effEntity),
+          implModKey: sel.prov.entity.modKey,
+          traitDeclKey: traitDeclKeyOfImpl(sel.prov.entity.decl),
+          viaDefault: sel.prov.viaDefault,
+        });
       }
     }
     return {
@@ -340,9 +350,19 @@ export const memberCallSig = (dc: DeclCheckCtx,
       ...(retHasUndet ? { retHasUndet: true } : {}),
     };
   }
-  // P-24：非泛型方法单趟直接写入 e.inst.call（recvDicts + implId 定位发射体）
+  // P-24：非泛型方法单趟直接写入 e.inst.call（recvDicts + implId + 稳定 implModKey/traitDeclKey 定位发射体）
   if (call.commit === true && call.node !== null) {
-    writeCallInst(call.node, { recvTy: bt ?? recv.noteTy ?? null, implArgs: [], dictArgs: [], recvDicts: true, implId: implIdOf(sel.prov.entity) });
+    const effEntity = sel.prov.coveredByInherent?.entity ?? sel.prov.entity;
+    writeCallInst(call.node, {
+      recvTy: bt ?? recv.noteTy ?? null,
+      implArgs: [],
+      dictArgs: [],
+      recvDicts: true,
+      implId: implIdOf(effEntity),
+      implModKey: sel.prov.entity.modKey,
+      traitDeclKey: traitDeclKeyOfImpl(sel.prov.entity.decl),
+      viaDefault: sel.prov.viaDefault,
+    });
   }
   return {
     fn: m,
@@ -407,9 +427,19 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
     if (sel.prov.fn.typeParams.length > 0) throw new Error(`内部错误：算符提供者 ${sel.prov.fn.name} 带方法级类型形参，签名形态谓词未拒绝`);
     const sig = memberCallSig(dc, sel, { ty: recv }, { node: null, typeArgs: undefined, argTys: () => [], expected: null }, span, opts?.probe !== true);
     if (sig === null) return { k: "missing", recv, why: "bound" };
-    // 台账 D133 返工 B2：算符调用点的 impl 实例化记在 `inst.opCall`（效果推导的泛型调用边由它取 tyMapping；与 `call` 分开，发射不读）；
+    // 台账 D133 返工 B2 / 设计卡 FC-R3-4：算符调用点的 impl 实例化与稳定 implModKey/traitDeclKey 记在 `inst.opCall`；
     // 同时将单源选中的提供者写入 `inst.callee`，供规约纯度检查直接消费（零平行查表）
-    const inst: CallInst = { recvTy: recv, implArgs: implInstOf(sel, span).implArgs, dictArgs: [], recvDicts: true, implId: implIdOf(sel.prov.entity) };
+    const effEntity = sel.prov.coveredByInherent?.entity ?? sel.prov.entity;
+    const inst: CallInst = {
+      recvTy: recv,
+      implArgs: implInstOf(sel, span).implArgs,
+      dictArgs: [],
+      recvDicts: true,
+      implId: implIdOf(effEntity),
+      implModKey: sel.prov.entity.modKey,
+      traitDeclKey: traitDeclKeyOfImpl(sel.prov.entity.decl),
+      viaDefault: sel.prov.viaDefault,
+    };
     const node = opts?.node;
     if (node !== undefined && opts?.probe !== true) {
       effect(() => { node.inst = { ...node.inst, opCall: inst, callee: { kind: "fn", fn: sig.fn } }; });
@@ -426,7 +456,18 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
       const bAttr = bound.attrs.find((x) => x.name === "operator");
       if (operatorShapeError(dc, bound, lop, bAttr?.span ?? bound.span, null, "Self") !== null) return { k: "declBad" };
       const s = boundMemberSig(bound, recv, boundHit.traitKey);
-      putOpCallee({ kind: "trait_method", fn: bound, traitKey: boundHit.traitKey, isDyn: false });
+      const node = opts?.node;
+      if (node !== undefined && opts?.probe !== true) {
+        const boundInst: CallInst = {
+          recvTy: recv,
+          implArgs: [],
+          dictArgs: [],
+          recvDicts: false,
+          implId: "",
+          traitDeclKey: dc.in.idx.traitDeclKeys.get(boundHit.traitKey) ?? boundHit.traitKey,
+        };
+        effect(() => { node.inst = { ...node.inst, opCall: boundInst, callee: { kind: "trait_method", fn: bound, traitKey: boundHit.traitKey, isDyn: false } }; });
+      }
       return { k: "user", fn: bound, params: s.params, ret: fullRet(bound.ret !== null ? { ...bound.ret, type: s.ret ?? bound.ret.type } : null, span) };
     }
     if (!absRecv.isProj && name === "Self") return { k: "opaque" };

@@ -8,6 +8,5 @@
 module case
 
 impl Gt for Holder {
-  type Item = str
   fn pick(self, b: str) -> str { return b }
 }

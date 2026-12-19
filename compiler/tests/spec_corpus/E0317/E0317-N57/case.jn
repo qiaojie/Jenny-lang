@@ -1,0 +1,13 @@
+// case: E0317-N57
+// spec: R05 §1（R2a Q5=5A）：配对 impl 中 .jn 同类型重述 .jni 已声明的关联类型绑定 type Item = str 报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 反例
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> Self.Item { return self.s }
+}

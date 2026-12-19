@@ -7,11 +7,9 @@
 module case
 
 impl Gt for Holder {
-  type Item = str
   pub fn get(self) -> Self.Item { return self.s }
 }
 impl G2 for Holder {
-  type Item = str
   pub fn get2(self) -> str { return self.s }
 }
 pub fn good() -> i64 {

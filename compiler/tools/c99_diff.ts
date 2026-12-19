@@ -3709,7 +3709,7 @@ function executeG5CorpusTask(task: Extract<DiffTask, { kind: "g5_corpus" }>, opt
 
   const wrapped = !hasExtern ? buildWrappedParamFnSource(sc.rawText, entryAst) : { wrappedSource: sc.rawText, entryFnNames: [] };
   if (wrapped.entryFnNames.length > 0) {
-    const isSingleFile = prep.coreFiles.length === 1 && prep.blueprintFiles.length === 0;
+    const isSingleFile = prep.coreFiles.length === 1 && prep.blueprintFiles.length === 0 && prep.pkg?.entry?.bpPath == null;
     const runFile =
       wrapped.wrappedSource === sc.rawText
         ? sc.path

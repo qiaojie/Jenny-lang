@@ -7,7 +7,6 @@
 module case
 
 impl Gt for Holder {
-  type Item = str
   fn get(self) -> Holder.Item { return self.s }
   fn echo(self, x: Holder.Item) -> Self.Item { return x }
 }

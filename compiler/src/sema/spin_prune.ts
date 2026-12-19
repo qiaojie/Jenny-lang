@@ -3,7 +3,7 @@
 //
 // 职责：
 //   1. 校验 .jni 蓝图文件禁止出现任何 @spin if（checkSpinIfInBlueprint → E0105）；
-//   2. 在 mergePairedAst / scanEdges / resolveModule 之前对 .jn 模块执行两级静态裁剪：
+//   2. 在 buildCanonicalModule / 依赖屏障 / resolveModule 之前对 .jn 模块执行两级静态裁剪：
 //      - 顶层声明位 TopSpinIf（展开选中分支，不引入模块作用域，增量显露 const/import/fn）；
 //      - 表达式位与语句位 SpinIfExpr（严格区分值位/语句位，遵循 R19 §2.4–§2.5 短路求值）；
 //   3. 严格 11 类局部绑定收集（含 while-is 与 AnnotatedStmt 包装的 val/var/guard），防止遮蔽模块级 const（E0344）；

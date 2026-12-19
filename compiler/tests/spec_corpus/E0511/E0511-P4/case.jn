@@ -1,0 +1,15 @@
+// case: E0511-P4
+// spec: R05 §1、R03 §1.1（R2a Q5=5A 正例）：配对 .jni 声明 type Item = str，.jn 省略关联类型绑定自动沿用 .jni，零诊断且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Gt for Holder {
+  pub fn get(self) -> Self.Item { return self.s }
+}
+pub fn run() -> isize {
+  val h: Holder = Holder { s: "hello" }
+  return h.get().len()
+}

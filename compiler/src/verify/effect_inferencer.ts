@@ -13,7 +13,7 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
-import { keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
+import { inherentMethodCoversTraitImpl, keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, traitDeclKeyOfImpl } from "../core/ast.ts";
 import { isDropHook } from "../core/drop_hook.ts";
 import { skip } from "./skip_audit.ts";
 import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
@@ -23,7 +23,7 @@ import type { BindSel } from "./borrow_cfg/ir.ts";
 import { declKeyOfDecl } from "../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { classifyTypeAliases, collectUserTraitSupertraits, expandAssocTypeBounds, expandTypeParamConstraints, type BoundAliasContext } from "../sema/bound_alias.ts";
-import { resolveImplTargetType } from "../sema/type_subst.ts";
+import { inherentImplCoversTraitImpl, resolveImplTargetType } from "../sema/type_subst.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
@@ -201,6 +201,8 @@ function addFullEdge(node: FnNode, target: FnNode, span: SourceSpan): void {
 }
 
 interface ModCtx {
+  readonly modKey: string;
+  readonly instAt?: (s: SourceSpan) => CallInst | undefined;
   readonly aliases: Map<string, Alias>;
   readonly cAliases: Set<string>;
   readonly fns: Map<string, FnNode>; // 本模块顶层 fn
@@ -226,7 +228,7 @@ function extractOperatorSymbol(decl: FnDecl, traitDecl: TraitDecl | null = null)
 }
 
 /** 收集模块里的全部函数节点（顶层 fn + impl/trait 成员 + static 初始化伪节点） */
-function collectNodes(pkg: LoadedPackage): {
+function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): {
   nodes: FnNode[];
   modCtx: Map<LoadedModule, ModCtx>;
 } {
@@ -313,8 +315,12 @@ function collectNodes(pkg: LoadedPackage): {
     userTraitSupertraits: effUserSupers,
     keyOfTypeName: keyOf,
   };
+  const allInherents: { readonly decl: ImplDecl; readonly modKey: string; readonly fn: FnDecl }[] = [];
   for (const m of pkg.modules) {
+    const modKeyCur = moduleKeyOf(coreOf(m.file));
     const ctx: ModCtx = {
+      modKey: modKeyCur,
+      instAt: sigma !== undefined && sigma !== NO_SIGMA && sigma.entry?.module === m ? sigma.entry.instAt : undefined,
       aliases: aliasTable(pkg, m),
       cAliases: cAliasTable(pkg, m),
       fns: new Map(),
@@ -388,6 +394,7 @@ function collectNodes(pkg: LoadedPackage): {
         const members: FnNode[] = [];
         for (const mem of it.members) {
           if (mem.kind !== "FnDecl") continue;
+          if (!isTraitImpl) allInherents.push({ decl: it, modKey: modKey2, fn: mem });
           const n = mk(mem, ownerType || null, implTps, it.typeParams.filter((tp) => !tp.isConst), implArgNames, it);
           members.push(n);
           pushMap(ctx.methods, mem.name, n);
@@ -424,15 +431,31 @@ function collectNodes(pkg: LoadedPackage): {
     }
     modCtx.set(m, ctx);
   }
-  // 将 Trait 默认方法补齐到未覆写该方法的具体 impl 类型上
+  // 将 Trait 默认方法补齐到未覆写该方法的具体 impl 类型上（设计卡 FC-R3-5 / 核对补充 #9：
+  // 按统一谓词 inherentImplCoversTraitImpl 判覆盖，跨包私有固有方法不得阻断默认体织入）
+  const effMatchOpts = {
+    typeAliases: effClassified.valueAliases,
+    targetPtrBytes: pkg.targetConfig?.targetPtrBytes ?? 8,
+  } as const;
   for (const ctx of modCtx.values()) {
     for (const impl of ctx.impls) {
       if (impl.trait === "" || impl.ownerType === "") continue;
       const tInfo = traitDecls.get(impl.trait);
       if (tInfo === undefined) continue;
       for (const [mName, defNode] of tInfo.defaults) {
+        const hasOwn = impl.members.some(
+          (mn) => mn.decl.name === mName || extractOperatorSymbol(mn.decl, tInfo.decl) === mName,
+        );
+        if (hasOwn) continue;
+        const coveredByInh = allInherents.some(
+          (inh) =>
+            (inh.fn.name === mName || extractOperatorSymbol(inh.fn) === mName) &&
+            inherentImplCoversTraitImpl(inh.decl, inh.modKey, inh.fn.vis, impl.decl, ctx.modKey, effMatchOpts),
+        );
+        if (coveredByInh) continue;
         const key = `${impl.ownerType}.${mName}`;
-        if (!methodsByType.has(key)) {
+        const existing = methodsByType.get(key);
+        if (existing === undefined || !existing.includes(defNode)) {
           pushMap(methodsByType, key, defNode);
         }
       }
@@ -594,14 +617,71 @@ function implTpNames(d: ImplDecl): Set<string> {
   return new Set(d.typeParams.map((tp) => tp.name));
 }
 
-/** 候选方法按接收者实例收窄到匹配目标模式的 impl 实体；收窄为空则回退全候选（绝不丢边）。 */
+/** 候选方法按检查器解析的 impl 身份与接收者实例收窄到匹配目标模式的 impl 实体；收窄为空则回退全候选（绝不丢边）。 */
 function selectImplNodes(
   cands: readonly FnNode[],
   recv: InferredType | null,
   all: ReadonlyMap<LoadedModule, ModCtx>,
+  opts?: { readonly inst?: CallInst; readonly callerModKey?: string },
 ): readonly FnNode[] {
-  if (recv === null || cands.length <= 1) return cands;
-  const matched = cands.filter((n) => {
+  if (cands.length === 0) return cands;
+  let pool = cands;
+  const inst = opts?.inst;
+  const callerModKey = opts?.callerModKey;
+  if (inst !== undefined && inst.traitDeclKey !== undefined) {
+    if (inst.traitDeclKey === null) {
+      const inh = pool.filter((n) => n.implDecl !== null && n.implDecl.forType === null);
+      if (inh.length > 0) {
+        const byMod =
+          inst.implModKey !== undefined && inst.implModKey !== ""
+            ? inh.filter((n) => moduleKeyOf(coreOf(n.module.file)) === inst.implModKey)
+            : [];
+        pool = byMod.length > 0 ? byMod : inh;
+      }
+    } else {
+      const tk = inst.traitDeclKey;
+      const own = pool.filter((n) => n.implDecl !== null && traitDeclKeyOfImpl(n.implDecl) === tk);
+      if (own.length > 0) {
+        const byMod =
+          inst.implModKey !== undefined && inst.implModKey !== ""
+            ? own.filter((n) => moduleKeyOf(coreOf(n.module.file)) === inst.implModKey)
+            : [];
+        pool = byMod.length > 0 ? byMod : own;
+      } else {
+        const inh =
+          inst.viaDefault === true
+            ? []
+            : pool.filter(
+                (n) =>
+                  n.implDecl !== null &&
+                  n.implDecl.forType === null &&
+                  inherentMethodCoversTraitImpl(
+                    moduleKeyOf(coreOf(n.module.file)),
+                    n.decl.vis,
+                    inst.implModKey ?? callerModKey ?? "",
+                  ),
+              );
+        if (inh.length > 0) {
+          pool = inh;
+        } else {
+          const def = pool.filter((n) => n.implDecl === null && n.ownerType === tk);
+          if (def.length > 0) pool = def;
+        }
+      }
+    }
+  } else if (callerModKey !== undefined && pool.length > 1) {
+    const vis = pool.filter(
+      (n) =>
+        !(
+          n.implDecl !== null &&
+          n.implDecl.forType === null &&
+          !inherentMethodCoversTraitImpl(moduleKeyOf(coreOf(n.module.file)), n.decl.vis, callerModKey)
+        ),
+    );
+    if (vis.length > 0) pool = vis;
+  }
+  if (recv === null || pool.length <= 1) return pool;
+  const matched = pool.filter((n) => {
     const d = n.implDecl;
     if (d !== null) return matchImplTarget(d.forType ?? d.target, implTpNames(d), recv);
     if (n.ownerType === null) return true;
@@ -614,7 +694,7 @@ function selectImplNodes(
     }
     return false;
   });
-  return matched.length > 0 ? matched : cands;
+  return matched.length > 0 ? matched : pool;
 }
 
 /** 形参类型与实参推导类型结构匹配，收集类型形参映射（S1.6 B3）。 */
@@ -728,7 +808,8 @@ function inferExprType(
       const bt = inferExprType(e.target, ctx, all, pkg, env, typeParams);
       if (bt?.kind === "seq") return bt.elem;
       if (bt?.kind === "concrete") {
-        const op = selectImplNodes(ctx.methodsByType.get(`${bt.typeName}.[]`) ?? [], bt, all)[0];
+        const opInst = e.inst?.opCall ?? ctx.instAt?.(e.span);
+        const op = selectImplNodes(ctx.methodsByType.get(`${bt.typeName}.[]`) ?? [], bt, all, { inst: opInst, callerModKey: ctx.modKey })[0];
         if (op !== undefined) return callResult(op, bt, [], ctx, all, pkg, env, typeParams);
         if (bt.args?.length === 1) return bt.args[0] ?? null;
       }
@@ -779,7 +860,8 @@ function inferExprType(
             typeName: head,
             args: [],
           };
-          const assoc = selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)[0];
+          const callInst = e.inst?.call ?? ctx.instAt?.(e.span);
+          const assoc = selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all, { inst: callInst, callerModKey: ctx.modKey })[0];
           if (assoc !== undefined) {
             const rt = callResult(assoc, null, e.args, ctx, all, pkg, env, typeParams);
             if (rt?.kind === "concrete" && rt.typeName === "Self") return { kind: "concrete", typeName: head };
@@ -788,7 +870,8 @@ function inferExprType(
         }
         const recvTy = inferExprType(cal.target, ctx, all, pkg, env, typeParams);
         if (recvTy?.kind === "concrete") {
-          const m = selectImplNodes(ctx.methodsByType.get(`${recvTy.typeName}.${cal.name}`) ?? [], recvTy, all)[0];
+          const callInst = e.inst?.call ?? ctx.instAt?.(e.span);
+          const m = selectImplNodes(ctx.methodsByType.get(`${recvTy.typeName}.${cal.name}`) ?? [], recvTy, all, { inst: callInst, callerModKey: ctx.modKey })[0];
           if (m !== undefined) {
             const rt = callResult(m, recvTy, e.args, ctx, all, pkg, env, typeParams);
             if (rt?.kind === "concrete" && rt.typeName === "Self") return recvTy;
@@ -873,9 +956,10 @@ function recordOpOrMethodOnRecv(
     const resolvedName = ctx.typeAliases.get(recvTy.typeName) ?? recvTy.typeName;
     const cands = ctx.methodsByType.get(`${resolvedName}.${methodOrOp}`) ?? [];
     const recvForMatch = resolvedName !== recvTy.typeName ? { ...recvTy, typeName: resolvedName } : recvTy;
-    for (const target of selectImplNodes(cands, recvForMatch, all)) {
+    const effInst = op.inst ?? ctx.instAt?.(span);
+    for (const target of selectImplNodes(cands, recvForMatch, all, { inst: effInst, callerModKey: ctx.modKey })) {
       addFullEdge(node, target, span);
-      recordGenericCall(node, target, op.args, span, ctx, all, op.pkg, op.env, op.typeParams, recvForMatch, op.inst);
+      recordGenericCall(node, target, op.args, span, ctx, all, op.pkg, op.env, op.typeParams, recvForMatch, effInst);
     }
   } else if (recvTy.kind === "typeParam") {
     if (!node.boundCalls.some((b) => b.tpName === recvTy.tpName && b.method === methodOrOp)) {
@@ -954,7 +1038,7 @@ function scanExpr(
           if (slotTy.kind === "concrete") {
             const resolvedName = ctx.typeAliases.get(slotTy.typeName) ?? slotTy.typeName;
             const recvForMatch = resolvedName !== slotTy.typeName ? { ...slotTy, typeName: resolvedName } : slotTy;
-            for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.fmt_display`) ?? [], recvForMatch, all)) {
+            for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.fmt_display`) ?? [], recvForMatch, all, { callerModKey: ctx.modKey })) {
               addFullEdge(node, target, slot.span);
               recordGenericCall(node, target, [], slot.span, ctx, all, pkg, env, typeParams, slotTy, undefined);
             }
@@ -1026,9 +1110,10 @@ function scanExpr(
               typeName: head,
               args: [],
             };
-            for (const t of selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)) {
+            const assocInst = x.inst?.call ?? ctx.instAt?.(x.span);
+            for (const t of selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all, { inst: assocInst, callerModKey: ctx.modKey })) {
               addFullEdge(node, t, x.span);
-              recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
+              recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams, null, assocInst);
             }
           }
         } else {
@@ -1038,9 +1123,10 @@ function scanExpr(
             if (recvTy.kind === "concrete") {
               const resolvedName = ctx.typeAliases.get(recvTy.typeName) ?? recvTy.typeName;
               const recvForMatch = resolvedName !== recvTy.typeName ? { ...recvTy, typeName: resolvedName } : recvTy;
-              for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.${cal.name}`) ?? [], recvForMatch, all)) {
+              const callInst = x.inst?.call ?? ctx.instAt?.(x.span);
+              for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.${cal.name}`) ?? [], recvForMatch, all, { inst: callInst, callerModKey: ctx.modKey })) {
                 addFullEdge(node, target, x.span);
-                recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, recvTy, x.inst?.call);
+                recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, recvTy, callInst);
               }
             } else if (recvTy.kind === "dyn") {
               addDynCallEffects(recvTy.traitName, x.span, ctx, pkg, site);
@@ -1124,7 +1210,7 @@ function scanExpr(
           typeName: x.target.name,
           args: [],
         };
-        for (const target of selectImplNodes(ctx.methodsByType.get(`${x.target.name}.${x.name}`) ?? [], hostRecv, all)) {
+        for (const target of selectImplNodes(ctx.methodsByType.get(`${x.target.name}.${x.name}`) ?? [], hostRecv, all, { callerModKey: ctx.modKey })) {
           addFullEdge(node, target, x.span);
           if (needsInst(target)) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
         }
@@ -1858,7 +1944,7 @@ export interface EffectReport {
 
 export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SIGMA): EffectReport {
   stampPackage(pkg); // 表按类型身份建、按身份查（S2.1b-4 D56）：节点上要有 declKey，不依赖谁先跑了检查
-  const { nodes, modCtx } = collectNodes(pkg);
+  const { nodes, modCtx } = collectNodes(pkg, sigma);
   for (const n of nodes) scanNode(n, modCtx.get(n.module)!, modCtx, pkg);
   if (sigma !== NO_SIGMA && sigma.entry !== undefined) backfillEntryInst(nodes, sigma.entry);
   // D133：析构点事实（σ）按函数体身份并进图：钩子成调用边，类型形参成 dropCalls
@@ -1898,8 +1984,9 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
         for (const bc of gc.target.boundCalls) {
           const mapped = gc.tpMapping.get(bc.tpName);
           if (mapped?.kind === "concrete") {
-            // P-24：boundCalls 代入后按实例匹配选 impl（IT-2）
-            for (const im of selectImplNodes(ctx.methodsByType.get(`${mapped.typeName}.${bc.method}`) ?? [], mapped, modCtx)) {
+            // P-24：boundCalls 代入后按实例匹配选 impl（IT-2；过滤跨包私有固有方法）
+            const targetModKey = modCtx.get(gc.target.module)?.modKey ?? ctx.modKey;
+            for (const im of selectImplNodes(ctx.methodsByType.get(`${mapped.typeName}.${bc.method}`) ?? [], mapped, modCtx, { callerModKey: targetModKey })) {
               const prevLen = n.full.length;
               addFullEdge(n, im, gc.span);
               if (n.full.length > prevLen) bcChanged = true;

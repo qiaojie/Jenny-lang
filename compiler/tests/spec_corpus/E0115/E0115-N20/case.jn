@@ -1,0 +1,13 @@
+// case: E0115-N20
+// spec: R05 §1（R2a Q8）：配对模块中 .jni pub struct 的固有 fn drop(own self)（无 pub 修饰）仅写在 .jn 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 反例
+
+module case
+
+impl S {
+  fn drop(own self) {}
+}
+pub fn mk() -> S { return S { v: 1 } }

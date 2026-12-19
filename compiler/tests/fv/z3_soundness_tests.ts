@@ -2218,7 +2218,7 @@ fn q() -> bool
     }
   });
 
-  test("FVM-3a Q1 健全性锁 R5：被导入模块仅在 .jn 写 impl Eq / @operator(\"==\") 的类型作为聚合体分量必失败关闭", () => {
+  test("FVM-3a Q1 健全性锁 R5：被导入模块写 impl Eq 的类型作为聚合体分量必失败关闭", () => {
     const rCross = runVerify(
       {
         "Tapestry.toml": '[package]\nname = "r5pkg"\nversion = "0.1.0"\n',
@@ -2228,6 +2228,9 @@ fn q() -> bool
           "",
           "pub struct Imp {",
           "    pub x: i64",
+          "}",
+          "impl Eq for Imp {",
+          "    fn eq(self, other: Imp) -> bool",
           "}",
           "```",
         ].join("\n"),

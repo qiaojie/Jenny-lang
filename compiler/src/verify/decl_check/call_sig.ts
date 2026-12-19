@@ -14,6 +14,7 @@ import {
   armValue,
   parseTupleFieldIndex,
   stdMemIntrinsicOf,
+  traitDeclKeyOfImpl,
 } from "../../core/ast.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
 import { isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
@@ -510,7 +511,7 @@ export const sigOf = (
           const hasUndet = mInst.undet.some((x) => x);
           const retHasUndet = retUsesUndet(subbedR, tm.typeParams, mInst.undet);
           if (commit && !reportUndetInst(dc, e, mInst.undet)) {
-            writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true });
+            writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true, traitDeclKey: dc.in.idx.traitDeclKeys.get(dynTrait) ?? dynTrait });
           }
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
@@ -524,8 +525,8 @@ export const sigOf = (
             ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
-        // 非泛型 dyn 方法单趟直接写注解（dictArgs 空）
-        if (commit) writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true });
+        // 非泛型 dyn 方法单趟直接写注解（dictArgs 空；设计卡 FC-R3-4 携带稳定 traitDeclKey）
+        if (commit) writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true, traitDeclKey: dc.in.idx.traitDeclKeys.get(dynTrait) ?? dynTrait });
         return { params: tmNonSelf.map((p) => p.type), paramModes: tmModes, ret: fullRet(tm.ret, e.span), callee: { kind: "trait_method", fn: tm, traitKey: dynTrait, isDyn: true } };
       }
     }
@@ -549,7 +550,7 @@ export const sigOf = (
           const hasUndet = mInst.undet.some((x) => x);
           const retHasUndet = retUsesUndet(okRet, tm.typeParams, mInst.undet);
           if (commit && !reportUndetInst(dc, e, mInst.undet)) {
-            writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true });
+            writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true, traitDeclKey: dc.in.idx.traitDeclKeys.get(tmHit.traitKey) ?? tmHit.traitKey });
           }
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
@@ -566,8 +567,8 @@ export const sigOf = (
         const ret = tm.ret?.error && okRet
           ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
           : okRet;
-        // 非泛型 bound 方法单趟直接写注解（dictArgs 空）
-        if (commit) writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true });
+        // 非泛型 bound 方法（含 trait 默认体内的抽象 Self.m()）单趟直接写注解（dictArgs 空 + 稳定 traitDeclKey）
+        if (commit) writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true, traitDeclKey: dc.in.idx.traitDeclKeys.get(tmHit.traitKey) ?? tmHit.traitKey });
         return {
           params: subbedP,
           paramModes: tmModes,
@@ -700,7 +701,7 @@ export const sigOf = (
           const hasUndet = mInst.undet.some((x) => x);
           const retHasUndet = retUsesUndet(retPat, tm.typeParams, mInst.undet);
           if (commit && !reportUndetInst(dc, e, mInst.undet)) {
-            writeCallInst(e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true });
+            writeCallInst(e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true, traitDeclKey: dc.in.idx.traitDeclKeys.get(tmHit.traitKey) ?? tmHit.traitKey });
           }
           const okRet0 = retPat !== null ? substTypeParams(retPat, tm.typeParams, mArgs, projLookup) : null;
           const okRet = tm.ret !== null && retPat !== null && okRet0 === null
@@ -915,7 +916,14 @@ export const sigOf = (
               (eTps.length > 0 && retUsesUndet(retPat, eTps, implPh));
             if (commit && !reportUndetInst(dc, e, phAll)) {
               writeCallInst(e, {
-                recvTy: null, implArgs: iArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(entity),
+                recvTy: null,
+                implArgs: iArgs,
+                dictArgs: mArgs,
+                recvDicts: false,
+                implId: implIdOf(selProv.prov.coveredByInherent?.entity ?? entity),
+                implModKey: entity.modKey,
+                traitDeclKey: traitDeclKeyOfImpl(entity.decl),
+                viaDefault: selProv.prov.viaDefault,
               });
             }
             return {
@@ -951,6 +959,14 @@ export const sigOf = (
                 implArgs: resolved.slice(am.typeParams.length),
                 dictArgs: resolved.slice(0, am.typeParams.length),
                 recvDicts: false,
+                ...(soloProv !== null
+                  ? {
+                      implId: implIdOf(soloProv.coveredByInherent?.entity ?? soloProv.entity),
+                      implModKey: soloProv.entity.modKey,
+                      traitDeclKey: traitDeclKeyOfImpl(soloProv.entity.decl),
+                      viaDefault: soloProv.viaDefault,
+                    }
+                  : {}),
               });
             }
             return {
@@ -963,6 +979,18 @@ export const sigOf = (
               ...(hasUndet ? { hasUndet: true } : {}),
               ...(retHasUndet ? { retHasUndet: true } : {}),
             };
+          }
+          if (commit && soloProv !== null) {
+            writeCallInst(e, {
+              recvTy: null,
+              implArgs: [],
+              dictArgs: [],
+              recvDicts: false,
+              implId: implIdOf(soloProv.coveredByInherent?.entity ?? soloProv.entity),
+              implModKey: soloProv.entity.modKey,
+              traitDeclKey: traitDeclKeyOfImpl(soloProv.entity.decl),
+              viaDefault: soloProv.viaDefault,
+            });
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
           return { params: am.params.map((p) => substSelf(p.type, hostTy, implTraitKey)), paramModes: amModes, ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy, implTraitKey) ?? am.ret.type } : null, e.span), callee: { kind: "fn", fn: am } };

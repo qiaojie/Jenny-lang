@@ -14,6 +14,7 @@ import {
   type Shell,
   type ShellArm,
   type ShellScope,
+  traitDeclKeyOfImpl,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { probeBegin, probeEnd, probing } from "../skip_audit.ts";
@@ -795,7 +796,15 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           const canBindAll = eTps.every((tp) => theta.has(tp.name));
           if (eTps.length === 0 || canBindAll) {
             const iArgs: TypeExpr[] = eTps.length > 0 ? eTps.map((tp) => theta.get(tp.name)!) : [];
-            writeCallInst(e, { recvTy: null, implArgs: iArgs, dictArgs: [], recvDicts: false, implId: implIdOf(entity) });
+            writeCallInst(e, {
+              recvTy: null,
+              implArgs: iArgs,
+              dictArgs: [],
+              recvDicts: false,
+              implId: implIdOf(entity),
+              implModKey: entity.modKey,
+              traitDeclKey: traitDeclKeyOfImpl(entity.decl),
+            });
             const projLookup = assocTraitLookup(dc.in.idx);
             const selfSub = substSelf(decl.type, entity.forType, entity.trait ?? undefined) ?? decl.type;
             const finalTy = eTps.length > 0 ? substTypeParams(selfSub, eTps, iArgs, projLookup) : selfSub;

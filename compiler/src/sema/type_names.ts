@@ -35,9 +35,12 @@ export function fullForm(key: string): string {
   const mod = key.slice(0, i).replace(/\./g, "·");
   return `${key.slice(i + 1)}~${mod}`;
 }
-/** 键 → 唯一名 */
+/** 键 → 唯一名（对已是 `名字~模块` 形式的唯一名幂等，避免未入名表私有声明被二次转码） */
 export function unameOfKey(key: string): string {
-  if (!key.includes(":") && !key.startsWith("?")) return key;
+  const tilde = key.indexOf("~");
+  const colon = key.indexOf(":");
+  if (tilde >= 0 && (colon < 0 || tilde < colon)) return key;
+  if (colon < 0 && !key.startsWith("?")) return key;
   return activeNames.get(key) ?? fullForm(key);
 }
 /** 声明在其所在模块里的键：内建名是裸名，其余 `<模块键>:<名>` */

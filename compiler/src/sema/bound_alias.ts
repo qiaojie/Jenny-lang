@@ -68,6 +68,8 @@ export interface BoundAliasContext {
   readonly typeSets: ReadonlyMap<string, readonly TypeExpr[]>;
   readonly boundAliases: ReadonlyMap<string, ResolvedBoundAlias>;
   readonly valueAliases: ReadonlyMap<string, TypeAliasDecl>;
+  /** 按完整 `declKey` 索引的普通值类型别名（不受 `activeNames` 波动影响，供 `canonImplBoundsKey` 统一展开） */
+  readonly valueAliasesByDeclKey?: ReadonlyMap<string, TypeAliasDecl>;
   readonly isTraitKey: (key: string) => boolean;
   /** P-33 Q7-B′：用户 trait 声明的标记超 trait 映射（按 DeclKey 唯一名键控；缺省时按空表失败关闭） */
   readonly userTraitSupertraits?: ReadonlyMap<string, readonly string[]>;
@@ -604,6 +606,14 @@ export function expandTypeParamConstraints(tp: TypeParam, ctx: BoundAliasContext
   return expandBoundList(tp.bounds, tp.unionBounds, ctx);
 }
 
+/** 唯一入口检查 TypeParam 的常量类型 / trait 约束 / 并集约束中是否存在满足 pred 的类型节点（遵守 E40） */
+export function typeParamHasMatchingType(tp: TypeParam, pred: (t: TypeExpr) => boolean): boolean {
+  if (tp.constType != null && pred(tp.constType)) return true;
+  if (tp.bounds != null && tp.bounds.some((b) => pred(b))) return true;
+  if (tp.unionBounds != null && tp.unionBounds.some((u) => pred(u))) return true;
+  return false;
+}
+
 /**
  * 为 `decl_check` 之外的子系统（`predicates`、`borrow_cfg`、`effect_inferencer`、`backend/js/gen`）
  * 从模块文件集合一次性构建 `BoundAliasContext`。
@@ -613,6 +623,7 @@ export function buildBoundAliasContextFromFiles(
   selfSkip?: ReadonlySet<string>,
 ): BoundAliasContext {
   const rawAliases = new Map<string, TypeAliasDecl>();
+  const rawAliasesByDeclKey = new Map<string, { readonly dk: string; readonly uk: string; readonly decl: TypeAliasDecl }>();
   const traitKeys = new Set<string>([...BUILTIN_TRAITS, ...AUTO_MARKER_TRAITS]);
   const userTraitSupertraits = new Map<string, readonly string[]>();
 
@@ -630,9 +641,11 @@ export function buildBoundAliasContextFromFiles(
           if (!userTraitSupertraits.has(it.name)) userTraitSupertraits.set(it.name, sups);
         }
       } else if (it.kind === "TypeAliasDecl") {
-        const uk = mk ? unameOfKey(declKeyOfDecl(mk, it.name)) : it.name;
+        const dk = mk ? declKeyOfDecl(mk, it.name) : it.name;
+        const uk = mk ? unameOfKey(dk) : it.name;
         rawAliases.set(uk, it);
         if (!rawAliases.has(it.name)) rawAliases.set(it.name, it);
+        rawAliasesByDeclKey.set(dk, { dk, uk, decl: it });
       }
     }
   };
@@ -646,10 +659,18 @@ export function buildBoundAliasContextFromFiles(
     selfSkip,
   });
 
+  const valueAliasesByDeclKey = new Map<string, TypeAliasDecl>();
+  for (const { dk, uk, decl } of rawAliasesByDeclKey.values()) {
+    if (classified.valueAliases.has(uk) || classified.valueAliases.has(decl.name)) {
+      valueAliasesByDeclKey.set(dk, decl);
+    }
+  }
+
   return {
     typeSets: classified.typeSets,
     boundAliases: classified.boundAliases,
     valueAliases: classified.valueAliases,
+    valueAliasesByDeclKey,
     isTraitKey,
     userTraitSupertraits,
   };
@@ -788,36 +809,84 @@ const FALLBACK_IMPL_BOUNDS_CTX: BoundAliasContext = {
   isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
 };
 
-function serImplBoundType(t: TypeExpr, posMap: ReadonlyMap<string, string>): string {
+function serImplBoundErrorSpec(
+  err: import("../core/ast.ts").ErrorSpec | null,
+  posMap: ReadonlyMap<string, string>,
+  ctx: BoundAliasContext,
+  extraAliases: ReadonlyMap<string, TypeAliasDecl> | undefined,
+  seen: ReadonlySet<string>,
+): string {
+  if (err === null) return "";
+  if (err.kind === "ErrorAny") return "!AnyError";
+  const one = (tn: TypeName): string => {
+    const s = serImplBoundType(tn, posMap, ctx, extraAliases, seen);
+    return s === "AnyError" ? "AnyError" : s;
+  };
+  if (err.kind === "ErrorSingle") {
+    return `!${one(err.target)}`;
+  }
+  const uniq = [...new Set(err.targets.map(one))].sort();
+  return uniq.length === 1 ? `!${uniq[0]!}` : `!(${uniq.join("|")})`;
+}
+
+/** 展开普通值类型别名（含无参与带参泛型别名，按声明身份 declKey 比较，与 E0114 tpKey 完全同口径） */
+function serImplBoundType(
+  t: TypeExpr,
+  posMap: ReadonlyMap<string, string>,
+  ctx: BoundAliasContext,
+  extraAliases?: ReadonlyMap<string, TypeAliasDecl>,
+  seen: ReadonlySet<string> = new Set(),
+): string {
+  const keyOfTN = ctx.keyOfTypeName ?? nomName;
   switch (t.kind) {
     case "TypeName": {
-      if (t.declKey === undefined && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+      const firstArgs = t.segArgs[0] ?? [];
+      if (t.declKey === undefined && t.path.length === 1 && firstArgs.length === 0) {
         const hit = posMap.get(t.path[0]!);
         if (hit !== undefined) return hit;
       }
-      const head = t.declKey !== undefined ? nomName(t) : t.path.join(".");
       const args = t.segArgs[t.path.length - 1] ?? [];
-      return args.length === 0 ? head : `${head}<${args.map((a) => serImplBoundType(a, posMap)).join(",")}>`;
+      const dk = t.declKey;
+      const alias =
+        (dk !== undefined ? (extraAliases?.get(dk) ?? ctx.valueAliasesByDeclKey?.get(dk) ?? ctx.valueAliases.get(dk)) : undefined) ??
+        ctx.valueAliases.get(keyOfTN(t)) ??
+        (dk === undefined && t.path.length === 1 ? (extraAliases?.get(t.path[0]!) ?? ctx.valueAliases.get(t.path[0]!)) : undefined);
+      const seenKey = dk ?? (t.path.length === 1 ? t.path[0]! : t.path.join("."));
+      if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === args.length) {
+        const nextSeen = new Set([...seen, seenKey]);
+        if (alias.typeParams.length === 0) {
+          return serImplBoundType(alias.targets[0]!, new Map(), ctx, extraAliases, nextSeen);
+        }
+        const subMap = new Map<string, string>();
+        for (let i = 0; i < alias.typeParams.length; i += 1) {
+          subMap.set(alias.typeParams[i]!.name, serImplBoundType(args[i]!, posMap, ctx, extraAliases, seen));
+        }
+        return serImplBoundType(alias.targets[0]!, subMap, ctx, extraAliases, nextSeen);
+      }
+      const head = dk !== undefined ? `@${dk}` : t.path.join(".");
+      return args.length === 0 ? head : `${head}<${args.map((a) => serImplBoundType(a, posMap, ctx, extraAliases, seen)).join(",")}>`;
     }
     case "TypeNullable":
-      return `?(${serImplBoundType(t.inner, posMap)})`;
+      return `?(${serImplBoundType(t.inner, posMap, ctx, extraAliases, seen)})`;
     case "TypeRef":
-      return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${serImplBoundType(t.inner, posMap)}`;
+      return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${serImplBoundType(t.inner, posMap, ctx, extraAliases, seen)}`;
     case "TypeArray":
-      return `[${t.len}]${serImplBoundType(t.elem, posMap)}`;
+      return `[${t.len}]${serImplBoundType(t.elem, posMap, ctx, extraAliases, seen)}`;
     case "TypeSlice":
-      return `${t.mutable ? "mut " : ""}[]${serImplBoundType(t.elem, posMap)}`;
+      return `${t.mutable ? "mut " : ""}[]${serImplBoundType(t.elem, posMap, ctx, extraAliases, seen)}`;
     case "TypeTuple":
-      return `(${t.items.map((x) => serImplBoundType(x, posMap)).join(",")})`;
+      return `(${t.items.map((x) => serImplBoundType(x, posMap, ctx, extraAliases, seen)).join(",")})`;
     case "TypeDyn":
-      return `${t.mode !== null ? "mut " : ""}dyn ${serImplBoundType(t.target, posMap)}`;
+      return `${t.mode !== null ? "mut " : ""}dyn ${serImplBoundType(t.target, posMap, ctx, extraAliases, seen)}`;
     case "TypeFn": {
-      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]}:` : ""}${serImplBoundType(p, posMap)}`).join(",");
-      const retStr = t.ret.type.kind === "TypeFn" ? `(${serImplBoundType(t.ret.type, posMap)})` : serImplBoundType(t.ret.type, posMap);
-      return `fn(${ps})->${retStr}${serBoundErrorSpec(t.ret.error)}`;
+      const ps = t.params.map((p, i) => `${t.paramModes[i] ? `${t.paramModes[i]}:` : ""}${serImplBoundType(p, posMap, ctx, extraAliases, seen)}`).join(",");
+      const retStr = t.ret.type.kind === "TypeFn"
+        ? `(${serImplBoundType(t.ret.type, posMap, ctx, extraAliases, seen)})`
+        : serImplBoundType(t.ret.type, posMap, ctx, extraAliases, seen);
+      return `fn(${ps})->${retStr}${serImplBoundErrorSpec(t.ret.error, posMap, ctx, extraAliases, seen)}`;
     }
     case "TypeResult":
-      return `${serImplBoundType(t.ok, posMap)}${serBoundErrorSpec(t.error)}`;
+      return `${serImplBoundType(t.ok, posMap, ctx, extraAliases, seen)}${serImplBoundErrorSpec(t.error, posMap, ctx, extraAliases, seen)}`;
     case "TypeConstArg":
       return `#${printType(t)}`;
   }
@@ -825,12 +894,14 @@ function serImplBoundType(t: TypeExpr, posMap: ReadonlyMap<string, string>): str
 
 /**
  * 固有 impl 泛型形参约束规范化签名（台账 D340 #1，设计卡 FC-3 唯一真值源）：
- * 按形参位置 0..n-1 归一、经 `expandTypeParamConstraints` 展开约束别名与内建/用户超 trait 闭包后去重排序。
- * 供 `package.ts` / `decl_index.ts` / `borrow_cfg/build.ts` / `backend/js/gen.ts` 四处统一复用，确保同实体逐字节同键且零绕过 E40。
+ * 按形参位置 0..n-1 归一、经 `expandTypeParamConstraints` 展开约束别名与内建/用户超 trait 闭包，
+ * 并展开约束实参中的普通类型别名、按声明身份 `declKey` 比较后去重排序（与 E0114 `tpKey` 完全同口径）。
+ * 供 `canonical_merge.ts` / `global_decl_table.ts` / `decl_index.ts` / `type_subst.ts` / `backend/js/gen.ts` 统一复用。
  */
 export function canonImplBoundsKey(
   typeParams: readonly TypeParam[],
   boundCtx?: BoundAliasContext,
+  extraAliases?: ReadonlyMap<string, TypeAliasDecl>,
 ): string {
   if (typeParams.length === 0) return "";
   const ctx = boundCtx ?? FALLBACK_IMPL_BOUNDS_CTX;
@@ -843,19 +914,20 @@ export function canonImplBoundsKey(
       continue;
     }
     if (tp.isConst === true) {
-      parts.push(`${i}:const:${tp.constType ? serImplBoundType(tp.constType, posMap) : ""}`);
+      parts.push(`${i}:const:${tp.constType ? serImplBoundType(tp.constType, posMap, ctx, extraAliases) : ""}`);
       continue;
     }
     const exp = expandTypeParamConstraints(tp, ctx);
     const traitSet = new Set<string>();
     for (const tr of exp.traits) {
+      const trHead = tr.node.declKey !== undefined ? `@${tr.node.declKey}` : tr.key;
       const args = tr.node.segArgs[tr.node.path.length - 1] ?? [];
-      traitSet.add(args.length === 0 ? tr.key : `${tr.key}<${args.map((a) => serImplBoundType(a, posMap)).join(",")}>`);
+      traitSet.add(args.length === 0 ? trHead : `${trHead}<${args.map((a) => serImplBoundType(a, posMap, ctx, extraAliases)).join(",")}>`);
     }
     const traits = [...traitSet].sort().join("+");
     const unionSet = new Set<string>();
     for (const u of exp.rawUnionTypes ?? []) {
-      unionSet.add(serImplBoundType(u, posMap));
+      unionSet.add(serImplBoundType(u, posMap, ctx, extraAliases));
     }
     const unions = [...unionSet].sort().join("|");
     if (traits !== "" || unions !== "") {
@@ -873,8 +945,9 @@ export function canonImplBoundsKey(
 export function canonImplBoundsSuffix(
   decl: Pick<ImplDecl, "forType" | "typeParams">,
   boundCtx?: BoundAliasContext,
+  extraAliases?: ReadonlyMap<string, TypeAliasDecl>,
 ): string {
   if (decl.forType !== null) return "";
-  const k = canonImplBoundsKey(decl.typeParams, boundCtx);
+  const k = canonImplBoundsKey(decl.typeParams, boundCtx, extraAliases);
   return k === "" ? "" : `|${k}`;
 }

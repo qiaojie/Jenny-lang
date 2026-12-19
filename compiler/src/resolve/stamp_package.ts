@@ -11,43 +11,49 @@ import { coreOf } from "../core/lower.ts";
 import { moduleKeyOf, stampModuleIdentity } from "../core/ast.ts";
 import type { ModuleFile, TypeName } from "../core/ast.ts";
 import * as nodePath from "node:path";
-import { resolveImportInPkg, type LoadedPackage } from "../module/package.ts";
+import { resolveImportInPkg, type LoadedModule, type LoadedPackage } from "../module/package.ts";
+import { pairedBpForImpl } from "../module/canonical_merge.ts";
 import { flatScope, type DeclRef, type PackageScope } from "./module_paths.ts";
 import { resolveModule, stampTypes } from "./resolver.ts";
 
+export { pairedBpForImpl };
+
 /**
- * 包的导入作用域：调用方包的名字空间里解析导入路径（`resolveImportInPkg`，设计 §2.3），命中的模块换成它的 Core 文件。
+ * 架构不变量 A（方案 A1，设计卡 FC-R2-3）唯一对外视图出口：
+ * 有配对 `.jni` 的模块对外一律返回 `CanonicalModule.externalView`（仅含 `.jni` 声明 + 配对 trait `impl` 中 `.jn` 对该 trait 已声明方法的覆写，
+ * 彻底剥除 `.jn` 私有项与私有固有成员）；无 `canonical` 但有 `bpFile` 时回退 `coreOf(bpFile)`；仅无 `.jni` 模块返回 `coreOf(m.file)`。
+ */
+export function externalViewOf(m: LoadedModule): ModuleFile {
+  if (m.canonical !== undefined) return m.canonical.externalView;
+  if (m.bpFile !== null && m.bpFile !== undefined) return coreOf(m.bpFile);
+  return coreOf(m.file);
+}
+
+/**
+ * 包的导入作用域：调用方包的名字空间里解析导入路径（`resolveImportInPkg`，设计 §2.3），命中的模块换成它的对外 Core 视图（架构不变量 A）。
  * 没有 `module` 头的模块不能被导入，按“包里没有这个模块”算。`sharedPackage` 为真时所有输入算同一个包（生成不判可见性）
  */
 export function scopeForPkg(pkg: LoadedPackage, sharedPackage = false): PackageScope {
+  const modByKey = new Map<string, LoadedModule>();
+  for (const m of pkg.modules) modByKey.set(m.pkgModKey, m);
   return {
     sharedPackage,
     resolveImport: (callerPkgId, path) => {
       const r = resolveImportInPkg(pkg, callerPkgId, path);
       if (r.kind !== "module") return r;
       if (r.mod.file.module == null) return { kind: "missing", message: `包 \`${path[0]}\` 里没有模块 \`${path.slice(1).join(".") || path[0]}\`` };
-      return { kind: "module", file: coreOf(r.mod.file) };
+      return { kind: "module", file: externalViewOf(r.mod) };
     },
-  };
-}
-
-/**
- * D199 配对蓝图回退过滤（单一定义）：`.jn` 侧优先用本文件导入，仅对 `.jn` 未导入的成员名回退到配对 `.jni` 的声明与导入，
- * 防止同名异源成员导入被 `.jni` 覆盖。`stampPackage` 与 `sema/check.ts` 依赖定型共用。
- */
-export function pairedBpForImpl(bpCore: ModuleFile, imCore: ModuleFile): ModuleFile {
-  const imImported = new Set<string>();
-  for (const it of imCore.items) {
-    if (it.kind === "ImportDecl") {
-      for (const n of it.names ?? []) imImported.add(n);
-    }
-  }
-  return {
-    ...bpCore,
-    items: bpCore.items.filter((it) => {
-      if (it.kind !== "ImportDecl" || it.names === null) return true;
-      return !it.names.some((n) => imImported.has(n));
-    }),
+    hasPrivateMember: (modKey, name) => {
+      const m = modByKey.get(modKey);
+      if (m === undefined) return false;
+      for (const it of m.file.items) {
+        if ("name" in it && it.name === name && "vis" in it && (it.vis === null || it.vis === undefined)) {
+          return true;
+        }
+      }
+      return false;
+    },
   };
 }
 
@@ -58,13 +64,15 @@ export function stampPackage(pkg: LoadedPackage): readonly TypeName[] {
   const done = stamped.get(pkg);
   if (done !== undefined) return done;
   const allMods = pkg.modules.map((m) => coreOf(m.file));
+  const allExtMods = pkg.modules.map(externalViewOf);
   const scope = scopeForPkg(pkg);
   const unstamped: TypeName[] = [];
   for (let i = 0; i < pkg.modules.length; i++) {
-    const rest = allMods.filter((_, j) => j !== i);
-    // D199：先按 .jni / .jn 各自本文件导入写类型身份（合并 AST 与 .jni/.jn 共享部分 TypeExpr 节点，须在合并 AST 之前写）
+    const rest = allExtMods.filter((_, j) => j !== i);
     const m = pkg.modules[i]!;
-    if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
+    // R2a：经 Phase 1 + Phase 2c 构造的模块已在 `loadPackage` 内完成 `.jni` / `.jn` 各自定戳与 `CanonicalModule` 合并；
+    // 仅对外部手动构造（无 `canonical`）的兼容包仍保留 D199 双侧前置写戳
+    if (m.canonical === undefined && m.bpFile != null && m.implFile != null && m.pairClean === true) {
       const bpCore = coreOf(m.bpFile);
       const imCore = coreOf(m.implFile);
       resolveModule(bpCore, [], rest, scope, true);

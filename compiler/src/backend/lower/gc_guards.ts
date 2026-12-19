@@ -42,6 +42,7 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
+  inherentMethodCoversTraitImpl,
 } from "../../core/ast.ts";
 import { isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
@@ -69,6 +70,8 @@ export interface LowerMethodInfo {
   readonly owner: string;
   readonly implDecl?: ImplDecl;
   readonly implId?: string;
+  readonly implModKey?: string;
+  readonly traitDeclKey?: string | null;
   readonly viaDefault?: boolean;
 }
 
@@ -566,13 +569,41 @@ export function resolveMethodSelfMode(
       const owner = resolveOwnerNameInCtx(ctx, nomName(r));
       const infos = ctx.methods.get(owner)?.get(methodName);
       if (infos !== undefined && infos.length > 0) {
-        const implId = callExpr.inst?.call?.implId;
-        const hit = (implId !== undefined ? infos.find((i) => i.implId === implId) : undefined)
-          ?? (infos.length === 1 ? infos[0] : undefined);
+        const ci = callExpr.inst?.call;
+        let pool: readonly LowerMethodInfo[] = infos;
+        if (ci?.traitDeclKey !== undefined) {
+          if (ci.traitDeclKey === null) {
+            const inh = infos.filter((i) => i.traitDeclKey === null);
+            const byMod = ci.implModKey !== undefined ? inh.filter((i) => i.implModKey === ci.implModKey) : [];
+            pool = byMod.length > 0 ? byMod : (inh.length > 0 ? inh : infos);
+          } else {
+            const tk = ci.traitDeclKey;
+            const byTrait = infos.filter((i) => i.traitDeclKey === tk && i.viaDefault !== true);
+            if (byTrait.length > 0) {
+              const byMod = ci.implModKey !== undefined ? byTrait.filter((i) => i.implModKey === ci.implModKey) : [];
+              pool = byMod.length > 0 ? byMod : byTrait;
+            } else {
+              const cov =
+                ci.viaDefault !== true
+                  ? infos.filter((i) => i.traitDeclKey === null && inherentMethodCoversTraitImpl(i.implModKey ?? "", i.decl.vis, ci.implModKey ?? ""))
+                  : [];
+              if (cov.length > 0) {
+                pool = cov;
+              } else {
+                const def = infos.filter((i) => i.traitDeclKey === tk && i.viaDefault === true);
+                const byMod = ci.implModKey !== undefined ? def.filter((i) => i.implModKey === ci.implModKey) : [];
+                pool = byMod.length > 0 ? byMod : (def.length > 0 ? def : infos);
+              }
+            }
+          }
+        }
+        const implId = ci?.implId;
+        const byId = implId !== undefined && implId !== "" ? pool.filter((i) => i.implId === implId) : [];
+        const hit = byId.length === 1 ? byId[0] : (pool.length === 1 ? pool[0] : undefined);
         if (hit !== undefined) {
           return hit.decl.params.find((p) => p.isSelf)?.mode === "mut" ? "Reserve" : "Read";
         }
-        const modes = new Set(infos.map((i) => i.decl.params.find((p) => p.isSelf)?.mode === "mut"));
+        const modes = new Set(pool.map((i) => i.decl.params.find((p) => p.isSelf)?.mode === "mut"));
         if (modes.size === 1) return modes.has(true) ? "Reserve" : "Read";
       }
       // 泛型形参约束上的方法

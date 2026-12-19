@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { decodeJennyCharLit, decodeJennyStringLit } from "../core/string_lit.ts";
+import { ownOperatorOf } from "../core/operator_attr.ts";
 import {
   type Block,
   type CallExpr,
@@ -375,11 +376,29 @@ export type ResolvedConstParam =
   | { readonly kind: "abstract"; readonly ty: string | null }
   | { readonly kind: "shadowed" };
 
+function normConstFilePath(p: string): string {
+  const slash = p.replace(/\\/g, "/");
+  const isAbs = slash.startsWith("/");
+  const out: string[] = [];
+  for (const seg of slash.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === ".." && out.length > 0 && out[out.length - 1] !== "..") out.pop();
+    else out.push(seg);
+  }
+  return (isAbs ? "/" : "") + out.join("/");
+}
+
+/** 同文件私有常量访问判定（设计卡 FC-R2-8）：.jn 私有常量仅允许由同一源文件中的 AST 表达式引用（含 const fn / 嵌套 const {} / 泛型体） */
+export function sameConstSourceFile(refSpan: SourceSpan | undefined, declSpan: SourceSpan): boolean {
+  if (refSpan === undefined || refSpan.file === "" || declSpan.file === "") return false;
+  return refSpan.file === declSpan.file || normConstFilePath(refSpan.file) === normConstFilePath(declSpan.file);
+}
+
 export interface ConstIntEvalEnv {
   readonly targetPtrBytes: 4 | 8;
   readonly resolveConstParam?: (name: string) => ResolvedConstParam | null;
-  readonly lookupTopConst?: (declKey: string | undefined, bareName: string) => ResolvedConstDecl | null;
-  readonly lookupAssocConst?: (target: Expr, memberName: string) => ResolvedConstDecl | null;
+  readonly lookupTopConst?: (declKey: string | undefined, bareName: string, refSpan?: SourceSpan) => ResolvedConstDecl | null;
+  readonly lookupAssocConst?: (target: Expr, memberName: string, refSpan?: SourceSpan) => ResolvedConstDecl | null;
   readonly resolveHostName?: (target: Expr) => string | null;
   readonly resolveIntType?: (t: TypeExpr) => string | null;
   readonly evalTypeQuery?: (e: Extract<Expr, { kind: "TypeQueryExpr" }>) => ConstIntVal | null;
@@ -492,7 +511,7 @@ export function evalConstIntExpr(
         }
       }
       if (env.lookupTopConst !== undefined) {
-        const hit = env.lookupTopConst(expr.declKey, expr.name);
+        const hit = env.lookupTopConst(expr.declKey, expr.name, expr.span);
         if (hit !== null) return evalDecl(hit, expr.span);
       }
       if (env.fallbackLeaf !== undefined) {
@@ -504,7 +523,7 @@ export function evalConstIntExpr(
     case "FieldExpr": {
       if (expr.declKey !== undefined) {
         if (env.lookupTopConst !== undefined) {
-          const hit = env.lookupTopConst(expr.declKey, expr.name);
+          const hit = env.lookupTopConst(expr.declKey, expr.name, expr.span);
           if (hit !== null) return evalDecl(hit, expr.span);
         }
         if (env.fallbackLeaf !== undefined) {
@@ -525,7 +544,7 @@ export function evalConstIntExpr(
         }
       }
       if (env.lookupAssocConst !== undefined) {
-        const hit = env.lookupAssocConst(expr.target, expr.name);
+        const hit = env.lookupAssocConst(expr.target, expr.name, expr.span);
         if (hit !== null) return evalDecl(hit, expr.span);
       }
       if (env.fallbackLeaf !== undefined) {
@@ -575,6 +594,9 @@ export interface ConstIntIndex {
   /** S3-Spin-3：结构体定义及合并 invariant */
   readonly structsByKey: ReadonlyMap<string, ResolvedConstStruct>;
   readonly structsByShort: ReadonlyMap<string, ResolvedConstStruct | null>;
+  /** 设计卡 FC-R2-8：来自 extraImplFiles（.jn 实现体）的私有常量，仅在引用表达式与声明同源文件时可见 */
+  readonly privateTopConstsByKey?: ReadonlyMap<string, ConstDecl>;
+  readonly privateAssocConstsByKey?: ReadonlyMap<string, ConstDecl>;
   /** S3-Spin-3：枚举定义 */
   readonly enumsByKey: ReadonlyMap<string, EnumDecl>;
   readonly enumsByShort: ReadonlyMap<string, EnumDecl | null>;
@@ -589,6 +611,7 @@ export function buildConstIntIndex(
   files: readonly ModuleFile[],
   typeAliases: ReadonlyMap<string, TypeAliasDecl> = new Map(),
   headKey?: string,
+  extraImplFiles: readonly ModuleFile[] = [],
 ): ConstIntIndex {
   const effHeadKey = headKey ?? (files[0] !== undefined ? moduleKeyOf(files[0]) : "<main>");
   const topConstsByKey = new Map<string, ConstDecl>();
@@ -623,6 +646,8 @@ export function buildConstIntIndex(
   const enumsByKey = new Map<string, EnumDecl>();
   const enumsByShort = new Map<string, EnumDecl | null>();
   const enumShortOwner = new Map<string, string>();
+  const privateTopConstsByKey = new Map<string, ConstDecl>();
+  const privateAssocConstsByKey = new Map<string, ConstDecl>();
 
   const registerAssoc = (
     hostKey: string,
@@ -688,13 +713,32 @@ export function buildConstIntIndex(
     }
   };
 
-  for (const file of files) {
+  const fileSet = new Set<ModuleFile>(files);
+  const allFiles: readonly ModuleFile[] =
+    extraImplFiles.length > 0 ? [...files, ...extraImplFiles.filter((f) => !fileSet.has(f))] : files;
+
+  for (const file of allFiles) {
+    const isExtraPriv = !fileSet.has(file);
+    // R03 IT-8：消费 externalView 上经 Q8 豁免收集的显式 Eq 名义头，保持与 decl_index 单源一致
+    if (!isExtraPriv && file.hiddenExplicitEqDeclKeys !== undefined) {
+      for (const dk of file.hiddenExplicitEqDeclKeys) {
+        explicitEqTypes.add(unameOfKey(dk));
+        explicitEqTypes.add(dk);
+      }
+    }
     const mk = modKeyIn(file, effHeadKey);
     const isImplFile = !file.span.file.endsWith(".jni");
     for (const item of file.items) {
       if (item.kind === "ConstDecl") {
         const key = declKeyOfDecl(mk, item.name);
         const ukey = unameOfKey(key);
+        if (isExtraPriv) {
+          if (!topConstsByKey.has(key) && !topConstsByKey.has(ukey)) {
+            if (!privateTopConstsByKey.has(key)) privateTopConstsByKey.set(key, item);
+            if (!privateTopConstsByKey.has(ukey)) privateTopConstsByKey.set(ukey, item);
+          }
+          continue;
+        }
         if (!topConstsByKey.has(key) || isImplFile) topConstsByKey.set(key, item);
         if (!topConstsByKey.has(ukey) || isImplFile) topConstsByKey.set(ukey, item);
         const prevOwner = topBareOwner.get(item.name);
@@ -747,6 +791,14 @@ export function buildConstIntIndex(
         }
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
+            if (isExtraPriv) {
+              const k1 = `${hostKey}.${m.name}`;
+              if (!assocConstsByKey.has(k1)) {
+                if (!privateAssocConstsByKey.has(k1)) privateAssocConstsByKey.set(k1, m);
+                if (!privateAssocConstsByKey.has(`${rawHostKey}.${m.name}`)) privateAssocConstsByKey.set(`${rawHostKey}.${m.name}`, m);
+              }
+              continue;
+            }
             registerAssoc(hostKey, rawHostKey, item.name, m, isImplFile);
             const k1 = `${hostKey}.${m.name}`;
             if (!structBodyAssocConstsByKey.has(k1) || isImplFile) structBodyAssocConstsByKey.set(k1, m);
@@ -783,12 +835,22 @@ export function buildConstIntIndex(
         const hostKey = nomName(resolved);
         const rawHostKey = resolved.declKey;
         const shortHost = resolved.path[resolved.path.length - 1] ?? hostKey;
-        if (item.forType !== null && nomName(item.target) === "Eq") {
+        if (!isExtraPriv && item.forType !== null && nomName(item.target) === "Eq") {
           explicitEqTypes.add(hostKey);
           explicitEqTypes.add(shortHost);
         }
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
+            if (isExtraPriv) {
+              const k1 = `${hostKey}.${m.name}`;
+              if (!assocConstsByKey.has(k1)) {
+                if (!privateAssocConstsByKey.has(k1)) privateAssocConstsByKey.set(k1, m);
+                if (rawHostKey !== undefined && !privateAssocConstsByKey.has(`${rawHostKey}.${m.name}`)) {
+                  privateAssocConstsByKey.set(`${rawHostKey}.${m.name}`, m);
+                }
+              }
+              continue;
+            }
             registerAssoc(hostKey, rawHostKey, shortHost, m, isImplFile);
             if (item.forType === null) {
               const list = implAssocConsts.get(m.name) ?? [];
@@ -813,7 +875,7 @@ export function buildConstIntIndex(
                 seenImplConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, hasBody: true });
               }
             }
-            if (m.attrs.some((a) => a.name === "operator" && a.args.some((x) => x.kind === "string" && x.text === "==")) && m.params.length === 2) {
+            if (!isExtraPriv && ownOperatorOf(m) === "==" && m.params.length === 2) {
               explicitEqTypes.add(hostKey);
               explicitEqTypes.add(shortHost);
             }
@@ -841,6 +903,8 @@ export function buildConstIntIndex(
     explicitEqTypes,
     structsByKey,
     structsByShort,
+    privateTopConstsByKey,
+    privateAssocConstsByKey,
     enumsByKey,
     enumsByShort,
   };
@@ -900,11 +964,16 @@ export function makeConstEvalEnvFromIndex(
       if (bound.kind !== "TypeConstArg") return { kind: "shadowed" };
       return { kind: "expr", expr: bound.expr };
     },
-    lookupTopConst: (declKey, bareName) => {
+    lookupTopConst: (declKey, bareName, refSpan) => {
       if (declKey !== undefined) {
         const ukey = unameOfKey(declKey);
         const decl = index.topConstsByKey.get(declKey) ?? index.topConstsByKey.get(ukey);
-        return decl !== undefined ? { cycleKey: `const:${ukey}`, decl } : null;
+        if (decl !== undefined) return { cycleKey: `const:${ukey}`, decl };
+        const priv = index.privateTopConstsByKey?.get(declKey) ?? index.privateTopConstsByKey?.get(ukey);
+        if (priv !== undefined && sameConstSourceFile(refSpan, priv.span)) {
+          return { cycleKey: `const:${declKey}`, decl: priv };
+        }
+        return null;
       }
       const decl = index.topConstsByBare.get(bareName);
       if (decl === undefined || decl === null) return null;
@@ -914,7 +983,7 @@ export function makeConstEvalEnvFromIndex(
       const h = resolveHostKeyExpanded(target);
       return h !== null ? h.effHost : null;
     },
-    lookupAssocConst: (target, memberName) => {
+    lookupAssocConst: (target, memberName, refSpan) => {
       const raw = extractRawHostKey(target);
       if (raw === null) return null;
       const rawUkey = unameOfKey(raw.key);
@@ -947,8 +1016,14 @@ export function makeConstEvalEnvFromIndex(
         index.assocConstsByKey.get(kEff) ??
         index.assocConstsByKey.get(kRaw) ??
         (!h.stamped ? (index.assocConstsByShort.get(kEff) ?? index.assocConstsByShort.get(kRaw) ?? undefined) : undefined);
-      if (decl === undefined) return null;
-      return { cycleKey: `assoc:${kEff}`, decl };
+      if (decl !== undefined) return { cycleKey: `assoc:${kEff}`, decl };
+      const priv =
+        index.privateAssocConstsByKey?.get(kRaw) ??
+        index.privateAssocConstsByKey?.get(kEff);
+      if (priv !== undefined && sameConstSourceFile(refSpan, priv.span)) {
+        return { cycleKey: `assoc:${kRaw}`, decl: priv };
+      }
+      return null;
     },
     lookupConstFn: (declKey, bareName) => {
       if (declKey !== undefined) {
@@ -1053,8 +1128,8 @@ export interface ConstEvalEnv {
   readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
   readonly typeSubst?: ReadonlyMap<string, TypeExpr>;
   readonly resolveConstParam?: (name: string) => ResolvedConstParam | null;
-  readonly lookupTopConst?: (declKey: string | undefined, bareName: string) => ResolvedConstDecl | null;
-  readonly lookupAssocConst?: (target: Expr, memberName: string) => ResolvedConstDecl | null;
+  readonly lookupTopConst?: (declKey: string | undefined, bareName: string, refSpan?: SourceSpan) => ResolvedConstDecl | null;
+  readonly lookupAssocConst?: (target: Expr, memberName: string, refSpan?: SourceSpan) => ResolvedConstDecl | null;
   readonly lookupConstFn?: (declKey: string | undefined, bareName: string) => ResolvedConstFn | null;
   readonly lookupConstMethod?: (hostKey: string, methodName: string, hostType?: TypeExpr | null) => ResolvedConstFn | null;
   readonly lookupStruct?: (typeKey: string) => ResolvedConstStruct | null;
@@ -2819,7 +2894,7 @@ function evalExprRt(
 
       // 4. 顶层 const 声明
       if (sess.env.lookupTopConst !== undefined) {
-        const hit = sess.env.lookupTopConst(expr.declKey, expr.name);
+        const hit = sess.env.lookupTopConst(expr.declKey, expr.name, expr.span);
         if (hit !== null) {
           const r = evalConstDeclRt(sess, hit, expr.span, frame);
           if (r.kind !== "normal") return r;
@@ -2851,7 +2926,7 @@ function evalExprRt(
     case "FieldExpr": {
       // 1. 模块限定顶层常量 `a.K`
       if (expr.declKey !== undefined && sess.env.lookupTopConst !== undefined) {
-        const hit = sess.env.lookupTopConst(expr.declKey, expr.name);
+        const hit = sess.env.lookupTopConst(expr.declKey, expr.name, expr.span);
         if (hit !== null) {
           const r = evalConstDeclRt(sess, hit, expr.span, frame);
           if (r.kind !== "normal") return r;
@@ -2908,14 +2983,29 @@ function evalExprRt(
           }
         }
         if (sess.env.lookupAssocConst !== undefined) {
-          const hit = sess.env.lookupAssocConst(expr.target, expr.name);
+          const hit = sess.env.lookupAssocConst(expr.target, expr.name, expr.span);
           if (hit !== null) return evalConstDeclRt(sess, hit, expr.span, frame);
         }
       }
 
       // 值上的字段/元组访问
       const tv = evalExprRt(sess, expr.target, null, frame);
-      if (tv.kind !== "normal") return tv;
+      if (tv.kind !== "normal") {
+        if (!targetIsLocal && tv.kind === "err" && tv.err.errKind === "unresolved_ident") {
+          const host =
+            sess.env.resolveHostName?.(expr.target) ??
+            (expr.target.kind === "IdentExpr"
+              ? resolveConstHostAlias(
+                  expr.target.declKey !== undefined ? unameOfKey(expr.target.declKey) : expr.target.name,
+                  sess.env.typeAliases,
+                )
+              : null);
+          if (host !== null && (sess.env.lookupStruct?.(host) != null || sess.env.lookupEnum?.(host) != null)) {
+            return sess.err("unresolved_field", `属性访问 \`.${expr.name}\` 不是编译期关联常量或合法字段`, expr.span, frame.inConstFnOrBlock, { name: expr.name });
+          }
+        }
+        return tv;
+      }
       if (tv.val.kind === "struct") {
         if (expr.name in tv.val.fields) {
           return { kind: "normal", val: cloneRtVal(tv.val.fields[expr.name]!) };
