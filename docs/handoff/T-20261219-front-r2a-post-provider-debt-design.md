@@ -20,9 +20,12 @@
 ## 2. 本单要完成的工作
 
 1. **三端提供者重算触点盘点**：
-   - 基于 `R2a` 合入后的 `develop`，逐文件清点 `decl_check`、`backend/js/gen.ts`、`backend/lower/mono.ts`、`backend/c99/` 与 `fv/` 中所有重复计算“trait 方法提供者 / 固有盖章 / `@operator` / 派生 `Eq`·`Hash`·`Ord`·`Clone`”的代码位置（含 `samePkgInherentFilesFor` 与后端桥接逻辑）。
-2. **设计统一只读 `ImplProviderTable`（生产归 `R2b`，消费归 `R2c`）**：
-   - 明确数据结构、稳定键（与 `.jnsum` v3 对齐）、生成时机（`R2b` Phase 3 拓扑序单次结算）与消费切换清单（`R2c` 令 `jrt`/`C99`/`fv` 仅读表不重算、删除 `samePkgInherentFilesFor` 透传与后端重复推导）。
+   - 基于 `R2a` 合入后的 `develop`，逐文件清点 `decl_check`、`backend/js/gen.ts`、`backend/lower/mono.ts`、`backend/c99/` 与 `fv/` 中所有重复计算“trait 方法提供者 / 固有盖章 / `@operator` / 派生 `Eq`·`Hash`·`Ord`·`Clone`”的代码位置（含 `samePkgInherentFilesFor` 与后端桥接逻辑）；
+   - 同时清点以下同样在各自推算提供者的位置，不得只盘点上面几处：`compiler/runtime/jrt.ts`（运行期选择实现）、`compiler/src/verify/effect_inferencer.ts`（效果推导）、`compiler/src/verify/borrow_cfg/build.ts` 与 `compiler/src/verify/ownership/origin.ts`（借用分析）、`compiler/src/backend/lower/gc_guards.ts`。`H2` 就出在借用与效果这一侧。
+2. **设计统一只读 `ImplProviderTable`**：
+   - 明确数据结构、稳定键（与 `.jnsum` v3 对齐）、生成时机（单次结算）与消费切换清单（`jrt`/`C99`/`fv` 及第 1 项列出的检查侧位置仅读表不重算、删除 `samePkgInherentFilesFor` 透传与后端重复推导）；
+   - **表中必须包含下游看不见的 `impl`**：写在 `.jn`、因含私有类型而豁免 Q8 的 `impl` 不进对外视图，但它存在这一事实仍影响下游判定。例：依赖包有 `pub struct W<T>`，`.jn` 写 `impl Eq for W<K>`（`K` 私有）；按 `R03 §1.5 IT-8`，`W` 的全部实例不再自动合成 `Eq`，下游比较 `W<i64>` 须报 `E0339`。表只记录存在性与提供者身份，不向下游暴露私有名字；
+   - **待定项（本单拍板）：由谁实施**。方案一：`R2b` 生产、`R2c` 消费；方案二：在 `R2b` 之前单独立一个实施单，生产与消费同批切换。权衡：`R2b` 已含五步顺序、毒化模块、`TestUnit`、`.jnsum` v3 与 `D500`，再加本项跨度偏大；方案一在两单之间还会出现“表已建好、后端仍自行推算”的阶段。`R2b` 交接单门禁文字中的“`R2b` 产出、`R2c` 消费”以本项定案为准。
 3. **一次性拉齐剩余关联规则与台账分流**：
    - 拍板规范缺口 **[`G-66`](../ledger/spec_gap_ledger.md)**（跨包 `pkg` 固有方法是否充当另一包 `trait impl` 的提供者）；
    - 核清 `Hash`/`Ord`/`Clone` 与其余 13 个 `@operator` 的可见性与蓝图边界，确保与 `@operator("==")` / `impl Eq` 无暗角；
