@@ -14,6 +14,12 @@
 
 ---
 
+## 开跑前待用户确认
+
+- [ ] **先完成 `R2a` 后的手动结构债务梳理单 [`T-20261219-front-r2a-post-provider-debt-design`](./T-20261219-front-r2a-post-provider-debt-design.md)**：待 `R2a` 收口合入 `develop` 后，先理清三端提供者重算结构债（设计统一只读 `ImplProviderTable` 在 `R2b` 产出、`R2c` 消费，并拉齐 `G-66` 与算符/派生规则），按定案修订本单与 `R2c` 交接单，经用户确认后勾选本项再放行 `R2b`。
+
+---
+
 ## 1. 背景与目标
 
 `R2a` 已建立 Phase 1（100% 纯 `.jni` `GlobalDeclTable`）与 Phase 2（唯一权威合并 `CanonicalModule`）。本单（`R2b`）重构 **Phase 3 语义分析主干**：
