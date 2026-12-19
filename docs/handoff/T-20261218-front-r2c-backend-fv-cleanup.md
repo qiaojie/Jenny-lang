@@ -8,7 +8,7 @@
 - **结构设计卡**：**必填（`step0_required: true`）**——涉及 `type_subst.ts`、`backend/c99/`、`backend/js/`、`backend/lower/`、`fv/`、`verify/ffi/unsafe_boundary.ts`、`verify/gc/`、`jenny_cli.ts` 全链路消费点收口，开工前须先提交第 0 步全仓触点扫描与清理清单过审
 - **必读与权威依据**：
   - 总计划：[`docs/plan/2026-12-16_frontend_decl_unification_refactor_plan.md`](../plan/2026-12-16_frontend_decl_unification_refactor_plan.md)（§4.3 全仓模块改造清单、§4.4 `D493`、§5 `R2c`、§6 跨文件 `span` 风险防线）
-  - 关联台账：[`docs/ledger/compiler.md`](../ledger/compiler.md)（`D493`）
+  - 关联台账：[`docs/ledger/compiler.md`](../ledger/compiler.md)（🔴 `D493`、`D525`，同步核对同现象 `D481` 能否合并关闭）
   - 工程规范：[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
 
 ---
@@ -36,15 +36,16 @@
    - `compiler/src/backend/c99/context.ts`（原 L738–742）与 `emit_domains.ts`（原 L151）不再用 `ModuleFile.span.file` 建表，改为按每个 `@safe` 作用域自身的 `coverSpan.file` 建索引，确保合并模块中 `.jni` 声明头与 `.jn` 函数体跨文件共存时 `@safe` 查找 100% 命中；
 2. **`compiler/src/verify/ffi/unsafe_boundary.ts` 单源收口（M13）**：
    - 改读 `CanonicalModule`，不再依赖 `pairedBlueprints` 回查 `.jni` 的 `@unsafe_api` / `@safe_send` / `@safe_sync` 授权属性；保证 `E0112` / `E0611` / `E0612` 每类诊断仅报一次且落点仍在源书写处；
-3. **全仓文件/对象身份消费点逐一审计迁移（M12）**：
-   - 逐一检查并收口 `verify/spec_purity.ts`、`verify/gc/{gc_cycle_graph,gc_policy}.ts`、`resolve/stamp_package.ts`、`fv/call_graph.ts`、`frontend/module_scope.ts`、`jenny_cli.ts`、`tools/solver_diff.ts` 中所有按 `ModuleFile.span.file` 或单文件行号/对象引用定位声明的逻辑，统一改为 `declKey` 或节点自身 `span.file`。
+3. **全仓文件/对象身份消费点逐一审计迁移（M12，含关闭 `D525`）**：
+   - 逐一检查并收口 `verify/spec_purity.ts`、`verify/gc/{gc_cycle_graph,gc_policy}.ts`、`resolve/stamp_package.ts`、`fv/call_graph.ts`、`frontend/module_scope.ts`、`jenny_cli.ts`、`tools/solver_diff.ts` 中所有按 `ModuleFile.span.file` 或单文件行号/对象引用定位声明的逻辑，统一改为 `declKey` 或节点自身 `span.file`；
+   - **顺手根治并关闭 `D525`**（`check_file.ts#prepareCheckedCoreProgram` 对配对依赖重复构造新 `FnDecl` 对象 + `fv/call_graph.ts#fnByDecl` 改按 `declKey` 而非对象引用建索引，使跨模块 `@verify` 调用配对依赖 `pub fn` 不再报 `FV_UNSUPPORTED_CONSTRUCT`；同步核对与同现象的 `D481` 能否一并关闭）。
 
 ### 2.3 跨文件专项回归锁与关闭 `D493`
 1. 新增配对 `.jni` + `.jn` 跨文件端到端专项测试矩阵（覆盖 `jrt` + C99 + `fv`）：
    - 配对模块中 `.jni` 声明 `@unsafe_api` / `@operator` / `@verify` / `requires` / `ensures` / `invariant`，`.jn` 中使用 `@safe("...")` / `@trusted` / `mask` / `decreases` 的全部交叉组合；
    - 验证 C99 `@safe` 在配对合并模块中准确消除守卫告警且运行无误；验证 `E0112`/`E0611`/`E0612` 落点准确且零双报；
    - 验证 `b01_baseline_contract_rename`（`D493` 探针）持续报 `E0114` 且代码库中已彻底不存在未重绑定的双侧契约拼接逻辑，完成撤回变异击杀自证；
-2. 更新 [`docs/ledger/compiler.md`](../ledger/compiler.md)：将 **`D493`** 标为 `待验收` 并追加状态轨迹（供独立验收线正式关闭）。
+2. 更新 [`docs/ledger/compiler.md`](../ledger/compiler.md)：将 **`D493`** 与 **`D525`**（及若同治闭环的 `D481`）标为 `待验收` 并追加状态轨迹（供独立验收线正式关闭）。
 
 ---
 

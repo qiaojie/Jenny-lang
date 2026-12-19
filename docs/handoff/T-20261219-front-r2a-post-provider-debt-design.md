@@ -46,10 +46,13 @@
 
 ## 完成情况汇总
 
-- **状态：** ⏸ 暂停，等用户拍板 5 项
-- **Agent 和时间：** `claude-code`，2026-12-19
-- **结果：** 盘点、表设计、规则口径与台账归属已写成[设计文档](../plan/2026-12-19_impl_provider_table_design.md)；`V15` 已进常驻回归。盘点中发现 `R2a` 引入一处 `jrt` 回归，已记入 `D477`。
-- **验证：** 见[任务日志](../log/tasks/T-20261219-front-r2a-post-provider-debt-design.md)。
-- **没做：** 没改规范，没改编译器源码，没回写 `R2b`/`R2c` 交接单，没动 `R2b` 门禁，没写实施单。都要等拍板。
-- **下一步：** 用户拍板设计文档 §1 的 P1～P5；之后由本线写实施单，并按结论修订 `R2b`、`R2c` 交接单。
+- **状态：** ✅ 已完成（设计已核验、P1–P5 已拍板、实施单与修订交接单已起草就绪）
+- **Agent 和时间：** `claude-code`（设计、盘点、49 格探针与 `fv_h2` 实测，`68844ef10`）+ `agy-design`（独立核验、P1–P5 拍板落盘、起草 `R2p` 批次并修订 `R2b`/`R2c`），2026-12-19
+- **结果：**
+  1. 盘点、表设计、规则口径与台账归属已落盘[`2026-12-19_impl_provider_table_design.md`](../plan/2026-12-19_impl_provider_table_design.md)；`V15` 已进常驻回归（`canonical_module_tests` 34/34）；49 格探针（不符 0）与 `fv_h2` 复现包独立复跑一致；
+  2. 2026-12-19 用户完成 **P1–P5 全选 A** 拍板，已回写设计文档、[`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)（`G-66`）与[`compiler.md`](../ledger/compiler.md)（`D477`/`D528`/`D531` 已拍板，`D190`/`D478`/`D521`/`D522`/`D526`/`D529`/`D530` 排入 `R2p`，`D525` 排入 `R2c`）；
+  3. 已起草前置实施单 [`T-20261219-front-r2p-impl-provider-table`](./T-20261219-front-r2p-impl-provider-table.md) 及独立批次 [`B-20261219-front-r2p-impl-provider-table`](../orchestrator/batches/B-20261219-front-r2p-impl-provider-table/plan.md)（融入 `impl_pat.ts` 下沉 `E43` 合规、覆盖判定定义迁出 `core/ast.ts`、`assoc` 泛型代换与 `D521`/`D526` 控瘦 4 条核验约束）；
+  4. 已修订 [`R2b`](./T-20261218-front-r2b-phase3-derived-tables.md)（更新开跑前门禁为等 `R2p` 验收合入，补充 `ImplProviderTable` 第 ③ 步刷新与 `.jnsum` v3 模块切片）与 [`R2c`](./T-20261218-front-r2c-backend-fv-cleanup.md)（纳入 `D525`）。
+- **验证：** 见[任务日志](../log/tasks/T-20261219-front-r2a-post-provider-debt-design.md)；独立复核 `docs_audit.ts` 0 失效链接、`canonical_module_tests` 34/34、49 格探针 0 不符、`fv_h2` 复现 `verified` 后运行期 `CONTRACT_VIOLATION`、`orchestrator.ts validate B-20261219-front-r2p-impl-provider-table` 通过。
+- **下一步：** 用户推送本地 `develop` 后运行 `node tools/orchestrator.ts run B-20261219-front-r2p-impl-provider-table`；`R2p` 合入后再勾选 `R2b` 门禁放行 `R2b → R2c`。
 - **任务日志：** [`T-20261219-front-r2a-post-provider-debt-design`](../log/tasks/T-20261219-front-r2a-post-provider-debt-design.md)

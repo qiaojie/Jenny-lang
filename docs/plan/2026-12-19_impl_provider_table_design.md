@@ -1,21 +1,21 @@
 # 提供者单次结算：`ImplProviderTable` 设计
 
 > **任务：** [`T-20261219-front-r2a-post-provider-debt-design`](../handoff/T-20261219-front-r2a-post-provider-debt-design.md)
-> **状态：** 待用户拍板（§1 五项）。拍板前不改规范，也不放行 `R2b`
+> **状态：** **已拍板**（2026-12-19 用户按推荐完成 **P1–P5 全部选 A** 拍板；实施单 [`T-20261219-front-r2p-impl-provider-table`](../handoff/T-20261219-front-r2p-impl-provider-table.md) 独立成批 [`B-20261219-front-r2p-impl-provider-table`](../orchestrator/batches/B-20261219-front-r2p-impl-provider-table/plan.md) 已起草就绪；`R2b` 开跑前门禁保持至 `R2p` 验收合入）
 > **代码基准：** `develop` @ `2dc06308e`
 > **证据：** [`2026-12-19_impl_provider_table_probes/`](../tests/2026-12-19_impl_provider_table_probes/cases.jnp)，复跑命令见 §7
 
 “提供者”指某个 `impl Trait for τ` 里，方法 `m` 最终由哪个函数体提供。`R03 §1.5 IT-4` 的次序是：① `impl` 写出的方法体 → ② 涵盖 `τ` 的固有方法 → ③ trait 默认体。
 
-## 1. 待拍板
+## 1. 拍板结论（2026-12-19 用户确认：P1–P5 全部按推荐选 A）
 
-| 编号 | 问题 | 选项 | 建议 |
+| 编号 | 问题 | 选项 | 结论 |
 | :-- | :-- | :-- | :-: |
-| **P1**（`G-66`） | 依赖包的 `pkg` 固有方法，能否充当下游包 `impl` 的提供者 | **A** 不能，与模块私有方法一致；**B** 维持现状，能 | **A** |
-| **P2**（`D528`） | 下游能否经自己的 trait，给外部类型或内建类型提供 `==` | **A** 禁止，与直接写 `impl Eq` 一样报 `E0513`；**B** 允许，但只在下游生效 | **A** |
-| **P3**（`D531`） | 目标类型对外可见、只有 trait 实参含私有类型时，`==` 能否只写在 `.jn` | **A** 不能，报 `E0115`；**B** 维持 `R05 §1` 现文，豁免 | **A** |
-| **P4**（`D477`） | trait 方法带 `@operator`，实际由不带 `@operator` 的固有方法提供时，算符调用谁 | **A** 调用这个固有方法，算符属性随 trait 声明；**B** 该 `impl` 不提供算符；**C** 算符单独取 trait 默认体 | **A** |
-| **P5**（实施归属） | 谁来实施这张表 | **A** 在 `R2b` 之前单独立一单，生产与消费同批切换；**B** `R2b` 生产、`R2c` 消费 | **A** |
+| **P1**（`G-66`） | 依赖包的 `pkg` 固有方法，能否充当下游包 `impl` 的提供者 | **A** 不能，与模块私有方法一致；**B** 维持现状，能 | **✅ 选 A** |
+| **P2**（`D528`） | 下游能否经自己的 trait，给外部类型或内建类型提供 `==` | **A** 禁止，与直接写 `impl Eq` 一样报 `E0513`；**B** 允许，但只在下游生效 | **✅ 选 A** |
+| **P3**（`D531`） | 目标类型对外可见、只有 trait 实参含私有类型时，`==` 能否只写在 `.jn` | **A** 不能，报 `E0115`；**B** 维持 `R05 §1` 现文，豁免 | **✅ 选 A** |
+| **P4**（`D477`） | trait 方法带 `@operator`，实际由不带 `@operator` 的固有方法提供时，算符调用谁 | **A** 调用这个固有方法，算符属性随 trait 声明；**B** 该 `impl` 不提供算符；**C** 算符单独取 trait 默认体 | **✅ 选 A** |
+| **P5**（实施归属） | 谁来实施这张表 | **A** 在 `R2b` 之前单独立一单，生产与消费同批切换；**B** `R2b` 生产、`R2c` 消费 | **✅ 选 A** |
 
 ### P1 的依据
 
@@ -202,6 +202,11 @@ interface ImplProviderTable {
   4. 换入口、换模块扫描顺序，表内容完全一致；
   5. 全量 `regress`、`formal_check` 全绿，`patch_census` 净减。
 - **拆分条件：** 第 0 步若判断一单放不下，先报用户，不自行拆成“先建表、后切换”。
+- **核验补充的 4 条工程约束（已写入 `R2p` 实施单）：**
+  1. **中立层与 `E43` 合规**：`sema/impl_providers.ts` 所需的 `ImplPat`/`patOfType`/`matchPat` 须从 `verify/decl_check/impl_pat.ts` 下沉至 `sema/impl_pat.ts`（并同步登记进 `lower_import_guard.ts` 的 `LOWER_ALLOWED_SEMA_FILES` 与 `NEUTRAL_SEMA_GUARDED_FILES`，顺手退役 `BACKEND_JS_WHITELIST` 第 2 条）；`runtime/jrt.ts` 不直接导入 `sema/impl_providers.ts`，由 `backend/js/gen.ts` 查表下发解析好的槽位；
+  2. **`E43` 覆盖判定单文件守卫**：将 `inherentMethodCoversTraitImpl` 与 `inherentImplCoversTraitImpl` 定义直接从 `core/ast.ts` 迁入 `sema/impl_providers.ts` 并删除旧导出，`E43` 新规则仅放行这 1 个文件；
+  3. **`ImplEntry.assoc` 泛型代换**：查询关联类型绑定时同步应用 `matchPat` 产出的类型实参代换表；
+  4. **范围控瘦底线**：若第 0 步确认 `D521`/`D526` 牵涉 C99 `assoc_proj` 独立深改，允许向用户报批拆出这两条给独立小单，优先保住 `R2p` 聚焦“单次结算表 + 5 层全切换 + P1–P4 闭环”一次稳过。
 
 ## 7. 复跑
 

@@ -16,7 +16,7 @@
 
 ## 开跑前待用户确认
 
-- [ ] **先完成 `R2a` 后的手动结构债务梳理单 [`T-20261219-front-r2a-post-provider-debt-design`](./T-20261219-front-r2a-post-provider-debt-design.md)**：待 `R2a` 收口合入 `develop` 后，先理清三端提供者重算结构债（设计统一只读 `ImplProviderTable` 在 `R2b` 产出、`R2c` 消费，并拉齐 `G-66` 与算符/派生规则），按定案修订本单与 `R2c` 交接单，经用户确认后勾选本项再放行 `R2b`。
+- [ ] **等待前置清债单 [`T-20261219-front-r2p-impl-provider-table`](./T-20261219-front-r2p-impl-provider-table.md)（批次 `B-20261219-front-r2p-impl-provider-table`，按 2026-12-19 用户拍板 P5 = A 独立前置）验收合入 `develop`**：`R2p` 完成 `ImplProviderTable` 生产与 5 层消费全切换（P1–P4 闭环、`E43` 覆盖判定单文件守卫生效）并合入 `develop` 后，由用户勾选本项并 `decide --choice A` 放行 `R2b`。
 
 ---
 
@@ -39,11 +39,11 @@
 3. **统一 `trait` 默认方法体与 `jenny_test`**：
    - `trait` 默认方法体不再单独另跑一遍，直接随 `CanonicalModule` 在定义模块 Phase 3 同步完成定型、所有权与效果分析（为 `R3` 纺纱自动覆盖铺路）；
    - `jenny_test` 围栏封装为模块上的独立 `TestUnit`，共享合并后的模块作用域（可见同模块私有项与完整效果集，保持 `H10`–`H20` 全绿），绝不写入 `GlobalDeclTable` 与 `ModuleSummaryTable`。
-4. **明确预留 Phase 3 第 ② 步纺纱钩子接口**（`SpinWeaveHook` + `SpinTemplateTable` 两层接口：`exports` + 私有 `closure` 含 `declRefs` 与别名视图），供 `R3` 零侵入接入。
+4. **明确预留 Phase 3 第 ② 步纺纱钩子接口与 `ImplProviderTable` 衔接**：预留 `SpinWeaveHook` + `SpinTemplateTable` 两层接口（`exports` + 私有 `closure` 含 `declRefs` 与别名视图）供 `R3` 零侵入接入；同时按 [`2026-12-19_impl_provider_table_design.md`](../plan/2026-12-19_impl_provider_table_design.md) §3.4，确保第 ③ 步（有纺纱展开新 `impl` 时）之后、第 ④ 步之前重算/刷新 `ImplProviderTable`，第 ④ 步之后保持只读，毒化模块的提供者条目自动标为 `status: "reported"`。
 
 ### 2.2 内存派生表与 `.jnsum` v3 稳定化
 1. **`compiler/src/verify/flow_summary.ts` 升级 `.jnsum` v3 Schema（内存表 + JSON 序列化/反序列化，本单不接通磁盘缓存）**：
-   - 按计划 §4.2 落齐封闭失效指纹结构（`schemaVersion = 3`、`compilerVersion`、`.jni` 哈希、裁剪后 `.jn` 哈希、直接依赖摘要哈希、目标配置、`gc_policy`、`build_profile` 含 `test`、关联 Trait 包 `allow_effects` 指纹），**修复现行 `flow_summary.ts:157-158` 遇到非法/缺失字段静默回退缺省值的缺陷（一律失败关闭拒绝）**；
+   - 按计划 §4.2 落齐封闭失效指纹结构（`schemaVersion = 3`、`compilerVersion`、`.jni` 哈希、裁剪后 `.jn` 哈希、直接依赖摘要哈希、目标配置、`gc_policy`、`build_profile` 含 `test`、关联 Trait 包 `allow_effects` 指纹），并纳入 `R2p` 落地的 `ImplProviderTable` 键级模块切片（纯键无 AST 引用，随 `.jnsum` v3 往返校验），**修复现行 `flow_summary.ts:157-158` 遇到非法/缺失字段静默回退缺省值的缺陷（一律失败关闭拒绝）**；
    - **`FlowImpl` 稳定化**：函数键改为 `declKey` + 规范 `impl` 键（换入口不变，修复 M15）；摘要令牌改用**形参序号**（修复 M14 `sigKey` 改名失配）。
 2. **`compiler/src/verify/effect_inferencer.ts` 稳定键与显式开放标记**：
    - 按计划 §4.2 字段清单将 `EffectSummary` 从 `FnDecl` 对象键迁移至稳定键，产出可序列化的模块摘要（能力标签、域局部标签、按形参序号编码的 `boundCalls`/`setCalls`、`dropCalls`/`typeDropEff` 及泛型钩子条件、析构提供包、标准库标签来源、`mask [Unsafe]` 授权点、诊断引入点、**显式开放/未知标记**由调用方展开或取 Trait 定义包授权上界；原始 σ `dropFacts` 仅限模块内使用）；
