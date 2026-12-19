@@ -1148,11 +1148,200 @@ flowchart TD
 
 ---
 
+## 17. 返工 5 第 0 步设计卡（Q5 = A：`@operator("==")` 纳入 Q8 `E0115`、`==`/派生 `Eq` 减法与 `R03 IT-8` 显式 `Eq` 保留）
+
+> **依据**：用户决策 **Q5 = A**（[`T-20261218-front-r2a-canonical-module-q5-q8_Q5.md`](../../orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q5.md)）与返工 4 复核报告（[`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework4.md`](../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework4.md)）：
+> 1. **`@operator("==")` 与 `impl Eq` 同等纳入 Q8 `E0115`**（含 `.jn` 私有类型的目标同样豁免），规范同步补写；每个类型全局唯一一个 `==`，在任何包里都用它；
+> 2. **做减法**：只删除 `==` 与派生 `Eq` 的按调用方包过滤及包参数；**普通方法派发与非 `==` 算符的 Q3 = A 过滤（私有固有方法跨包不算提供者）必须保留**；
+> 3. **修复本单引入的 `R03 IT-8` 回退**：依赖包有 `pub struct W<T>`，`.jn` 写 `impl Eq for W<K>`（或 `impl W<K> { @operator("==") ... }`，`K` 为 `.jn` 私有类型），下游比较 `W<i64>` 时对外视图须保留“该类型已有显式 `Eq`”的信息，恢复报 `E0339`；
+> 4. 提供者多处推算的结构债不在本单扩改，留给手动单 `T-20261219-front-r2a-post-provider-debt-design`。
+>
+> **本阶段只做第 0 步，不写实现代码。**
+
+### 17.1 根因复盘与全仓触点扫描口径
+
+**根因复盘**：
+1. **H3（本单引入，类型健全性）**：`R03 §1.2` 规定 `@operator("==")` 与 `impl Eq` 完全等价，决定类型的 `T: Eq` 满足性（类型固有属性）。返工 3（`jrt`）与返工 4（`C99`）按“比较代码所在包”过滤私有 `@operator("==")`，导致无配对 `.jni` 模块中私有类型的 `@operator("==")` 传入 `std.slice.contains<T: Eq>` 或另一包的 `eqv<T: Eq>` 时被后端滤掉、退回逐字段比较（字段含 `Vec` 时 `jrt` 报 `illtyped`，普通字段结果错误）。
+2. **H4（返工 4 引入，值错误）**：返工 4 为 `mono.ts#recordDerivedTrait` 加了 `callerModKey` 参数却未纳入 `derivedMap` 去重键，且按包给 `ensureEqFn` 分缓存；采用 Q5 = A 后每个类型全局唯一一个 `==`，整套按调用方包过滤与按包分缓存直接做减法删去，H3、H4 同步根除。
+3. **`R03 IT-8` 回退（本单引入）**：`CanonicalModule.externalView` 剥离了 `.jn` 中含私有类型实参的 `impl Eq for W<K>`（Q8 豁免），导致下游 `DeclIndex.explicitEq` 与 `const_eval.explicitEqTypes` 看不到“类型头 `W` 已有显式 `Eq`”，对 `W<i64>` 错误走了自动派生 `Eq`（`develop` 报 `E0339`，现零诊断且 C99 编译失败）。
+
+**实际检索目录与关键词/正则（供验收线同口径复核）**：
+- 配对 `.jni`/`.jn` 中 `.jn` 单侧 `@operator("==")` 全仓扫描：
+  - 检索目录：`library/`、`compiler/tests/spec_corpus/`；脚本枚举所有存在同名 `.jni` 的 `.jn` 文件，匹配 `@operator("==")`。
+  - **实测结果**：`BOTH` 3 处（`E0204-N57/util.jn`、`E0204-P32/util.jn`、`E0345-P115/case.jn`）；`JN-ONLY` 仅 2 处（`E0801-N14/case.jn`、`E0801-P4/case.jn`），二者均为 `.jn` 私有 `struct V { x: i64 }`，属于 Q5 = A 私有类型豁免范围。**既有语料与标准库零受影响文件！**
+- `.ts` 单测内联夹具检索：`grep -rn 'operator.*==' compiler/tests/ | grep -v spec_corpus`
+  - **实测结果**：`domains_modules_tests.ts`、`operators/run_tests.ts`、`fv/unit_tests.ts`、`fv/z3_soundness_tests.ts` 均为无 `.jni` 单文件或 `.jni`/`.jn` 双侧声明；`gc_lower_tests.ts` 跨模块测试已在 `.jni` 声明 `@operator("==")`；**唯一需更新的内联测试是本单返工 4 自加的 `canonical_module_tests.ts` #30**（按 Q5 = A 改为断言 `E0115` + 补 `.jni` 声明正例）。
+- `explicitEq` / `explicitDebug` 全仓消费点检索：`grep -rn "explicitEq" compiler/src/`、`grep -rn "explicitDebug" compiler/src/`
+- 后端 `==`/`Hash`/`Ord`/`Clone` 检索：`grep -n "ensureEqFn\|ensureHashFn\|ensureCmpFn\|ensureCloneFn\|recordDerivedTrait\|tryFindMonoOperator" compiler/src/backend/lower/mono.ts compiler/src/backend/c99/emit_decl.ts` 与 `grep -n "eq(\|valCmp(\|valHash(\|valClone(\|selectDef(" compiler/runtime/jrt.ts`
+- `NON_CHILD_KEYS` 守卫检索：`grep -rn "NON_CHILD_KEYS" compiler/src/ compiler/tests/`（命中 `core/ast.ts:114` 与 `compiler/tests/core/typed_core_tests.ts:61`）。
+
+### 17.2 `==` / `Eq`、`Hash`、`Ord`、`Clone` 提供者判定与双后端取用全表（核对要求 #1）
+
+| 能力 | Q8 蓝图约束（`frontend/blueprint_signature.ts`） | 检查器提供者与自动合成判定处 | `jrt` 后端取用处（`js/gen.ts` + `runtime/jrt.ts`） | `C99` 后端取用处（`lower/mono.ts` + `c99/emit_decl.ts` + `emit_expr.ts`） | 是否按调用方包过滤 |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| **`==` / `Eq`** | **本轮对齐 Q5 = A**：① `impl Eq for T`（既有 Q8）；② 固有 `impl T { @operator("==") ... }`（新增）；③ `.jn` 私有 trait 含 `@operator("==")` 对外 `impl`（新增）。目标展开别名后不含 `.jn` 私有类型且未在 `.jni` 声明一律报 **`E0115`**；无 `.jni` 模块或目标含 `.jn` 私有类型豁免 | ① `verify/decl_check/operators.ts#opCallOf`（`pickProvider(idx, {kind:"op", op:"==", arity:2})` → `e.inst.opCall`；无用户算符时查 `pickProvider("eq")` 或内建结构相等）；② `verify/decl_check/bounds.ts#satisfiesTrait("Eq")`：先查 `@operator("==")` 提供者 → 再查 `traitImplFor("Eq")` → 仅当 `!dropProviderFor && !idx.explicitEq.has(n)` 时递归字段自动合成（`idx.explicitEq` 同时合入 `externalView.hiddenExplicitEqDeclKeys`）；③ `sema/const_eval.ts#buildConstIntIndex` 同源消费 `hiddenExplicitEqDeclKeys` | `runtime/jrt.ts#eq(a0, b0, site, hint)`（被 `binop("=="|"!=")`、`binopForType`、`builtin("eq")` 调用）：**本轮减法后**对 `operators.get(a.t)?.get("==#2")` 传 `hint?.traitKey !== undefined ? { traitKey: hint.traitKey, modKey: hint.modKey } : undefined`（不做按调用方 `modKey` 过滤；移除 `recHint` 与 `builtin("eq")` 透传）；未命中再查 `selectMethodForNode(aNode, "eq", { traitKey: "Eq" })`（含 `derefCover`）；否则递归字段/元素/变体结构相等 | ① `mono.ts#scanExpr` (`==`/`!=`) 与 `recordDerivedTrait("Eq")`（**本轮删去 `callerModKey` 参数**）：`resolveAndEnqueueOperator(ctx, r, "==", 2)` 对 `op === "=="` **不做按调用方包过滤、统一写入 `baseOpKey`**，再调 `enqueueBuiltinTraitMethod("Eq", "eq")`（`impl Eq` 自带体 → 同包固有覆盖记入 `coveredTraitMethods`）；② `c99/emit_expr.ts:806` 走 `e.inst.opCall` 或 `tryFindMonoOperator(ctx, ty, "==", 2)`；③ `c99/emit_decl.ts#ensureEqFn`（**本轮删去按包 `::pkg@` 缓存**）先查 `findManualTraitMethod("Eq", "eq")` → `tryFindMonoOperator(ctx, ty, "==", 2)` → 字段结构相等 | **否（全局唯一，任意包与泛型一致）** |
+| **`Hash`** | 既有 Q8：`impl Hash for T` 属对外内建 trait，目标不含 `.jn` 私有类型且仅写在 `.jn` 报 `E0115`；固有 `fn hash()` 不构成 `Hash` 实现（除非同包覆盖空块 `impl Hash for T {}`） | `bounds.ts#satisfiesTrait("Hash")`：查 `traitImplFor("Hash")`；否则仅当 `!dropProviderFor && !explicitEqFor && !idx.explicitEq.has(n)` 时递归要求所有字段满足 `Eq + Hash` 自动合成；`decl_rules.ts:674` 强制手写 `impl Hash` 必配对显式 `Eq`（`E0511`） | `runtime/jrt.ts#valHash`：先调 `selectMethodForNode(vNode, "hash", { traitKey: "Hash" })`（仅认 `impl Hash` 与其同包 `derefCover`，`isBuiltinTrait` 遇无关私有 `fn hash` 返回 `null`）；未命中按字段/变体标签走 32 位全雪崩合成 | `mono.ts#recordDerivedTrait("Hash")` 调 `enqueueBuiltinTraitMethod("Hash", "hash")`（自带体或合法固有覆盖入 `coveredTraitMethods`）；`c99/emit_decl.ts#ensureHashFn` 调 `findManualTraitMethod(ctx, "Hash", "hash", ty)`，未命中按字段/变体标签合成 | **否（全局唯一，且屏蔽无关私有 `fn hash`）** |
+| **`Ord`** | 既有 Q8：`impl Ord for T` 属对外内建 trait，目标不含 `.jn` 私有类型且仅写在 `.jn` 报 `E0115`；名义 `struct`/`enum` 绝不自动合成 `Ord` | `bounds.ts#satisfiesTrait("Ord")`：内建类型查 `BASE_BUILTIN_INDEX`；用户 `struct`/`enum` 仅认 `traitImplFor("Ord")`（不自动合成）；`decl_rules.ts:674` 强制手写 `impl Ord` 必配对显式 `Eq`（`E0511`） | `runtime/jrt.ts#valCmp`（被 `<`/`<=`/`>`/`>=` 与 `builtin("cmp")` 调用）：先调 `selectMethodForNode(aNode, "cmp", { traitKey: "Ord" })`（仅认 `impl Ord` 与其同包 `derefCover`，`isBuiltinTrait` 阻断无关私有 `fn cmp`）；标量/字符串/切片/元组/`Ordering` 走内建比较 | `mono.ts#recordDerivedTrait("Ord")` 调 `enqueueBuiltinTraitMethod("Ord", "cmp")`；`c99/emit_decl.ts#ensureCmpFn` 调 `findManualTraitMethod(ctx, "Ord", "cmp", ty)`；标量/字符串/切片/元组/`Ordering` 走内建比较 | **否（全局唯一，且屏蔽无关私有 `fn cmp`）** |
+| **`Clone`** | 既有 Q8：`impl Clone for T` 属对外内建 trait，目标不含 `.jn` 私有类型且仅写在 `.jn` 报 `E0115` | `bounds.ts#satisfiesTrait("Clone")`：查 `traitImplFor("Clone")` 或内建 `TrivialCopy`/`SharedValue`/容器归纳 | `runtime/jrt.ts#valClone`：对 `rec`/`enum` 调 `selectDef(methods["clone"], node, { traitKey: "Clone" })`（仅认 `impl Clone` 与其同包 `derefCover`，`isBuiltinTrait` 阻断无关私有 `fn clone`）；未命中按字段/载荷递归克隆 | `mono.ts#recordDerivedTrait("Clone")` 调 `enqueueBuiltinTraitMethod("Clone", "clone")`；`c99/emit_decl.ts#ensureCloneFn` 调 `findManualTraitMethod(ctx, "Clone", "clone", ty)`；未命中按字段/载荷递归克隆 | **否（全局唯一，且屏蔽无关私有 `fn clone`）** |
+
+> **关键边界对照（严格保留 Q3 = A）**：普通方法（如 `p.hid()`）与非 `==` 算符（如 `@operator("+")`、`"-"`、`"[]"`）**不属于**上表四类全局协议；其 `decl_index.ts`、`borrow_cfg/build.ts`、`effect_inferencer.ts`、`mono.ts`（`op !== "=="` 分支的 `callerModKey` 与 `|priv|` 槽）、`c99/emit_call.ts`、`c99/emit_decl.ts#tryFindMonoOperator`（`op !== "=="`）与 `runtime/jrt.ts#selectDef`（`hint?.modKey` 过滤）**全部原样保留**，确保 Q3 = A 与 `X01`～`X05` / `H1` / `H2` / `D350`（`h02`/`h02b`）零退化！
+
+### 17.3 三块改动设计明细
+
+#### 17.3.1 `@operator("==")` 纳入 Q8 `E0115`（`compiler/src/frontend/blueprint_signature.ts`）
+
+在 `checkBlueprintPairing` 的 `ImplDecl` 检查段（`:861-932`）：
+1. 新增纯辅助 `hasOpEqAttr(fn: FnDecl): boolean`：判定 `fn.attrs` 中是否存在 `a.name === "operator"` 且首参数为字符串字面量 `"=="`（与 `decl_index.ts#operatorOf` 同口径）。
+2. 收集 `.jn` 私有 `TraitDecl` 集合中含 `@operator("==")` 成员的 trait 名/声明键（`imPrivTraitsWithOpEq`）。
+3. **两条路径零漏网**：
+   - **路径 A（固有 `impl` 或配对 `impl` 中新增 `@operator("==")` 方法）**：在成员循环 `if (m.kind === "FnDecl")` 中，紧邻 `fn drop` 检查增加分支：若 `hasOpEqAttr(m) && !bpFns.has(`${key}.${m.name}`)`，且目标类型 `targetTy = it.forType ?? it.target` 满足 `!typeMentionsPrivateDecl(targetTy, aliases, imPrivateTypeKeys, imPrivateTypeNames)`（已由 F6 自动展开 `.jn` 私有类型别名），且若为 trait `impl` 则 trait 实参亦不含 `.jn` 私有类型 → 报 **`E0115`**；
+   - **路径 B（`.jn` 私有 trait 含 `@operator("==")` 默认体/方法，且在 `.jn` 对对外类型写 `impl PrivEq for P {}`）**：在块头检查（`:866-884`）处，即使 `trIsPrivate === true`，若该私有 trait 在 `imPrivTraitsWithOpEq` 中且 `!typeMentionsPrivateDecl(it.forType, aliases, imPrivateTypeKeys, imPrivateTypeNames)` → 同样报 **`E0115`**（堵死通过私有 trait 绕过 Q5 = A 的后门，且避免与路径 A 对显式写体重复报两次：块头命中时不再对同块成员重复报 `E0115`）。
+4. 同步更新 `FIX_E0115` 修复建议文案，补充“对外可见类型的 `@operator("==")`”。
+
+#### 17.3.2 做减法：仅删除 `==` 与派生 `Eq` 的按调用方包过滤及包参数
+
+| 文件 | 具体删除 / 收简处 | 保留不动处（守住 Q3 = A） |
+| :--- | :--- | :--- |
+| `compiler/src/backend/lower/mono.ts` | ① `recordDerivedTrait`（`:1340-1485`）删除 `callerModKey` 形参与全部 9 处递归透传，`:1428` 改回 `resolveAndEnqueueOperator(ctx, r, "==", 2, depth, chain)`；② `:2043-2044`、`2422-2423` 对 `==` / `Eq` 不传 `callerModKey`；③ `resolveAndEnqueueOperator`（`:1250-1335`）：当 `op === "=="` 时，不按 `callerModKey` 过滤固有候选、直接写入 `baseOpKey`（不进 `|priv|` 隔离槽） | `op !== "=="`（`+`/`-`/`[]` 等）仍保留 `callerModKey` 过滤与 `|priv|<modKey>` 隔离槽；`scanCallExpr`、`recordVTable`、`coveredTraitMethods`、普通方法三段式解析完全保留 |
+| `compiler/src/backend/c99/emit_decl.ts` | ① `ensureEqFn`（`:1218-1232`）删除返工 4 的 `hasPrivEq` / `pkgTag` / `::pkg@${pkgTag}` 按包分缓存逻辑，恢复 `const cacheKey = desc.key`（删无用 `splitPkgModKey` 导入）；② `tryFindMonoOperator`（`:1188-1215`）：`op === "=="` 直接查 `opCall` 精确键 → `baseOpKey`（不走 `callerModKey` 过滤） | `op !== "=="` 保留 `|priv|` + `inherentMethodCoversTraitImpl(..., callerModKey)` 过滤；`findManualTraitMethod`（覆盖全部 8 项内建 trait）完全保留 |
+| `compiler/runtime/jrt.ts` | ① `eq`（`:8919-8956`）删除 `recHint` 及 3 处递归透传；`:8936` 改为仅在 `hint?.traitKey !== undefined` 时传 `{ traitKey: hint.traitKey, modKey: hint.modKey }`，否则传 `undefined`（不再按调用方 `modKey` 过滤 `==#2`）；② `call` `:10156`、`builtin` `:10858`/`10966` 移除仅为 `eq` 新增的 `hint` 透传 | `selectDef` `:9755-9764` 的 `hint?.modKey` 过滤、`defineTraitImpl`、`derefCover`、`call`/`callBound`/`binop`（非 `==`）普通方法与非 `==` 算符 Q3 = A 派发完全保留 |
+
+#### 17.3.3 修复 `R03 IT-8` 回退：`externalView.hiddenExplicitEqDeclKeys`
+
+1. **`compiler/src/core/ast.ts`**：
+   - `ModuleFile` 增加只读可选元数据字段：`readonly hiddenExplicitEqDeclKeys?: readonly string[];`（仅写在 `CanonicalModule.externalView` 上，记录被 `externalView` 剥离的 `.jn` `impl Eq` / `@operator("==")` 对应的目标名义类型头 `declKey`）；
+   - 将 `"hiddenExplicitEqDeclKeys"` 加入 `NON_CHILD_KEYS`（同步更新 `compiler/tests/core/typed_core_tests.ts:61` 断言列表）；零新增模块级可变状态（`E37` 保持 9/9）。
+2. **`compiler/src/module/canonical_merge.ts`**（`buildCanonicalModule`）：
+   - 合并 `typeAliases` 与 `im.items` 内的 `.jn` 局部 `TypeAliasDecl` 形成 `localAliases`（使 `type AliasW = W<K>; impl Eq for AliasW` 同样展开到 `W`）；
+   - 遍历被剥离出 `externalView` 的两类 `.jn` 来源：① 未进入 `extItems` 的 `.jn` 独占 `ImplDecl`（非 `poisonedImImpls`）；② 配对 `ImplDecl` 中未进入 `extMembers` 的 `.jn` 成员 `FnDecl`；
+   - 凡满足任一条件：① `d.forType !== null && (d.target.declKey === "Eq" || (d.target.declKey === undefined && d.target.path[d.target.path.length - 1] === "Eq"))`；② 含 2 参 `@operator("==")` 的 `FnDecl`；③ `d.forType !== null` 且指向含 2 参 `@operator("==")` 的 `.jn` 私有 `TraitDecl`：
+     提取 `ownerT = resolveImplTargetType(d, localAliases)`；若 `ownerT.kind === "TypeName"`，取 `dk = ownerT.declKey ?? (ownerT.path.length === 1 && bpNonBodyNames.has(ownerT.path[0]!) ? declKeyOf(pkgModKey, ownerT.path[0]!) : undefined)`，非空则去重收入 `hiddenExplicitEqDeclKeys` 并挂到 `externalView`（空数组时省略该字段）。
+   - **安全不变量**：`hiddenExplicitEqDeclKeys` 仅存 `string[]` 类型头键，绝不泄露任何 `.jn` 私有 `StructDecl` / `ImplDecl` / `FnDecl` 节点，架构不变量 A 与 `D524` 零受损。
+3. **两处唯一消费点**：
+   - **`compiler/src/verify/decl_check/decl_index.ts`**（`:701-703`）：
+     在 `collectUserEqHeadsFromProviders` 写入 `idx.explicitEq` 后，紧接着遍历 `for (const f of files) for (const dk of f.hiddenExplicitEqDeclKeys ?? []) idx.explicitEq.add(unameOfKey(dk));`——`unameOfKey(dk)` 经 `activeNames` 精确映射到当前命名表的唯一名（`W` 或 `W~dep1.bx`），彻底免疫两依赖同名 `pub struct W<T>` 串台！
+   - **`compiler/src/sema/const_eval.ts`**（`:830-875` `buildConstIntIndex`）：
+     同步遍历 `for (const dk of f.hiddenExplicitEqDeclKeys ?? []) { explicitEqTypes.add(unameOfKey(dk)); explicitEqTypes.add(dk); }`，保证下游 `const { W<i64> { ... } == W<i64> { ... } }` 同样遵循 `R03 IT-8`！
+
+#### 17.3.4 规范三处同步补写（按 Q5 = A 授权）
+
+1. **`docs/design/specs/reference/03_traits_and_generics.md` §1.2**（“相等比较桥接”处）：补一句明文——对外可见类型的 `@operator("==")` 与 `impl Eq` 同等须在配对 `.jni` 蓝图中声明，仅写在 `.jn` 报 `E0115`（目标含 `.jn` 私有类型或无配对 `.jni` 的模块豁免）；每个类型全局至多一个 `==`，在所有包与泛型上下文中统一使用该实现。
+2. **`docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md` §1**（Q8 项）：将对外可见类型的 `@operator("==")`（含经 `.jn` 私有 trait 织入的 `@operator("==")`）与 `impl Eq` 同等纳入 Q8 `E0115`（目标经别名展开含 `.jn` 私有类型时同等豁免）。
+3. **`docs/design/specs/reference/15_diagnostics_registry.md`**：`E0115` 行说明同步增补对外类型 `@operator("==")`。
+
+### 17.4 H3 / H4 / Q5 = A 全量探针真值表（核对要求 #2/#3）
+
+| 探针编号 | 场景摘要 | 原 `cases.jnp` 冻标 | **Q5 = A 预期结果** | 备注 |
+| :--- | :--- | :---: | :--- | :--- |
+| **`U06`** | 无 `.jni` 模块私有 `struct P` + `@operator("==")`，经 `std.slice.contains` | `ok` | **`check` 0 + 双端通过** | H3 根治 |
+| **`U07`** | `app` 无 `.jni` 私有 `struct L` + `@operator("==")`，经 `dep.eqv<T: Eq>` | `ok` | **`check` 0 + 双端通过** | H3 根治 |
+| **`U38`** | `U07` 外层版：`struct Q { l: L }` 经 `dep.eqv<T: Eq>` | `ok` | **`check` 0 + 双端通过** | H3 根治 |
+| **`U41`** | 无 `.jni` 私有 `struct P` 只比 `id`，经 `std` `starts_with` + `contains` | `ok` | **`check` 0 + 双端通过** | H3 根治 |
+| **`U42`** | 无 `.jni` 私有 `struct P { id, d: Vec<i64> }` + `@operator("==")`，经 `std.contains` | `ok` | **`check` 0 + 双端通过** | H3 根治（消 `illtyped`） |
+| **`U43`** | `U42` 跨包版：`L` 含 `Vec<i64>` 经 `dep.eqv<T: Eq>` | `ok` | **`check` 0 + 双端通过** | H3 根治（消 `illtyped`） |
+| **`U47`** | `U42` 取值版：`Vec` 内容不同、`id` 相同，私有 `==` 只比 `id` | `ok` | **`check` 0 + 双端通过** | H3 根治（消 `illtyped`+错值） |
+| **`U48`** | `dep/bx.jni` `pub struct P`，`dep/bx.jn` 单侧写 `@operator("==")` 调 `std.contains` | `ok` | **`E0115`**（`check` 拒绝） | 随 Q5=A 更新期望；蓝图声明正例进常驻双端通过 |
+| **`U01`/`U02`/`U31`/`U33`/`U34`/`U36`** | `dep/bx.jni` `pub struct P`，`dep/bx.jn` 单侧写 `@operator("==")`，外层 `Q`/枚举/`P?`/依赖泛型 | `ok` | **`E0115`**（`check` 拒绝） | 随 Q5=A 更新期望；蓝图声明正例（内外一致取该唯一 `==`）进常驻双端通过 |
+| **`T15`/`T47`/`U50`/`U51`** | `bx.jni` `pub struct P`，`bx.jn` 单侧写 `@operator("==")` | `ok` / `ok-check` / `known:观察` | **`E0115`**（`check` 拒绝） | 与 `U49`（`impl Eq for P` → `E0115`）完全对齐 |
+| **`U46`** | `bx.jni` `pub struct P { pub d: Vec<i64> }`，`bx.jn` 单侧写 `@operator("==")`，同包 `main` 比较 | `known:观察` | **`E0115,E0339`**（`check` 拒绝） | 既报未入蓝图 `E0115`，下游看不到 `Eq` 报 `E0339` |
+| **`U49`** | 对照：`bx.jni` `pub struct P`，`bx.jn` 单侧写 `impl Eq for P` | `E0115` | **`E0115`** | 维持不变 |
+| **`IT-8` 回退（新增）** | `dep/bx.jni` `pub struct W<T>`，`dep/bx.jn` `struct K` + `impl Eq for W<K>`（及 `@operator("==")` 变体），`app` 比较 `W<i64>` | （新增） | **`E0339`**（`<T: Eq>`/`<T: Hash>` 报 **`E0515`**） | 恢复与 `develop` 一致；同源另一包 `dep2.W<i64>` 仍双端通过 |
+
+> 注：只读 `docs/tests/.../cases.jnp` 在编码期**绝不改动**，上表中原冻标与 Q5 = A 不同的 12 格（`T15`/`T47`/`U01`/`U02`/`U31`/`U33`/`U34`/`U36`/`U46`/`U48`/`U50`/`U51`）按预期差异汇报，由验收线在验收时同步 `cases.jnp`。
+
+### 17.5 改什么 / 不改什么
+
+| 文件 | 改 / 不改 | 改动摘要 |
+| :--- | :---: | :--- |
+| `compiler/src/core/ast.ts` | **改** | `ModuleFile` 增只读可选字段 `hiddenExplicitEqDeclKeys?: readonly string[]`，并加入 `NON_CHILD_KEYS` |
+| `compiler/src/frontend/blueprint_signature.ts` | **改** | `checkBlueprintPairing` 将对外类型 `@operator("==")`（固有 `impl` + `.jn` 私有 trait 织入两条路径，经 `typeMentionsPrivateDecl` 展开私有别名、含 `.jn` 私有类型目标豁免）纳入 Q8 `E0115`，更新 `FIX_E0115` |
+| `compiler/src/module/canonical_merge.ts` | **改** | `buildCanonicalModule` 构造 `externalView` 时计算被剥离 `.jn` `impl Eq` / `@operator("==")`（展开 `.jn` 局部别名）的目标名义头 `declKey` 列表写入 `externalView.hiddenExplicitEqDeclKeys` |
+| `compiler/src/verify/decl_check/decl_index.ts` | **改** | 在 `idx.explicitEq` 汇总处合入所有输入文件的 `f.hiddenExplicitEqDeclKeys`（经 `unameOfKey(dk)` 映射） |
+| `compiler/src/sema/const_eval.ts` | **改** | `buildConstIntIndex` 同步合入 `f.hiddenExplicitEqDeclKeys` 至 `explicitEqTypes` |
+| `compiler/src/backend/lower/mono.ts` | **改（减法）** | 删除 `recordDerivedTrait` 的 `callerModKey` 参数及全部递归透传；`resolveAndEnqueueOperator` 对 `op === "=="` 不按调用方包过滤、统一写入 `baseOpKey`；保留 `op !== "=="` 的 Q3 = A 隔离 |
+| `compiler/src/backend/c99/emit_decl.ts` | **改（减法）** | 删除 `ensureEqFn` 的 `hasPrivEq` / `pkgTag` 按包分缓存逻辑（恢复 `cacheKey = desc.key`）；`tryFindMonoOperator` 对 `op === "=="` 不按调用方包过滤，保留 `op !== "=="` 的 Q3 = A 过滤 |
+| `compiler/runtime/jrt.ts` | **改（减法）** | `eq` 对 `==#2` 移除按 `hint.modKey` 过滤与 `recHint` 递归透传，移除 `builtin("eq")` 的 `hint` 透传；保留 `selectDef` 对普通方法与非 `==` 算符的 Q3 = A 过滤 |
+| `docs/design/specs/reference/03_traits_and_generics.md`、`05_modules_blueprints_and_stdlib_surface.md`、`15_diagnostics_registry.md` | **改** | 按 Q5 = A 分别在 `R03 §1.2`、`R05 §1` Q8 与 `R15` `E0115` 行补写 `@operator("==")` 蓝图规则与全局唯一性 |
+| `compiler/tests/core/typed_core_tests.ts` | **改** | `NON_CHILD_KEYS` 断言列表同步加入 `"hiddenExplicitEqDeclKeys"` |
+| `compiler/tests/sema/canonical_module_tests.ts` | **改** | 更新 #30 为 Q5 = A 期望 + 蓝图声明全形态双端正例；新增 #33（H3 7 格 + `U48`/`U50`/私有 trait/别名绕过反例 + 私有类型豁免正例）与 #34（`R03 IT-8` `W<K>` `impl Eq` & `@operator("==")` & 别名 & 双依赖 `W` 不串台） |
+| `compiler/src/sema/check.ts`、`compiler/src/backend/c99/emit_call.ts`、`compiler/src/backend/js/gen.ts`、`compiler/src/fv/**`、`docs/tests/**`、提供者多处推算结构债 | **不改** | Q3 = A 普通方法派发与 H2 修复完全不动；只读探针不改；提供者多处推算结构债按用户指示留给手动单 `T-20261219-front-r2a-post-provider-debt-design` |
+
+### 17.6 失败关闭防线清单（按 AST 消费点与管线阶段系统清点）
+
+| 编号 | AST 消费点 / 管线阶段 | 失败关闭防线要求 | 违例行为 / 断言 |
+| :--- | :--- | :--- | :--- |
+| **FC-R5-1** | `ImplDecl` / `FnDecl(@operator("=="))` 配对校验（`blueprint_signature.ts`） | 覆盖全部 3 类书写形态：① `.jn` 固有 `impl Target { @operator("==") fn ... }`（整块未入 `.jni` 或仅新增该方法）；② `.jn` 私有 trait 含 `@operator("==")` 对外 `impl PrivEq for Target {}`；③ 经 `.jn` 私有类型别名 `type A = P` 间接指向对外类型。凡展开别名后目标不含 `.jn` 私有类型且未在 `.jni` 声明，必报 `E0115`；目标含 `.jn` 私有类型（`struct V`、`W<K>`）或无 `.jni` 模块严格豁免 | `U48`/`U50`/`T15`/`T47`/私有 trait/别名绕过全报 `E0115`；`E0801-N14`/`E0801-P4`/`W<K>` 零误报 |
+| **FC-R5-2** | `==`/`!=` 表达式、`T: Eq` 泛型调用、结构相等递归（`mono.ts` + `c99/emit_decl.ts` + `jrt.ts`） | `BinaryExpr("=="|"!=")`, `CallExpr(".eq")`, `std.slice.contains`/`starts_with`, 跨包 `fn eqv<T: Eq>`, 以及外层 `struct` / `enum` / `T?` / `[N]T` / `[]T` / `(T, ...)` 递归比较全部使用类型全局唯一 `==`，零按调用方包过滤、零按包分缓存 | `U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47` 及蓝图声明版 `U01`/`U31`/`U33`/`U34`/`U36`/`U48` 双端全通过 |
+| **FC-R5-3** | Q3 = A 普通方法与非 `==` 算符防退化边界（`mono.ts` + `c99/emit_decl.ts` + `jrt.ts`） | 减法严格限定于 `op === "=="` 与 `recordDerivedTrait("Eq")`；非 `==` 算符（`+`/`-`/`[]` 等）与普通方法仍完整保留 `callerModKey` / `|priv|` / `hint.modKey` Q3 = A 过滤 | `canonical_module_tests.ts` #22～#29、#31～#32 全部通过，`X01`～`X05` / `V4` / `V6` 零退化 |
+| **FC-R5-4** | `R03 IT-8` 跨模块显式 `Eq` 屏蔽自动合成（`canonical_merge.ts` + `decl_index.ts` + `bounds.ts` + `const_eval.ts`） | `externalView.hiddenExplicitEqDeclKeys` 收集全部被剥离 `.jn` `impl Eq` / `@operator("==")` / 私有 trait `@operator("==")`（含 `.jn` 局部别名目标）的名义头 `declKey`；下游消费点覆盖 `==`/`!=`（`E0339`）、`<T: Eq>`/`<T: Hash>` 泛型实参（`E0515`）、外层结构体自动 `Eq`/`Hash`（`E0339`/`E0515`）及 `const {}` 编译期比较；经 `unameOfKey(dk)` 映射防多依赖同名 `W` 串台 | `dep1.W<K>` 写 `impl Eq` 或 `@operator("==")` 后下游 `dep1.W<i64> == dep1.W<i64>` 报 `E0339`、`<T: Eq>`/`<T: Hash>` 报 `E0515`，且不误伤 `dep2.W<i64>` |
+| **FC-R5-5** | AST 遍历与状态守卫（`core/ast.ts` + `typed_core_tests.ts`） | `hiddenExplicitEqDeclKeys` 注册进 `NON_CHILD_KEYS`，不作为语法子树被反射遍历，且零新增模块级可变状态 | `typed_core_tests` 全绿、`E37` 9/0、`E43` 0 违规 |
+| **FC-R5-6** | 规范与诊断真值源同步（`R03`/`R05`/`R15`） | 三卷措辞与编译器判定逐字一致，不改动其他规范条款 | `docs_audit` 0 失效链接、`regress --catalog` 一致 |
+
+### 17.7 扩展版包组合覆盖矩阵（新增“泛型函数所在包 `G`”与“外层类型 `W`”两维，核对要求 #4）
+
+> 注：同时更正 §16.2 中 #24 的子用例名标注——`canonical_module_tests.ts` #24 内实际变量名为 `xAdv`（覆盖 `dyn` / 默认体自调 / 泛型静态 `T.mk` / 跨包 `@operator("+")`）与 `xSameTrait`（覆盖两包同名私有 trait `My`）。
+
+#### 表 A：普通方法 / Trait 盖章五元组 `(E, S, M, G, W)` 覆盖表（Q3 = A 维持）
+
+| 入口包 `E` / 盖章包 `S` / 方法包 `M` | 泛型函数所在包 `G` | 外层类型 `W` | 签名 | 借用 | 契约 | 效果 | 取值（双端） |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `(A, A, A)` 同包 | `G = A`（#23 `S02`、#31 `T25`） | 直接 `P` / 泛型 `W<T>` / `dyn My` | #22 `R03`/`R04`/`S01`/`S04`/`S05`/`c2.jni R04`/`gen_cov` | #23 `s02_borrow` | #31 `aaa_contract` | #31 `aaa_eff`（`E0801`） | #23 `S02`（`5`）、#31 `T25`（`35`，锁 `V4`） |
+| `(B, A, A)` 依赖包内盖章 | `G = B`（#29 `baa_val_contract` `g<T: My>`）、`G = A`（#29 `T42` `dep.c2.h`） | 直接 `P` / `H` / `String` 视图 | #29 `baa_sig`（`E0511`） | #29 `T01`/`T04`/`T40`/`T42`（锁 `V6`） | #29 `baa_val_contract` | #29 `T39`（`E0801`） | #29 `baa_val_contract`（`11`） |
+| `(B, B, A)` 跨包盖章 | `G = B`（#24 `x1`～`x4`/`xAdv`）、`G = A`（#24 `xSameTrait` `dep_call`） | 直接 `P` / 含 `Vec` / `dyn My` | #24 `x1`～`x5`/`r04x` | #24 `x3`/`x4`、#32 `bba` | #25 `D350`（`h02`/`h02b`） | #27 `eff_chain`、#32 `bba` | #24 `x1`～`x4`/`xAdv`/`xSameTrait` |
+| `(C, B, A)` 三包链 | `G = C`（#32 `cba` `g<T: My>`） | 直接 `P` 含 `String` | #32 `cba` | #32 `cba` | #32 `cba` | #32 `cba` | #32 `cba`（`87`） |
+| `(A, B, A)` | — | — | 无环包图 + `R03 §1.5` `E0513` 下不可达 | — | — | — | — |
+
+#### 表 B：`==` / `Eq` 专项五元组 `(类型可见性, 入口包 E, 泛型函数包 G, 外层类型 W)` 覆盖表（Q5 = A 新增规划）
+
+| 类型与 `==` 定义位置 | 入口包 `E` | 泛型函数所在包 `G` | 外层类型包装 `W` | Q5 = A 预期行为 | 计划常驻用例（`canonical_module_tests.ts`） |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 私有类型（无 `.jni`）+ 私有 `@operator("==")` | `E = 本包` | `G = std`（`std.slice.contains` / `starts_with`） | `[2]P` / `[]P`；字段含 `Vec<i64>` | `check` 0 + 双端走私有 `==`（H3 根治） | **#33**（`U06`/`U41`/`U42`/`U47`） |
+| 私有类型（无 `.jni`）+ 私有 `@operator("==")` | `E = app` | `G = dep`（`dep.eqv<T: Eq>`） | 直接 `L` / 含 `Vec<i64>` / 外层 `struct Q { l: L }` | `check` 0 + 双端走私有 `==`（H3 根治） | **#33**（`U07`/`U38`/`U43`） |
+| 对外 `pub struct P`（有 `.jni`）+ **仅 `.jn`** 写 `@operator("==")` 或私有 trait `@operator("==")` 或私有别名目标 | `E = 本模块` / `同包` / `app` | 任意（`std` / `dep` / `app`） | 直接 `P` / `struct Q` / `enum Q` / `P?` | **`E0115`**（Q8 拦截） | **#30**（`T47`/`T15`/`U01` 拒）+ **#33**（`U48`/`U50`/私有 trait/别名绕过） |
+| 对外 `pub struct P`（有 `.jni`）+ **`.jni` 声明** `@operator("==")` | `E = app`（同时 `dep` 内也调） | `G = dep`、`G = app`、`G = std`（`contains`） | 直接 `P` / `struct Q { p: P }` / `enum Q { A(P), B }` / `P?` / `[1]P` / `(P, i64)` | `check` 0 + 全部包与外层双端统一走该唯一 `==` | **#30**（蓝图声明版 `U01`/`U31`/`U33`/`U34`/`U36`/`U48` 双端全覆） |
+| 对外 `pub struct W<T>` + `.jn` 写 `impl Eq for W<K>` / `impl W<K> { @operator("==") }`（`K` 私有） | `E = app`（含双依赖 `dep1.W` vs `dep2.W`） | `G = app`（`<T: Eq>` / `<T: Hash>`） | 直接 `W<i64>` / 外层 `struct Outer { w: W<i64> }` / `const {}` | `dep1.W<i64>` 报 **`E0339`** / **`E0515`**；`dep2.W<i64>` 仍双端通过（`R03 IT-8`） | **#34**（`it8_impl_eq` / `it8_op_eq` / `it8_alias` / `it8_two_deps`） |
+
+### 17.8 `impact-predict`、重放与撤回变异规划
+
+- **`impact-predict`**：沿用本日志 §7 既有 ```json impact-predict 代码块，本轮不新增条目（实测全仓 `library/` 与 `compiler/tests/spec_corpus/` 零受 Q5 = A 影响的既有语料文件）。
+- **编码期必跑重放清单（合计 824 格）**：本单 **291 格**（`run_probes.mjs compiler`，除只读 `cases.jnp` 尚未同步的 Q5 = A 12 格预期差异外 0 不符）+ **跨包 5 格**（`run_xpkg.mjs compiler`）+ **D494（258）/ D495（141）/ D496（129）**。
+- **导出副本撤回变异规划**：
+  - **`K1`（C99 相等函数不按包分缓存）**：**不适用**（按 Q5 = A 做减法，该按包缓存逻辑已彻底删除）；
+  - **新增 5 刀必杀变异**：
+    1. `M-Q5-E0115`（`blueprint_signature.ts` 移除固有 `@operator("==")` 的 Q8 `E0115` → #30/#33 `U50`/`T47`/`U48` 变红）；
+    2. `M-Q5-PrivTraitEq`（`blueprint_signature.ts` 跳过 `.jn` 私有 trait `@operator("==")` 的 Q8 `E0115` → #33 私有 trait 绕过反例变红）；
+    3. `M-Q5-JrtEq`（`runtime/jrt.ts#eq` 恢复向 `selectDef("==#2")` 传 `hint` 按调用方过滤 → #33 `U06`/`U42`/`U47` `jrt` 变红）；
+    4. `M-Q5-C99Eq`（`mono.ts` 恢复对 `==` 按 `callerModKey` 过滤 → #33 `U06`/`U07`/`U38`/`U47` C99 变红）；
+    5. `M-IT8-ExtView`（`decl_index.ts` 不合入 `hiddenExplicitEqDeclKeys` → #34 `W<K>` 下游 `W<i64> == W<i64>` 漏报 `E0339` 变红）；
+  - **防退化抽检**：保留验证 `V4`、`V6` 与普通方法/非 `==` 算符 Q3 = A 回归全绿。
+
+### 17.9 返工 5 确认项（SOP §4.2 两节口径）
+
+## 待用户裁定项
+
+无。
+
+（用户决策 Q5 已拍板选 A，明确 `@operator("==")` 与 `impl Eq` 同等纳入 Q8 `E0115`、仅删除 `==` 与派生 `Eq` 的按调用方过滤、保留普通方法 Q3 = A 过滤、本单内修 `R03 IT-8` `W<K>` 回退，并将提供者多处推算结构债留给手动单 `T-20261219-front-r2a-post-provider-debt-design`；无残余规范空白或方案取舍。）
+
+## 请验收线确认项
+
+1. **只读 `cases.jnp` 中 12 格旧冻标的 Q5 = A 重放口径**：
+   - 依据：用户决策 Q5 = A 明确“对外类型的 `==` 必须写进蓝图，只写在 `.jn` 报 `E0115`”；`cases.jnp` 中 `T15`、`T47`、`U01`、`U02`、`U31`、`U33`、`U34`、`U36`、`U46`、`U48`、`U50`、`U51` 共 12 格均为对外 `pub struct P` 仅在 `.jn` 写 `@operator("==")`，按 Q5 = A 均转为报 `E0115`（`U46` 为 `E0115,E0339`）。
+   - 编码期绝不修改只读 `cases.jnp`，拟按“291 格中上述 12 格为 Q5 = A 预期差异（实测均报 `E0115`），其余 279 格（含 H3 全部 7 格 `U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47`）0 不符”汇报，并由验收线在验收时同步 `cases.jnp` 冻标；同时在 `canonical_module_tests.ts` #30 中补齐“蓝图声明 `@operator("==")` 版”双端正例。请核对线确认。
+2. **`.jn` 私有 trait 含 `@operator("==")` 对对外类型实现一并纳入 Q8 `E0115`**：
+   - 依据：`R03 §1.2` 明文“经 `trait` 默认体织入的 `@operator("==")` 同样等价”于 `impl Eq`；若只拦固有 `impl` 而不拦 `.jn` 私有 trait（如 `trait PrivEq { @operator("==") ... }; impl PrivEq for P {}`），则对外类型 `P` 仍可绕过 Q5 = A 在 `.jn` 悄悄定义 `==`。将其一并纳入 `blueprint_signature.ts` Q8 `E0115` 与 `R05 §1` 文字可彻底封口。请核对线确认。
+3. **`K1` 撤回变异不适用说明**：
+   - 依据：提示词 #4 明确“撤回变异 `K1` 须变红（若该缓存随方案删除则不适用）”。按 Q5 = A 做减法后，`c99/emit_decl.ts#ensureEqFn` 的按包缓存 `::pkg@${pkgTag}` 将整体删除，`K1` 不再适用，拟改为执行 §17.8 的 5 刀新变异（`M-Q5-E0115`/`M-Q5-PrivTraitEq`/`M-Q5-JrtEq`/`M-Q5-C99Eq`/`M-IT8-ExtView`）。请核对线确认。
+4. **`R03 IT-8` 仅保留 `hiddenExplicitEqDeclKeys`（不顺带扩改 `explicitDebug`）**：
+   - 依据：决策 Q5 明确点名修复 `impl Eq for W<K>` 下游 `W<i64>` 回退（`R03 IT-8`）。`bounds.ts:707` 的 `explicitDebug` 虽有同类模式（`impl Debug for W<K>`），为严格守住本单范围与减法原则，默认本单只落 `hiddenExplicitEqDeclKeys`（不扩改 `explicitDebug`）；若核对线希望按 SOP §4.3 同触点一并带上 `hiddenExplicitDebugDeclKeys`（约 +8 行 + 1 用例），请在核对补充中指明，否则保持只修 `explicitEq` 并登记留后续单。请核对线确认。
+
+---
+
 ## 需留意事项（告知）
 
-1. **`D350` 残留跨包私有 `@operator("==")` 已彻底根治并补充台账轨迹**：`T47`、`T15` 与同程序内外并存（`dep` 内部调用自身私有 `==`、`app` 按结构相等比较 `P`/`same<P>`/`Q{p}`/`(P,i64)`）均双端通过并锁入 `canonical_module_tests.ts` #30，待独立验收复核关闭。
-2. **构建 `(E, S, M)` 全量包组合矩阵时顺手根治 `(B,A,A)` C99 泛型约束覆写查找缺陷**：`mono.ts#enqueueForTraitHit` 统一把合法固有覆盖登记至 `ctx.coveredTraitMethods` 供 `c99/emit_call.ts` 直查，避免 `callInst.implModKey === undefined` 时错误回退到调用方 `callerModKey`。
-3. **规范缺口 `G-66`（跨包 `pkg` 固有方法是否算提供者）仍待用户裁定，不阻塞本单**；`D521`/`D522`/`D523`/`D525`/`D526`/`D527` 等基线既有台账及 R2b/R2c 过渡清理按原边界留待后续单。
+1. **返工 5 第 0 步设计卡（§17）已完成，未改动任何实现代码**：按用户决策 Q5 = A 完成 `==`/`Hash`/`Ord`/`Clone` 全量提供者与双后端取用清点、Q8 `E0115` 扩展、`==`/派生 `Eq` 减法、`R03 IT-8` 回退修复方案与含“泛型函数所在包 `G` + 外层类型 `W`”的扩展包组合矩阵。
+2. **全仓扫描确认零既有语料/库/测试受 Q5 = A 破坏**：`library/` 与 `compiler/tests/spec_corpus/` 中仅 `E0801-N14`、`E0801-P4` 在配对 `.jn` 单侧写 `@operator("==")`，且目标均为 `.jn` 私有类型 `struct V` 属豁免范围；`impact-predict` 沿用 §7 既有清单、不新增条目。
+3. **提供者多处推算结构债按用户指示留给手动单 `T-20261219-front-r2a-post-provider-debt-design`**；本单聚焦 Q5 = A 减法与 `R03 IT-8` 回退修复，不扩大架构改动面。
 
 ## 流程摩擦
 
