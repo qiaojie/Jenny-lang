@@ -179,20 +179,31 @@ export function ensurePackageImplProviders(
  * 直接复用缓存表（零额外开销）；仅当 `core` 含包外局部声明（如 `.jni` 中的 `jenny_test` 段）时叠加该段并完整保留
  * 包内各模块的 `e0115Spans` 与 `bpErroredTypes`。
  */
+export function ensurePackageImplProvidersForFiles(
+  pkg: LoadedPackage,
+  files: readonly ModuleFile[],
+  targetPtrBytes?: 4 | 8,
+): ImplProviderTable {
+  const ptrBytes: 4 | 8 = targetPtrBytes ?? pkg.targetConfig?.targetPtrBytes ?? 8;
+  const base = ensurePackageImplProviders(pkg, ptrBytes);
+  const extras: ModuleFile[] = [];
+  for (const f of files) {
+    const mk = moduleKeyOf(f);
+    if (f.items.some((it) => it.kind === "ImplDecl" && entryForImplDecl(base, it, mk) === undefined)) {
+      extras.push(f);
+    }
+  }
+  if (extras.length === 0) return base;
+  const { mods, evalConstInt } = buildPkgSettleInputs(pkg, ptrBytes, extras);
+  return settleImplProviders(mods, { targetPtrBytes: ptrBytes, evalConstInt });
+}
+
 export function ensurePackageImplProvidersForCheck(
   pkg: LoadedPackage,
   core: ModuleFile,
   targetPtrBytes?: 4 | 8,
 ): ImplProviderTable {
-  const ptrBytes: 4 | 8 = targetPtrBytes ?? pkg.targetConfig?.targetPtrBytes ?? 8;
-  const base = ensurePackageImplProviders(pkg, ptrBytes);
-  const mk = moduleKeyOf(core);
-  const hasExtraImpl = core.items.some(
-    (it) => it.kind === "ImplDecl" && entryForImplDecl(base, it, mk) === undefined,
-  );
-  if (!hasExtraImpl) return base;
-  const { mods, evalConstInt } = buildPkgSettleInputs(pkg, ptrBytes, [core]);
-  return settleImplProviders(mods, { targetPtrBytes: ptrBytes, evalConstInt });
+  return ensurePackageImplProvidersForFiles(pkg, [core], targetPtrBytes);
 }
 
 /**

@@ -16,7 +16,7 @@
 import { resolve as resolvePath } from "node:path";
 import { armValue, declKeyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, splitPkgModKey, stdFmtSinkKindOf, stdMemIntrinsicOf, traitDeclKeyOfImpl, type CallInst, type Shell, type ShellArm } from "../../core/ast.ts";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
-import { ensurePackageImplProviders, externalViewOf, stampInputs } from "../../resolve/stamp_package.ts";
+import { ensurePackageImplProvidersForFiles, externalViewOf, stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import type {
@@ -817,7 +817,7 @@ export class JsGen {
     }
     this.providerTable =
       pkg !== null
-        ? ensurePackageImplProviders(pkg, this.targetPtrBytes)
+        ? ensurePackageImplProvidersForFiles(pkg, genFiles, this.targetPtrBytes)
         : settleImplProvidersFromFiles(genFiles, { targetPtrBytes: this.targetPtrBytes });
     this.assocReduceCtx = {
       assocIndex: assocIndexFromProviderTable(this.providerTable),
