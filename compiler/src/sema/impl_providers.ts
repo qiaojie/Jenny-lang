@@ -749,17 +749,14 @@ export function settleImplProviders(
       if (op !== null && op.symbol === "==" && op.arity === 2) {
         dr.representsEqSource = true;
       }
-      // 无函数体的固有方法仅在纯 .jni 蓝图模块（无 .jn）保留为声明桩；有实现体时登记为 own
-      if (m.body === null && !dr.isJniOnlyModule) {
-        dr.slots.set(m.name, { kind: "missing", providerFn: null, op: null });
-        continue;
-      }
+      // 固有 impl 声明的 FnDecl 均登记为 own 以保留方法签名（防 E0114 失配后调用点级联 E0348）；
+      // 但无函数体且非纯 .jni 蓝图模块的声明桩绝不进入 okInherentsByMethod（不充当 trait impl 固有覆盖）
       const fk: FnKey = `${dr.implKey}#${m.name}`;
       fnByKey.set(fk, m);
       fnModKeyByKey.set(fk, dr.modKey);
       const slot: ProviderSlot = { kind: "own", providerFn: fk, op };
       dr.slots.set(m.name, slot);
-      if (dr.status === "ok") {
+      if (dr.status === "ok" && (m.body !== null || dr.isJniOnlyModule)) {
         let list = okInherentsByMethod.get(m.name);
         if (list === undefined) {
           list = [];
@@ -1468,12 +1465,19 @@ export function hasExplicitEqForType(
  * 从 `ImplProviderTable` 直接派生中立 `AssocTypeIndex`（退役旧 `buildAssocTypeIndex` 独立扫描；
  * 同时收录固有 `impl`（关闭 D521）与 trait `impl` 稳定 `traitDeclKey`（关闭 D526））。
  */
-export function assocIndexFromProviderTable(table: ImplProviderTable): AssocTypeIndex {
+export function assocIndexFromProviderTable(
+  table: ImplProviderTable,
+  opts?: { readonly includeReportedForCheck?: boolean },
+): AssocTypeIndex {
   const byHeadAndAssoc = new Map<string, AssocBindingEntry[]>();
   const aliases = table.runtime.typeAliases;
+  const includeReported = opts?.includeReportedForCheck === true;
 
   for (const [implKey, entry] of table.byImpl) {
-    if (entry.status !== "ok" || entry.assoc.size === 0) continue;
+    if (entry.assoc.size === 0) continue;
+    if (entry.status !== "ok") {
+      if (!includeReported || (entry.reportedReason !== "e0115" && entry.reportedReason !== "parse")) continue;
+    }
     const meta = table.runtime.entryMeta.get(implKey)!;
     const tpNames = new Set(meta.tps);
     const targetPattern = meta.forType;

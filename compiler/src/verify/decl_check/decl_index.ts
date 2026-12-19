@@ -420,7 +420,7 @@ export function buildIndex(
   // 关闭 D414 / 退役 T21 / 关闭 D421 / 关闭 D395 / R2p：
   // 关联类型索引直接从 ImplProviderTable 派生（退役旧 buildAssocTypeIndex 独立扫描，同步关闭 D521/D526）
   assocReduceCtx = {
-    assocIndex: assocIndexFromProviderTable(settledTable),
+    assocIndex: assocIndexFromProviderTable(settledTable, { includeReportedForCheck: true }),
     traits,
     typeAliases: idx.typeAliases,
     boundAliasCtx,
@@ -675,17 +675,30 @@ export function buildIndex(
       // 若同一 implKey 的 .jni 与 .jn 同时在 files 中出现，仅消费一次结算槽位（避免重复入表）
       if (emittedImplKeys.has(entry.implKey)) continue;
       emittedImplKeys.add(entry.implKey);
-      // 检查视图对 reported 条目的抗级联口径：parse / bad_head / p2_e0513 不入提供者表；
-      // e0115（E0115-N24）与裸形参目标（E0516-N2）保留自身成员名到 memberCands 防同文件调用点级联 E0339/E0348，
-      // 绝不入 autoDeriveBlocked 且在执行视图一律失败关闭
+      // 检查视图对 reported 条目的抗级联口径：bad_head / p2_e0513 不入提供者表；
+      // e0115（E0115-N24 / H04_pair）、裸形参目标（E0516-N2）与文件级 parseDiags（tokens.jni / domains.jni）保留自身成员名到 memberCands 防同文件级联 E0339/E0348，
+      // 其中 e0115/parse 保留 assocBindings 防级联 E0345、parse 保留 memberAll 维持原重叠 E0317 检查；
+      // 全部 reported 条目绝不入 autoDeriveBlocked 且在执行视图一律失败关闭
       if (entry.status === "reported") {
-        if (entry.reportedReason === "e0115" || entry.reportedReason === "malformed") {
+        if (entry.reportedReason === "e0115" || entry.reportedReason === "malformed" || entry.reportedReason === "parse") {
+          const metaRep = settledTable.runtime.entryMeta.get(entry.implKey);
+          if (metaRep !== undefined && (entry.reportedReason === "e0115" || entry.reportedReason === "parse")) {
+            for (const [assocName, binding] of metaRep.assocBindings) {
+              const k = `${e.head}.${assocName}`;
+              const l = idx.assocCands.get(k) ?? [];
+              l.push({ entity: e, binding });
+              idx.assocCands.set(k, l);
+            }
+          }
           for (const [mName, slot] of entry.slots) {
             if (slot.kind !== "own" || slot.providerFn === null) continue;
             const fn = settledTable.runtime.fnByKey.get(slot.providerFn);
             if (fn === undefined) continue;
             const prov: ImplProvider = { entity: e, fn, viaDefault: false, providerFn: slot.providerFn };
             pushP(idx.memberCands, `${e.head}.${mName}`, prov);
+            if (entry.reportedReason === "parse") {
+              pushP(idx.memberAll, mName, prov);
+            }
           }
         }
         continue;
