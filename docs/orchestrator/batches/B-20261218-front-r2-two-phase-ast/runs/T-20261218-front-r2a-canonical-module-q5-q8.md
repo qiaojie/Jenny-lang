@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261218-front-r2-two-phase-ast
-- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：bce7360c
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 5 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 19h7m（Agent 14h8m + 测试 4h59m）；消耗：agy 9.21M · claude 30.84M ($46.35)
+- 工作分支：orch/T-20261218-front-r2a-canonical-module-q5-q8；最新提交：c7e56312
+- 当前阶段：MERGED（已并入 develop）；返工 5 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 19h18m（Agent 14h18m + 测试 4h59m）；消耗：agy 9.21M · claude 33.11M ($48.00)
 
 ## 状态迁移
 
@@ -48,6 +48,7 @@
 | 2026-12-19 14:01:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261218-front-r2a-canonical-module-q5-q8 |
 | 2026-12-19 15:00:19 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q6.md |
 | 2026-12-19 15:56:34 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q6：选 B，续跑（→ ACCEPTING）；同意按 B 直接收尾：R2a 零健全性缺陷且 819 格全绿，将两处公开 trait 默认 == / 仅 trait 实参私有边角正式登记台账，连同 D528/D529/G-66 统一交由紧随其后的手动单 T-20261219-front-r2a-post-provider-debt-design 从结构上根治 |
+| 2026-12-19 16:07:28 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（f36517c8，未推送） |
 
 ## 主控实测
 
@@ -91,6 +92,15 @@
 - 按核对补充 #7 在 develop 基线导出副本实测 impl Debug for W<K> 跨包报 E0515（rc=1），确认与 impl Eq for W<K> 同属本单剥离 .jn 私有 impl 引入的同类回退，已同源通过 externalView.hiddenExplicitDebugDeclKeys + decl_index.ts 一并根治并锁入 canonical_module_tests #34 ⑥
 - 全仓 5 目录（library/compiler/docs/benchmarks/formal，1605 对配对文件）仅 E0801-N14 与 E0801-P4 在 .jn 单侧写 @operator("==") 且均为私有类型豁免，主控 impact_scan 预测外变更 0；台账 D350/D513/D515/D524 已追加返工 5 轨迹，关闭留待独立验收
 - 提供者多处推算结构债按决策 Q5 说明未在本单扩改，留给手动单 T-20261219-front-r2a-post-provider-debt-design
+- D530（本单引入，按 Q6=B 放行）：公开 trait 默认体带 ==、.jn 写 impl Df for W<K> {}（K 私有）时，下游比较 W<i64> 零诊断，基线报 E0339 或 E0515。放行后双端按逐字段比较执行，未见错误结果。
+- D531（按 Q6=B 放行）：对外类型只有 trait 实参私有时，== 只写在 .jn 不报 E0115。V35 把有 IO 的 == 用在循环 invariant 里，基线报 E0801，现在零诊断，这一格是本单引入；V36 下游比较两个相同的值得到假，V12 零诊断，这两格与基线相同。
+- D531 涉及规范文字冲突：R05 §1 写“目标类型或 Trait 实参”含私有类型即豁免，与 R03 §1.2 的唯一 == 提供者要求不一致，须在手动单里一并改正。
+- 手动单 T-20261219-front-r2a-post-provider-debt-design 的交接文件只写了 D521～D527 和 G-66，没有 D528～D531。验收线无权修改该文件，已在 docs/plan/todo.md 新增一行待办。
+- D530、D531 的修法只在临时副本试过：专项套件 34/34、相关 57 格不符 0，没有跑全量回归。
+- 用户所说的 819 格全绿不含上一轮新增的 37 格 V 组探针；其中 10 格当时不符，本轮已改标为 D530（6 格）和 D531（4 格）。
+- 撤回变异 N1（对外类型只认本模块蓝图）下专项套件仍全绿，属漏测；探针 V15 能抓到，建议随手动单纳入常驻回归。
+- D495 探针 K04、V8、V11 的期望已由“已登记”改为真实结果，以后退化会直接变红。
+- 仍开放且不阻塞本单：D521～D523、D525～D529、G-66。formal_check 未跑（未触及触发路径）。
 
 ## 流程摩擦
 

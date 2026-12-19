@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 独立验收与对齐基准（进度 5/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -296,6 +296,18 @@
 - **做了什么**：用户拍板选择 B（resume）：同意按 B 直接收尾：R2a 零健全性缺陷且 819 格全绿，将两处公开 trait 默认 == / 仅 trait 实参私有边角正式登记台账，连同 D528/D529/G-66 统一交由紧随其后的手动单 T-20261219-front-r2a-post-provider-debt-design 从结构上根治。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q6.md](decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q6.md)
+
+#### 步骤 38：独立返工复核（PASS_WITH_NOTES）（2026-12-19 16:07:21 +09:00）
+
+- **做了什么**：R2a 已验收，可以合入。剩下的两处漏报已按你的选择登记为 D530 和 D531，都不是内存或类型缺陷；手动单做完之前，这类程序会被放行，其中一部分在改动前会报错。手动单的交接文件目前只写到 D527，开单时请把 D528～D531 补进去，我已在 todo.md 加了提醒。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m34s · 测试耗时 0s · Token 2.27M（in 1.2k / out 15.2k / think 1.7k / cache 2.17M） · $1.65 · 13 轮
+- **相关产出**：提交 `c7e56312` · [docs/tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp](../../../tests/2026-12-17_d495_fn_type_impl_overlap_acceptance_probes/cases.jnp) · [docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp](../../../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp) · [docs/tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md](../../../tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
+
+#### 步骤 39：合入本地 develop 并关闭（2026-12-19 16:07:24 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f36517c8，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f36517c8`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -303,11 +315,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 19h7m（Agent 14h8m + 测试 4h59m）
-- **累计 Token 与费用**：agy 9.21M · claude 30.84M ($46.35)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 19h18m（Agent 14h18m + 测试 4h59m）
+- **累计 Token 与费用**：agy 9.21M · claude 33.11M ($48.00)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
-- **需你留意的任务事项（共 26 项）**：
+- **需你留意的任务事项（共 35 项）**：
   - 触及敏感入口 compiler/src/check_file.ts（E16X_FULL_TRIGGERS），已实跑 spec_corpus --cross-check（3663×5 遍 + 16 条 CLI 抽检差异 0），提醒独立验收按 SOP 复核。
   - 顺手根治 3 处同源小问题：drop_eff.ts 跳过 InlineBuf 常量容量实参 N 消除 E0515-P50.jn 的 E0204-dropeff 能力跳过；CanonicalModule 正确继承 .jni pub 修饰符与合并函数声明后，既有 E0108 漏报（h05_inv_pub）与 E0801 漏报（H07_jn_spec_paired_callee）现被正常检出。
   - docs/ledger/compiler.md 中 D513 与 D515 已更新为“待验收”并追加根本解决轨迹，待独立验收确认关闭。
@@ -334,6 +346,15 @@
   - 按核对补充 #7 在 develop 基线导出副本实测 impl Debug for W<K> 跨包报 E0515（rc=1），确认与 impl Eq for W<K> 同属本单剥离 .jn 私有 impl 引入的同类回退，已同源通过 externalView.hiddenExplicitDebugDeclKeys + decl_index.ts 一并根治并锁入 canonical_module_tests #34 ⑥
   - 全仓 5 目录（library/compiler/docs/benchmarks/formal，1605 对配对文件）仅 E0801-N14 与 E0801-P4 在 .jn 单侧写 @operator("==") 且均为私有类型豁免，主控 impact_scan 预测外变更 0；台账 D350/D513/D515/D524 已追加返工 5 轨迹，关闭留待独立验收
   - 提供者多处推算结构债按决策 Q5 说明未在本单扩改，留给手动单 T-20261219-front-r2a-post-provider-debt-design
+  - D530（本单引入，按 Q6=B 放行）：公开 trait 默认体带 ==、.jn 写 impl Df for W<K> {}（K 私有）时，下游比较 W<i64> 零诊断，基线报 E0339 或 E0515。放行后双端按逐字段比较执行，未见错误结果。
+  - D531（按 Q6=B 放行）：对外类型只有 trait 实参私有时，== 只写在 .jn 不报 E0115。V35 把有 IO 的 == 用在循环 invariant 里，基线报 E0801，现在零诊断，这一格是本单引入；V36 下游比较两个相同的值得到假，V12 零诊断，这两格与基线相同。
+  - D531 涉及规范文字冲突：R05 §1 写“目标类型或 Trait 实参”含私有类型即豁免，与 R03 §1.2 的唯一 == 提供者要求不一致，须在手动单里一并改正。
+  - 手动单 T-20261219-front-r2a-post-provider-debt-design 的交接文件只写了 D521～D527 和 G-66，没有 D528～D531。验收线无权修改该文件，已在 docs/plan/todo.md 新增一行待办。
+  - D530、D531 的修法只在临时副本试过：专项套件 34/34、相关 57 格不符 0，没有跑全量回归。
+  - 用户所说的 819 格全绿不含上一轮新增的 37 格 V 组探针；其中 10 格当时不符，本轮已改标为 D530（6 格）和 D531（4 格）。
+  - 撤回变异 N1（对外类型只认本模块蓝图）下专项套件仍全绿，属漏测；探针 V15 能抓到，建议随手动单纳入常驻回归。
+  - D495 探针 K04、V8、V11 的期望已由“已登记”改为真实结果，以后退化会直接变红。
+  - 仍开放且不阻塞本单：D521～D523、D525～D529、G-66。formal_check 未跑（未触及触发路径）。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 写 Q8 时只说“实现对外可见 Trait 的 impl Trait for T”，没有带上总计划和 R0 日志里“对 .jni 中声明的对外可见类型”这一限定，导致设计卡把范围扩大到内建和外部类型；已转 NEED_HUMAN 裁定。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提示词允许在 /tmp 自建目录跑探针并要求用完删除，但一条含批量删除的探针命令被权限模式拒绝；改为只新增子目录后重跑成功，最后单独删除了该临时目录。
