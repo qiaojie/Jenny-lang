@@ -2493,8 +2493,8 @@ export class JsGen {
     }
     for (const m of d.members) {
       if (m.kind === "AssocTypeBinding") {
-        // 关闭 D421：向 jrt 注册运行期关联类型绑定，复用 implMeta（tps/pat/tpPos）与现有 selectDef/implDictsOf 匹配路径
-        const traitKey = d.forType !== null ? nomName(d.target) : null;
+        // 关闭 D421 / D526：向 jrt 注册运行期关联类型绑定，traitKey 统一采用稳定 traitDeclKey
+        const traitKey = d.forType !== null ? (dTraitKey ?? nomName(d.target)) : null;
         const implMeta = `{tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, id: ${JSON.stringify(ie.id)}}`;
         const st = this.site(m.span);
         const savedBoundary = this.pushFreshFnBoundary();
@@ -7292,7 +7292,11 @@ export class JsGen {
           if (headTpIdx >= 0) {
             let expr = `__td${headTpIdx}`;
             for (let i = 1; i < r.path.length; i++) {
-              const traitKey = i === 1 ? (r.projTrait ?? null) : null;
+              const rawTraitKey = i === 1 ? (r.projTrait ?? null) : null;
+              const traitKey =
+                rawTraitKey !== null && !rawTraitKey.includes(":") && this.traits.has(rawTraitKey)
+                  ? (this.declKeys.get(this.traits.get(rawTraitKey)!) ?? rawTraitKey)
+                  : rawTraitKey;
               expr = `rt.dictOfAssoc(${expr}, ${JSON.stringify(r.path[i]!)}, ${JSON.stringify(traitKey)}, ${st})`;
             }
             if (allowed !== null) expr = `rt.withAllowed(${expr}, ${JSON.stringify(allowed)})`;
