@@ -65,6 +65,18 @@
       "task_id": "T-20261218-front-r2a-canonical-module-q5-q8",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-18T19:04:18.482Z"
+    },
+    {
+      "seed": 375481010,
+      "task_id": "T-20261218-front-r2a-canonical-module-q5-q8",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-19T05:06:27.905Z"
+    },
+    {
+      "seed": 375481011,
+      "task_id": "T-20261218-front-r2a-canonical-module-q5-q8",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-19T05:07:27.477Z"
     }
   ]
 }
