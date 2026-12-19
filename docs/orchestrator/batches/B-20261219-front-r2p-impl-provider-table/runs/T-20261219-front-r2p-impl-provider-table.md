@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261219-front-r2p-impl-provider-table
-- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：62ac57a3
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h55m（Agent 2h39m + 测试 1h15m）；消耗：agy 2.27M · claude 1.38M ($2.77)
+- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：07d8d42a
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h43m（Agent 3h24m + 测试 1h19m）；消耗：agy 2.27M · claude 6.33M ($9.22)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-12-19 21:17:13 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；继续跑 |
 | 2026-12-19 21:24:56 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e2a88da5 |
 | 2026-12-19 21:37:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261219-front-r2p-impl-provider-table |
+| 2026-12-19 22:25:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 
 ## 主控实测
 
@@ -27,7 +28,13 @@
 - verify：通过 @08965a99（第 5 次，1030.1s；regress 52/52）
 - 预检分步耗时：preflight 17s · regress 11m44s · regress --catalog 0s；合计 12m1s
 - preflight：退出码 0；regress 52/52；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full --fast） 2m11s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 53s · fuzz --gc-fault 31s；合计 3m39s
+- regress --full --fast：52/52（全量复用 PREFLIGHT 在 62ac57a3 上的实测；E16x --full --fast 本次实跑通过）
+- patch_census：| 合计 | 108 | 45 | 7 | 212（-1） | 171（-2） | 41（+1） | 13 |
+- impact_scan：可比 7368 个，预测外 0 处
+- fuzz：种子 190116001，健全性缺陷 0/0
+- fuzz_gc_fault：种子 190116002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 

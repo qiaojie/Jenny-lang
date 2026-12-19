@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261219-front-r2p-impl-provider-table | agy 调用超时（7200 秒（含宽限 30m 无操作））：阶段 IMPLEMENTING 里 agy 超过 7200 秒（含宽限 30m 无操作）仍未返回，已 | 中 | 已处理 | [issues/T-20261219-front-r2p-impl-provider-table.md](issues/T-20261219-front-r2p-impl-provider-table.md) | — |
+| P02 | T-20261219-front-r2p-impl-provider-table | 验收线退回（含健全性缺陷 1 个，自主返工）：【健全性】sema/impl_providers.ts#typeTreeContainsUserEq 的去重键恢复 | 高 | 待处理 | [issues/T-20261219-front-r2p-impl-provider-table.md](issues/T-20261219-front-r2p-impl-provider-table.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -87,6 +88,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261219-front-r2p-impl-provider-table。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12m1s
 - **相关产出**：提交 `62ac57a3`
+
+#### 步骤 7：独立验收（REWORK）（2026-12-19 22:25:42 +09:00）
+
+- **做了什么**：这一单的主体做对了，但形式化验证会把一个实际不成立的结论判为“通过”，而改动前会老实说“不支持”，所以必须退回修。原因已经找到并在临时副本验证过，改动很小，可以自动返工；顺带补一处没按新条文实现的地方和两组缺失的测试。另外有一个规范矛盾（G-67）要你裁定：蓝图里列了方法但没写函数体、只有同名固有方法、trait 又没有默认实现时，一处条文说接受，另一处说报错。它不耽误返工，裁定前保持现状（报错）。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 44m45s · 测试耗时 3m40s · Token 4.94M（in 4.2k / out 70.5k / think 20.9k / cache 4.38M） · $6.45 · 73 轮
+- **相关产出**：提交 `07d8d42a` · [docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance.md](../../../tests/2026-12-19_front_r2p_impl_provider_table_acceptance.md) · [docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/cases.jnp](../../../tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/cases.jnp) · [docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/fv.jnp](../../../tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/fv.jnp) · [docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/run_fv.mjs](../../../tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/run_fv.mjs) · [docs/handoff/T-20261219-front-r2p-impl-provider-table.md](../../../handoff/T-20261219-front-r2p-impl-provider-table.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,9 +101,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h55m（Agent 2h39m + 测试 1h15m）
-- **累计 Token 与费用**：agy 2.27M · claude 1.38M ($2.77)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 4h43m（Agent 3h24m + 测试 1h19m）
+- **累计 Token 与费用**：agy 2.27M · claude 6.33M ($9.22)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)
 - **需你留意的任务事项（共 6 项）**：
   - fv 单元测试第 13 项已随 P4 拍板同步更新断言（检查器视图与 fv 保守视图一致纳入显式 Eq）。
