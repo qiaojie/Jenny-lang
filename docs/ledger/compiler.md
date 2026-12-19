@@ -67,7 +67,7 @@
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
-| [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 待验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
+| [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 已验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
 | [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-1-slice-str-contract-cli`（已修，待独立验收） |
 | [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
 | [**D365**](#d365) | 类型集泛型形参 `<T: A \| B>` 上所有候选均含同名可见同型字段时，赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 误报 `E0339`，与表达式位 `v.x` / `v?.x` / `inc(mut v.x)` 零诊断不对称 | `T-20261202-s2-8-3-next04-cross-sync` 第 0 步 `G-46` 触点实测（基线 `53701647` 复现） | verify/decl_check/check.ts（`AssignStmt`）+ call_sig.ts（`lvalueType`） | 🟡 Minor | 开放 | 待排期（基线既有，不改编译器源码的 `S2.8-3` 不纳入） |
@@ -170,9 +170,9 @@
 | [**D510**](#d510) | 常量泛型实参为负数（`Bx<-4>`）时 C99 报 `MONO_UNRESOLVED_CONST_ARG`；`check` 零诊断，`jrt` 正常 | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cneg_inst`、`Y_cneg_single`、`Y_cneg_bare`、`Y_cneg_expected`、`B_cneg_ok`（基线既有） | backend/lower/mono.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D511**](#d511) | 布尔常量泛型（`struct Bx<const N: bool>`）支持不全：`val b: Bx<true> = Bx<true> { … }` 与返回位误报 `E0345`；关联函数调用 `check` 零诊断而 C99 报 `UNKNOWN_STATIC_CALL` | `T-20261216-d494-alias-head-args` 第 2 次返工复核探针 `Y_cbool_inst`、`Y_cbool_expected`、`Y_cbool_single`、`Y_cbool_bare`、`B_cbool_ok`（基线既有） | verify/decl_check（类型相等）、backend/c99（关联函数查找） | 🟡 Minor | 开放 | 待排期 |
 | [**D512**](#d512) | `jrt` 运行期选 `impl` 时不区分只读切片与可变切片、也不比较 `dyn` 目标：`impl W<fn([]i64) -> i64>` 与 `impl W<fn(mut []i64) -> i64>`、`impl W<heap dyn A>` 与 `impl W<heap dyn B>` 同时存在时，`check` 零诊断而 `jrt` 静默调到写在前面的那个；C99 正常 | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K01`、`K02`、`K03`（基线既有） | compiler/runtime/jrt.ts（`matchRPat`）、backend/js/gen.ts（`rpatCode`） | 🔴 Major | 已验收 | `T-20261218-d512-jrt-rpat-slice-dyn` |
-| [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts、module/canonical_merge.ts | 🟡 Minor | 待验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
+| [**D513**](#d513) | `.jni` / `.jn` 的 `impl` 配对键按源码文字比较类型名：`.jni` 写 `impl W<m.S1>`、`.jn` 写成员导入的 `impl W<S1>` 时配不上，`run` 报 `E0104` | `T-20261216-d495-fn-type-impl-overlap` 独立验收探针 `K04`（基线既有） | frontend/surface_ast.ts（`implEntityKey`）、verify/syntax_checker.ts、module/canonical_merge.ts | 🟡 Minor | 已验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
 | [**D514**](#d514) | 蓝图契约查键不认函数类型：`.jni` 里 `impl W<fn(i64) -> i64>` 与 `impl W<fn(bool) -> i64>` 的同名方法各写 `requires` 时，两份契约共用一个键、后写的盖掉先写的；`check` 零诊断，双后端都按别人的契约检查，违约调用静默通过 | `T-20261216-d495-fn-type-impl-overlap` 返工复核探针 `Q15`、`Q18`（基线既有）；`Q01`、`Q02`、`Q17` 经该单放行后同样命中 | sema/type_subst.ts（`blueprintImplTargetKey`） | 🔴 Major | 已验收 | `T-20261216-d495-fn-type-impl-overlap`（Q1 选 A 并入，自检通过，待独立验收） |
-| [**D515**](#d515) | `.jni` 只要带解析期警告（如 `W0304`），从 `.jn` 入口检查时就整个跳过蓝图一侧：契约里的类型错误 `check` 不报，带契约的正确程序在 C99 上报 `MISSING_EXPR_TYPE` | `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核探针 `V8`、`V11`（基线既有） | check_file.ts（配对侧检查的放行条件） | 🟡 Minor | 待验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
+| [**D515**](#d515) | `.jni` 只要带解析期警告（如 `W0304`），从 `.jn` 入口检查时就整个跳过蓝图一侧：契约里的类型错误 `check` 不报，带契约的正确程序在 C99 上报 `MISSING_EXPR_TYPE` | `T-20261216-d495-fn-type-impl-overlap` 返工 2 复核探针 `V8`、`V11`（基线既有） | check_file.ts（配对侧检查的放行条件） | 🟡 Minor | 已验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
 | [**D516**](#d516) | Trait 契约里引用的模块常量（`requires a <= LIM`），若 `impl` 侧恰有同名的常量形参或值形参，双后端都取成形参的值：违约调用静默通过，或合法调用被拦；`check` 零诊断 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `F01`～`F03`、`B01`（基线既有） | backend/js/gen.ts、backend/c99/emit_expr.ts（标识符求值） | 🔴 Major | 已验收 | `T-20261218-d516-trait-contract-const-shadow` |
 | [**D517**](#d517) | `trait Tr<const N: isize>` 的默认方法没有被 `impl Tr<5> for S {}` 覆写时，契约和函数体里的 `N` 都没有代换成 `5`：`check` 零诊断，双后端不可执行 | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A06`、`A07`、`A36`（基线既有） | Trait 默认体织入（backend/js/gen.ts、backend/lower/mono.ts） | 🟡 Minor | 开放 | 待排期 |
 | [**D518**](#d518) | Trait 方法的泛型形参在 `impl` 侧改名且出现在值形参类型里时（`fn f<T>(self, t: T)` 对 `fn f<U>(self, u: U)`；`[A]u8` 对 `[B]u8`），误报 `E0511` | `T-20261216-d496-trait-const-param-rebind` 验收探针 `A35`、`A40`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🟡 Minor | 已拍板 | 已排单 `B-20261218-const-generic-and-jrt32` |
@@ -181,12 +181,14 @@
 | [**D521**](#d521) | 固有 `impl` 里写 `type It = i64` 并在方法签名用 `Self.It` 时，`check` 零诊断、`jrt` 正常，C99 报 `ASSOC_PROJ_UNRESOLVED`“无法解析具体关联类型投影 `P.It`” | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `A03`、`A07`（基线既有） | backend/c99（固有 `impl` 关联类型投影归一） | 🟡 Minor | 开放 | 待排期 |
 | [**D522**](#d522) | `.jni` 的 `impl Trait for T` 显式列出一个有默认体的方法、`.jn` 不写函数体时，`check` 零诊断，但调用该方法 `jrt` 报 `unrunnable`“外部蓝图方法无实现体”，C99 报 `BUILTIN_METHOD_UNSUPPORTED` | `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收探针 `C04`、`C08`（基线既有） | Trait 默认体织入（无体方法声明挡住默认体） | 🟡 Minor | 开放 | 待排期 |
 | [**D523**](#d523) | `impl` 方法的错误域与 trait 声明不同（trait 写 `-> i64`，`impl` 写 `-> i64!Er`）时 `check` 零诊断，经 trait 约束调用时 `jrt` 报 `illtyped` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `M02`、`M03`、`L08`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat`） | 🔴 Major | 开放 | 待排期 |
-| [**D524**](#d524) | 下游模块能直接调用 `.jn` 里没写 `pub` 的固有方法和关联函数，`check` 零诊断且双后端可运行 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `K04`、`N03`（基线既有） | 成员查找（未按声明模块过滤私有成员） | 🟡 Minor | 待验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
+| [**D524**](#d524) | 下游模块能直接调用 `.jn` 里没写 `pub` 的固有方法和关联函数，`check` 零诊断且双后端可运行 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工复核探针 `K04`、`N03`（基线既有） | 成员查找（未按声明模块过滤私有成员） | 🟡 Minor | 已验收 | `T-20261218-front-r2a-canonical-module-q5-q8` |
 | [**D525**](#d525) | 跨模块 `@verify` 函数调用配对依赖模块的 `pub fn` 时，`check` 零诊断，但 `jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数的模块索引记录” | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 核对补充 #9 实测（`develop` 基线既有） | check_file.ts（`prepareCheckedCoreProgram` 对依赖重复 `runFrontendCore` 生成新 `FnDecl` 对象，与 `fv/call_graph.ts` `fnByDecl` 对象身份脱节） | 🟡 Minor | 开放 | 待排期 |
 | [**D526**](#d526) | 两个包各有同名 trait、各自的 `impl` 为同一类型绑定关联类型时，C99 报 `ASSOC_PROJ_UNRESOLVED` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核探针 `T22`、`T51`（基线既有） | C99 关联类型投影查找（据现象判断） | 🟡 Minor | 开放 | 待排期 |
 | [**D527**](#d527) | 空块 `impl G for W<i64> {}` 由泛型固有方法 `impl<T> W<T> { fn get(self) -> T }` 满足时，误报 `E0511` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核探针 `T31`、`T46`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat` 及其调用处） | 🟡 Minor | 开放 | 待排期（与 `D223`、`D518` 同函数） |
 | [**D528**](#d528) | 依赖包的类型没有自定义 `==` 时，下游经自己的 trait（默认体带 `@operator("==")`）给它盖章，依赖包内部的比较也改用下游的实现 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V23`（基线既有） | 口径待定；backend/lower/mono.ts、runtime/jrt.ts 的 `==` 选择 | 🟡 Minor | 开放 | 建议并入 `T-20261219-front-r2a-post-provider-debt-design` |
 | [**D529**](#d529) | `impl Eq for W<K>` 写在依赖包的另一个模块、下游未导入该模块时，下游比较 `W<i64>` 不报 `E0339` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V05`（基线既有） | verify/decl_check/decl_index.ts（显式 `Eq` 类型头的收集范围） | 🟡 Minor | 开放 | 建议并入 `T-20261219-front-r2a-post-provider-debt-design` |
+| [**D530**](#d530) | 公开 trait 默认体带 `@operator("==")`、`.jn` 写 `impl Df for W<K> {}`（`K` 私有）时，下游比较 `W<i64>` 漏报 `E0339` / `E0515` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V02`、`V04`、`V07`、`V31`～`V33`（该单引入） | module/canonical_merge.ts（`recordHiddenExplicitImpl`） | 🟡 Minor | 开放 | `T-20261219-front-r2a-post-provider-debt-design`（用户决策 Q6=B） |
+| [**D531**](#d531) | 目标是对外类型、只有 trait 实参是 `.jn` 私有类型时，`@operator("==")` 只写在 `.jn` 不报 `E0115`，`R05 §1` 豁免与 `R03 §1.2` 冲突 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V12`、`V13`、`V35`、`V36`（`V35` 漏报 `E0801` 为该单引入） | frontend/blueprint_signature.ts、module/canonical_merge.ts、`R05 §1`、`R15` | 🟡 Minor | 开放 | `T-20261219-front-r2a-post-provider-debt-design`（用户决策 Q6=B） |
 
 ## 条目详情
 
@@ -936,6 +938,7 @@
   - → **返工 4 清除跨包私有 `==` 残留，已修待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：`mono.ts` 向 `recordDerivedTrait` 透传 `callerModKey` 并将模块私有固有算符隔离至 `|priv|<modKey>` 槽不污染 `baseOpKey`，`c99/emit_decl.ts` 的 `tryFindMonoOperator`/`ensureEqFn` 按调用方模块键过滤跨包私有 `==`，`runtime/jrt.ts#eq` 与 `builtin("eq")` 透传 `recHint` 至外层结构/枚举/视图/元组字段递归；`T47`/`T15` 及同程序内外并存双端通过并锁入 `canonical_module_tests.ts` #30，导出副本撤回变异 `M-Eq-Mono`/`M-Eq-Jrt` 击杀，关闭与严重等级留待独立验收与用户定）
   - → 复核：点名格已修，但修法引入回退，不关闭（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 复核，报告 [`rework4`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework4.md)）：`T15`、`T47` 双端通过；但类型自己的私有 `==` 经别的包的 `T: Eq` 泛型比较时不再生效（`U42`、`U43` 零诊断后 `jrt` 报 `illtyped`，基线正确），两个包都比较同一外层类型时 C99 串值（`U31`、`U33`）。私有 `==` 跨包是否有效待用户裁定。复现：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=U`
   - → **返工 5 按决策 Q5 = A 做减法并彻底消除 H3/H4，已修待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：对外可见名义类型的 2 参 `@operator("==")`（固有 `impl` 与 `.jn` 私有 Trait 两路径）与 `impl Eq` 同等纳入 Q8 `E0115` 并同步 `R03`/`R05`/`R15`；删除 `mono.ts`/`c99/emit_decl.ts`/`runtime/jrt.ts` 对 `==` 与派生 `Eq` 的按调用方包过滤及 `::pkg@` 缓存拆分，完整保留普通方法与非 `==` 算符的 Q3 = A 语义；`U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47` 7 格 H3 双端全通，`T15`/`T47`/`U01`–`U04`/`U08`/`U29`/`U31`–`U36`/`U44`–`U46`/`U48`/`U50`/`U51` 共 20 格按 Q5 = A 精准报 `E0115`（`U44`/`U46` 报 `E0115,E0339`），锁入 `canonical_module_tests.ts` #30/#33，导出副本 7/7 撤回变异击杀；关闭留待独立验收）
+  - → **已验收（根本，报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）**（2026-12-19 `claude-acceptance`）
 
 ### D351
 
@@ -2445,6 +2448,7 @@
   - → **返工 3 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1`：Q3 = A 单一提供者判定与双后端按已解析 `impl` 派发落地后，重放 D495 141 格探针仍 0 不符，主控 `verify` 52/52 全绿）
   - → **返工 4 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：主控 `verify` 52/52 全绿，重放 D495 141 格探针仍 0 不符）
   - → **返工 5 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：主控 `verify` 52/52 全绿，重放 D495 141 格探针仍 0 不符）
+  - → **已验收（根本，报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）**（2026-12-19 `claude-acceptance`）
 
 ### D514
 
@@ -2479,6 +2483,7 @@
   - → **返工 3 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1`：重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿，主控 `verify` 52/52 全绿）
   - → **返工 4 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：主控 `verify` 52/52 全绿，重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿）
   - → **返工 5 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：主控 `verify` 52/52 全绿，重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿）
+  - → **已验收（根本，报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）**（2026-12-19 `claude-acceptance`）
 
 ### D516
 
@@ -2604,6 +2609,7 @@
   - → **返工 3 消除 H1 并复验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1`：在保持 `K04`/`N03`/`R07`/`R09`/`R50`/`R51`/`X05` 全部报 `E0339` 且 `W<u8>.hid()` 不扩大可见范围的前提下，落地 Q3 = A 单一提供者判定与双后端按 `impl` 派发彻底消除 H1；主控 `verify` 52/52 全绿，跨包 5/5 + 200 格 199/200 除预期 `R04` 外 0 不符）
   - → **返工 4 消除 H2 并复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：放开 `samePkgInherentFilesFor` 至非本模块有包全集彻底消除 H2 同时不破 `K04`/`N03`/`X05` 报 `E0339`；主控 `verify` 52/52 全绿，241 格 + 跨包 5 格全部 0 不符）
   - → **返工 5 落地 Q5 = A 与 `R03 IT-8` 修复并复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：保持 `K04`/`N03`/`X05` 报 `E0339` 不退化，同步为 `externalView` 仅收 Q8 豁免目标的 `hiddenExplicitEqDeclKeys`/`hiddenExplicitDebugDeclKeys` 修复 `W<K>` 下游 `R03 IT-8` 回退；主控 `verify` 52/52 全绿，291 格中除 Q5 = A 预期 20 格外 271 格 0 不符，跨包 5/5 全通）
+  - → **已验收（根本，报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）**（2026-12-19 `claude-acceptance`）
 
 ### D525
 
@@ -2656,6 +2662,7 @@
 - **修法 / 关闭条件**：先定口径：禁止下游经 trait 给外部类型提供 `==`，或允许但只在下游生效；定后 `V23` 按口径更新期望并符合
 - **状态轨迹**：
   - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现，基线既有）
+  - → 按用户决策 Q6=B 交 `T-20261219-front-r2a-post-provider-debt-design` 处理，仍开放（2026-12-19 `claude-acceptance`）
 
 ### D529
 
@@ -2669,6 +2676,33 @@
 - **修法 / 关闭条件**：显式 `Eq` 的存在性按类型所在包汇总，不依赖下游导入哪些模块；`V05` 报 `E0339` 后关闭
 - **状态轨迹**：
   - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现，基线既有）
+  - → 按用户决策 Q6=B 交 `T-20261219-front-r2a-post-provider-debt-design` 处理，仍开放（2026-12-19 `claude-acceptance`）
+
+### D530
+
+> **公开 trait 提供的 `==` 没有进入对外视图的显式 `Eq` 标记**
+
+- **来源**：[`2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md`](../tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md) §3.1，探针 `V02`、`V04`、`V07`、`V31`～`V33`；merge-base `aab29a0a` 基线副本报 `E0339`（`V32` 报 `E0515`），属该单引入的回退
+- **归属**：`module/canonical_merge.ts#recordHiddenExplicitImpl` 只认 `.jn` 私有 trait 的 `==` 或 `impl` 块里直接带 `@operator("==")` 的方法，没有查公开 trait 的声明
+- **运行违例**：否（漏拒绝；双端按逐字段比较执行，未见错误结果）
+- **现象**：`bx.jni` 有 `pub struct W<T>` 和默认体带 `@operator("==")` 的 `pub trait Df`，`bx.jn` 写 `struct K` 与 `impl Df for W<K> {}`。按 `R03 §1.5 IT-8`，`W` 的全部实例都不再自动合成 `Eq` 和 `Hash`，下游比较 `W<i64>` 却零诊断。trait 在另一个模块、同包另一模块比较、作 `T: Eq` / `T: Hash` 实参时相同；单模块写法（`V34`）正确报错
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=V02,V04,V07,V31,V32,V33 --verbose`
+- **修法 / 关闭条件**：标记收集时查全部蓝图里 trait 声明的 2 参 `==`。已在临时副本与 `D531` 一起试改：专项套件 34/34、相关 57 格不符 0，未跑全量回归。`V02`、`V04`、`V07`、`V31`、`V33` 报 `E0339`，`V32` 报 `E0515`，并进常驻回归后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现；用户决策 Q6=B 同意登记后交 `T-20261219-front-r2a-post-provider-debt-design`，收尾报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）
+
+### D531
+
+> **只有 trait 实参含私有类型时，对外类型的 `==` 仍可藏在 `.jn`**
+
+- **来源**：[`2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md`](../tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md) §3.2，探针 `V12`、`V13`、`V35`、`V36`。merge-base `aab29a0a` 基线副本上 `V35` 报 `E0801`，该单之后零诊断；`V12`、`V36` 基线相同
+- **归属**：`frontend/blueprint_signature.ts` 的 Q8 判定与 `module/canonical_merge.ts` 的标记收集条件；`R05 §1` 与 `R15` 的 `E0115` 行
+- **运行违例**：否（规约纯度漏检与值不一致，未见内存或类型后果）
+- **现象**：`.jni` 有 `pub struct P` 和默认体带 `==` 的 `pub trait Tx<X>`，`.jn` 写 `struct K` 与 `impl Tx<K> for P {}`，不报 `E0115`。下游检查器按逐字段相等处理，双后端却执行 `Tx` 的 `==`：`V35` 的 `==` 有 `IO`，用在循环 `invariant` 里不报 `E0801`；`V36` 比较两个相同的值得到假。决策 Q5 只豁免目标含私有类型，`R05 §1` 却写“目标类型或 Trait 实参”含私有类型都豁免，与 `R03 §1.2` 的唯一提供者要求冲突。`V13`（私有 trait 带私有实参）能报 `E0115`，但多报一个 `E0339`
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=V12,V13,V35,V36 --verbose`
+- **修法 / 关闭条件**：提供 2 参 `==` 且目标为对外可见名义类型时，仅 trait 实参含私有类型不豁免；标记只在目标含私有类型时收集；同步 `R05 §1` 与 `R15`。试改结果见 `D530`。四格都只报 `E0115` 并进常驻回归后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现；用户决策 Q6=B 同意登记后交 `T-20261219-front-r2a-post-provider-debt-design`，收尾报告 2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md）
 
 ## 临时措施
 

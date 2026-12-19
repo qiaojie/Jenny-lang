@@ -5370,7 +5370,7 @@ module app.main
 import d.bx.{W, f}
 fn main() { assert(f() == 1)
   assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V02 | E0339 | IT-8：蓝图公开 trait 默认体带 ==，.jn 空块 impl Df for W<K>
+=== V02 | known:D530 | IT-8：蓝图公开 trait 默认体带 ==，.jn 空块 impl Df for W<K>
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5406,7 +5406,7 @@ module app.main
 import d.bx.{W, f}
 fn main() { assert(f() == 1)
   assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V04 | E0339 | IT-8：同 V02，.jn 的 impl 块写出方法体（不重写 @operator）
+=== V04 | known:D530 | IT-8：同 V02，.jn 的 impl 块写出方法体（不重写 @operator）
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5424,7 +5424,7 @@ module app.main
 import d.bx.{W, f}
 fn main() { assert(f() == 1)
   assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V05 | known:观察 | IT-8：盖章在依赖的另一个配对模块 c3，app 不导入 c3
+=== V05 | known:D529 | IT-8：盖章在依赖的另一个配对模块 c3，app 不导入 c3
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5481,7 +5481,7 @@ import d.bx.{W, f}
 import d.c3.{g}
 fn main() { assert(f() + g() == 2)
   assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V07 | E0339 | IT-8：另一模块 c2 的公开 trait 带 ==，bx.jn 空块 impl c2.Df for W<K>
+=== V07 | known:D530 | IT-8：另一模块 c2 的公开 trait 带 ==，bx.jn 空块 impl c2.Df for W<K>
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5576,7 +5576,7 @@ import d.bx.{W, f}
 fn main() { val a: W<i64> = W<i64> { v: 1 }
   val b: W<i64> = a.clone()
   assert(b.v == 1) }
-=== V12 | E0115 | Q5：公开 trait Tx<X> 默认体带 ==，.jn 写 impl Tx<K> for P {}（目标对外、仅实参私有）
+=== V12 | known:D531 | Q5：公开 trait Tx<X> 默认体带 ==，.jn 写 impl Tx<K> for P {}（目标对外、仅实参私有）
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5595,7 +5595,7 @@ import d.bx.{P, inner}
 fn main() { val a: P = P { id: 1, c: 1 }
   val b: P = P { id: 1, c: 2 }
   assert(inner(a, b) == (a == b)) }
-=== V13 | E0115 | Q5：私有 trait 带私有实参，impl Pv<K> for P {}
+=== V13 | known:D531 | Q5：私有 trait 带私有实参，impl Pv<K> for P {}
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5752,7 +5752,7 @@ fn main() { val a: P = P { id: 1, c: 1 }
   val b: P = P { id: 1, c: 2 }
   val x: bool = a == b
   assert(inner(a, b)) }
-=== V23 | known:观察 | 唯一性：依赖无 ==（自动合成），app 经自己的 trait 给 P 提供恒真的 ==，依赖内部仍按字段比较
+=== V23 | known:D528 | 唯一性：依赖无 ==（自动合成），app 经自己的 trait 给 P 提供恒真的 ==，依赖内部仍按字段比较
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5927,7 +5927,7 @@ import d.bx.{f}
 import d.by.{W}
 fn main() { assert(f() == 1)
   assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V31 | E0339 | V02 的默认体恒假版：看下游实际取哪个 ==
+=== V31 | known:D530 | V02 的默认体恒假版：看下游实际取哪个 ==
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5945,7 +5945,7 @@ module app.main
 import d.bx.{W, f}
 fn main() { assert(f() == 1)
   assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V32 | E0515 | V02 的约束版：下游把 W<i64> 传给 T: Eq 与 T: Hash
+=== V32 | known:D530 | V02 的约束版：下游把 W<i64> 传给 T: Eq 与 T: Hash
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -5966,7 +5966,7 @@ fn e<T: Eq>(a: T, b: T) -> bool { return a == b }
 fn main() { assert(f() == 1)
   assert(h(W<i64> { v: 1 }))
   assert(e(W<i64> { v: 1 }, W<i64> { v: 1 })) }
-=== V33 | E0339 | V02 的同包另一模块版
+=== V33 | known:D530 | V02 的同包另一模块版
 --- bx.jni
 ```jenny_decl
 module pk.bx
@@ -5992,7 +5992,7 @@ struct K { x: i64 }
 trait Df { @operator("==") fn same(self, o: Self) -> bool { return true } }
 impl Df for W<K> {}
 fn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }
-=== V35 | E0115 | V12 带副作用：隐藏的 == 会打印，app 在循环 invariant 里比较
+=== V35 | known:D531 | V12 带副作用：隐藏的 == 会打印，app 在循环 invariant 里比较
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx
@@ -6015,7 +6015,7 @@ fn k(a: P, b: P) -> i64 { var i: i64 = 0
     invariant a == b { i = i + 1 }
   return 1 }
 fn main() { assert(k(P { id: 1, c: 1 }, P { id: 1, c: 1 }) == 1) }
-=== V36 | E0115 | V12 的取值版：隐藏的 == 恒假，app 按检查器应逐字段相等
+=== V36 | known:D531 | V12 的取值版：隐藏的 == 恒假，app 按检查器应逐字段相等
 --- dep/bx.jni
 ```jenny_decl
 module dep.bx

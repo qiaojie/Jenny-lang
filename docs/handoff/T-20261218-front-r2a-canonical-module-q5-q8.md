@@ -402,3 +402,13 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 - **说明：** 同意按 B 直接收尾：R2a 零健全性缺陷且 819 格全绿，将两处公开 trait 默认 == / 仅 trait 实参私有边角正式登记台账，连同 D528/D529/G-66 统一交由紧随其后的手动单 T-20261219-front-r2a-post-provider-debt-design 从结构上根治
 - **拍板人与时间：** human，2026-12-19 15:56:34 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261218-front-r2-two-phase-ast/decisions/T-20261218-front-r2a-canonical-module-q5-q8_Q6.md`
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与对象：** `claude-acceptance`，2026-12-19，代码提交 `1b11f0ee5`（基准 `aab29a0a`），返工 5 之后按决策 Q6=B 收尾
+- **报告：** [`docs/tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md`](../tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework2.md)
+- **实测：** 上次复核后只改了 `docs/`，沿用主控 `regress --full` 52/52、`impact_scan` 预测外 0、两个新种子 fuzz 健全性缺陷 0。本单 328 格：符合 280，已登记或仅观察 48，不符 0。
+- **关闭台账：** `D350`、`D513`、`D515`、`D524`，关闭条件本轮逐条抽跑通过。
+- **按 Q6=B 转手动单的遗留：** 新登记 `D530`（公开 trait 提供的 `==` 没有进入对外视图标记，漏报 `E0339` / `E0515`）和 `D531`（仅 trait 实参私有时漏报 `E0115`，`R05 §1` 与 `R03 §1.2` 冲突）。两条都不是内存或类型缺陷，修法已在临时副本验证。
+- **后续：** `D528`～`D531` 与 `G-66` 交 `T-20261219-front-r2a-post-provider-debt-design`；该单正文尚未写入 `D528`～`D531`，已在 `docs/plan/todo.md` 加待办提醒。
