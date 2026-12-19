@@ -1,13 +1,28 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261219-front-r2p-impl-provider-table",
-  "seed_range": [190116000, 190117000],
+  "seed_range": [
+    190116000,
+    190117000
+  ],
   "allocations": [
     {
       "seed": 190116000,
       "task_id": "T-20261219-front-r2p-impl-provider-table",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-19T19:16:00+09:00"
+    },
+    {
+      "seed": 190116001,
+      "task_id": "T-20261219-front-r2p-impl-provider-table",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-19T12:39:28.148Z"
+    },
+    {
+      "seed": 190116002,
+      "task_id": "T-20261219-front-r2p-impl-provider-table",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-19T12:40:21.394Z"
     }
   ]
 }
