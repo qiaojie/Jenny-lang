@@ -692,7 +692,8 @@ export function buildIndex(
           }
           for (const [mName, slot] of entry.slots) {
             if (slot.kind !== "own" || slot.providerFn === null) continue;
-            const fn = settledTable.runtime.fnByKey.get(slot.providerFn);
+            const localFn = e.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName);
+            const fn = localFn ?? settledTable.runtime.fnByKey.get(slot.providerFn);
             if (fn === undefined) continue;
             const prov: ImplProvider = { entity: e, fn, viaDefault: false, providerFn: slot.providerFn };
             pushP(idx.memberCands, `${e.head}.${mName}`, prov);
@@ -712,10 +713,24 @@ export function buildIndex(
         idx.assocCands.set(k, l);
       }
 
+      const findLocalFn = (implKey: string, mName: string, fallback: FnDecl): FnDecl => {
+        let bodyless: FnDecl | undefined;
+        for (const ie of idx.implEntities) {
+          if (ie.implKey !== implKey) continue;
+          for (const m of ie.decl.members) {
+            if (m.kind === "FnDecl" && m.name === mName) {
+              if (m.body !== null) return m;
+              bodyless ??= m;
+            }
+          }
+        }
+        return bodyless ?? fallback;
+      };
+
       for (const [mName, slot] of entry.slots) {
         if (slot.kind === "missing" || slot.providerFn === null) continue;
-        const fn = settledTable.runtime.fnByKey.get(slot.providerFn);
-        if (fn === undefined) continue;
+        const settledFn = settledTable.runtime.fnByKey.get(slot.providerFn);
+        if (settledFn === undefined) continue;
         if (slot.kind === "own") {
           // 对外视图中的 impl 仅暴露 e.decl.members 中存在的公开/包内方法及 trait 自身成员，防止经整包表泄露 .jn 私有辅助方法（含 trait impl 内额外私有方法 R09）
           const inVisibleDecl = e.decl.members.some((m) => m.kind === "FnDecl" && m.name === mName);
@@ -727,11 +742,16 @@ export function buildIndex(
           if (!inVisibleDecl && !inTraitMembers) {
             continue;
           }
+          // 优先绑定当前检查单元 idx.implEntities 内的同构 FnDecl（带体优先），保持 CallInst.fn 与 fv/borrow_cfg/c99 的 AST 对象身份一致
+          const fn = findLocalFn(entry.implKey, mName, settledFn);
           const prov: ImplProvider = { entity: e, fn, viaDefault: false, providerFn: slot.providerFn };
           pushP(idx.memberCands, `${e.head}.${mName}`, prov);
           pushP(idx.memberAll, mName, prov);
           if (slot.op !== null) pushP(idx.opCands, `${e.head}.${slot.op.symbol}.${slot.op.arity}`, prov);
         } else if (slot.kind === "default") {
+          const localTrait = e.trait !== null ? idx.traits.get(e.trait) : undefined;
+          const localDefFn = localTrait?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
+          const fn = localDefFn ?? settledFn;
           const prov: ImplProvider = { entity: e, fn, viaDefault: true, providerFn: slot.providerFn };
           pushP(idx.memberCands, `${e.head}.${mName}`, prov);
           pushP(idx.memberAll, mName, prov);
@@ -744,6 +764,7 @@ export function buildIndex(
           const inhVisibleInFiles =
             visibleImplKeys.has(slot.inherentImplKey) &&
             (entByImplKey.get(slot.inherentImplKey)?.decl.members.some((m) => m.kind === "FnDecl" && m.name === mName) ?? false);
+          const fn = inhVisibleInFiles ? findLocalFn(slot.inherentImplKey, mName, settledFn) : settledFn;
           const prov: ImplProvider = {
             entity: e,
             fn,
