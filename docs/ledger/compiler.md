@@ -2590,6 +2590,7 @@
   - 开放（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 独立验收发现，基线既有，与该单根因独立）
   - → 现状更正：当前 `develop` 上 `C04`、`C08` 的 C99 已通过，只剩 `jrt` 报 `illtyped`“未定义的方法”，仍开放（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
   - → **已修，待独立验收**（2026-12-19 `agy-code`，`T-20261219-front-r2p-impl-provider-table`，提交 `08965a990`）：`ImplProviderTable` 对无函数体且 trait 有默认体的方法不记 `own`、直落 `default` 槽位，`gen.ts` 同步按 `slot.kind === "default"` 发射默认体；探针 `C04`/`C08` 与 `impl_provider_table_tests.ts` #7 双端通过。
+  - → **返工补齐，待独立验收**（2026-12-19 `agy-code`，提交 `f9889012b`）：无函数体且 trait 有默认体的声明桩按 `R03 §1.5 IT-4` 依次回落 ② 固有方法 → ③ 默认体（`H34` 无默认体维持现状等 `G-67`），检查/借用/效果/`jrt`/C99 同步对齐；探针 `H31`/`H33` 双端得 5，新增 `impl_provider_table_tests.ts` #9 与 `R2_stub_inherent` 变异击杀。
 
 ### D523
 
@@ -2694,6 +2695,7 @@
   - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现，基线既有）
   - → 按用户决策 Q6=B 交 `T-20261219-front-r2a-post-provider-debt-design` 处理，仍开放（2026-12-19 `claude-acceptance`）
   - → **已修，待独立验收**（2026-12-19 `agy-code`，`T-20261219-front-r2p-impl-provider-table`，提交 `08965a990`）：`ImplProviderTable.autoDeriveBlocked` 在整包结算阶段汇总包内全部已装载模块（含隐藏 `impl` 与未导入模块），检查器与后端统一消费；探针 `V05`/`V16` 报 `E0339` 且撤回变异 M7 击杀。
+  - → **返工补锁，待独立验收**（2026-12-19 `agy-code`，提交 `f9889012b`）：补充 `impl_provider_table_tests.ts` #10（未导入依赖模块 `c3` 写 `impl Eq for W<K>`，下游直比与聚合分量 `Outer` 均报 `E0339`）并经真实“只收已导入模块”撤回变异 `R3_D529_imported_only` 击杀（更正首轮 `M7` 实锁 `D530`）。
 
 ### D530
 

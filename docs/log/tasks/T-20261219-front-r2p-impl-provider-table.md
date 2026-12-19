@@ -390,7 +390,7 @@ flowchart TD
 | `M4_P4` | `impl_providers.ts` 固有覆盖槽位退回 `ownOperatorOf`（不继承 trait `@operator`） | `impl_provider_table_tests.ts` #1/#2（边界 (a) 与 P4 算符失败） | ✅ KILLED |
 | `M5_D522` | `impl_providers.ts` 无体 trait 方法仍记 `own` 不落 `default` | `impl_provider_table_tests.ts` #7（`d522` `jrt` 报未定义方法 `rec.f`） | ✅ KILLED |
 | `M6_exec_reported` | `impl_providers.ts` `selectOperator` 执行侧忽略 `reported` | `impl_provider_table_tests.ts` #3（`reported` 断言失败） | ✅ KILLED |
-| `M7_D529_autoDerive` | `impl_providers.ts` `autoDeriveBlocked` 跳过 `hidden` 条目 | `canonical_module_tests.ts` #34（`W<K>` IT-8 断言失败） | ✅ KILLED |
+| `M7_D530_hidden_autoDerive` | `impl_providers.ts` `autoDeriveBlocked` 跳过 `hidden` 条目（原标 `M7_D529`，首轮验收指出实锁 `D530`；真正锁 `D529`“只收已导入模块”的 `R3_D529_imported_only` 见 §7.3） | `canonical_module_tests.ts` #34（`W<K>` IT-8 断言失败） | ✅ KILLED |
 | `M8a_L1_checker` | 层 1 检查器 `decl_index.ts` 跳过 `providerTable` 固有覆盖算符登记 | `impl_provider_table_tests.ts` #2（P4 静态检查失败） | ✅ KILLED |
 | `M8b_L2_effect` | 层 2 效果推导 `effect_inferencer.ts` 跳过 `providerTable` 槽位织入 | `canonical_module_tests.ts` #27/#32（跨包效果传播失败） | ✅ KILLED |
 | `M8c_L3_c99` | 层 3 C99 `mono.ts` 跳过 `providerTable` 固有覆盖与 `selectOperator` 消费 | `impl_provider_table_tests.ts` #2（抛 `C99CodegenError`） | ✅ KILLED |
@@ -404,6 +404,50 @@ flowchart TD
 
 ---
 
+## 7. 返工记录（2026-12-19，`agy-code`，针对首轮验收报告 `2026-12-19_front_r2p_impl_provider_table_acceptance.md`）
+
+### 7.1 四项必改落地（全部为根本解决，零临时补丁）
+
+1. **必改一（健全性，`fv` 同头嵌套泛型去重键）**：
+   - 在 `compiler/src/sema/impl_providers.ts` 新增 `serializeStableTypeKey(t, aliases)`，递归序列化完整类型头与全部类型实参（含 `TypeName`、`TypeNullable`、`TypeTuple`、`TypeArray`、`TypeSlice`、`TypeRef`、`TypeConstArg`），替换 `typeTreeContainsUserEq` 中仅取“类型头 + 实参个数”的窄去重键（同步补齐 `TypeArray` 在 `replaceSelfInTypeExpr` 与 `typeTreeContainsUserEq` 中的递归分支）；
+   - 常驻锁双处落地：`compiler/tests/sema/impl_provider_table_tests.ts` #8（`lowerProgramToVir` 锁定 `f1`–`f4` 全报 `FV_UNSUPPORTED_CONSTRUCT`、`f5` 正常进入证明，且 `jrt` 执行 `main` 触发 `CONTRACT_VIOLATION`）与 `compiler/tests/fv/z3_soundness_tests.ts` 第 76 项（Z3 实跑锁定 `f1`–`f4` 均为 `unsupported`/`FV_UNSUPPORTED_CONSTRUCT`，`f5` `Box<Box<i64>>` 实证 `verified`）。
+2. **必改二（无体声明桩按 `IT-4` 回落 ② 固有 → ③ 默认）**：
+   - `compiler/src/sema/impl_providers.ts` Pass 2 将 ② 固有覆盖守卫由 `written === undefined` 放宽为 `(written === undefined || written.body === null)`：当 trait 有默认体（`tm.body !== null || isBuiltinDef`）时，无体声明桩先在 ① 放行、依次回落 ② 固有方法 → ③ 默认体；当 trait 无默认体（`H34`/`C09a`）时仍在 ① 收口为 `own`，与 `H31`/`H33` 完全隔离，维持现状等 `G-67` 裁定；
+   - 同批对齐检查、借用、效果、`jrt` 消费点：`decl_rules.ts#checkTraitImpl` 优先检查 `ownWithBody ?? inherentCand ?? ownStub`；`borrow_cfg/build.ts` 与 `effect_inferencer.ts` 跳过已结算为 `inherent`/`default` 的无体声明桩，仅消费真实提供者；`gen.ts` 跳过已结算为 `inherent`/`default` 的无体桩发射 `Unrunnable`；
+   - 在 `compiler/tests/sema/impl_provider_table_tests.ts` #9 新增常驻锁：覆盖 `H31`（私有固有，双端得 5、直检 `bx.jn` 零错）、`H33`（公开固有，双端得 5、直检 `bx.jn` 零错）、效果同口径（固有方法做 `IO` 时 `invariant` 报 `E0801`）、借用同口径（固有方法返回 `self` 视图时局部返回报 `E0207`），并锁定 `H34`（无默认体）维持 `E0104`+`E0317`。
+3. **必改三（`D529` 常驻测试与真实 `X1` 撤回变异）**：
+   - 在 `compiler/tests/sema/impl_provider_table_tests.ts` #10 新增常驻锁：依赖包未导入配对模块 `c3` 写 `impl Eq for W<K>`，下游仅导入 `bx.{W}`，直比 `W<i64> == W<i64>` 报 `E0339`、聚合分量 `struct Outer { w: W<i64> }` 比较报 `E0339`，无关类型 `Other<i64>` 零诊断且双端通过；
+   - 已更正 §6.4 `M7` 说明（明确首轮 `M7` 实锁 `D530`，真实锁 `D529` 的“只收已导入模块”变异见 §7.3 `R3_D529_imported_only`）并同步更新 `impl_provider_table_tests.ts` 文件头注释。
+4. **必改四（换入口文件确定性测试）**：
+   - 在 `compiler/tests/sema/impl_provider_table_tests.ts` #6 补齐四模块包分别从 `a.jn`/`b.jn`/`c.jn`/`d.jn` 四入口装载结算的确定性锁，断言全部共有 `ImplKey` 的 `ImplEntry` 与 `autoDeriveBlocked` 逐键完全一致。
+
+### 7.2 返工提交记录
+
+- `b831c8a97` `[agy-code] fix(sema+fv): 返工修复 typeTreeContainsUserEq 全实参去重、无体桩回落固有与 D529/换入口常驻锁`
+- `f9889012b` `[agy-code] test(fv): 修正 Z3 嵌套泛型 Eq 健全性锁的函数级 errors 断言字段`（**返工轮 `verify` 验证通过并由主控入账的最终代码提交**）
+- （本提交）返工文档与台账轨迹收口（仅改 `docs/`，零代码变更以复用 `verify` 入账结果）
+
+### 7.3 返工验证实测（全部基于提交态 `f9889012b`）
+
+1. **主控自检 `node tools/orchestrator.ts verify`（提交 `f9889012b`，耗时 723.1s，退出码 0，已由主控入账）**：
+   - `preflight`：通过；`impact_scan`：**PASS**（唯一变化 `fv_h2/app/h2.jn`，预测外 0 处）；
+   - `patch_census`（vs `develop` 合计）：`S=108 F=45 T=7 R=212(-1) W=171(-2) K=41(+1) G=13`；
+   - `regress.ts`：**52 / 52 全通过**（含 E16 `spec_corpus` 3650/3650、E43 52/52、E49 28/28、E50 clang 91+4 + GCC、E51 30/30、E52 Z3 **76 / 76**）；
+   - `regress.ts --catalog`：**一致**。
+2. **验收线指定复跑命令**：
+   - `node docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/run_fv.mjs compiler`：**PASS**（`f1=不支持 f2=不支持 f3=不支持 f4=不支持 f5=证毕 | jrt main CONTRACT_VIOLATION`）；
+   - `node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --file=$PWD/docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/cases.jnp`：**合计 51 格，待验侧不符 0**（41 通过、`H31`/`H33` 转绿，10 格 `known` 含 `H34` `G-67` 及基线 `D501`/`D532`/`D533`）；
+   - `cd compiler && node tests/sema/impl_provider_table_tests.ts`：**10 / 10 通过**。
+3. **返工撤回变异自证（在 `git archive f9889012b` 独立导出副本上执行，3 / 3 击杀）**：
+
+| 变异编号 | 撤回目标 | 击杀用例 | 结果 |
+| :--- | :--- | :--- | :-: |
+| `R1_fv_dedup_key` | `impl_providers.ts#typeTreeContainsUserEq` 去重键改回“类型头 + 实参个数” | `impl_provider_table_tests.ts` #8（`f1` 含同头嵌套用户 `==` 分量必须失败关闭） | ✅ KILLED |
+| `R2_stub_inherent` | `impl_providers.ts` Pass 2 撤回无体桩回落 ② 固有（改回 `written === undefined`） | `impl_provider_table_tests.ts` #9（`H31` 直检 `bx.jn` 报 `E0317` 失败） | ✅ KILLED |
+| `R3_D529_imported_only` | `decl_index.ts` `autoDeriveBlocked` 改为仅收集当前 `files` 可见/已导入模块（真正 `X1` 变异） | `impl_provider_table_tests.ts` #10（`D529` 直比 `W<i64>` 缺 `E0339`） | ✅ KILLED |
+
+---
+
 ## 需留意事项（告知）
 
 1. **`fv/unit_tests.ts` 第 13 项已随 P4 同步更新**：原断言锁的是 `D477` 裁定前的旧分歧（检查器视图 `false`、`fv` 保守视图 `true`）；P4 拍板选 A 后两视图统一为 `true`，已同步更新断言锁定一致性。
@@ -411,7 +455,7 @@ flowchart TD
 3. **`reported` 抗级联与固有声明桩边界**：为避免对带文件级 `parseDiags`（如 `domains.jni` `@builtin` `E0112`、`archive/v2.0_std/spin/*.jni` `E0105`）或配对失配（`H04_pair` `E0115`、`h03_solo_pair` `E0114`）的既有文件引入新级联错误，`decl_index.ts` 对 `e0115`/`malformed`/`parse` 保留检查视图自身方法签名与 `assocCands`（及 `parse` 的 `memberAll`），且固有声明桩在 `ImplProviderTable` 记为 `own` 但无体非纯蓝图桩绝不进入 `okInherentsByMethod`；全部 `reported` 条目在 `autoDeriveBlocked` 与执行/`fv` 视图中严格保持失败关闭。
 4. **探针期望按 P1–P4 / `D529` 同步与 `GA8` 拆分**：`2026-12-19_impl_provider_table_probes/cases.jnp` 已按核对补充 #2 将 `GA8` 拆为 `GA8a`（泛型 `ok`）与 `GA8b`（直接 `known:D76`），50 格全绿；`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp` 中 `V16`（`D529` → `E0339`）与 `V22`/`V23`/`V24`（P2 → `E0513`）已更新为拍板后期望，328 格全绿。
 5. **`E43` 白名单净减与第 10 条上线**：退役 `BACKEND_JS_WHITELIST` 第 2 项（现余 1 项），新增第 10 条 TS AST 守卫锁死覆盖判定单源（52/52 自检全通过）；`patch_census` 合计 `R -1 / W -2 / K +1`（`gen.ts` 单只读句柄替换旧可变数组）。
-6. **范围外保留项**：`D76`（下游直接调用 `pkg` 成员）与 `sigCompat` 相关项（`D523`/`D527`/`D223`/`D518`）按交接单明确边界留待后续独立单处理。
+6. **范围外保留项**：`D76`（下游直接调用 `pkg` 成员）、`sigCompat` 相关项（`D523`/`D527`/`D223`/`D518`），以及首轮验收新登记的 `G-67`（`H34` trait 无默认体无体声明桩规范矛盾，已独立隔离维持现状）和基线既有 `D501`/`D532`/`D533` 均按交接单与验收报告边界留待后续独立单处理。
 
 ---
 

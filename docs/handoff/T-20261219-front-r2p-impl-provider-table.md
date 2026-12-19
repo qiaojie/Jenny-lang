@@ -172,6 +172,27 @@ node docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/run_f
 
 ---
 
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与日期**：`agy-code`，2026-12-19（返工 1 轮）
+- **返工代码提交**：`b831c8a97` → `f9889012b`（`verify` 入账代码提交）；本轮文档与台账轨迹收口仅改 `docs/`（零代码变更，供 PREFLIGHT 直接复用 `verify` 实测）
+- **四项必改全部落地（均为根本解决，零临时补丁）**：
+  1. **`fv` 同头嵌套泛型去重键健全性修复**：`sema/impl_providers.ts#typeTreeContainsUserEq` 去重键改为含全部类型实参的稳定递归序列化 `serializeStableTypeKey`（并补齐 `TypeArray` 递归）；新增常驻锁 `impl_provider_table_tests.ts` #8（`lowerProgramToVir` + `jrt` `CONTRACT_VIOLATION`）与 `z3_soundness_tests.ts` 第 76 项（Z3 实跑 `f1`–`f4` 全报 `FV_UNSUPPORTED_CONSTRUCT`、`f5` `Box<Box<i64>>` 证毕）；
+  2. **无体声明桩按 `IT-4` 回落 ② 固有 → ③ 默认**：`impl_providers.ts` Pass 2 仅对 trait 有默认体的无体声明桩依次回落 ② 固有 → ③ 默认（`H34`/`C09a` 无默认体维持 ① `own` 不动，与 `G-67` 完全隔离）；同步更新 `decl_rules.ts`、`borrow_cfg/build.ts`、`effect_inferencer.ts`、`gen.ts`；新增常驻锁 `impl_provider_table_tests.ts` #9（`H31`/`H33` 双端得 5 + 直检 `bx.jn` 零错 + 效果 `E0801` + 借用 `E0207` + `H34` 现状锁）；
+  3. **`D529` 常驻锁与真实 `X1` 变异**：新增 `impl_provider_table_tests.ts` #10（未导入依赖模块 `c3` 写 `impl Eq for W<K>`，下游直比与聚合分量 `Outer` 均报 `E0339`，无关类型 `Other<i64>` 双端通过）；更正日志 `M7` 说明（原实锁 `D530`）与单测文件头表述；
+  4. **换入口文件确定性锁**：扩充 `impl_provider_table_tests.ts` #6，对四模块包分别从 4 个文件进入结算，断言全部共有 `ImplKey` 与 `autoDeriveBlocked` 逐键一致。
+- **提交态实测验证（基准提交 `f9889012b`）**：
+  - `node tools/orchestrator.ts verify`：**通过（已由主控入账，耗时 723.1s）**
+    - `preflight`：通过；`impact_scan`：**PASS**（预测外 0 处）；
+    - `patch_census`（vs `develop`）：`S=108 F=45 T=7 R=212(-1) W=171(-2) K=41(+1) G=13`；
+    - `regress.ts`：**52 / 52 全通过**（含 E52 Z3 **76 / 76**）；`regress.ts --catalog`：**一致**；
+  - 验收指定复跑：`run_fv.mjs` **PASS**（`f1`–`f4` 不支持、`f5` 证毕、`jrt main CONTRACT_VIOLATION`）；51 格留出探针 `cases.jnp` **51 格不符 0**（`H31`/`H33` 转绿、`H34` 维持 `known:G-67`）；`impl_provider_table_tests.ts` **10 / 10 通过**；
+  - 返工撤回变异（`git archive f9889012b` 导出副本）：**3 / 3 击杀**（`R1_fv_dedup_key`、`R2_stub_inherent`、`R3_D529_imported_only`）。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md`](../log/tasks/T-20261219-front-r2p-impl-provider-table.md) §7。
+
+---
+
 ## 人工决策记录（Q2：实施线声称完成，但没有产生新提交）
 
 - **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
