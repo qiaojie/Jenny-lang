@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261219-front-r2p-impl-provider-table
-- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：079f3f1c
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 4h45m（Agent 3h26m + 测试 1h19m）；消耗：agy 2.31M · claude 6.33M ($9.22)
+- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：635c74c2
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 5h24m（Agent 3h41m + 测试 1h43m）；消耗：agy 2.50M · claude 6.33M ($9.22)
 
 ## 状态迁移
 
@@ -23,11 +23,12 @@
 | 2026-12-19 22:25:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-19 22:27:27 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 回执与 git 事实不符；决策单 docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q2.md |
 | 2026-12-19 22:41:00 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；继续 |
+| 2026-12-19 23:20:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f77c9be5 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 4m41s · regress 12m28s · regress --catalog 0s；合计 17m10s
-- verify：通过 @08965a99（第 5 次，1030.1s；regress 52/52）
+- 自检分步耗时：preflight 18s · regress 11m45s · regress --catalog 0s；合计 12m3s
+- verify：通过 @f9889012（第 2 次，723.1s；regress 52/52）
 - 预检分步耗时：preflight 17s · regress 11m44s · regress --catalog 0s；合计 12m1s
 - preflight：退出码 0；regress 52/52；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -46,3 +47,6 @@
 - 专项探针已按核对补充将 GA8 拆分为 GA8a（泛型 ok）与 GA8b（直接调用 known:D76），并按 P1–P4/D529 同步期望（50 格与 328 格均 0 不符）。
 - E43 导入方向守卫已退役 impl_pat 旧白名单（现余 1 项）并新增第 10 条 AST 单源守卫（52/52）；patch_census 合计 R -1、W -2、K +1（jrt 生成器单只读表句柄替代旧可变数组）。
 - 范围外的 D76（跨包直接调用 pkg 成员）与 sigCompat 相关项（D523/D527/D223/D518）按交接单边界未触碰，留待后续独立单处理。
+- 无体声明桩回落仅对带默认体的 trait 生效（H31/H33 转绿），无默认体的 H34 按验收要求维持现状等待 G-67 裁定。
+- 首轮日志原标 M7 实锁 D530，本轮已更正表述并补齐真正针对 D529 未导入模块的常驻测试与只收已导入模块撤回变异（已击杀）。
+- 首轮验收登记的基线既有项 D501、D532、D533 按验收报告边界未触碰。

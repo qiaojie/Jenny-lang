@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -108,6 +108,12 @@
 - **做了什么**：用户拍板选择 A（resume）：继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q2.md](decisions/T-20261219-front-r2p-impl-provider-table_Q2.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-19 23:20:44 +09:00）
+
+- **做了什么**：本轮返工修补了首轮验收发现的全部四项问题：把形式化验证核检查聚合体自定义相等的去重键恢复为包含全部类型参数的完整序列化，彻底消除了嵌套同名泛型下的误证漏洞；让带默认体 trait 的无体声明桩按规范依次回落到固有方法再回落默认体，并把检查、借用、效果和两个后端拉齐，同时保持无默认体情形不变等待规范裁定；补齐了未导入依赖模块阻断自动派生的常驻测试以及同一多模块包换入口结算的确定性测试。全套 52 项回归、验收指定的 51 格留出探针、形式化验证反例脚本以及 3 项返工撤回变异全部通过，已更新日志、交接汇总与台账轨迹，提请复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m12s · 测试耗时 24m25s · Token 190.4k（in 155.0k / out 35.3k / think 11.4k / cache 18.73M） · 5 轮
+- **相关产出**：提交 `f77c9be5` · [docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [docs/handoff/T-20261219-front-r2p-impl-provider-table.md](../../../handoff/T-20261219-front-r2p-impl-provider-table.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -115,15 +121,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 4h45m（Agent 3h26m + 测试 1h19m）
-- **累计 Token 与费用**：agy 2.31M · claude 6.33M ($9.22)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 5h24m（Agent 3h41m + 测试 1h43m）
+- **累计 Token 与费用**：agy 2.50M · claude 6.33M ($9.22)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - fv 单元测试第 13 项已随 P4 拍板同步更新断言（检查器视图与 fv 保守视图一致纳入显式 Eq）。
   - impact_scan 唯一变化为已预测的 fv_h2 复现包（基准 0 错，现稳定报 E0513），预测外变化为 0。
   - 检查器视图对文件级解析诊断、未配对 E0115 及固有声明桩保留防级联签名与关联类型索引，同时在整包自动派生阻断与执行/fv 视图中严格保持失败关闭。
   - 专项探针已按核对补充将 GA8 拆分为 GA8a（泛型 ok）与 GA8b（直接调用 known:D76），并按 P1–P4/D529 同步期望（50 格与 328 格均 0 不符）。
   - E43 导入方向守卫已退役 impl_pat 旧白名单（现余 1 项）并新增第 10 条 AST 单源守卫（52/52）；patch_census 合计 R -1、W -2、K +1（jrt 生成器单只读表句柄替代旧可变数组）。
   - 范围外的 D76（跨包直接调用 pkg 成员）与 sigCompat 相关项（D523/D527/D223/D518）按交接单边界未触碰，留待后续独立单处理。
+  - 无体声明桩回落仅对带默认体的 trait 生效（H31/H33 转绿），无默认体的 H34 按验收要求维持现状等待 G-67 裁定。
+  - 首轮日志原标 M7 实锁 D530，本轮已更正表述并补齐真正针对 D529 未导入模块的常驻测试与只收已导入模块撤回变异（已击杀）。
+  - 首轮验收登记的基线既有项 D501、D532、D533 按验收报告边界未触碰。
 <!-- ORCH:END:human_summary -->
