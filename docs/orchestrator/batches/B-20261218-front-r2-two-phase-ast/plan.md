@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
+| T-20261218-front-r2a-canonical-module-q5-q8 | 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261218-front-r2a-canonical-module-q5-q8 | [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md) |
 | T-20261218-front-r2b-phase3-derived-tables | 前端重构 R2b：Phase 3 五步顺序、毒化模块、TestUnit、内存 .jnsum v3 派生表与关闭 D500 | T-20261218-front-r2a-canonical-module-q5-q8 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2b-phase3-derived-tables | [交接单](../../../handoff/T-20261218-front-r2b-phase3-derived-tables.md) · [流水](runs/T-20261218-front-r2b-phase3-derived-tables.md) |
 | T-20261218-front-r2c-backend-fv-cleanup | 前端重构 R2c：后端/FV 清理 .jni 回查、根治跨文件 span 陷阱并彻底关闭 D493 | T-20261218-front-r2b-phase3-derived-tables | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261218-front-r2c-backend-fv-cleanup | [交接单](../../../handoff/T-20261218-front-r2c-backend-fv-cleanup.md) · [流水](runs/T-20261218-front-r2c-backend-fv-cleanup.md) |
 <!-- ORCH:END:tasks -->
@@ -33,7 +33,7 @@
 | P08 | T-20261218-front-r2a-canonical-module-q5-q8 | claude 撞上额度上限（You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)），自动等待至  | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 | P09 | T-20261218-front-r2a-canonical-module-q5-q8 | 返工 3 复核不通过，待用户裁定：上轮的 H1 已修好，实施方报的探针数字都能复现；但依赖包内部由私有方法盖章时，下游包：Q3=A 定下：同包的私有固有方法算  | 高 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 | P10 | T-20261218-front-r2a-canonical-module-q5-q8 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】上轮验收线给 T15、T47 定期望时没有核对 R03 §1.2 的桥接条文，也没有测“泛型 | 低 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
-| P11 | T-20261218-front-r2a-canonical-module-q5-q8 | 返工 4 复核不通过，待用户裁定。上轮的 H2 已根本修好，T01、T04、T39、T40 恢复拒绝，V4、V6 撤回后：类型可以用 @operator("== | 高 | 待处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
+| P11 | T-20261218-front-r2a-canonical-module-q5-q8 | 返工 4 复核不通过，待用户裁定。上轮的 H2 已根本修好，T01、T04、T39、T40 恢复拒绝，V4、V6 撤回后：类型可以用 @operator("== | 高 | 已处理 | [issues/T-20261218-front-r2a-canonical-module-q5-q8.md](issues/T-20261218-front-r2a-canonical-module-q5-q8.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -270,6 +270,18 @@
 - **做了什么**：按您拍板的决策 Q5=A 完成返工 5：对外可见类型的 `@operator("==")`（含固有实现和 `.jn` 私有 Trait 两条路径）已和 `impl Eq` 同等纳入蓝图声明检查（漏写报 `E0115`），同步更新了三卷规范并消除了旧条款文字矛盾；同时做减法删掉了 `==` 和派生 `Eq` 在 `jrt`、C99 单态化与缓存里的按调用方包过滤（普通方法与非 `==` 算符的 Q3=A 规则完好保留），并连同 `develop` 基线实测确认的 `impl Debug for W<K>` 同类回退一并修好了 `R03 IT-8` 下游识别问题。主控统一自检全绿（52/52 回归通过、0 预测外变更），全部 824 格留出探针除待验收线按 Q5=A 同步的 20 格外零不符（7 格 H3 双端全通），7 项撤回变异在导出副本上全部击杀，现交独立验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h11m · 测试耗时 19m1s · Token 767.8k（in 661.3k / out 106.4k / think 32.8k / cache 19.91M） · 11 轮
 - **相关产出**：提交 `825b4c12` · [docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [docs/handoff/T-20261218-front-r2a-canonical-module-q5-q8.md](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md)
+
+#### 步骤 34：预检前自动对齐最新基准（零冲突）（2026-12-19 13:48:24 +09:00）
+
+- **做了什么**：最新基准 develop（aab29a0a）已无冲突并入任务分支（f35e3af5），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f35e3af5`
+
+#### 步骤 35：主控预检与全量回归（2026-12-19 14:01:14 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（52/52），已推送工作分支 orch/T-20261218-front-r2a-canonical-module-q5-q8。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12m48s
+- **相关产出**：提交 `f35e3af5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -277,8 +289,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261218-front-r2a-canonical-module-q5-q8 · 前端重构 R2a：纯 .jni 全局声明表、三段式 Phase 2、CanonicalModule 唯一合并、Q5/Q8 与关闭 D513/D515
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 17h56m（Agent 13h15m + 测试 4h40m）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 18h8m（Agent 13h15m + 测试 4h52m）
 - **累计 Token 与费用**：agy 9.21M · claude 27.74M ($42.58)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) · [交接单](../../../handoff/T-20261218-front-r2a-canonical-module-q5-q8.md) · [详细流水](runs/T-20261218-front-r2a-canonical-module-q5-q8.md)
 - **需你留意的任务事项（共 26 项）**：
