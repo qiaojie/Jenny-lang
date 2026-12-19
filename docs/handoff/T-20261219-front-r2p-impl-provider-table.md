@@ -109,3 +109,12 @@
 - 【结算入参与求值顺序】matchPat 依赖目标字长和常量求值，设计卡的 settlePackageImplProviders(pkg) 没有写字长来源：须使用与本次检查相同的 effectivePtrBytes，32 位与 64 位各自结算，补一条 isize/usize 目标的 32/64 位对照。常量求值要读表、结算又要常量求值，存在先后循环：结算阶段的求值回调若遇到依赖用户 == 的长度表达式，须失败关闭，不得按结构相等求值。
 - 【触点矩阵补全】按设计卡自己给的 CallInst 检索命令，命中但未进 §2.4 矩阵的文件有 emit_call.ts、emit_decl.ts、js/gen.ts、mono.ts、effect_inferencer.ts、sema/check.ts（collectInst / instAt 把算符实例交给效果推导）和 impl_pat.ts；NON_CHILD_KEYS 的大量只读命中文件也未逐一说明。另外 buildConstIntIndex 的调用方 fv/vir_lower.ts:2897、c99/context.ts:911，以及 d494、p1a_lower、canonical_module 三处测试的直接调用都要随签名改动处理，不得留下“不传表就当作没有用户 ==”的静默缺省。编码前在日志补齐“改 / 不改，因为…”。
 - 【撤回变异加刀】设计卡计划的 4 刀之外再加 4 刀：撤回 P3 的 E0115；撤回 D522 的“无体方法不算 own”；执行入口忽略 reported；autoDeriveBlocked 只收已导入模块（D529）。第 ④ 刀“消费层改回自行推算”须在检查器、效果/借用/GC、C99、jrt、fv 五层各做一次，不能只抽一层，以对应交接单 §5 第 3 条的“任一消费层”。
+
+---
+
+## 人工决策记录（Q1：agy 调用超时（7200 秒（含宽限 30m 无操作）））
+
+- **选择：** A（A（推荐）：用原 sessionId 续跑（retry））；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续跑
+- **拍板人与时间：** human，2026-12-19 21:17:13 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q1.md`
