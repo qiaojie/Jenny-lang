@@ -51,6 +51,11 @@ import {
   evalBuiltinStaticConstMethod,
   isBuiltinConstMethod,
 } from "./const_eval_builtins.ts";
+import {
+  isAutoDeriveBlocked,
+  settleImplProvidersFromFiles,
+  type ImplProviderTable,
+} from "./impl_providers.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
 import {
   computeImplId,
@@ -589,8 +594,10 @@ export interface ConstIntIndex {
   /** S3-Spin-3：固有 impl const fn 对应的外层 ImplDecl 类型参数表 */
   readonly inherentConstMethodImplsByKey: ReadonlyMap<string, readonly TypeParam[]>;
   readonly inherentConstMethodImplsByShort: ReadonlyMap<string, readonly TypeParam[] | null>;
-  /** S3-Spin-3：显式声明 impl Eq 或 @operator("==") 的名义类型集合 */
-  readonly explicitEqTypes: ReadonlySet<string>;
+  /** R2p（关闭 D478）：只读提供者解析表（统一驱动 hasExplicitEq） */
+  readonly providerTable: ImplProviderTable | null;
+  /** 结算期保守标志：遇依赖用户 == 的常量表达式一律失败关闭（防循环依赖） */
+  readonly conservativeExplicitEq?: boolean;
   /** S3-Spin-3：结构体定义及合并 invariant */
   readonly structsByKey: ReadonlyMap<string, ResolvedConstStruct>;
   readonly structsByShort: ReadonlyMap<string, ResolvedConstStruct | null>;
@@ -607,11 +614,18 @@ export interface ConstIntIndex {
  * 以及 S3-Spin-3 的顶层/固有 `impl` `const fn`、`struct`（含合并 `invariant`）与 `enum`。
  * 严格按声明身份键（`DeclKey` / 唯一名）索引；裸名与短宿主名表在检测到不同声明冲突时置为 `null` 失败关闭。
  */
+export interface BuildConstIntIndexOptions {
+  readonly providerTable?: ImplProviderTable;
+  readonly conservativeExplicitEq?: boolean;
+  readonly targetPtrBytes?: 4 | 8;
+}
+
 export function buildConstIntIndex(
   files: readonly ModuleFile[],
   typeAliases: ReadonlyMap<string, TypeAliasDecl> = new Map(),
   headKey?: string,
   extraImplFiles: readonly ModuleFile[] = [],
+  opts?: BuildConstIntIndexOptions,
 ): ConstIntIndex {
   const effHeadKey = headKey ?? (files[0] !== undefined ? moduleKeyOf(files[0]) : "<main>");
   const topConstsByKey = new Map<string, ConstDecl>();
@@ -637,7 +651,6 @@ export function buildConstIntIndex(
   const inherentConstMethodImplsByKey = new Map<string, readonly TypeParam[]>();
   const inherentConstMethodImplsByShort = new Map<string, readonly TypeParam[] | null>();
   const inherentMethodShortOwner = new Map<string, string>();
-  const explicitEqTypes = new Set<string>();
 
   const structsByKey = new Map<string, ResolvedConstStruct>();
   const structsByShort = new Map<string, ResolvedConstStruct | null>();
@@ -719,13 +732,6 @@ export function buildConstIntIndex(
 
   for (const file of allFiles) {
     const isExtraPriv = !fileSet.has(file);
-    // R03 IT-8：消费 externalView 上经 Q8 豁免收集的显式 Eq 名义头，保持与 decl_index 单源一致
-    if (!isExtraPriv && file.hiddenExplicitEqDeclKeys !== undefined) {
-      for (const dk of file.hiddenExplicitEqDeclKeys) {
-        explicitEqTypes.add(unameOfKey(dk));
-        explicitEqTypes.add(dk);
-      }
-    }
     const mk = modKeyIn(file, effHeadKey);
     const isImplFile = !file.span.file.endsWith(".jni");
     for (const item of file.items) {
@@ -835,10 +841,6 @@ export function buildConstIntIndex(
         const hostKey = nomName(resolved);
         const rawHostKey = resolved.declKey;
         const shortHost = resolved.path[resolved.path.length - 1] ?? hostKey;
-        if (!isExtraPriv && item.forType !== null && nomName(item.target) === "Eq") {
-          explicitEqTypes.add(hostKey);
-          explicitEqTypes.add(shortHost);
-        }
         for (const m of item.members) {
           if (m.kind === "ConstDecl") {
             if (isExtraPriv) {
@@ -875,15 +877,19 @@ export function buildConstIntIndex(
                 seenImplConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, hasBody: true });
               }
             }
-            if (!isExtraPriv && ownOperatorOf(m) === "==" && m.params.length === 2) {
-              explicitEqTypes.add(hostKey);
-              explicitEqTypes.add(shortHost);
-            }
           }
         }
       }
     }
   }
+  const conservativeExplicitEq = opts?.conservativeExplicitEq === true;
+  const providerTable: ImplProviderTable | null = conservativeExplicitEq
+    ? null
+    : (opts?.providerTable ??
+        settleImplProvidersFromFiles(allFiles, {
+          headKey: effHeadKey,
+          targetPtrBytes: opts?.targetPtrBytes ?? 8,
+        }));
   return {
     topConstsByKey,
     topConstsByBare,
@@ -900,7 +906,8 @@ export function buildConstIntIndex(
     inherentConstMethodsByShort,
     inherentConstMethodImplsByKey,
     inherentConstMethodImplsByShort,
-    explicitEqTypes,
+    providerTable,
+    ...(conservativeExplicitEq ? { conservativeExplicitEq: true } : {}),
     structsByKey,
     structsByShort,
     privateTopConstsByKey,
@@ -1091,9 +1098,11 @@ export function makeConstEvalEnvFromIndex(
       return { cycleKey: `method:${uHost}.${methodName}`, decl, isConst: decl.isConst === true, hostKey: uHost, implTypeParams };
     },
     hasExplicitEq: (typeKey) => {
+      if (index.conservativeExplicitEq === true) return true;
+      if (index.providerTable === null) return false;
       const eff = resolveConstHostAlias(typeKey, index.typeAliases);
       const u = unameOfKey(eff);
-      return index.explicitEqTypes.has(u) || index.explicitEqTypes.has(eff);
+      return isAutoDeriveBlocked(index.providerTable, eff, "Eq") || isAutoDeriveBlocked(index.providerTable, u, "Eq");
     },
     lookupStruct: (typeKey) => {
       const eff = resolveConstHostAlias(typeKey, index.typeAliases);

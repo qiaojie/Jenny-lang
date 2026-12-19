@@ -1,0 +1,18 @@
+// case: E0511-P5
+// spec: R03 §1.5 IT-4（P1/G-66=A）：依赖包 pkg 固有方法异签名不充当下游包 trait impl 的提供者，下游空块安全取 trait 默认体零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型辅助函数 g 驱动合成不出实参（main 已真执行）
+
+module case
+import lib.{P}
+
+trait My {
+  fn hid(self) -> i64 { return 42 }
+}
+
+impl My for P {}
+
+fn g<T: My>(x: T) -> i64 { return x.hid() }
+fn main() { assert(g(P { v: 1 }) == 42) }

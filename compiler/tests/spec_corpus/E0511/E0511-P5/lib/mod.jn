@@ -1,0 +1,2 @@
+module lib
+impl P { pkg fn hid(self) -> bool { return true } }

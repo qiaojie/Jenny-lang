@@ -1,0 +1,15 @@
+// case: E0513-N20
+// spec: R03 §1.2、R15 E0513（P2/D528=A）：下游包经自定义 trait 默认体为外部包类型提供 2 参 @operator("==") 报 E0513
+// expect: E0513
+// mode: run
+// milestone: M5
+
+module case
+import lib.{P}
+
+trait MyEq {
+  @operator("==")
+  fn my_eq(self, o: Self) -> bool { return true }
+}
+
+impl MyEq for P {}

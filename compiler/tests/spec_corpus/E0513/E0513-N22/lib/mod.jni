@@ -1,0 +1,7 @@
+```jenny_decl
+module lib
+pub struct P { pub x: i64 }
+impl P {
+  pub fn eq(self, o: P) -> bool
+}
+```

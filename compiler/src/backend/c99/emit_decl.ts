@@ -5,7 +5,6 @@
 // ============================================================================
 
 import {
-  inherentMethodCoversTraitImpl,
   lastTypeArgs,
   type CallInst,
   type Expr,
@@ -13,6 +12,7 @@ import {
   type TypeExpr,
   type TypeName,
 } from "../../core/ast.ts";
+import { selectOperator } from "../../sema/impl_providers.ts";
 import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import { nomName } from "../../sema/type_names.ts";
@@ -1187,29 +1187,44 @@ export function tryFindMonoOperator(
     return null;
   }
   const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
+  if (opCall?.providerFn !== undefined) {
+    const byPf = ctx.mono.operatorFns.get(`${key}|pf|${opCall.providerFn}`);
+    if (byPf !== undefined) return byPf;
+  }
+  const selOp = selectOperator(
+    ctx.providerTable,
+    ty,
+    op,
+    arity,
+    op === "==" ? undefined : { modKey: callerModKey },
+    {
+      view: "exec",
+      traitDeclKeyHint: opCall?.traitDeclKey,
+      implModKeyHint: opCall?.implModKey,
+    },
+  );
+  if (selOp.kind === "reported") {
+    throw new C99CodegenError(
+      "REPORTED_IMPL",
+      `算符 \`${op}\` 命中已被静态检查拒绝的 impl（${selOp.entry.reportedReason ?? "reported"}），代码生成失败关闭`,
+    );
+  }
+  if (selOp.kind === "ok" && selOp.slot.providerFn !== null) {
+    const byPf = ctx.mono.operatorFns.get(`${key}|pf|${selOp.slot.providerFn}`);
+    if (byPf !== undefined) return byPf;
+  }
   if (opCall?.traitDeclKey !== undefined) {
     if (opCall.traitDeclKey === null) {
       const byMod = ctx.mono.operatorFns.get(`${key}|inh|${opCall.implModKey ?? ""}`);
       if (byMod !== undefined) return byMod;
       const inh = ctx.mono.operatorFns.get(`${key}|inh`);
       if (inh !== undefined) return inh;
-      const priv = ctx.mono.operatorFns.get(`${key}|priv|${opCall.implModKey ?? ""}`);
-      if (priv !== undefined) return priv;
     } else {
       const spec = ctx.mono.operatorFns.get(`${key}|${opCall.traitDeclKey}`);
       if (spec !== undefined) return spec;
     }
   }
-  const pubOrTrait = ctx.mono.operatorFns.get(key);
-  if (pubOrTrait !== undefined) return pubOrTrait;
-  const privPrefix = `${key}|priv|`;
-  for (const [k, inst] of ctx.mono.operatorFns) {
-    if (!k.startsWith(privPrefix)) continue;
-    if (inherentMethodCoversTraitImpl(inst.implModKey ?? "", inst.decl.vis, callerModKey)) {
-      return inst;
-    }
-  }
-  return null;
+  return ctx.mono.operatorFns.get(key) ?? null;
 }
 
 /** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)`（决策 Q5=A：按类型唯一缓存） */

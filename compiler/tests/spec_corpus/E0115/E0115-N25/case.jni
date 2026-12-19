@@ -1,0 +1,8 @@
+```jenny_decl
+module case
+pub struct P { pub x: i64 }
+pub trait Tx<X> {
+  @operator("==")
+  fn same(self, o: Self) -> bool { return false }
+}
+```

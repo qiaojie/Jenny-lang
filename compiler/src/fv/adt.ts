@@ -1,7 +1,7 @@
 // ============================================================================
 // fv/adt —— 纯值聚合体 ADT 降级、char 标量域、.jni/.jn 结构体合并与 x16 守卫（FVM-3a）
 //
-// 仅依赖 core/ast.ts、frontend/span.ts、sema/{type_names,type_subst,user_eq}.ts、fv/{types,vir}.ts，
+// 仅依赖 core/ast.ts、frontend/span.ts、sema/{type_names,type_subst,impl_providers}.ts、fv/{types,vir}.ts，
 // 零模块级可变状态（E37 / E43 第 9 条合规）。
 // ============================================================================
 
@@ -32,10 +32,10 @@ import {
   substTypeParamsStatic,
 } from "../sema/type_subst.ts";
 import {
-  type ConservativeUserEqHeads,
-  buildConservativeUserEqHeads,
-  typeTreeContainsUserEqHead,
-} from "../sema/user_eq.ts";
+  type ImplProviderTable,
+  settleImplProvidersFromFiles,
+  typeTreeContainsUserEq,
+} from "../sema/impl_providers.ts";
 import type { FvErrorCode, VerifyLevel } from "./types.ts";
 import {
   type IntWidth,
@@ -214,8 +214,8 @@ export interface ProgramTypeIndex {
   readonly enumsByUname: ReadonlyMap<string, MergedEnumInfo>;
   readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
   readonly traitsByKey: ReadonlyMap<string, TraitDecl>;
-  /** 复用中立单源 sema/user_eq.ts 的保守类型头级用户 Eq 集合（含 trait 默认体织入、跨模块 .jn 与 D477 保守防线） */
-  readonly userEqHeads: ConservativeUserEqHeads;
+  /** R2p：统一只读提供者解析表（含全部 Eq / @operator("==") / trait 默认体与 P4 固有覆盖，以及 reported 失败关闭防线） */
+  readonly providerTable: ImplProviderTable;
 }
 
 function extractStructInvariants(decl: StructDecl): readonly MergedInvariantItem[] {
@@ -294,6 +294,8 @@ function mergeStructDecls(
 export function buildProgramTypeIndex(
   coreFiles: readonly ModuleFile[],
   blueprintFiles: readonly ModuleFile[],
+  precomputedProviderTable?: ImplProviderTable,
+  targetPtrBytes: 4 | 8 = 8,
 ): ProgramTypeIndex {
   const bpSet = new Set<ModuleFile>(blueprintFiles);
   const headKey = coreFiles[0] !== undefined ? moduleKeyOf(coreFiles[0]) : "<main>";
@@ -374,12 +376,9 @@ export function buildProgramTypeIndex(
     enumsByUname.set(unameOfKey(dk), info);
   }
 
-  const userEqHeads = buildConservativeUserEqHeads({
-    files: orderedFiles,
-    typeAliases,
-    traits: traitsByKey,
-    headKey,
-  });
+  const providerTable =
+    precomputedProviderTable ??
+    settleImplProvidersFromFiles(orderedFiles, { targetPtrBytes });
 
   return {
     structsByKey,
@@ -388,7 +387,7 @@ export function buildProgramTypeIndex(
     enumsByUname,
     typeAliases,
     traitsByKey,
-    userEqHeads,
+    providerTable,
   };
 }
 
@@ -1494,14 +1493,14 @@ export function buildStructFieldUpdate(
   };
 }
 
-/** 复用中立单源 sema/user_eq.ts 递归检查聚合体全部分量是否命中用户 Eq（设计卡 §14.3） */
+/** R2p：经统一只读提供者表递归检查聚合体全部分量是否命中用户 Eq（设计卡 §14.3；含 reported 失败关闭） */
 export function typeHasConservativeUserEq(
   rawTy: TypeExpr,
   typeIndex: ProgramTypeIndex,
   selfType: TypeExpr | null,
 ): boolean {
-  return typeTreeContainsUserEqHead(
-    typeIndex.userEqHeads,
+  return typeTreeContainsUserEq(
+    typeIndex.providerTable,
     rawTy,
     {
       resolveStruct: (t) => resolveStructInfo(t, typeIndex),

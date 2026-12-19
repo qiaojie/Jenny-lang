@@ -54,7 +54,6 @@ import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "
 import {
   AssocProjUnresolvedError,
   blueprintContractKey,
-  buildAssocTypeIndex,
   computeImplId,
   makeProjTraitLookup,
   mergeTraitDeclContracts,
@@ -67,6 +66,11 @@ import {
   type ProjTraitLookup,
   type StructInvariantWeavePolicy,
 } from "../../sema/type_subst.ts";
+import {
+  assocIndexFromProviderTable,
+  settleImplProvidersFromFiles,
+  type ImplProviderTable,
+} from "../../sema/impl_providers.ts";
 import {
   analyzeBuildCfg,
   buildLowerGcInput,
@@ -568,6 +572,7 @@ export class C99CodegenCtx {
   readonly userDropTypes = new Set<string>();
   readonly errorModKeys = new Map<string, string>();
   readonly projTraitLookup: ProjTraitLookup;
+  readonly providerTable: ImplProviderTable;
   private readonly substOverrideStack: {
     readonly typeEnv: ReadonlyMap<string, TypeExpr>;
     readonly typeParams: readonly TypeParam[];
@@ -817,9 +822,11 @@ export class C99CodegenCtx {
             break;
           }
           case "TraitDecl": {
-            const un = unameOfKey(declKeyOfDecl(mk, it.name));
+            const dk = declKeyOfDecl(mk, it.name);
+            const un = unameOfKey(dk);
             const merged = mergeTraitDeclContracts(this.traits.get(un), it);
             this.traits.set(un, merged);
+            this.traits.set(dk, merged);
             if (!this.traits.has(it.name) || merged !== it) {
               this.traits.set(it.name, mergeTraitDeclContracts(this.traits.get(it.name), merged));
             }
@@ -904,11 +911,23 @@ export class C99CodegenCtx {
       ...(input.blueprintFiles ?? []),
       ...input.files,
     ];
+    const inputTableMatchesFiles =
+      input.providerTable !== undefined &&
+      allFilesForIndex.every((f) =>
+        f.items.every((it) => it.kind !== "ImplDecl" || input.providerTable!.runtime.implKeyByDecl.has(it)),
+      );
+    const providerTable = inputTableMatchesFiles
+      ? input.providerTable!
+      : settleImplProvidersFromFiles(allFilesForIndex, { targetPtrBytes: this.ptrBytes });
+    this.providerTable = providerTable;
     const boundAliasCtx = buildBoundAliasContextFromFiles(allFilesForIndex);
     const projTraitLookup = makeProjTraitLookup(this.traits, boundAliasCtx);
     this.projTraitLookup = projTraitLookup;
-    const assocIndex = buildAssocTypeIndex(allFilesForIndex, this.typeAliases);
-    const constIntIndex = buildConstIntIndex(allFilesForIndex, this.typeAliases, this.headKey);
+    const assocIndex = assocIndexFromProviderTable(providerTable);
+    const constIntIndex = buildConstIntIndex(allFilesForIndex, this.typeAliases, this.headKey, [], {
+      providerTable,
+      targetPtrBytes: this.ptrBytes,
+    });
     const evalConstInt = makeEvalConstInt(
       constIntIndex,
       (tq) => {
@@ -1080,6 +1099,7 @@ export class C99CodegenCtx {
       explicitSeeds,
       blueprintContracts: this.blueprintContracts,
       traits: this.traits,
+      providerTable: this.providerTable,
     });
 
     // 失败关闭（FC-1）：保留对 v0.4 并发/共享域的拒绝；当 --gc-policy=forbid 但程序使用 gc 时失败关闭
@@ -1111,7 +1131,12 @@ export class C99CodegenCtx {
 
     // 仅当 JENNY_RT_GC_MODE >= 1 时调用唯一 GC 降级真值源 lowerModuleGc()（MODE == 0 物理裁剪）
     if (this.buildCfgMacros.JENNY_RT_GC_MODE >= 1) {
-      const gcInput = buildLowerGcInput(allFiles, { resolveAssoc, gcPolicy: effectiveGcPolicy });
+      const gcInput = buildLowerGcInput(allFiles, {
+        resolveAssoc,
+        gcPolicy: effectiveGcPolicy,
+        providerTable: this.providerTable,
+        targetPtrBytes: this.ptrBytes,
+      });
       const lowered = lowerModuleGc(gcInput);
       if (lowered.unsupportedHosts.length > 0) {
         const uh = lowered.unsupportedHosts[0]!;
@@ -1408,7 +1433,7 @@ export class C99CodegenCtx {
         rawTy.kind === "TypeName" &&
         rawTy.path.length === 1 &&
         (tpNames.has(rawTy.path[0]!) || rawTy.path[0] === "Self");
-      const concrete = this.substType(rawTy, env, inst.selfType, instTypeParams, inst.traitKey);
+      const concrete = this.substType(rawTy, env, inst.selfType, instTypeParams, inst.traitDeclKey ?? inst.traitKey);
       this.checkTypeSupported(concrete, p.span);
       const abi = lowerParamAbi(
         {
@@ -1427,7 +1452,7 @@ export class C99CodegenCtx {
     }
     const rawRet = inst.decl.ret;
     const subRet = rawRet !== null
-      ? { ...rawRet, type: this.substType(rawRet.type, env, inst.selfType, instTypeParams, inst.traitKey) }
+      ? { ...rawRet, type: this.substType(rawRet.type, env, inst.selfType, instTypeParams, inst.traitDeclKey ?? inst.traitKey) }
       : null;
     if (subRet !== null) this.checkTypeSupported(subRet.type, subRet.span);
     const ret = lowerReturnAbi(subRet, this.abiCtx);

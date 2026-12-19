@@ -57,8 +57,13 @@ export function assertTypeKeys(unstamped: readonly TypeName[], where: string): v
 }
 
 /** 只写类型身份、不报诊断：给索引范围内的其余模块（装载进来的依赖与同包模块）用，视角是该模块自己的导入（设计 §4.4） */
-export function stampTypes(file: ModuleFile, loaded: readonly ModuleFile[], scope?: PackageScope): readonly TypeName[] {
-  return resolveModule(file, [], loaded, scope, true).unstamped;
+export function stampTypes(
+  file: ModuleFile,
+  loaded: readonly ModuleFile[],
+  scope?: PackageScope,
+  skipTypeNames?: ReadonlySet<TypeName>,
+): readonly TypeName[] {
+  return resolveModule(file, [], loaded, scope, true, true, skipTypeNames).unstamped;
 }
 
 export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";

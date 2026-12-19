@@ -1,0 +1,4 @@
+module lib
+impl P {
+  pub fn eq(self, o: P) -> bool { return false }
+}

@@ -42,7 +42,6 @@ import {
   type TypeExpr,
   type TypeName,
   type TypeParam,
-  inherentMethodCoversTraitImpl,
 } from "../../core/ast.ts";
 import { isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
@@ -73,6 +72,7 @@ export interface LowerMethodInfo {
   readonly implModKey?: string;
   readonly traitDeclKey?: string | null;
   readonly viaDefault?: boolean;
+  readonly providerFn?: string;
 }
 
 export interface LowerVariantInfo {
@@ -571,7 +571,10 @@ export function resolveMethodSelfMode(
       if (infos !== undefined && infos.length > 0) {
         const ci = callExpr.inst?.call;
         let pool: readonly LowerMethodInfo[] = infos;
-        if (ci?.traitDeclKey !== undefined) {
+        if (ci?.providerFn !== undefined) {
+          const byPf = infos.filter((i) => i.providerFn === ci.providerFn);
+          if (byPf.length > 0) pool = byPf;
+        } else if (ci?.traitDeclKey !== undefined) {
           if (ci.traitDeclKey === null) {
             const inh = infos.filter((i) => i.traitDeclKey === null);
             const byMod = ci.implModKey !== undefined ? inh.filter((i) => i.implModKey === ci.implModKey) : [];
@@ -583,17 +586,9 @@ export function resolveMethodSelfMode(
               const byMod = ci.implModKey !== undefined ? byTrait.filter((i) => i.implModKey === ci.implModKey) : [];
               pool = byMod.length > 0 ? byMod : byTrait;
             } else {
-              const cov =
-                ci.viaDefault !== true
-                  ? infos.filter((i) => i.traitDeclKey === null && inherentMethodCoversTraitImpl(i.implModKey ?? "", i.decl.vis, ci.implModKey ?? ""))
-                  : [];
-              if (cov.length > 0) {
-                pool = cov;
-              } else {
-                const def = infos.filter((i) => i.traitDeclKey === tk && i.viaDefault === true);
-                const byMod = ci.implModKey !== undefined ? def.filter((i) => i.implModKey === ci.implModKey) : [];
-                pool = byMod.length > 0 ? byMod : (def.length > 0 ? def : infos);
-              }
+              const def = infos.filter((i) => i.traitDeclKey === tk && i.viaDefault === true);
+              const byMod = ci.implModKey !== undefined ? def.filter((i) => i.implModKey === ci.implModKey) : [];
+              pool = byMod.length > 0 ? byMod : (def.length > 0 ? def : infos);
             }
           }
         }

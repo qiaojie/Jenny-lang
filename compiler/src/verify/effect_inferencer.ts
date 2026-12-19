@@ -13,7 +13,7 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
-import { inherentMethodCoversTraitImpl, keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, traitDeclKeyOfImpl } from "../core/ast.ts";
+import { keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, traitDeclKeyOfImpl } from "../core/ast.ts";
 import { isDropHook } from "../core/drop_hook.ts";
 import { skip } from "./skip_audit.ts";
 import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
@@ -23,8 +23,9 @@ import type { BindSel } from "./borrow_cfg/ir.ts";
 import { declKeyOfDecl } from "../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { classifyTypeAliases, collectUserTraitSupertraits, expandAssocTypeBounds, expandTypeParamConstraints, type BoundAliasContext } from "../sema/bound_alias.ts";
-import { inherentImplCoversTraitImpl, resolveImplTargetType } from "../sema/type_subst.ts";
-import { stampPackage } from "../resolve/stamp_package.ts";
+import { resolveImplTargetType } from "../sema/type_subst.ts";
+import { entryForImplDecl, type ImplProviderTable } from "../sema/impl_providers.ts";
+import { ensurePackageImplProviders, stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
 import type {
@@ -220,6 +221,10 @@ interface ModCtx {
   readonly impls: { readonly decl: ImplDecl; readonly trait: string; readonly ownerType: string; readonly members: FnNode[] }[];
   readonly tls: Set<string>;
   readonly fnByName: Map<string, FnNode>; // 跨模块：member 别名解析
+  readonly providerTable: ImplProviderTable;
+  readonly fnNodeByKey: ReadonlyMap<string, FnNode>;
+  readonly coveredInherentNodes: ReadonlySet<FnNode>;
+  readonly modPkgByKey: ReadonlyMap<string, string>;
 }
 
 /** 方法的算符串：读法只有 `core/operator_attr.ts` 一处（台账 D192：impl 方法的算符属性随它实现的 trait 成员） */
@@ -307,6 +312,14 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
     userTraitSupertraits: effUserSupers,
     keyOfTypeName: keyOf,
   });
+  const providerTable = ensurePackageImplProviders(pkg, pkg.targetConfig?.targetPtrBytes ?? 8);
+  const fnNodeByDecl = new Map<FnDecl, FnNode>();
+  const fnNodeByKey = new Map<string, FnNode>();
+  const coveredInherentNodes = new Set<FnNode>();
+  const modPkgByKey = new Map<string, string>();
+  for (const m of pkg.modules) {
+    modPkgByKey.set(moduleKeyOf(coreOf(m.file)), packageOf(m));
+  }
   const boundCtx: BoundAliasContext = {
     typeSets: effClassified.typeSets,
     boundAliases: effClassified.boundAliases,
@@ -315,7 +328,6 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
     userTraitSupertraits: effUserSupers,
     keyOfTypeName: keyOf,
   };
-  const allInherents: { readonly decl: ImplDecl; readonly modKey: string; readonly fn: FnDecl }[] = [];
   for (const m of pkg.modules) {
     const modKeyCur = moduleKeyOf(coreOf(m.file));
     const ctx: ModCtx = {
@@ -338,6 +350,10 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
       impls: [],
       tls: tlsNames,
       fnByName: new Map(),
+      providerTable,
+      fnNodeByKey,
+      coveredInherentNodes,
+      modPkgByKey,
     };
     const subMod = m.module.startsWith("std.") ? (m.module.split(".")[1] ?? "") : "";
     const stdIntrinsicCap = STD_TAGS.get(subMod);
@@ -375,6 +391,7 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
         n.sites.set(stdIntrinsicCap, decl.span);
       }
       nodes.push(n);
+      fnNodeByDecl.set(decl, n);
       return n;
     };
     const modKey2 = moduleKeyOf(coreOf(m.file));
@@ -394,18 +411,20 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
         const members: FnNode[] = [];
         for (const mem of it.members) {
           if (mem.kind !== "FnDecl") continue;
-          if (!isTraitImpl) allInherents.push({ decl: it, modKey: modKey2, fn: mem });
           const n = mk(mem, ownerType || null, implTps, it.typeParams.filter((tp) => !tp.isConst), implArgNames, it);
           members.push(n);
           pushMap(ctx.methods, mem.name, n);
           const opSym = extractOperatorSymbol(mem, isTraitImpl ? (traitDeclByKey.get(trait) ?? null) : null);
-          if (ownerType !== "") {
-            pushMap(methodsByType, `${ownerType}.${mem.name}`, n);
-            if (opSym !== null) pushMap(methodsByType, `${ownerType}.${opSym}`, n);
-          }
-          if (trait !== "") {
-            pushMap(traitImplMethods, `${trait}.${mem.name}`, n);
-            if (opSym !== null) pushMap(traitImplMethods, `${trait}.${opSym}`, n);
+          const implEntry = entryForImplDecl(providerTable, it, modKey2);
+          if (implEntry?.status !== "reported") {
+            if (ownerType !== "") {
+              pushMap(methodsByType, `${ownerType}.${mem.name}`, n);
+              if (opSym !== null) pushMap(methodsByType, `${ownerType}.${opSym}`, n);
+            }
+            if (trait !== "") {
+              pushMap(traitImplMethods, `${trait}.${mem.name}`, n);
+              if (opSym !== null) pushMap(traitImplMethods, `${trait}.${opSym}`, n);
+            }
           }
         }
         ctx.impls.push({ decl: it, trait, ownerType, members });
@@ -431,32 +450,42 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
     }
     modCtx.set(m, ctx);
   }
-  // 将 Trait 默认方法补齐到未覆写该方法的具体 impl 类型上（设计卡 FC-R3-5 / 核对补充 #9：
-  // 按统一谓词 inherentImplCoversTraitImpl 判覆盖，跨包私有固有方法不得阻断默认体织入）
-  const effMatchOpts = {
-    typeAliases: effClassified.valueAliases,
-    targetPtrBytes: pkg.targetConfig?.targetPtrBytes ?? 8,
-  } as const;
+  // R2p：从统一只读表 providerTable 建立 fnNodeByKey，并将已结算的 default / inherent 槽位织入 methodsByType 与 traitImplMethods
+  for (const [fnKey, fnDecl] of providerTable.runtime.fnByKey) {
+    const fnNode = fnNodeByDecl.get(fnDecl);
+    if (fnNode !== undefined) fnNodeByKey.set(fnKey, fnNode);
+  }
   for (const ctx of modCtx.values()) {
     for (const impl of ctx.impls) {
       if (impl.trait === "" || impl.ownerType === "") continue;
-      const tInfo = traitDecls.get(impl.trait);
-      if (tInfo === undefined) continue;
-      for (const [mName, defNode] of tInfo.defaults) {
-        const hasOwn = impl.members.some(
-          (mn) => mn.decl.name === mName || extractOperatorSymbol(mn.decl, tInfo.decl) === mName,
-        );
-        if (hasOwn) continue;
-        const coveredByInh = allInherents.some(
-          (inh) =>
-            (inh.fn.name === mName || extractOperatorSymbol(inh.fn) === mName) &&
-            inherentImplCoversTraitImpl(inh.decl, inh.modKey, inh.fn.vis, impl.decl, ctx.modKey, effMatchOpts),
-        );
-        if (coveredByInh) continue;
+      const entry = entryForImplDecl(providerTable, impl.decl, ctx.modKey);
+      if (entry === undefined || entry.status !== "ok") continue;
+      for (const [mName, slot] of entry.slots) {
+        if ((slot.kind !== "default" && slot.kind !== "inherent") || slot.providerFn === null) continue;
+        const targetNode = fnNodeByKey.get(slot.providerFn);
+        if (targetNode === undefined) continue;
+        if (slot.kind === "inherent") coveredInherentNodes.add(targetNode);
         const key = `${impl.ownerType}.${mName}`;
         const existing = methodsByType.get(key);
-        if (existing === undefined || !existing.includes(defNode)) {
-          pushMap(methodsByType, key, defNode);
+        if (existing === undefined || !existing.includes(targetNode)) {
+          pushMap(methodsByType, key, targetNode);
+        }
+        const tKey = `${impl.trait}.${mName}`;
+        const tExisting = traitImplMethods.get(tKey);
+        if (tExisting === undefined || !tExisting.includes(targetNode)) {
+          pushMap(traitImplMethods, tKey, targetNode);
+        }
+        if (slot.op !== null) {
+          const opKey = `${impl.ownerType}.${slot.op.symbol}`;
+          const opExisting = methodsByType.get(opKey);
+          if (opExisting === undefined || !opExisting.includes(targetNode)) {
+            pushMap(methodsByType, opKey, targetNode);
+          }
+          const tOpKey = `${impl.trait}.${slot.op.symbol}`;
+          const tOpExisting = traitImplMethods.get(tOpKey);
+          if (tOpExisting === undefined || !tOpExisting.includes(targetNode)) {
+            pushMap(traitImplMethods, tOpKey, targetNode);
+          }
         }
       }
     }
@@ -617,16 +646,24 @@ function implTpNames(d: ImplDecl): Set<string> {
   return new Set(d.typeParams.map((tp) => tp.name));
 }
 
-/** 候选方法按检查器解析的 impl 身份与接收者实例收窄到匹配目标模式的 impl 实体；收窄为空则回退全候选（绝不丢边）。 */
+/** 候选方法按检查器解析的 impl 身份与统一只读表收窄到精确提供者；无 `providerFn` 时按 trait 槽位与接收者实例收窄。 */
 function selectImplNodes(
   cands: readonly FnNode[],
   recv: InferredType | null,
   all: ReadonlyMap<LoadedModule, ModCtx>,
-  opts?: { readonly inst?: CallInst; readonly callerModKey?: string },
+  opts?: { readonly inst?: CallInst; readonly callerModKey?: string; readonly boundTraitKeys?: readonly string[] },
 ): readonly FnNode[] {
   if (cands.length === 0) return cands;
-  let pool = cands;
+  const anyCtx = all.values().next().value;
+  const providerTable = anyCtx?.providerTable;
+  const fnNodeByKey = anyCtx?.fnNodeByKey;
   const inst = opts?.inst;
+  // 1) 检查器写入的具体提供者键：O(1) 直查唯一真实实现体（彻底消除平行覆盖判定）
+  if (inst?.providerFn !== undefined && fnNodeByKey !== undefined) {
+    const exact = fnNodeByKey.get(inst.providerFn);
+    if (exact !== undefined) return [exact];
+  }
+  let pool = cands;
   const callerModKey = opts?.callerModKey;
   if (inst !== undefined && inst.traitDeclKey !== undefined) {
     if (inst.traitDeclKey === null) {
@@ -638,46 +675,52 @@ function selectImplNodes(
             : [];
         pool = byMod.length > 0 ? byMod : inh;
       }
-    } else {
+    } else if (providerTable !== undefined && fnNodeByKey !== undefined) {
       const tk = inst.traitDeclKey;
-      const own = pool.filter((n) => n.implDecl !== null && traitDeclKeyOfImpl(n.implDecl) === tk);
-      if (own.length > 0) {
-        const byMod =
-          inst.implModKey !== undefined && inst.implModKey !== ""
-            ? own.filter((n) => moduleKeyOf(coreOf(n.module.file)) === inst.implModKey)
-            : [];
-        pool = byMod.length > 0 ? byMod : own;
-      } else {
-        const inh =
-          inst.viaDefault === true
-            ? []
-            : pool.filter(
-                (n) =>
-                  n.implDecl !== null &&
-                  n.implDecl.forType === null &&
-                  inherentMethodCoversTraitImpl(
-                    moduleKeyOf(coreOf(n.module.file)),
-                    n.decl.vis,
-                    inst.implModKey ?? callerModKey ?? "",
-                  ),
-              );
-        if (inh.length > 0) {
-          pool = inh;
-        } else {
-          const def = pool.filter((n) => n.implDecl === null && n.ownerType === tk);
-          if (def.length > 0) pool = def;
+      const matchingEntries = [...providerTable.byImpl.values()].filter(
+        (e) => e.status === "ok" && e.traitDeclKey === tk,
+      );
+      const byModEntries =
+        inst.implModKey !== undefined && inst.implModKey !== ""
+          ? matchingEntries.filter((e) => e.modKey === inst.implModKey)
+          : [];
+      const chosenEntries = byModEntries.length > 0 ? byModEntries : matchingEntries;
+      const settledNodes = new Set<FnNode>();
+      for (const e of chosenEntries) {
+        for (const slot of e.slots.values()) {
+          if (slot.providerFn === null) continue;
+          const fnNode = fnNodeByKey.get(slot.providerFn);
+          if (fnNode !== undefined) settledNodes.add(fnNode);
         }
       }
+      const hits = pool.filter((n) => settledNodes.has(n));
+      if (hits.length > 0) pool = hits;
     }
+  } else if (opts?.boundTraitKeys !== undefined && opts.boundTraitKeys.length > 0 && providerTable !== undefined && fnNodeByKey !== undefined) {
+    const tkSet = new Set(opts.boundTraitKeys);
+    const settledNodes = new Set<FnNode>();
+    for (const e of providerTable.byImpl.values()) {
+      if (e.status !== "ok" || e.traitDeclKey === null || !tkSet.has(e.traitDeclKey)) continue;
+      for (const slot of e.slots.values()) {
+        if (slot.providerFn === null) continue;
+        const fnNode = fnNodeByKey.get(slot.providerFn);
+        if (fnNode !== undefined) settledNodes.add(fnNode);
+      }
+    }
+    const hits = pool.filter((n) => settledNodes.has(n));
+    if (hits.length > 0) pool = hits;
   } else if (callerModKey !== undefined && pool.length > 1) {
-    const vis = pool.filter(
-      (n) =>
-        !(
-          n.implDecl !== null &&
-          n.implDecl.forType === null &&
-          !inherentMethodCoversTraitImpl(moduleKeyOf(coreOf(n.module.file)), n.decl.vis, callerModKey)
-        ),
-    );
+    const callerPkg = anyCtx?.modPkgByKey.get(callerModKey);
+    const coveredInh = anyCtx?.coveredInherentNodes;
+    const vis = pool.filter((n) => {
+      if (n.implDecl === null || n.implDecl.forType !== null) return true;
+      if (n.decl.vis === "pub") return true;
+      if (coveredInh?.has(n) === true) return true;
+      const nModKey = moduleKeyOf(coreOf(n.module.file));
+      if (nModKey === callerModKey) return true;
+      if (n.decl.vis === "pkg" && callerPkg !== undefined && n.package === callerPkg) return true;
+      return false;
+    });
     if (vis.length > 0) pool = vis;
   }
   if (recv === null || pool.length <= 1) return pool;
@@ -1984,9 +2027,12 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
         for (const bc of gc.target.boundCalls) {
           const mapped = gc.tpMapping.get(bc.tpName);
           if (mapped?.kind === "concrete") {
-            // P-24：boundCalls 代入后按实例匹配选 impl（IT-2；过滤跨包私有固有方法）
+            // P-24 / R2p：boundCalls 代入后经统一只读表的 trait 槽位与实例匹配选 impl
             const targetModKey = modCtx.get(gc.target.module)?.modKey ?? ctx.modKey;
-            for (const im of selectImplNodes(ctx.methodsByType.get(`${mapped.typeName}.${bc.method}`) ?? [], mapped, modCtx, { callerModKey: targetModKey })) {
+            const tpDecl = gc.target.typeParamDecls.find((tp) => tp.name === bc.tpName);
+            const boundTraitKeys =
+              tpDecl !== undefined ? expandTypeParamConstraints(tpDecl, ctx.boundCtx).traits.map((t) => t.key) : [];
+            for (const im of selectImplNodes(ctx.methodsByType.get(`${mapped.typeName}.${bc.method}`) ?? [], mapped, modCtx, { callerModKey: targetModKey, boundTraitKeys })) {
               const prevLen = n.full.length;
               addFullEdge(n, im, gc.span);
               if (n.full.length > prevLen) bcChanged = true;

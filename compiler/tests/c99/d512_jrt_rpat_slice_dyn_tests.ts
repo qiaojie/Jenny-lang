@@ -39,7 +39,7 @@ import { coreOf } from "../../src/core/lower.ts";
 import { buildBoundAliasContextFromFiles } from "../../src/sema/bound_alias.ts";
 import { computeImplId } from "../../src/sema/type_subst.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
-import { implIdOf } from "../../src/verify/decl_check/impl_pat.ts";
+import { implIdOf } from "../../src/sema/impl_pat.ts";
 
 export interface D512TestSummary {
   readonly passed: number;

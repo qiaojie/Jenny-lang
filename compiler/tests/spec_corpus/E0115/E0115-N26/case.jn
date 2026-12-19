@@ -1,0 +1,13 @@
+// case: E0115-N26
+// spec: R05 §1、R15 E0115（P3/D531=A）：.jn 私有 trait 含 2 参 @operator("==") 且带私有实参，对对外类型 P 的实现仅写 .jn 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+
+module case
+struct K { v: i64 }
+trait Pv<X> {
+  @operator("==")
+  fn same(self, o: Self) -> bool { return true }
+}
+impl Pv<K> for P {}

@@ -44,7 +44,7 @@ import {
   FLOATS,
   STR_NAMES,
 } from "./type_utils.ts";
-import { implIdOf } from "./impl_pat.ts";
+import { implIdOf } from "../../sema/impl_pat.ts";
 import { assocTraitLookup, resolveStaticAssocConst, variantOwnerTypeName } from "./decl_index.ts";
 import { createExtentMemo, expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveTypeHost, writeCallInst, writeCtorInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
@@ -806,7 +806,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
               traitDeclKey: traitDeclKeyOfImpl(entity.decl),
             });
             const projLookup = assocTraitLookup(dc.in.idx);
-            const selfSub = substSelf(decl.type, entity.forType, entity.trait ?? undefined) ?? decl.type;
+            const selfSub = substSelf(decl.type, entity.forType, traitDeclKeyOfImpl(entity.decl) ?? entity.trait ?? undefined) ?? decl.type;
             const finalTy = eTps.length > 0 ? substTypeParams(selfSub, eTps, iArgs, projLookup) : selfSub;
             return expandTypeAlias(dc, finalTy);
           }

@@ -14,6 +14,13 @@ import * as nodePath from "node:path";
 import { resolveImportInPkg, type LoadedModule, type LoadedPackage } from "../module/package.ts";
 import { pairedBpForImpl } from "../module/canonical_merge.ts";
 import { flatScope, type DeclRef, type PackageScope } from "./module_paths.ts";
+import {
+  entryForImplDecl,
+  type ImplProviderTable,
+  settleImplProviders,
+  type SettleModuleInput,
+} from "../sema/impl_providers.ts";
+import { buildConstIntIndex, makeEvalConstInt } from "../sema/const_eval.ts";
 import { resolveModule, stampTypes } from "./resolver.ts";
 
 export { pairedBpForImpl };
@@ -78,10 +85,131 @@ export function stampPackage(pkg: LoadedPackage): readonly TypeName[] {
       resolveModule(bpCore, [], rest, scope, true);
       resolveModule(imCore, [pairedBpForImpl(bpCore, imCore)], rest, scope, true);
     }
-    unstamped.push(...stampTypes(allMods[i]!, rest, scope));
+    // 设计卡 FC-1：对 canonical.core 透传 bpErroredTypes，防止纯 .jni 坏头被同模块 .jn 私有同名类型复活盖戳
+    unstamped.push(...stampTypes(allMods[i]!, rest, scope, m.canonical?.bpErroredTypes));
   }
   stamped.set(pkg, unstamped);
   return unstamped;
+}
+
+function buildPkgSettleInputs(
+  pkg: LoadedPackage,
+  ptrBytes: 4 | 8,
+  extraCores: readonly ModuleFile[] = [],
+  replaceEntry?: { readonly entry: LoadedModule; readonly core: ModuleFile; readonly isBlueprintOnly: boolean },
+): { readonly mods: SettleModuleInput[]; readonly evalConstInt: (e: import("../core/ast.ts").Expr) => number | null } {
+  const allCores = [
+    ...pkg.modules.map((m) => (replaceEntry !== undefined && m === replaceEntry.entry ? replaceEntry.core : coreOf(m.file))),
+    ...extraCores,
+  ];
+  const typeAliases = new Map<string, import("../core/ast.ts").TypeAliasDecl>();
+  for (const core of allCores) {
+    const mk = moduleKeyOf(core);
+    for (const it of core.items) {
+      if (it.kind === "TypeAliasDecl" && it.targets.length === 1) {
+        typeAliases.set(`${mk}:${it.name}`, it);
+        if (!typeAliases.has(it.name)) typeAliases.set(it.name, it);
+      }
+    }
+  }
+  const constIdx = buildConstIntIndex(allCores, typeAliases, undefined, [], {
+    conservativeExplicitEq: true,
+  });
+  const evalConstInt = makeEvalConstInt(constIdx, () => null, () => ptrBytes);
+  const mods: SettleModuleInput[] = pkg.modules.map((m) => {
+    if (replaceEntry !== undefined && m === replaceEntry.entry) {
+      return {
+        modKey: m.pkgModKey,
+        pkgId: m.pkgId,
+        core: replaceEntry.core,
+        externalView: null,
+        hasParseError: false,
+        isBlueprintOnly: replaceEntry.isBlueprintOnly,
+      };
+    }
+    return {
+      modKey: m.pkgModKey,
+      pkgId: m.pkgId,
+      core: coreOf(m.file),
+      externalView: m.canonical?.externalView ?? null,
+      bpErroredTypes: m.canonical?.bpErroredTypes,
+      hasParseError: m.parseDiags !== undefined && m.parseDiags.length > 0,
+      e0115Spans: m.canonical?.pairDiagnostics
+        .filter((d) => d.code === "E0115_PUB_ITEM_NOT_IN_BLUEPRINT")
+        .map((d) => d.span),
+      isBlueprintOnly: m.isBlueprint,
+    };
+  });
+  for (const extra of extraCores) {
+    mods.push({
+      modKey: moduleKeyOf(extra),
+      pkgId: extra.pkgId ?? "",
+      core: extra,
+      externalView: null,
+      hasParseError: false,
+      isBlueprintOnly: false,
+    });
+  }
+  return { mods, evalConstInt };
+}
+
+/**
+ * R2p 唯一整包结算入口：先幂等执行 `stampPackage(pkg)`，再按 `targetPtrBytes`（32/64 位独立缓存）
+ * 在 `LoadedPackage.implProviderTables` 上单次结算并返回只读 `ImplProviderTable`（零模块级可变状态，过 E37）。
+ * 结算期常量求值采用保守 `hasExplicitEq: () => true` 回调，遇依赖用户 `==` 的常量长度表达式失败关闭（第 0 步核对补充 #9）。
+ */
+export function ensurePackageImplProviders(
+  pkg: LoadedPackage,
+  targetPtrBytes?: 4 | 8,
+): ImplProviderTable {
+  const ptrBytes: 4 | 8 = targetPtrBytes ?? pkg.targetConfig?.targetPtrBytes ?? 8;
+  const cached = pkg.implProviderTables?.[ptrBytes];
+  if (cached !== undefined) return cached;
+  stampPackage(pkg);
+  const { mods, evalConstInt } = buildPkgSettleInputs(pkg, ptrBytes);
+  const table = settleImplProviders(mods, { targetPtrBytes: ptrBytes, evalConstInt });
+  const writable = pkg as { implProviderTables?: Partial<Record<4 | 8, ImplProviderTable>> };
+  if (writable.implProviderTables === undefined) writable.implProviderTables = {};
+  writable.implProviderTables[ptrBytes] = table;
+  return table;
+}
+
+/**
+ * 为单模块检查视图返回整包提供者表：若 `core` 中的所有 `ImplDecl` 均已由 `ensurePackageImplProviders(pkg)` 覆盖，
+ * 直接复用缓存表（零额外开销）；仅当 `core` 含包外局部声明（如 `.jni` 中的 `jenny_test` 段）时叠加该段并完整保留
+ * 包内各模块的 `e0115Spans` 与 `bpErroredTypes`。
+ */
+export function ensurePackageImplProvidersForCheck(
+  pkg: LoadedPackage,
+  core: ModuleFile,
+  targetPtrBytes?: 4 | 8,
+): ImplProviderTable {
+  const ptrBytes: 4 | 8 = targetPtrBytes ?? pkg.targetConfig?.targetPtrBytes ?? 8;
+  const base = ensurePackageImplProviders(pkg, ptrBytes);
+  const mk = moduleKeyOf(core);
+  const hasExtraImpl = core.items.some(
+    (it) => it.kind === "ImplDecl" && entryForImplDecl(base, it, mk) === undefined,
+  );
+  if (!hasExtraImpl) return base;
+  const { mods, evalConstInt } = buildPkgSettleInputs(pkg, ptrBytes, [core]);
+  return settleImplProviders(mods, { targetPtrBytes: ptrBytes, evalConstInt });
+}
+
+/**
+ * 架构不变量 B（.jni 蓝图自足检查）：将入口模块替换为纯蓝图隔离副本 `bpClone`，保留同包其余模块与包内全部 `e0115Spans`。
+ */
+export function ensurePackageImplProvidersForBpSelfCheck(
+  pkg: LoadedPackage,
+  bpClone: ModuleFile,
+  targetPtrBytes?: 4 | 8,
+): ImplProviderTable {
+  const ptrBytes: 4 | 8 = targetPtrBytes ?? pkg.targetConfig?.targetPtrBytes ?? 8;
+  stampPackage(pkg);
+  const replaceEntry =
+    pkg.entry !== null ? { entry: pkg.entry, core: bpClone, isBlueprintOnly: true } : undefined;
+  const extraCores = replaceEntry === undefined ? [bpClone] : [];
+  const { mods, evalConstInt } = buildPkgSettleInputs(pkg, ptrBytes, extraCores, replaceEntry);
+  return settleImplProviders(mods, { targetPtrBytes: ptrBytes, evalConstInt });
 }
 
 /**

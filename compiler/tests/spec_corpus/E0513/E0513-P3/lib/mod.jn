@@ -1,0 +1,5 @@
+module lib
+impl P {
+  @operator("==")
+  pub fn eq(self, o: P) -> bool { return self.x == o.x }
+}

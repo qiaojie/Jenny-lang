@@ -77,6 +77,8 @@ export interface CallInst {
   readonly traitDeclKey?: string | null;
   /** Q3=A（设计卡 FC-R3-4）：该调用点解析到的提供者是否为 trait 默认方法体 */
   readonly viaDefault?: boolean;
+  /** R2p（台账 D190）：经 ImplProviderTable 结算出的稳定提供者函数键（`ImplKey#方法名` 或 `traitDeclKey#方法名`）；依赖泛型形参/dyn 时省略 */
+  readonly providerFn?: string;
 }
 
 /** 调用点经检查器（decl_check sigOf）解析出的被调单源摘要，供下游规约纯度等检查直接消费，不再平行查表 */
@@ -111,7 +113,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpTargetUnresolved", "bpHeadUnresolved", "hiddenExplicitEqDeclKeys", "hiddenExplicitDebugDeclKeys"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpTargetUnresolved", "bpHeadUnresolved"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -265,26 +267,6 @@ export function pkgModKeyOf(pkgId: string, modPath: string | null): string {
 export function splitPkgModKey(key: string): { readonly pkgId: string; readonly modPath: string } {
   const i = key.indexOf("::");
   return i < 0 ? { pkgId: "", modPath: key } : { pkgId: key.slice(0, i), modPath: key.slice(i + 2) };
-}
-
-/**
- * Q3=A 唯一固有方法跨模块/跨包提供者判定（设计卡 FC-R3-1；R03 §1.5 IT-4 + R05 §1）：
- * 判定固有 `impl`（所在模块 `inherentModKey`）中的方法（可见性 `inherentVis`）能否充当另一模块（`traitImplModKey`）
- * 中 trait `impl` 的提供者：
- * - `pub` / `pkg` 固有方法保持现行口径返回 `true`（跨包 `pkg` 另记规范缺口 `G-66` 待用户裁定）；
- * - 模块私有（`null` / `undefined`）固有方法：同模块或同非空 `pkgId` 包内返回 `true`（按 `IT-4` 判定范围是包），
- *   跨包或无清单单文件模式返回 `false`。
- */
-export function inherentMethodCoversTraitImpl(
-  inherentModKey: string,
-  inherentVis: "pub" | "pkg" | null | undefined,
-  traitImplModKey: string,
-): boolean {
-  if (inherentVis === "pub" || inherentVis === "pkg") return true;
-  if (inherentModKey === traitImplModKey) return true;
-  const iPkg = splitPkgModKey(inherentModKey).pkgId;
-  const uPkg = splitPkgModKey(traitImplModKey).pkgId;
-  return iPkg !== "" && iPkg === uPkg;
 }
 
 /** `ImplDecl` 的稳定 trait 声明键：固有 `impl` 为 `null`，trait `impl` 为 `target.declKey`（内建 trait 为裸名） */
@@ -1220,13 +1202,6 @@ export interface ModuleFile extends Node {
   readonly pkgId?: string;
   /** 包级模块键（`PkgModKey`，next/01 §2.2 的 `<pkg_id>::<mod_path>`；无清单模式不带包前缀）。由 `stampModuleIdentity` 写 */
   readonly pkgModKey?: string;
-  /**
-   * 仅写在 `CanonicalModule.externalView` 上（`NON_CHILD_KEYS`）：记录被对外视图剥离且获 Q8 豁免（目标含 `.jn` 私有类型）的
-   * `.jn` 显式 `impl Eq` / `@operator("==")` 对应的对外名义类型头 `declKey`，供下游保留 `R03 IT-8` 禁自动合成语义而不泄露私有节点。
-   */
-  readonly hiddenExplicitEqDeclKeys?: readonly string[];
-  /** 同上（`R03 §1.2`）：记录被剥离且获 Q8 豁免的 `.jn` `impl Debug` 对应的对外名义类型头 `declKey` */
-  readonly hiddenExplicitDebugDeclKeys?: readonly string[];
 }
 
 // ---------------------------------------------------------------------------

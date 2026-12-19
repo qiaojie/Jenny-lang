@@ -19,7 +19,7 @@
    * `builtin` 层符号在所有 `.jn` / `.jni` 编译单元（含无 `Tapestry.toml` 的单文件模式与多模块包模式）中**无条件全局可见**，无需 `import`，内部属主标识为保留串 `"<builtin>"`；用户代码严禁使用 `@builtin(...)` 属性（违者报 **`E0112_UNKNOWN_ATTRIBUTE`**）；
    * 用户顶层声明与全局预置的 `builtin` 类型、类型别名、特征或内建错误重名时，报 **`E0317_DUPLICATE_NAME`**；
    * 用户包对名义内建类型（`Vec`、`String`、`SlotBuf`、`SlotPut`、`Range`、`RangeInclusive`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`CastError`、`StrError`、`ArenaError`、`HandleError`、`BumpArena`）编写固有 `impl`、或手动 `impl` 自动标记特征（`NonView`、`Boxable`、`ArenaStorable`、`TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）编写固有 `impl` 在语法层报 **`E0105_PARSE_ERROR`**；
-   * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`；构造目标 `[2]i32`、`[]i32`、`(i32, i32)` 等按 `R03 §1.5` 判定良构与实例适用性）。
+   * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（2 参 `@operator("==")` 除外，报 `E0513`，见 [`R03 §1.2`](./03_traits_and_generics.md)；如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`；构造目标 `[2]i32`、`[]i32`、`(i32, i32)` 等按 `R03 §1.5` 判定良构与实例适用性）。
 4. **机器生成 Schema 与阶段过滤规则**：
    * 阶段与文档溯源信息由 `.jni` 声明上的 `@builtin(..., stage = "mvp" | "vnext", since = "...", spec = "...")` 给出（`stage` 缺省 `"mvp"`）；
    * **`drops` 析构责任标注**（核心规则见 `R04 §5` 的 `DropEff`）：元素可能 `NeedsDrop` 的内建容器（`Vec<T>`、`SlotBuf<T>`、`Nullable<T>`）的每个 `mut self` 方法必须在 `.jni` 上标注 `@builtin(method_meta, drops = "T" | "none")`，`builtin-sync` 回填表 4 时自动渲染为 `drops(T)` / `drops(—)`，漏写由 `builtin-check` 拒绝；该标记不进入生成物的 `requires` / `ensures` 契约；

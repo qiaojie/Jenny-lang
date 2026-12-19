@@ -42,7 +42,7 @@ import {
   type IntLitSpec,
 } from "./context.ts";
 import { lenValOf, normalizeTy, showType } from "./ctfe.ts";
-import { type ImplPat, type ImplPatArg, matchPat, patOfType, unifyPat } from "./impl_pat.ts";
+import { type ImplPat, type ImplPatArg, matchPat, patOfType, unifyPat } from "../../sema/impl_pat.ts";
 import { literalCompat, literalCompatCo, literalFamily, literalOnly, litRangeCheck, negLitRangeCheck } from "./literals.ts";
 import {
   BINARY_ARITH_BIT_OPS,

@@ -27,6 +27,9 @@
 //      - 9b：src/frontend/**、src/sema/**、src/verify/**、src/backend/**、runtime/**、
 //        src/check_file.ts、src/jenny.ts 严禁以任何方式反向导入 src/fv/**
 //      - 9c：src/jenny_cli.ts 对 src/fv/** 仅允许静态字符串字面量动态 import("./fv/index.ts")
+//  10. R2p 覆盖谓词单一真值源防线（AST 标识符扫描，忽略注释与字符串）：
+//      `inherentMethodCoversTraitImpl` 与 `inherentImplCoversTraitImpl` 严禁在
+//      `src/sema/impl_providers.ts` 之外的任何 `src/**` 或 `runtime/**` 源码文件中作为标识符出现。
 //
 // 用法（在 compiler/ 下运行）：
 //   node tools/lower_import_guard.ts [--self-test] [--root <compilerDir>]
@@ -54,11 +57,6 @@ export const BACKEND_JS_WHITELIST: readonly ImportWhitelistEntry[] = [
     target: "src/verify/decl_check.ts",
     reason: "jenny run 未先跑检查器时就地写入 AST 注解 ty/coerce/inst（设计卡 §1.4 C，忽略全部诊断）",
   },
-  {
-    file: "src/backend/js/gen.ts",
-    target: "src/verify/decl_check/impl_pat.ts",
-    reason: "P-24 字典分派模式匹配 patOfType/serPat（设计卡 §1.4 C）",
-  },
 ];
 
 const LOWER_ALLOWED_SEMA_FILES: ReadonlySet<string> = new Set([
@@ -75,14 +73,25 @@ const LOWER_ALLOWED_SEMA_FILES: ReadonlySet<string> = new Set([
   "src/sema/const_eval_builtins.ts",
   "src/sema/drop_eff.ts",
   "src/sema/param_placement.ts",
+  "src/sema/impl_pat.ts",
+  "src/sema/impl_providers.ts",
 ]);
 
-/** 新增中立 sema 纯数据模块反向守卫（C99-0 核对项 3 / FC-15；Ref-1d FC-11：防止经白名单文件间接导入 verify/ 或 backend/） */
+/** 新增中立 sema 纯数据模块反向守卫（C99-0 核对项 3 / FC-15；Ref-1d FC-11；R2p：含 impl_pat / impl_providers） */
 const NEUTRAL_SEMA_GUARDED_FILES: ReadonlySet<string> = new Set([
   "src/sema/const_eval.ts",
   "src/sema/const_eval_builtins.ts",
   "src/sema/drop_eff.ts",
   "src/sema/param_placement.ts",
+  "src/sema/impl_pat.ts",
+  "src/sema/impl_providers.ts",
+]);
+
+/** 规则 10（R2p）：仅允许在 `src/sema/impl_providers.ts` 内出现的内部覆盖判定谓词 */
+const COVERAGE_PREDICATE_SINGLE_HOME = "src/sema/impl_providers.ts";
+const FORBIDDEN_EXTERNAL_COVERAGE_IDENTS: ReadonlySet<string> = new Set([
+  "inherentMethodCoversTraitImpl",
+  "inherentImplCoversTraitImpl",
 ]);
 
 const JRT_ALLOWED_SRC_FILES: ReadonlySet<string> = new Set([
@@ -461,6 +470,24 @@ export function checkSingleImport(
   return { ok: true };
 }
 
+/** 规则 10（R2p）：基于 TS AST 扫描非注释/非字符串标识符，拦截覆盖谓词在单源之外重生 */
+export function extractForbiddenCoverageIdents(relFile: string, content: string): { readonly line: number; readonly ident: string }[] {
+  const normFile = relFile.replace(/\\/g, "/");
+  if (normFile === COVERAGE_PREDICATE_SINGLE_HOME) return [];
+  if (!normFile.startsWith("src/") && !normFile.startsWith("runtime/")) return [];
+  const sf = ts.createSourceFile(relFile, content, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TS);
+  const hits: { readonly line: number; readonly ident: string }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && FORBIDDEN_EXTERNAL_COVERAGE_IDENTS.has(node.text)) {
+      const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      hits.push({ line, ident: node.text });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
 /** 校验一组内存中的（相对路径 → 源码）映射 */
 export function checkSources(
   sources: ReadonlyMap<string, string>,
@@ -484,6 +511,14 @@ export function checkSources(
         whitelistHits++;
       }
     }
+    for (const hit of extractForbiddenCoverageIdents(file, content)) {
+      violations.push({
+        file,
+        line: hit.line,
+        specifier: hit.ident,
+        rule: `规则 10（R2p）：覆盖谓词 \`${hit.ident}\` 仅允许存在于 ${COVERAGE_PREDICATE_SINGLE_HOME}`,
+      });
+    }
   }
   return { scannedFiles: files.length, whitelistHits, violations };
 }
@@ -498,15 +533,10 @@ function collectTsFiles(dir: string, acc: string[]): void {
   }
 }
 
-/** 收集磁盘上九类受管目标文件（尚未创建的目录或文件自动跳过，不报错） */
+/** 收集磁盘上十类受管目标文件（含 src/** 与 runtime/**，确保规则 10 全覆盖） */
 export function collectManagedFiles(compilerRoot: string): Map<string, string> {
   const paths: string[] = [];
-  collectTsFiles(join(compilerRoot, "src", "fv"), paths);
-  collectTsFiles(join(compilerRoot, "src", "frontend"), paths);
-  collectTsFiles(join(compilerRoot, "src", "sema"), paths);
-  collectTsFiles(join(compilerRoot, "src", "verify"), paths);
-  collectTsFiles(join(compilerRoot, "src", "backend"), paths);
-  collectTsFiles(join(compilerRoot, "src", "core"), paths);
+  collectTsFiles(join(compilerRoot, "src"), paths);
   collectTsFiles(join(compilerRoot, "runtime"), paths);
   for (const rel of [
     ...NEUTRAL_SEMA_GUARDED_FILES,
@@ -727,16 +757,23 @@ const SELF_TESTS: readonly SelfTestCase[] = [
     expectRuleSubstr: "白名单",
   },
   {
-    name: "R6 反例：gen.ts 放行两条显式白名单与中立层导入",
+    name: "R6 反例：gen.ts 放行显式白名单与中立层（含 sema/impl_pat.ts）导入",
     file: "src/backend/js/gen.ts",
     code: [
       `import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";`,
-      `import { patOfType, serPat } from "../../verify/decl_check/impl_pat.ts";`,
+      `import { patOfType, serPat } from "../../sema/impl_pat.ts";`,
       `import { isStrongGc } from "../../core/gc_type.ts";`,
       `import { nomName } from "../../sema/type_names.ts";`,
       `import { lowerModuleGc } from "../lower/index.ts";`,
     ].join("\n"),
     expectViolations: 0,
+  },
+  {
+    name: "R6 正例：gen.ts 已退役 verify/decl_check/impl_pat.ts 白名单",
+    file: "src/backend/js/gen.ts",
+    code: `import { patOfType } from "../../verify/decl_check/impl_pat.ts";\nexport const f = patOfType;\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "未白名单登记的 verify/",
   },
 
   // ---- 规则 7：src/backend/c99/**（C99-0，零白名单禁 verify/ 与 backend/js/） ----
@@ -1013,6 +1050,34 @@ const SELF_TESTS: readonly SelfTestCase[] = [
       `}`,
       `export const ok = frontendRun;`,
     ].join("\n"),
+    expectViolations: 0,
+  },
+
+  // ---- 第 10 条规则（R2p）：覆盖谓词单一真值源 ----
+  {
+    name: "规则 10 反例 1：在非 impl_providers.ts 文件中定义或调用 inherentMethodCoversTraitImpl 必拦",
+    file: "src/backend/lower/mono.ts",
+    code: `export function f() { return inherentMethodCoversTraitImpl("a", null, "b"); }\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "规则 10（R2p）",
+  },
+  {
+    name: "规则 10 反例 2：在 runtime/jrt.ts 中出现 inherentImplCoversTraitImpl 必拦",
+    file: "runtime/jrt.ts",
+    code: `export function g() { return inherentImplCoversTraitImpl(); }\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "规则 10（R2p）",
+  },
+  {
+    name: "规则 10 正例 1：src/sema/impl_providers.ts 内允许使用覆盖谓词",
+    file: "src/sema/impl_providers.ts",
+    code: `function inherentMethodCoversTraitImpl() { return true; }\nfunction inherentImplCoversTraitImpl() { return inherentMethodCoversTraitImpl(); }\nexport const ok = inherentImplCoversTraitImpl();\n`,
+    expectViolations: 0,
+  },
+  {
+    name: "规则 10 正例 2：注释与字符串中提及覆盖谓词名不误报",
+    file: "src/verify/effect_inferencer.ts",
+    code: `// 已迁移：原 inherentMethodCoversTraitImpl / inherentImplCoversTraitImpl 由 impl_providers.ts 私有\nexport const msg = "inherentMethodCoversTraitImpl";\n`,
     expectViolations: 0,
   },
 ];

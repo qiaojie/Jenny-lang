@@ -1,0 +1,12 @@
+// case: E0513-N19
+// spec: R03 §1.2、R15 E0513（P2/D528=A）：用户自定义 trait 默认体为内建类型 i64 提供 2 参 @operator("==") 报 E0513
+// expect: E0513
+// mode: run
+// milestone: M5
+
+trait MyEq {
+  @operator("==")
+  fn my_eq(self, o: Self) -> bool { return true }
+}
+
+impl MyEq for i64 {}

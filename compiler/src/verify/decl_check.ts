@@ -28,10 +28,11 @@ import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 
 import type { DeclRef } from "../resolve/module_paths.ts";
 import type { ImplVisibilityFilter } from "../module/package.ts";
+import type { ImplProviderTable } from "../sema/impl_providers.ts";
 import { nomName } from "../sema/type_names.ts";
 
 import { E0317, E0511, FIX } from "./decl_check/codes.ts";
-import { type ImplEntity, serPat, unifyPat, type ImplProvider } from "./decl_check/impl_pat.ts";
+import { type ImplEntity, serPat, unifyPat, type ImplProvider } from "../sema/impl_pat.ts";
 import { buildIndex, inherentProviderFor, type DeclIndex } from "./decl_check/decl_index.ts";
 import { createDeclCheckCtx } from "./decl_check/context.ts";
 import { checkAliasCycles, initCtfe, checkConstDecls } from "./decl_check/ctfe.ts";
@@ -51,9 +52,10 @@ export const typedCore: WeakSet<object> = new WeakSet();
 export function checkPackageImplOverlap(
   files: readonly ModuleFile[],
   entryFile?: ModuleFile,
+  providerTable?: ImplProviderTable,
 ): SemaDiagnostic[] {
   if (files.length < 2) return [];
-  const idx = buildIndex(files);
+  const idx = buildIndex(files, undefined, undefined, undefined, providerTable?.targetPtrBytes ?? 8, [], providerTable);
   const fileOf = new Map<ImplDecl, number>();
   const entryIdx = entryFile !== undefined ? files.indexOf(entryFile) : -1;
   files.forEach((f, i) => {
@@ -133,7 +135,7 @@ export function checkPackageImplOverlap(
             a.args.some((arg) => arg.kind === "ident" && arg.text === "builtin_default"),
         ) === true;
       if (isBuiltinDef) continue;
-      const inhCand = inherentProviderFor(idx, mem.name, ownerT, e.modKey, e.decl.typeParams);
+      const inhCand = inherentProviderFor(idx, e.decl, mem.name, e.modKey);
       if (inhCand === null) continue;
       const inhEnt = idx.implEntities.find((h) => h.trait === null && h.decl.members.includes(inhCand));
       if (inhEnt !== undefined && fileOf.get(inhEnt.decl) === fIdx) continue;
@@ -162,9 +164,9 @@ export function checkDeclRulesWithIndex(
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
   constFnImplFiles: readonly ModuleFile[] = [],
-  samePkgInherentFiles: readonly ModuleFile[] = [],
+  providerTable?: ImplProviderTable,
 ): { readonly diagnostics: SemaDiagnostic[]; readonly idx: DeclIndex } {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles, samePkgInherentFiles);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles, providerTable);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);
@@ -200,8 +202,8 @@ export function checkDeclRules(
   targetPtrBytes: 4 | 8 = 8,
   /** S3-Spin-3：跨模块依赖 `.jn` 实现文件列表（仅用于查找 `const fn` 函数体与结构体 `invariant`，不泄漏私有符号到可见表） */
   constFnImplFiles: readonly ModuleFile[] = [],
-  /** Q3=A：同包其他模块的完整核心文件（仅用于 trait impl 固有覆盖判定，绝不暴露私有成员给直接调用） */
-  samePkgInherentFiles: readonly ModuleFile[] = [],
+  /** R2p：整包只读提供者解析表（未传时按当前文件集合结算） */
+  providerTable?: ImplProviderTable,
 ): SemaDiagnostic[] {
-  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles, samePkgInherentFiles).diagnostics;
+  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes, constFnImplFiles, providerTable).diagnostics;
 }

@@ -26,7 +26,7 @@ import { identName, nomName } from "../../sema/type_names.ts";
 import { domainBoundType, isViewType, mayContainStrongGcType, treeOnlyType } from "../../sema/predicates.ts";
 import { expandTypeParamConstraints } from "../../sema/bound_alias.ts";
 import { ALLOWED_OPERATORS, OPAQUE_SPAN, TYPE_KINDS, isRefCtor, keyOf, nullableInner, scalarOf, substSelf, substTypeParams } from "./type_utils.ts";
-import { matchPat } from "./impl_pat.ts";
+import { matchPat } from "../../sema/impl_pat.ts";
 import { assocTraitLookup, dropProviderFor, findImplEntityForMethod, pickProvider } from "./decl_index.ts";
 import { diag, expandTypeAlias, hostNameOf, modFnOf, resolveNominalHost, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261219-front-r2p-impl-provider-table",
+  "seed_range": [190116000, 190117000],
+  "allocations": [
+    {
+      "seed": 190116000,
+      "task_id": "T-20261219-front-r2p-impl-provider-table",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-19T19:16:00+09:00"
+    }
+  ]
+}

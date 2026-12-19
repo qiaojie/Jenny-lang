@@ -20,9 +20,10 @@ import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.
 import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { boundsExcludeView, extractSpinPredRefinements } from "../../sema/predicates.ts";
-import { computeImplId, inherentImplCoversTraitImpl, intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { computeImplId, intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { entryForImplDecl, type ImplProviderTable } from "../../sema/impl_providers.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
-import { implIdOf, type ImplEntity } from "../decl_check/impl_pat.ts";
+import { implIdOf, type ImplEntity } from "../../sema/impl_pat.ts";
 import { assocProjName, SCALARS } from "./types.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK } from "../gc/gc_ownership.ts";
 import type {
@@ -1632,6 +1633,7 @@ export function buildBorrowCfg(
   pkgLabels?: ReadonlyMap<string, string>,
   sharedDeclIdx?: DeclIndex,
   implFilter?: ImplVisibilityFilter,
+  providerTable?: ImplProviderTable,
 ): BcModule {
   const bctx: BorrowCfgBuildCtx = {
     opaquePaths: opaque,
@@ -1639,8 +1641,8 @@ export function buildBorrowCfg(
     enumNames: new Set(),
     selfAlias: null,
     typeAliases: new Map(),
-    // 复用 decl_check/decl_index.ts 单源声明索引（含 assocCands）；独立单测未传入时经同一 buildIndex 构造
-    declIdx: sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles, implFilter),
+    // 复用 decl_check/decl_index.ts 单源声明索引（含 assocCands 与 providerTable）；独立单测未传入时经同一 buildIndex 构造
+    declIdx: sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles, implFilter, 8, [], providerTable),
     // 窄化临时名按每次构造从 0 编号（S4 设计 §4.5）
     narrowSeq: 0,
   };
@@ -1803,56 +1805,50 @@ export function buildBorrowCfg(
       }
     }
   }
-  // P-24 §10.8 / 设计卡 FC-R3-5（Q3=A）：trait impl 未自带方法体时按唯一可见性/目标覆盖规则判定：
-  // 1) 同包固有 impl（含同包其他模块的私有固有方法，由 declIdx.samePkgPrivateInherents 传入）覆盖时，
-  //    优先登记该固有方法的签名与 implId（取其已收获 FlowImpl，严禁套用默认体摘要）；
-  // 2) 仅未被任何有权限的固有方法覆盖时，才织入 trait 默认体。
+  // R2p（P-24 §10.8 / P1 / P4）：trait impl 槽位直接读取统一只读表 providerTable，消除重复覆盖判定：
+  // 1) slot.kind === "inherent"：同包固有覆盖（含跨模块私有固有方法）登记真实固有方法签名与 P4 继承的算符；
+  // 2) slot.kind === "default"：仅未被同包固有方法覆盖时织入 trait 默认体。
+  const pTable = bctx.declIdx?.providerTable;
+  const visibleImplDecls = new Set<ImplDecl>(implDecls.map((ie) => ie.d));
   for (const ie of implDecls) {
+    if (pTable === undefined) break;
     const traitDecl = ie.d.forType !== null ? traitDecls.get(nomName(ie.d.target)) : undefined;
     if (traitDecl === undefined) continue;
-    const matchOpts = {
-      typeAliases: bctx.typeAliases,
-      targetPtrBytes: bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8,
-    } as const;
-    for (const tm of traitDecl.members) {
-      if (tm.kind !== "FnDecl") continue;
-      if (ie.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name)) continue;
-      const coveredVis = implDecls.some((h) => {
-        if (h.d.forType !== null) return false;
-        const hfn = h.d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name);
-        if (hfn === undefined) return false;
-        return inherentImplCoversTraitImpl(h.d, h.modKey, hfn.vis, ie.d, ie.modKey, matchOpts);
-      });
-      if (coveredVis) continue;
-      let samePkgPriv: { readonly ent: ImplEntity; readonly fn: FnDecl; readonly modKey: string } | undefined;
-      for (const sh of bctx.declIdx?.samePkgPrivateInherents ?? []) {
-        const shModKey = sh.modKey ?? "";
-        const shFn = sh.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name);
-        if (shFn !== undefined && inherentImplCoversTraitImpl(sh.decl, shModKey, shFn.vis, ie.d, ie.modKey, matchOpts)) {
-          samePkgPriv = { ent: sh, fn: shFn, modKey: shModKey };
-          break;
+    const entry = entryForImplDecl(pTable, ie.d, ie.modKey);
+    if (entry === undefined || entry.status !== "ok") continue;
+    for (const [mName, slot] of entry.slots) {
+      if (slot.kind === "own" || slot.kind === "missing" || slot.providerFn === null) continue;
+      const fn = pTable.runtime.fnByKey.get(slot.providerFn);
+      if (fn === undefined) continue;
+      if (slot.kind === "inherent" && slot.inherentImplKey !== undefined) {
+        const inhDecl = pTable.runtime.implByKey.get(slot.inherentImplKey);
+        const inhEntry = pTable.byImpl.get(slot.inherentImplKey);
+        if (inhDecl === undefined || inhEntry === undefined) continue;
+        const inhVisible = visibleImplDecls.has(inhDecl) && inhDecl.members.some((m) => m.kind === "FnDecl" && m.name === mName);
+        const needsOpOnly = inhVisible && slot.op !== null && operatorOf(fn, null) === null;
+        if (!inhVisible || needsOpOnly) {
+          const tm = traitDecl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName) ?? null;
+          registerSig(
+            bctx,
+            fn,
+            ie.owner,
+            ie.target,
+            { implId: implIdFor(inhDecl), target: ie.target, implTps: ie.implTps, modKey: inhEntry.modKey },
+            false,
+            tab,
+            null,
+            hostOfImpl(inhDecl),
+            tm,
+            [],
+            resolveImplTargetType(ie.d, bctx.typeAliases),
+            nomName(ie.d.target),
+          );
         }
-      }
-      if (samePkgPriv !== undefined) {
-        registerSig(
-          bctx,
-          samePkgPriv.fn,
-          ie.owner,
-          ie.target,
-          { implId: implIdFor(samePkgPriv.ent.decl), target: ie.target, implTps: ie.implTps, modKey: samePkgPriv.modKey },
-          false,
-          tab,
-          null,
-          hostOfImpl(samePkgPriv.ent.decl),
-          null,
-          [],
-          resolveImplTargetType(ie.d, bctx.typeAliases),
-          nomName(ie.d.target),
-        );
         continue;
       }
-      if (tm.body === null) continue;
-      registerSig(bctx, tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps, modKey: ie.modKey }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, bctx.typeAliases), nomName(ie.d.target));
+      if (slot.kind === "default") {
+        registerSig(bctx, fn, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps, modKey: ie.modKey }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, bctx.typeAliases), nomName(ie.d.target));
+      }
     }
   }
   const assocBounds = new Map<string, readonly string[]>();

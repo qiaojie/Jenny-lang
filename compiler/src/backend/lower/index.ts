@@ -36,13 +36,18 @@ import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SE
 import type { PredAnswer, PredIndex } from "../../sema/predicates.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
-  buildAssocTypeIndex,
   computeImplId,
   makeProjTraitLookup,
   resolveImplTargetType,
   tryResolveConcreteAssocProj,
   type AssocReduceContext,
 } from "../../sema/type_subst.ts";
+import {
+  assocIndexFromProviderTable,
+  entryForImplDecl,
+  settleImplProvidersFromFiles,
+  type ImplProviderTable,
+} from "../../sema/impl_providers.ts";
 import {
   analyzeGcGuards,
   type GcGuardAuditReport,
@@ -280,6 +285,8 @@ export interface LoweredGcProgram {
 export interface BuildLowerGcInputOptions {
   readonly resolveAssoc?: (t: TypeName) => TypeExpr | null;
   readonly gcPolicy?: "cyclic" | "rc_only" | "forbid";
+  readonly providerTable?: ImplProviderTable;
+  readonly targetPtrBytes?: 4 | 8;
 }
 
 function implOwnerName(d: ImplDecl, typeAliases: ReadonlyMap<string, TypeAliasDecl>): string {
@@ -418,19 +425,22 @@ export function buildLowerGcInput(
     isTraitKey,
     userTraitSupertraits,
   };
+  const targetPtrBytes = opts.targetPtrBytes ?? 8;
+  const providerTable = opts.providerTable ?? settleImplProvidersFromFiles(files, { targetPtrBytes });
   const implIdOpts = {
     typeAliases: classified.valueAliases,
     boundAliasCtx,
-    targetPtrBytes: 8 as const,
+    targetPtrBytes,
   };
 
-  // D396 / FC-15：ImplDecl 归属扫描延后至 classifyTypeAliases 之后，经唯一入口 resolveImplTargetType 展开别名
+  // D396 / FC-15 + R2p：ImplDecl 归属扫描与槽位注册统一消费 providerTable
   for (const f of files) {
     for (const it of f.items) {
       if (it.kind !== "ImplDecl") continue;
       const owner = implOwnerName(it, classified.valueAliases);
       const host = hostOfImpl(it);
       const implId = computeImplId(it, implIdOpts);
+      const entry = entryForImplDecl(providerTable, it, moduleKeyOf(f));
       for (const m of it.members) {
         if (m.kind === "AssocTypeBinding") {
           continue;
@@ -444,11 +454,13 @@ export function buildLowerGcInput(
           userDropTypes.add(owner);
         }
         if (m.body === null) continue;
+        if (entry?.status === "reported") continue;
         let tbl = methods.get(owner);
         if (tbl === undefined) {
           tbl = new Map();
           methods.set(owner, tbl);
         }
+        const slot = entry?.slots.get(m.name);
         const list = tbl.get(m.name);
         const info: LowerMethodInfo = {
           decl: m,
@@ -457,49 +469,45 @@ export function buildLowerGcInput(
           implId,
           implModKey: moduleKeyOf(f),
           traitDeclKey: traitDeclKeyOfImpl(it),
+          ...(slot?.providerFn != null ? { providerFn: slot.providerFn } : {}),
         };
         if (list === undefined) tbl.set(m.name, [info]);
         else list.push(info);
       }
-    }
-  }
-
-  // 二遍扫描：将未覆写的 trait 默认方法登记到 owner 的 methods 表（对齐 gen.ts viaDefault；带上 implId/implModKey/traitDeclKey）
-  for (const f of files) {
-    for (const it of f.items) {
-      if (it.kind !== "ImplDecl" || it.forType === null) continue;
-      const trait = traits.get(nomName(it.target));
-      if (trait === undefined) continue;
-      const owner = implOwnerName(it, classified.valueAliases);
-      const implId = computeImplId(it, implIdOpts);
-      const overridden = new Set(
-        it.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name),
-      );
-      for (const m of trait.members) {
-        if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
-        let tbl = methods.get(owner);
-        if (tbl === undefined) {
-          tbl = new Map();
-          methods.set(owner, tbl);
+      // R2p：trait impl 的 inherent / default 槽位直接读自 providerTable
+      if (entry !== undefined && entry.status === "ok" && entry.traitDeclKey !== null) {
+        for (const [mName, slot] of entry.slots) {
+          if ((slot.kind !== "default" && slot.kind !== "inherent") || slot.providerFn === null) continue;
+          const fn = providerTable.runtime.fnByKey.get(slot.providerFn);
+          if (fn === undefined) continue;
+          let tbl = methods.get(owner);
+          if (tbl === undefined) {
+            tbl = new Map();
+            methods.set(owner, tbl);
+          }
+          const list = tbl.get(mName);
+          const inhDecl = slot.kind === "inherent" && slot.inherentImplKey !== undefined
+            ? providerTable.runtime.implByKey.get(slot.inherentImplKey)
+            : undefined;
+          const info: LowerMethodInfo = {
+            decl: fn,
+            owner,
+            implDecl: inhDecl ?? it,
+            implId: inhDecl !== undefined ? computeImplId(inhDecl, implIdOpts) : implId,
+            implModKey: moduleKeyOf(f),
+            traitDeclKey: traitDeclKeyOfImpl(it),
+            viaDefault: slot.kind === "default",
+            providerFn: slot.providerFn,
+          };
+          if (list === undefined) tbl.set(mName, [info]);
+          else list.push(info);
         }
-        const list = tbl.get(m.name);
-        const info: LowerMethodInfo = {
-          decl: m,
-          owner,
-          implDecl: it,
-          implId,
-          implModKey: moduleKeyOf(f),
-          traitDeclKey: traitDeclKeyOfImpl(it),
-          viaDefault: true,
-        };
-        if (list === undefined) tbl.set(m.name, [info]);
-        else list.push(info);
       }
     }
   }
 
   const assocReduceCtx: AssocReduceContext = {
-    assocIndex: buildAssocTypeIndex(files, classified.valueAliases),
+    assocIndex: assocIndexFromProviderTable(providerTable),
     traits,
     typeAliases: classified.valueAliases,
     boundAliasCtx,

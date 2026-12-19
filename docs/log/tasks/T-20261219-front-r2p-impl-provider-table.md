@@ -39,8 +39,8 @@
 
 **当前耦合实测**：
 - `compiler/src/verify/decl_check/impl_pat.ts:1-16` 唯一对 `verify/` 的依赖仅为 `./type_utils.ts:346` 的 `keyOf(x: unknown)`（纯结构序列化，仅依赖 `core/ast.ts` 的 `NON_CHILD_KEYS` 与 `SYNTAX_MARK_KEYS`）。
-- 全仓引用 `verify/decl_check/impl_pat.ts` 的位置共 11 处（检索命令：`rg -n 'decl_check/impl_pat' compiler/src compiler/tools compiler/tests compiler/runtime`）：
-  - `compiler/src/verify/decl_check.ts:34`、`decl_check/{decl_index,decl_rules,bounds,operators,call_sig,context,member_access,patterns}.ts`（同目录相对导入）
+- 全仓引用 `verify/decl_check/impl_pat.ts` 的位置实扫（检索命令：`rg -n 'impl_pat' compiler/src compiler/tools compiler/tests compiler/runtime`）：
+  - `compiler/src/verify/decl_check.ts:34`、`decl_check/{bounds,call_sig,ctfe,decl_index,decl_rules,operators,post_inst,solver,synth}.ts`（注：经第 0 步核对更正，`context`/`member_access`/`patterns` 不导入 `impl_pat`）
   - `compiler/src/verify/borrow_cfg/build.ts:25`
   - `compiler/src/verify/gc/gc_cycle_graph.ts:52`
   - `compiler/src/backend/js/gen.ts:116`（当前靠 `BACKEND_JS_WHITELIST` 第 2 条豁免）
@@ -215,7 +215,14 @@ flowchart TD
 | `compiler/src/verify/decl_check/unprovable.ts` | `:324` 自由函数 `writeCallInst` | **不改**：自由函数无 `impl` 提供者，`providerFn` 保持省略 |
 | `compiler/src/sema/type_subst.ts` | `:1990-2004` `subCallInst` / `subInst` 浅拷贝 `...ci` / `...inst` | **不改**：`...ci` 自动保留 `providerFn`（且具体提供者在 `IT-4(e)` 下与实参无关；泛型形参留空时保持空） |
 | `compiler/tests/core/typed_core_tests.ts` | `:61` 断言 `[...NON_CHILD_KEYS].sort()` 全等 | **改**：移除 `hiddenExplicitDebugDeclKeys` 与 `hiddenExplicitEqDeclKeys` |
-| `compiler/tools/{solver_diff,ty_audit,ty_audit_lib}.ts`、`compiler/tests/sema/solver_tests.ts` | 只读消费 `NON_CHILD_KEYS` | **不改**：动态读取 `NON_CHILD_KEYS` 集合 |
+| `compiler/src/sema/impl_pat.ts`（原 `verify/decl_check/impl_pat.ts`） | `OpResolution.inst?: CallInst`（`:2,:464`） | **改**：随下沉迁至 `sema/impl_pat.ts`，继续引用 `core/ast.ts#CallInst` |
+| `compiler/src/sema/check.ts` | `collectInst` / `instAt`（`:562-576`）收集 `inst.call` 与 `inst.opCall` 传给 `effect_inferencer`；`:573` 读 `NON_CHILD_KEYS` | **不改（`collectInst`/`instAt`）**：按对象引用直接传递完整 `CallInst`（自动携带新增 `providerFn`）；`:573` 动态消费 `NON_CHILD_KEYS` |
+| `compiler/src/verify/effect_inferencer.ts` | 消费 `CallInst`（`:621,:812,:864,:874,:960,:1114,:1127`）与 `NON_CHILD_KEYS` | **改**：优先消费 `inst.providerFn` 精确定位目标 `FnNode`，无时走 `ImplProviderTable` 执行入口 |
+| `compiler/src/backend/lower/mono.ts` | 消费 `e.inst?.call` / `e.inst?.opCall` / `s.inst?.opCall`（`:1209,:2435-2709`） | **改**：优先消费 `providerFn` 与 `ImplProviderTable` 执行入口入队方法/算符，删旧键槽推算 |
+| `compiler/src/backend/c99/emit_call.ts`、`emit_decl.ts` | 消费 `CallInst` / `opCall`（`emit_call.ts:219,:239,:280,:1495`；`emit_decl.ts:1164`） | **改**：按 `providerFn` / `mono` 单源表查算符与方法，删 `inherentMethodCoversTraitImpl` |
+| `compiler/src/backend/js/gen.ts` | `dispatchHintCode`（`:7455`）与 `pickMethodInfo`（`:7470`）消费 `CallInst`；多处读 `NON_CHILD_KEYS` | **改**：`dispatchHintCode` 下发 `providerFn`/`traitKey`/`pkgId`；`pickMethodInfo` 改按 `providerFn` 与表槽位查找 |
+| `compiler/src/sema/const_eval.ts` 及全部 `buildConstIntIndex` 调用方（`decl_index.ts:514`、`c99/context.ts:911`、`fv/vir_lower.ts:2897`、`tests/c99/d494_alias_head_args_tests.ts:695`、`tests/c99/p1a_lower_tests.ts:723,860`、`tests/sema/canonical_module_tests.ts:2191`） | `buildConstIntIndex` 与 `explicitEqTypes` | **改**：删除 `explicitEqTypes`，`buildConstIntIndex` 接收可选 `providerTable`（未显式传入时内部调用 `settleImplProvidersFromFiles` 现算，绝不静默假定无用户 `==`），全部调用方同步传入或验证 |
+| 其余只读消费 `NON_CHILD_KEYS` 的文件（`core/lower.ts`、`core/safe_scope.ts`、`frontend/{ast_printer,blueprint_signature,feature_gate,surface_ast,surface_terms,type_terms}.ts`、`grammar/production_probes.ts`、`resolve/resolver.ts`、`sema/{spin_prune,type_subst}.ts`、`check_file.ts`、`verify/{type_wellformed,ty_coverage}.ts`、`verify/decl_check/{check,synth}.ts`、`verify/gc/{gc_policy,gc_cycle_graph}.ts`、`backend/lower/{iter_inline,gc_typeinfo}.ts`、`backend/c99/emit_domains.ts`、`tools/{solver_diff,ty_audit,ty_audit_lib}.ts`、`tests/sema/solver_tests.ts`） | 仅以 `NON_CHILD_KEYS.has(k)` 动态跳过非子树元数据字段 | **不改**：动态读取 `core/ast.ts#NON_CHILD_KEYS`，移除 `hiddenExplicit*DeclKeys` 后自动生效且 `CallInst.providerFn` 位于已登记的 `inst` / `iterFn` 内 |
 
 ### 2.5 不做什么（范围边界）
 

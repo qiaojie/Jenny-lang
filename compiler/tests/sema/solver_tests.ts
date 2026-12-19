@@ -21,7 +21,7 @@ import { inSettleExtent, settleOptChains, SOLVER_EXPR_HOOKS, synth } from "../..
 import { checkNode } from "../../src/verify/decl_check/check.ts";
 import { E0312, E0313, E0339, E0345, E0348, E0518, NULL_ARG_FIX } from "../../src/verify/decl_check/codes.ts";
 import { showType } from "../../src/verify/decl_check/ctfe.ts";
-import { patOfType } from "../../src/verify/decl_check/impl_pat.ts";
+import { patOfType } from "../../src/sema/impl_pat.ts";
 import { nameTy, type CandSet } from "../../src/verify/decl_check/type_utils.ts";
 import {
   addConstraint,

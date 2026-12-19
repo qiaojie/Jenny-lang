@@ -1,0 +1,26 @@
+// case: E0339-P71
+// spec: R03 §1.2、§1.5 IT-4（P4/D477=A）：trait 成员带 @operator("+") 由不带 @operator 的固有方法覆盖满足时，算符属性随 trait 声明，直接与泛型调用均零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型辅助函数 h 驱动合成不出实参（main 已真执行）
+
+trait AddQ {
+  @operator("+")
+  fn add(self, o: Self) -> i64 { return 7 }
+}
+
+struct C { v: i64 }
+
+impl C {
+  fn add(self, o: C) -> i64 { return 5 }
+}
+
+impl AddQ for C {}
+
+fn h<T: AddQ>(a: T, b: T) -> i64 { return a + b }
+
+fn main() {
+  assert(C { v: 1 } + C { v: 2 } == 5)
+  assert(h(C { v: 1 }, C { v: 2 }) == 5)
+}

@@ -49,7 +49,7 @@ import {
   coreToTypeExpr,
   BUILTIN_HOSTS,
 } from "./type_utils.ts";
-import { normHead, recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
+import { normHead, recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "../../sema/impl_pat.ts";
 import { assocTraitLookup, filterStaticAssocProviders, pickProvider, implInstOf, variantOwnerTypeName } from "./decl_index.ts";
 import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, resolveTypeHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
@@ -537,7 +537,8 @@ export const sigOf = (
       if (tmHit !== null) {
         const tm = tmHit.fn;
         const tmModes = tm.params.filter((p) => !p.isSelf).map((p) => p.mode);
-        const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt, tmHit.traitKey);
+        const tmStableTrait = dc.in.idx.traitDeclKeys.get(tmHit.traitKey) ?? tmHit.traitKey;
+        const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt, tmStableTrait);
         const recvLabel = showType(dc, bt);
         // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
         if (tm.typeParams.length > 0) {
@@ -685,8 +686,9 @@ export const sigOf = (
           const projLookup = assocTraitLookup(dc.in.idx);
           // R8：方法层泛型 `T.mg<U>()` 同走统一实例化——字典实参记 dictArgs，
           // impl 层由运行期从 td.instanceDicts 恢复（recvDicts）
-          const patParams = tm.params.map((p) => substSelf(p.type, tpTy, tmHit.traitKey));
-          const retPat = substSelf(tm.ret?.type ?? null, tpTy, tmHit.traitKey);
+          const tmStableTrait = dc.in.idx.traitDeclKeys.get(tmHit.traitKey) ?? tmHit.traitKey;
+          const patParams = tm.params.map((p) => substSelf(p.type, tpTy, tmStableTrait));
+          const retPat = substSelf(tm.ret?.type ?? null, tpTy, tmStableTrait);
           const mInst = tm.typeParams.length > 0
             ? (() => {
                 const argInfo = callArgTys(dc, e.args, env);
@@ -705,7 +707,7 @@ export const sigOf = (
           }
           const okRet0 = retPat !== null ? substTypeParams(retPat, tm.typeParams, mArgs, projLookup) : null;
           const okRet = tm.ret !== null && retPat !== null && okRet0 === null
-            ? substSelf(tm.ret.type ?? null, tpTy, tmHit.traitKey)
+            ? substSelf(tm.ret.type ?? null, tpTy, tmStableTrait)
             : okRet0 ?? retPat;
           const ret = tm.ret?.error && okRet
             ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
@@ -924,6 +926,7 @@ export const sigOf = (
                 implModKey: entity.modKey,
                 traitDeclKey: traitDeclKeyOfImpl(entity.decl),
                 viaDefault: selProv.prov.viaDefault,
+                ...(selProv.prov.providerFn !== undefined ? { providerFn: selProv.prov.providerFn } : {}),
               });
             }
             return {
@@ -965,6 +968,7 @@ export const sigOf = (
                       implModKey: soloProv.entity.modKey,
                       traitDeclKey: traitDeclKeyOfImpl(soloProv.entity.decl),
                       viaDefault: soloProv.viaDefault,
+                      ...(soloProv.providerFn !== undefined ? { providerFn: soloProv.providerFn } : {}),
                     }
                   : {}),
               });
@@ -990,6 +994,7 @@ export const sigOf = (
               implModKey: soloProv.entity.modKey,
               traitDeclKey: traitDeclKeyOfImpl(soloProv.entity.decl),
               viaDefault: soloProv.viaDefault,
+              ...(soloProv.providerFn !== undefined ? { providerFn: soloProv.providerFn } : {}),
             });
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
@@ -1558,6 +1563,7 @@ export const iterCallInfo = (
           dictArgs: [],
           recvDicts: false,
           implId: implIdOf(sel.prov.entity),
+          ...(sel.prov.providerFn !== undefined ? { providerFn: sel.prov.providerFn } : {}),
         };
         const ownerKey = recvTySel.kind === "TypeName" ? nomName(recvTySel) : (key ?? "");
         const implId = implIdOf(sel.prov.entity);
@@ -1630,7 +1636,14 @@ export const resolveImplicitIterMethod = (
     const binary = isIterDeclBinary(fn, false);
     const implId = implIdOf(sel.prov.entity);
     const modKey = sel.prov.entity.modKey ?? dc.in.curModKey;
-    const callInst: CallInst = { recvTy: recvTy0, implArgs, dictArgs: [], recvDicts: false, implId };
+    const callInst: CallInst = {
+      recvTy: recvTy0,
+      implArgs,
+      dictArgs: [],
+      recvDicts: false,
+      implId,
+      ...(sel.prov.providerFn !== undefined ? { providerFn: sel.prov.providerFn } : {}),
+    };
     return {
       payloadTy: ms?.ret ?? fn.ret?.type ?? null,
       binary,
@@ -1703,7 +1716,14 @@ export const resolveImplicitIterMethod = (
     const { implArgs } = implInstOf(sel, span);
     const implId = implIdOf(sel.prov.entity);
     const modKey = sel.prov.entity.modKey ?? dc.in.curModKey;
-    const callInst: CallInst = { recvTy: recvTy0, implArgs, dictArgs: [], recvDicts: false, implId };
+    const callInst: CallInst = {
+      recvTy: recvTy0,
+      implArgs,
+      dictArgs: [],
+      recvDicts: false,
+      implId,
+      ...(sel.prov.providerFn !== undefined ? { providerFn: sel.prov.providerFn } : {}),
+    };
     return {
       payloadTy: ms?.ret ?? fn.ret?.type ?? null,
       binary: false,

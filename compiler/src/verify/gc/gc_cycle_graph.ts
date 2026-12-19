@@ -49,7 +49,9 @@ import {
   resolveAssocChain,
   type DeclIndex,
 } from "../decl_check/decl_index.ts";
-import { matchPat } from "../decl_check/impl_pat.ts";
+import { matchPat } from "../../sema/impl_pat.ts";
+import { type ImplProviderTable } from "../../sema/impl_providers.ts";
+import { ensurePackageImplProviders } from "../../resolve/stamp_package.ts";
 import { POST_INST_MAX_DEPTH } from "../decl_check/post_inst.ts";
 import {
   ALLOWED_OPERATORS,
@@ -98,6 +100,7 @@ export interface GcCycleCheckInput {
   readonly pkgLabels?: ReadonlyMap<string, string>;
   readonly nameFiles?: readonly CoreModuleFile[];
   readonly policy: ResolvedGcPolicy;
+  readonly providerTable?: ImplProviderTable;
 }
 
 export interface GcCycleCheckResult {
@@ -421,7 +424,8 @@ function collectGraphInputs(input: GcCycleCheckInput): {
     }
     if (missingDecl) {
       const mergedFiles = [input.core, ...input.coreBps, ...extraDeclCores];
-      idx = buildIndex(mergedFiles, input.pkgLabels, input.nameFiles ?? mergedFiles);
+      const pt = input.providerTable ?? (input.pkg !== null ? ensurePackageImplProviders(input.pkg, input.declIdx.typeQueryContext.targetPtrBytes ?? 8) : undefined);
+      idx = buildIndex(mergedFiles, input.pkgLabels, input.nameFiles ?? mergedFiles, undefined, input.declIdx.typeQueryContext.targetPtrBytes ?? 8, [], pt);
     }
   }
   return { scanFiles, idx };

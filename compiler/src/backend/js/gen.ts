@@ -14,9 +14,9 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import { armValue, declKeyOf, inherentMethodCoversTraitImpl, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdFmtSinkKindOf, stdMemIntrinsicOf, traitDeclKeyOfImpl, type CallInst, type Shell, type ShellArm } from "../../core/ast.ts";
+import { armValue, declKeyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, splitPkgModKey, stdFmtSinkKindOf, stdMemIntrinsicOf, traitDeclKeyOfImpl, type CallInst, type Shell, type ShellArm } from "../../core/ast.ts";
 import { decodeJennyCharLit, decodeJennyStringLit } from "../../core/string_lit.ts";
-import { externalViewOf, stampInputs } from "../../resolve/stamp_package.ts";
+import { ensurePackageImplProviders, externalViewOf, stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import type {
@@ -93,11 +93,9 @@ import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
 import {
   blueprintContractKey,
-  buildAssocTypeIndex,
   canonicalErrorSpecKey,
   expandAliasWithMap,
   extractStaticTypePathWithKey,
-  inherentImplCoversTraitImpl,
   isAbstractAssocProj,
   isConcreteAssocProj,
   lookupFnBlueprintDecl,
@@ -113,7 +111,13 @@ import {
   type AssocReduceContext,
   type StructInvariantWeavePolicy,
 } from "../../sema/type_subst.ts";
-import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
+import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../sema/impl_pat.ts";
+import {
+  assocIndexFromProviderTable,
+  entryForImplDecl,
+  settleImplProvidersFromFiles,
+  type ImplProviderTable,
+} from "../../sema/impl_providers.ts";
 import {
   buildIterSubstMaps,
   buildLowerGcInput,
@@ -291,6 +295,8 @@ interface FnInfo {
   readonly traitDeclKey?: string | null;
   /** R8：trait 默认体织入的候选（同 impl 下写明成员已排除；跨 impl 时固有候选先行） */
   readonly viaDefault?: boolean;
+  /** R2p：统一只读提供者表的函数键 */
+  readonly providerFn?: string;
 }
 
 /** R8：impl 实体的运行期画像（defineMethod/defineOperator 下发的 ImplMeta 生成侧） */
@@ -620,7 +626,8 @@ export class JsGen {
   private readonly variants = new Map<string, VariantInfo>();
   private readonly traits = new Map<string, TraitDecl>();
   private readonly traitsByDeclKey = new Map<string, TraitDecl>();
-  private readonly inherentMethodEntries: { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl; readonly implId: string }[] = [];
+  private providerTable: ImplProviderTable | null = null;
+  private readonly fnInfoByKey = new Map<string, FnInfo>();
   private readonly implModKeys = new Map<ImplDecl, string>();
   private implDeclCur: ImplDecl | null = null;
   private readonly rawTypeAliases = new Map<string, TypeAliasDecl>();
@@ -804,12 +811,16 @@ export class JsGen {
       this.arenaEmit.registerFile(inp.file, inp.ast);
     }
     this.classifyTypeAliases();
-    // 关闭 D414 / 退役 T21 / 关闭 D421：jrt 与检查器/C99 共享同一中立层具体关联类型投影归约引擎
+    // 关闭 D414 / 退役 T21 / 关闭 D421 + R2p：jrt 与检查器/C99 共享同一统一只读提供者表与具体关联类型投影归约引擎
     if (pkg?.targetConfig !== undefined && this.targetPtrBytes === 8) {
       this.targetPtrBytes = pkg.targetConfig.targetPtrBytes;
     }
+    this.providerTable =
+      pkg !== null
+        ? ensurePackageImplProviders(pkg, this.targetPtrBytes)
+        : settleImplProvidersFromFiles(genFiles, { targetPtrBytes: this.targetPtrBytes });
     this.assocReduceCtx = {
-      assocIndex: buildAssocTypeIndex(genFiles, this.rawTypeAliases),
+      assocIndex: assocIndexFromProviderTable(this.providerTable),
       traits: this.traits,
       typeAliases: this.rawTypeAliases,
       boundAliasCtx: this.boundAliasCtx,
@@ -852,13 +863,7 @@ export class JsGen {
                   .filter((m) => m !== targetMod && m.implFile != null)
                   .map((m) => (m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile!)))
               : undefined;
-          const samePkgInherents =
-            pkg !== null
-              ? pkg.modules
-                  .filter((m) => m !== targetMod && m.pkgId !== "" && m.implFile != null)
-                  .map((m) => (m.canonical !== undefined ? m.canonical.core : coreOf(m.implFile!)))
-              : undefined;
-          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter, this.targetPtrBytes, constFnImplFiles, samePkgInherents);
+          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter, this.targetPtrBytes, constFnImplFiles, this.providerTable ?? undefined);
         } catch {
           // 忽略：拿不到实例化的调用点按缺实例化处理
         }
@@ -867,7 +872,10 @@ export class JsGen {
     }
     this.arenaEmit.preparePolicy(genFiles, this.expandAliasFn);
     // D371 返工：无论程序是否含 gc 语法，统一构造 PredIndex，使非 gc 程序的 isViewExprType 与检查器共享同一谓词，绝不按语法形状手写回退
-    const lowerInput = buildLowerGcInput(genFiles);
+    const lowerInput = buildLowerGcInput(genFiles, {
+      providerTable: this.providerTable ?? undefined,
+      targetPtrBytes: this.targetPtrBytes,
+    });
     this.predIndex = createPredIndex(lowerInput);
     // S2.6-3：仅当闭世界输入出现任意 `gc` 语法节点时运行共用降级层（设计卡 §3.1；名字表已安装，FC-1..FC-17）；
     // 严格无 `gc` 的程序永不分配 GcObj，跳过降级以保证零额外代码与零可观察变化（§2.1 第 2 条 / §5 第 1 条）
@@ -1179,6 +1187,9 @@ export class JsGen {
       }
       const ie = this.implInfoOf(it);
       const traitDeclKey = traitDeclKeyOfImpl(it);
+      const pEntry = this.providerTable !== null ? entryForImplDecl(this.providerTable, it, implModKey) : undefined;
+      const pSlot = pEntry?.slots.get(m.name);
+      const providerFn = pSlot?.kind === "own" && pSlot.providerFn !== null ? pSlot.providerFn : undefined;
       const list = tbl.get(m.name);
       const fi: FnInfo = {
         decl: m,
@@ -1188,12 +1199,11 @@ export class JsGen {
         implId: ie.id,
         implModKey,
         traitDeclKey,
+        ...(providerFn !== undefined ? { providerFn } : {}),
       };
       if (list === undefined) tbl.set(m.name, [fi]);
       else list.push(fi);
-      if (it.forType === null) {
-        this.inherentMethodEntries.push({ impl: it, modKey: implModKey, fn: m, implId: ie.id });
-      }
+      if (providerFn !== undefined) this.fnInfoByKey.set(providerFn, fi);
     }
   }
 
@@ -2374,9 +2384,11 @@ export class JsGen {
     const ie = this.implEntity;
     const implTsCands = this.implTps.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
     const implModKey = (this.implDeclCur !== null ? this.implModKeys.get(this.implDeclCur) : undefined) ?? this.curModKey;
+    const implPkgId = splitPkgModKey(implModKey).pkgId;
     const traitDeclKey = this.implDeclCur !== null ? traitDeclKeyOfImpl(this.implDeclCur) : null;
+    const pfField = mInfo?.providerFn !== undefined ? `, providerFn: ${JSON.stringify(mInfo.providerFn)}` : "";
     const implMeta = ie !== null
-      ? `, {tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, implTsCands: ${JSON.stringify(implTsCands)}, id: ${JSON.stringify(ie.id)}, modKey: ${JSON.stringify(implModKey)}, traitKey: ${JSON.stringify(traitDeclKey)}, vis: ${JSON.stringify(m.vis ?? null)}${viaDefault ? ", viaDefault: true" : ""}}`
+      ? `, {tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, implTsCands: ${JSON.stringify(implTsCands)}, id: ${JSON.stringify(ie.id)}, modKey: ${JSON.stringify(implModKey)}, pkgId: ${JSON.stringify(implPkgId)}, traitKey: ${JSON.stringify(traitDeclKey)}, vis: ${JSON.stringify(m.vis ?? null)}${viaDefault ? ", viaDefault: true" : ""}${pfField}}`
       : "";
     this.emit(
       `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js}, ${implArity}, ${dictArity}, ${JSON.stringify(tsCands)}${implMeta});`,
@@ -2411,61 +2423,71 @@ export class JsGen {
     }
   }
 
-  /** 设计卡 FC-R3-3 / 核对补充 #5（IT-4(e)）：按 trait impl 目标编译期判定授权固有方法是否覆盖该 trait impl 成员 */
-  private findCoveringInherent(
-    d: ImplDecl,
-    dModKey: string,
-    mName: string,
-  ): { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl; readonly implId: string } | undefined {
-    const opts = { typeAliases: this.rawTypeAliases, targetPtrBytes: this.targetPtrBytes } as const;
-    for (const inh of this.inherentMethodEntries) {
-      if (inh.fn.name !== mName) continue;
-      if (inherentImplCoversTraitImpl(inh.impl, inh.modKey, inh.fn.vis, d, dModKey, opts)) return inh;
-    }
-    return undefined;
-  }
-
   private emitImplBody(d: ImplDecl): void {
     const owner = implOwner(d, this.rawTypeAliases);
     const ie = this.implEntity!;
     const dModKey = this.implModKeys.get(d) ?? this.curModKey;
+    const dPkgId = splitPkgModKey(dModKey).pkgId;
     const dTraitKey = traitDeclKeyOfImpl(d);
     const overridden = new Set(d.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
-    // trait 默认方法与授权固有覆盖桥接（设计卡 FC-R3-3 / Q3=A / IT-4(e)）：
-    // 先检查授权固有覆盖（含无默认体的必需方法空块如 C07/R04 及内建 Trait），仅未被覆盖且有默认体时织入 viaDefault
+    const pTable = this.providerTable;
+    const pEntry = pTable !== null ? entryForImplDecl(pTable, d, dModKey) : undefined;
     const trait =
       d.forType !== null
         ? ((dTraitKey !== null ? this.traitsByDeclKey.get(dTraitKey) : undefined) ??
             this.traits.get(nomName(d.target)) ??
             (BASE_BUILTIN_INDEX.decls.traits[nomName(d.target)] as unknown as TraitDecl | undefined))
         : undefined;
-    const coveredByInhMap = new Map<string, { readonly impl: ImplDecl; readonly modKey: string; readonly fn: FnDecl; readonly implId: string }>();
-    if (trait !== undefined) {
-      for (const m of trait.members) {
-        if (m.kind !== "FnDecl" || overridden.has(m.name)) continue;
-        const cov = this.findCoveringInherent(d, dModKey, m.name);
-        if (cov !== undefined) {
-          coveredByInhMap.set(m.name, cov);
-          continue;
+    const implTsCands = this.implTps.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
+    // R2p：已被静态检查标记为 reported 的 impl 失败关闭——注册抛 Unrunnable 的桩，绝不静默执行或回退默认
+    if (pEntry?.status === "reported") {
+      const reason = pEntry.reportedReason ?? "reported";
+      for (const m of d.members) {
+        if (m.kind !== "FnDecl" || m.isIter) continue;
+        const self = m.params.find((p) => p.isSelf);
+        const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
+        const rMeta = `, {tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, implTsCands: ${JSON.stringify(implTsCands)}, id: ${JSON.stringify(ie.id)}, modKey: ${JSON.stringify(dModKey)}, pkgId: ${JSON.stringify(dPkgId)}, traitKey: ${JSON.stringify(dTraitKey)}}`;
+        this.emit(
+          `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, () => { throw new J.Unrunnable(${JSON.stringify(`reported impl (${reason}): ${owner}.${m.name}`)}); }, 0, 0, []${rMeta});`,
+        );
+        const opSym = operatorOf(m, traitMemberOf(trait, m));
+        if (opSym !== null) {
+          const arity = m.params.length;
+          const selfMode = self === undefined || self.mode === null ? "read" : self.mode;
+          const argModes = m.params.filter((p) => !p.isSelf).map((p) => (p.mode === null ? "read" : p.mode));
+          this.emit(
+            `rt.defineOperator(${JSON.stringify(owner)}, ${JSON.stringify(opSym)}, ${arity}, ${JSON.stringify(selfMode)}, ${JSON.stringify(argModes)}, () => { throw new J.Unrunnable(${JSON.stringify(`reported impl (${reason}): ${owner}.${opSym}`)}); }, 0, []${rMeta});`,
+          );
         }
-        if (m.body === null) continue;
+      }
+      return;
+    }
+    // 预登记统一只读表已结算的 default 槽位（供后续 emitMethodAndOp 与 pickMethodInfo 消费）
+    if (pEntry !== undefined && pEntry.status === "ok" && trait !== undefined) {
+      for (const [mName, slot] of pEntry.slots) {
+        if (slot.kind !== "default" || slot.providerFn === null) continue;
+        const defFn =
+          trait.members.find((tm): tm is FnDecl => tm.kind === "FnDecl" && tm.name === mName && tm.body !== null) ??
+          pTable?.runtime.fnByKey.get(slot.providerFn);
+        if (defFn === undefined || defFn.body === null) continue;
         let tbl = this.methods.get(owner);
         if (tbl === undefined) {
           tbl = new Map();
           this.methods.set(owner, tbl);
         }
-        const list = tbl.get(m.name);
+        const list = tbl.get(mName);
         const fi: FnInfo = {
-          decl: m,
+          decl: defFn,
           owner,
-          js: this.claimJs(`M_${ie.tag}_${ident(m.name)}`, `${ie.id}#${m.name}`),
+          js: this.claimJs(`M_${ie.tag}_${ident(mName)}`, `${ie.id}#${mName}`),
           implDecl: d,
           implId: ie.id,
           implModKey: dModKey,
           traitDeclKey: dTraitKey,
           viaDefault: true,
+          providerFn: slot.providerFn,
         };
-        if (list === undefined) tbl.set(m.name, [fi]);
+        if (list === undefined) tbl.set(mName, [fi]);
         else list.push(fi);
       }
     }
@@ -2521,34 +2543,87 @@ export class JsGen {
       }
       this.emitMethodAndOp(owner, m, false, trait ?? null, traitMemberOf(trait, m));
     }
-    if (trait !== undefined) {
-      const implTsCands = this.implTps.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
+    // R2p：trait impl 的 inherent（真实直发/转发，零 coverInh 桥接）与 default 槽位全量消费 providerTable
+    if (pEntry !== undefined && pEntry.status === "ok" && trait !== undefined) {
       const prevDefaultImpl = this.gcState.defaultImpl;
       this.gcState.defaultImpl = d;
       try {
-        for (const m of trait.members) {
-          if (m.kind !== "FnDecl" || overridden.has(m.name)) continue;
-          const cov = coveredByInhMap.get(m.name);
-          if (cov !== undefined) {
-            const self = cov.fn.params.find((p) => p.isSelf);
+        for (const [mName, slot] of pEntry.slots) {
+          if (slot.kind === "own" || slot.kind === "missing" || slot.providerFn === null) continue;
+          if (slot.kind === "inherent" && slot.inherentImplKey !== undefined) {
+            const inhFn = pTable?.runtime.fnByKey.get(slot.providerFn);
+            const inhDecl = pTable?.runtime.implByKey.get(slot.inherentImplKey);
+            const inhInfo = this.fnInfoByKey.get(slot.providerFn);
+            if (inhFn === undefined || inhDecl === undefined || inhInfo === undefined) continue;
+            const self = inhFn.params.find((p) => p.isSelf);
             const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
-            const bridgeMeta = `, {tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, implTsCands: ${JSON.stringify(implTsCands)}, id: ${JSON.stringify(ie.id)}, modKey: ${JSON.stringify(dModKey)}, traitKey: ${JSON.stringify(dTraitKey)}, coverInh: {modKey: ${JSON.stringify(cov.modKey)}, implId: ${JSON.stringify(cov.implId)}}}`;
+            const inhOwnTps = this.effectiveTypeParams(inhFn);
+            const inhDictArity = inhOwnTps.length;
+            const inhTsCands = inhOwnTps.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
+            const inhImplTps = this.implTypeParamsOf(inhDecl);
+            const inhImplTsCands = inhImplTps.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
+            const implArity = this.implTps.length;
+            const traitImplTsCount = implTsCands.filter((c) => c !== null).length;
+            let fwdExpr = inhInfo.js;
+            if (implArity > 0 || inhImplTps.length > 0) {
+              const st = this.site(d.span);
+              const savedBoundary = this.pushFreshFnBoundary();
+              this.fn = {
+                fallible: false,
+                ret: null,
+                d0: "0",
+                smark: "0",
+                ensures: [],
+                olds: new Map(),
+                typeParams: this.implTps.map((tp) => tp.name),
+                typeSetParams: new Map(),
+                emittedTsMaps: new Map(),
+                ...this.buildFnGcFields(null, null, null),
+              };
+              const inhTdExprs: string[] = [];
+              try {
+                for (const tp of inhImplTps) {
+                  const bound = slot.inherentTheta?.get(tp.name);
+                  const dc = bound !== undefined ? this.dictCode(bound, null, st) : null;
+                  inhTdExprs.push(dc ?? `rt.typeDict("any")`);
+                }
+              } finally {
+                this.popFnBoundary(savedBoundary);
+              }
+              const tdDecl = this.implTps.map((_, i) => `const __td${i} = __a[${i}];`).join(" ");
+              const inhTdVars = inhTdExprs.map((ex, i) => `const __itd${i} = ${ex};`).join(" ");
+              const inhTsArgs: string[] = [];
+              inhImplTsCands.forEach((c, i) => {
+                if (c !== null) inhTsArgs.push(`Math.max(0, ${JSON.stringify(c)}.indexOf(__itd${i}?.name))`);
+              });
+              const mdictsSlice = inhDictArity > 0 ? `...__a.slice(${implArity}, ${implArity + inhDictArity}), ` : "";
+              const restOffset = implArity + inhDictArity + traitImplTsCount;
+              const inhDictArgs = inhTdExprs.map((_, i) => `__itd${i}`).join(", ");
+              const inhTsLead = inhTsArgs.length > 0 ? `${inhTsArgs.join(", ")}, ` : "";
+              const inhDictLead = inhDictArgs.length > 0 ? `${inhDictArgs}, ` : "";
+              fwdExpr = `(...__a) => { ${tdDecl} ${inhTdVars} return ${inhInfo.js}(${inhDictLead}${mdictsSlice}${inhTsLead}...__a.slice(${restOffset})); }`;
+            }
+            const fwdMeta = `, {tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, implTsCands: ${JSON.stringify(implTsCands)}, id: ${JSON.stringify(ie.id)}, modKey: ${JSON.stringify(dModKey)}, pkgId: ${JSON.stringify(dPkgId)}, traitKey: ${JSON.stringify(dTraitKey)}, vis: ${JSON.stringify(inhFn.vis ?? null)}, providerFn: ${JSON.stringify(slot.providerFn)}}`;
             this.emit(
-              `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, () => { throw new J.Unrunnable("coverInh bridge"); }, 0, 0, []${bridgeMeta});`,
+              `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(mName)}, ${mode}, ${fwdExpr}, ${implArity}, ${inhDictArity}, ${JSON.stringify(inhTsCands)}${fwdMeta});`,
             );
-            const opSym = operatorOf(cov.fn, m);
-            if (opSym !== null) {
-              const arity = cov.fn.params.length;
+            // P4（D477 = A）：trait 成员带 @operator 而覆盖固有方法无 @operator 时，直接向 jrt 注册算符并转发到真实固有体
+            if (slot.op !== null) {
               const selfMode = self === undefined || self.mode === null ? "read" : self.mode;
-              const argModes = cov.fn.params.filter((p) => !p.isSelf).map((p) => (p.mode === null ? "read" : p.mode));
+              const argModes = inhFn.params.filter((p) => !p.isSelf).map((p) => (p.mode === null ? "read" : p.mode));
               this.emit(
-                `rt.defineOperator(${JSON.stringify(owner)}, ${JSON.stringify(opSym)}, ${arity}, ${JSON.stringify(selfMode)}, ${JSON.stringify(argModes)}, () => { throw new J.Unrunnable("coverInh bridge"); }, 0, []${bridgeMeta});`,
+                `rt.defineOperator(${JSON.stringify(owner)}, ${JSON.stringify(slot.op.symbol)}, ${slot.op.arity}, ${JSON.stringify(selfMode)}, ${JSON.stringify(argModes)}, ${fwdExpr}, ${inhDictArity}, ${JSON.stringify(inhTsCands)}${fwdMeta});`,
               );
             }
             continue;
           }
-          if (m.body === null) continue;
-          this.emitMethodAndOp(owner, m, true, trait, m);
+          if (slot.kind === "default") {
+            const defFn =
+              trait.members.find((tm): tm is FnDecl => tm.kind === "FnDecl" && tm.name === mName && tm.body !== null) ??
+              pTable?.runtime.fnByKey.get(slot.providerFn);
+            if (defFn === undefined || defFn.body === null) continue;
+            this.emitMethodAndOp(owner, defFn, true, trait, defFn);
+          }
         }
       } finally {
         this.gcState.defaultImpl = prevDefaultImpl;
@@ -7451,25 +7526,44 @@ export class JsGen {
 
   /** R7-B2：静态可解析的泛型方法直接调 `M_owner_m` 发射体——字典全部取自检查器注解
       （impl 层在前、方法层在后）；方法无类型形参时返回 null 走 rt.call 分派。 */
-  /** 设计卡 FC-R3-4：从检查器 CallInst 生成 jrt DispatchHint 对象字面量 */
+  /** 设计卡 FC-R3-4 + R2p：从检查器 CallInst 生成 jrt DispatchHint 对象字面量（透传 providerFn、pkgId、traitKey） */
   private dispatchHintCode(inst: CallInst | undefined | null): string | null {
+    const parts: string[] = [];
+    if (inst?.providerFn !== undefined && inst.providerFn !== "") {
+      parts.push(`providerFn: ${JSON.stringify(inst.providerFn)}`);
+    }
     if (inst !== undefined && inst !== null && inst.traitDeclKey !== undefined) {
-      const parts: string[] = [];
       if (inst.implModKey !== undefined && inst.implModKey !== "") {
         parts.push(`modKey: ${JSON.stringify(inst.implModKey)}`);
+        const pId = splitPkgModKey(inst.implModKey).pkgId;
+        if (pId !== "") parts.push(`pkgId: ${JSON.stringify(pId)}`);
       }
       parts.push(`traitKey: ${JSON.stringify(inst.traitDeclKey)}`);
       return `{${parts.join(", ")}}`;
     }
     if (this.curModKey !== "" && this.curModKey !== "<main>") {
-      return `{modKey: ${JSON.stringify(this.curModKey)}}`;
+      parts.push(`modKey: ${JSON.stringify(this.curModKey)}`);
+      const pId = splitPkgModKey(this.curModKey).pkgId;
+      if (pId !== "") parts.push(`pkgId: ${JSON.stringify(pId)}`);
+      return `{${parts.join(", ")}}`;
     }
-    return null;
+    return parts.length > 0 ? `{${parts.join(", ")}}` : null;
   }
 
-  /** 设计卡 FC-R3-4：先按 (traitDeclKey, implModKey) 收窄、再按 implId 选中唯一 FnInfo（多特化 impl 绝不盲取首个） */
+  /** 设计卡 FC-R3-4 + R2p：优先按 providerFn 精确命中，再按 (traitDeclKey, implModKey, implId) 收窄 */
   private pickMethodInfo(infos: readonly FnInfo[] | undefined, note: CallInst | null | undefined): FnInfo | undefined {
     if (infos === undefined || infos.length === 0) return undefined;
+    if (note?.providerFn !== undefined) {
+      const byPf = infos.filter((i) => i.providerFn === note.providerFn);
+      if (byPf.length === 1) return byPf[0];
+      if (byPf.length > 1) {
+        if (note.implId !== undefined && note.implId !== "") {
+          const byId = byPf.filter((i) => i.implId === note.implId);
+          if (byId.length === 1) return byId[0];
+        }
+        return byPf[0];
+      }
+    }
     let pool: readonly FnInfo[] = infos;
     if (note?.traitDeclKey !== undefined) {
       if (note.traitDeclKey === null) {
@@ -7489,30 +7583,23 @@ export class JsGen {
               : [];
           pool = byMod.length > 0 ? byMod : byTrait;
         } else {
-          const cov =
-            note.viaDefault !== true
-              ? infos.filter(
-                  (i) =>
-                    i.traitDeclKey === null &&
-                    inherentMethodCoversTraitImpl(i.implModKey ?? "", i.decl.vis, note.implModKey ?? this.curModKey),
-                )
+          const def = infos.filter((i) => i.traitDeclKey === tk && i.viaDefault === true);
+          const byMod =
+            note.implModKey !== undefined && note.implModKey !== ""
+              ? def.filter((i) => i.implModKey === note.implModKey)
               : [];
-          if (cov.length > 0) {
-            pool = cov;
-          } else {
-            const def = infos.filter((i) => i.traitDeclKey === tk && i.viaDefault === true);
-            const byMod =
-              note.implModKey !== undefined && note.implModKey !== ""
-                ? def.filter((i) => i.implModKey === note.implModKey)
-                : [];
-            pool = byMod.length > 0 ? byMod : def;
-          }
+          pool = byMod.length > 0 ? byMod : def;
         }
       }
     } else {
-      const vis = infos.filter(
-        (i) => !(i.traitDeclKey === null && !inherentMethodCoversTraitImpl(i.implModKey ?? "", i.decl.vis, this.curModKey)),
-      );
+      const curPkg = splitPkgModKey(this.curModKey).pkgId;
+      const vis = infos.filter((i) => {
+        if (i.traitDeclKey !== null) return true;
+        if (i.decl.vis === "pub") return true;
+        if ((i.implModKey ?? "") === this.curModKey) return true;
+        if (i.decl.vis === "pkg" && curPkg !== "" && splitPkgModKey(i.implModKey ?? "").pkgId === curPkg) return true;
+        return false;
+      });
       pool = vis.length > 0 ? vis : infos;
     }
     if (note?.implId !== undefined && note.implId !== "") {

@@ -1,0 +1,28 @@
+// case: E0513-P3
+// spec: R03 §1.2、R15 E0513（P2 正例与边界 (b)）：下游经自定义 trait 给外部类型加 + 合法；外部类型已有 pub 固有 @operator("==") 时下游空块沿用不新增提供者，零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{P}
+
+trait AddP {
+  @operator("+")
+  fn add(self, o: Self) -> i64 { return 7 }
+}
+
+trait ReuseEq {
+  @operator("==")
+  fn eq(self, o: Self) -> bool
+}
+
+impl AddP for P {}
+impl ReuseEq for P {}
+
+fn main() {
+  val a: P = P { x: 1 }
+  val b: P = P { x: 1 }
+  assert(a + b == 7)
+  assert(a == b)
+}

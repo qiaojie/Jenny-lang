@@ -743,9 +743,13 @@ export function resolveAssocProjBounds(
   let lastExp: ExpandedConstraints | null = null;
   for (let i = 0; i < assocSegs.length; i++) {
     const seg = assocSegs[i]!;
+    const resolvedFirst =
+      i === 0 && firstTraitKey !== undefined
+        ? (traits.has(firstTraitKey) ? firstTraitKey : (traits.has(unameOfKey(firstTraitKey)) ? unameOfKey(firstTraitKey) : undefined))
+        : undefined;
     const candidates: readonly string[] =
-      i === 0 && firstTraitKey !== undefined && traits.has(firstTraitKey)
-        ? [firstTraitKey]
+      resolvedFirst !== undefined
+        ? [resolvedFirst]
         : [...curTraits];
     const seenTr = new Set<string>();
     const hits: { readonly traitKey: string; readonly decl: Extract<TraitDecl["members"][number], { kind: "AssocTypeDecl" }> }[] = [];

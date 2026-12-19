@@ -30,6 +30,7 @@ import {
   parseTupleFieldIndex,
 } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
+import { type ImplProviderTable } from "../sema/impl_providers.ts";
 import {
   type ConstIntEvalEnv,
   type ConstIntIndex,
@@ -178,6 +179,7 @@ export interface LowerProgramInput {
   readonly levelOverride?: VerifyLevel;
   readonly verifyAll: boolean;
   readonly filterFn?: string;
+  readonly providerTable?: ImplProviderTable;
 }
 
 export interface AnalyzedProgramForVerify {
@@ -2894,7 +2896,11 @@ export function lowerPlannedTarget(
 
 export function analyzeProgramForVerify(input: LowerProgramInput): AnalyzedProgramForVerify {
   const ptrBytes: 4 | 8 = input.targetBits === 32 ? 4 : 8;
-  const constIndex = buildConstIntIndex(input.coreFiles);
+  const typeIndex = buildProgramTypeIndex(input.coreFiles, input.blueprintFiles, input.providerTable, ptrBytes);
+  const constIndex = buildConstIntIndex(input.coreFiles, undefined, undefined, [], {
+    providerTable: typeIndex.providerTable,
+    targetPtrBytes: ptrBytes,
+  });
   const constEvalEnv: ConstIntEvalEnv = {
     targetPtrBytes: ptrBytes,
     lookupTopConst: (declKey, bareName) => {
@@ -2923,7 +2929,6 @@ export function analyzeProgramForVerify(input: LowerProgramInput): AnalyzedProgr
     }
   }
 
-  const typeIndex = buildProgramTypeIndex(input.coreFiles, input.blueprintFiles);
   const callPlan = buildModuleCallGraphPlan({
     coreFiles: input.coreFiles,
     blueprintFiles: input.blueprintFiles,

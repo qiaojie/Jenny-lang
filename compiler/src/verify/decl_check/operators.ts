@@ -23,7 +23,7 @@ import {
   scalarOf,
   BINARY_ARITH_BIT_OPS,
 } from "./type_utils.ts";
-import { type ImplProvider, patVarsOf, implIdOf, type OpResolution, recvBucketOf } from "./impl_pat.ts";
+import { type ImplProvider, patVarsOf, implIdOf, type OpResolution, recvBucketOf } from "../../sema/impl_pat.ts";
 import { assocTraitLookup, implInstOf, pickProvider } from "./decl_index.ts";
 import { expandTypeAlias, diag, knownName, effect, writeCallInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
@@ -266,7 +266,7 @@ export const instantiateSig = (dc: DeclCheckCtx,
  * `report === false`：只判不报（附录 C `C-m1`），约束不满足返回 null，不报诊断、不写注解。
  */
 export const memberCallSig = (dc: DeclCheckCtx, 
-  sel: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> },
+  sel: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr>; inhTheta?: ReadonlyMap<string, TypeExpr> },
   recv: { ty: TypeExpr | null | undefined; noteTy?: TypeExpr | null | undefined },
   call: {
     node: Expr | null;
@@ -302,7 +302,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
     const s1 = implTps.length > 0
       ? substTypeParams(t, implTps, implArgs, projLookup)
       : t;
-    return bt !== null ? substSelf(s1, bt, sel.prov.entity.trait ?? undefined) ?? s1 : s1;
+    return bt !== null ? substSelf(s1, bt, traitDeclKeyOfImpl(sel.prov.entity.decl) ?? sel.prov.entity.trait ?? undefined) ?? s1 : s1;
   };
   const nonSelfParams = m.params.filter((p) => !p.isSelf);
   const subbedParams = nonSelfParams.map((p) => sub(p.type));
@@ -336,6 +336,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
           implModKey: sel.prov.entity.modKey,
           traitDeclKey: traitDeclKeyOfImpl(sel.prov.entity.decl),
           viaDefault: sel.prov.viaDefault,
+          ...(sel.prov.providerFn !== undefined ? { providerFn: sel.prov.providerFn } : {}),
         });
       }
     }
@@ -362,6 +363,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
       implModKey: sel.prov.entity.modKey,
       traitDeclKey: traitDeclKeyOfImpl(sel.prov.entity.decl),
       viaDefault: sel.prov.viaDefault,
+      ...(sel.prov.providerFn !== undefined ? { providerFn: sel.prov.providerFn } : {}),
     });
   }
   return {
@@ -439,6 +441,7 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
       implModKey: sel.prov.entity.modKey,
       traitDeclKey: traitDeclKeyOfImpl(sel.prov.entity.decl),
       viaDefault: sel.prov.viaDefault,
+      ...(sel.prov.providerFn !== undefined ? { providerFn: sel.prov.providerFn } : {}),
     };
     const node = opts?.node;
     if (node !== undefined && opts?.probe !== true) {
@@ -455,7 +458,7 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
       // 约束里的算符成员同样过签名形态谓词（声明处已报 E0112 的，调用点不叠报）
       const bAttr = bound.attrs.find((x) => x.name === "operator");
       if (operatorShapeError(dc, bound, lop, bAttr?.span ?? bound.span, null, "Self") !== null) return { k: "declBad" };
-      const s = boundMemberSig(bound, recv, boundHit.traitKey);
+      const s = boundMemberSig(bound, recv, dc.in.idx.traitDeclKeys.get(boundHit.traitKey) ?? boundHit.traitKey);
       const node = opts?.node;
       if (node !== undefined && opts?.probe !== true) {
         const boundInst: CallInst = {

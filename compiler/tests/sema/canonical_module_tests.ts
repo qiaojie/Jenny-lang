@@ -1433,23 +1433,22 @@ export function runCanonicalModuleTests(): number {
         "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\nimpl P { pkg fn hid(self) -> i64 }\n```\n",
         "bx.jn": "module dep.bx\nimpl P { pkg fn hid(self) -> i64 { return 5 } }\n",
       };
-      // 核对补充 #3 三格：跨包 pkg 固有方法沿用 develop 基线口径（G-66）
+      // P1（G-66 = A）：跨包 pkg 固有方法视同模块私有，不再充当下游 trait impl 提供者（同包仍覆盖）
       const p1 = mkPkg("pkg_same_sig", depPkg, {
         "main.jn": "module app.main\nimport d.bx.{P}\ntrait My { fn hid(self) -> i64 { return 42 } }\nimpl My for P {}\nfn g<T: My>(x: T) -> i64 { return x.hid() }\nfn run() -> i64 { return g(P { v: 1 }) }\n",
       });
       assert.deepEqual(shortCodes(join(p1, "app/main.jn")), []);
-      runDualBackendInt(join(p1, "app/main.jn"), "run", 5n, join(p1, "app"));
+      runDualBackendInt(join(p1, "app/main.jn"), "run", 42n, join(p1, "app"));
 
       const p2 = mkPkg("pkg_req", depPkg, {
         "main.jn": "module app.main\nimport d.bx.{P}\ntrait My { fn hid(self) -> i64 }\nimpl My for P {}\nfn g<T: My>(x: T) -> i64 { return x.hid() }\nfn run() -> i64 { return g(P { v: 1 }) }\n",
       });
-      assert.deepEqual(shortCodes(join(p2, "app/main.jn")), []);
-      runDualBackendInt(join(p2, "app/main.jn"), "run", 5n, join(p2, "app"));
+      assert.deepEqual(shortCodes(join(p2, "app/main.jn")), ["E0511"]);
 
       const p3 = mkPkg("pkg_mismatch", depPkg, {
         "main.jn": "module app.main\nimport d.bx.{P}\ntrait My { fn hid(self) -> bool { return true } }\nimpl My for P {}\nfn main() {}\n",
       });
-      assert.deepEqual(shortCodes(join(p3, "app/main.jn")), ["E0511"]);
+      assert.deepEqual(shortCodes(join(p3, "app/main.jn")), []);
 
       // 核对补充 #5（IT-4(e)）：跨包依赖包 `impl W<i64> { pub fn hid }` 不得覆盖下游泛化 `impl<T> My for W<T> {}`，
       // 无论固有方法返回 bool 还是 own self，在具体实参 W<i64> 上都须走 My 默认体（零诊断且双端通过）
@@ -2061,12 +2060,14 @@ export function runCanonicalModuleTests(): number {
       });
       assert.deepEqual(shortCodes(join(privTraitEq, "bx.jn")), ["E0115"]);
 
-      // ④ 核对补充 #2 对照：.jn 私有 trait 含 @operator("==") 目标为内建类型 i64 时不新增 E0115
+      // ④ P2（D528 = A）+ 核对补充 #2 对照：.jn 私有 trait 含 @operator("==") 目标为内建类型 i64 时报 E0513（不误报 E0115）
       const privTraitI64 = mkSingle("priv_trait_i64", {
         "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn ok() -> i64\n```\n",
         "bx.jn": "module pk.bx\ntrait PrivEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl PrivEq for i64 {}\npub fn ok() -> i64 { return 1 }\n",
       });
-      assert.ok(!shortCodes(join(privTraitI64, "bx.jn")).includes("E0115"), `impl PrivEq for i64 不得误报 E0115`);
+      const i64Codes = shortCodes(join(privTraitI64, "bx.jn"));
+      assert.ok(!i64Codes.includes("E0115"), `impl PrivEq for i64 不得误报 E0115`);
+      assert.ok(i64Codes.includes("E0513"), `P2（D528 = A）：impl PrivEq for i64 须报 E0513，实得: ${i64Codes.join(",")}`);
 
       // ⑤ 核对补充 #6 正例：.jni 已声明 pub trait Df { @operator("==") fn same(...) {...} } + impl Df for P {}，.jn 覆写 same 零诊断且双端通过
       const pairedTraitOverride = mkSingle("paired_trait_override", {
@@ -2170,12 +2171,12 @@ export function runCanonicalModuleTests(): number {
       writeFileSync(join(it8SamePkg, "main.jn"), "module pk.main\nimport pk.bx.{W}\nfn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }\n");
       assert.deepEqual(shortCodes(join(it8SamePkg, "main.jn")), ["E0339"]);
 
-      // ④ const {} 比较 W<i64>（锁 M-IT8-ConstEval）：const_eval.ts 必须消费 hiddenExplicitEqDeclKeys 拒绝编译期自动 Eq
+      // ④ const {} 比较 W<i64>（锁 M-IT8-ConstEval + R2p）：const_eval.ts 统一消费 providerTable 拒绝编译期自动 Eq
       const it8Const = mkPair(
         "it8_const_eval",
         {
-          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\n```\n",
-          "bx.jn": "module dep.bx\nstruct K { x: i64 }\ntrait PrivEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl PrivEq for W<K> {}\n",
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\npub trait MyEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl MyEq for W<bool> {}\n```\n",
+          "bx.jn": "module dep.bx\n",
         },
         {
           "main.jn": "module app.main\nimport d.bx.{W}\nconst C: bool = const { W<i64> { v: 1 } == W<i64> { v: 1 } }\nfn main() { assert(C) }\n",
@@ -2185,13 +2186,17 @@ export function runCanonicalModuleTests(): number {
       assert.ok(constCodes.includes("E0339") || constCodes.includes("E0344"), `const {} 比较 W<i64> 须拒绝，实得: ${constCodes.join(",")}`);
       const it8Pkg = loadPackage(join(it8Const, "app/main.jn"));
       assert.ok(it8Pkg !== null);
-      const it8ExtFiles = it8Pkg.modules
+      const it8Files = it8Pkg.modules
         .filter((m) => m.canonical !== undefined)
-        .map((m) => (m === it8Pkg.entry ? m.canonical!.core : m.canonical!.externalView));
-      const it8ConstIdx = buildConstIntIndex(it8ExtFiles);
+        .map((m) => m.canonical!.core);
+      const it8ConstIdx = buildConstIntIndex(it8Files);
+      assert.ok(it8ConstIdx.providerTable !== null);
+      const eqBlocked = [...it8ConstIdx.providerTable.autoDeriveBlocked.entries()]
+        .filter(([, flags]) => flags.eq)
+        .map(([head]) => head);
       assert.ok(
-        [...it8ConstIdx.explicitEqTypes].some((k) => k === "W" || k.endsWith("::W")),
-        `const_eval.ts 必须从 externalView.hiddenExplicitEqDeclKeys 识别 W 为显式 Eq，实得: ${[...it8ConstIdx.explicitEqTypes].join(",")}`,
+        eqBlocked.some((k) => k === "W" || k.endsWith(":W") || k.endsWith("::W")),
+        `const_eval.ts 必须从 providerTable.autoDeriveBlocked 识别 W 为显式 Eq，实得: ${eqBlocked.join(",")}`,
       );
 
       // ⑤ 双依赖同名 W<T> 不串台：dep1.W<K> 有 impl Eq，dep2.W 无，app 比较 dep2.W<i64> 仍零诊断且双端通过

@@ -730,16 +730,18 @@ impl Eq for W<i64> {
       assert.equal(checked.totalErrors, 0);
       const checkerIdx = buildIndex(checked.coreFiles);
       const fvTypeIdx = buildProgramTypeIndex(checked.coreFiles, checked.blueprintFiles);
-      // 检查器视图（带 inherentCover）：B、G、W 入 explicitEq，C 被固有 eq 遮蔽（逐位保现状）
+      // R2p + P4（D477 = A）：检查器与 fv 共用唯一只读表 providerTable；B、G、W 与固有覆盖带 @operator("==") trait 的 C 全部进入 explicitEq 与 autoDeriveBlocked("Eq")
       assert.equal(checkerIdx.explicitEq.has("B"), true, "检查器视图须含 trait 默认体织入 B");
       assert.equal(checkerIdx.explicitEq.has("G"), true, "检查器视图须含泛型 trait 默认体织入 G");
       assert.equal(checkerIdx.explicitEq.has("W"), true, "检查器视图须含按实例 impl Eq W");
-      assert.equal(checkerIdx.explicitEq.has("C"), false, "检查器视图保留 inherentCover 过滤 C（逐位不变）");
-      // fv 保守视图（省略 inherentCover）：B、G、W 与 C 全部进入 explicitEqHeads（封堵 D477）
-      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("B"), true, "fv 保守视图须含 B");
-      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("G"), true, "fv 保守视图须含 G");
-      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("W"), true, "fv 保守视图须含 W");
-      assert.equal(fvTypeIdx.userEqHeads.explicitEqHeads.has("C"), true, "fv 保守视图须含固有遮蔽 C（封堵 D477）");
+      assert.equal(checkerIdx.explicitEq.has("C"), true, "P4（D477 = A）：固有 eq 覆盖带 @operator(\"==\") trait 的 C 须进入检查器 explicitEq");
+      const fvEqHeads = [...fvTypeIdx.providerTable.autoDeriveBlocked.entries()]
+        .filter(([, flags]) => flags.eq)
+        .map(([head]) => head);
+      assert.equal(fvEqHeads.some((h) => h === "B" || h.endsWith(":B")), true, "fv 统一表须含 B");
+      assert.equal(fvEqHeads.some((h) => h === "G" || h.endsWith(":G")), true, "fv 统一表须含 G");
+      assert.equal(fvEqHeads.some((h) => h === "W" || h.endsWith(":W")), true, "fv 统一表须含 W");
+      assert.equal(fvEqHeads.some((h) => h === "C" || h.endsWith(":C")), true, "fv 统一表须含固有覆盖 C（P4 / D477）");
     } finally {
       rmSync(dir1, { recursive: true, force: true });
     }
@@ -795,8 +797,11 @@ impl Eq for W<i64> {
       const checked = prepareCheckedCoreProgram(join(dir2, "src/main.jn"));
       assert.equal(checked.totalErrors, 0, `U1 跨模块夹具应先过 check: ${JSON.stringify(checked.checks.flatMap((c) => c.current.segs.flatMap((s) => s.diagnostics)))}`);
       const fvTypeIdx = buildProgramTypeIndex(checked.coreFiles, checked.blueprintFiles);
-      const hasU1 = [...fvTypeIdx.userEqHeads.explicitEqHeads].some((h) => h.endsWith("U1Type"));
-      assert.equal(hasU1, true, `被导入模块 .jni 写 @operator("==")/.jn 省略（U1）的 U1Type 必须进入 fv 保守集合，实测: ${[...fvTypeIdx.userEqHeads.explicitEqHeads].join(", ")}`);
+      const fvEqHeads2 = [...fvTypeIdx.providerTable.autoDeriveBlocked.entries()]
+        .filter(([, flags]) => flags.eq)
+        .map(([head]) => head);
+      const hasU1 = fvEqHeads2.some((h) => h.endsWith("U1Type"));
+      assert.equal(hasU1, true, `被导入模块 .jni 写 @operator("==")/.jn 省略（U1）的 U1Type 必须进入 fv 统一表 autoDeriveBlocked(Eq)，实测: ${fvEqHeads2.join(", ")}`);
       const lowered = lowerProgramToVir({
         coreFiles: checked.coreFiles,
         blueprintFiles: checked.blueprintFiles,

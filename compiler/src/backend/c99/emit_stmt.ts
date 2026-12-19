@@ -3134,7 +3134,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
 
   const instTypeParams = inst.typeParams ?? [...(inst.implDecl?.typeParams ?? []), ...inst.decl.typeParams];
   const subRet = inst.decl.ret !== null
-    ? { ...inst.decl.ret, type: ctx.substType(inst.decl.ret.type, env, inst.selfType, instTypeParams, inst.traitKey) }
+    ? { ...inst.decl.ret, type: ctx.substType(inst.decl.ret.type, env, inst.selfType, instTypeParams, inst.traitDeclKey ?? inst.traitKey) }
     : null;
 
   const gcShadowPlan = lookupFnShadowPlan(ctx, inst.decl, null);
@@ -3155,7 +3155,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     fnName: inst.decl.name,
     implDecl: inst.implDecl ?? null,
     selfType: inst.selfType,
-    traitKey: inst.traitKey,
+    traitKey: inst.traitDeclKey ?? inst.traitKey,
     typeAliases: ctx.typeAliases,
   });
   const invPolicy = structInvariantWeavePolicy(inst.decl, bpDeclForInv, inst.implDecl ?? null, ownerInvExprs.length > 0);
@@ -3168,7 +3168,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     modKey: inst.modKey,
     implDecl: inst.implDecl ?? null,
     selfType: inst.selfType,
-    traitKey: inst.traitKey,
+    traitKey: inst.traitDeclKey ?? inst.traitKey,
   });
 
   const fnState: ActiveFnState = {
@@ -3183,7 +3183,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     structInvariant,
     typeEnv: env,
     typeParams: instTypeParams,
-    traitKey: inst.traitKey,
+    traitKey: inst.traitDeclKey ?? inst.traitKey,
     retAbi: sig.ret,
     retSpec: subRet,
     isTestFn: false,

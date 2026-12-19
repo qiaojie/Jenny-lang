@@ -45,6 +45,7 @@ import { isUnresolvedConcreteProj, scalarOf, type CandSet, SCALARS, STR_NAMES, B
 import { type VariantInfo, type ResolvedTypeHost, buildIndex, resolveAssocChain, resolveTypeHostOfIndex, type DeclIndex } from "./decl_index.ts";
 export type { ResolvedTypeHost };
 import { type ImplVisibilityFilter } from "../../module/package.ts";
+import { type ImplProviderTable } from "../../sema/impl_providers.ts";
 import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
@@ -211,11 +212,11 @@ export function createDeclCheckCtx(
   implFilter?: ImplVisibilityFilter,
   targetPtrBytes: 4 | 8 = 8,
   constFnImplFiles: readonly ModuleFile[] = [],
-  samePkgInherentFiles: readonly ModuleFile[] = [],
+  providerTable?: ImplProviderTable,
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
-const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter, targetPtrBytes, constFnImplFiles, samePkgInherentFiles);
+const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter, targetPtrBytes, constFnImplFiles, providerTable);
 
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记）；无清单单文件 `.jni` 的 `jenny_test` 段无 `module` 头时沿用同文件蓝图段的模块键 */
 const sameFileBp = file.pkgModKey === undefined && file.module === null

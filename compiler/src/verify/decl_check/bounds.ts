@@ -74,7 +74,7 @@ import {
   OPAQUE_SPAN,
   isUnresolvedConcreteProj,
 } from "./type_utils.ts";
-import { type ImplEntity } from "./impl_pat.ts";
+import { type ImplEntity } from "../../sema/impl_pat.ts";
 import { type DeclIndex, assocTraitLookup, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor, resolveAssocChainResult } from "./decl_index.ts";
 import { diag, errReportedAt, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
 import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt, normalizeTy } from "./ctfe.ts";

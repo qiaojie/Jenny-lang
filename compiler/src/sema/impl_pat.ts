@@ -1,6 +1,22 @@
-// decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type CallInst, type Expr, type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
-import { nomName } from "../../sema/type_names.ts";
+// ============================================================================
+// sema/impl_pat —— 中立层 impl 目标模式、匹配/合一与提供者基础类型（R2p 下沉自 verify/decl_check/impl_pat.ts）
+//
+// 仅依赖 core/ast.ts、sema/type_names.ts 与 sema/type_subst.ts，零 verify/ 依赖（E43 中立守卫）。
+// ============================================================================
+
+import {
+  lastTypeArgs,
+  NON_CHILD_KEYS,
+  SYNTAX_MARK_KEYS,
+  type CallInst,
+  type Expr,
+  type FnDecl,
+  type ImplDecl,
+  type TypeAliasDecl,
+  type TypeExpr,
+  type TypeName,
+} from "../core/ast.ts";
+import { nomName } from "./type_names.ts";
 import {
   canonicalErrorSpecKey,
   expandAliasWithMap,
@@ -11,9 +27,29 @@ import {
   isAbstractAssocProj,
   isConcreteAssocProj,
   structuralTypeEqForMatch,
-} from "../../sema/type_subst.ts";
-import { lastTypeArgs } from "../../core/ast.ts";
-import { keyOf } from "./type_utils.ts";
+} from "./type_subst.ts";
+
+/** 节点规范化串：忽略 span 与 NON_CHILD_KEYS / SYNTAX_MARK_KEYS 的对象树深序列化 */
+export function astStructuralKey(x: unknown): string {
+  if (x === null || x === undefined) return "null";
+  if (typeof x !== "object") return JSON.stringify(x);
+  if (Array.isArray(x)) return `[${x.map(astStructuralKey).join(",")}]`;
+  const o = x as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k))
+    .sort()
+    .map((k) => `${k}:${astStructuralKey(o[k])}`)
+    .join(",")}}`;
+}
+
+/** 类型名稳定头键（不依赖 activeNames：优先 declKey，否则取 declSegs/末段名） */
+export function stableTypeHeadKey(t: TypeName): string {
+  if (t.declKey !== undefined) return t.declKey;
+  if (t.declSegs !== undefined && t.declSegs >= 1 && t.declSegs <= t.path.length) {
+    return t.path[t.declSegs - 1]!;
+  }
+  return t.path[t.path.length - 1] ?? "";
+}
 
 // ============================================================================
 // P-24 / R8：impl 实体层——完整目标模式 + 匹配/合一 + 提供者解析
@@ -68,14 +104,18 @@ export interface ImplEntity {
   readonly modKey?: string;
   /** 固有 impl 的规范化约束后缀（台账 D340 #1，设计卡 FC-3；trait impl 为空串） */
   readonly boundsSuffix: string;
+  /** R2p：对应 ImplProviderTable 中的稳定 ImplKey */
+  readonly implKey?: string;
 }
 
 export interface ImplProvider {
   readonly entity: ImplEntity;
   readonly fn: FnDecl;
   readonly viaDefault: boolean;
-  /** Q3=A（设计卡 FC-R3-2 / 核对补充 #6）：同包私有固有方法覆盖空块 trait impl 时，provider.entity 保持为 trait impl（锁定匹配目标，不扩可见范围），实际被调固有实体记于此处 */
+  /** Q3=A / R2p：固有方法覆盖 trait impl 时，provider.entity 保持为 trait impl（锁定匹配目标），实际被调固有实体记于此处 */
   readonly coveredByInherent?: { readonly entity: ImplEntity; readonly fn: FnDecl };
+  /** R2p：经 ImplProviderTable 结算出的稳定提供者函数键 FnKey */
+  readonly providerFn?: string;
 }
 
 /** 目标模式中的变量名集（`{k:"p"}` 与可绑常量位）——impl 形参是模式变量时缺绑定即未定；
@@ -116,7 +156,7 @@ export function constKeyOf(
       return { s: `#${iv !== null ? iv.toString() : x.value}`, bind: false };
     }
     if (x.kind === "IdentExpr") return { s: x.name, bind: tpNames.has(x.name) };
-    return { s: `expr:${keyOf(x)}`, bind: false };
+    return { s: `expr:${astStructuralKey(x)}`, bind: false };
   }
   if (a.kind === "TypeName" && a.path.length === 1 && (a.segArgs[0]?.length ?? 0) === 0) {
     const n = a.path[0]!;
@@ -132,7 +172,7 @@ export function constKeyOf(
     }
     return { s: n, bind: false };
   }
-  return { s: `ty:${keyOf(a)}`, bind: false };
+  return { s: `ty:${astStructuralKey(a)}`, bind: false };
 }
 
 function arrayLenKeyOf(
@@ -148,7 +188,7 @@ function arrayLenKeyOf(
       const iv = intLitValue(x.lenExpr.value);
       if (iv !== null) return iv.toString();
     }
-    return `expr:${keyOf(x.lenExpr)}`;
+    return `expr:${astStructuralKey(x.lenExpr)}`;
   }
   const iv = intLitValue(x.len);
   return iv !== null ? iv.toString() : x.len;
@@ -165,6 +205,7 @@ export function patOfType(
   implicitOut?: Set<string>,
   ptrBytes: 4 | 8 = 8,
   evalConstInt?: (e: Expr) => number | null,
+  headKeyOf: (tn: TypeName) => string = nomName,
 ): ImplPat {
   const x = expandAliasWithMap(t, aliases) ?? t;
   const asVar = (n: string): boolean => {
@@ -177,7 +218,7 @@ export function patOfType(
   };
   const patOfArgs = (args: readonly TypeExpr[]): readonly ImplPatArg[] =>
     args.map((a) => {
-      if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt);
+      if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf);
       const ck = constKeyOf(a, tpNames, evalConstInt);
       // 常量位的未声明名同样是 IT-1(b) 违例（已声明形参走 bind，已知常量名不算）
       if (!ck.bind && known !== undefined && a.expr.kind === "IdentExpr" && !known(a.expr.name) && !ck.s.startsWith("#")) implicitOut?.add(a.expr.name);
@@ -185,7 +226,7 @@ export function patOfType(
     });
   switch (x.kind) {
     case "TypeName": {
-      const n = nomName(x);
+      const n = headKeyOf(x);
       const args = lastTypeArgs(x);
       if (args.length === 0 && asVar(n)) return { k: "p", name: n };
       return {
@@ -204,40 +245,40 @@ export function patOfType(
         k: "arr",
         len: bindLen ? lenIdent : arrayLenKeyOf(x, evalConstInt),
         bindLen,
-        elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt),
+        elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf),
       };
     }
     case "TypeSlice":
-      return { k: "slice", mutable: Boolean(x.mutable), elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) };
+      return { k: "slice", mutable: Boolean(x.mutable), elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf) };
     case "TypeTuple":
-      return { k: "tup", items: x.items.map((i) => patOfType(i, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt)) };
+      return { k: "tup", items: x.items.map((i) => patOfType(i, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf)) };
     case "TypeNullable":
-      return { k: "nul", inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) };
+      return { k: "nul", inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf) };
     case "TypeRef":
-      return { k: "ref", ctor: x.ctor, params: x.params, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) };
+      return { k: "ref", ctor: x.ctor, params: x.params, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf) };
     case "TypeFn":
       return {
         k: "fn",
-        params: x.params.map((p) => patOfType(p, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt)),
+        params: x.params.map((p) => patOfType(p, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf)),
         paramModes: x.params.map((_, i) => x.paramModes[i] ?? null),
-        ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) : null,
+        ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf) : null,
         retError: x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null,
       };
     case "TypeDyn":
       return {
         k: "dyn",
         mutable: x.mode === "mut",
-        trait: nomName(x.target),
+        trait: headKeyOf(x.target),
         args: patOfArgs(lastTypeArgs(x.target)),
       };
     case "TypeResult":
       return {
         k: "res",
-        ok: patOfType(x.ok, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt),
+        ok: patOfType(x.ok, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt, headKeyOf),
         err: canonicalErrorSpecKey(x.error, aliases) ?? "AnyError",
       };
     default:
-      return { k: "oth", s: keyOf(x) };
+      return { k: "oth", s: astStructuralKey(x) };
   }
 }
 
@@ -286,6 +327,7 @@ export function matchPat(
   aliases: ReadonlyMap<string, TypeAliasDecl>,
   ptrBytes: 4 | 8 = 8,
   evalConstInt?: (e: Expr) => number | null,
+  headKeyOf: (tn: TypeName) => string = nomName,
 ): boolean {
   const x = expandAliasWithMap(ty, aliases) ?? ty;
   if (pat.k === "p") {
@@ -323,14 +365,14 @@ export function matchPat(
         env.set(pa.name, xa);
         continue;
       }
-      if (!matchPat(pa, xa, env, tpNames, aliases, ptrBytes, evalConstInt)) return false;
+      if (!matchPat(pa, xa, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf)) return false;
     }
     return true;
   };
   switch (pat.k) {
     case "t": {
       if (x.kind !== "TypeName" || isConcreteAssocProj(x) || isAbstractAssocProj(x)) return false;
-      if (normHead(nomName(x), ptrBytes) !== pat.name) return false;
+      if (normHead(headKeyOf(x), ptrBytes) !== pat.name) return false;
       return matchPatArgs(pat.args, lastTypeArgs(x));
     }
     case "arr": {
@@ -340,36 +382,36 @@ export function matchPat(
         const xl = arrayLenKeyOf(x, evalConstInt);
         if (xl !== pat.len) return false;
       }
-      return matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes, evalConstInt);
+      return matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf);
     }
-    case "slice": return x.kind === "TypeSlice" && Boolean(x.mutable) === pat.mutable && matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes, evalConstInt);
+    case "slice": return x.kind === "TypeSlice" && Boolean(x.mutable) === pat.mutable && matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf);
     case "tup": {
       if (x.kind !== "TypeTuple" || x.items.length !== pat.items.length) return false;
-      return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases, ptrBytes, evalConstInt));
+      return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf));
     }
-    case "nul": return x.kind === "TypeNullable" && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt);
-    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && x.params.join(",") === pat.params.join(",") && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt);
+    case "nul": return x.kind === "TypeNullable" && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf);
+    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && x.params.join(",") === pat.params.join(",") && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf);
     case "fn": {
       if (x.kind !== "TypeFn" || x.params.length !== pat.params.length) return false;
       if (!fnParamModesEqual(pat.paramModes, x.paramModes, pat.params.length)) return false;
       const xErr = x.ret !== null ? canonicalErrorSpecKey(x.ret.error, aliases) : null;
       if (pat.retError !== xErr) return false;
-      if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes, evalConstInt))) return false;
-      if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases, ptrBytes, evalConstInt);
+      if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf))) return false;
+      if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf);
       return true;
     }
     case "dyn": {
       if (x.kind !== "TypeDyn") return false;
-      if ((x.mode === "mut") !== pat.mutable || nomName(x.target) !== pat.trait) return false;
+      if ((x.mode === "mut") !== pat.mutable || headKeyOf(x.target) !== pat.trait) return false;
       return matchPatArgs(pat.args, lastTypeArgs(x.target));
     }
     case "res": {
       if (x.kind !== "TypeResult") return false;
       const xErr = canonicalErrorSpecKey(x.error, aliases) ?? "AnyError";
-      return pat.err === xErr && matchPat(pat.ok, x.ok, env, tpNames, aliases, ptrBytes, evalConstInt);
+      return pat.err === xErr && matchPat(pat.ok, x.ok, env, tpNames, aliases, ptrBytes, evalConstInt, headKeyOf);
     }
     default:
-      return keyOf(x) === pat.s;
+      return astStructuralKey(x) === pat.s;
   }
 }
 
@@ -446,15 +488,20 @@ export function implIdOf(e: ImplEntity): string {
 }
 
 /** 接收者 TypeExpr 的分桶键（与 patBucket 同口径） */
-export function recvBucketOf(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>, ptrBytes: 4 | 8 = 8): string | null {
+export function recvBucketOf(
+  t: TypeExpr,
+  aliases: ReadonlyMap<string, TypeAliasDecl>,
+  ptrBytes: 4 | 8 = 8,
+  headKeyOf: (tn: TypeName) => string = nomName,
+): string | null {
   const x = expandAliasWithMap(t, aliases) ?? t;
   switch (x.kind) {
-    case "TypeName": return isConcreteAssocProj(x) || isAbstractAssocProj(x) ? null : normHead(nomName(x), ptrBytes);
+    case "TypeName": return isConcreteAssocProj(x) || isAbstractAssocProj(x) ? null : normHead(headKeyOf(x), ptrBytes);
     case "TypeSlice": return x.mutable ? "mut []T" : "[]T";
     case "TypeArray": return "[N]T";
     case "TypeFn": return "fn";
-    case "TypeNullable": return recvBucketOf(x.inner, aliases, ptrBytes);
-    case "TypeRef": return recvBucketOf(x.inner, aliases, ptrBytes);
+    case "TypeNullable": return recvBucketOf(x.inner, aliases, ptrBytes, headKeyOf);
+    case "TypeRef": return recvBucketOf(x.inner, aliases, ptrBytes, headKeyOf);
     default: return null;
   }
 }

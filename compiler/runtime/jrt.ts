@@ -15,7 +15,7 @@
 import { BUILTIN_ERRORS_ALL, BUILTIN_PRECONDITIONS, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
 import { lookupBuiltinMethod } from "../src/sema/builtin_index.ts";
 import type { ArenaOpKind } from "../src/core/arena_access.ts";
-import { inherentMethodCoversTraitImpl, parseTupleFieldIndex } from "../src/core/ast.ts";
+import { parseTupleFieldIndex } from "../src/core/ast.ts";
 import { BUILTIN_PRECOND_HOST, type BuiltinPrecondHost } from "../src/core/builtin_precond_hosts.ts";
 import {
   GlobalArenaTable,
@@ -740,7 +740,9 @@ export type RPat =
 /** 设计卡 FC-R3-4：运行期方法/算符分派提示（由检查器写入 e.inst.call / e.inst.opCall，jrt 严格按已解析 impl 派发） */
 export interface DispatchHint {
   readonly modKey?: string;
+  readonly pkgId?: string;
   readonly traitKey?: string | null;
+  readonly providerFn?: string;
 }
 
 /** R8：方法/算符分派的 impl 元数据（emitMethodAndOp 按 impl 实体下发） */
@@ -759,12 +761,14 @@ export interface ImplMeta {
   readonly viaDefault?: boolean;
   /** 设计卡 FC-R3-4：impl 声明所在规范模块键（Q3=A 同包/跨包分派隔离） */
   readonly modKey?: string;
+  /** R2p：impl 声明所在包 ID（直接调用可见性判定用） */
+  readonly pkgId?: string;
   /** 设计卡 FC-R3-4：null 表示固有 impl，非空字符串表示 trait 规范声明键 */
   readonly traitKey?: string | null;
   /** 设计卡 FC-R3-4：方法可见性（pub / pkg / null） */
   readonly vis?: "pub" | "pkg" | null;
-  /** 设计卡 FC-R3-3（IT-4(e)）：空块 trait impl 编译期确认被合法固有方法覆盖时的桥接目标 */
-  readonly coverInh?: { readonly modKey: string; readonly implId: string };
+  /** R2p：统一只读提供者表的函数键（直选精确槽位，零 coverInh 桥接） */
+  readonly providerFn?: string;
 }
 
 export interface AssocDef {
@@ -9675,10 +9679,11 @@ export class Runtime {
   }
 
   /**
-   * 候选选择（设计卡 FC-R3-4）：
-   * - 有 hint.traitKey 时按已解析 impl 精确分派（null=仅固有；非空=按 traitKey 匹配，命中 coverInh 桥接时展开到覆盖固有 impl 并以该固有 impl 的 pat 重新绑定 env）；
-   * - 无 hint.traitKey 但有 hint.modKey 时过滤跨包私有固有方法；
-   * - 写明/桥接候选先于 trait 默认织入（P-24 §10.8）。
+   * 候选选择（设计卡 FC-R3-4 + R2p）：
+   * - 有 hint.providerFn 时直接按统一表函数键精确分派；
+   * - 有 hint.traitKey 时按已解析 impl 精确分派（空块 trait impl 由 gen.ts 直接生成转发函数，零 coverInh 桥接）；
+   * - 无 hint.traitKey 但有 hint.modKey 时按直接调用可见性过滤跨包私有/pkg 固有方法；
+   * - 写明/转发候选先于 trait 默认织入（P-24 §10.8）。
    */
   private selectDef<M extends { impl?: ImplMeta }>(
     list: readonly M[] | undefined,
@@ -9703,22 +9708,23 @@ export class Runtime {
       }
       return null;
     };
-    const derefCover = (
-      sel: { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null,
-    ): { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null => {
-      if (sel === null || sel.m.impl?.coverInh === undefined) return sel;
-      const cov = sel.m.impl.coverInh;
-      const inhCands = list.filter(
-        (x) =>
-          x.impl?.id === cov.implId &&
-          (x.impl.traitKey === null || x.impl.traitKey === undefined) &&
-          (cov.modKey === "" || x.impl.modKey === cov.modKey),
-      );
-      const hit = matchIn(inhCands);
-      if (hit !== null) return hit;
-      const fallback = inhCands[0];
-      return fallback !== undefined ? { m: fallback, env: new Map(), node } : sel;
-    };
+
+    if (hint?.providerFn !== undefined && hint.providerFn !== "") {
+      const pfPool = list.filter((m) => m.impl?.providerFn === hint.providerFn);
+      if (pfPool.length > 0) {
+        if (hint.traitKey !== undefined && pfPool.length > 1) {
+          const byTk = pfPool.filter((m) =>
+            hint.traitKey === null
+              ? m.impl?.traitKey === null || m.impl?.traitKey === undefined
+              : m.impl?.traitKey === hint.traitKey,
+          );
+          const hitTk = matchIn(byTk);
+          if (hitTk !== null) return hitTk;
+        }
+        const hitPf = matchIn(pfPool);
+        if (hitPf !== null) return hitPf;
+      }
+    }
 
     if (hint !== undefined && hint.traitKey !== undefined) {
       if (hint.traitKey === null) {
@@ -9740,33 +9746,33 @@ export class Runtime {
       if (trPool.length > 0) {
         if (hint.modKey !== undefined && hint.modKey !== "") {
           const byMod = trPool.filter((m) => m.impl?.modKey === hint.modKey);
-          const hitMod = derefCover(matchIn(byMod));
+          const hitMod = matchIn(byMod);
           if (hitMod !== null) return hitMod;
         }
-        const hitTr = derefCover(matchIn(trPool));
+        const hitTr = matchIn(trPool);
         if (hitTr !== null) return hitTr;
       }
       // 超 trait 方法调用回落：当 hint.traitKey 为子 trait 而实现在超 trait 上时，优先搜其他 trait 候选
       const isBuiltinTrait = tk === "Eq" || tk === "Ord" || tk === "Hash" || tk === "Clone" || tk === "Default" || tk === "Display" || tk === "Debug" || tk === "FmtWrite";
       if (isBuiltinTrait) return null;
       const otherTraitPool = list.filter((m) => m.impl?.traitKey !== null && m.impl?.traitKey !== undefined);
-      const hitOther = derefCover(matchIn(otherTraitPool));
+      const hitOther = matchIn(otherTraitPool);
       if (hitOther !== null) return hitOther;
       return null;
     }
 
     if (hint?.modKey !== undefined && hint.modKey !== "") {
-      const visPool = list.filter(
-        (m) =>
-          !(
-            m.impl?.traitKey === null &&
-            !inherentMethodCoversTraitImpl(m.impl.modKey ?? "", m.impl.vis ?? null, hint.modKey!)
-          ),
-      );
-      return derefCover(matchIn(visPool));
+      const visPool = list.filter((m) => {
+        if (m.impl?.traitKey !== null) return true;
+        if (m.impl.vis === "pub") return true;
+        if ((m.impl.modKey ?? "") === hint.modKey) return true;
+        if (m.impl.vis === "pkg" && hint.pkgId !== undefined && hint.pkgId !== "" && m.impl.pkgId === hint.pkgId) return true;
+        return false;
+      });
+      return matchIn(visPool);
     }
 
-    return derefCover(matchIn(list));
+    return matchIn(list);
   }
 
   /** impl 层字典：按 tps 序取——模式变量位由匹配环境绑定；具体实参位（如
@@ -9902,13 +9908,7 @@ export class Runtime {
       head = t as string;
       if (implId !== undefined) {
         const byId = this.methodById.get(`${implId}#${name}`);
-        if (byId !== undefined) {
-          if (byId.impl?.coverInh !== undefined) {
-            user = this.methodById.get(`${byId.impl.coverInh.implId}#${name}`) ?? byId;
-          } else {
-            user = byId;
-          }
-        }
+        if (byId !== undefined) user = byId;
       }
       if (user === undefined) {
         // 无 implId/未命中：按 {head, dicts 前缀} 试探——dicts 的前段恰是 impl 实参位

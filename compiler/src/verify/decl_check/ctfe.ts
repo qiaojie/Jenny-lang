@@ -46,7 +46,8 @@ import {
   substTypeParamsStatic,
 } from "../../sema/type_subst.ts";
 import { SCALARS, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
-import { implIdOf } from "./impl_pat.ts";
+import { implIdOf } from "../../sema/impl_pat.ts";
+import { isAutoDeriveBlocked } from "../../sema/impl_providers.ts";
 import { pickProvider, resolveAssocChain, resolveStaticAssocConst } from "./decl_index.ts";
 import {
   expandTypeAlias,
@@ -408,8 +409,8 @@ function makeDeclConstEvalEnv(
       return (
         dc.in.idx.explicitEq.has(u) ||
         dc.in.idx.explicitEq.has(eff) ||
-        dc.in.idx.constPrivateExplicitEq.has(u) ||
-        dc.in.idx.constPrivateExplicitEq.has(eff)
+        isAutoDeriveBlocked(dc.in.idx.providerTable, eff, "Eq") ||
+        isAutoDeriveBlocked(dc.in.idx.providerTable, u, "Eq")
       );
     },
     lookupStruct: (typeKey) => {

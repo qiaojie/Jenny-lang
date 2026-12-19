@@ -7,7 +7,6 @@
 import {
   NON_CHILD_KEYS,
   SYNTAX_MARK_KEYS,
-  inherentMethodCoversTraitImpl,
   lastTypeArgs,
   moduleKeyOf,
   type AssocTypeBinding,
@@ -964,48 +963,6 @@ export function pickMatchingImplDecl<T extends { readonly impl: ImplDecl }>(
   return opts.strictMatch === true ? undefined : (list.length === 1 ? list[0] : list[0]);
 }
 
-/**
- * Q3=A + R03 §1.5 IT-4(e) 唯一“固有 impl 涵盖 trait impl”判定（含模块/包可见性与单向模式涵盖）：
- * 1. 先按 `core/ast.ts#inherentMethodCoversTraitImpl` 判模块/包提供者资格；
- * 2. 再把 `traitImpl` 的目标 `τ` 视作刚性模式（将其泛型形参替换为刚性哨兵，不参与代换），
- *    用 `matchImplTargetPattern` 判定固有 `impl` 目标模式是否单向涵盖 `τ`（绝不按调用点具体实例类型判断）。
- */
-export function inherentImplCoversTraitImpl(
-  inherentImpl: ImplDecl,
-  inherentModKey: string,
-  inherentVis: "pub" | "pkg" | null | undefined,
-  traitImpl: ImplDecl,
-  traitImplModKey: string,
-  opts: MatchImplTargetOptions = {},
-): boolean {
-  if (!inherentMethodCoversTraitImpl(inherentModKey, inherentVis, traitImplModKey)) return false;
-  const inhTarget =
-    opts.typeAliases !== undefined && opts.typeAliases.size > 0
-      ? resolveImplTargetType(inherentImpl, opts.typeAliases)
-      : (inherentImpl.forType ?? inherentImpl.target);
-  const trTarget =
-    opts.typeAliases !== undefined && opts.typeAliases.size > 0
-      ? resolveImplTargetType(traitImpl, opts.typeAliases)
-      : (traitImpl.forType ?? traitImpl.target);
-  const inhTps = new Set(inherentImpl.typeParams.map((tp) => tp.name));
-  const rigidTarget =
-    traitImpl.typeParams.length > 0
-      ? substTypeParamsStatic(
-          trTarget,
-          traitImpl.typeParams,
-          traitImpl.typeParams.map((tp) => ({
-            kind: "TypeName" as const,
-            path: [`\0rigid:${tp.name}`],
-            segArgs: [[]],
-            span: tp.span,
-          })),
-          undefined,
-          { substConstArgs: true },
-        )
-      : trTarget;
-  return matchImplTargetPattern(inhTarget, rigidTarget, inhTps, new Map(), opts);
-}
-
 /** 失败关闭异常：具体关联类型投影无法归约（缺失 impl、多 trait 歧义或超跳数/成环），严禁静默退化宿主 */
 export class AssocProjUnresolvedError extends Error {
   readonly code = "ASSOC_PROJ_UNRESOLVED";
@@ -1016,7 +973,10 @@ export class AssocProjUnresolvedError extends Error {
 }
 
 export interface AssocBindingEntry {
-  readonly traitKey: string;
+  /** 兼容唯一名（`nomName`）；固有 `impl` 为 `null`（D521） */
+  readonly traitKey: string | null;
+  /** 稳定 trait 声明键（`declKey` / 内建裸名）；固有 `impl` 为 `null`（D526） */
+  readonly traitDeclKey: string | null;
   readonly impl: ImplDecl;
   readonly targetPattern: TypeExpr;
   readonly tpNames: ReadonlySet<string>;
@@ -1027,115 +987,6 @@ export interface AssocBindingEntry {
 export interface AssocTypeIndex {
   /** `${implTargetHeadKey(target)}::${assocName}` → 去重后的候选列表（泛化裸形参 impl 存于 `*::${assocName}`） */
   readonly byHeadAndAssoc: ReadonlyMap<string, readonly AssocBindingEntry[]>;
-}
-
-function normPatternKey(
-  raw: TypeExpr,
-  tpIdxMap: ReadonlyMap<string, number>,
-  typeAliases?: ReadonlyMap<string, TypeAliasDecl>,
-): string {
-  if (raw.kind === "TypeName" && raw.path.length === 1 && (raw.segArgs[0]?.length ?? 0) === 0 && tpIdxMap.has(raw.path[0]!)) {
-    return `$${tpIdxMap.get(raw.path[0]!)!}`;
-  }
-  const t = typeAliases !== undefined && typeAliases.size > 0 ? expandAliasWithMap(raw, typeAliases) : raw;
-  switch (t.kind) {
-    case "TypeName": {
-      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && tpIdxMap.has(t.path[0]!)) {
-        return `$${tpIdxMap.get(t.path[0]!)!}`;
-      }
-      const args = lastTypeArgs(t);
-      const base = nomName(t);
-      return args.length === 0 ? base : `${base}<${args.map((a) => normPatternKey(a, tpIdxMap, typeAliases)).join(",")}>`;
-    }
-    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${normPatternKey(t.elem, tpIdxMap, typeAliases)}`;
-    case "TypeArray": {
-      const lenStr = tpIdxMap.has(t.len) ? `$${tpIdxMap.get(t.len)!}` : t.len;
-      return `[${lenStr}]${normPatternKey(t.elem, tpIdxMap, typeAliases)}`;
-    }
-    case "TypeTuple": return `(${t.items.map((x) => normPatternKey(x, tpIdxMap, typeAliases)).join(",")})`;
-    case "TypeNullable": return `(${normPatternKey(t.inner, tpIdxMap, typeAliases)})?`;
-    case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${normPatternKey(t.inner, tpIdxMap, typeAliases)}`;
-    case "TypeDyn": {
-      const args = lastTypeArgs(t.target);
-      const head = `${t.mode === "mut" ? "mut " : ""}dyn ${nomName(t.target)}`;
-      return args.length === 0 ? head : `${head}<${args.map((a) => normPatternKey(a, tpIdxMap, typeAliases)).join(",")}>`;
-    }
-    case "TypeResult": return `${normPatternKey(t.ok, tpIdxMap, typeAliases)}${formatFnErrorSuffix(canonicalErrorSpecKey(t.error, typeAliases))}`;
-    case "TypeFn": {
-      const ps = t.params.map((p, i) => formatFnParamKey(t.paramModes[i], normPatternKey(p, tpIdxMap, typeAliases))).join(",");
-      const retStr = t.ret.type.kind === "TypeFn"
-        ? `(${normPatternKey(t.ret.type, tpIdxMap, typeAliases)})`
-        : normPatternKey(t.ret.type, tpIdxMap, typeAliases);
-      return `fn(${ps})->${retStr}${formatFnErrorSuffix(canonicalErrorSpecKey(t.ret.error, typeAliases))}`;
-    }
-    case "TypeConstArg": {
-      if (t.expr.kind === "LiteralExpr") return `#${t.expr.value}`;
-      if (t.expr.kind === "IdentExpr" && tpIdxMap.has(t.expr.name)) return `#$${tpIdxMap.get(t.expr.name)!}`;
-      return `#${t.expr.kind === "IdentExpr" ? t.expr.name : t.expr.kind}`;
-    }
-  }
-}
-
-/**
- * 构建去重后的关联类型绑定索引（配对 `.jni`/`.jn` 同源 impl 按 `(traitKey, normalizedTargetPatternKey, assocName)` 去重，
- * 优先保留含 `.jn` 实现体者，绝不误合并不同 trait 或不同特化目标）。
- */
-export function buildAssocTypeIndex(
-  files: readonly ModuleFile[],
-  typeAliases: ReadonlyMap<string, TypeAliasDecl>,
-): AssocTypeIndex {
-  const byHeadAndAssoc = new Map<string, AssocBindingEntry[]>();
-  const dedupIndex = new Map<string, { readonly bucket: AssocBindingEntry[]; readonly idx: number }>();
-
-  for (const file of files) {
-    const isImplFile = !file.span.file.endsWith(".jni");
-    for (const item of file.items) {
-      if (item.kind !== "ImplDecl" || item.forType === null) continue;
-      const traitKey = nomName(item.target);
-      const targetPattern = resolveImplTargetType(item, typeAliases);
-      const tpNames = new Set(item.typeParams.map((tp) => tp.name));
-      const tpIdxMap = new Map<string, number>();
-      item.typeParams.forEach((tp, idx) => tpIdxMap.set(tp.name, idx));
-      const isBlanket =
-        targetPattern.kind === "TypeName" &&
-        targetPattern.path.length === 1 &&
-        (targetPattern.segArgs[0]?.length ?? 0) === 0 &&
-        tpNames.has(targetPattern.path[0]!);
-      const headKey = isBlanket ? "*" : implTargetHeadKey(targetPattern);
-      const patKey = normPatternKey(targetPattern, tpIdxMap, typeAliases);
-      const hasBody = isImplFile || item.members.some((m) => m.kind === "FnDecl" && m.body !== null);
-
-      for (const m of item.members) {
-        if (m.kind !== "AssocTypeBinding") continue;
-        const bucketKey = `${headKey}::${m.name}`;
-        let bucket = byHeadAndAssoc.get(bucketKey);
-        if (bucket === undefined) {
-          bucket = [];
-          byHeadAndAssoc.set(bucketKey, bucket);
-        }
-        const entry: AssocBindingEntry = {
-          traitKey,
-          impl: item,
-          targetPattern,
-          tpNames,
-          binding: m,
-          hasImplBody: hasBody,
-        };
-        const dedupKey = `${traitKey}::${patKey}::${m.name}`;
-        const prev = dedupIndex.get(dedupKey);
-        if (prev !== undefined) {
-          // 同源 `.jni`/`.jn` 配对去重：优先保留带 `.jn` 实现体的一份
-          if (hasBody && !prev.bucket[prev.idx]!.hasImplBody) {
-            prev.bucket[prev.idx] = entry;
-          }
-          continue;
-        }
-        dedupIndex.set(dedupKey, { bucket, idx: bucket.length });
-        bucket.push(entry);
-      }
-    }
-  }
-  return { byHeadAndAssoc };
 }
 
 /** 收集文件列表中的 TraitDecl 映射（同时按唯一键 `declKeyOfDecl` 与短名索引，兼容跨模块 `declKey`）。 */
@@ -1167,20 +1018,21 @@ export function findAssocTraitForTrait(
 ): string | undefined {
   if (seen.has(traitKey)) return undefined;
   seen.add(traitKey);
-  const tr = traits.get(traitKey);
+  const tr = traits.get(traitKey) ?? traits.get(unameOfKey(traitKey));
   if (tr === undefined) return undefined;
   const direct = tr.members.some((m) => m.kind === "AssocTypeDecl" && m.name === assocName);
   if (direct) return traitKey;
   const supers = expandTraitSupertraits(tr, boundAliasCtx);
   const found = new Set<string>();
   for (const st of supers.traits) {
-    const hit = findAssocTraitForTrait(st.key, assocName, traits, boundAliasCtx, new Set(seen));
+    const stKey = st.node.declKey ?? st.key;
+    const hit = findAssocTraitForTrait(stKey, assocName, traits, boundAliasCtx, new Set(seen));
     if (hit !== undefined) found.add(hit);
   }
   return found.size === 1 ? [...found][0] : undefined;
 }
 
-/** 构造中立层唯一 `ProjTraitLookup`：通过 `bound_alias.ts` 展开 `TypeParam` 约束并消歧关联类型归属 trait。 */
+/** 构造中立层唯一 `ProjTraitLookup`：通过 `bound_alias.ts` 展开 `TypeParam` 约束并消歧关联类型归属 trait（优先返回稳定 declKey，关闭 D526）。 */
 export function makeProjTraitLookup(
   traits: ReadonlyMap<string, TraitDecl>,
   boundAliasCtx: BoundAliasContext,
@@ -1189,7 +1041,8 @@ export function makeProjTraitLookup(
     const exp = expandTypeParamConstraints(tp, boundAliasCtx);
     const hits = new Set<string>();
     for (const tb of exp.traits) {
-      const hit = findAssocTraitForTrait(tb.key, assocName, traits, boundAliasCtx);
+      const tbKey = tb.node.declKey ?? tb.key;
+      const hit = findAssocTraitForTrait(tbKey, assocName, traits, boundAliasCtx);
       if (hit !== undefined) hits.add(hit);
     }
     return hits.size === 1 ? [...hits][0] : undefined;
@@ -1203,7 +1056,7 @@ function findNextHopTrait(
   traits: ReadonlyMap<string, TraitDecl>,
   boundAliasCtx: BoundAliasContext,
 ): string | undefined {
-  const tr = traits.get(prevTraitKey);
+  const tr = traits.get(prevTraitKey) ?? traits.get(unameOfKey(prevTraitKey));
   if (tr === undefined) return undefined;
   const assocDecl = tr.members.find(
     (m): m is AssocTypeDecl => m.kind === "AssocTypeDecl" && m.name === prevAssocName,
@@ -1212,30 +1065,38 @@ function findNextHopTrait(
   const bounds = expandAssocTypeBounds(assocDecl, boundAliasCtx);
   const hits = new Set<string>();
   for (const b of bounds.traits) {
-    const hit = findAssocTraitForTrait(b.key, nextAssocName, traits, boundAliasCtx);
+    const bKey = b.node.declKey ?? b.key;
+    const hit = findAssocTraitForTrait(bKey, nextAssocName, traits, boundAliasCtx);
     if (hit !== undefined) hits.add(hit);
   }
   return hits.size === 1 ? [...hits][0] : undefined;
 }
 
 function traitKeyMatchesFilter(
-  candTraitKey: string,
+  candTraitKey: string | null,
+  candTraitDeclKey: string | null,
   wantTraitKey: string,
   traits: ReadonlyMap<string, TraitDecl>,
   boundAliasCtx: BoundAliasContext,
 ): boolean {
-  if (candTraitKey === wantTraitKey) return true;
+  if (candTraitDeclKey === null && candTraitKey === null) return false;
+  if (candTraitDeclKey !== null && candTraitDeclKey === wantTraitKey) return true;
+  if (candTraitKey !== null && candTraitKey === wantTraitKey) return true;
+  if (candTraitDeclKey !== null && unameOfKey(candTraitDeclKey) === wantTraitKey) return true;
+  if (candTraitKey !== null && unameOfKey(wantTraitKey) === candTraitKey) return true;
   const checkSuper = (subKey: string, targetKey: string, seen: Set<string>): boolean => {
     if (seen.has(subKey)) return false;
     seen.add(subKey);
-    const tr = traits.get(subKey);
+    const tr = traits.get(subKey) ?? traits.get(unameOfKey(subKey));
     if (tr === undefined) return false;
     for (const st of expandTraitSupertraits(tr, boundAliasCtx).traits) {
-      if (st.key === targetKey || checkSuper(st.key, targetKey, seen)) return true;
+      const stDk = st.node.declKey ?? st.key;
+      if (stDk === targetKey || st.key === targetKey || unameOfKey(stDk) === targetKey || checkSuper(stDk, targetKey, seen)) return true;
     }
     return false;
   };
-  return checkSuper(candTraitKey, wantTraitKey, new Set()) || checkSuper(wantTraitKey, candTraitKey, new Set());
+  const candPrimary = candTraitDeclKey ?? candTraitKey!;
+  return checkSuper(candPrimary, wantTraitKey, new Set()) || checkSuper(wantTraitKey, candPrimary, new Set());
 }
 
 export interface AssocReduceContext {
@@ -1311,7 +1172,7 @@ export function tryResolveConcreteAssocProj(
     }
     let cands: readonly AssocBindingEntry[] = [...candSet];
     if (curTraitKey !== undefined) {
-      const filtered = cands.filter((c) => traitKeyMatchesFilter(c.traitKey, curTraitKey!, ctx.traits, ctx.boundAliasCtx));
+      const filtered = cands.filter((c) => traitKeyMatchesFilter(c.traitKey, c.traitDeclKey, curTraitKey!, ctx.traits, ctx.boundAliasCtx));
       if (filtered.length > 0) cands = filtered;
       else return null;
     }
@@ -1325,7 +1186,7 @@ export function tryResolveConcreteAssocProj(
     }
     if (matched.length === 0) return null;
 
-    // 精确具体特化（无泛型形参）优先于泛化 impl（配对 .jni/.jn 去重已由 buildAssocTypeIndex 完成）
+    // 精确具体特化（无泛型形参）优先于泛化 impl（配对 .jni/.jn 去重已由 ImplProviderTable 完成）
     const exactMatched = matched.filter((m) => m.entry.impl.typeParams.length === 0);
     const chosenList = exactMatched.length > 0 ? exactMatched : matched;
     if (chosenList.length !== 1) return null;
@@ -1337,12 +1198,12 @@ export function tryResolveConcreteAssocProj(
       segArgs: [[]],
       span: tp.span,
     } as TypeExpr));
-    let rhs: TypeExpr = substSelfType(chosen.entry.binding.bound, cur, chosen.entry.traitKey);
+    let rhs: TypeExpr = substSelfType(chosen.entry.binding.bound, cur, chosen.entry.traitDeclKey ?? chosen.entry.traitKey ?? undefined);
     if (chosen.entry.impl.typeParams.length > 0) {
       rhs = substTypeParamsStatic(rhs, chosen.entry.impl.typeParams, implArgs, ctx.projTraitLookup, { substConstArgs: true });
     }
     rhs = reduceTypeWithAssocInternal(rhs, ctx, false, nextSeen, depth + 1);
-    prevDeclaringTrait = chosen.entry.traitKey;
+    prevDeclaringTrait = chosen.entry.traitDeclKey ?? chosen.entry.traitKey ?? undefined;
     curTraitKey = undefined;
     cur = rhs;
   }

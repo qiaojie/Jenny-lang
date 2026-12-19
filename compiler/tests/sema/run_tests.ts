@@ -19,6 +19,7 @@ import { checkModule } from "../../src/sema/check.ts";
 import { runSpinIfTests } from "./spin_if_tests.ts";
 import { runConstFnTests } from "./const_fn_tests.ts";
 import { runCanonicalModuleTests } from "./canonical_module_tests.ts";
+import { runImplProviderTableTests } from "./impl_provider_table_tests.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const seedRoot = join(here, "..", "..", "..", "benchmarks", "seed_10");
@@ -1297,3 +1298,5 @@ passed += runSpinIfTests();
 passed += runConstFnTests();
 // 前端重构 R2a：Phase 1/2 两阶段、CanonicalModule 唯一合并、Q5/Q8、R09、D513/D515 与 FC-6/FC-13 专项自检
 passed += runCanonicalModuleTests();
+// 前端重构前置单 R2p：ImplProviderTable 统一只读提供者解析表与 P1–P4 / 11 台账常驻回归锁
+passed += runImplProviderTableTests();

@@ -1,0 +1,15 @@
+// case: E0513-N22
+// spec: R03 §1.2、R15 E0513（P2 边界 (a) + P4）：外部类型仅有不带 @operator 的 pub 固有 eq，下游空块盖章带 @operator("==") 的 trait 新增 == 提供者，报 E0513
+// expect: E0513
+// mode: run
+// milestone: M5
+
+module case
+import lib.{P}
+
+trait MyEq {
+  @operator("==")
+  fn eq(self, o: Self) -> bool
+}
+
+impl MyEq for P {}

@@ -9,10 +9,9 @@ import {
   type TypeParam,
   shellOf,
   typeChildren,
-  NON_CHILD_KEYS,
-  SYNTAX_MARK_KEYS,
   type ReturnSpec,
 } from "../../core/ast.ts";
+import { astStructuralKey } from "../../sema/impl_pat.ts";
 import { nomName } from "../../sema/type_names.ts";
 import {
   concreteAssocProjDeclSegs,
@@ -342,15 +341,8 @@ export function exactInFloat(v: bigint, name: string): boolean {
 // S1.3：trait 结构校验——覆盖（E0511）、里氏契约（E0507/E0508）
 // ============================================================================
 
-/** 节点规范化串：忽略 span 的对象树深序列化，供签名/契约文本比较 */
-export function keyOf(x: unknown): string {
-  if (x === null || x === undefined) return "null";
-  if (typeof x !== "object") return JSON.stringify(x);
-  if (Array.isArray(x)) return `[${x.map(keyOf).join(",")}]`;
-  const o = x as Record<string, unknown>;
-  // 台账 D23：结构比较跳过 `grouped`、`pipe`（括号透明，D12）——`requires (k) > -1` 与 `requires k > -1` 同键
-  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
-}
+/** 节点规范化串：忽略 span 的对象树深序列化，供签名/契约文本比较（单源位于 sema/impl_pat.ts） */
+export const keyOf = astStructuralKey;
 
 export const substTypeParams = (
   t: TypeExpr,

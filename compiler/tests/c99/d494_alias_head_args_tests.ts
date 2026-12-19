@@ -35,7 +35,7 @@ import { computeImplId } from "../../src/sema/type_subst.ts";
 import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
 import { assocFnCandidate } from "../../src/verify/borrow_cfg/types.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
-import { implIdOf } from "../../src/verify/decl_check/impl_pat.ts";
+import { implIdOf } from "../../src/sema/impl_pat.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
 
 export interface D494TestSummary {

@@ -42,6 +42,7 @@ import {
   type TargetConfig,
   type TargetConfigOverrides,
 } from "../sema/target_config.ts";
+import type { ImplProviderTable } from "../sema/impl_providers.ts";
 import { checkSpinIfInBlueprint, pruneSpinModule } from "../sema/spin_prune.ts";
 import {
   buildGlobalDeclTable,
@@ -175,6 +176,8 @@ export interface LoadedPackage {
   readonly targetConfig?: TargetConfig; // 本次构建的单源目标配置（R19 §3.2）
   readonly phase1Table?: GlobalDeclTable; // Phase 1（100% 纯 .jni）只读全局声明表快照（永不被 Phase 2 写回）
   readonly globalDeclTable?: GlobalDeclTable; // Phase 2b 屏障不动点后的只读全局声明表快照
+  /** R2p：按目标字长（4/8 字节）独立缓存的只读提供者解析表（零模块级可变状态，过 E37） */
+  readonly implProviderTables?: Partial<Record<4 | 8, ImplProviderTable>>;
 }
 
 /** 模块所属包的目录（包级授权、清单、显示名等按目录索引的表的键） */
@@ -1801,7 +1804,7 @@ export function cyclicModules(pkg: LoadedPackage): Set<LoadedModule> {
 }
 
 export const E0513 = "E0513_ORPHAN_IMPL";
-const FIX_E0513 = "impl Trait for Type 须声明在 trait 所属包或 type 所属包内（next/01 §1.4 包级孤儿规则）——把 impl 移到任一方包内。";
+const FIX_E0513 = "impl Trait for Type 须声明在 trait 所属包或 type 所属包内（R03 §1.1 包级孤儿规则），且不得经自定义 trait 为外部包类型或内建类型新增 2 参 @operator(\"==\")（R03 §1.2）——把 impl 移到目标类型所属包内或移除 2 参 == 算符。";
 
 /**
  * 类型名节点指到的声明所在的模块（S2.1b-4 D56，裁定 2）：按名字解析写在节点上的身份键 `<包级模块键>:<名>` 找（键里带 `pkg_id`，跨包同名模块不会串），不按末段名去包里碰运气——
@@ -1848,8 +1851,13 @@ function typeBaseName(t: { readonly kind: string; readonly path?: readonly strin
  * next/01 §1.4 包级孤儿规则：按 pkg_id（packageOf）而非包名字符串比对属主。
  * `itemsOf` 给出模块的顶层声明——要读名字解析写过身份键的 Core 节点（`check.ts` 传 `coreOf`），默认读 Surface 节点（没有键，属主一律查不到）
  */
-export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) => readonly { readonly kind: string }[] = (m) => m.file.items): PkgDiag[] {
+export function checkOrphanImpls(
+  pkg: LoadedPackage,
+  itemsOf: (m: LoadedModule) => readonly { readonly kind: string }[] = (m) => m.file.items,
+  providerTable?: ImplProviderTable,
+): PkgDiag[] {
   const diags: PkgDiag[] = [];
+  const reportedImpls = new Set<CoreImplDecl>();
   // D396 / FC-16：先收集全包 TypeAliasDecl 映射，经唯一入口 resolveImplTargetType 展开后再判包属主
   const typeAliases = new Map<string, CoreTypeAliasDecl>();
   for (const m of pkg.modules) {
@@ -1871,6 +1879,7 @@ export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) 
       if (it.forType === null) {
         const typeMod = declOwner(pkg, resolvedHost);
         if (typeMod !== null && typeMod.pkgId !== m.pkgId) {
+          reportedImpls.add(it);
           diags.push({
             code: E0513,
             message: `impl ${it.target.path.join(".")}：孤儿固有 impl——类型属包 ${pkgDisplayName(pkg, typeMod.pkgDir)}，不得在包 ${pkgDisplayName(pkg, m.pkgDir)} 内编写固有 impl`,
@@ -1889,6 +1898,7 @@ export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) 
       const pTrait = traitMod !== null ? traitMod.pkgId : null;
       const pType = typeMod !== null ? typeMod.pkgId : null;
       if (pImpl !== pTrait && pImpl !== pType) {
+        reportedImpls.add(it);
         diags.push({
           code: E0513,
           message: `impl ${traitName} for ${typeName}：孤儿 impl——impl 在包 ${pkgDisplayName(pkg, m.pkgDir)}，trait 属包 ${traitMod !== null ? pkgDisplayName(pkg, traitMod.pkgDir) : "?"}，type 属包 ${typeMod !== null ? pkgDisplayName(pkg, typeMod.pkgDir) : "?"}`,
@@ -1896,6 +1906,19 @@ export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) 
           span: it.span,
         });
       }
+    }
+  }
+  // P2（D528 = A）：禁止下游包经自定义 trait 为外部包类型或内建/原语类型新增 2 参 @operator("==")（按整包上报，不重报同一 impl）
+  if (providerTable !== undefined) {
+    for (const v of providerTable.runtime.p2Violations) {
+      if (reportedImpls.has(v.impl)) continue;
+      reportedImpls.add(v.impl);
+      diags.push({
+        code: E0513,
+        message: `impl ${v.traitName} for ${v.targetDesc}：禁止经自定义 trait 为外部包或内建类型新增 2 参 \`@operator("==")\`（R03 §1.2）`,
+        fixRecipe: FIX_E0513,
+        span: v.span,
+      });
     }
   }
   return diags;

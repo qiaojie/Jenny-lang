@@ -6,6 +6,7 @@
 
 import type { ModuleFile } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
+import type { ImplProviderTable } from "../../sema/impl_providers.ts";
 import type { BuildCfgMacros } from "../lower/index.ts";
 
 export type C99DeferredPhase = "C99-2a" | "C99-2b" | "v0.3" | "v0.4";
@@ -59,6 +60,8 @@ export interface C99CodegenInput {
   readonly entryFile: string;
   /** 目标指针字长（4 = 32 位，8 = 64 位，默认 8） */
   readonly targetPtrBytes?: 4 | 8;
+  /** R2p：可选预结算的包级统一只读提供者解析表（缺省从 files 自动结算） */
+  readonly providerTable?: ImplProviderTable;
 }
 
 export interface C99CodegenOptions {

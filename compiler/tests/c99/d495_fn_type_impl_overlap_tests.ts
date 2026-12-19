@@ -39,7 +39,7 @@ import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../src/front
 import { buildBoundAliasContextFromFiles } from "../../src/sema/bound_alias.ts";
 import { blueprintImplTargetKey, canonicalImplPairKey, computeImplId } from "../../src/sema/type_subst.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
-import { implIdOf } from "../../src/verify/decl_check/impl_pat.ts";
+import { implIdOf } from "../../src/sema/impl_pat.ts";
 
 export interface D495TestSummary {
   readonly passed: number;

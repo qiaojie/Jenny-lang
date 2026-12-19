@@ -51,7 +51,7 @@ import {
   E0518,
 } from "./codes.ts";
 import { BUILTIN_HOSTS, keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
-import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
+import { implIdOf, type ImplPat, unifyPat } from "../../sema/impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
 import { showType, commitTy, checkConstPurity } from "./ctfe.ts";
@@ -375,7 +375,7 @@ export function checkTraitImpl(
     const implModKey = idx.implEntities.find((e) => e.decl === d)?.modKey ?? moduleKeyOf(dc.in.file);
     const inherentCand = isBuiltinDefault
       ? undefined
-      : (inherentProviderFor(idx, mem.name, d.forType!, implModKey, d.typeParams) ?? undefined);
+      : (inherentProviderFor(idx, d, mem.name, implModKey) ?? undefined);
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name) ?? inherentCand;
     if (cand === undefined && (delegated || mem.body !== null || isBuiltinDefault)) continue; // delegate 合成 / trait 默认体 / @builtin(builtin_default) 兜底：不强制覆盖
     if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!, idx)) {
@@ -645,6 +645,17 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           if (isBuiltinTarget && !isErrBuiltinTarget) {
             diag(dc, E0513, `孤儿 impl：内建 trait \`${trName}\` 与内建目标类型 \`${showType(dc, ft)}\` 均非当前包定义（next/01 §1.4）`, d.span);
           }
+        } else {
+          // P2（D528 = A）：禁止用户自定义 trait 为外部包或内建/原语类型新增 2 参 @operator("==")（单文件与包模式单源消费 ImplProviderTable）
+          const p2 = dc.in.idx.providerTable.runtime.p2ViolationByDecl.get(d);
+          if (p2 !== undefined) {
+            diag(
+              dc,
+              E0513,
+              `impl ${p2.traitName} for ${p2.targetDesc}：禁止经自定义 trait 为外部包或内建类型新增 2 参 \`@operator("==")\`（R03 §1.2）`,
+              p2.span,
+            );
+          }
         }
       }
       // S1.3 验收 M3 + D396：self 定型为展开别名后的真实目标类型
@@ -671,7 +682,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             seenEqSources.add(implKey);
           }
         }
-        if ((trName === "Hash" || trName === "Ord") && !explicitEqFor(dc.in.idx, d.forType!)) {
+        if ((trName === "Hash" || trName === "Ord") && !explicitEqFor(dc.in.idx, d.forType!, true)) {
           diag(dc, 
             E0511,
             `实现 \`impl ${trName} for ${ownerName}\` 必须同时显式提供相等实现（\`impl Eq for ${ownerName}\` 或 \`@operator("==")\`，成组覆写铁律 next/01 §1.2）`,

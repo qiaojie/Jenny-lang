@@ -659,6 +659,7 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       allStaticErrors.push(...collectStaticDiagnostics(checked.checks));
       continue;
     }
+    const cachedProviderTable = checked.pkg?.implProviderTables?.[targetPtrBytes];
     const analysis = analyzeProgramForVerify({
       coreFiles: checked.coreFiles,
       blueprintFiles: checked.blueprintFiles,
@@ -667,6 +668,7 @@ export async function verifyProgram(opts: VerifyOptions): Promise<VerificationRe
       ...(opts.level !== undefined ? { levelOverride: opts.level } : {}),
       verifyAll: opts.all ?? false,
       ...(opts.fn !== undefined ? { filterFn: opts.fn } : {}),
+      ...(cachedProviderTable !== undefined ? { providerTable: cachedProviderTable } : {}),
     });
     allTopErrors.push(...analysis.callPlan.topErrors);
     analyzedEntries.push(analysis);

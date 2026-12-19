@@ -1,0 +1,5 @@
+```jenny_decl
+module lib
+pub struct P { pub v: i64 }
+impl P { pkg fn hid(self) -> bool }
+```

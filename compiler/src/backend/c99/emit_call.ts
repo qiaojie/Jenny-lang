@@ -8,7 +8,6 @@
 
 import type { ArenaRefType } from "../../core/arena_access.ts";
 import {
-  inherentMethodCoversTraitImpl,
   lastTypeArgs,
   splitPkgModKey,
   stdFmtSinkKindOf,
@@ -24,6 +23,7 @@ import {
   type TypeExpr,
   type TypeName,
 } from "../../core/ast.ts";
+import { selectMethod } from "../../sema/impl_providers.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
@@ -1463,6 +1463,19 @@ function tryFindMonoMethod(
   const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
   const traitKeyOf = (c: MonoFnInst): string | null => c.traitDeclKey !== undefined ? c.traitDeclKey : c.traitKey;
 
+  // R2p：优先直接按检查器写入的 providerFn 精确命中单态化实例
+  if (callInst?.providerFn !== undefined) {
+    const byPf = pool.filter((c) => c.providerFn === callInst.providerFn);
+    if (byPf.length === 1) return byPf[0]!;
+    if (byPf.length > 1) {
+      if (callInst.traitDeclKey !== undefined) {
+        const byTk = byPf.filter((c) => traitKeyOf(c) === callInst.traitDeclKey || c.traitKey === callInst.traitDeclKey);
+        if (byTk.length >= 1) return byTk[0]!;
+      }
+      return byPf[0]!;
+    }
+  }
+
   if (callInst?.traitDeclKey === null) {
     const inh = pool.filter((c) => traitKeyOf(c) === null);
     if (inh.length === 0) return null;
@@ -1480,6 +1493,25 @@ function tryFindMonoMethod(
 
   if (callInst?.traitDeclKey !== undefined) {
     const tk = callInst.traitDeclKey;
+    const sel = selectMethod(ctx.providerTable, recvTy, methodName, undefined, {
+      view: "exec",
+      traitDeclKeyHint: tk,
+      implModKeyHint: callInst.implModKey,
+    });
+    if (sel.kind === "reported") {
+      throw new C99CodegenError(
+        "REPORTED_IMPL",
+        `方法 \`${selfKey}.${methodName}\` 命中已被静态检查拒绝的 impl（${sel.entry.reportedReason ?? "reported"}），代码生成失败关闭`,
+        span,
+      );
+    }
+    if (sel.kind === "ok" && sel.slot.providerFn !== null) {
+      const byPf = pool.filter((c) => c.providerFn === sel.slot.providerFn);
+      if (byPf.length >= 1) {
+        const byTk = byPf.filter((c) => traitKeyOf(c) === tk || c.traitKey === tk);
+        return byTk[0] ?? byPf[0]!;
+      }
+    }
     const byTrait = pool.filter((c) => traitKeyOf(c) === tk || c.traitKey === tk);
     if (byTrait.length > 0) {
       const byMod =
@@ -1489,11 +1521,8 @@ function tryFindMonoMethod(
       const narrowed = byMod.length > 0 ? byMod : byTrait;
       const nonDef = narrowed.filter((c) => c.kind !== "trait_default");
       const pick = nonDef.length > 0 ? nonDef : narrowed;
-      if (pick.length === 1) return pick[0]!;
-      return pick[0]!;
+      if (pick.length >= 1) return pick[0]!;
     }
-    // mono.ts 已按 trait impl 所在包 modKey（而非调用方 callerModKey）认证合法固有覆盖并记入 coveredTraitMethods；
-    // 先查 coveredTraitMethods（覆盖 (B,A,A) 泛型约束调用 callInst.implModKey === undefined 的情形），再兜底按 implModKey/callerModKey 筛选
     const covDirect = ctx.mono.coveredTraitMethods?.get(`${tk}|${selfKey}|${methodName}`);
     if (covDirect !== undefined) {
       if (pool.includes(covDirect)) return covDirect;
@@ -1501,20 +1530,6 @@ function tryFindMonoMethod(
         (c) => traitKeyOf(c) === null && (c.implModKey ?? c.modKey) === (covDirect.implModKey ?? covDirect.modKey),
       );
       if (byCovMod.length === 1) return byCovMod[0]!;
-    }
-    const covInh = pool.filter(
-      (c) =>
-        traitKeyOf(c) === null &&
-        inherentMethodCoversTraitImpl(c.implModKey ?? c.modKey, c.decl.vis, callInst.implModKey ?? callerModKey),
-    );
-    if (covInh.length === 1) return covInh[0]!;
-    if (covInh.length > 1) {
-      const byMod =
-        callInst.implModKey !== undefined && callInst.implModKey !== ""
-          ? covInh.filter((c) => (c.implModKey ?? c.modKey) === callInst.implModKey)
-          : [];
-      if (byMod.length === 1) return byMod[0]!;
-      return covInh[0]!;
     }
     // 超 trait 成员调用：回落其他 trait 候选
     const otherTrait = pool.filter((c) => traitKeyOf(c) !== null);
@@ -1526,24 +1541,20 @@ function tryFindMonoMethod(
     return null;
   }
 
-  // 无 callInst 提示（如自动派生内建 Trait 调用或未注解契约表达式）：过滤跨包私有固有方法；
-  // 若全部被过滤则直接返回 null（交内建派生分派，绝不回落跨包私有固有方法）
-  const visPool = pool.filter(
-    (c) =>
-      !(
-        traitKeyOf(c) === null &&
-        !inherentMethodCoversTraitImpl(c.implModKey ?? c.modKey, c.decl.vis, callerModKey)
-      ),
-  );
-  if (visPool.length === 0) return null;
-  if (visPool.length === 1) return visPool[0]!;
-  const inherent = visPool.filter((c) => traitKeyOf(c) === null);
-  if (inherent.length === 1) return inherent[0]!;
-  throw new C99CodegenError(
-    "MONO_METHOD_AMBIGUOUS",
-    `方法 \`${selfKey}.${methodName}\` 匹配到多个候选单态化实例（count=${visPool.length}）`,
-    span,
-  );
+  // 无 callInst 提示（如自动派生内建 Trait 调用或未注解契约表达式）：统一查 providerTable 执行视图
+  const sel = selectMethod(ctx.providerTable, recvTy, methodName, { modKey: callerModKey }, { view: "exec" });
+  if (sel.kind === "reported") {
+    throw new C99CodegenError(
+      "REPORTED_IMPL",
+      `方法 \`${selfKey}.${methodName}\` 命中已被静态检查拒绝的 impl（${sel.entry.reportedReason ?? "reported"}），代码生成失败关闭`,
+      span,
+    );
+  }
+  if (sel.kind === "ok" && sel.slot.providerFn !== null) {
+    const byPf = pool.filter((c) => c.providerFn === sel.slot.providerFn);
+    if (byPf.length >= 1) return byPf[0]!;
+  }
+  return null;
 }
 
 function findMonoMethod(
