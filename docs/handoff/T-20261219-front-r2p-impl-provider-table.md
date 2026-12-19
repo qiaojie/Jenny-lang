@@ -169,3 +169,12 @@ node docs/tests/2026-12-19_front_r2p_impl_provider_table_acceptance_probes/run_f
 **不在返工范围：** `D532`、`D533` 与 `D501` 的补充现象，均为基线既有，已登记。
 
 返工方完成后须在文末追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 人工决策记录（Q2：实施线声称完成，但没有产生新提交）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续
+- **拍板人与时间：** human，2026-12-19 22:41:00 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q2.md`

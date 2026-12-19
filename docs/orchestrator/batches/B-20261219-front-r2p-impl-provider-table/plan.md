@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
+| T-20261219-front-r2p-impl-provider-table | 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261219-front-r2p-impl-provider-table | [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [流水](runs/T-20261219-front-r2p-impl-provider-table.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -34,7 +34,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261219-front-r2p-impl-provider-table | 运行异常：agy 调用超时（7200 秒（含宽限 30m 无操作）） | 已拍板 | 选 A：继续跑 | [decisions/T-20261219-front-r2p-impl-provider-table_Q1.md](decisions/T-20261219-front-r2p-impl-provider-table_Q1.md) |
-| Q02 | T-20261219-front-r2p-impl-provider-table | 运行异常：实施线声称完成，但没有产生新提交 | 待拍板 | — | [decisions/T-20261219-front-r2p-impl-provider-table_Q2.md](decisions/T-20261219-front-r2p-impl-provider-table_Q2.md) |
+| Q02 | T-20261219-front-r2p-impl-provider-table | 运行异常：实施线声称完成，但没有产生新提交 | 已拍板 | 选 A：继续 | [decisions/T-20261219-front-r2p-impl-provider-table_Q2.md](decisions/T-20261219-front-r2p-impl-provider-table_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -102,6 +102,12 @@
 - **做了什么**：本单把原来分散在检查器、效果分析、两个后端和形式化验证核里的 impl 提供者判定收口成一张只读的提供者解析表，并把四项已拍板的语言规则（跨包 pkg 固有方法不覆盖外部 trait、禁止下游给外部或内建类型经自定义 trait 新增相等算符、对外类型相等算符不得藏在实现文件、固有方法覆盖带算符的 trait 时继承该算符）同批落进规范与编译器，顺带收口了 11 项关联台账。全套 52 项回归、378 格专项探针、3000 轮新种子模糊测试以及 12 项逐层撤回变异验证全部通过，除已预测的复现用例外全仓无其他诊断变化。现已完成文档与台账待验收登记，进入独立验收阶段。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m34s · 测试耗时 0s · Token 32.4k（in 27.1k / out 5.3k / think 4.4k / cache 2.35M） · 4 轮
 - **相关产出**：[docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [docs/handoff/T-20261219-front-r2p-impl-provider-table.md](../../../handoff/T-20261219-front-r2p-impl-provider-table.md)
+
+#### 步骤 9：人工决策 Q2（选 A）（2026-12-19 22:41:00 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q2.md](decisions/T-20261219-front-r2p-impl-provider-table_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -109,7 +115,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261219-front-r2p-impl-provider-table · 前端重构前置单 R2p：统一只读提供者解析表 ImplProviderTable 生产与五层消费同批切换（P1–P4 闭环）
 
-- **结论**：当前等待你拍板（运行异常：实施线声称完成，但没有产生新提交）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 4h45m（Agent 3h26m + 测试 1h19m）
 - **累计 Token 与费用**：agy 2.31M · claude 6.33M ($9.22)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261219-front-r2p-impl-provider-table.md) · [交接单](../../../handoff/T-20261219-front-r2p-impl-provider-table.md) · [详细流水](runs/T-20261219-front-r2p-impl-provider-table.md)

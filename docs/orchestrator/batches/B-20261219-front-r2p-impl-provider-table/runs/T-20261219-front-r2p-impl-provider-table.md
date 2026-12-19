@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261219-front-r2p-impl-provider-table
-- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：67aa0c6c
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261219-front-r2p-impl-provider-table；最新提交：079f3f1c
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 4h45m（Agent 3h26m + 测试 1h19m）；消耗：agy 2.31M · claude 6.33M ($9.22)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-12-19 21:37:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261219-front-r2p-impl-provider-table |
 | 2026-12-19 22:25:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-19 22:27:27 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 回执与 git 事实不符；决策单 docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q2.md |
+| 2026-12-19 22:41:00 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；继续 |
 
 ## 主控实测
 
