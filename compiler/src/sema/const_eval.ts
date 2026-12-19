@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { decodeJennyCharLit, decodeJennyStringLit } from "../core/string_lit.ts";
+import { ownOperatorOf } from "../core/operator_attr.ts";
 import {
   type Block,
   type CallExpr,
@@ -718,6 +719,13 @@ export function buildConstIntIndex(
 
   for (const file of allFiles) {
     const isExtraPriv = !fileSet.has(file);
+    // R03 IT-8：消费 externalView 上经 Q8 豁免收集的显式 Eq 名义头，保持与 decl_index 单源一致
+    if (!isExtraPriv && file.hiddenExplicitEqDeclKeys !== undefined) {
+      for (const dk of file.hiddenExplicitEqDeclKeys) {
+        explicitEqTypes.add(unameOfKey(dk));
+        explicitEqTypes.add(dk);
+      }
+    }
     const mk = modKeyIn(file, effHeadKey);
     const isImplFile = !file.span.file.endsWith(".jni");
     for (const item of file.items) {
@@ -827,7 +835,7 @@ export function buildConstIntIndex(
         const hostKey = nomName(resolved);
         const rawHostKey = resolved.declKey;
         const shortHost = resolved.path[resolved.path.length - 1] ?? hostKey;
-        if (item.forType !== null && nomName(item.target) === "Eq") {
+        if (!isExtraPriv && item.forType !== null && nomName(item.target) === "Eq") {
           explicitEqTypes.add(hostKey);
           explicitEqTypes.add(shortHost);
         }
@@ -867,7 +875,7 @@ export function buildConstIntIndex(
                 seenImplConstMethodIdx.set(cmKey, { list: prevCm.list, idx: prevCm.idx, hasBody: true });
               }
             }
-            if (m.attrs.some((a) => a.name === "operator" && a.args.some((x) => x.kind === "string" && x.text === "==")) && m.params.length === 2) {
+            if (!isExtraPriv && ownOperatorOf(m) === "==" && m.params.length === 2) {
               explicitEqTypes.add(hostKey);
               explicitEqTypes.add(shortHost);
             }

@@ -7,7 +7,6 @@
 import {
   inherentMethodCoversTraitImpl,
   lastTypeArgs,
-  splitPkgModKey,
   type CallInst,
   type Expr,
   type FnDecl,
@@ -1213,20 +1212,11 @@ export function tryFindMonoOperator(
   return null;
 }
 
-/** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)` */
+/** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)`（决策 Q5=A：按类型唯一缓存） */
 export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
   const ty = ctx.substType(rawTy);
   const desc = ctx.lowerLayout(ty);
-  const callerModKey = ctx.activeFn?.modKey ?? ctx.headKey;
-  let hasPrivEq = false;
-  for (const k of ctx.mono.operatorFns.keys()) {
-    if (k.includes("|==|2|priv|")) {
-      hasPrivEq = true;
-      break;
-    }
-  }
-  const pkgTag = hasPrivEq ? splitPkgModKey(callerModKey).pkgId : "";
-  const cacheKey = pkgTag !== "" ? `${desc.key}::pkg@${pkgTag}` : desc.key;
+  const cacheKey = desc.key;
   const existing = ctx.emittedEqFns.get(cacheKey);
   if (existing !== undefined) return existing;
 

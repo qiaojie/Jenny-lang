@@ -1247,16 +1247,20 @@ function resolveAndEnqueueOperator(
   } catch {
     return null;
   }
+  const isEqOp = op === "==";
+  const effCallerModKey = isEqOp ? undefined : callerModKey;
   const baseOpKey = `${concreteSelfKey}|${op}|${arity}`;
   const specOpKey =
     opCall?.traitDeclKey !== undefined
       ? opCall.traitDeclKey === null
         ? `${baseOpKey}|inh|${opCall.implModKey ?? ""}`
         : `${baseOpKey}|${opCall.traitDeclKey}`
-      : callerModKey !== undefined
-        ? `${baseOpKey}|caller|${callerModKey}`
+      : effCallerModKey !== undefined
+        ? `${baseOpKey}|caller|${effCallerModKey}`
         : baseOpKey;
-  const cached = ctx.operatorFns.get(specOpKey) ?? (opCall === undefined && callerModKey === undefined ? ctx.operatorFns.get(baseOpKey) : undefined);
+  const cached =
+    ctx.operatorFns.get(specOpKey) ??
+    (opCall === undefined && effCallerModKey === undefined ? ctx.operatorFns.get(baseOpKey) : undefined);
   if (cached !== undefined) return cached;
   const allCands = [
     ...(ctx.operatorIndex.get(`${ownerKey}|${op}|${arity}`) ?? []),
@@ -1295,12 +1299,13 @@ function resolveAndEnqueueOperator(
       cand = pickMatchingImpl(ctx, defs, cur, true);
     }
   } else {
-    // 无 opCall 提示（如 recordDerivedTrait("Eq")）：按 callerModKey 过滤跨包私有固有算符
+    // 无 opCall 提示（如 recordDerivedTrait("Eq") / 泛型函数内 ==）：
+    // 决策 Q5=A：`==` 跨全程序唯一，不按 callerModKey 过滤；其他算符保持决策 Q3=A 过滤跨包私有固有算符
     const inherentCands = allCands.filter(
       (c) =>
         c.traitKey === null &&
         !c.viaDefault &&
-        (callerModKey === undefined || inherentMethodCoversTraitImpl(c.modKey, c.fn.vis, callerModKey)),
+        (effCallerModKey === undefined || inherentMethodCoversTraitImpl(c.modKey, c.fn.vis, effCallerModKey)),
     );
     const directTraitCands = allCands.filter((c) => c.traitKey !== null && !c.viaDefault);
     const defaultCands = allCands.filter((c) => c.viaDefault);
@@ -1322,10 +1327,10 @@ function resolveAndEnqueueOperator(
     implDecl: cand.impl,
   });
   const inst = ctx.fnMap.get(instKey)!;
-  const isPrivInh = cand.traitDeclKey === null && (cand.fn.vis === null || cand.fn.vis === undefined);
+  const isPrivInh = !isEqOp && cand.traitDeclKey === null && (cand.fn.vis === null || cand.fn.vis === undefined);
   ctx.operatorFns.set(specOpKey, inst);
   if (isPrivInh) {
-    // 私有固有算符仅存入带声明模块键的 priv 槽，绝不污染无可见性标签的 baseOpKey（防跨包 == 误选中依赖私有算符）
+    // 非 == 私有固有算符仅存入带声明模块键的 priv 槽，绝不污染无可见性标签的 baseOpKey（决策 Q3=A）
     ctx.operatorFns.set(`${baseOpKey}|priv|${cand.modKey}`, inst);
   } else {
     if (opCall?.traitDeclKey === null && !ctx.operatorFns.has(`${baseOpKey}|inh`)) {
@@ -1342,37 +1347,36 @@ function recordDerivedTrait(
   concreteType: TypeExpr,
   depth = 0,
   chain: readonly string[] = [],
-  callerModKey?: string,
 ): void {
   const input = ctx.input;
   const r = input.typeAliases !== undefined && input.typeAliases.size > 0
     ? expandAliasWithMap(concreteType, input.typeAliases)
     : concreteType;
   if (r.kind === "TypeNullable") {
-    recordDerivedTrait(ctx, traitName, r.inner, depth, chain, callerModKey);
+    recordDerivedTrait(ctx, traitName, r.inner, depth, chain);
     return;
   }
   if (r.kind === "TypeArray" || r.kind === "TypeSlice") {
-    recordDerivedTrait(ctx, traitName, r.elem, depth, chain, callerModKey);
+    recordDerivedTrait(ctx, traitName, r.elem, depth, chain);
     return;
   }
   if (r.kind === "TypeTuple") {
-    for (const it of r.items) recordDerivedTrait(ctx, traitName, it, depth, chain, callerModKey);
+    for (const it of r.items) recordDerivedTrait(ctx, traitName, it, depth, chain);
     return;
   }
   if (r.kind === "TypeRef") {
-    if (r.ctor === "heap") recordDerivedTrait(ctx, traitName, r.inner, depth, chain, callerModKey);
+    if (r.ctor === "heap") recordDerivedTrait(ctx, traitName, r.inner, depth, chain);
     return;
   }
   if (r.kind !== "TypeName") return;
   const declName = nomName(r);
   if (declName === "InlineBuf") {
     const elemArg = lastTypeArgs(r)[0];
-    if (elemArg !== undefined && elemArg.kind !== "TypeConstArg") recordDerivedTrait(ctx, traitName, elemArg, depth, chain, callerModKey);
+    if (elemArg !== undefined && elemArg.kind !== "TypeConstArg") recordDerivedTrait(ctx, traitName, elemArg, depth, chain);
     return;
   }
   if (declName === "Vec" || declName === "SlotBuf" || declName === "Range" || declName === "RangeInclusive" || declName === "SlotPut") {
-    for (const a of lastTypeArgs(r)) recordDerivedTrait(ctx, traitName, a, depth, chain, callerModKey);
+    for (const a of lastTypeArgs(r)) recordDerivedTrait(ctx, traitName, a, depth, chain);
     return;
   }
   if (!input.query.structs.has(declName) && !input.query.enums.has(declName)) return;
@@ -1425,7 +1429,7 @@ function recordDerivedTrait(
     return true;
   };
   if (traitName === "Eq") {
-    const userOpEq = resolveAndEnqueueOperator(ctx, r, "==", 2, depth, chain, undefined, callerModKey);
+    const userOpEq = resolveAndEnqueueOperator(ctx, r, "==", 2, depth, chain);
     if (enqueueBuiltinTraitMethod("Eq", "eq")) return;
     if (userOpEq !== null) return;
   } else if (traitName === "Ord") {
@@ -1461,7 +1465,7 @@ function recordDerivedTrait(
         const ft = st.typeParams.length > 0 && args.length === st.typeParams.length
           ? substTypeParamsStatic(m.type, st.typeParams, args)
           : m.type;
-        recordDerivedTrait(ctx, traitName, ft, depth, chain, callerModKey);
+        recordDerivedTrait(ctx, traitName, ft, depth, chain);
       }
     } else {
       const en = input.query.enums.get(declName);
@@ -1471,13 +1475,13 @@ function recordDerivedTrait(
             const pt = en.typeParams.length > 0 && args.length === en.typeParams.length
               ? substTypeParamsStatic(p, en.typeParams, args)
               : p;
-            recordDerivedTrait(ctx, traitName, pt, depth, chain, callerModKey);
+            recordDerivedTrait(ctx, traitName, pt, depth, chain);
           }
           for (const f of v.recordPayload ?? []) {
             const ft = en.typeParams.length > 0 && args.length === en.typeParams.length
               ? substTypeParamsStatic(f.type, en.typeParams, args)
               : f.type;
-            recordDerivedTrait(ctx, traitName, ft, depth, chain, callerModKey);
+            recordDerivedTrait(ctx, traitName, ft, depth, chain);
           }
         }
       }
@@ -2040,8 +2044,8 @@ function resolveCallAndOp(
     }
 
     if (recvConcrete !== null) {
-      if (mName === "hash") recordDerivedTrait(ctx, "Hash", recvConcrete, item.depth, item.chain, callerModKey);
-      if (mName === "eq") recordDerivedTrait(ctx, "Eq", recvConcrete, item.depth, item.chain, callerModKey);
+      if (mName === "hash") recordDerivedTrait(ctx, "Hash", recvConcrete, item.depth, item.chain);
+      if (mName === "eq") recordDerivedTrait(ctx, "Eq", recvConcrete, item.depth, item.chain);
       if (mName === "cmp") recordDerivedTrait(ctx, "Ord", recvConcrete);
       if (mName === "clone") recordDerivedTrait(ctx, "Clone", recvConcrete);
       if (mName === "default") recordDerivedTrait(ctx, "Default", recvConcrete);
@@ -2445,8 +2449,8 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
         const eqRecv = e.inst?.opCall?.recvTy ?? (e.left.kind !== "NullExpr" ? e.left.ty : e.right.ty);
         if (eqRecv !== undefined && eqRecv !== null) {
           const concreteEq = subTy(eqRecv);
-          resolveAndEnqueueOperator(ctx, concreteEq, "==", 2, item.depth, item.chain, e.inst?.opCall, opCallerMk);
-          recordDerivedTrait(ctx, "Eq", concreteEq, item.depth, item.chain, opCallerMk);
+          resolveAndEnqueueOperator(ctx, concreteEq, "==", 2, item.depth, item.chain, e.inst?.opCall);
+          recordDerivedTrait(ctx, "Eq", concreteEq, item.depth, item.chain);
         }
       } else if (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
         if (e.left.ty !== undefined) {

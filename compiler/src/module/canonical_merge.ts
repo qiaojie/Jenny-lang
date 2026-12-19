@@ -39,8 +39,13 @@ import type { ResolveDiagnostic } from "../resolve/resolver.ts";
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, typeParamHasMatchingType, type BoundAliasContext } from "../sema/bound_alias.ts";
 import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
 import { assertNoUnprunedSpinIf } from "../sema/spin_prune.ts";
-import { canonicalImplPairKey } from "../sema/type_subst.ts";
-import type { SigMismatch } from "../frontend/blueprint_signature.ts";
+import { canonicalImplPairKey, resolveImplTargetType } from "../sema/type_subst.ts";
+import {
+  collectImPrivateDecls,
+  hasOpEqAttr,
+  typeMentionsPrivateDecl,
+  type SigMismatch,
+} from "../frontend/blueprint_signature.ts";
 import type { BlueprintModuleDecl } from "./global_decl_table.ts";
 import type { PkgId } from "./package.ts";
 
@@ -645,7 +650,55 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
     extItems.push(it);
   }
 
-  // 合入仅存在于 .jn 的私有顶层声明、未消费的重复顶层函数（D290）与未配对 impl 块
+  // 合入仅存在于 .jn 的私有顶层声明、未消费的重复顶层函数（D290）与未配对 impl 块；
+  // 同步为 externalView 收集获 Q8 豁免（目标含 .jn 私有类型）的显式 Eq / Debug 目标名义头 declKey（R03 IT-8 / 核对补充 #5/#7），
+  // 已报 E0115 的对外类型写法不收，且绝不泄露任何 .jn 私有 AST 节点
+  const {
+    imPrivateTypeKeys,
+    imPrivateTypeNames,
+    imPrivTraitsWithOpEqKeys,
+    imPrivTraitsWithOpEqNames,
+  } = collectImPrivateDecls(bp, im);
+  const localAliasByKey = new Map<string, CoreTypeAliasDecl>(aliasMap);
+  const localAliasByName = new Map<string, CoreTypeAliasDecl>();
+  for (const [, a] of localAliasByKey) {
+    if (!localAliasByName.has(a.name)) localAliasByName.set(a.name, a);
+  }
+  const imModKeyForAlias = moduleKeyOf(im);
+  for (const it of im.items) {
+    if (it.kind === "TypeAliasDecl") {
+      localAliasByKey.set(declKeyOf(imModKeyForAlias, it.name), it);
+      localAliasByName.set(it.name, it);
+    }
+  }
+  const localAliasIndex = { byKey: localAliasByKey, byName: localAliasByName } as const;
+  const hiddenExplicitEqSet = new Set<string>();
+  const hiddenExplicitDebugSet = new Set<string>();
+  const recordHiddenExplicitImpl = (d: CoreImplDecl): void => {
+    const targetTy = d.forType ?? d.target;
+    const isExemptByPrivType =
+      typeMentionsPrivateDecl(targetTy, localAliasIndex, imPrivateTypeKeys, imPrivateTypeNames) ||
+      (d.forType !== null && typeMentionsPrivateDecl(d.target, localAliasIndex, imPrivateTypeKeys, imPrivateTypeNames));
+    if (!isExemptByPrivType) return;
+    const ownerT = resolveImplTargetType(d, localAliasByKey, keyOf);
+    if (ownerT.kind !== "TypeName") return;
+    const dk =
+      ownerT.declKey ??
+      (ownerT.path.length === 1 && bpNonBodyNames.has(ownerT.path[0]!) ? declKeyOf(pkgModKey, ownerT.path[0]!) : undefined);
+    if (dk === undefined || imPrivateTypeKeys.has(dk)) return;
+    const trDk = d.forType !== null ? d.target.declKey : undefined;
+    const trShort = d.forType !== null ? d.target.path[d.target.path.length - 1] : undefined;
+    const isImplEq = d.forType !== null && (trDk === "Eq" || (trDk === undefined && trShort === "Eq"));
+    const isImplDebug = d.forType !== null && (trDk === "Debug" || (trDk === undefined && trShort === "Debug"));
+    const isPrivTraitOpEq =
+      d.forType !== null &&
+      ((trDk !== undefined && imPrivTraitsWithOpEqKeys.has(trDk)) ||
+        (trDk === undefined && d.target.path.length === 1 && trShort !== undefined && imPrivTraitsWithOpEqNames.has(trShort)));
+    const hasOpEqMember = d.members.some((m) => m.kind === "FnDecl" && hasOpEqAttr(m));
+    if (isImplEq || isPrivTraitOpEq || hasOpEqMember) hiddenExplicitEqSet.add(dk);
+    if (isImplDebug) hiddenExplicitDebugSet.add(dk);
+  };
+
   for (const it of im.items) {
     if (it.kind === "ImportDecl" || it.kind === "ImportCDecl" || it.kind === "ModuleDecl") continue;
     if (it.kind === "BlueprintAssert" || it.kind === "BlueprintTestBlock") continue;
@@ -660,6 +713,7 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
         }
         continue;
       }
+      recordHiddenExplicitImpl(it);
     }
     items.push(it);
   }
@@ -678,6 +732,8 @@ export function buildCanonicalModule(input: BuildCanonicalModuleInput): Canonica
     module: bp.module ?? im.module,
     items: extItems,
     span: bp.span,
+    ...(hiddenExplicitEqSet.size > 0 ? { hiddenExplicitEqDeclKeys: [...hiddenExplicitEqSet] } : {}),
+    ...(hiddenExplicitDebugSet.size > 0 ? { hiddenExplicitDebugDeclKeys: [...hiddenExplicitDebugSet] } : {}),
   };
   stampModuleIdentity(externalView, pkgId, pkgModKey);
   registerCanonicalCore(externalView);

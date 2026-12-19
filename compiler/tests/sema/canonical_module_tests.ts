@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { loadPackage, loadPackageFromMemory } from "../../src/module/package.ts";
+import { buildConstIntIndex } from "../../src/sema/const_eval.ts";
 import { resetCompilerState } from "../../src/state_reset.ts";
 import { load, runOne } from "../../src/backend/js/run.ts";
 import {
@@ -1676,8 +1677,8 @@ export function runCanonicalModuleTests(): number {
     });
   });
 
-  test("30. 返工 4 D350 残留根治：跨包比较不选中依赖包私有 @operator(\"==\")（T47 / T15 / 同程序内外并存 双端）", () => {
-    withTmp("jenny-r2a-xpkg-eq-", (dir) => {
+  test("30. 返工 5 Q5=A：对外类型 @operator(\"==\") 仅写 .jn 报 E0115（T47/T15/U01/U48）+ 蓝图声明版跨包/泛型/外层全局统一（双端）", () => {
+    withTmp("jenny-r2a-q5-eq-", (dir) => {
       const mkEq = (name: string, depFiles: Record<string, string>, appFiles: Record<string, string>): string => {
         const sub = join(dir, name);
         mkdirSync(join(sub, "dep"), { recursive: true });
@@ -1695,54 +1696,96 @@ export function runCanonicalModuleTests(): number {
         return sub;
       };
 
-      // T47：app 直接比较两个 P，不得选中 dep.bx 的私有 ==
+      // T47（锁 M-Q5-E0115 与 M-IT8-ExemptOnly）：对外 pub struct P 仅在 .jn 写 @operator("==") 只报 E0115（不得叠报 E0339）
       const t47 = mkEq(
-        "t47",
+        "t47_e0115",
         {
           "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\n```\n",
           "bx.jn": "module dep.bx\nimpl P { @operator(\"==\") fn same(self, o: P) -> bool { return false } }\n",
         },
         {
-          "main.jn": "module app.main\nimport d.bx.{P}\nfn run() -> i64 { val a: P = P { v: 1 }\n  val b: P = P { v: 1 }\n  if a == b { return 1 }\n  return 0 }\n",
+          "main.jn": "module app.main\nimport d.bx.{P}\nfn main() { val a: P = P { v: 1 }\n  val b: P = P { v: 1 }\n  assert(a == b) }\n",
         },
       );
-      assert.deepEqual(shortCodes(join(t47, "app/main.jn")), []);
-      runDualBackendInt(join(t47, "app/main.jn"), "run", 1n, join(t47, "app"));
+      assert.deepEqual(shortCodes(join(t47, "app/main.jn")), ["E0115"]);
+      assert.deepEqual(shortCodes(join(t47, "dep/bx.jn")), ["E0115"]);
 
-      // T15 + 内外并存：dep.bx 内部调自身私有 == 得 false；app 直接比较、泛型 T: Eq、外层结构体 Q、切片均按结构相等得 true
-      const t15 = mkEq(
-        "t15_coexist",
+      // U01 / U48 同形蓝图声明正例：.jni 声明 @operator("==") 后，dep 内外、std.contains、dep/app 泛型及 struct/enum/P?/[1]P/(P,i64) 外层统一走同一 ==
+      const bpEq = mkEq(
+        "bp_eq_global",
         {
-          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct P { pub v: i64 }\npub fn dep_eq(a: P, b: P) -> bool\n```\n",
-          "bx.jn": "module dep.bx\nimpl P { @operator(\"==\") fn same(self, o: P) -> bool { return false } }\npub fn dep_eq(a: P, b: P) -> bool { return a == b }\n",
+          "bx.jni": [
+            "```jenny_decl",
+            "module dep.bx",
+            "pub struct P { pub id: i64, pub cache: i64 }",
+            "impl P { @operator(\"==\") pub fn same(self, o: P) -> bool }",
+            "pub struct Q { pub p: P }",
+            "pub enum E { A(P), B }",
+            "pub fn dep_eq_q(a: Q, b: Q) -> bool",
+            "pub fn dep_has(p: P) -> bool",
+            "pub fn dep_gen<T: Eq>(a: T, b: T) -> bool",
+            "```",
+            "",
+          ].join("\n"),
+          "bx.jn": [
+            "module dep.bx",
+            "import std.slice.{SliceEqExt}",
+            "impl P { @operator(\"==\") pub fn same(self, o: P) -> bool { return self.id == o.id } }",
+            "pub fn dep_eq_q(a: Q, b: Q) -> bool { return a == b }",
+            "pub fn dep_has(p: P) -> bool { val arr: [1]P = [P { id: 1, cache: 1 }]",
+            "  return arr[0..1].contains(p) }",
+            "pub fn dep_gen<T: Eq>(a: T, b: T) -> bool { return a == b }",
+            "",
+          ].join("\n"),
         },
         {
           "main.jn": [
             "module app.main",
-            "import d.bx.{P, dep_eq}",
-            "struct Q { p: P }",
-            "fn same<T: Eq>(a: T, b: T) -> bool { return a == b }",
+            "import std.slice.{SliceEqExt}",
+            "import d.bx.{P, Q, E, dep_eq_q, dep_has, dep_gen}",
+            "fn app_gen<T: Eq>(a: T, b: T) -> bool { return a == b }",
             "fn run() -> i64 {",
-            "  val a: P = P { v: 1 }",
-            "  val b: P = P { v: 1 }",
-            "  var score: i64 = 0",
-            "  if dep_eq(a, b) == false { score = score + 1 }",
-            "  if a == b { score = score + 2 }",
-            "  if same(a, b) { score = score + 4 }",
-            "  val q1: Q = Q { p: P { v: 1 } }",
-            "  val q2: Q = Q { p: P { v: 1 } }",
-            "  if q1 == q2 { score = score + 8 }",
-            "  val t1: (P, i64) = (P { v: 1 }, 7)",
-            "  val t2: (P, i64) = (P { v: 1 }, 7)",
-            "  if t1 == t2 { score = score + 16 }",
-            "  return score",
+            "  val p1: P = P { id: 1, cache: 1 }",
+            "  val p2: P = P { id: 1, cache: 9 }",
+            "  val q1: Q = Q { p: p1 }",
+            "  val q2: Q = Q { p: p2 }",
+            "  val e1: E = E.A(p1)",
+            "  val e2: E = E.A(p2)",
+            "  val o1: P? = p1",
+            "  val o2: P? = p2",
+            "  val t1: (P, i64) = (p1, 7)",
+            "  val t2: (P, i64) = (p2, 7)",
+            "  val a1: [1]P = [p1]",
+            "  val a2: [1]P = [p2]",
+            "  var s: i64 = 0",
+            "  if p1 == p2 { s = s + 1 }",
+            "  if q1 == q2 && dep_eq_q(q1, q2) { s = s + 2 }",
+            "  if e1 == e2 { s = s + 4 }",
+            "  if o1 == o2 { s = s + 8 }",
+            "  if t1 == t2 && a1 == a2 { s = s + 16 }",
+            "  if dep_has(p2) && a1[0..1].contains(p2) { s = s + 32 }",
+            "  if dep_gen(q1, q2) && app_gen(q1, q2) { s = s + 64 }",
+            "  return s",
             "}",
             "",
           ].join("\n"),
         },
       );
-      assert.deepEqual(shortCodes(join(t15, "app/main.jn")), []);
-      runDualBackendInt(join(t15, "app/main.jn"), "run", 31n, join(t15, "app"));
+      assert.deepEqual(shortCodes(join(bpEq, "app/main.jn")), []);
+      runDualBackendInt(join(bpEq, "app/main.jn"), "run", 127n, join(bpEq, "app"));
+
+      // 核对补充 #9：无蓝图的模块给同包对外类型写私有 ==，由另一模块比较，减法后仍双端通过
+      const unpSamePkg = join(dir, "unpaired_same_pkg_eq");
+      mkdirSync(unpSamePkg, { recursive: true });
+      writeFileSync(join(unpSamePkg, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(join(unpSamePkg, "bx.jni"), "```jenny_decl\nmodule pk.bx\npub struct P { pub id: i64, pub cache: i64 }\n```\n");
+      writeFileSync(join(unpSamePkg, "bx.jn"), "module pk.bx\n");
+      writeFileSync(
+        join(unpSamePkg, "main.jn"),
+        "module pk.main\nimport pk.bx.{P}\nimpl P { @operator(\"==\") fn same(self, o: P) -> bool { return self.id == o.id } }\nfn run() -> i64 { val a: P = P { id: 1, cache: 1 }\n  val b: P = P { id: 1, cache: 9 }\n  if a == b { return 1 }\n  return 0 }\n",
+      );
+      assert.deepEqual(shortCodes(join(unpSamePkg, "main.jn")), []);
+      runDualBackendInt(join(unpSamePkg, "main.jn"), "run", 1n, unpSamePkg);
     });
   });
 
@@ -1904,6 +1947,276 @@ export function runCanonicalModuleTests(): number {
       );
       assert.deepEqual(shortCodes(join(bba, "app/main.jn")), []);
       runDualBackendInt(join(bba, "app/main.jn"), "run", 43n, join(bba, "app"));
+    });
+  });
+
+  test("33. 返工 5 H3 根治（U06/U07/U38/U41/U42/U43/U47 双端）+ Q5=A Q8 路径 A/B 边界（核对补充 #2/#6）", () => {
+    withTmp("jenny-r2a-h3-q5-", (dir) => {
+      const mkSingle = (name: string, files: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(sub, { recursive: true });
+        writeFileSync(join(sub, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+        for (const [k, v] of Object.entries(files)) writeFileSync(join(sub, k), v);
+        return sub;
+      };
+      const mkPair = (name: string, depFiles: Record<string, string>, appFiles: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(join(sub, "dep"), { recursive: true });
+        mkdirSync(join(sub, "app"), { recursive: true });
+        writeFileSync(join(sub, "dep/Tapestry.toml"), `[package]\nname = "dep"\nversion = "0.1.0"\n\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\n`);
+        for (const [k, v] of Object.entries(depFiles)) writeFileSync(join(sub, "dep", k), v);
+        writeFileSync(join(sub, "app/Tapestry.toml"), `[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nd = { path = "../dep" }\n`);
+        for (const [k, v] of Object.entries(appFiles)) writeFileSync(join(sub, "app", k), v);
+        return sub;
+      };
+
+      // H3-1（U06/U41/U42/U47）：无 .jni 模块私有类型（含 Vec 字段）+ 私有 ==，经 std.slice.contains / starts_with 双端通过
+      const h3Std = mkSingle("h3_std", {
+        "main.jn": [
+          "module pk.main",
+          "import std.slice.{SliceEqExt}",
+          "struct P { id: i64, cache: i64 }",
+          "impl P { @operator(\"==\") fn same(self, o: P) -> bool { return self.id == o.id } }",
+          "struct Pv { id: i64, d: Vec<i64> }",
+          "impl Pv { @operator(\"==\") fn same(self, o: Pv) -> bool { return self.id == o.id } }",
+          "fn mkv(i: i64, n: i64) -> Pv { var v: Vec<i64> = Vec.new()",
+          "  v.push(n)",
+          "  return Pv { id: i, d: own v } }",
+          "fn run() -> i64 {",
+          "  val a: [2]P = [P { id: 1, cache: 1 }, P { id: 2, cache: 2 }]",
+          "  val b: [1]P = [P { id: 1, cache: 9 }]",
+          "  val p2: P = P { id: 2, cache: 7 }",
+          "  val av: [2]Pv = [mkv(1, 1), mkv(2, 2)]",
+          "  val pv2: Pv = mkv(2, 9)",
+          "  var s: i64 = 0",
+          "  if a[0..2].starts_with(b[0..1]) { s = s + 1 }",
+          "  if a[0..2].contains(p2) { s = s + 2 }",
+          "  if av[0..2].contains(pv2) { s = s + 4 }",
+          "  return s",
+          "}",
+          "",
+        ].join("\n"),
+      });
+      assert.deepEqual(shortCodes(join(h3Std, "main.jn")), []);
+      runDualBackendInt(join(h3Std, "main.jn"), "run", 7n, h3Std);
+
+      // H3-2（U07/U38/U43）：dep 泛型 eqv<T: Eq> 以 app 无 .jni 私有类型 L / 外层 Q { l: L } / 含 Vec 的 Lv 实例化
+      const h3Xpkg = mkPair(
+        "h3_xpkg",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub fn eqv<T: Eq>(a: T, b: T) -> bool\n```\n",
+          "bx.jn": "module dep.bx\npub fn eqv<T: Eq>(a: T, b: T) -> bool { return a == b }\n",
+        },
+        {
+          "main.jn": [
+            "module app.main",
+            "import d.bx.{eqv}",
+            "struct L { id: i64, cache: i64 }",
+            "impl L { @operator(\"==\") fn same(self, o: L) -> bool { return self.id == o.id } }",
+            "struct Q { l: L }",
+            "struct Lv { id: i64, d: Vec<i64> }",
+            "impl Lv { @operator(\"==\") fn same(self, o: Lv) -> bool { return self.id == o.id } }",
+            "fn mklv(i: i64, n: i64) -> Lv { var v: Vec<i64> = Vec.new()",
+            "  v.push(n)",
+            "  return Lv { id: i, d: own v } }",
+            "fn run() -> i64 {",
+            "  val l1: L = L { id: 1, cache: 1 }",
+            "  val l2: L = L { id: 1, cache: 9 }",
+            "  val q1: Q = Q { l: L { id: 2, cache: 1 } }",
+            "  val q2: Q = Q { l: L { id: 2, cache: 8 } }",
+            "  val lv1: Lv = mklv(3, 1)",
+            "  val lv2: Lv = mklv(3, 9)",
+            "  var s: i64 = 0",
+            "  if eqv(l1, l2) { s = s + 1 }",
+            "  if eqv(q1, q2) { s = s + 2 }",
+            "  if eqv(lv1, lv2) { s = s + 4 }",
+            "  return s",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      );
+      assert.deepEqual(shortCodes(join(h3Xpkg, "app/main.jn")), []);
+      runDualBackendInt(join(h3Xpkg, "app/main.jn"), "run", 7n, join(h3Xpkg, "app"));
+
+      // Q8 路径 A/B 边界（核对补充 #2/#6）：
+      // ① U50 对外类型固有 @operator("==") 仅写 .jn → E0115
+      const u50 = mkSingle("u50", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub id: i64 }\n```\n",
+        "bx.jn": "module pk.bx\nimpl P { @operator(\"==\") fn same(self, o: P) -> bool { return self.id == o.id } }\n",
+      });
+      assert.deepEqual(shortCodes(join(u50, "bx.jn")), ["E0115"]);
+
+      // ② 经 .jn 私有别名 type A = P 指向对外类型 → E0115
+      const aliasBypass = mkSingle("alias_bypass", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub id: i64 }\n```\n",
+        "bx.jn": "module pk.bx\ntype A = P\nimpl A { @operator(\"==\") fn same(self, o: P) -> bool { return self.id == o.id } }\n",
+      });
+      assert.deepEqual(shortCodes(join(aliasBypass, "bx.jn")), ["E0115"]);
+
+      // ③ 路径 B（锁 M-Q5-PrivTraitEq）：.jn 私有 trait 含 2 参 @operator("==") 对对外名义类型实现 → E0115
+      const privTraitEq = mkSingle("priv_trait_eq", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub id: i64 }\n```\n",
+        "bx.jn": "module pk.bx\ntrait PrivEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl PrivEq for P {}\n",
+      });
+      assert.deepEqual(shortCodes(join(privTraitEq, "bx.jn")), ["E0115"]);
+
+      // ④ 核对补充 #2 对照：.jn 私有 trait 含 @operator("==") 目标为内建类型 i64 时不新增 E0115
+      const privTraitI64 = mkSingle("priv_trait_i64", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub fn ok() -> i64\n```\n",
+        "bx.jn": "module pk.bx\ntrait PrivEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl PrivEq for i64 {}\npub fn ok() -> i64 { return 1 }\n",
+      });
+      assert.ok(!shortCodes(join(privTraitI64, "bx.jn")).includes("E0115"), `impl PrivEq for i64 不得误报 E0115`);
+
+      // ⑤ 核对补充 #6 正例：.jni 已声明 pub trait Df { @operator("==") fn same(...) {...} } + impl Df for P {}，.jn 覆写 same 零诊断且双端通过
+      const pairedTraitOverride = mkSingle("paired_trait_override", {
+        "bx.jni": "```jenny_decl\nmodule pk.bx\npub struct P { pub id: i64, pub cache: i64 }\npub trait Df { @operator(\"==\") fn same(self, o: Self) -> bool { return false } }\nimpl Df for P {}\n```\n",
+        "bx.jn": "module pk.bx\nimpl Df for P { @operator(\"==\") fn same(self, o: P) -> bool { return self.id == o.id } }\n",
+        "main.jn": "module pk.main\nimport pk.bx.{P, Df}\nfn run() -> i64 { val a: P = P { id: 1, cache: 1 }\n  val b: P = P { id: 1, cache: 9 }\n  if a == b { return 1 }\n  return 0 }\n",
+      });
+      assert.deepEqual(shortCodes(join(pairedTraitOverride, "bx.jn")), []);
+      assert.deepEqual(shortCodes(join(pairedTraitOverride, "main.jn")), []);
+      runDualBackendInt(join(pairedTraitOverride, "main.jn"), "run", 1n, pairedTraitOverride);
+    });
+  });
+
+  test("34. 返工 5 R03 IT-8 回退修复：externalView 保留豁免目标显式 Eq/Debug 标记（W<K> 跨包/同包/私有 trait/别名/const/双依赖/Debug）", () => {
+    withTmp("jenny-r2a-it8-extview-", (dir) => {
+      const mkPair = (name: string, depFiles: Record<string, string>, appFiles: Record<string, string>): string => {
+        const sub = join(dir, name);
+        mkdirSync(join(sub, "dep"), { recursive: true });
+        mkdirSync(join(sub, "app"), { recursive: true });
+        writeFileSync(join(sub, "dep/Tapestry.toml"), `[package]\nname = "dep"\nversion = "0.1.0"\n\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\n`);
+        for (const [k, v] of Object.entries(depFiles)) writeFileSync(join(sub, "dep", k), v);
+        writeFileSync(join(sub, "app/Tapestry.toml"), `[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nd = { path = "../dep" }\n`);
+        for (const [k, v] of Object.entries(appFiles)) writeFileSync(join(sub, "app", k), v);
+        return sub;
+      };
+
+      // ① 核心回退：dep/bx.jn 写 impl Eq for W<K>（K 为 .jn 私有），下游比较 W<i64> 报 E0339，传 <T: Eq>/<T: Hash> 报 E0515；
+      // 且 dep 内部 W<K> 自己的 == 仍正常并双端通过（核对补充 #8）
+      const it8Eq = mkPair(
+        "it8_impl_eq",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\npub fn wk_eq() -> bool\n```\n",
+          "bx.jn": "module dep.bx\nstruct K { x: i64 }\nimpl Eq for W<K> { fn eq(self, o: W<K>) -> bool { return self.v.x == o.v.x } }\npub fn wk_eq() -> bool { return W<K> { v: K { x: 7 } } == W<K> { v: K { x: 7 } } }\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{W}\nfn main() { val a: W<i64> = W<i64> { v: 1 }\n  val b: W<i64> = W<i64> { v: 1 }\n  assert(a == b) }\n",
+          "bounds.jn": "module app.bounds\nimport d.bx.{W}\nfn need_eq<T: Eq>(x: T) -> void {}\nfn need_hash<T: Hash>(x: T) -> void {}\nfn main() { val a: W<i64> = W<i64> { v: 1 }\n  need_eq(a)\n  need_hash(a) }\n",
+          "wk_ok.jn": "module app.wk_ok\nimport d.bx.{wk_eq}\nfn run() -> i64 { if wk_eq() { return 1 }\n  return 0 }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(it8Eq, "dep/bx.jn")), []);
+      assert.deepEqual(shortCodes(join(it8Eq, "app/main.jn")), ["E0339"]);
+      assert.deepEqual(shortCodes(join(it8Eq, "app/bounds.jn")), ["E0515"]);
+      assert.deepEqual(shortCodes(join(it8Eq, "app/wk_ok.jn")), []);
+      runDualBackendInt(join(it8Eq, "app/wk_ok.jn"), "run", 1n, join(it8Eq, "app"));
+
+      // ② @operator("==") 变体 + .jn 局部别名 + .jn 私有 trait 含 ==（核对补充 #8）
+      const it8OpEq = mkPair(
+        "it8_op_eq",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\n```\n",
+          "bx.jn": "module dep.bx\nstruct K { x: i64 }\nimpl W<K> { @operator(\"==\") fn same(self, o: W<K>) -> bool { return self.v.x == o.v.x } }\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{W}\nfn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(it8OpEq, "dep/bx.jn")), []);
+      assert.deepEqual(shortCodes(join(it8OpEq, "app/main.jn")), ["E0339"]);
+
+      const it8Alias = mkPair(
+        "it8_alias",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\n```\n",
+          "bx.jn": "module dep.bx\nstruct K { x: i64 }\ntype AW = W<K>\nimpl Eq for AW { fn eq(self, o: AW) -> bool { return self.v.x == o.v.x } }\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{W}\nfn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(it8Alias, "app/main.jn")), ["E0339"]);
+
+      const it8PrivTr = mkPair(
+        "it8_priv_tr",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\n```\n",
+          "bx.jn": "module dep.bx\nstruct K { x: i64 }\ntrait PrivEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl PrivEq for W<K> {}\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{W}\nfn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(it8PrivTr, "dep/bx.jn")), []);
+      assert.deepEqual(shortCodes(join(it8PrivTr, "app/main.jn")), ["E0339"]);
+
+      // ③ 同包另一模块比较 W<i64>（核对补充 #8）→ E0339
+      const it8SamePkg = join(dir, "it8_same_pkg");
+      mkdirSync(it8SamePkg, { recursive: true });
+      writeFileSync(join(it8SamePkg, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\n`);
+      writeFileSync(join(it8SamePkg, "bx.jni"), "```jenny_decl\nmodule pk.bx\npub struct W<T> { pub v: T }\n```\n");
+      writeFileSync(join(it8SamePkg, "bx.jn"), "module pk.bx\nstruct K { x: i64 }\nimpl Eq for W<K> { fn eq(self, o: W<K>) -> bool { return self.v.x == o.v.x } }\n");
+      writeFileSync(join(it8SamePkg, "main.jn"), "module pk.main\nimport pk.bx.{W}\nfn main() { assert(W<i64> { v: 1 } == W<i64> { v: 1 }) }\n");
+      assert.deepEqual(shortCodes(join(it8SamePkg, "main.jn")), ["E0339"]);
+
+      // ④ const {} 比较 W<i64>（锁 M-IT8-ConstEval）：const_eval.ts 必须消费 hiddenExplicitEqDeclKeys 拒绝编译期自动 Eq
+      const it8Const = mkPair(
+        "it8_const_eval",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\n```\n",
+          "bx.jn": "module dep.bx\nstruct K { x: i64 }\ntrait PrivEq { @operator(\"==\") fn same(self, o: Self) -> bool { return true } }\nimpl PrivEq for W<K> {}\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{W}\nconst C: bool = const { W<i64> { v: 1 } == W<i64> { v: 1 } }\nfn main() { assert(C) }\n",
+        },
+      );
+      const constCodes = shortCodes(join(it8Const, "app/main.jn"));
+      assert.ok(constCodes.includes("E0339") || constCodes.includes("E0344"), `const {} 比较 W<i64> 须拒绝，实得: ${constCodes.join(",")}`);
+      const it8Pkg = loadPackage(join(it8Const, "app/main.jn"));
+      assert.ok(it8Pkg !== null);
+      const it8ExtFiles = it8Pkg.modules
+        .filter((m) => m.canonical !== undefined)
+        .map((m) => (m === it8Pkg.entry ? m.canonical!.core : m.canonical!.externalView));
+      const it8ConstIdx = buildConstIntIndex(it8ExtFiles);
+      assert.ok(
+        [...it8ConstIdx.explicitEqTypes].some((k) => k === "W" || k.endsWith("::W")),
+        `const_eval.ts 必须从 externalView.hiddenExplicitEqDeclKeys 识别 W 为显式 Eq，实得: ${[...it8ConstIdx.explicitEqTypes].join(",")}`,
+      );
+
+      // ⑤ 双依赖同名 W<T> 不串台：dep1.W<K> 有 impl Eq，dep2.W 无，app 比较 dep2.W<i64> 仍零诊断且双端通过
+      const twoDeps = join(dir, "it8_two_deps");
+      mkdirSync(join(twoDeps, "dep1"), { recursive: true });
+      mkdirSync(join(twoDeps, "dep2"), { recursive: true });
+      mkdirSync(join(twoDeps, "app"), { recursive: true });
+      writeFileSync(join(twoDeps, "dep1/Tapestry.toml"), `[package]\nname = "dep1"\nversion = "0.1.0"\n\n[modules]\nbx = { path = "bx.jn", vis = "pub" }\n`);
+      writeFileSync(join(twoDeps, "dep1/bx.jni"), "```jenny_decl\nmodule dep1.bx\npub struct W<T> { pub v: T }\n```\n");
+      writeFileSync(join(twoDeps, "dep1/bx.jn"), "module dep1.bx\nstruct K { x: i64 }\nimpl Eq for W<K> { fn eq(self, o: W<K>) -> bool { return self.v.x == o.v.x } }\n");
+      writeFileSync(join(twoDeps, "dep2/Tapestry.toml"), `[package]\nname = "dep2"\nversion = "0.1.0"\n\n[modules]\nbx2 = { path = "bx2.jn", vis = "pub" }\n`);
+      writeFileSync(join(twoDeps, "dep2/bx2.jni"), "```jenny_decl\nmodule dep2.bx2\npub struct W<T> { pub v: T }\n```\n");
+      writeFileSync(join(twoDeps, "dep2/bx2.jn"), "module dep2.bx2\n");
+      writeFileSync(join(twoDeps, "app/Tapestry.toml"), `[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nd1 = { path = "../dep1" }\nd2 = { path = "../dep2" }\n`);
+      writeFileSync(
+        join(twoDeps, "app/ok.jn"),
+        "module app.ok\nimport d1.bx\nimport d2.bx2\nfn run() -> i64 { val _x: bx.W<i64> = bx.W<i64> { v: 1 }\n  val a: bx2.W<i64> = bx2.W<i64> { v: 2 }\n  val b: bx2.W<i64> = bx2.W<i64> { v: 2 }\n  if a == b { return 1 }\n  return 0 }\n",
+      );
+      assert.deepEqual(shortCodes(join(twoDeps, "app/ok.jn")), []);
+      runDualBackendInt(join(twoDeps, "app/ok.jn"), "run", 1n, join(twoDeps, "app"));
+
+      // ⑥ 核对补充 #7（develop 基线实测报 E0515，确认属本单同类回退）：impl Debug for W<K> 后下游 W<i64> 传 <T: Debug> 恢复报 E0515
+      const it8Debug = mkPair(
+        "it8_debug",
+        {
+          "bx.jni": "```jenny_decl\nmodule dep.bx\npub struct W<T> { pub v: T }\n```\n",
+          "bx.jn": "module dep.bx\nstruct K { x: i64 }\nimpl Debug for W<K> { fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError { out.write_str(\"WK\")? } }\n",
+        },
+        {
+          "main.jn": "module app.main\nimport d.bx.{W}\nfn need_dbg<T: Debug>(x: T) -> void {}\nfn main() { val w: W<i64> = W<i64> { v: 1 }\n  need_dbg(w) }\n",
+        },
+      );
+      assert.deepEqual(shortCodes(join(it8Debug, "dep/bx.jn")), []);
+      assert.deepEqual(shortCodes(join(it8Debug, "app/main.jn")), ["E0515"]);
     });
   });
 

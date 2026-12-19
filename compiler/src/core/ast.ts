@@ -111,7 +111,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpTargetUnresolved", "bpHeadUnresolved"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId", "constVal", "bpTargetUnresolved", "bpHeadUnresolved", "hiddenExplicitEqDeclKeys", "hiddenExplicitDebugDeclKeys"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -1220,6 +1220,13 @@ export interface ModuleFile extends Node {
   readonly pkgId?: string;
   /** 包级模块键（`PkgModKey`，next/01 §2.2 的 `<pkg_id>::<mod_path>`；无清单模式不带包前缀）。由 `stampModuleIdentity` 写 */
   readonly pkgModKey?: string;
+  /**
+   * 仅写在 `CanonicalModule.externalView` 上（`NON_CHILD_KEYS`）：记录被对外视图剥离且获 Q8 豁免（目标含 `.jn` 私有类型）的
+   * `.jn` 显式 `impl Eq` / `@operator("==")` 对应的对外名义类型头 `declKey`，供下游保留 `R03 IT-8` 禁自动合成语义而不泄露私有节点。
+   */
+  readonly hiddenExplicitEqDeclKeys?: readonly string[];
+  /** 同上（`R03 §1.2`）：记录被剥离且获 Q8 豁免的 `.jn` `impl Debug` 对应的对外名义类型头 `declKey` */
+  readonly hiddenExplicitDebugDeclKeys?: readonly string[];
 }
 
 // ---------------------------------------------------------------------------

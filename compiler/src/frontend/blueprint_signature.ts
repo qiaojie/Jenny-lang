@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { declKeyOf, errorSpecHasTypeName, moduleKeyOf, NON_CHILD_KEYS, typeExprHasTypeName } from "../core/ast.ts";
+import { ownOperatorOf } from "../core/operator_attr.ts";
 import type {
   AssocTypeBinding,
   Attribute,
@@ -75,14 +76,84 @@ export interface BlueprintPairingResult {
 }
 
 export const FIX_E0114 = "让 .jn 的函数/impl 签名、模板形参名、可变参数名、修饰符、声明属性与可见性与 .jni 逐成分一致（声明属性与可见性可在 .jn 省略沿用 .jni；requires/ensures 契约仅写在 .jni）；要改声明，两边一起改。";
-export const FIX_E0115 = "在配对的 .jni 蓝图中声明该 pub/pkg 项、pub import、对外可见类型的 fn drop 或对外 impl Trait（无 .jni 的包内脚本需新建同名 .jni），或将其改为模块内私有项。";
+export const FIX_E0115 = "在配对的 .jni 蓝图中声明该 pub/pkg 项、pub import、对外可见类型的 fn drop、@operator(\"==\") 或对外 impl Trait（无 .jni 的包内脚本需新建同名 .jni），或将其改为模块内私有项。";
 export const FIX_E0317_PAIRED = "删去 .jn 中重述的无体声明（struct / enum / error / trait / type / const / static / impl 关联常量与关联类型绑定），直接使用 .jni 蓝图里已声明的同名定义。";
 
-interface AliasIndex {
+export interface AliasIndex {
   readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
   readonly byName: ReadonlyMap<string, TypeAliasDecl>;
   readonly boundCtx: BoundAliasContext;
   readonly allFiles: readonly ModuleFile[];
+}
+
+export interface ImPrivateDecls {
+  readonly bpNonBodyDecls: ReadonlySet<string>;
+  readonly imPrivateTypeKeys: ReadonlySet<string>;
+  readonly imPrivateTypeNames: ReadonlySet<string>;
+  readonly imPrivateTraitKeys: ReadonlySet<string>;
+  readonly imPrivateTraitNames: ReadonlySet<string>;
+  readonly imPrivTraitsWithOpEqKeys: ReadonlySet<string>;
+  readonly imPrivTraitsWithOpEqNames: ReadonlySet<string>;
+}
+
+/** 判定方法是否带 2 参 `@operator("==")` 声明属性（复用 `core/operator_attr.ownOperatorOf` 单一真值源） */
+export function hasOpEqAttr(m: FnDecl): boolean {
+  return m.params.length === 2 && ownOperatorOf(m) === "==";
+}
+
+/** 收集配对模块 `.jn` 中的模块内私有名义类型、私有 Trait 及带 2 参 `@operator("==")` 的私有 Trait（Q8 与 `canonical_merge` 共用） */
+export function collectImPrivateDecls(bp: ModuleFile, im: ModuleFile): ImPrivateDecls {
+  const nonBodyKinds = new Set([
+    "StructDecl",
+    "EnumDecl",
+    "ErrorDecl",
+    "TraitDecl",
+    "TypeAliasDecl",
+    "ConstDecl",
+    "StaticDecl",
+  ]);
+  const bpNonBodyDecls = new Set<string>();
+  for (const it of bp.items as readonly TopDecl[]) {
+    if (nonBodyKinds.has(it.kind)) {
+      bpNonBodyDecls.add((it as { readonly name: string }).name);
+    }
+  }
+  const imModKey = moduleKeyOf(im);
+  const imPrivateTypeKeys = new Set<string>();
+  const imPrivateTypeNames = new Set<string>();
+  const imPrivateTraitKeys = new Set<string>();
+  const imPrivateTraitNames = new Set<string>();
+  const imPrivTraitsWithOpEqKeys = new Set<string>();
+  const imPrivTraitsWithOpEqNames = new Set<string>();
+  for (const it of im.items as readonly TopDecl[]) {
+    if (
+      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") &&
+      it.vis === null &&
+      !bpNonBodyDecls.has(it.name)
+    ) {
+      imPrivateTypeKeys.add(declKeyOf(imModKey, it.name));
+      imPrivateTypeNames.add(it.name);
+    } else if (it.kind === "TraitDecl" && it.vis === null && !bpNonBodyDecls.has(it.name)) {
+      const tdk = declKeyOf(imModKey, it.name);
+      imPrivateTraitKeys.add(tdk);
+      imPrivateTraitNames.add(it.name);
+      imPrivateTypeKeys.add(tdk);
+      imPrivateTypeNames.add(it.name);
+      if (it.members.some((m) => m.kind === "FnDecl" && hasOpEqAttr(m))) {
+        imPrivTraitsWithOpEqKeys.add(tdk);
+        imPrivTraitsWithOpEqNames.add(it.name);
+      }
+    }
+  }
+  return {
+    bpNonBodyDecls,
+    imPrivateTypeKeys,
+    imPrivateTypeNames,
+    imPrivateTraitKeys,
+    imPrivateTraitNames,
+    imPrivTraitsWithOpEqKeys,
+    imPrivTraitsWithOpEqNames,
+  };
 }
 
 interface SelfAssocEntry {
@@ -572,9 +643,9 @@ function fnDiffs(
 }
 
 /** 递归检查类型表达式（先展开普通类型别名，私有别名本身不算私有类型）是否引用了 `.jn` 模块私有类型（决策 Q1=A 事项一豁免边界） */
-function typeMentionsPrivateDecl(
+export function typeMentionsPrivateDecl(
   t: TypeExpr,
-  aliases: AliasIndex,
+  aliases: Pick<AliasIndex, "byKey" | "byName">,
   privKeys: ReadonlySet<string>,
   privNames: ReadonlySet<string>,
   seen: ReadonlySet<string> = new Set(),
@@ -785,27 +856,43 @@ export function checkBlueprintPairing(
     }
   }
 
-  // 收集 .jn 模块内私有名义类型与私有 Trait（用于 Q8 + 决策 Q1=A 事项一豁免判定；私有 TypeAliasDecl 本身不算私有类型，须按展开结果判断）
-  const imModKey = moduleKeyOf(im);
-  const imPrivateTypeKeys = new Set<string>();
-  const imPrivateTypeNames = new Set<string>();
-  const imPrivateTraitKeys = new Set<string>();
-  const imPrivateTraitNames = new Set<string>();
-  for (const it of im.items as readonly TopDecl[]) {
-    if (
-      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") &&
-      it.vis === null &&
-      !bpNonBodyDecls.has(it.name)
-    ) {
-      imPrivateTypeKeys.add(declKeyOf(imModKey, it.name));
-      imPrivateTypeNames.add(it.name);
-    } else if (it.kind === "TraitDecl" && it.vis === null && !bpNonBodyDecls.has(it.name)) {
-      imPrivateTraitKeys.add(declKeyOf(imModKey, it.name));
-      imPrivateTraitNames.add(it.name);
-      imPrivateTypeKeys.add(declKeyOf(imModKey, it.name));
-      imPrivateTypeNames.add(it.name);
+  // 收集 .jn 模块内私有名义类型与私有 Trait（用于 Q8 + 决策 Q1=A 事项一 + 决策 Q5=A 豁免判定；私有 TypeAliasDecl 本身不算私有类型，须按展开结果判断）
+  const {
+    imPrivateTypeKeys,
+    imPrivateTypeNames,
+    imPrivateTraitKeys,
+    imPrivateTraitNames,
+    imPrivTraitsWithOpEqKeys,
+    imPrivTraitsWithOpEqNames,
+  } = collectImPrivateDecls(bp, im);
+
+  // 收集对外可见用户名义类型（struct/enum/error，不含内建基础类型与 .jn 私有类型），用于决策 Q5=A 的 @operator("==") 目标判定（核对补充 #2）
+  const outwardNominalKeys = new Set<string>();
+  const outwardNominalNames = new Set<string>();
+  for (const f of [bp, ...otherModules]) {
+    const fmk = moduleKeyOf(f);
+    for (const d of f.items as readonly TopDecl[]) {
+      if (
+        (d.kind === "StructDecl" || d.kind === "EnumDecl" || d.kind === "ErrorDecl") &&
+        (d.vis === "pub" || d.vis === "pkg") &&
+        !(d.attrs?.some((a) => a.name === "builtin") ?? false)
+      ) {
+        outwardNominalKeys.add(declKeyOf(fmk, d.name));
+        if (f === bp) outwardNominalNames.add(d.name);
+      }
     }
   }
+  const isOutwardNominalTarget = (it: ImplDecl): boolean => {
+    const rawTarget = it.forType ?? it.target;
+    if (typeMentionsPrivateDecl(rawTarget, aliases, imPrivateTypeKeys, imPrivateTypeNames)) return false;
+    const resolved = resolveImplTargetType(it, aliases.byKey, keyOf);
+    if (resolved.kind !== "TypeName") return false;
+    const rdk = resolved.declKey;
+    return (
+      (rdk !== undefined && outwardNominalKeys.has(rdk)) ||
+      (rdk === undefined && resolved.path.length === 1 && outwardNominalNames.has(resolved.path[0]!))
+    );
+  };
 
   for (const it of im.items as readonly TopDecl[]) {
     const kw = NON_BODY_LABELS[it.kind];
@@ -863,7 +950,9 @@ export function checkBlueprintPairing(
       const label = printType(it.forType ?? it.target);
       const bpConsts = bpImplConsts.get(key);
 
-      // Q8 + 决策 Q1=A 事项一（设计卡 FC-9）：对外 Trait 的 impl 仅写在 .jn 且目标类型与 Trait 实参均不含 .jn 私有类型时报 E0115
+      // Q8 + 决策 Q1=A 事项一 + 决策 Q5=A（设计卡 FC-9 / 核对补充 #2）：
+      // ① 对外 Trait 的 impl 仅写在 .jn 且目标类型与 Trait 实参均不含 .jn 私有类型时报 E0115；
+      // ② 含 2 参 @operator("==") 的 .jn 私有 Trait 对对外可见名义类型（不含内建基础类型如 i64 且不含 .jn 私有类型实参）实现时同报 E0115
       if (it.forType !== null && !bpCol.impls.has(key)) {
         const trDk = it.target.declKey;
         const trIsPrivate =
@@ -880,11 +969,25 @@ export function checkBlueprintPairing(
             message: `.jn 声明了未在 .jni 蓝图出现的对外 trait 实现 \`impl ${printType(it.target)} for ${label}\`（R05 §1 Q8 / 决策 Q1=A）`,
             fixRecipe: FIX_E0115,
           });
+        } else if (trIsPrivate && isOutwardNominalTarget(it)) {
+          const privTraitProvidesOpEq =
+            (trDk !== undefined && imPrivTraitsWithOpEqKeys.has(trDk)) ||
+            (trDk === undefined && it.target.path.length === 1 && imPrivTraitsWithOpEqNames.has(it.target.path[0]!)) ||
+            it.members.some((m) => m.kind === "FnDecl" && hasOpEqAttr(m));
+          if (privTraitProvidesOpEq) {
+            out.push({
+              code: E0115,
+              span: it.span,
+              message: `.jn 通过私有 trait \`${printType(it.target)}\` 对对外可见类型 \`${label}\` 提供了未在 .jni 蓝图声明的 \`@operator("==")\`（R05 §1 Q8 / 决策 Q5=A）`,
+              fixRecipe: FIX_E0115,
+            });
+          }
         }
       }
 
-      // Q8 析构钩子检查：固有 impl 展开别名后宿主为 .jni pub/pkg 类型时，fn drop（不论是否写 pub/pkg）须在 .jni 声明
+      // Q8 析构钩子与 @operator("==") 检查：固有 impl 展开别名后宿主为对外可见类型时，fn drop 与 2 参 @operator("==")（不论是否写 pub/pkg）须在 .jni 声明
       let isInherentOnBpPubPkgType = false;
+      let isInherentOnOutwardNominal = false;
       if (it.forType === null) {
         const resolvedHost = resolveImplTargetType(it, aliases.byKey, keyOf);
         if (resolvedHost.kind === "TypeName") {
@@ -893,6 +996,7 @@ export function checkBlueprintPairing(
             (hdk !== undefined && bpPubPkgTypeKeys.has(hdk)) ||
             (hdk === undefined && resolvedHost.path.length === 1 && bpPubPkgTypeNames.has(resolvedHost.path[0]!));
         }
+        isInherentOnOutwardNominal = isOutwardNominalTarget(it);
       }
 
       for (const m of it.members) {
@@ -902,6 +1006,14 @@ export function checkBlueprintPairing(
               code: E0115,
               span: m.span,
               message: `.jn 对蓝图对外可见类型 \`${label}\` 声明了未在 .jni 蓝图出现的析构钩子 \`fn drop\`（R05 §1 Q8）`,
+              fixRecipe: FIX_E0115,
+            });
+          } else if (isInherentOnOutwardNominal && hasOpEqAttr(m) && !bpFns.has(`${key}.${m.name}`)) {
+            // 决策 Q5=A（核对补充 #6）：仅对固有 impl 检查；配对 trait impl 覆写 trait 默认体方法已在 .jni 声明 impl 块，不报 E0115
+            out.push({
+              code: E0115,
+              span: m.span,
+              message: `.jn 对对外可见类型 \`${label}\` 声明了未在 .jni 蓝图出现的 \`@operator("==")\` 方法 \`fn ${m.name}\`（R05 §1 Q8 / 决策 Q5=A）`,
               fixRecipe: FIX_E0115,
             });
           } else if ((m.vis === "pub" || m.vis === "pkg") && !bpFns.has(`${key}.${m.name}`)) {
