@@ -4587,18 +4587,22 @@ fn f5(a: Box<Box<i64>>) -> bool
     const r = runVerify({ "nested_eq.jn": src }, "nested_eq.jn");
     assert.equal(r.status, 1, "含同头嵌套用户 == 聚合体必须整体返回 unsupported（退出码 1）");
     assert.equal(r.report?.status, "unsupported");
-    const fns = (r.report?.functions ?? []) as { readonly name: string; readonly status: string }[];
-    const errs = (r.report?.errors ?? []) as { readonly code: string; readonly span?: { readonly startLine: number } }[];
-    assert.ok(
-      errs.filter((e) => e.code === "FV_UNSUPPORTED_CONSTRUCT").length >= 4,
-      `f1..f4 须全部报 FV_UNSUPPORTED_CONSTRUCT，实得 errors=${JSON.stringify(errs)}`,
-    );
-    const f5 = fns.find((f) => f.name.endsWith(":f5") || f.name === "f5");
-    assert.ok(f5 !== undefined && f5.status === "verified", `f5（Box<Box<i64>> 无用户 ==）须证毕，实得 ${JSON.stringify(fns)}`);
+    const fns = (r.report?.functions ?? []) as {
+      readonly name: string;
+      readonly status: string;
+      readonly errors?: readonly { readonly code: string }[];
+    }[];
     for (const bad of ["f1", "f2", "f3", "f4"]) {
-      const hit = fns.find((f) => f.name.endsWith(`:${bad}`) || f.name === bad);
-      assert.ok(hit === undefined || hit.status !== "verified", `${bad} 绝不得被误证为 verified`);
+      const hit = fns.find((f) => f.name === bad);
+      assert.ok(hit !== undefined, `应包含函数 ${bad}`);
+      assert.equal(hit.status, "unsupported", `${bad} 必须报 unsupported，绝不得误证`);
+      assert.ok(
+        (hit.errors ?? []).some((e) => e.code === "FV_UNSUPPORTED_CONSTRUCT"),
+        `${bad} 须含 FV_UNSUPPORTED_CONSTRUCT，实得 ${JSON.stringify(hit.errors)}`,
+      );
     }
+    const f5 = fns.find((f) => f.name === "f5");
+    assert.ok(f5 !== undefined && f5.status === "verified", `f5（Box<Box<i64>> 无用户 ==）须证毕，实得 ${JSON.stringify(fns)}`);
   });
 
   console.log(
