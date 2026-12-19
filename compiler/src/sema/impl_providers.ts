@@ -809,8 +809,8 @@ export function settleImplProviders(
           continue;
         }
 
-        // ② 涵盖 τ 的固有方法（仅当 trait impl 未显式声明该方法时生效；P1 跨包 pkg/私有不算覆盖；P4 算符属性随 trait 声明 tm）
-        if (written === undefined && !isBuiltinDef && dr.status === "ok") {
+        // ② 涵盖 τ 的固有方法（impl 未写出函数体时依次回落 ② 固有 → ③ 默认体；无默认体的纯 .jni 声明桩已在 ① 收口不落入此处，保 H34/C09a 现状等 G-67；P1 跨包 pkg/私有不算覆盖；P4 算符属性随 trait 声明 tm）
+        if ((written === undefined || written.body === null) && !isBuiltinDef && dr.status === "ok") {
           const inhCands = okInherentsByMethod.get(tm.name) ?? [];
           let covHit: { readonly draft: DraftImplRecord; readonly fn: FnDecl; readonly theta: Map<string, TypeExpr> } | null = null;
           for (const cand of inhCands) {
@@ -1624,8 +1624,41 @@ function replaceSelfInTypeExpr(t: TypeExpr, selfType: TypeExpr | null): TypeExpr
       return { ...t, inner: replaceSelfInTypeExpr(t.inner, selfType) };
     case "TypeTuple":
       return { ...t, items: t.items.map((it) => replaceSelfInTypeExpr(it, selfType)) };
+    case "TypeArray":
+      return { ...t, elem: replaceSelfInTypeExpr(t.elem, selfType) };
     default:
       return t;
+  }
+}
+
+/**
+ * 含全部类型实参的稳定类型键序列化（供 `typeTreeContainsUserEq` 环检测去重）：
+ * 绝不截断为“类型头 + 实参个数”，确保 `Box<Box<K>>`、`Box<Box<K>?>`、`Opt<Opt<K>>`、`Box<(Box<K>, i64)>`
+ * 内外层键值互异，不跳过内层用户 `==` 检查。
+ */
+function serializeStableTypeKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>): string {
+  const e = expandAliasWithMap(t, aliases);
+  switch (e.kind) {
+    case "TypeName": {
+      const head = stableTypeHeadKey(e);
+      const args = lastTypeArgs(e);
+      if (args.length === 0) return head;
+      return `${head}<${args.map((a) => serializeStableTypeKey(a, aliases)).join(",")}>`;
+    }
+    case "TypeNullable":
+      return `${serializeStableTypeKey(e.inner, aliases)}?`;
+    case "TypeTuple":
+      return `(${e.items.map((x) => serializeStableTypeKey(x, aliases)).join(",")})`;
+    case "TypeArray":
+      return `[${e.len ?? "?"}]${serializeStableTypeKey(e.elem, aliases)}`;
+    case "TypeSlice":
+      return `${e.mutable ? "mut " : ""}[]${serializeStableTypeKey(e.elem, aliases)}`;
+    case "TypeRef":
+      return `${e.ctor}${e.params.length > 0 ? `(${e.params.join(",")})` : ""} ${serializeStableTypeKey(e.inner, aliases)}`;
+    case "TypeConstArg":
+      return `const:${e.expr.kind === "LiteralExpr" ? e.expr.value : e.expr.kind}`;
+    default:
+      return e.kind;
   }
 }
 
@@ -1650,6 +1683,10 @@ export function typeTreeContainsUserEq(
       if (isAutoDeriveBlocked(table, expanded, "Eq")) return true;
       return expanded.items.some((item) => typeTreeContainsUserEq(table, item, lookup, null, visiting));
 
+    case "TypeArray":
+      if (isAutoDeriveBlocked(table, expanded, "Eq")) return true;
+      return typeTreeContainsUserEq(table, expanded.elem, lookup, null, visiting);
+
     case "TypeName": {
       if (isAutoDeriveBlocked(table, expanded, "Eq")) return true;
       // 第 0 步核对补充 #4：执行入口若精确匹配到 reported 的 ==/Eq 条目，fv 同样判 unverified（不按整个类型头误伤无关实例）
@@ -1658,7 +1695,7 @@ export function typeTreeContainsUserEq(
       const eqCheck = selectImpl(table, expanded, "Eq", { view: "exec" });
       if (eqCheck.kind === "ok" || eqCheck.kind === "reported") return true;
 
-      const vKey = `${stableTypeHeadKey(expanded)}<${lastTypeArgs(expanded).length}>`;
+      const vKey = serializeStableTypeKey(expanded, table.runtime.typeAliases);
       if (visiting.has(vKey)) return false;
       visiting.add(vKey);
       try {

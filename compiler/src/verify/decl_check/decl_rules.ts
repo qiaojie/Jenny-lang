@@ -376,7 +376,9 @@ export function checkTraitImpl(
     const inherentCand = isBuiltinDefault
       ? undefined
       : (inherentProviderFor(idx, d, mem.name, implModKey) ?? undefined);
-    const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name) ?? inherentCand;
+    const ownWithBody = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name && m.body !== null);
+    const ownStub = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name);
+    const cand = ownWithBody ?? inherentCand ?? ownStub;
     if (cand === undefined && (delegated || mem.body !== null || isBuiltinDefault)) continue; // delegate 合成 / trait 默认体 / @builtin(builtin_default) 兜底：不强制覆盖
     if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!, idx)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);

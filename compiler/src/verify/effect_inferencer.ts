@@ -416,7 +416,8 @@ function collectNodes(pkg: LoadedPackage, sigma?: DropSigma | typeof NO_SIGMA): 
           pushMap(ctx.methods, mem.name, n);
           const opSym = extractOperatorSymbol(mem, isTraitImpl ? (traitDeclByKey.get(trait) ?? null) : null);
           const implEntry = entryForImplDecl(providerTable, it, modKey2);
-          if (implEntry?.status !== "reported") {
+          const slotKind = isTraitImpl && mem.body === null ? implEntry?.slots.get(mem.name)?.kind : undefined;
+          if (implEntry?.status !== "reported" && slotKind !== "inherent" && slotKind !== "default") {
             if (ownerType !== "") {
               pushMap(methodsByType, `${ownerType}.${mem.name}`, n);
               if (opSym !== null) pushMap(methodsByType, `${ownerType}.${opSym}`, n);

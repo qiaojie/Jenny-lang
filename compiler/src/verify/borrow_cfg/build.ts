@@ -1788,8 +1788,17 @@ export function buildBorrowCfg(
           implDecls.push({ d: item, owner, target, implTps, implId, modKey: implModKey });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           const selfAst = resolveImplTargetType(item, bctx.typeAliases);
+          const pEntry =
+            item.forType !== null && bctx.declIdx?.providerTable !== undefined
+              ? entryForImplDecl(bctx.declIdx.providerTable, item, implModKey)
+              : undefined;
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(bctx, m, owner, target, { implId, target, implTps, modKey: implModKey }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
+            if (m.kind !== "FnDecl") continue;
+            if (m.body === null && item.forType !== null) {
+              const pSlot = pEntry?.slots.get(m.name);
+              if (pSlot?.kind === "inherent" || pSlot?.kind === "default") continue;
+            }
+            registerSig(bctx, m, owner, target, { implId, target, implTps, modKey: implModKey }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
           }
           break;
         }

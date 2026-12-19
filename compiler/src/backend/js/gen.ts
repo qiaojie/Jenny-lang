@@ -2530,6 +2530,8 @@ export class JsGen {
       if (m.kind !== "FnDecl") continue;
       if (m.isIter) continue;
       if (m.body === null) {
+        const pSlotKind = pEntry?.slots.get(m.name)?.kind;
+        if (pSlotKind === "inherent" || pSlotKind === "default") continue;
         // 纯 .jni 外部蓝图方法无实现体时登记不可执行桩（记 unrunnable 而非 illtyped，与外部自由函数同口径）
         const hasImpl = (this.methods.get(owner)?.get(m.name)?.length ?? 0) > 0;
         if (!hasImpl) {

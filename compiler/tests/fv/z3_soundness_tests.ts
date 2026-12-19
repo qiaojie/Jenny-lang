@@ -4557,6 +4557,50 @@ fn bv_factor_inconclusive(a: u64, b: u64) -> u64
     assert.equal(rInc.status, 0, "vacuityStatus=inconclusive 不进 --deny-vacuous 阻断集，退出码应为 0");
   });
 
+  test("R2p 健全性锁：同头嵌套泛型聚合体（Box<Box<K>> / Box<Box<K>?> / Opt<Opt<K>> / Box<(Box<K>, i64)>）必报 FV_UNSUPPORTED_CONSTRUCT，Box<Box<i64>> 仍证毕", () => {
+    const src = `
+struct K { v: i64 }
+impl K { @operator("==") fn eq(self, o: K) -> bool { return false } }
+struct Box<T> { v: T }
+enum Opt<T> { None, Some(T) }
+@verify
+fn f1(a: Box<Box<K>>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f2(a: Box<Box<K>?>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f3(a: Opt<Opt<K>>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f4(a: Box<(Box<K>, i64)>) -> bool
+  ensures result == true
+{ return a == a }
+@verify
+fn f5(a: Box<Box<i64>>) -> bool
+  ensures result == true
+{ return a == a }
+`;
+    const r = runVerify({ "nested_eq.jn": src }, "nested_eq.jn");
+    assert.equal(r.status, 1, "含同头嵌套用户 == 聚合体必须整体返回 unsupported（退出码 1）");
+    assert.equal(r.report?.status, "unsupported");
+    const fns = (r.report?.functions ?? []) as { readonly name: string; readonly status: string }[];
+    const errs = (r.report?.errors ?? []) as { readonly code: string; readonly span?: { readonly startLine: number } }[];
+    assert.ok(
+      errs.filter((e) => e.code === "FV_UNSUPPORTED_CONSTRUCT").length >= 4,
+      `f1..f4 须全部报 FV_UNSUPPORTED_CONSTRUCT，实得 errors=${JSON.stringify(errs)}`,
+    );
+    const f5 = fns.find((f) => f.name.endsWith(":f5") || f.name === "f5");
+    assert.ok(f5 !== undefined && f5.status === "verified", `f5（Box<Box<i64>> 无用户 ==）须证毕，实得 ${JSON.stringify(fns)}`);
+    for (const bad of ["f1", "f2", "f3", "f4"]) {
+      const hit = fns.find((f) => f.name.endsWith(`:${bad}`) || f.name === bad);
+      assert.ok(hit === undefined || hit.status !== "verified", `${bad} 绝不得被误证为 verified`);
+    }
+  });
+
   console.log(
     `\n[FVM-2/3a/3b/4/5 Z3 健全性套件] 通过 ${passed}，失败 ${failed}；非线性乘除：目标 ${nonlinearStats.totalGoals}（证毕 ${nonlinearStats.verified}、证伪 ${nonlinearStats.falsified}、unknown ${nonlinearStats.unknown}，耗时 ${nonlinearStats.elapsedMs}ms）。`,
   );
