@@ -185,6 +185,8 @@
 | [**D525**](#d525) | 跨模块 `@verify` 函数调用配对依赖模块的 `pub fn` 时，`check` 零诊断，但 `jenny verify` 报 `FV_UNSUPPORTED_CONSTRUCT`“找不到被调函数的模块索引记录” | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 核对补充 #9 实测（`develop` 基线既有） | check_file.ts（`prepareCheckedCoreProgram` 对依赖重复 `runFrontendCore` 生成新 `FnDecl` 对象，与 `fv/call_graph.ts` `fnByDecl` 对象身份脱节） | 🟡 Minor | 开放 | 待排期 |
 | [**D526**](#d526) | 两个包各有同名 trait、各自的 `impl` 为同一类型绑定关联类型时，C99 报 `ASSOC_PROJ_UNRESOLVED` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核探针 `T22`、`T51`（基线既有） | C99 关联类型投影查找（据现象判断） | 🟡 Minor | 开放 | 待排期 |
 | [**D527**](#d527) | 空块 `impl G for W<i64> {}` 由泛型固有方法 `impl<T> W<T> { fn get(self) -> T }` 满足时，误报 `E0511` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核探针 `T31`、`T46`（基线既有） | verify/decl_check/decl_rules.ts（`sigCompat` 及其调用处） | 🟡 Minor | 开放 | 待排期（与 `D223`、`D518` 同函数） |
+| [**D528**](#d528) | 依赖包的类型没有自定义 `==` 时，下游经自己的 trait（默认体带 `@operator("==")`）给它盖章，依赖包内部的比较也改用下游的实现 | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V23`（基线既有） | 口径待定；backend/lower/mono.ts、runtime/jrt.ts 的 `==` 选择 | 🟡 Minor | 开放 | 建议并入 `T-20261219-front-r2a-post-provider-debt-design` |
+| [**D529**](#d529) | `impl Eq for W<K>` 写在依赖包的另一个模块、下游未导入该模块时，下游比较 `W<i64>` 不报 `E0339` | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核探针 `V05`（基线既有） | verify/decl_check/decl_index.ts（显式 `Eq` 类型头的收集范围） | 🟡 Minor | 开放 | 建议并入 `T-20261219-front-r2a-post-provider-debt-design` |
 
 ## 条目详情
 
@@ -2641,6 +2643,32 @@
 - **修法 / 关闭条件**：比较前按目标匹配结果代入固有 `impl` 的类型形参；`T31`、`T46` 双端通过、代入后仍不符的反例报 `E0511` 后关闭
 - **状态轨迹**：
   - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核发现，基线既有，与该单根因独立）
+
+### D528
+
+> **下游经自己的 trait 给依赖包类型加 `==`，会改变依赖包内部的比较结果**
+
+- **来源**：[`2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md`](../tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md) 探针 `V23`，merge-base `aab29a0a` 基线副本同样复现
+- **归属**：`backend/lower/mono.ts` 与 `runtime/jrt.ts` 按类型选择 `==`，不区分来源包（据现象判断，未试改）
+- **运行违例**：否（只见值错误，双端一致）
+- **现象**：依赖包有 `pub struct P`，没有自定义 `==`，内部函数按逐字段比较。下游写 `trait My { @operator("==") fn my(self, o: Self) -> bool { return true } }` 和 `impl My for P {}`，`check` 零诊断，依赖包内部的比较也变成恒真。直接写 `impl Eq for P` 会报 `E0513`，经自己的 trait 则绕过。`R03 §1.2` 写明全程序至多一个 `==` 提供者，与此写法不符
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=V23 --verbose`
+- **修法 / 关闭条件**：先定口径：禁止下游经 trait 给外部类型提供 `==`，或允许但只在下游生效；定后 `V23` 按口径更新期望并符合
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现，基线既有）
+
+### D529
+
+> **显式 `Eq` 写在下游没有导入的模块时，`IT-8` 漏拒绝**
+
+- **来源**：[`2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md`](../tests/2026-12-19_front_r2a_canonical_module_q5_q8_acceptance_rework.md) 探针 `V05`，merge-base `aab29a0a` 基线副本同样复现
+- **归属**：`verify/decl_check/decl_index.ts` 只从入口可达的文件收集显式 `Eq` 类型头（据 `V05` 与 `V06` 的差别判断，未试改）
+- **运行违例**：否（漏拒绝；双端按逐字段比较执行，结果正确）
+- **现象**：依赖包 `bx.jni` 有 `pub struct W<T>`，`c3.jn` 写 `impl Eq for bx.W<K>`（`K` 私有）。下游只导入 `bx` 时比较 `W<i64>` 零诊断；同时导入 `c3` 则报 `E0339`（`V06`）。`R03 §1.5 IT-8` 要求 `W` 的全部实例都不再自动合成 `Eq`
+- **复现**：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=V05 --verbose`
+- **修法 / 关闭条件**：显式 `Eq` 的存在性按类型所在包汇总，不依赖下游导入哪些模块；`V05` 报 `E0339` 后关闭
+- **状态轨迹**：
+  - 开放（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 复核发现，基线既有）
 
 ## 临时措施
 
