@@ -99,7 +99,7 @@ flowchart TD
 | :--- | ---: | :--- | :--- |
 | [`codes.ts`](../../compiler/src/verify/decl_check/codes.ts) | 241 | 诊断码常量与封闭修复建议表 `FIX` / `FixCode` | `FIX` (`:156`) |
 | [`type_utils.ts`](../../compiler/src/verify/decl_check/type_utils.ts) | 457 | 类型辅助、标量/内建宿主表、`keyOf` | `substSelf` (`:171`)、`nullableInner` (`:242`)、`coreToTypeExpr` (`:265`)、`keyOf` (`:328`) |
-| [`impl_pat.ts`](../../compiler/src/verify/decl_check/impl_pat.ts) | 334 | `impl` 目标模式与不相交特化匹配（`Ref-5b` 计划下沉至 `sema/`） | `patOfType` (`:87`)、`serPat` (`:164`)、`matchPat` (`:180`)、`unifyPat` (`:256`)、`implIdOf` (`:305`) |
+| [`impl_pat.ts`](../../compiler/src/sema/impl_pat.ts) | 334 | `impl` 目标模式与不相交特化匹配（`R2p` 已下沉至 `sema/`） | `patOfType` (`:87`)、`serPat` (`:164`)、`matchPat` (`:180`)、`unifyPat` (`:256`)、`implIdOf` (`:305`) |
 | [`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) | 765 | 按 `DeclKey` 唯一名建表 `buildIndex` 与 `impl` 提供者选择 | `buildIndex` (`:102`)、`pickProvider` (`:511`)、`traitImplMatch` (`:570`)、`inherentProviderFor` (`:716`) |
 | [`context.ts`](../../compiler/src/verify/decl_check/context.ts) | 717 | `DeclCheckCtx` 构造、唯一效应写入 `effect`、诊断与名字查询 | `createDeclCheckCtx` (`:93`)、`effect` (`:268`)、`diag` (`:273`)、`resolveTypeName` (`:496`) |
 | [`ctfe.ts`](../../compiler/src/verify/decl_check/ctfe.ts) | 828 | 别名环检测、CTFE 常量求值（`Ref-1d` 收敛 `D412` + `D419`）、唯一规范化 `normalizeTy` 与提交写入 `commitTy` | `evalConstVal` (`:105`)、`normalizeTy` (`:486`)、`commitTy` (`:620`)、`showType` (`:664`)、`checkAliasCycles` (`:722`) |

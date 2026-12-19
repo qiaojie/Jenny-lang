@@ -118,3 +118,27 @@
 - **说明：** 继续跑
 - **拍板人与时间：** human，2026-12-19 21:17:13 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/decisions/T-20261219-front-r2p-impl-provider-table_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方与日期**：`agy-code`，2026-12-19
+- **代码提交**：`18e0e0f50` → `0973efd90` → `8139e676f` → `d6344420d` → `08965a990`（`verify` 入账代码提交）；后续文档/台账收口仅改 `docs/`（零代码变更，供 PREFLIGHT 直接复用 `verify` 实测）
+- **核心交付（全部为根本解决，零临时补丁）**：
+  1. **规范与真值源同批落地（P1–P4）**：更新 `R03`、`R05`、`R15`、`R17`（手写正文），`diag-check`（163 码 / 29 别名 / 29 panic 名）与 `builtin-check`（64 类 / 4 错误 / 50 常量 / 714 方法）零漂移；
+  2. **统一只读表 `ImplProviderTable` 单次结算**：`impl_pat.ts` 直迁至 `src/sema/impl_pat.ts`，删除 `src/sema/user_eq.ts`、`core/ast.ts` 覆盖函数与 `hiddenExplicit*DeclKeys`、`type_subst.ts#buildAssocTypeIndex`、`const_eval.ts` 自建 `explicitEqTypes`；新建 `src/sema/impl_providers.ts` 作为 `inherentMethodCoversTraitImpl`/`inherentImplCoversTraitImpl` 唯一私有定义点，按 `targetPtrBytes: 4 | 8` 独立结算并缓存于 `LoadedPackage.implProviderTables`；
+  3. **五层消费同批切换**：检查器与蓝图（层 1）、效果/借用/GC（层 2）、C99 降级与发射（层 3）、`jrt` JS 生成与运行时（层 4，彻底退役 `coverInh bridge` 改为真实转发函数，关联类型绑定统一 `traitDeclKey`）、`fv` 形式化验证（层 5）全量改读 `ImplProviderTable` 与 `CallInst.providerFn`；
+  4. **`E43` 守卫升级**：登记 `sema/impl_pat.ts` 与 `sema/impl_providers.ts`，退役 `BACKEND_JS_WHITELIST` 第 2 项（现余 1 项），新增第 10 条 TS AST 守卫锁死覆盖函数单点（52/52 自检通过）；
+  5. **11 项台账待验收更新**：`docs/ledger/compiler.md`（`D190`、`D477`、`D478`、`D521`、`D522`、`D526`、`D528`、`D529`、`D530`、`D531`）与 `docs/ledger/spec_gap_ledger.md`（`G-66`）均已推进至待独立验收，不删改历史轨迹。
+- **提交态实测验证（基准提交 `08965a990`）**：
+  - `node tools/orchestrator.ts verify`：**通过（已由主控入账，耗时 1030.1s）**
+    - `preflight`：通过；`impact_scan`：**PASS**（唯一变化 `fv_h2/app/h2.jn`，预测外 0 处）；
+    - `patch_census`（vs `develop`）：`S=108 F=45 T=7 R=212(-1) W=171(-2) K=41(+1) G=13`；
+    - `regress.ts`：**52 / 52 全通过**（E16 `spec_corpus` 3672 条：run 3650/3650、gap 18、known 4，新增 9 条 P1–P4 语料；E43 52/52 0 违规；E49 28/28；E50 clang 91+4 + GCC 通过；E51 30/30；E52 75/75）；
+    - `regress.ts --catalog`：**一致**（314/314）；
+  - 新种子 Fuzz（批次表 `docs/orchestrator/batches/B-20261219-front-r2p-impl-provider-table/fuzz_seeds.json`，种子 `190116000`）：`fuzz.ts --n 3000 --seed 190116000 --show 0` → **0 健全性缺陷（0 内存 / 0 类型）、0 审计缺陷、0 R5b 不可达**（接受 290 / 拒绝 1714 / 累计 515371 步）；
+  - 专项探针与常驻单测：`impl_provider_table_tests.ts` **7/7**、`canonical_module_tests.ts` **34/34**、`2026-12-19_impl_provider_table_probes/cases.jnp` **50/50（0 不符）**、`fv_h2/app/h2.jn` 报 `E0513`、`2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/cases.jnp` **328/328（0 不符）**；`formal_check.ts` X1–X6 全通过；
+  - G4 撤回变异（`git archive 08965a990` 独立导出副本）：**12 / 12 击杀**（P1、P2、P3、P4、`D522`、执行侧 `reported`、`D529` `autoDeriveBlocked`、以及检查器 / 效果借用GC / C99 / `jrt` / `fv` 五层逐层变异）。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261219-front-r2p-impl-provider-table.md`](../log/tasks/T-20261219-front-r2p-impl-provider-table.md) §6。

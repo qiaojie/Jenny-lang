@@ -19,7 +19,7 @@
 | [**G-63**](#g-63) | 泛型可空目标 `impl<T: Tr> Tr for T?`：`R03 §1.5 IT-1(d)` 只禁裸形参 `T`，未提 `T?`；编译器把内层为裸形参的 `T?` 按裸形参报 `E0516`，而 `E0516` 修复建议又把“可空”列为合法目标。规范未表态是否开放把用户 trait 提升到可空类型 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q04`（`ledger_seq.ts alloc G 2` 领号） | 规范-编译器口径差 / 表达力缺口 | R03 §1.5 IT-1 / IT-2 / IT-4、R15（`E0516` 文案） | 已拍板 | 2026-12-12 拍板选 **A**（开放，限内层为单个形参）；前置 `G-64` 落地与 `D455`/`D456` 修复，排在 `std.json`（S2c）之前 |
 | [**G-64**](#g-64) | 嵌套可空 `(T?)?` 的语义未定义：检查器接受；`jrt` 把 `some(null)` 与 `null` 合成一层；C99 编译失败（`opt_opt_i64` 与 `opt_i64` 赋值不兼容） | `T-20261211-metaprog-proposals-review` 评审探针 `p01`/`p01b`/`p02`/`p02b`（`ledger_seq.ts alloc G 2` 领号） | 规范缺口（类型系统）+ 双后端不一致 | R02 §6、R14（`TypeExpr` 可空后缀）、R15 | 已拍板 | 2026-12-12 拍板选 **B**（允许嵌套且不合并：`some(null) != null`，源码仍不接受裸 `T??`）；同批改 `R02 §6` 与 `jrt`/C99 双后端，排在 `G-63` 与 S2a/S2c 前 |
 | [**G-65**](#g-65) | `R19` `spin.target_arch` / `spin.target_os` 封闭值集（`{"x86_64","aarch64","riscv64","wasm32"}` 与 `{"linux","macos","windows","wasi","freestanding"}`）未覆盖真 32 位 x86（`i686` / `x86`）、32 位 ARM（`armv7` / `arm`）及 `freebsd` 等目标，现行 `--target=i686-pc-windows-msvc` 等 32 位构建在求值 `spin.target_arch` 时只能失败关闭 | `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨平台目标封闭值集） | R19 §3（`P-30 §3.2.1`） | 已验收 | `T-20261213-s3-spin-3-const-fn-eval-g65` 已同批回填 `R19 §3`、`target_config.ts`、`jenny_cli.ts` 与 `spin_if_tests.ts`，自检通过，待独立验收 |
-| [**G-66**](#g-66) | 跨包场景下依赖包中 `pkg` 可见性的固有方法是否充当另一包 `trait impl` 的提供者：Q3 = A 仅裁定“模块私有固有方法”跨包不算提供者，未涉及 `pkg`；2026-12-19 用户拍板选 **A**（跨包不算提供者） | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨包可见性与方法提供者次序） | R03 §1.5 `IT-4`、R05 §1 | 已拍板 | 2026-12-19 用户拍板选 **A**（跨包 `pkg` 固有方法与模块私有方法一致，不充当另一包 `trait impl` 提供者），已排入 `T-20261219-front-r2p-impl-provider-table` |
+| [**G-66**](#g-66) | 跨包场景下依赖包中 `pkg` 可见性的固有方法是否充当另一包 `trait impl` 的提供者：Q3 = A 仅裁定“模块私有固有方法”跨包不算提供者，未涉及 `pkg`；2026-12-19 用户拍板选 **A**（跨包不算提供者） | `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨包可见性与方法提供者次序） | R03 §1.5 `IT-4`、R05 §1 | 已回填 | `T-20261219-front-r2p-impl-provider-table` 已同批回填 `R03 §1.5 IT-4` 与 `ImplProviderTable`，自检通过，待独立验收 |
 
 ## 条目详情
 
@@ -161,6 +161,7 @@
   - **待裁定**（2026-12-18 `agy-code` 按 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 第 0 步核对补充 #3 领号登记，不阻塞本单）
   - **待裁定（补充证据）**：现状下依赖包的 `pkg` 方法签名不同会让下游报 `E0511`（`GA3`），签名相同会替换下游默认体（`GA2`）；`library/`、`benchmarks/` 没有 `impl` 内的 `pkg fn`。建议选 A，见[设计](../plan/2026-12-19_impl_provider_table_design.md) §1 P1（2026-12-19 `claude-code`，`T-20261219-front-r2a-post-provider-debt-design`）
   - **已拍板（选 A）**：2026-12-19 用户拍板 P1 = **A**——跨包 `pkg` 固有方法与模块私有固有方法一致，均不充当另一包 `trait impl` 的提供者；同步更新 `R03 §1.5 IT-4` 并排入 `T-20261219-front-r2p-impl-provider-table` 落地（`agy-design`）
+  - → **已回填，待独立验收**（2026-12-19 `agy-code`，`T-20261219-front-r2p-impl-provider-table`，提交 `08965a990`）：已更新 `R03 §1.5 IT-4` 并在 `compiler/src/sema/impl_providers.ts#inherentMethodCoversTraitImpl` 中收口 `pkg` 仅限同包充当 trait `impl` 提供者；新增语料 `E0511-P5`、更新 `canonical_module_tests.ts` #26 与探针 `GA2`/`GA3`/`GA8a` 全通过（`GA8b`/`GA1`/`GA7`/`GA9` 直接调用侧仍归 `D76`）。
 
 ## 不入台账的已裁定项
 
