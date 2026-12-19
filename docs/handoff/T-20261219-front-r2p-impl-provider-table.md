@@ -93,3 +93,19 @@
 8. 更新 [`docs/ledger/compiler.md`](../ledger/compiler.md) 与 [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 中本单承接条目为 `待验收`；
 9. `node tools/preflight.ts --task T-20261219-front-r2p-impl-provider-table --base develop` 退出码 `0`；
 10. 补全任务日志与本交接单末尾 `## 完成情况汇总`。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-19）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【答复确认项 1：同意】E0115 / P2 E0513 命中的条目标 reported、不写 autoDeriveBlocked。依据：sema/check.ts 对 pkg.modules 全部模块上报 pairDiagnostics 与 checkOrphanImpls，我用临时探针确认依赖包中未被导入的模块报的 E0115 也会在下游入口检查时带出，所以不会变成静默放行。前提是这两类诊断继续按整包上报，不得收窄到导入闭包。
+- 【答复确认项 2：同意，按设计文档 §1 P1 依据裁断】交接单 §5 的豁免只列 GA1/GA7/GA9，但设计文档写明 GA8 只靠 P1=A 不会变。更新 cases.jnp 时把 GA8 拆成两格：泛型侧 g(P,P)==7 期望 ok；直接 P+P 归 known:D76。不得把整格 GA8 标成 known，否则泛型侧失去锁定。我在临时副本只改 P1 一行实测：GA2（g 得 42、直接调用得 5）、GA8 泛型侧得 7、直接侧得 5，jrt 与 C99 均通过。
+- 【答复确认项 3：同意】impl_pat.ts 与 user_eq.ts 直迁、不留转发壳，fv/unit_tests.ts 第 13 项与 typed_core_tests.ts:61 同步更新。但设计卡 §1.2 的导入清单有误：decl_check 下的 context、member_access、patterns 并不导入 impl_pat；漏列了 synth.ts、post_inst.ts、solver.ts、ctfe.ts。以 grep 'impl_pat' 的实际结果为准改全，日志更正清单。
+- 【reported 条目的执行侧口径，必须补】设计卡 §2.2 第 5 点写执行入口只返回 status=ok 的条目，与 FC-1“执行侧命中 reported 即失败关闭”矛盾：条目被过滤掉又不写 autoDeriveBlocked，后端和 fv 会静默落回自动合成或默认体。要求 selectImpl / selectOperator / providerOf 的执行入口能识别 reported 并返回可区分的结果，由调用方抛错；fv 同样判 unverified。只在目标模式真正匹配该条目时失败关闭，不按整个类型头中止：基线上依赖的未导入模块有语法错误、其中写了 impl Eq for W<K> 时，下游比较 W<i64> 是零诊断且双端通过，这一点不得回退。补正反两条常驻用例。
+- 【reported 不得引出新的级联】基线对 malformed 的 impl Eq 也登记 explicitEq（user_eq.ts#collectUserEqHeadsFromProviders 注释写明）。改为不登记后，Hash/Ord 的成对检查（decl_rules.ts 的 explicitEqFor）等处须能查到 reported 条目，不因它追加基线没有的 E0511 / E0515 / E0339。用“坏头 Eq + Hash”和“仅写在 .jn 的 Eq + .jni 的 Ord”两例与基线对照，诊断只许减少、不许新增。
+- 【P2 边界】按拍板文字，P2 拦的是“下游经自己的 trait 给外部类型或内建类型提供 ==”。(a) 外部类型有不带 @operator 的 pub 固有 eq、下游空块盖章带 == 的 trait 时，按 P4 该 impl 提供了 ==，属于 P2，报 E0513。(b) 外部类型自己已有 pub 固有 @operator("==")、下游同名 trait 空块由它满足时，提供者仍是原来那一个，没有新增 ==；基线零诊断且双端通过，必须保持接受，不能因 slot.op 为 == 就报 E0513。(c) trait 属依赖、类型属本包时不受影响。三例都进常驻回归。若实施中认为 (b) 也应拒绝，用 NEED_HUMAN 停下，不自行扩大报错。checkOrphanImpls 与 decl_rules.ts 对同一 impl 只报一条 E0513。
+- 【规范同步漏两处】P2 落地后，R17 §1 第 3 条“用户包允许为任何内建类型实现本包自定义的 trait”和 R05 两层对照表“孤儿规则与 impl 约束”行的“允许为任何内建类型实现本包自定义 Trait”与新规则冲突，须同批补上“2 参 @operator("==") 除外，报 E0513，见 R03 §1.2”。只补例外说明，不增加其他限制；R17 只改手写正文，不动 builtin-sync 回填区。同时更新 package.ts 的 FIX_E0513 与 blueprint_signature.ts 的 E0115 文案，并按 spec_change_sop 在 spec_corpus 和 regression_catalog 补 P1–P4 正反例。
+- 【关联类型旧索引必须写明退役】buildAssocTypeIndex 现有 4 个调用方：decl_index.ts:423、lower/index.ts:502、c99/context.ts:910、js/gen.ts:812，检查器另有 decl_index 的 assocCands；设计卡的删除清单没有列它们。要求四处改由 ImplProviderTable.assoc 提供数据，旧的独立扫描删除；assocCands 一并改读表，或在日志写明保留理由。type_subst.ts 的归约函数不能反向导入 impl_providers.ts，须经 AssocReduceContext 注入，保持设计卡画的单向依赖。查询须保留现有的多跳投影、超 trait 过滤、isize/usize 双桶与“具体特化优先”行为。若实施中发现需要深改 C99 的 assoc_proj，按交接单 §3 第 4 项报 NEED_HUMAN(SCOPE_CHANGE)。
+- 【结算入参与求值顺序】matchPat 依赖目标字长和常量求值，设计卡的 settlePackageImplProviders(pkg) 没有写字长来源：须使用与本次检查相同的 effectivePtrBytes，32 位与 64 位各自结算，补一条 isize/usize 目标的 32/64 位对照。常量求值要读表、结算又要常量求值，存在先后循环：结算阶段的求值回调若遇到依赖用户 == 的长度表达式，须失败关闭，不得按结构相等求值。
+- 【触点矩阵补全】按设计卡自己给的 CallInst 检索命令，命中但未进 §2.4 矩阵的文件有 emit_call.ts、emit_decl.ts、js/gen.ts、mono.ts、effect_inferencer.ts、sema/check.ts（collectInst / instAt 把算符实例交给效果推导）和 impl_pat.ts；NON_CHILD_KEYS 的大量只读命中文件也未逐一说明。另外 buildConstIntIndex 的调用方 fv/vir_lower.ts:2897、c99/context.ts:911，以及 d494、p1a_lower、canonical_module 三处测试的直接调用都要随签名改动处理，不得留下“不传表就当作没有用户 ==”的静默缺省。编码前在日志补齐“改 / 不改，因为…”。
+- 【撤回变异加刀】设计卡计划的 4 刀之外再加 4 刀：撤回 P3 的 E0115；撤回 D522 的“无体方法不算 own”；执行入口忽略 reported；autoDeriveBlocked 只收已导入模块（D529）。第 ④ 刀“消费层改回自行推算”须在检查器、效果/借用/GC、C99、jrt、fv 五层各做一次，不能只抽一层，以对应交接单 §5 第 3 条的“任一消费层”。
