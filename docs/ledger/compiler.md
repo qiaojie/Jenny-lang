@@ -933,6 +933,7 @@
   - → 复核：大部分已修，有残留，不关闭（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 复核，报告 [`rework3`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework3.md)）：`h02`、`h02b` 与 `X01` 双端正确；但依赖包写私有 `@operator("==")` 时，下游直接比较在 C99 上仍取到它（`T47`），比较外层结构体时 `jrt` 也取到它（`T15`）。只见到值错误。复现：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=T15,T47`
   - → **返工 4 清除跨包私有 `==` 残留，已修待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：`mono.ts` 向 `recordDerivedTrait` 透传 `callerModKey` 并将模块私有固有算符隔离至 `|priv|<modKey>` 槽不污染 `baseOpKey`，`c99/emit_decl.ts` 的 `tryFindMonoOperator`/`ensureEqFn` 按调用方模块键过滤跨包私有 `==`，`runtime/jrt.ts#eq` 与 `builtin("eq")` 透传 `recHint` 至外层结构/枚举/视图/元组字段递归；`T47`/`T15` 及同程序内外并存双端通过并锁入 `canonical_module_tests.ts` #30，导出副本撤回变异 `M-Eq-Mono`/`M-Eq-Jrt` 击杀，关闭与严重等级留待独立验收与用户定）
   - → 复核：点名格已修，但修法引入回退，不关闭（2026-12-19 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 复核，报告 [`rework4`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework4.md)）：`T15`、`T47` 双端通过；但类型自己的私有 `==` 经别的包的 `T: Eq` 泛型比较时不再生效（`U42`、`U43` 零诊断后 `jrt` 报 `illtyped`，基线正确），两个包都比较同一外层类型时 C99 串值（`U31`、`U33`）。私有 `==` 跨包是否有效待用户裁定。复现：`node docs/tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_probes/run_probes.mjs compiler --only=U`
+  - → **返工 5 按决策 Q5 = A 做减法并彻底消除 H3/H4，已修待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：对外可见名义类型的 2 参 `@operator("==")`（固有 `impl` 与 `.jn` 私有 Trait 两路径）与 `impl Eq` 同等纳入 Q8 `E0115` 并同步 `R03`/`R05`/`R15`；删除 `mono.ts`/`c99/emit_decl.ts`/`runtime/jrt.ts` 对 `==` 与派生 `Eq` 的按调用方包过滤及 `::pkg@` 缓存拆分，完整保留普通方法与非 `==` 算符的 Q3 = A 语义；`U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47` 7 格 H3 双端全通，`T15`/`T47`/`U01`–`U04`/`U08`/`U29`/`U31`–`U36`/`U44`–`U46`/`U48`/`U50`/`U51` 共 20 格按 Q5 = A 精准报 `E0115`（`U44`/`U46` 报 `E0115,E0339`），锁入 `canonical_module_tests.ts` #30/#33，导出副本 7/7 撤回变异击杀；关闭留待独立验收）
 
 ### D351
 
@@ -2441,6 +2442,7 @@
   - → **返工 2 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 提交 `0c9b09e0`：落地不变量 A/B 与 G1～G3 结构方案后重放 D495 141 格探针仍 0 不符，导出副本撤回变异 `Y8` 击杀）
   - → **返工 3 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1`：Q3 = A 单一提供者判定与双后端按已解析 `impl` 派发落地后，重放 D495 141 格探针仍 0 不符，主控 `verify` 52/52 全绿）
   - → **返工 4 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：主控 `verify` 52/52 全绿，重放 D495 141 格探针仍 0 不符）
+  - → **返工 5 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：主控 `verify` 52/52 全绿，重放 D495 141 格探针仍 0 不符）
 
 ### D514
 
@@ -2474,6 +2476,7 @@
   - → **返工 2 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 提交 `0c9b09e0`：重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿，原始 `V8`/`V9`/`V11`/`V12` 保持符合）
   - → **返工 3 架构重验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1`：重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿，主控 `verify` 52/52 全绿）
   - → **返工 4 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：主控 `verify` 52/52 全绿，重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿）
+  - → **返工 5 复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：主控 `verify` 52/52 全绿，重放 D495 141 格与 `canonical_module_tests.ts` #4 全绿）
 
 ### D516
 
@@ -2598,6 +2601,7 @@
   - → 本条现象已核对修复，暂不关闭（2026-12-18 `claude-acceptance` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 2 复核，报告 [`rework2`](../tests/2026-12-18_front_r2a_canonical_module_q5_q8_acceptance_rework2.md)）：`K04`、`N03` 与 `R07`、`R09`、`R50`、`R51`、跨包 `X05` 都报 `E0339`；但同一改动引入健全性缺陷 H1（检查器看不到私有方法，后端仍按名派发到它），整单未通过
   - → **返工 3 消除 H1 并复验通过，待独立验收**（2026-12-18 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 3 提交 `f0d9f4cb1`：在保持 `K04`/`N03`/`R07`/`R09`/`R50`/`R51`/`X05` 全部报 `E0339` 且 `W<u8>.hid()` 不扩大可见范围的前提下，落地 Q3 = A 单一提供者判定与双后端按 `impl` 派发彻底消除 H1；主控 `verify` 52/52 全绿，跨包 5/5 + 200 格 199/200 除预期 `R04` 外 0 不符）
   - → **返工 4 消除 H2 并复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 4 提交 `41bfac0a3`：放开 `samePkgInherentFilesFor` 至非本模块有包全集彻底消除 H2 同时不破 `K04`/`N03`/`X05` 报 `E0339`；主控 `verify` 52/52 全绿，241 格 + 跨包 5 格全部 0 不符）
+  - → **返工 5 落地 Q5 = A 与 `R03 IT-8` 修复并复验通过，待独立验收**（2026-12-19 `agy-code` 于 `T-20261218-front-r2a-canonical-module-q5-q8` 返工 5 提交 `1b11f0ee5`：保持 `K04`/`N03`/`X05` 报 `E0339` 不退化，同步为 `externalView` 仅收 Q8 豁免目标的 `hiddenExplicitEqDeclKeys`/`hiddenExplicitDebugDeclKeys` 修复 `W<K>` 下游 `R03 IT-8` 回退；主控 `verify` 52/52 全绿，291 格中除 Q5 = A 预期 20 格外 271 格 0 不符，跨包 5/5 全通）
 
 ### D525
 

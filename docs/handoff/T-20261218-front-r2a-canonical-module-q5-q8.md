@@ -360,3 +360,23 @@ Wave 1（`R0` / `R1-1` / `R1-2`）已完成 `R05 §1` 规范收紧（Q1–Q4、Q
 - 【IT-8 用例补充】#34 除 `impl Eq for W<K>`、`==` 变体、别名、双依赖同名外，再补两例：`.jn` 私有 trait 含 `==` 对 `W<K>` 实现；同包另一模块比较 `W<i64>`。两例都应报 `E0339`。另确认 `W<K>` 自己的 `==` 在依赖包内仍可用，并双端通过。
 - 【减法收尾自查】`==` 不再写 `|priv|` 槽后，`emit_decl.ts#tryFindMonoOperator` 中 `opCall` 精确键查不到的情形也要能回落到 `baseOpKey`；`mono.ts` 登记的键与 C99 读取的键须逐一对应，并在日志列表说明。再加一个同包例：无蓝图的模块给同包对外类型写私有 `==`，由另一模块比较。该例现状双端通过，减法后不得退化。
 - 【影响面预测】同意不新增条目。本次扫描 `library`、`compiler`、`docs`、`benchmarks`、`formal` 共 1605 对配对文件，`.jn` 单侧写 `==` 的仅 `E0801-N14`、`E0801-P4`，目标都是 `.jn` 私有类型，应保持不变。请把扫描目录的口径补进日志（卡中只写了 `library` 和 `spec_corpus`），编码后以主控 `impact_scan` 为准。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-19
+- **返工 5 代码最终提交：** `1b11f0ee5`（完整设计、键对照表、核对补充 #1～#10 逐项核对与实测记录见 [`docs/log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md`](../log/tasks/T-20261218-front-r2a-canonical-module-q5-q8.md) §17～§18）
+- **核心改动（全部根本解决，无临时补丁）：**
+  1. **决策 Q5 = A：`@operator("==")` 纳入 Q8 `E0115` 并同步三卷规范**：`compiler/src/frontend/blueprint_signature.ts` 复用 `core/operator_attr.ownOperatorOf`，对配对模块中对外可见用户名义类型的 2 参 `@operator("==")`（固有 `impl` 与 `.jn` 私有 Trait 两条路径）未在 `.jni` 声明时报 `E0115`；目标含 `.jn` 私有类型与内建目标（如 `i64`）豁免，配对 trait `impl` 覆写 trait 已声明默认体方法不误报；同步更新 `R03 §1.2`、`R05 §1`（含原句直接加例外消矛盾）与 `R15` `E0115` 行。
+  2. **做减法消除 H3/H4（保留普通方法与非 `==` 算符 Q3 = A 语义）**：删除 `mono.ts`（`recordDerivedTrait` `callerModKey` 参数与 `==` 过滤/`|priv|` 隔离）、`c99/emit_decl.ts`（`ensureEqFn` `::pkg@` 按包拆分缓存）与 `runtime/jrt.ts`（`eq` 的 `recHint` 及 `==#2` 调用方 `modKey` 过滤与 `builtin("eq")` `hint` 透传）；`U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47` 7 格 H3 双端全通。
+  3. **修复 `R03 IT-8`（`W<K>` 显式 `Eq` 与 `Debug`）同类回退**：在 `develop` 基线导出副本实测确认 `impl Debug for W<K>` 报 `E0515`（本单返工前为 0 诊断），属同类回退；在 `core/ast.ts`、`canonical_merge.ts`（仅收集 Q8 豁免目标，共用 `typeMentionsPrivateDecl`，不收已报 `E0115` 项）、`decl_index.ts` 与 `const_eval.ts` 中通过 `externalView.hiddenExplicitEqDeclKeys`/`hiddenExplicitDebugDeclKeys` 单源恢复下游 `E0339`/`E0515` 与编译期 `const_eval` 拒绝。
+  4. **常驻回归锁与台账更新**：`compiler/tests/sema/canonical_module_tests.ts` 扩至 **34 / 34**（更新 #30 补蓝图版双端正例与无蓝图同包私有 `==` 正例；新增 #33 锁 H3 7 格与 Q8 路径 A/B/`i64`/配对默认体覆写边界；新增 #34 锁 `R03 IT-8` 7 子场景含 `const_eval` 与 `Debug`）；`docs/ledger/compiler.md` 为 `D350`/`D513`/`D515`/`D524` 追加返工 5 轨迹（关闭留待独立验收）。
+- **提交态实测结果（基于代码最终提交 `1b11f0ee5`）：**
+  - `node tools/orchestrator.ts verify`：✅ **通过**（提交 `1b11f0ee`，耗时 `1141.3s`，已由主控入账；`regress` **52 / 52**、`regress --catalog` **一致**、`impact_scan` **预测外 0**、`patch_census` `S=108 F=45 T=7 R=213 W=173 K=40(+1) G=13`、`formal_check` SKIP）。
+  - **专项单测与守卫**：`tsc --noEmit` 0 错、`typed_core_tests` **22 / 22**、`canonical_module_tests` **34 / 34**、`state_guard` 9/0、`lower_import_guard` 159 文件 0 违例。
+  - **本单 291 格（`run_probes.mjs compiler`，只读 `cases.jnp` 未改动）**：除 Q5 = A 预期的 **20 格**（`U44`/`U46` 报 `E0115,E0339`，其余 18 格 `T15`/`T47`/`U01`–`U04`/`U08`/`U29`/`U31`–`U36`/`U45`/`U48`/`U50`/`U51` 纯 `E0115`）外，**其余 271 格 0 不符**（含全部 7 格 H3 `U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47` 双端通过）。
+  - **跨包 5 格（`run_xpkg.mjs compiler`）**：**5 / 5 全部通过**。
+  - **历史 `.jnp` 探针全量重放**：**D494 258/258（0 不符）**、**D495 141/141（0 不符）**、**D496 129/129（0 不符）**。
+  - **导出副本撤回变异（`git archive 1b11f0ee5`）**：**7 / 7 全部击杀**（`M-Q5-E0115`、`M-Q5-PrivTraitEq`、`M-Q5-JrtEq`、`M-Q5-C99Eq`、`M-IT8-ExtView`、`M-IT8-ConstEval`、`M-IT8-ExemptOnly`；`K1` 因按包缓存逻辑已随 Q5 = A 整段删除而不适用）。

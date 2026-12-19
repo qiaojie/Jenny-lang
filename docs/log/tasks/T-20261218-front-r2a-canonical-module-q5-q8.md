@@ -1337,11 +1337,92 @@ flowchart TD
 
 ---
 
+## 18. 返工 5 实施与提交态实测记录（2026-12-19，代码最终提交 `1b11f0ee5`）
+
+> 本节落实用户决策 Q5 = A 与第 0 步核对补充 #1～#10 全部 10 项工程/验证要求，所有改动均为根本解决、零临时补丁；以下全部数字均为提交 `1b11f0ee5` 实测。
+
+### 18.1 代码、规范与回归改动清单（`1b11f0ee5`，13 个文件）
+
+1. **Q5 = A：`@operator("==")` 纳入 Q8 `E0115`（`compiler/src/frontend/blueprint_signature.ts`）**：
+   - 复用单一真值源 `core/operator_attr.ownOperatorOf` 导出 `hasOpEqAttr`、`collectImPrivateDecls`、`typeMentionsPrivateDecl`（供 `canonical_merge.ts` 共用，杜绝两套判定）。
+   - **路径 A（固有 `impl`）**：展开局部与全局类型别名后，宿主为对外可见用户名义类型（不含 `.jn` 私有类型与内建基础类型）且 2 参 `@operator("==")` 未出现在 `bpFns` 时报 `E0115`；配对 trait `impl` 覆写 trait 已声明默认体方法（核对补充 #6）不走路径 A，不误报 `E0115`。
+   - **路径 B（`.jn` 私有 Trait）**：`.jn` 私有 trait 声明了 2 参 `@operator("==")`（或其 `impl` 块含 2 参 `@operator("==")`）且目标为对外可见用户名义类型时报 `E0115`；不含 `==` 的私有 trait 照旧豁免；内建目标（如 `impl PrivEq for i64 {}`，核对补充 #2）不新增 `E0115`。
+2. **做减法：移除 `==` 与派生 `Eq` 的按调用方包过滤（保留普通方法与非 `==` 算符的 Q3 = A 过滤）**：
+   - `compiler/src/backend/lower/mono.ts`：删除 `recordDerivedTrait` 的 `callerModKey` 参数及全部递归透传；`resolveAndEnqueueOperator` 对 `op === "=="` 置 `effCallerModKey = undefined` 与 `isPrivInh = false`，统一写入 `baseOpKey`（同时保留 `opCall` 精确键）；对 `op !== "=="` 保持 Q3 = A `callerModKey` 过滤与 `|priv|<modKey>` 隔离。
+   - `compiler/src/backend/c99/emit_decl.ts`：删除 `ensureEqFn` 的 `hasPrivEq`/`pkgTag`/`::pkg@${pkgTag}` 按包拆分缓存（恢复 `cacheKey = desc.key`），移除未使用的 `splitPkgModKey` 导入；`tryFindMonoOperator` 保留 `opCall` 精确键查表后回落 `ctx.mono.operatorFns.get(key)`（`baseOpKey`，核对补充 #9），非 `==` 算符仍扫描 `|priv|`。
+   - `compiler/runtime/jrt.ts`：`eq` 删除 `recHint` 及全部 3 处递归透传，对 `==#2` 仅保留显式 `hint.traitKey !== undefined` 提示、剥离仅带调用方 `modKey` 的过滤；移除 `call` → `builtin("eq")` 的 `hint` 透传；完整保留 `selectDef` 对普通方法与非 `==` 算符的 Q3 = A 过滤。
+3. **`R03 IT-8` 回退修复与 `develop` 基线实测（核对补充 #5/#7/#8）**：
+   - **`develop` 基线实测（核对补充 #7）**：在 `git archive develop` 导出副本上构造跨包 `dep/bx.jni`（`pub struct W<T> { pub v: T }`）+ `dep/bx.jn`（`struct K { x: i64 }; impl Debug for W<K> { ... }`）+ `app/main.jn`（`fn need_dbg<T: Debug>(x: T) -> void {}` 传 `W<i64>`）：
+     - `develop` 基线实测：报 `E0515_TRAIT_BOUND_UNSATISFIED`（2 条诊断，`rc=1`）；
+     - 本单返工前提交 `1ee90155d` 实测：0 诊断（`rc=0`）；
+     - 确认 `impl Debug for W<K>` 与 `impl Eq for W<K>` 同属本单剥离 `.jn` 私有 `impl` 引入的同类回退，按 SOP §4.3 一并纳入本单根本修复。
+   - `compiler/src/core/ast.ts` & `compiler/tests/core/typed_core_tests.ts`：为 `ModuleFile` 增设 `hiddenExplicitEqDeclKeys?: readonly string[]` 与 `hiddenExplicitDebugDeclKeys?: readonly string[]` 并登记至 `NON_CHILD_KEYS`（无新增模块级可变状态）。
+   - `compiler/src/module/canonical_merge.ts`：`buildCanonicalModule` 仅为 `externalView` 收集 **Q8 豁免目标**（与 `blueprint_signature.ts` 共用 `collectImPrivateDecls`、`hasOpEqAttr`、`typeMentionsPrivateDecl`，`isExemptByPrivType === true` 时才记录，已报 `E0115` 的对外目标不收，彻底消除额外 `E0339` 叠报，核对补充 #5）的显式 `Eq`/`@operator("==")` 与 `Debug` 目标名义头 `declKey`，不泄露任何 `.jn` 私有 AST 节点。
+   - `compiler/src/verify/decl_check/decl_index.ts`：在 `buildIndex` 中合入 `f.hiddenExplicitEqDeclKeys` 至 `idx.explicitEq`、合入 `f.hiddenExplicitDebugDeclKeys` 至 `idx.explicitDebug`（统一经 `unameOfKey(dk)` 映射，防双依赖同名 `W` 串台）。
+   - `compiler/src/sema/const_eval.ts`：`buildConstIntIndex` 对 `!isExtraPriv` 文件合入 `file.hiddenExplicitEqDeclKeys`（`unameOfKey(dk)` 与 `dk`），并给原有 `explicitEqTypes.add` 加 `!isExtraPriv` 保护与 `ownOperatorOf(m) === "=="` 统一解码，使 `externalView` 成为 `decl_index` 与 `const_eval` 的单一真值源。
+4. **规范正文同步（核对补充 #3）**：
+   - `docs/design/specs/reference/03_traits_and_generics.md` §1.2（相等比较桥接）：补写对外可见名义类型 2 参 `@operator("==")` 与 `impl Eq` 同等纳入 `R05 §1` `E0115` 及全程序唯一提供者语义。
+   - `docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md` §1 Q8 与 `docs/design/specs/reference/15_diagnostics_registry.md` `E0115` 行：在“不含 `.jn` 模块私有 Trait”与“实现 `.jn` 私有 Trait 的 `impl` 仍留在 `.jn`”等原句处直接加上“含 2 参 `@operator("==")` 且目标为对外可见名义类型的私有 Trait 除外”例外，消除句间自相矛盾。
+5. **常驻回归锁（`compiler/tests/sema/canonical_module_tests.ts`，32 → 34 项全绿）**：
+   - 更新 **#30**：`t47_e0115` 断言双入口仅报 `["E0115"]`（锁 `M-Q5-E0115` 与 `M-IT8-ExemptOnly`）；蓝图声明版 `bp_eq_global` 双端实跑 127 覆盖 `dep`/`app`/`std.contains`/`Q`/`E`/`P?`/`(P,i64)`/`[1]P`；新增 `unpaired_same_pkg_eq`（核对补充 #9：无 `.jni` 模块给同包对外类型写私有 `==`、同包另一模块比较，双端通过）。
+   - 新增 **#33**：H3 7 格双端（`h3_std` 覆 `U06`/`U41`/`U42`/`U47` 得 `7`、`h3_xpkg` 覆 `U07`/`U38`/`U43` 得 `7`）+ Q8 路径 A/B 边界（`u50` `E0115`、`alias_bypass` `E0115`、`priv_trait_eq` `E0115`、`priv_trait_i64` 不含 `E0115`〔核对补充 #2〕、`paired_trait_override` 双端 `1`〔核对补充 #6〕）。
+   - 新增 **#34**：`R03 IT-8` 全覆盖（`it8_impl_eq` 下游 `E0339`/`E0515` + 依赖本包 `W<K>` 双端 `1`、`it8_op_eq` `E0339`、`it8_alias` `E0339`、`it8_priv_tr` `E0339`、`it8_same_pkg` `E0339`、`it8_const_eval` + `buildConstIntIndex` 断言〔锁 `M-IT8-ConstEval`〕、`it8_two_deps` 双依赖 `W` 不串台双端 `1`、`it8_debug` `E0515`〔核对补充 #7〕）。
+
+### 18.2 `mono.ts` 写键 ↔ `c99/emit_decl.ts` 读键对照表（核对补充 #9）
+
+| 场景 | `mono.ts#resolveAndEnqueueOperator` 写入键 | `c99/emit_decl.ts#tryFindMonoOperator` 读取与回落路径 |
+| :--- | :--- | :--- |
+| 固有 `==`（含蓝图 `pub`/`pkg`、私有类型或无 `.jni` 同包私有 `==`），带 `opCall = { traitDeclKey: null, implModKey }` | `specOpKey = ${base}\|inh\|${implModKey}` + `${base}\|inh` + **`baseOpKey` (`${concreteSelf}\|==\|2`)**（`isPrivInh = false`，绝不写 `\|priv\|`） | ① 命中 `${base}\|inh\|${implModKey}` → ② `${base}\|inh` → ③ 兜底命中 **`baseOpKey`** |
+| 固有 `==`，无 `opCall`（泛型 `T: Eq`、`std.slice.contains`、`recordDerivedTrait("Eq")`） | `specOpKey === baseOpKey` (`${concreteSelf}\|==\|2`) | 直接命中 **`baseOpKey`**（零调用方包过滤） |
+| Trait `==`（如 `impl Df for P {}`），带 `opCall = { traitDeclKey: tk }` 或无 `opCall` | `${base}\|${tk}` + **`baseOpKey`** | 带 `opCall` 命中 `${base}\|${tk}`，否则兜底命中 **`baseOpKey`** |
+| 非 `==` 算符（`+`/`-`/`[]` 等）公开 / Trait | `${base}\|inh\|${mod}` / `${base}\|${tk}` + `baseOpKey` | 按 `opCall` 命中或回落 `baseOpKey` |
+| 非 `==` 算符模块私有固有实现（Q3 = A 保留） | 仅写 `specOpKey` 与 **`${base}\|priv\|${cand.modKey}`**（绝不污染 `baseOpKey`） | 带 `opCall` 查 `\|inh\|${mod}` / `\|priv\|${mod}`；无 `opCall` 仅在 `inherentMethodCoversTraitImpl(inst.implModKey, vis, callerModKey)` 为真时命中 `\|priv\|` |
+
+### 18.3 全仓影响面扫描口径补记（核对补充 #10）
+
+- 扫描目录与规模：`library/`、`compiler/`、`docs/`、`benchmarks/`、`formal/` 共 5 个目录、1605 对配对 `.jni`/`.jn` 文件；全仓 `.jn` 单侧写 `@operator("==")` 的仅 `compiler/tests/spec_corpus/E0801/E0801-N14/` 与 `E0801-P4/`，二者目标均为 `.jn` 私有结构体 `struct V`（Q5 = A 豁免）；主控 `impact_scan` 实测预测外变更 **0**。
+
+### 18.4 提交态实测结果（基于代码最终提交 `1b11f0ee5`）
+
+1. **主控统一自检（`node tools/orchestrator.ts verify`）**：✅ **通过**（提交 `1b11f0ee`，耗时 `1141.3s`，已由主控入账）：
+   - `preflight`：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）
+   - `[PASS] 6 impact_scan 预测比对`：0 预测外变更
+   - `[PASS] 8 patch_census 自动实跑`：`S=108 F=45 T=7 R=213 W=173 K=40(+1) G=13`
+   - `[SKIP] 9 formal_check`：未触及 `formal/` 触发路径，跳过
+   - `regress`：**52 / 52**
+   - `regress --catalog`：**一致**
+2. **专项单测与守卫**：
+   - `npx tsc --noEmit`：0 错误
+   - `typed_core_tests.ts`：**22 / 22** 通过
+   - `canonical_module_tests.ts`：**34 / 34** 通过
+   - `state_guard.ts`：27/27 自检通过，`src` 9/9，`runtime` 0/0
+   - `lower_import_guard.ts`：159 文件 0 违例，47/47 自检通过
+3. **全部 824 格留出探针实测重放（只读 `cases.jnp` 未改动，核对补充 #1）**：
+   - **本单 291 格（`run_probes.mjs compiler`）**：除 Q5 = A 预期的 **20 格**外，**其余 271 格 0 处不符**；其中 **H3 全部 7 格**（`U06`、`U07`、`U38`、`U41`、`U42`、`U43`、`U47`）全部 `check=0 诊断 jrt=ok c99=ok` 双端通过。20 格 Q5 = A 预期差异逐格实测码如下：
+     - 报 `E0115`（18 格，零额外 `E0339`）：`T15` (`E0115`)、`T47` (`E0115`)、`U01` (`E0115`)、`U02` (`E0115`)、`U03` (`E0115`)、`U04` (`E0115`)、`U08` (`E0115`)、`U29` (`E0115`)、`U31` (`E0115`)、`U32` (`E0115`)、`U33` (`E0115`)、`U34` (`E0115`)、`U35` (`E0115`)、`U36` (`E0115`)、`U45` (`E0115`)、`U48` (`E0115`)、`U50` (`E0115`)、`U51` (`KNOWN`，实测 `E0115`)；
+     - 报 `E0115,E0339`（2 格，字段含 `Vec` 无法自动合成 `Eq`）：`U44` (`E0115,E0339`)、`U46` (`KNOWN`，实测 `E0115,E0339`)。
+   - **跨包 5 格（`run_xpkg.mjs compiler`）**：**5 / 5 全部通过**（`X01_expl`/`X02_empty`/`X03_own_expl`/`X04_own_empty` 均 `0/0/0`，`X05_call` `check=1 E0339`）。
+   - **D494（258 格）**：**合计 258 格，不符 0**。
+   - **D495（141 格）**：**合计 141 格，不符 0**。
+   - **D496（129 格）**：**合计 129 格，不符 0**。
+4. **导出副本撤回变异实测（`git archive 1b11f0ee5`，7 / 7 全部击杀，`K1` 不适用，核对补充 #4）**：
+   - `K1`（C99 相等函数按包分缓存）：**不适用**（按 Q5 = A 做减法，`::pkg@` 缓存拆分代码已整段删除）。
+   - `M-Q5-E0115`（撤销 `blueprint_signature.ts` 路径 A）：**KILLED**（`canonical_module_tests` #30 `t47_e0115` `actual: []` vs `expected: ['E0115']`）。
+   - `M-Q5-PrivTraitEq`（撤销 `blueprint_signature.ts` 路径 B）：**KILLED**（`canonical_module_tests` #33 `priv_trait_eq` `actual: []` vs `expected: ['E0115']`）。
+   - `M-Q5-JrtEq`（`jrt.ts#eq` 恢复对 `==#2` 传原始 `hint`）：**KILLED**（`canonical_module_tests` #33 `h3_std` `jrt` 报 `illtyped: jrt：跨族比较 vec == vec`）。
+   - `M-Q5-C99Eq`（将 `mono.ts` 退回返工前 `1ee90155d`）：**KILLED**（`canonical_module_tests` #33 `h3_std` C99 输出 `0` vs 期望 `7`）。
+   - `M-IT8-ExtView`（撤销 `canonical_merge.ts` 在 `externalView` 上附加 `hiddenExplicitEqDeclKeys`/`hiddenExplicitDebugDeclKeys`）：**KILLED**（`canonical_module_tests` #34 `it8_impl_eq` 漏报 `E0339`）。
+   - `M-IT8-ConstEval`（撤销 `const_eval.ts` 合入 `hiddenExplicitEqDeclKeys`）：**KILLED**（`canonical_module_tests` #34 ④ `buildConstIntIndex` 断言失败）。
+   - `M-IT8-ExemptOnly`（撤销 `canonical_merge.ts` 的 `if (!isExemptByPrivType) return;` 放宽回全收）：**KILLED**（`canonical_module_tests` #30 `t47_e0115` 多报 `E0339` 失败）。
+
+---
+
 ## 需留意事项（告知）
 
-1. **返工 5 第 0 步设计卡（§17）已完成，未改动任何实现代码**：按用户决策 Q5 = A 完成 `==`/`Hash`/`Ord`/`Clone` 全量提供者与双后端取用清点、Q8 `E0115` 扩展、`==`/派生 `Eq` 减法、`R03 IT-8` 回退修复方案与含“泛型函数所在包 `G` + 外层类型 `W`”的扩展包组合矩阵。
-2. **全仓扫描确认零既有语料/库/测试受 Q5 = A 破坏**：`library/` 与 `compiler/tests/spec_corpus/` 中仅 `E0801-N14`、`E0801-P4` 在配对 `.jn` 单侧写 `@operator("==")`，且目标均为 `.jn` 私有类型 `struct V` 属豁免范围；`impact-predict` 沿用 §7 既有清单、不新增条目。
-3. **提供者多处推算结构债按用户指示留给手动单 `T-20261219-front-r2a-post-provider-debt-design`**；本单聚焦 Q5 = A 减法与 `R03 IT-8` 回退修复，不扩大架构改动面。
+1. **返工 5（Q5 = A + `R03 IT-8` 回退修复）已完成并经主控 `verify` 通过（代码提交 `1b11f0ee5`）**：全部 10 项第 0 步核对补充已逐条落实；`D350`/`D513`/`D515`/`D524` 台账已追加返工 5 轨迹，最终关闭留待独立验收线确认。
+2. **只读 `cases.jnp` 20 格旧冻标留待验收线按 Q5 = A 同步**：`T15`/`T47`/`U01`–`U04`/`U08`/`U29`/`U31`–`U36`/`U44`–`U46`/`U48`/`U50`/`U51` 均已按 Q5 = A 实测报 `E0115`（其中 `U44`/`U46` 报 `E0115,E0339`，其余 18 格纯 `E0115`），其余 271 格（含 H3 7 格 `U06`/`U07`/`U38`/`U41`/`U42`/`U43`/`U47`）及跨包 5 格 + D494/D495/D496 全部 0 不符。
+3. **核对补充 #7 `impl Debug for W<K>` 经 `develop` 基线实测确认为同类回退并已同源修复**：`develop` 报 `E0515`（`rc=1`），返工前 `1ee90155d` 为 0 诊断（`rc=0`）；现经 `externalView.hiddenExplicitDebugDeclKeys` + `decl_index.ts` 恢复报 `E0515` 并入驻 `canonical_module_tests.ts` #34 ⑥。
+4. **提供者多处推算结构债不在本单扩改**：按用户决策 Q5 说明留给手动单 `T-20261219-front-r2a-post-provider-debt-design`。
 
 ## 流程摩擦
 
